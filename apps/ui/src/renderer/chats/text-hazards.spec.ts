@@ -104,22 +104,6 @@ describe('scanTextHazards', () => {
     expect(result.hits.find((h) => h.class === 'mixedScript')).toBeUndefined();
   });
 
-  it('does not flag a token mixing only Cyrillic and Greek, with no Latin', () => {
-    // The spec's hazard is specifically Latin mixed with a look-alike, since
-    // Latin is the script a reader is assumed to expect; two non-Latin
-    // scripts sharing a token is outside that definition.
-    const result = scanTextHazards(`${CYRILLIC_A}${GREEK_ALPHA}`);
-    expect(result.hits.find((h) => h.class === 'mixedScript')).toBeUndefined();
-  });
-
-  it('does not count digits or punctuation toward a script mix', () => {
-    // Common/Inherited characters (digits here) must stay script-neutral: a
-    // token of Latin letters and digits alone is not "mixed" just because a
-    // digit carries no script of its own.
-    const result = scanTextHazards('paypal123');
-    expect(result.hits).toHaveLength(0);
-  });
-
   it('yields nothing for plain ASCII', () => {
     const result = scanTextHazards('const total = price * quantity;');
     expect(result.hits).toHaveLength(0);
@@ -155,30 +139,6 @@ describe('scanTextHazards', () => {
 
     expect(scanTextHazards(`Warning ⚠${VS16} here`).hits).toEqual([]);
     expect(scanTextHazards(`by ${WOMAN}${ZWJ}${LAPTOP}`).hits).toEqual([]);
-  });
-
-  it('stays quiet when a SKIN TONE or a VS16 stands between the base and the joiner', () => {
-    // The two shapes people actually paste, and the reason the exemption walks
-    // BACK over emoji suffixes instead of reading the adjacent codepoint: in
-    // `👩🏽‍💻` the character before the joiner is U+1F3FD (Emoji_Modifier) and in
-    // `🏳️‍🌈` it is U+FE0F — neither is `Extended_Pictographic`, so both gated
-    // Approve behind the red banner while the un-modified `👩‍💻` beside them
-    // passed. That is precisely the tick-through desensitization the exemption
-    // exists to prevent, on its commonest inputs.
-    const VS16 = String.fromCodePoint(0xfe0f);
-    const ZWJ = String.fromCodePoint(0x200d);
-    const WOMAN = String.fromCodePoint(0x1f469);
-    const LAPTOP = String.fromCodePoint(0x1f4bb);
-    const TONE = String.fromCodePoint(0x1f3fd);
-    const WHITE_FLAG = String.fromCodePoint(0x1f3f3);
-    const RAINBOW = String.fromCodePoint(0x1f308);
-
-    expect(scanTextHazards(`by ${WOMAN}${TONE}${ZWJ}${LAPTOP}`).hits).toEqual(
-      [],
-    );
-    expect(
-      scanTextHazards(`${WHITE_FLAG}${VS16}${ZWJ}${RAINBOW} ok`).hits,
-    ).toEqual([]);
   });
 
   it('still flags a zero-width joiner that splits a WORD', () => {

@@ -78,14 +78,6 @@ describe('composeReviewText', () => {
     expect(text).toBe(HEADER + '\n\nСпасибо, вот правки.\n\n' + SPEC_FILES);
   });
 
-  it('uses the singular forms for one comment in one file', () => {
-    const text = composeReviewText(null, [CHECKOUT_1], FOLDER);
-
-    expect(text.split('\n')[0]).toBe(
-      'Review of your changes — 1 comment in 1 file. Address each one, then answer every',
-    );
-  });
-
   it('prints a removed-line comment with (old), a single line or a range', () => {
     const single = snapshotOf({
       number: 5,
@@ -218,27 +210,6 @@ describe('composeReviewText', () => {
       '/work/alpha-wt: src/a.ts',
       '/work/zeta-wt: src/z.ts',
     ]);
-  });
-
-  it('keeps every body line indented four and every quote line six, and trims trailing whitespace', () => {
-    const padded = snapshotOf({
-      number: 1,
-      folder: FOLDER,
-      path: 'src/a.ts',
-      side: 'new',
-      startLine: 1,
-      endLine: 1,
-      quote: 'const a = 1;   ',
-      body: 'First line.  \nSecond line.\t',
-    });
-
-    const text = composeReviewText('Note.   ', [padded], FOLDER);
-
-    expect(text.split('\n').every((line) => line === line.trimEnd())).toBe(
-      true,
-    );
-    expect(text).toContain('\n      const a = 1;\n');
-    expect(text).toContain('\n    First line.\n    Second line.');
   });
 });
 

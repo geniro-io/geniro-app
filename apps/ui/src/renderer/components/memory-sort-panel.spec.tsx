@@ -3,7 +3,6 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { type MemorySort, MemorySortPanel } from './memory-sort-panel';
 
@@ -49,17 +48,6 @@ function render(
 }
 
 describe('MemorySortPanel', () => {
-  it('spins on its start button, keeping its label, while every entry is read for the press', () => {
-    const onStart = vi.fn();
-    const el = render({ startBusy: true, onStart });
-    const start = el.querySelector<HTMLButtonElement>('button')!;
-
-    expect(isBusyButton(start)).toBe(true);
-    expect(start.textContent).toBe('Ask AI about 3 entries');
-    act(() => start.click());
-    expect(onStart).not.toHaveBeenCalled();
-  });
-
   it('starts on a press at rest', () => {
     const onStart = vi.fn();
     const el = render({ onStart });

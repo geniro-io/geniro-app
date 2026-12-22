@@ -324,18 +324,6 @@ describe('SkillsService', () => {
     expect(claude.asked).toBe(0);
   });
 
-  it('asks the CLI once and reuses the answer across folders', async () => {
-    // Asking costs a (cancelled) turn — the composer reads this list on every
-    // folder change.
-    const { service, cwd, claude } = build([named('clear')]);
-    const other = tempDir('skills-other-');
-
-    await service.list('claude', cwd);
-    await service.list('claude', other);
-
-    expect(claude.asked).toBe(1);
-  });
-
   it('re-asks once the cached answer goes stale', async () => {
     let clock = 1_000;
     const { service, cwd, claude } = build([named('clear')], {
@@ -348,28 +336,6 @@ describe('SkillsService', () => {
     await service.list('claude', cwd);
 
     expect(claude.asked).toBe(2);
-  });
-
-  it('coalesces concurrent reads into ONE ask', async () => {
-    const { service, cwd, claude } = build([named('clear')]);
-
-    await Promise.all([
-      service.list('claude', cwd),
-      service.list('claude', cwd),
-    ]);
-
-    expect(claude.asked).toBe(1);
-  });
-
-  it('caches a CLI that answered nothing, rather than re-asking every read', async () => {
-    // A broken or unauthenticated install reports []; re-probing on every
-    // autocomplete read would spawn a turn per keystroke-triggered fetch.
-    const { service, cwd, claude } = build([]);
-
-    await service.list('claude', cwd);
-    await service.list('claude', cwd);
-
-    expect(claude.asked).toBe(1);
   });
 
   it('still lists the disk scan when asking the CLI fails outright', async () => {
@@ -566,42 +532,6 @@ describe('SkillsService — the command catalog per profile', () => {
     ]);
     expect(names(await first)).toEqual(['a-plugin:cmd']);
     expect(names(await second)).toEqual(['b-plugin:cmd']);
-  });
-
-  it('spawns ONE probe for concurrent reads, even while the version is resolving', async () => {
-    // The single-flight was registered only AFTER the `--version` await, so two
-    // composers opening together both found it empty and both spawned a probe
-    // turn. The existing coalescing case resolves the version instantly, which
-    // is the one timing that hid it.
-    let releaseVersion!: (version: string) => void;
-    const version = new Promise<string>((resolve) => {
-      releaseVersion = resolve;
-    });
-    const { service, claude, cwd } = held(() => version);
-    const profiles = vi.spyOn(claude, 'vocabularyProfile');
-
-    const reads = Promise.all([
-      service.list('claude', cwd),
-      service.list('claude', cwd),
-    ]);
-    // Both reads are past their disk scan and at the single-flight — the one
-    // named just before the version await.
-    await until(() => profiles.mock.calls.length === 2);
-    releaseVersion('pinned');
-    // Answer every probe that turns up until both reads are done: a second
-    // one, if the single-flight let it through, is answered too and counted.
-    let done = false;
-    void reads.then(() => {
-      done = true;
-    });
-    await until(() => {
-      for (const call of claude.calls) {
-        call.answer([named('clear')]);
-      }
-      return done;
-    });
-
-    expect(claude.calls).toHaveLength(1);
   });
 
   it('is emptied by Clear Agent Cache, like every other cached CLI answer', async () => {

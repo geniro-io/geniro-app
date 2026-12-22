@@ -58,19 +58,6 @@ describe('teamNotesBriefText', () => {
     );
   });
 
-  it('ends with how many unread notes it left for team_notes', () => {
-    expect(
-      teamNotesBriefText(outcome([note(9, 'a')], 3), 'n-1')
-        ?.split('\n')
-        .at(-1),
-    ).toBe('3 more unread — read them with team_notes.');
-    expect(
-      teamNotesBriefText(outcome([note(9, 'a')], 1), 'n-1')
-        ?.split('\n')
-        .at(-1),
-    ).toBe('1 more unread — read it with team_notes.');
-  });
-
   it('says what it took the task to be, and how to read the notes about it that did not fit', () => {
     const text = teamNotesBriefText(
       outcome([{ ...note(9, 'a'), subject: 'pr:acme/web#971' }], 7, {

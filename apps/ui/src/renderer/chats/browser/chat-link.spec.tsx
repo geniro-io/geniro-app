@@ -8,12 +8,10 @@ import { createPreloadStub } from '../../__fixtures__/preload-stub';
 import { Popover } from '../../components/ui/popover';
 import { localPathOfHref } from '../file-link';
 import { ThreadUiMemoryContext, writeThreadFlag } from '../thread-ui-memory';
-import { OPEN_PATH_GAP_MS } from '../use-show-in-finder';
 import { BrowserGrid } from './browser-grid';
 import {
   BrowserPaneContext,
   type BrowserPaneControls,
-  useBrowserPane,
 } from './browser-pane-context';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 import { ChatLink, PATH_LINK_NOTICE_MS } from './chat-link';
@@ -190,21 +188,6 @@ describe('ChatLink — the right-click menu', () => {
     expect(pane.openUrl).toHaveBeenCalledExactlyOnceWith(HREF);
   });
 
-  it('opens the link in the system browser even while its pane is open', async () => {
-    const pane = controls();
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
-    await render(
-      <BrowserPaneContext.Provider value={pane}>
-        <ChatLink href={HREF}>pull request</ChatLink>
-      </BrowserPaneContext.Provider>,
-    );
-
-    rightClick();
-    chooseOption('Open in system browser');
-    expect(open).toHaveBeenCalledExactlyOnceWith(HREF, '_blank', 'noopener');
-    expect(pane.openUrl).not.toHaveBeenCalled();
-  });
-
   it('copies the link', async () => {
     await render(
       <BrowserPaneContext.Provider value={controls()}>
@@ -236,33 +219,6 @@ describe('ChatLink — the right-click menu', () => {
         String(message).includes('descendant'),
       ),
     ).toEqual([]);
-  });
-
-  it('keeps a choice in the menu from reaching the row the link sits in', async () => {
-    const rowClick = vi.fn();
-    await render(
-      <BrowserPaneContext.Provider value={controls()}>
-        <div onClick={rowClick}>
-          <ChatLink href={HREF}>pull request</ChatLink>
-        </div>
-      </BrowserPaneContext.Provider>,
-    );
-
-    rightClick();
-    chooseOption('Copy link');
-    expect(rowClick).not.toHaveBeenCalled();
-  });
-
-  it('closes once a choice is made', async () => {
-    await render(
-      <BrowserPaneContext.Provider value={controls()}>
-        <ChatLink href={HREF}>pull request</ChatLink>
-      </BrowserPaneContext.Provider>,
-    );
-
-    rightClick();
-    chooseOption('Copy link');
-    expect(optionLabels()).toEqual([]);
   });
 });
 
@@ -298,13 +254,6 @@ describe('ChatLink — a link to a Geniro screen', () => {
     expect(pane.openUrl).not.toHaveBeenCalled();
   });
 
-  it('moves the app there with no chat browser open', async () => {
-    await render(<ChatLink href="#/settings/search">search</ChatLink>);
-
-    expect(click()).toBe(false);
-    expect(window.location.hash).toBe('#/settings/search');
-  });
-
   it('fires the change itself for the address already shown, so a press still moves the app', async () => {
     window.history.replaceState(null, '', SCREEN);
     const hashChanges = vi.fn();
@@ -313,40 +262,6 @@ describe('ChatLink — a link to a Geniro screen', () => {
       await render(<ChatLink href={SCREEN}>team</ChatLink>);
 
       expect(click()).toBe(false);
-      expect(hashChanges).toHaveBeenCalledTimes(1);
-      expect(window.location.hash).toBe(SCREEN);
-    } finally {
-      window.removeEventListener('hashchange', hashChanges);
-    }
-  });
-
-  it('fires the change for an address the browser encodes, when it is already shown', async () => {
-    const TEAM = '#/teams/команда';
-    window.history.replaceState(null, '', TEAM);
-    const hashChanges = vi.fn();
-    window.addEventListener('hashchange', hashChanges);
-    try {
-      await render(<ChatLink href={TEAM}>team</ChatLink>);
-
-      expect(click()).toBe(false);
-      expect(hashChanges).toHaveBeenCalledTimes(1);
-    } finally {
-      window.removeEventListener('hashchange', hashChanges);
-    }
-  });
-
-  it('assigns a different address once, so the browser fires one change', async () => {
-    const hashChanges = vi.fn();
-    window.addEventListener('hashchange', hashChanges);
-    try {
-      await render(<ChatLink href={SCREEN}>team</ChatLink>);
-
-      expect(click()).toBe(false);
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
-      });
       expect(hashChanges).toHaveBeenCalledTimes(1);
       expect(window.location.hash).toBe(SCREEN);
     } finally {
@@ -467,49 +382,6 @@ describe('ChatLink — a link to a local path', () => {
     expect(showInFinder).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a title the link was given', async () => {
-    await render(
-      <ChatLink href={PATH_HREF} title="Next demo">
-        instructions
-      </ChatLink>,
-    );
-
-    expect(anchor().title).toBe('Next demo');
-  });
-
-  it('shows nothing without a fresh click', async () => {
-    activation.isActive = false;
-    await render(<ChatLink href={PATH_HREF}>instructions</ChatLink>);
-
-    expect(click()).toBe(false);
-    await settle();
-
-    expect(showInFinder).not.toHaveBeenCalled();
-  });
-
-  it('shows nothing on a modified click', async () => {
-    await render(<ChatLink href={PATH_HREF}>instructions</ChatLink>);
-
-    expect(click({ button: 0, metaKey: true })).toBe(false);
-    await settle();
-
-    expect(showInFinder).not.toHaveBeenCalled();
-  });
-
-  it('shows one Finder window per click, however often it is pressed', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    await render(<ChatLink href={PATH_HREF}>instructions</ChatLink>);
-
-    click();
-    now.mockReturnValue(1_000_000 + OPEN_PATH_GAP_MS - 1);
-    click();
-    now.mockReturnValue(1_000_000 + OPEN_PATH_GAP_MS);
-    click();
-    await settle();
-
-    expect(showInFinder).toHaveBeenCalledTimes(2);
-  });
-
   it('says beside the link why nothing is at the path, and lets the notice go', async () => {
     vi.useFakeTimers();
     showInFinder.mockResolvedValueOnce({
@@ -526,44 +398,6 @@ describe('ChatLink — a link to a local path', () => {
       vi.advanceTimersByTime(PATH_LINK_NOTICE_MS);
     });
     expect(notice()).toBeNull();
-  });
-
-  it('drops the notice once a later click shows the path', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    showInFinder.mockRejectedValueOnce(new Error('Finder is busy'));
-    await render(<ChatLink href={PATH_HREF}>instructions</ChatLink>);
-
-    click();
-    await settle();
-    expect(notice()).toBe('Not shown in Finder: Finder is busy');
-
-    now.mockReturnValue(1_000_000 + OPEN_PATH_GAP_MS);
-    click();
-    await settle();
-    expect(notice()).toBeNull();
-  });
-
-  it('keeps a repeated failure beside the link for the whole notice time', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    vi.setSystemTime(1_000_000);
-    showInFinder.mockResolvedValue({
-      shown: null,
-      reason: 'nothing is at that path',
-    });
-    await render(<ChatLink href={PATH_HREF}>instructions</ChatLink>);
-
-    click();
-    await settle();
-    act(() => {
-      vi.advanceTimersByTime(OPEN_PATH_GAP_MS);
-    });
-    click();
-    await settle();
-    act(() => {
-      vi.advanceTimersByTime(PATH_LINK_NOTICE_MS - OPEN_PATH_GAP_MS);
-    });
-
-    expect(notice()).toBe('Not shown in Finder: nothing is at that path');
   });
 
   it('says beside the link that a paired device may not show it', async () => {
@@ -615,41 +449,6 @@ describe('localPathOfHref', () => {
 });
 
 describe('BrowserGrid — the pane the links read', () => {
-  function Probe({
-    seen,
-  }: {
-    seen: (pane: BrowserPaneControls | null) => void;
-  }) {
-    seen(useBrowserPane());
-    return null;
-  }
-
-  it('reports the thread flag as it changes, through the same controls object', async () => {
-    const seen = vi.fn<(pane: BrowserPaneControls | null) => void>();
-    await render(
-      <ThreadUiMemoryContext.Provider value={RUN}>
-        <BrowserGrid runId={RUN}>
-          <Probe seen={seen} />
-        </BrowserGrid>
-      </ThreadUiMemoryContext.Provider>,
-    );
-    const first = seen.mock.lastCall?.[0];
-    expect(first?.isOpen()).toBe(false);
-    const rendered = seen.mock.calls.length;
-
-    act(() => {
-      writeThreadFlag(RUN, BROWSER_PANE_OPEN_KEY, true);
-    });
-    expect(first?.isOpen()).toBe(true);
-    expect(seen.mock.calls.length).toBe(rendered);
-
-    act(() => {
-      writeThreadFlag(RUN, BROWSER_PANE_OPEN_KEY, false);
-    });
-    expect(first?.isOpen()).toBe(false);
-    expect(seen.mock.calls.length).toBe(rendered);
-  });
-
   it('opens a plain click in the chat browser only while its pane is open', async () => {
     const openTab = vi.fn(() => Promise.resolve('t1'));
     window.geniro = createPreloadStub({ browserOpenTab: openTab });

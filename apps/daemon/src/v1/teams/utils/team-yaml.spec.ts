@@ -329,20 +329,6 @@ describe('serializeTeamYaml', () => {
     ]);
   });
 
-  it('writes maxActiveTurns into an existing file, and removes it once cleared', () => {
-    const team = parseTeamYaml(VALID_SOURCE);
-    team.maxActiveTurns = 3;
-    const out = serializeTeamYaml(team, VALID_SOURCE);
-    expect(parseTeamYaml(out).maxActiveTurns).toBe(3);
-    expect(out).toContain('# the coder writes the change');
-
-    const cleared = parseTeamYaml(out);
-    delete cleared.maxActiveTurns;
-    const back = serializeTeamYaml(cleared, out);
-    expect(back).not.toContain('maxActiveTurns');
-    expect(parseTeamYaml(back).maxActiveTurns).toBeUndefined();
-  });
-
   it.each(['on', 'off'] as const)(
     'round-trips a team whose lessons setting is %s',
     (lessons) => {

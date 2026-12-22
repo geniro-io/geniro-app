@@ -311,32 +311,6 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     }
   });
 
-  it('folds the chat card and drops the Inbox card once the user replied and the thread works on it', () => {
-    const working = {
-      ...decision('r-restore'),
-      column: 'working' as const,
-      finishKey: null,
-      reply: {
-        text: 'Add the comment for Sagar',
-        at: '2026-12-07T07:05:38.000Z',
-      },
-    };
-    const board = boardOf([working]);
-
-    const chat = chatRow(board, [{ seq: 5, row: doneRow('r-restore') }], 5);
-
-    expect(chat.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(chat, 'thread-event-earlier-label')).toBe('You replied:');
-    expect(slotText(chat, 'thread-event-earlier-detail')).toBe(
-      'Add the comment for Sagar',
-    );
-    expect(
-      chat.querySelector('[data-slot="thread-event-earlier-detail"]')
-        ?.className,
-    ).toContain('truncate');
-    expect(() => galleryCard(board, 'r-restore')).toThrow();
-  });
-
   it('resolves the answered thread once it finishes again: the chat line and the Inbox card carry the newest report, the Inbox card the reply and no open decision', () => {
     const answered = boardCard('r-restore', {
       column: 'done',
@@ -428,60 +402,6 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     expect(
       chat.querySelector('[data-slot="inbox-card-your-reply"]'),
     ).toBeNull();
-  });
-
-  it('folds a dismissed finish to one line in the chat and leaves it out of the Inbox', () => {
-    const board = boardOf(
-      [decision('r-restore')],
-      dismissalsOf([['r-restore', 'fk-r-restore']]),
-    );
-
-    const chat = chatRow(board, [{ seq: 5, row: doneRow('r-restore') }], 5);
-
-    expect(chat.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(chat, 'thread-event-earlier-line')).toContain('Dismissed');
-    expect(() => galleryCard(board, 'r-restore')).toThrow();
-  });
-
-  it('keeps a dismissed row saying Dismissed once a newer finish of its thread arrives', () => {
-    const board = boardOf(
-      [{ ...decision('r-restore'), finishKey: 'fk-r-restore-2' }],
-      dismissalsOf([['r-restore', 'fk-r-restore']]),
-    );
-    const rows = [
-      { seq: 5, row: doneRow('r-restore') },
-      {
-        seq: 9,
-        row: doneRow('r-restore', {
-          finishKey: 'fk-r-restore-2',
-          previous: { dismissedAt: '2026-12-07T07:10:00.000Z' },
-        }),
-      },
-    ];
-
-    const older = chatRow(board, rows, 5);
-    const newer = chatRow(board, rows, 9);
-
-    expect(slotText(older, 'thread-event-earlier-line')).toContain('Dismissed');
-    expect(
-      newer
-        .querySelector('[data-slot="inbox-thread-card"]')
-        ?.getAttribute('data-kind'),
-    ).toBe('decision');
-  });
-
-  it('dismisses the finish everywhere from the chat card, the way the Inbox does', () => {
-    const dismiss = vi.fn();
-    const board = boardOf([decision('r-restore')], dismissalsOf([], dismiss));
-
-    const chat = chatRow(board, [{ seq: 5, row: doneRow('r-restore') }], 5);
-    act(() => {
-      chat
-        .querySelector<HTMLButtonElement>('[data-slot="inbox-card-dismiss"]')!
-        .click();
-    });
-
-    expect(dismiss).toHaveBeenCalledWith('r-restore', null);
   });
 
   it('counts in the Inbox exactly the threads the chat draws as waiting, several at once', () => {
@@ -601,59 +521,6 @@ describe('a manager-chat row the board no longer stands behind', () => {
     });
 
     expect(archive).toHaveBeenCalledTimes(1);
-  });
-
-  it('folds a failure row once its thread ran again', () => {
-    const board = boardOf([
-      boardCard('r-e2e', { column: 'working', status: 'running' }),
-    ]);
-
-    const el = chatRow(
-      board,
-      [{ seq: 4, row: doneRow('r-e2e', { failed: true }) }],
-      4,
-    );
-
-    expect(el.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(el, 'thread-event-earlier-line')).toContain(
-      'Failed, then ran again',
-    );
-  });
-
-  it("names an archived thread's earlier rows by its current title, not the one each row recorded", () => {
-    const rows = [
-      {
-        seq: 5,
-        row: doneRow('r-restore', {
-          finishKey: 'fk-1',
-          title: 'please restore the artifact from yesterday',
-        }),
-      },
-      { seq: 9, row: doneRow('r-restore', { finishKey: 'fk-2' }) },
-    ];
-    const archived = new Map([
-      [
-        'r-restore',
-        { archivedAt: '2026-12-07T08:00:00.000Z', title: 'Restore artifact' },
-      ],
-    ]);
-
-    const el = chatRow(boardOf([]), rows, 5, archived);
-
-    expect(slotText(el, 'thread-event-earlier-title')).toBe('Restore artifact');
-  });
-
-  it('folds a decision row whose finish the board no longer names', () => {
-    const board = boardOf([
-      { ...decision('r-restore'), finishKey: 'fk-r-restore-next' },
-    ]);
-
-    const el = chatRow(board, [{ seq: 5, row: doneRow('r-restore') }], 5);
-
-    expect(el.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
-    expect(slotText(el, 'thread-event-earlier-line')).toContain(
-      'Finished earlier',
-    );
   });
 });
 

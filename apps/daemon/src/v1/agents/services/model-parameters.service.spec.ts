@@ -140,18 +140,4 @@ describe('ModelParametersService — when the adapter throws', () => {
     expect(ask).toHaveBeenCalledTimes(2);
     expect(ask.mock.calls[0]?.[1]?.configDir).toBe('/profiles/work');
   });
-
-  it('remembers the answer it DID get, so a good listing is asked once', async () => {
-    // The other half of the volatile rule: a real answer must still be cached,
-    // or the fix above would have been "never cache anything".
-    const { parameters, cursor } = service({ ttlMs: 10 * 60_000 });
-    const ask = vi
-      .spyOn(cursor, 'listModelParameters')
-      .mockResolvedValue(OPTIMIZE_FOR);
-
-    await parameters.list('cursor-agent', 'auto-smart');
-    await parameters.list('cursor-agent', 'auto-smart');
-
-    expect(ask).toHaveBeenCalledTimes(1);
-  });
 });

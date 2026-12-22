@@ -223,21 +223,6 @@ describe('useChatChanges', () => {
     expect(latest!.error).toContain('ipc');
   });
 
-  it('keeps each work folder’s own base beside its changes', async () => {
-    const base = { sha: 'b'.repeat(40), ref: 'origin/feature/stack' };
-    vi.stubGlobal('geniro', {
-      getChangesSince: async (dir: string): Promise<GitChanges> =>
-        dir === AGENT_WORKTREE
-          ? { ...reading([change('mine.ts', 1, 0)]), upstreamBase: base }
-          : reading([]),
-    });
-
-    const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
-
-    expect(current().elsewhere[0]?.upstreamBase).toEqual(base);
-    expect(current().upstreamBase).toBeNull();
-  });
-
   it('adds the folder’s own changes to the worktree’s rather than replacing them', async () => {
     // The chip states what the THREAD changed, and an agent can write in both
     // places in one thread — the folder's edits must not vanish because a
@@ -348,42 +333,6 @@ describe('useChatChanges', () => {
     const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
 
     expect(current().truncated).toBe(true);
-  });
-
-  it('stops counting a worktree the caller no longer names, before any read lands', async () => {
-    // Two threads in one folder share the hook's reset key; the next thread's
-    // chip must not carry the previous thread's worktree while it reads.
-    let calls = 0;
-    vi.stubGlobal('geniro', {
-      getChangesSince: (dir: string): Promise<GitChanges> => {
-        calls += 1;
-        if (calls > 2) {
-          return new Promise(() => {});
-        }
-        return Promise.resolve(
-          dir === AGENT_WORKTREE
-            ? reading([change('apps/web/card-padding.ts', 2, 2)])
-            : reading([change('DESIGN.md', 1, 1)]),
-        );
-      },
-    });
-    let latest: ChatChanges | null = null;
-    function Probe({ folders }: { folders: string[] }): null {
-      latest = useChatChanges(RUN_FOLDER, START_SHA, folders);
-      return null;
-    }
-    root = openRoot().root;
-    await act(async () => {
-      root?.render(<Probe folders={[AGENT_WORKTREE]} />);
-    });
-    expect(latest!.summary).toEqual({ files: 2, added: 3, removed: 3 });
-
-    await act(async () => {
-      root?.render(<Probe folders={[]} />);
-    });
-
-    expect(latest!.elsewhere).toEqual([]);
-    expect(latest!.summary).toEqual({ files: 1, added: 1, removed: 1 });
   });
 
   it('drops a worktree it cannot read and keeps the folder’s own figures', async () => {

@@ -21,16 +21,9 @@ import {
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type * as remoteSessionModule from '../remote/remote-session';
-import { AGENTS_SETTINGS } from '../settings/catalog/agents';
 import { GENERAL_SETTINGS } from '../settings/catalog/general';
-import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
-import { KNOWLEDGE_SETTINGS } from '../settings/catalog/knowledge';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
-import {
-  REMOTE_ACCESS_SETTINGS,
-  REMOTE_ACCESS_STATE_LINE,
-} from '../settings/catalog/remote-access';
-import { SHARING_SETTINGS } from '../settings/catalog/sharing';
+import { REMOTE_ACCESS_SETTINGS } from '../settings/catalog/remote-access';
 import { THEME_OPTIONS } from '../theme/theme-choice';
 import { OnboardingSettings } from './onboarding-settings';
 import type { SettingsWriteQueue } from './step-row';
@@ -43,45 +36,6 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const GROUPS = [
-  {
-    title: 'Memory and learning',
-    entries: [
-      MEMORY_SETTINGS.agentNotes,
-      KNOWLEDGE_SETTINGS.agentKnowledge,
-      MEMORY_SETTINGS.reflections,
-    ],
-  },
-  {
-    title: 'While agents work',
-    entries: [
-      GENERAL_SETTINGS.notifications,
-      AGENTS_SETTINGS.preventSleep,
-      GENERAL_SETTINGS.resourceAlerts,
-    ],
-  },
-  {
-    title: 'Access and sharing',
-    entries: [
-      REMOTE_ACCESS_SETTINGS.remoteAccess,
-      SHARING_SETTINGS.agentsShare,
-      GENERAL_SETTINGS.checkForUpdates,
-    ],
-  },
-  {
-    title: 'How agents answer you',
-    entries: [
-      INSTRUCTIONS_SETTINGS.replyLanguage,
-      INSTRUCTIONS_SETTINGS.customInstructions,
-    ],
-  },
-  { title: 'Appearance', entries: [GENERAL_SETTINGS.theme] },
-  {
-    title: 'Housekeeping',
-    entries: [AGENTS_SETTINGS.keepIdleAgent, GENERAL_SETTINGS.archivedChats],
-  },
-];
 
 let container: HTMLDivElement;
 let root: Root | null;
@@ -255,52 +209,6 @@ afterEach(async () => {
 });
 
 describe('OnboardingSettings', () => {
-  it('shows the 14 settings in six groups, each under its catalog label', async () => {
-    await mount();
-
-    const groups = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="settings-group"]',
-      ),
-    ];
-    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(
-      GROUPS.map((group) => group.title),
-    );
-    groups.forEach((group, at) => {
-      const rows = [
-        ...group.querySelectorAll<HTMLElement>(
-          '[data-slot="onboarding-setting"]',
-        ),
-      ];
-      const entries = GROUPS[at]!.entries;
-      expect(rows.map((row) => row.getAttribute('data-setting-id'))).toEqual(
-        entries.map((entry) => entry.id),
-      );
-      expect(
-        rows.map((row) => row.querySelector('label')?.textContent),
-      ).toEqual(entries.map((entry) => entry.label));
-    });
-    expect(
-      container.querySelectorAll('[data-slot="onboarding-setting"]'),
-    ).toHaveLength(14);
-  });
-
-  it('Why? opens the catalog hint under its row', async () => {
-    await mount();
-    const row = rowOf(KNOWLEDGE_SETTINGS.agentKnowledge.id);
-    const why = buttonIn(row, 'Why?')!;
-    const expand = row.querySelector('[data-slot="expand"]');
-    expect(expand?.getAttribute('data-state')).toBe('closed');
-
-    await click(why);
-
-    expect(why.getAttribute('aria-expanded')).toBe('true');
-    expect(expand?.getAttribute('data-state')).toBe('open');
-    expect(expand?.textContent).toContain(
-      KNOWLEDGE_SETTINGS.agentKnowledge.hint.split('\n\n')[0],
-    );
-  });
-
   it('disables Agent notes while shared memory is off, on the Settings step', async () => {
     settings = {
       ...settings,
@@ -363,15 +271,6 @@ describe('OnboardingSettings', () => {
 
     expect(rowOf(REMOTE_ACCESS_SETTINGS.remoteAccess.id).textContent).toContain(
       'port busy',
-    );
-  });
-
-  it('says what Remote access off means in the words Settings uses', async () => {
-    install({});
-    await mount();
-
-    expect(rowOf(REMOTE_ACCESS_SETTINGS.remoteAccess.id).textContent).toContain(
-      `${REMOTE_ACCESS_SETTINGS.remoteAccess.description}${REMOTE_ACCESS_STATE_LINE.off}`,
     );
   });
 

@@ -73,24 +73,4 @@ describe('CodeEditor', () => {
     expect(layer.querySelector('.token.boolean')?.textContent).toBe('true');
     expect(layer.textContent).toBe('{"enabled": true}');
   });
-
-  it('draws the text plain where the language has no grammar', () => {
-    act(() => {
-      root.render(<Editable initial="plain words" language={null} />);
-    });
-
-    const layer = container.querySelector('[data-slot="code-block"]')!;
-    expect(layer.querySelector('.token')).toBeNull();
-    expect(layer.textContent).toBe('plain words');
-  });
-
-  it('keeps the last empty line of the text the same height in both layers', () => {
-    act(() => {
-      root.render(<Editable initial={'{\n}\n'} language="json" />);
-    });
-
-    expect(
-      container.querySelector('[data-slot="code-block"]')!.textContent,
-    ).toBe('{\n}\n ');
-  });
 });

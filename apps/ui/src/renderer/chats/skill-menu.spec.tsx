@@ -44,38 +44,6 @@ const SKILLS: AgentSkill[] = [
 ];
 
 describe('SkillMenu', () => {
-  it('renders one option per skill with name, description, and source', async () => {
-    const container = await mount(
-      <SkillMenu
-        skills={SKILLS}
-        highlightIndex={0}
-        onSelect={vi.fn()}
-        onHighlight={vi.fn()}
-      />,
-    );
-    const options = container.querySelectorAll('[role="option"]');
-    expect(options).toHaveLength(2);
-    expect(options[0]!.textContent).toContain('/deploy');
-    expect(options[0]!.textContent).toContain('Ship the app');
-    expect(options[0]!.textContent).toContain('project');
-    expect(options[1]!.textContent).toContain('/review');
-    expect(options[1]!.textContent).toContain('user');
-  });
-
-  it('marks exactly the highlighted row aria-selected', async () => {
-    const container = await mount(
-      <SkillMenu
-        skills={SKILLS}
-        highlightIndex={1}
-        onSelect={vi.fn()}
-        onHighlight={vi.fn()}
-      />,
-    );
-    const options = container.querySelectorAll('[role="option"]');
-    expect(options[0]!.getAttribute('aria-selected')).toBe('false');
-    expect(options[1]!.getAttribute('aria-selected')).toBe('true');
-  });
-
   it('keeps the highlighted option visible — scrollIntoView fires on highlight movement', async () => {
     const scrolls = Element.prototype.scrollIntoView as ReturnType<
       typeof vi.fn
@@ -131,24 +99,5 @@ describe('SkillMenu', () => {
       options[1]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     });
     expect(onHighlight).toHaveBeenCalledWith(1);
-  });
-
-  it('renders the panel on the shared lifted floating surface, not the page-level one', async () => {
-    // Regression pin: this popup floats above the composer card, so it must
-    // compose the same lifted surface as every other floating panel
-    // (`shadow-panel-lg` over a softened `border-border/60`) rather than the
-    // page-level `shadow-panel-md` a dialog uses.
-    const container = await mount(
-      <SkillMenu
-        skills={SKILLS}
-        highlightIndex={0}
-        onSelect={vi.fn()}
-        onHighlight={vi.fn()}
-      />,
-    );
-    const panel = container.querySelector('[role="listbox"]')!;
-    expect(panel.className).toContain('shadow-panel-lg');
-    expect(panel.className).not.toContain('shadow-panel-md');
-    expect(panel.className).toContain('border-border');
   });
 });

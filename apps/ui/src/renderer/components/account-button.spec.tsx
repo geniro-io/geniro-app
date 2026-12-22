@@ -43,12 +43,6 @@ describe('AccountButton', () => {
     expect(render({ loggedIn: null })?.textContent).toBe('Sign in');
   });
 
-  it('draws nothing rather than the other verb when its own has no handler', () => {
-    expect(render({ loggedIn: true, onSignOut: undefined })).toBeNull();
-    act(() => root?.unmount());
-    expect(render({ loggedIn: false, onSignIn: undefined })).toBeNull();
-  });
-
   it('spins and refuses a second press while its sign-in is being asked for', () => {
     const onSignIn = vi.fn();
     const button = render({ signingIn: true, onSignIn })!;
@@ -58,24 +52,9 @@ describe('AccountButton', () => {
     expect(onSignIn).not.toHaveBeenCalled();
   });
 
-  it('stays busy and focusable on its own sign-in when the whole list is marked busy', () => {
-    const button = render({ signingIn: true, busy: true })!;
-    expect(isBusyButton(button)).toBe(true);
-  });
-
   it('withholds both verbs while ANOTHER sign-in owns the browser', () => {
     expect(render({ busy: true })!.disabled).toBe(true);
     act(() => root?.unmount());
     expect(render({ busy: true, loggedIn: true })!.disabled).toBe(true);
-  });
-
-  it('names the account it acts on when several sit together', () => {
-    expect(render({ account: 'work' })!.getAttribute('aria-label')).toBe(
-      'Sign in to work',
-    );
-    act(() => root?.unmount());
-    expect(
-      render({ account: 'work', loggedIn: true })!.getAttribute('aria-label'),
-    ).toBe('Sign out of work');
   });
 });

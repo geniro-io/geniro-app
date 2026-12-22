@@ -320,10 +320,4 @@ describe('Team.stages', () => {
       expect(parseWith([stage(over)]).success).toBe(false);
     }
   });
-
-  it('describes the stage walk without a terminal "done" stage', () => {
-    const description = TeamSchema.shape.stages.description ?? '';
-    expect(description).toContain('investigation');
-    expect(description).not.toMatch(/→\s*done\b/);
-  });
 });

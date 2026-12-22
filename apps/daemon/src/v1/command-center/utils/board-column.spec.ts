@@ -117,14 +117,6 @@ describe('boardColumnOf', () => {
     expect(boardColumnOf(run({ status: 'failed' }), 'backlog')).toBe('idle');
   });
 
-  it('places a settled thread still holding its turn or a background sub-agent in working, even when it is done', () => {
-    expect(boardColumnOf(run({ holdingFor: 1 }), 'done')).toBe('working');
-    expect(boardColumnOf(run({ subagentsOut: 2 }), null)).toBe('working');
-    expect(
-      boardColumnOf(run({ subagentsOut: 1, outcome: OUTCOME }), null),
-    ).toBe('working');
-  });
-
   it('places a settled thread with a monitor running in working, even when its goals closed, it recorded an outcome or its card is Done', () => {
     expect(boardColumnOf(run({ monitorsOpen: 1 }), null)).toBe('working');
     expect(

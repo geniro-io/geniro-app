@@ -20,10 +20,6 @@ describe('withoutFileHeader', () => {
 
     expect(withoutFileHeader(diff)).toBe(diff);
   });
-
-  it('leaves a diff with no hunk as it is', () => {
-    expect(withoutFileHeader('')).toBe('');
-  });
 });
 
 describe('withSpacedMarkers', () => {

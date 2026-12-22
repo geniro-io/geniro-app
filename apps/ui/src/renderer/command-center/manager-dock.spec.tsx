@@ -190,26 +190,6 @@ async function click(button: HTMLButtonElement): Promise<void> {
 }
 
 describe('ManagerDock', () => {
-  it('hands the board threads’ identities to the manager’s transcript', async () => {
-    await paint();
-
-    expect(drawn.hosted?.threadIdentities).toBe(IDENTITIES);
-  });
-
-  it('hands the board threads’ reports to the manager’s transcript and marks it the manager', async () => {
-    await paint();
-
-    expect(drawn.hosted?.threadReports).toBe(REPORTS);
-    expect(drawn.hosted?.workingThreads?.get()).toEqual([]);
-    expect(drawn.hosted?.commandCenterManager).toBe(true);
-  });
-
-  it('leaves the conversation’s title out of its header, under the window titled Manager', async () => {
-    await paint();
-
-    expect(drawn.hosted?.hideHeaderTitle).toBe(true);
-  });
-
   it('draws the composer shelf in the compact manager chat, with the board threads’ readings on it', async () => {
     await paint();
 

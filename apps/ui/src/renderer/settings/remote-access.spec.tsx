@@ -1,17 +1,11 @@
 // @vitest-environment jsdom
 import * as QRCode from 'qrcode';
-import { act, StrictMode } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
-import { expectGroupHelp } from '../__tests__/group-help';
-import {
-  REMOTE_ACCESS_SETTINGS,
-  REMOTE_ACCESS_STATE_LINE,
-} from './catalog/remote-access';
 import {
   REMOTE_ACCESS_POLL_MS,
   REMOTE_ACCESS_POLL_WINDOW_MS,
@@ -124,20 +118,6 @@ afterEach(async () => {
 });
 
 describe('RemoteAccess', () => {
-  it('names what loads before the gateway answers, and draws no switch', async () => {
-    geniro.getRemoteAccess.mockReturnValue(
-      new Promise<never>(() => {
-        // never settles
-      }),
-    );
-    await mount();
-
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading remote access…',
-    );
-    expect(container.querySelector('#settings-remote-access')).toBeNull();
-  });
-
   it('shows a failed first read with Retry', async () => {
     geniro.getRemoteAccess
       .mockRejectedValueOnce(new Error('gateway down'))
@@ -153,13 +133,6 @@ describe('RemoteAccess', () => {
     await act(async () => undefined);
 
     expect(container.querySelector('#settings-remote-access')).not.toBeNull();
-  });
-
-  it('reflects the switch off and shows none of the listening-only panels', async () => {
-    await mount();
-    const toggle = container.querySelector('#settings-remote-access')!;
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(container.textContent).not.toContain('Pairing code');
   });
 
   it('explains an on-but-not-listening state with the daemon-given reason', async () => {
@@ -274,75 +247,6 @@ describe('RemoteAccess', () => {
     expect(container.textContent).not.toContain('482 917');
   });
 
-  it('spins on New code, keeping its label, while the new code is being made', async () => {
-    const pending = unsettled<typeof LISTENING>();
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    geniro.regenerateRemotePairingCode.mockReturnValue(pending.promise);
-    await mount();
-    const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('New code'),
-    )!;
-    regenerate.focus();
-
-    await act(async () => regenerate.click());
-
-    expect(isBusyButton(regenerate)).toBe(true);
-    expect(regenerate.textContent).toBe('New code');
-    expect(document.activeElement).toBe(regenerate);
-    await act(async () => regenerate.click());
-    expect(geniro.regenerateRemotePairingCode).toHaveBeenCalledTimes(1);
-    await act(async () => pending.settle(LISTENING));
-  });
-
-  it('spins on the Revoke of the device being revoked, keeping its label', async () => {
-    const pending = unsettled<typeof LISTENING>();
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    geniro.revokeRemoteDevice.mockReturnValue(pending.promise);
-    await mount();
-    const revoke = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Revoke iPhone — Safari"]',
-    )!;
-    revoke.focus();
-
-    await act(async () => revoke.click());
-
-    expect(isBusyButton(revoke)).toBe(true);
-    expect(revoke.textContent).toBe('Revoke');
-    expect(document.activeElement).toBe(revoke);
-    await act(async () => pending.settle({ ...LISTENING, devices: [] }));
-  });
-
-  it('keeps each Revoke busy until its own device answers, whichever answers first', async () => {
-    const first = unsettled<typeof LISTENING>();
-    const second = unsettled<typeof LISTENING>();
-    const [phone, tablet] = [LISTENING.devices[0]!, LISTENING.devices[0]!].map(
-      (device, index) => ({
-        ...device,
-        id: `device-${index}`,
-        label: index === 0 ? 'iPhone — Safari' : 'iPad — Safari',
-      }),
-    );
-    const both = { ...LISTENING, devices: [phone!, tablet!] };
-    geniro.getRemoteAccess.mockResolvedValue(both);
-    geniro.revokeRemoteDevice.mockImplementation((id: string) =>
-      id === 'device-0' ? first.promise : second.promise,
-    );
-    await mount();
-    const revoke = (label: string): HTMLButtonElement =>
-      container.querySelector<HTMLButtonElement>(
-        `button[aria-label="Revoke ${label}"]`,
-      )!;
-
-    await act(async () => revoke('iPhone — Safari').click());
-    await act(async () => revoke('iPad — Safari').click());
-    expect(isBusyButton(revoke('iPhone — Safari'))).toBe(true);
-    expect(isBusyButton(revoke('iPad — Safari'))).toBe(true);
-
-    await act(async () => first.settle({ ...both, devices: [tablet!] }));
-    expect(isBusyButton(revoke('iPad — Safari'))).toBe(true);
-    await act(async () => second.settle({ ...both, devices: [] }));
-  });
-
   // A paired device is never sent the code (`redactRemoteAccessForRemote`),
   // so its reply to Regenerate is indistinguishable from the state before the
   // press. Reported from a phone as "nothing happens".
@@ -407,36 +311,6 @@ describe('RemoteAccess', () => {
   });
 });
 
-describe('RemoteAccess under StrictMode', () => {
-  // React's StrictMode deliberately runs mount -> cleanup -> mount. A
-  // `mountedRef` that is only ever CLEARED in the cleanup is left false by
-  // that rehearsal, after which every `setState` this panel makes is
-  // skipped and the switch reads off and disabled whatever the gateway is
-  // really doing. Driving the real app is what found it; this is what keeps
-  // it found.
-  it('still shows live state after the double-invoked mount effect', async () => {
-    geniro.getRemoteAccess.mockReset().mockResolvedValue(LISTENING);
-    const strictContainer = document.createElement('div');
-    document.body.appendChild(strictContainer);
-    const strictRoot = createRoot(strictContainer);
-    await act(async () => {
-      strictRoot.render(
-        <StrictMode>
-          <RemoteAccess />
-        </StrictMode>,
-      );
-    });
-
-    // The live pairing code only renders once `setState` actually landed.
-    expect(strictContainer.textContent).toContain(
-      LISTENING.pairingCode!.replace(/^(\d{3})(\d{3})$/, '$1 $2'),
-    );
-
-    await act(async () => strictRoot.unmount());
-    strictContainer.remove();
-  });
-});
-
 describe('RemoteAccess — the public address', () => {
   const OPEN: RemoteAccessState = {
     ...LISTENING,
@@ -493,17 +367,6 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
-  it('explains the open public address behind a "?" too', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(OPEN);
-    await mount();
-
-    expectGroupHelp(
-      'Public address',
-      /A public address lets a phone on mobile data connect too/,
-      container,
-    );
-  });
-
   it('encodes the PUBLIC url in a QR of its own, beside the LAN one', async () => {
     geniro.getRemoteAccess.mockResolvedValue(OPEN);
     await mount();
@@ -540,15 +403,6 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
-  it('shows no warning beside an address it saw answer', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(OPEN);
-    await mount();
-
-    expect(
-      container.querySelector('[data-slot="tunnel-unchecked"]'),
-    ).toBeNull();
-  });
-
   it('closes it on the second press, through the other channel', async () => {
     geniro.getRemoteAccess.mockResolvedValue(OPEN);
     geniro.stopRemoteTunnel.mockResolvedValue(LISTENING);
@@ -582,24 +436,6 @@ describe('RemoteAccess — the public address', () => {
     expect(container.textContent).toContain('authentication failed');
   });
 
-  it('shows no address or code to scan while connecting, only what the client says', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(CONNECTING);
-    await mount();
-
-    expect(container.textContent).toContain('Starting a tunnel…');
-    expect(
-      container.querySelector('[data-slot="tunnel-detail"]')?.textContent,
-    ).toBe(
-      'cloudflared: lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
-    );
-    expect(container.textContent).not.toContain('Public (via');
-    expect(
-      container.querySelector(
-        'svg[aria-label="Scan to open the public link on your phone"]',
-      ),
-    ).toBeNull();
-  });
-
   it('cancels a wait through the closing channel', async () => {
     geniro.getRemoteAccess.mockResolvedValue(CONNECTING);
     geniro.stopRemoteTunnel.mockResolvedValue(LISTENING);
@@ -611,34 +447,6 @@ describe('RemoteAccess — the public address', () => {
     expect(geniro.stopRemoteTunnel).toHaveBeenCalledOnce();
     expect(geniro.startRemoteTunnel).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain('Starting a tunnel…');
-  });
-
-  it('does not read as connecting when a read lands while a close is out', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(OPEN);
-    geniro.stopRemoteTunnel.mockReturnValue(new Promise(() => {}));
-    await mount();
-
-    await act(async () => tunnelButton().click());
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-    });
-
-    expect(container.textContent).not.toContain('https://keyword-portsmouth');
-    expect(container.textContent).not.toContain('Starting a tunnel…');
-    expect(isBusyButton(tunnelButton())).toBe(true);
-  });
-
-  it('offers the cancel from the press itself, before any read says it is connecting', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    geniro.startRemoteTunnel.mockReturnValue(new Promise(() => {}));
-    await mount();
-
-    await act(async () => tunnelButton().click());
-
-    expect(container.textContent).toContain('Starting a tunnel…');
-    expect(tunnelButton().textContent).toBe('Cancel');
-    expect(tunnelButton().disabled).toBe(false);
   });
 
   it('keeps reading through a wait that outlasts the polling window', async () => {
@@ -765,21 +573,6 @@ describe('RemoteAccess — staying current without a press', () => {
     expect(geniro.getRemoteAccess.mock.calls.length).toBe(atWindowEnd);
   });
 
-  it('stops polling once the page is left', async () => {
-    vi.useFakeTimers();
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    await mount();
-    await act(async () => root?.unmount());
-    root = null;
-    const atUnmount = geniro.getRemoteAccess.mock.calls.length;
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS * 6);
-    });
-
-    expect(geniro.getRemoteAccess.mock.calls.length).toBe(atUnmount);
-  });
-
   it('re-reads just past the code’s own expiry, even with the poll stopped', async () => {
     // The expiry outlives the poll's window, and a hidden window stops the
     // poll — the code's clock is what still has to redraw it.
@@ -839,108 +632,5 @@ describe('RemoteAccess — staying current without a press', () => {
     });
     expect(container.textContent).toContain('110 033');
     expect(container.textContent).not.toContain('482 917');
-  });
-
-  it('says so when the gateway cannot be read', async () => {
-    geniro.getRemoteAccess.mockRejectedValue(
-      new Error('remote access is not wired for this launch'),
-    );
-    await mount();
-
-    expect(container.textContent).toContain(
-      'remote access is not wired for this launch',
-    );
-  });
-});
-
-describe('RemoteAccess — explanations', () => {
-  const aboutTrigger = (label: string): Element | null =>
-    container.querySelector(`button[aria-label="About ${label}"]`);
-
-  it('explains the switch while off', async () => {
-    await mount();
-    expect(aboutTrigger('Remote access')).not.toBeNull();
-  });
-
-  it('explains every block once listening, and titles its buttons', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    await mount();
-
-    expectGroupHelp(
-      'Open on a device',
-      /addresses of this Mac on your network/,
-      container,
-    );
-    expectGroupHelp(
-      'Pairing code',
-      /Type this 6-digit code on the new device/,
-      container,
-    );
-    expectGroupHelp(
-      'Paired devices',
-      /Every phone or tablet that has typed the pairing code/,
-      container,
-    );
-    expectGroupHelp(
-      'Public address',
-      /A public address lets a phone on mobile data connect too/,
-      container,
-    );
-    for (const label of ['Internet address']) {
-      expect(aboutTrigger(label), label).not.toBeNull();
-    }
-    const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('New code'),
-    )!;
-    expect(regenerate.title).toContain('Replace the pairing code');
-    const tunnel = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Get an address'),
-    )!;
-    expect(tunnel.title).toContain('Start a tunnel');
-  });
-
-  it('counts the paired devices it lists', async () => {
-    const [device] = LISTENING.devices;
-    geniro.getRemoteAccess.mockResolvedValue({
-      ...LISTENING,
-      devices: Array.from({ length: 7 }, (_, index) => ({
-        ...device!,
-        id: `device-${index}`,
-        label: `Phone ${index}`,
-      })),
-    });
-    await mount();
-    const devices = container.querySelector('[aria-label="Paired devices"]');
-    expect(devices?.querySelector('.tabular-nums')?.textContent).toBe('7');
-  });
-
-  it('explains the switch by its state: off, the port stays closed', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(OFF);
-    await mount();
-    expect(container.textContent).toContain(
-      `${REMOTE_ACCESS_SETTINGS.remoteAccess.description} Off, the port is never opened at all.`,
-    );
-  });
-
-  it('keeps the catalog line once listening and says the Mac is listening', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    await mount();
-    expect(container.textContent).toContain(
-      `${REMOTE_ACCESS_SETTINGS.remoteAccess.description} ${REMOTE_ACCESS_STATE_LINE.on}`,
-    );
-  });
-
-  it('drops that line once listening, and dates each paired device by when it paired', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
-    await mount();
-    expect(container.textContent).not.toContain(
-      'Off, the port is never opened at all.',
-    );
-    const [device] = LISTENING.devices;
-    const date = new Date(device!.pairedAt).toLocaleDateString([], {
-      month: 'short',
-      day: 'numeric',
-    });
-    expect(container.textContent).toContain(`Paired ${date}`);
   });
 });

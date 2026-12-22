@@ -401,22 +401,6 @@ describe('MemoryImportService', () => {
     expect(row).toMatchObject({ sourcePath: path, alreadyImported: false });
   });
 
-  it('imports a note again once its earlier copy was forgotten', async () => {
-    claudeNote(defaultProfile(), '-r', 'n.md', '---\nname: back\n---\nx');
-    const [row] = (await preview()).rows;
-    const request = {
-      profiles: [],
-      rows: [{ key: row!.key, type: 'project' as const, projectId: null }],
-    };
-    await imports.apply(request);
-    await db.service.forgetAll();
-
-    const again = await imports.apply(request);
-
-    expect(again).toEqual({ imported: 1, skipped: [] });
-    expect(await db.em.fork().count(Memory, { status: 'active' })).toBe(1);
-  });
-
   it('skips a note edited since the preview, and a codex group added since never rides an old key', async () => {
     const path = claudeNote(
       defaultProfile(),

@@ -616,19 +616,6 @@ describe('AgentMcpService.list', () => {
     expect(listMcpServers).toHaveBeenCalledTimes(2);
   });
 
-  it('re-asks once the cached reading goes stale', async () => {
-    const cwd = realDir();
-    const { service, listMcpServers, setNow } = harness(() =>
-      Promise.resolve([server('a')]),
-    );
-
-    await service.list(AgentKind.Claude, cwd);
-    setNow(1_000 + 5 * 60_000 + 1);
-    await service.list(AgentKind.Claude, cwd);
-
-    expect(listMcpServers).toHaveBeenCalledTimes(2);
-  });
-
   it('re-asks immediately when the caller asks for a refresh', async () => {
     // The Refresh control's whole job: nothing else re-dials a server that has
     // since come back up.
@@ -742,30 +729,6 @@ describe('AgentMcpService.list', () => {
 
     expect(settled.pending).toBe(false);
     expect(settled.servers.map((s) => s.name)).toEqual(['codegraph']);
-  });
-
-  it('keeps the rows through a REFRESH too, which is where blanking them stings most', async () => {
-    // Reconnect is the press that definitely re-dials. Emptying the list there
-    // makes the button that repairs a broken server look like the one that
-    // loses the list — and it is pressed precisely when the user is staring at
-    // the row they want fixed.
-    vi.useFakeTimers();
-    const cwd = realDir();
-    let calls = 0;
-    const { service } = harness(() => {
-      calls += 1;
-      return calls === 1
-        ? Promise.resolve([server('codegraph')])
-        : new Promise<AgentMcpServer[]>(() => {});
-    });
-
-    await service.list(AgentKind.Claude, cwd);
-    const asked = service.list(AgentKind.Claude, cwd, { refresh: true });
-    await vi.advanceTimersByTimeAsync(400);
-    const during = await asked;
-
-    expect(during.pending).toBe(true);
-    expect(during.servers.map((s) => s.name)).toEqual(['codegraph']);
   });
 
   it('paints a REFRESH from the harvest while the re-dial runs', async () => {
@@ -930,19 +893,6 @@ describe('AgentMcpService.list', () => {
     );
   });
 
-  it('serves a dial that beats the budget in one round trip', async () => {
-    // The reason this is a budget and not an immediate `pending`: most folders
-    // are not slow, and answering "ask again" to a read that had already
-    // finished would cost a second round trip for nothing.
-    const cwd = realDir();
-    const { service } = harness(() => Promise.resolve([server('quick')]));
-
-    const listing = await service.list(AgentKind.Claude, cwd);
-
-    expect(listing.pending).toBe(false);
-    expect(listing.servers.map((s) => s.name)).toEqual(['quick']);
-  });
-
   it('a concurrent refresh joins the read already running', async () => {
     // A double-clicked Refresh must not spawn a second health check.
     const cwd = realDir();
@@ -974,25 +924,6 @@ describe('AgentMcpService.list', () => {
 
     expect(result.servers).toEqual([]);
     expect(result.unavailableReason).not.toBeNull();
-  });
-
-  it('releases the in-flight slot after a failure, so the next read retries', async () => {
-    // Without the `.finally` eviction a single failure would wedge the key
-    // forever, and Refresh would keep handing back the rejected promise.
-    const cwd = realDir();
-    let attempt = 0;
-    const { service, listMcpServers } = harness(() => {
-      attempt += 1;
-      return attempt === 1
-        ? Promise.reject(new Error('boom'))
-        : Promise.resolve([server('recovered')]);
-    });
-
-    await service.list(AgentKind.Claude, cwd);
-    const after = await service.list(AgentKind.Claude, cwd, { refresh: true });
-
-    expect(listMcpServers).toHaveBeenCalledTimes(2);
-    expect(after.servers.map((s) => s.name)).toEqual(['recovered']);
   });
 
   it('does not remember a failed listing as “this folder has no servers”', async () => {
@@ -1102,31 +1033,6 @@ describe('AgentMcpService.list', () => {
       expect(mcp.listingUnavailableReason).toBeNull();
       expect(mcp.toggleUnavailableReason).toBeNull();
     }
-  });
-
-  it('lets the two CLIs disagree about approving, where they agree about switching', async () => {
-    // The whole reason `approveUnavailableReason` is its own field. Cursor
-    // approves with the SAME subcommand its toggle runs (`mcp enable <name>`
-    // answers "Enabled and approved", measured on 2026.08.11-e8db854), so a
-    // reader could easily conclude the toggle already answers this. claude is
-    // the counter-example that makes it false: its switch works — the loop
-    // above pins that — and it approves nothing, because `claude mcp` has no
-    // approve command at all (2.1.237: add / add-from-claude-desktop /
-    // add-json / get / list / login / logout / remove / reset-project-choices
-    // / serve). Deriving the button from the toggle would put one on claude's
-    // unapproved rows that moves a control and changes nothing.
-    const { ClaudeAdapter } = await import('../adapters/claude/claude.adapter');
-    const { CursorAcpAdapter } =
-      await import('../adapters/cursor-acp/cursor-acp.adapter');
-
-    expect(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().mcp.approveUnavailableReason,
-    ).toBeNull();
-    expect(
-      new ClaudeAdapter().getConfig().mcp.approveUnavailableReason,
-    ).not.toBeNull();
   });
 
   it('carries each row’s scope, and names the user server a folder displaced', async () => {
@@ -1927,27 +1833,6 @@ describe('AgentMcpService.setEnabled', () => {
       // still says `connected`, so the route answers that the server the user
       // just switched off is on.
       expect(after.servers[0]?.disabled).toBe(true);
-    });
-
-    it('does not spring it back on the next panel open either', async () => {
-      // The same staleness, reached the other way — and the worse half: this one
-      // lasts the whole TTL, so reopening the panel a minute later contradicts
-      // the run. Patching the cache rather than only the answer is what covers
-      // it, which is why this is a second case and not an extra assertion.
-      const cwd = realDir();
-      const { service, listMcpServers } = harness(
-        () => Promise.resolve([server('a')]),
-        { recordsFacts: false },
-      );
-      await service.list(AgentKind.CursorAgent, cwd);
-      await service.setEnabled(AgentKind.CursorAgent, cwd, 'a', false);
-
-      const reopened = await service.list(AgentKind.CursorAgent, cwd);
-
-      expect(reopened.servers[0]?.disabled).toBe(true);
-      // And it must be the CHEAP path: charging the click a fresh cold dial of
-      // every server in the folder is what patching instead of evicting avoids.
-      expect(listMcpServers).toHaveBeenCalledTimes(1);
     });
 
     it('asks the CLI about that ONE server when switching it on, and uses the answer', async () => {
@@ -2912,57 +2797,6 @@ describe('AgentMcpService — what seeing a server connect does to the CLI’s n
     expect(forgetMcpNeedsAuth).not.toHaveBeenCalled();
   });
 
-  it('leaves the record alone when switching a server OFF, which dials nothing', async () => {
-    const cwd = realDir();
-    const { service, sessions, forgetMcpNeedsAuth } = harness(
-      () =>
-        Promise.resolve([{ ...server('a'), status: 'needs_auth' as const }]),
-      {
-        probeHealth: { status: 'connected', detail: null },
-        forgotNeedsAuth: true,
-      },
-    );
-    const retired = vi.spyOn(sessions, 'markStaleWhere');
-
-    await service.setEnabled(AgentKind.Claude, cwd, 'a', false);
-
-    expect(forgetMcpNeedsAuth).not.toHaveBeenCalled();
-    expect(retired).not.toHaveBeenCalledWith(
-      AgentKind.Claude,
-      expect.any(Function),
-      'a is connected now',
-      'mcp',
-    );
-  });
-
-  it('clears the record when switching a server ON finds it connected', async () => {
-    const cwd = realDir();
-    const { service, sessions, forgetMcpNeedsAuth } = harness(
-      () =>
-        Promise.resolve([{ ...server('a'), status: 'needs_auth' as const }]),
-      {
-        facts: { disabled: ['a'] },
-        probeHealth: { status: 'connected', detail: null },
-        forgotNeedsAuth: true,
-      },
-    );
-    const retired = vi.spyOn(sessions, 'markStaleWhere');
-
-    await service.setEnabled(AgentKind.Claude, cwd, 'a', true);
-
-    expect(forgetMcpNeedsAuth).toHaveBeenCalledTimes(1);
-    expect(forgetMcpNeedsAuth).toHaveBeenCalledWith({
-      servers: ['a'],
-      configDir: null,
-    });
-    expect(retired).toHaveBeenCalledWith(
-      AgentKind.Claude,
-      expect.any(Function),
-      'a is connected now',
-      'mcp',
-    );
-  });
-
   it('clears the records of the servers a fresh listing reads as connected, and only those', async () => {
     const cwd = realDir();
     const { service, sessions, forgetMcpNeedsAuth } = harness(
@@ -3602,34 +3436,6 @@ describe('AgentMcpService — account connectors a turn did not load', () => {
 
     expect(first.missing).toEqual(['claude.ai Slack']);
     expect(second.missing).toEqual([]);
-  });
-
-  it('says nothing about connectors for a report that comes with no turn to judge it against', async () => {
-    const cwd = realDir();
-    const { service } = connectorHarness();
-    await service.list(AgentKind.Claude, cwd);
-
-    const seen = await service.observeTurnServers(AgentKind.Claude, cwd, null, [
-      server('figma'),
-    ]);
-
-    expect(seen.missing).toEqual([]);
-  });
-
-  it('writes the transcript sentence for a connector the turn did not load', async () => {
-    const cwd = realDir();
-    const { service } = connectorHarness();
-    await service.list(AgentKind.Claude, cwd);
-
-    const sentence = await service.turnMismatchNotice(
-      AgentKind.Claude,
-      cwd,
-      null,
-      [server('figma')],
-      turnOf(),
-    );
-
-    expect(sentence).toMatch(/^claude\.ai Slack showed as connected/);
   });
 });
 

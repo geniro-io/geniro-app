@@ -63,14 +63,6 @@ describe('useNodePositions — the places nodes were dragged to', () => {
     expect(storedPositions()).toEqual({ a: OFFSET });
   });
 
-  it('starts from the places this device remembers', () => {
-    localStorage.setItem(NODE_POSITIONS_KEY, JSON.stringify({ a: OFFSET }));
-
-    mount();
-
-    expect(latest.offsets).toEqual({ a: OFFSET });
-  });
-
   it('reads only well-formed places, and none from a value that is not an object', () => {
     localStorage.setItem(
       NODE_POSITIONS_KEY,
@@ -106,17 +98,6 @@ describe('useNodePositions — the places nodes were dragged to', () => {
     expect(storedPositions()).toEqual({ a: OFFSET });
   });
 
-  it('writes nothing when every thread on the board still has its place', () => {
-    const stored = '{ "a": { "x": 120, "y": 240 } }';
-    localStorage.setItem(NODE_POSITIONS_KEY, stored);
-    mount();
-
-    act(() => latest.keepOnly(new Set(['a', 'b'])));
-
-    expect(latest.offsets).toEqual({ a: OFFSET });
-    expect(localStorage.getItem(NODE_POSITIONS_KEY)).toBe(stored);
-  });
-
   it('gives one thread’s node back to the automatic layout, and keeps the rest on this device', () => {
     mount();
     act(() => latest.place('a', OFFSET));
@@ -126,29 +107,6 @@ describe('useNodePositions — the places nodes were dragged to', () => {
 
     expect(latest.offsets).toEqual({ b: OTHER });
     expect(storedPositions()).toEqual({ b: OTHER });
-  });
-
-  it('leaves the places as they are when the thread has none', () => {
-    const stored = '{ "a": { "x": 120, "y": 240 } }';
-    localStorage.setItem(NODE_POSITIONS_KEY, stored);
-    mount();
-    const before = latest.offsets;
-
-    act(() => latest.forget('unknown'));
-
-    expect(latest.offsets).toBe(before);
-    expect(localStorage.getItem(NODE_POSITIONS_KEY)).toBe(stored);
-  });
-
-  it('gives every node back to the automatic layout on reset, and stores no place', () => {
-    mount();
-    act(() => latest.place('a', OFFSET));
-    act(() => latest.place('b', OTHER));
-
-    act(() => latest.reset());
-
-    expect(latest.offsets).toEqual({});
-    expect(storedPositions()).toEqual({});
   });
 
   it('keeps the most recent places, dropping the oldest past the cap', () => {

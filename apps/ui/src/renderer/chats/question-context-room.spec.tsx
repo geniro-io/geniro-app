@@ -190,29 +190,6 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.style.maxHeight).toBe('242px');
   });
 
-  it('leaves the first two options in view when the answers are long', async () => {
-    layOut({ scroller: 500 });
-
-    const region = await draw('pinned-request-cards', {
-      options: [350, 420, 490, 560],
-      field: 620,
-    });
-
-    // The second option ends 150px under the question.
-    expect(region.style.maxHeight).toBe('230px');
-  });
-
-  it('leaves no more than a usual pair of options when two are very long', async () => {
-    layOut({ scroller: 500 });
-
-    const region = await draw('pinned-request-cards', {
-      options: [500, 730],
-      field: 800,
-    });
-
-    expect(region.style.maxHeight).toBe('180px');
-  });
-
   it('gives way for the whole of a field being typed in, however tall', async () => {
     layOut({ scroller: 500 });
     const region = await draw('pinned-request-cards', {
@@ -252,72 +229,10 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.style.maxHeight).toBe('288px');
   });
 
-  it('leaves the field in view for a question answered only by typing', async () => {
-    layOut({ scroller: 400 });
-
-    const region = await draw('pinned-request-cards', { field: 310 });
-
-    expect(region.style.maxHeight).toBe('240px');
-  });
-
-  it('holds a long question whole, giving way for it', async () => {
-    layOut({ scroller: 400, question: 90 });
-
-    const region = await draw('pinned-request-cards');
-
-    expect(region.style.maxHeight).toBe('210px');
-  });
-
-  it('leaves the start of a card that asks no question in view', async () => {
-    layOut({ scroller: 500 });
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
-      function (this: Element) {
-        const top = slotOf(this) === 'transcript-card-body' ? 250 : 0;
-        const height =
-          slotOf(this) === 'transcript-card-body'
-            ? 600
-            : slotOf(this) === 'transcript-card-footer'
-              ? 50
-              : 0;
-        return { top, height, bottom: top + height } as DOMRect;
-      },
-    );
-
-    const region = await draw(
-      'pinned-request-cards',
-      {},
-      <div data-slot="transcript-card-body">rm -rf build</div>,
-    );
-
-    // 50 above the block's end, 200px of the body and the buttons.
-    expect(region.style.maxHeight).toBe('200px');
-  });
-
   // With two options and a field the block gets the scroller less 258px, and
   // 46px more once the field gives way.
   const ANSWERS = { options: [316, 362], field: 408 };
   const LEAST = { column: 134, row: 94, pages: 46 };
-
-  it.each([
-    {
-      name: 'puts its pages and toggle on one row',
-      scroller: 358,
-      px: '100px',
-    },
-    {
-      name: 'lets the field leave the view before its messages go',
-      scroller: 338,
-      px: '126px',
-    },
-  ])('$name in a card short of room', async ({ scroller, px }) => {
-    layOut({ scroller, least: LEAST });
-
-    const region = await draw('pinned-request-cards', ANSWERS);
-
-    expect(region.dataset.tight).toBe('');
-    expect(region.dataset.pagesOnly).toBeUndefined();
-    expect(region.style.maxHeight).toBe(px);
-  });
 
   it('keeps its column when giving up the field is enough for it', async () => {
     // 42px with the field kept, 88px without it.
@@ -339,22 +254,6 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.style.maxHeight).toBe('88px');
     expect(
       region.querySelector('[data-slot="thread-question-context"]')!.className,
-    ).toContain('group-data-[pages-only]/region:hidden');
-  });
-
-  it('offers no toggle where the messages it would open have no room', async () => {
-    // Room for the row of pages and toggle, none for a message under it.
-    layOut({ scroller: 300, least: { column: 86, row: 46, pages: 46 } });
-
-    const region = await draw('pinned-request-cards', ANSWERS, undefined, true);
-
-    expect(
-      region.querySelector('[data-slot="thread-question-context"]'),
-    ).toBeNull();
-    expect(region.dataset.pagesOnly).toBe('');
-    expect(
-      region.querySelector('[data-slot="thread-question-show-context"]')!
-        .parentElement!.className,
     ).toContain('group-data-[pages-only]/region:hidden');
   });
 

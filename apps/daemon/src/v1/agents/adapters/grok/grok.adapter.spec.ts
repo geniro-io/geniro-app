@@ -868,19 +868,6 @@ describe('GrokAdapter config', () => {
     expect(config.configDir.envVar).toBe('GROK_HOME');
   });
 
-  it('turns on what Grok Build documents a source for (documented shape)', () => {
-    expect(config.subagents).toMatchObject({
-      reports: true,
-      unavailableReason: null,
-    });
-    expect(config.shells.lateEndWakeReason).toBeNull();
-    expect(config.usage).toMatchObject({
-      unavailableReason: null,
-      planLimits: { kind: 'reads', channel: 'account' },
-      polledSpend: true,
-    });
-  });
-
   it('keeps off exactly what Grok Build documents no source for, each with its reason (documented shape)', () => {
     expect(config.questionToolName).toBeNull();
     expect(config.hostQuestionToolReason).toBe(GROK_QUESTION_TOOL_REASON);

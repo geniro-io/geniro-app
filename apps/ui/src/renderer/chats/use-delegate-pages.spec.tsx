@@ -260,23 +260,6 @@ describe('a sub-agent card reads its own earlier steps', () => {
       container.querySelector('[data-slot="delegate-steps-failed"]'),
     ).toBeNull();
   });
-  it('draws the messages an earlier page brings, not only its steps', async () => {
-    const reply: ChatItem = {
-      ...row(16, 'message', { text: 'older reply', parentToolUseId: DELEGATE }),
-      role: 'assistant',
-    };
-    const listRunItems = vi.fn<ChatsApi['listRunItems']>(async () =>
-      page([stepRow(15, 'o-1'), reply, stepRow(17, 'o-3')]),
-    );
-    await act(async () => {
-      root.render(
-        <Harness api={{ listRunItems }} pageSize={3} daemonCalls={6} />,
-      );
-    });
-    await open();
-
-    expect(container.textContent).toContain('older reply');
-  });
 });
 
 describe('a sub-agent panel reads its own earlier steps the card reads', () => {

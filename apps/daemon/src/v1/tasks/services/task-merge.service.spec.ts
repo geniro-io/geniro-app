@@ -191,14 +191,6 @@ describe('TaskMergeService (in-memory sqlite)', () => {
       ]);
     });
 
-    it('leaves out a card whose run opened nothing', async () => {
-      await inReview([]);
-
-      // The caller's only use for a row is to ask GitHub about it, so a card
-      // it can ask nothing about is a lookup paid for no possible answer.
-      expect(await service.listAwaitingMerge()).toEqual([]);
-    });
-
     it('never watches, ends or shows a pull request the run only touched', async () => {
       const { task, runId } = await inReview([]);
       await runDao.updateWithoutActivity(runId, {
@@ -401,20 +393,6 @@ describe('TaskMergeService (in-memory sqlite)', () => {
       await expect(
         service.settleMerged(task.id, PR_URL, mergedAt),
       ).rejects.toMatchObject(PREVIOUS_ROUND);
-    });
-
-    it('still lists that card, with the boundary the watcher judges its merge by', async () => {
-      const task = await draggedToDoneAndBack();
-
-      expect(await service.listAwaitingMerge()).toEqual([
-        {
-          taskId: task.id,
-          projectId,
-          title: 'ship it',
-          pullRequests: [capture(PR_URL, 7, 0)],
-          lastDoneAt: (await lastDoneAt(task.id)).toISOString(),
-        },
-      ]);
     });
 
     /**

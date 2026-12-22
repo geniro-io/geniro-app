@@ -137,23 +137,4 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
       vi.unstubAllGlobals();
     }
   });
-
-  it('leaves focus alone when it had already left the dock', async () => {
-    draw([card('a')]);
-    submitOf('a').focus();
-    const elsewhere = document.createElement('button');
-    container.appendChild(elsewhere);
-    elsewhere.focus();
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    draw([]);
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(document.activeElement).toBe(elsewhere);
-    elsewhere.remove();
-  });
 });

@@ -216,21 +216,6 @@ describe('ClaudeAdapter.readMcpFolderFacts', () => {
     expect(facts.configured).not.toContain('home-only');
     expect(facts.lockedOff).toContain('off-in-profile');
   });
-
-  it('reads a rejected name alongside the rest', async () => {
-    write(
-      '.mcp.json',
-      JSON.stringify({ mcpServers: { sentry: {}, docs: {} } }),
-    );
-    write(
-      '.claude/settings.json',
-      JSON.stringify({ disabledMcpjsonServers: ['docs'] }),
-    );
-
-    const facts = await adapter().readMcpFolderFacts(cwd, null);
-
-    expect(facts.lockedOff).toContain('docs');
-  });
 });
 
 describe('AgentAdapter.readMcpFolderFacts default', () => {

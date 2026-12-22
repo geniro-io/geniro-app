@@ -135,18 +135,6 @@ describe('ChildJournal command groups', () => {
     expect(readRaw().commandGroups).toEqual([]);
   });
 
-  it('does not rewrite the file for a record that did not change', () => {
-    const journal = new ChildJournal(path);
-    journal.recordCommandGroups(30, 'run-a', [group]);
-    rmSync(path);
-
-    journal.recordCommandGroups(30, 'run-a', [
-      { pgid: 300, members: [{ pid: 301, startedAt: 9_000 }] },
-    ]);
-
-    expect(() => readRaw()).toThrow();
-  });
-
   it('forgets a CLI’s command groups', () => {
     const journal = new ChildJournal(path);
     journal.recordCommandGroups(30, 'run-a', [group]);

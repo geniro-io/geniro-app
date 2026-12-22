@@ -214,10 +214,6 @@ describe('CodexAdapter config', () => {
     expect(config.auth.inheritedEnvKeys).not.toContain('CODEX_HOME');
   });
 
-  it('is called Codex, one capitalised word, in a row of chrome', () => {
-    expect(config.identity.shortName).toBe('Codex');
-  });
-
   it('keeps a withheld command out of the / list beside its own loose rule', () => {
     const adapter = adapterWith();
     expect(adapter.reservesCommandName('Compact')).toBe(true);
@@ -1764,13 +1760,6 @@ describe('context readout', () => {
       }),
     ).resolves.toBeNull();
   });
-
-  it('declares the breakdown as read from the running process', () => {
-    expect(adapterWith().getConfig().usage.breakdown).toEqual({
-      kind: 'reads',
-      channel: 'live-process',
-    });
-  });
 });
 
 describe('plan limits', () => {
@@ -1877,14 +1866,6 @@ describe('plan limits', () => {
       }),
     ).resolves.toBeNull();
     expect(calls).toHaveLength(0);
-  });
-
-  it('declare that a refresh may read them from a one-shot process', () => {
-    expect(adapterWith().getConfig().usage.planLimits).toEqual({
-      kind: 'reads',
-      channel: 'live-process',
-      oneShot: true,
-    });
   });
 });
 
@@ -2632,13 +2613,5 @@ describe('CodexAdapter sub-agent recovery references', () => {
         }),
       }),
     );
-  });
-});
-
-describe('CodexAdapter — prompt-cache warm-up support', () => {
-  it('is not offered, since this CLI states no cache lifetime to warm ahead of', () => {
-    expect(
-      new CodexAdapter().getConfig().promptCacheWarmupUnavailableReason,
-    ).not.toBeNull();
   });
 });

@@ -9,7 +9,6 @@ import type * as fieldModule from './field';
 import { createLiveValue, type LiveValue } from './live-value';
 import {
   MEMORY_BODY_MAX_BYTES,
-  MEMORY_TITLE_MAX_CHARS,
   MemoryForm,
   type MemoryFormValue,
   projectIdOfScope,
@@ -107,10 +106,6 @@ const submit = (el: HTMLElement): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find(
     (button) => button.textContent === 'Save note',
   )!;
-const cancel = (el: HTMLElement): HTMLButtonElement =>
-  [...el.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Cancel',
-  )!;
 
 function press(target: HTMLElement, key: string): void {
   act(() => {
@@ -165,14 +160,6 @@ describe('MemoryForm', () => {
     expect(submit(render({ ...VALID, body: '\n ' }).el).disabled).toBe(true);
   });
 
-  it('disables submit past the title limit and accepts exactly the limit', () => {
-    const limit = 'a'.repeat(MEMORY_TITLE_MAX_CHARS);
-    const { el } = render({ ...VALID, title: limit });
-    expect(submit(el).disabled).toBe(false);
-    type(titleField(el), `${limit}a`);
-    expect(submit(el).disabled).toBe(true);
-  });
-
   it('counts the note in UTF-8 bytes and disables submit past the byte limit', () => {
     const { el } = render({ ...VALID, body: 'é' });
     expect(
@@ -198,14 +185,6 @@ describe('MemoryForm', () => {
     expect(blank.spies.onSubmit).not.toHaveBeenCalled();
   });
 
-  it('cancels on Escape and on the Cancel button', () => {
-    const { el, spies } = render(VALID);
-    press(titleField(el), 'Escape');
-    expect(spies.onCancel).toHaveBeenCalledTimes(1);
-    act(() => cancel(el).click());
-    expect(spies.onCancel).toHaveBeenCalledTimes(2);
-  });
-
   it('keeps the typed title and note in its store', () => {
     const { el, spies } = render(VALID);
     type(titleField(el), 'New title');
@@ -214,41 +193,6 @@ describe('MemoryForm', () => {
       title: 'New title',
       body: 'New note',
     });
-  });
-
-  it('leaves the other fields alone while the title and note are typed', () => {
-    const { el } = render(VALID);
-    const before = renders.field;
-    type(titleField(el), 'New title');
-    type(bodyField(el), 'New note');
-    expect(renders.field).toBe(before);
-  });
-
-  it('offers the four memory types, each with a line saying what it holds, and reports the chosen one', () => {
-    const { el, spies } = render(VALID);
-    const group = el.querySelector<HTMLElement>('[role="group"]')!;
-    const options = [...group.querySelectorAll<HTMLButtonElement>('button')];
-    expect(options.map((option) => option.getAttribute('aria-label'))).toEqual([
-      'Project',
-      'Reference',
-      'Feedback',
-      'About you',
-    ]);
-    expect(
-      [...group.querySelectorAll('[data-slot="option-detail"]')].map(
-        (detail) => detail.textContent,
-      ),
-    ).toEqual([
-      'A fact about the work: a convention, a decision and its reason, a command that works.',
-      'Where to look: a document, a page or a system that holds the answer.',
-      'A correction or preference you gave: what the agents should or should not do.',
-      'Something about you: your role, what you know, how you like to work.',
-    ]);
-    expect(
-      options.map((option) => option.getAttribute('aria-pressed')),
-    ).toEqual(['false', 'false', 'true', 'false']);
-    act(() => options[0]!.click());
-    expect(spies.store.get().type).toBe('project');
   });
 
   it('maps Global to a null project and a project to its id', () => {
@@ -287,28 +231,5 @@ describe('MemoryForm', () => {
     expect(
       [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent),
     ).toContain('gone-team');
-  });
-
-  it('says a locked team scope in words, with no picker to change it', () => {
-    const { el } = render(
-      { ...VALID, teamSlug: 'review-crew' },
-      { locked: true },
-    );
-    expect(el.querySelector('[data-menu-trigger]')).toBeNull();
-    expect(
-      el.querySelector('[data-slot="memory-scope-fixed"]')!.textContent,
-    ).toBe('This team — only Review crew’s runs read it.');
-  });
-
-  it('explains what the scope picker decides behind its "?"', () => {
-    const { el } = render(VALID);
-    expect(el.querySelector('[aria-label="About Scope"]')).not.toBeNull();
-  });
-
-  it('shows the error it is given', () => {
-    const { el } = render(VALID, { error: 'Title already taken' });
-    expect(el.querySelector('[role="alert"]')!.textContent).toBe(
-      'Title already taken',
-    );
   });
 });

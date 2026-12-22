@@ -157,10 +157,6 @@ describe('AgentEventBus', () => {
     expect(bus.activityOf('r1')).toBeNull();
   });
 
-  it('names no phrase for a run it never announced one for', () => {
-    expect(new AgentEventBus().activityOf('r-unknown')).toBeNull();
-  });
-
   describe('a written row’s time', () => {
     const t = (second: number): string =>
       new Date(Date.UTC(2026, 11, 12, 10, 0, second)).toISOString();

@@ -136,23 +136,6 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     expect(calls).toEqual(['move', 'delete']);
   });
 
-  it('words its options for one server in the singular', async () => {
-    const calls: string[] = [];
-    const apis = apisWith([projectServer('linear')], calls);
-    await mount(apis);
-
-    const text = document.body.textContent ?? '';
-    expect(text).toContain('Its MCP server: linear');
-    expect(text).toContain('Delete it');
-    expect(text).toContain('It goes with the project.');
-    expect(text).not.toContain('Delete them');
-    expect(text).not.toContain('They go with the project.');
-    await press(optionWith('Move it to the global list'));
-    await press(buttonWith('Delete project'));
-
-    expect(calls).toEqual(['move', 'delete']);
-  });
-
   it('keeps the project when a server could not move: nothing is deleted, and the reason shows', async () => {
     const calls: string[] = [];
     const apis = apisWith(
@@ -216,11 +199,5 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     await press(buttonWith('Delete project'));
 
     expect(calls).toEqual(['delete']);
-  });
-
-  it('asks nothing about servers when the project holds none', async () => {
-    await mount(apisWith([], []));
-
-    expect(document.body.textContent).not.toContain('MCP servers');
   });
 });

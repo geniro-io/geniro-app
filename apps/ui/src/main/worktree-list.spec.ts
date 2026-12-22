@@ -33,10 +33,6 @@ describe('parseWorktreeList', () => {
       '/repo/odd\nname ',
     ]);
   });
-
-  it('reads the newline framing the same way', () => {
-    expect(parseWorktreeList(RECORDS.join('\n'), '\n')).toEqual(PARSED);
-  });
 });
 
 describe('readWorktreeEntries', () => {

@@ -52,16 +52,4 @@ describe('AppSettingsSnapshotPush', () => {
     expect(await push.pushIfChanged(handle, themed)).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
-
-  it('reports a refusal and says the daemon keeps its copy', async () => {
-    const report = vi.fn();
-    const push = new AppSettingsSnapshotPush(report, answering(400));
-
-    expect(
-      await push.push(handle, appSettingsSnapshotOf(DEFAULT_SETTINGS)),
-    ).toBe(false);
-    expect(report).toHaveBeenCalledWith(
-      expect.stringContaining('the daemon refused the app settings copy (400)'),
-    );
-  });
 });

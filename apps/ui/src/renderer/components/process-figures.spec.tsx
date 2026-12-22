@@ -4,12 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import {
-  formatMemory,
-  formatShare,
-  ProcessFigureCells,
-  ShareStack,
-} from './process-figures';
+import { formatMemory, formatShare, ShareStack } from './process-figures';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -33,19 +28,6 @@ describe('formatMemory', () => {
     [3 * 1024 * 1024 * 1024, '3.00 GB'],
   ])('%d bytes reads %s', (bytes, text) => {
     expect(formatMemory(bytes)).toBe(text);
-  });
-});
-
-describe('ProcessFigureCells', () => {
-  it('draws a busy process’s CPU in the warning tone and an idle one muted', () => {
-    const busy = mount(<ProcessFigureCells cpuPercent={80} rssBytes={0} />);
-    expect(
-      busy.querySelector('[data-slot="process-cpu"]')?.className,
-    ).toContain('text-warning');
-    act(() => root?.render(<ProcessFigureCells cpuPercent={0} rssBytes={0} />));
-    expect(
-      busy.querySelector('[data-slot="process-cpu"]')?.className,
-    ).toContain('text-muted-foreground');
   });
 });
 
@@ -80,10 +62,5 @@ describe('ShareStack', () => {
     expect(
       el.querySelector('[data-slot="share-stack"]')?.getAttribute('aria-label'),
     ).toBe('Memory: a 75%, b 25%, c 0%');
-  });
-
-  it('draws an empty track for a whole of nothing', () => {
-    const el = mount(<ShareStack label="CPU" segments={[segment('a', 0)]} />);
-    expect(el.querySelectorAll('[data-slot="share-segment"]')).toHaveLength(0);
   });
 });

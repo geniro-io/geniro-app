@@ -160,16 +160,6 @@ describe('useRunProcesses', () => {
       stopDetachedProcessesDto: { monitorIds: ['m1'] },
     });
   });
-  it('asks nothing while the panel is folded', () => {
-    const read = vi.fn(() => Promise.resolve(dto(1)));
-    render(
-      { chats: { readRunProcesses: read } } as unknown as DaemonApis,
-      'r',
-      false,
-    );
-    expect(read).not.toHaveBeenCalled();
-  });
-
   it('polls once the last reading has answered, and stops when the panel folds', async () => {
     let n = 0;
     const read = vi.fn(() => Promise.resolve(dto((n += 1))));

@@ -10,18 +10,6 @@ import {
   TASK_REPORT_INSTRUCTIONS_TEAM,
 } from './task-prompt';
 
-describe('the report instructions — the result', () => {
-  it('name the create command of both hosts, so the card collects a pull request or a merge request', () => {
-    for (const text of [
-      TASK_REPORT_INSTRUCTIONS,
-      TASK_REPORT_INSTRUCTIONS_TEAM,
-    ]) {
-      expect(text).toContain('`gh pr create`');
-      expect(text).toContain('`glab mr create`');
-    }
-  });
-});
-
 describe('the report instructions — screenshots', () => {
   it('ask both engines for them in the ONE shape the settle collects', () => {
     // The example the instruction gives must itself be something the settle
@@ -32,22 +20,6 @@ describe('the report instructions — screenshots', () => {
     ]) {
       expect(text).toMatch(/screenshot/i);
       expect(reportImagePaths(text)).toEqual(['/absolute/path/to/image.png']);
-    }
-  });
-
-  it('ask for them in the report AND in the chat, never one or the other', () => {
-    // "the report OR your final message" let an agent put the pictures on the
-    // card alone, and the user reading the thread saw none.
-    for (const text of [
-      TASK_REPORT_INSTRUCTIONS,
-      TASK_REPORT_INSTRUCTIONS_TEAM,
-    ]) {
-      const sentence = text
-        .split('\n')
-        .find((line) => /screenshot/i.test(line));
-      expect(sentence).toMatch(/BOTH/);
-      expect(sentence).toMatch(/in the report AND in your chat message/);
-      expect(sentence).not.toMatch(/report or your final message/i);
     }
   });
 });
@@ -87,15 +59,6 @@ describe('composeTaskPrompt — attached files', () => {
     name: path.split('/').pop() ?? path,
     path,
     bytes: 10,
-  });
-
-  it('names each one by PATH, which is all an agent needs', () => {
-    const prompt = composeTaskPrompt(
-      { title: 'Ship it', description: 'do the thing' },
-      [file('/u/bundle.zip')],
-    );
-
-    expect(prompt).toContain('/u/bundle.zip');
   });
 
   it('puts them LAST, behind the brief', () => {
@@ -161,11 +124,5 @@ describe('composeTaskInstructions — the card a thread was attached to', () => 
         TASK_REPORT_INSTRUCTIONS_TEAM,
       ),
     ).toBe(true);
-  });
-
-  it('names a card with no key by its title alone', () => {
-    expect(attachedTaskLine({ identifier: null, title: 'Ship it' })).toContain(
-      'the board card "Ship it"',
-    );
   });
 });

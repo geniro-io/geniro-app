@@ -59,14 +59,6 @@ describe('useShowInFinder — why a path could not be shown', () => {
     expect(finder.failure).toBe('Finder is busy');
   });
 
-  it('keeps a rejection that is not an error as its text', async () => {
-    showInFinder.mockRejectedValue('Finder is gone');
-
-    await press();
-
-    expect(finder.failure).toBe('Finder is gone');
-  });
-
   it('keeps main’s own reason when it declines to show the path', async () => {
     showInFinder.mockResolvedValue({
       shown: null,

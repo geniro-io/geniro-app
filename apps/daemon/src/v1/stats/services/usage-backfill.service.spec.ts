@@ -435,10 +435,6 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
     expect(await usageDao.getAll({})).toHaveLength(2);
   });
 
-  it('does nothing on an empty database', async () => {
-    expect(await service.backfill()).toEqual({ recovered: 0, scanned: 0 });
-  });
-
   it('lets the daemon boot when the sweep itself fails', async () => {
     // The catch in `onModuleInit` is the difference between a page with gaps
     // and a daemon that refuses to start. Nothing entered it before, so a

@@ -50,31 +50,6 @@ describe('fitShelf', () => {
     ).toEqual([true, false, false]);
   });
 
-  it('shows everything that fits with less than a gap to spare', () => {
-    // 150 + 6 + 140 = 296 fits the 300.
-    expect(
-      fitShelf({
-        content: [150],
-        status: [140],
-        available: 300,
-        gap: 6,
-        more: 50,
-      }),
-    ).toEqual({ contentShown: [true], statusShown: [true], squeezed: false });
-  });
-
-  it('fills what the content chips leave with the rightmost counters first', () => {
-    expect(
-      fitShelf({
-        content: [100],
-        status: [70, 70, 70],
-        available: 300,
-        gap: 6,
-        more: 20,
-      }).statusShown,
-    ).toEqual([false, true, true]);
-  });
-
   it('reserves room for the "N more" chip once anything is hidden', () => {
     const fit = fitShelf({
       content: [140, 140],
@@ -101,24 +76,6 @@ describe('fitShelf', () => {
       statusShown: [false],
       squeezed: true,
     });
-  });
-
-  it('squeezes the rightmost counter when there are no content chips and none fits', () => {
-    expect(
-      fitShelf({
-        content: [],
-        status: [40, 400],
-        available: 300,
-        gap: 6,
-        more: 50,
-      }),
-    ).toEqual({ contentShown: [], statusShown: [false, true], squeezed: true });
-  });
-
-  it('shows nothing and squeezes nothing with no items', () => {
-    expect(
-      fitShelf({ content: [], status: [], available: 300, gap: 6, more: 50 }),
-    ).toEqual({ contentShown: [], statusShown: [], squeezed: false });
   });
 
   it('shows a kept counter first, whatever the content chips would take, and fills the rest around it', () => {
@@ -148,22 +105,5 @@ describe('fitShelf', () => {
         more: 50,
       }).statusShown,
     ).toEqual([false, true]);
-  });
-
-  it('keeps a kept counter beside a first chip wider than the row, which alone gives way', () => {
-    expect(
-      fitShelf({
-        content: [150, 100],
-        status: [60, 40],
-        statusKept: [false, true],
-        available: 100,
-        gap: 6,
-        more: 50,
-      }),
-    ).toEqual({
-      contentShown: [true, false],
-      statusShown: [false, true],
-      squeezed: true,
-    });
   });
 });

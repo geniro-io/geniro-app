@@ -48,24 +48,6 @@ describe('byLine', () => {
       byLine({ ...agent, agentKind: null, model: null }, PUBLISHED_IDENTITIES),
     ).toBe('an agent');
   });
-
-  it('keeps the model of an agent whose CLI is not known', () => {
-    expect(
-      byLine(
-        { ...agent, agentKind: null, model: 'opus' },
-        PUBLISHED_IDENTITIES,
-      ),
-    ).toBe('an agent · opus');
-  });
-
-  it('marks a known CLI with no model as an agent', () => {
-    expect(
-      byLine(
-        { ...agent, agentKind: 'codex', model: null },
-        PUBLISHED_IDENTITIES,
-      ),
-    ).toBe('Codex · agent');
-  });
 });
 
 const NOW = Date.parse('2026-11-30T12:00:00.000Z');

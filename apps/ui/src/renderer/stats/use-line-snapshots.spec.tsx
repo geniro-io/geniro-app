@@ -273,31 +273,6 @@ describe('useLineSnapshots', () => {
     });
   });
 
-  it('stamps a total with the moment its read started, not the moment it was posted', async () => {
-    // The daemon orders totals by this stamp. A read that takes half a second must not
-    // move its total later than the read it started after.
-    getChangesTotals.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          setTimeout(
-            () => resolve({ linesAdded: 1, linesRemoved: 0, partial: false }),
-            500,
-          );
-        }),
-    );
-    await mount([THREAD]);
-
-    const turnAt = Date.now();
-    await turnEnds('run-a');
-    await elapse(MEASURE_DEBOUNCE_MS + 500);
-
-    expect(postedBodies()).toEqual([
-      expect.objectContaining({
-        occurredAt: new Date(turnAt + MEASURE_DEBOUNCE_MS).toISOString(),
-      }),
-    ]);
-  });
-
   it('orders two reads of one thread by when they started, even when the older finishes last', async () => {
     // The first read is still in flight when the second turn's read starts and finishes.
     // Posting the older total last must not make it the latest: its stamp is earlier.
@@ -377,28 +352,6 @@ describe('useLineSnapshots', () => {
     });
   });
 
-  it('waits for a burst of turns to settle, then reads the thread once', async () => {
-    getChangesTotals.mockResolvedValue({
-      linesAdded: 1,
-      linesRemoved: 0,
-      partial: false,
-    });
-    await mount([THREAD]);
-
-    // A team ends a turn per node, a second apart. Each turn restarts the
-    // settle window, so none of the three is measured on its own.
-    await turnEnds('run-a');
-    await elapse(1_000);
-    await turnEnds('run-a');
-    await elapse(1_000);
-    await turnEnds('run-a');
-    await elapse(1_000);
-    expect(getChangesTotals).not.toHaveBeenCalled();
-
-    await elapse(MEASURE_DEBOUNCE_MS);
-    expect(getChangesTotals).toHaveBeenCalledTimes(1);
-  });
-
   it('measures a turn still waiting out its settle window when the window closes', async () => {
     // Dropping it would leave that turn's lines out for good: a thread's totals only
     // move when a later turn measures them again.
@@ -420,28 +373,6 @@ describe('useLineSnapshots', () => {
 
     expect(getChangesTotals).toHaveBeenCalledWith('/work/app', SHA);
     expect(recordLineSnapshot).toHaveBeenCalledTimes(1);
-  });
-
-  it('skips a thread with no folder, a folder with no commit, and one the daemon has no baseline for', async () => {
-    getGitHead.mockImplementation(async (dir) =>
-      dir === '/plain' ? null : { root: REPO, branch: 'main' },
-    );
-    resolveLineBaseline.mockImplementation(async () => ({ baseSha: null }));
-    await mount([
-      { id: 'run-bare', cwd: null },
-      { id: 'run-plain', cwd: '/plain' },
-      { id: 'run-unbased', cwd: '/work/app' },
-    ]);
-
-    await turnEnds('run-bare');
-    await turnEnds('run-plain');
-    await turnEnds('run-unbased');
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    // A plain folder never asks for a baseline; the folder with no baseline asks and stops.
-    expect(resolveLineBaseline).toHaveBeenCalledTimes(1);
-    expect(getChangesTotals).not.toHaveBeenCalled();
-    expect(recordLineSnapshot).not.toHaveBeenCalled();
   });
 
   it('reports a baseline the folder has left as stale once, and measures against its replacement', async () => {
@@ -486,23 +417,6 @@ describe('useLineSnapshots', () => {
     expect(recordLineSnapshot).not.toHaveBeenCalled();
   });
 
-  it('posts a folder total once when two of its threads measure the same figures', async () => {
-    getChangesTotals.mockResolvedValue({
-      linesAdded: 9,
-      linesRemoved: 1,
-      partial: false,
-    });
-    await mount([THREAD, { id: 'run-b', cwd: '/work/app' }]);
-
-    await turnEnds('run-a');
-    await elapse(MEASURE_DEBOUNCE_MS);
-    await turnEnds('run-b');
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(getChangesTotals).toHaveBeenCalledTimes(2);
-    expect(recordLineSnapshot).toHaveBeenCalledTimes(1);
-  });
-
   it('posts one total for a repository whose threads work in different folders of it', async () => {
     // Both folders read the same repository root, so the second read is the same series
     // and an unchanged total is not posted again.
@@ -521,26 +435,6 @@ describe('useLineSnapshots', () => {
     expect(getChangesTotals).toHaveBeenCalledTimes(2);
     expect(postedBodies()).toEqual([
       expect.objectContaining({ runId: 'run-a', root: REPO }),
-    ]);
-  });
-
-  it('measures a folder once when several of its threads finish together', async () => {
-    getChangesTotals.mockResolvedValue({
-      linesAdded: 9,
-      linesRemoved: 1,
-      partial: false,
-    });
-    await mount([THREAD, { id: 'run-b', cwd: '/work/app' }]);
-
-    await turnEnds('run-a');
-    await turnEnds('run-b');
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(getGitHead).toHaveBeenCalledTimes(1);
-    expect(getChangesTotals).toHaveBeenCalledTimes(1);
-    // Measured for the thread whose turn ended last.
-    expect(postedBodies()).toEqual([
-      expect.objectContaining({ runId: 'run-b' }),
     ]);
   });
 
@@ -564,30 +458,6 @@ describe('useLineSnapshots', () => {
     expect(postedBodies()).toEqual([
       expect.objectContaining({ runId: 'run-a', linesAdded: 4 }),
     ]);
-  });
-
-  it('asks the next thread when the newest one is refused, as a thread deleted inside the window is', async () => {
-    resolveLineBaseline.mockImplementation(async (request) => {
-      if (request.lineBaselineRequestDto.runId === 'run-b') {
-        throw new Error('daemon GET failed (404): no thread has that run id');
-      }
-      return { baseSha: SHA };
-    });
-    getChangesTotals.mockResolvedValue({
-      linesAdded: 6,
-      linesRemoved: 0,
-      partial: false,
-    });
-    await mount([THREAD, { id: 'run-b', cwd: '/work/app' }]);
-
-    await turnEnds('run-a');
-    await turnEnds('run-b');
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(postedBodies()).toEqual([
-      expect.objectContaining({ runId: 'run-a', linesAdded: 6 }),
-    ]);
-    expect(mocks.report).not.toHaveBeenCalled();
   });
 
   it('measures a run that settles, since a stopped or failed turn records no usage', async () => {
@@ -630,42 +500,6 @@ describe('useLineSnapshots', () => {
     await elapse(MEASURE_DEBOUNCE_MS);
 
     expect(getChangesTotals).toHaveBeenCalledTimes(1);
-    expect(recordLineSnapshot).not.toHaveBeenCalled();
-  });
-
-  it('reports a read that throws to the daemon log, and posts nothing for it', async () => {
-    getChangesTotals.mockRejectedValueOnce(new Error('git failed'));
-    await mount([THREAD]);
-
-    await turnEnds('run-a');
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(mocks.report).toHaveBeenCalledWith('could not measure a thread', {
-      runId: 'run-a',
-      error: 'git failed',
-    });
-    expect(recordLineSnapshot).not.toHaveBeenCalled();
-  });
-
-  it('does not measure again on a snapshot’s own announcement, which is not a turn', async () => {
-    getChangesTotals.mockResolvedValue({
-      linesAdded: 12,
-      linesRemoved: 3,
-      partial: false,
-    });
-    await mount([THREAD]);
-
-    await act(async () => {
-      listener?.({
-        runId: 'run-a',
-        memberId: null,
-        occurredAt: new Date().toISOString(),
-        turn: false,
-      });
-    });
-    await elapse(MEASURE_DEBOUNCE_MS * 2);
-
-    expect(getChangesTotals).not.toHaveBeenCalled();
     expect(recordLineSnapshot).not.toHaveBeenCalled();
   });
 

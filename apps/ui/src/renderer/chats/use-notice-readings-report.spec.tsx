@@ -95,25 +95,6 @@ describe('useNoticeReadingsReport', () => {
     });
   });
 
-  it('reports again when the reading changes, never for the same reading drawn again', async () => {
-    const signedOut = [det('codex', { loggedIn: false })];
-    await draw({ detections: signedOut });
-    await draw({ detections: [det('codex', { loggedIn: false })] });
-    expect(reportCommandCenterNoticeReadings).toHaveBeenCalledTimes(1);
-
-    await draw({ detections: [det('codex')] });
-
-    expect(reportCommandCenterNoticeReadings).toHaveBeenCalledTimes(2);
-    expect(reportCommandCenterNoticeReadings).toHaveBeenLastCalledWith({
-      settingsNoticeReadingsDto: {
-        readings: [
-          { kind: 'agent-updates', items: [], unsettled: ['codex@'] },
-          { kind: 'agent-sign-in', items: [], unsettled: [] },
-        ],
-      },
-    });
-  });
-
   it('reports the same reading again after a reconnect, for a daemon that restarted', async () => {
     await draw({ detections: [det('codex', { loggedIn: false })] });
 

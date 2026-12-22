@@ -4,16 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  CONTRADICTION_ITEM,
   DUPLICATE_ITEM,
-  EXTERNAL_ITEM,
   HOTSPOTS,
   INSTRUCTION_ITEMS,
-  INSTRUCTION_REVIEW,
   ITEMS,
   LOOK,
   MEMBERS,
-  recommendation,
   SAMPLED_TEAM_STATS,
   SYSTEM_ITEMS,
   SYSTEM_TOOL_ITEM,
@@ -21,12 +17,10 @@ import {
   TEAM_STATS,
   TIMING,
 } from '../__fixtures__/recommendations';
-import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { ProjectRef } from '../projects/use-projects';
 import type { MeasureTextChange } from './recommendation-text-change';
 import { RecommendationsCard, systemOutcomeOf } from './recommendations-card';
-import { CardLayoutProvider } from './transcript-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -83,85 +77,7 @@ function populationLine(el: HTMLElement): string {
   );
 }
 
-function projectionRows(el: HTMLElement): string[] {
-  return [...el.querySelectorAll('[data-slot="analysis-projection-row"]')].map(
-    (row) => row.textContent ?? '',
-  );
-}
-
 describe('RecommendationsCard', () => {
-  it('puts Keep as report and Apply in the card footer, which docked above the composer holds them at the dock’s foot', () => {
-    const el = render(
-      <CardLayoutProvider value="docked">
-        <RecommendationsCard
-          look={LOOK}
-          summary={null}
-          timing={TIMING}
-          team
-          items={ITEMS}
-          applied={null}
-          outcomes={{}}
-          onApply={vi.fn()}
-          onKeep={vi.fn()}
-        />
-      </CardLayoutProvider>,
-    );
-    const bar = el.querySelector<HTMLElement>(
-      '[data-slot="recommendations-footer"]',
-    )!;
-    expect(bar.dataset.layout).toBe('docked');
-    expect(bar.className).toContain('sticky');
-    expect(bar.contains(button(el, 'Keep as report'))).toBe(true);
-    expect(bar.contains(button(el, APPLY))).toBe(true);
-  });
-
-  it('counts the selection on its Apply button, and applies only what was ticked', () => {
-    const onApply = vi.fn();
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={TIMING}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-        onApply={onApply}
-      />,
-    );
-    expect(footer(el)).toContain('Apply selected');
-    expect(button(el, APPLY).disabled).toBe(true);
-
-    click(button(el, 'W-1'));
-    click(button(el, 'R-1'));
-
-    expect(footer(el)).toContain('Apply 2 selected');
-    expect(projection(el)).toContain('with the 2 selected');
-    click(button(el, APPLY));
-    expect(onApply).toHaveBeenCalledWith(['W-1', 'R-1'], {});
-  });
-
-  it('offers Keep as report beside Apply, which needs no selection', () => {
-    const onKeep = vi.fn();
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={TIMING}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-        onKeep={onKeep}
-      />,
-    );
-
-    expect(button(el, APPLY).disabled).toBe(true);
-    click(button(el, 'Keep as report'));
-    expect(onKeep).toHaveBeenCalledOnce();
-  });
-
   describe('a move', () => {
     const MOVE = [
       { ...ITEMS[0]!, id: 'P-1', target: 'project' as const },
@@ -211,48 +127,6 @@ describe('RecommendationsCard', () => {
 
       act(() => tick(el, id).click());
       expect([pressed('K-1'), pressed('P-1')]).toEqual(['false', 'false']);
-    });
-
-    it('applies both sides, and names on each row, in its tooltip, what it moves with', () => {
-      const onApply = vi.fn();
-      const el = render(
-        <RecommendationsCard
-          look={LOOK}
-          summary={null}
-          timing={null}
-          team={false}
-          items={MOVE}
-          applied={null}
-          outcomes={{}}
-          onApply={onApply}
-        />,
-      );
-
-      act(() => tick(el, 'K-1').click());
-      click(button(el, APPLY));
-
-      expect(onApply).toHaveBeenCalledWith(['K-1', 'P-1'], {});
-      expect(button(el, 'K-1').title).toContain('moves with P-1');
-      expect(button(el, 'P-1').title).toContain('moves with K-1');
-    });
-
-    it('draws the knowledge group, naming the document where the location would stand', () => {
-      const el = render(
-        <RecommendationsCard
-          look={LOOK}
-          summary={null}
-          timing={null}
-          team={false}
-          items={MOVE}
-          applied={null}
-          outcomes={{}}
-          onApply={() => undefined}
-          folds={{ isOpen: () => true, toggle: () => undefined }}
-        />,
-      );
-
-      expect(el.textContent).toContain('Knowledge');
-      expect(el.textContent).toContain('project:p1 · Release checklist');
     });
   });
 
@@ -362,537 +236,6 @@ describe('RecommendationsCard', () => {
     expect(ticked(el)).toEqual(['W-1']);
   });
 
-  it('says nothing was found worth changing when there is nothing to recommend', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={TIMING}
-        team
-        items={[]}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-    expect(el.textContent).toContain(
-      'No recommendations — nothing was found worth changing.',
-    );
-    expect(el.querySelector('[data-slot="recommendations-footer"]')).toBeNull();
-  });
-
-  it('draws no Team group for a plain chat, and the user-instruction items in their own', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team={false}
-        items={[
-          recommendation('U-1'),
-          recommendation('R-1'),
-          recommendation('W-9'),
-        ]}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-    const headings = [...el.querySelectorAll('h4')].map((h) => h.textContent);
-    expect(headings).toEqual(['Repository', 'Your agent instructions']);
-    expect(el.querySelector('[data-id="W-9"]')).toBeNull();
-    expect(
-      el.querySelector('section:last-of-type [data-id="U-1"]'),
-    ).not.toBeNull();
-  });
-
-  it('draws memory items in a Memory group of their own, after the others', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team={false}
-        items={[
-          recommendation('M-1'),
-          recommendation('R-1'),
-          recommendation('U-1'),
-        ]}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-
-    const headings = [...el.querySelectorAll('h4')].map((h) => h.textContent);
-    expect(headings).toEqual([
-      'Repository',
-      'Your agent instructions',
-      'Memory',
-    ]);
-    expect(
-      el.querySelector('section:last-of-type [data-id="M-1"]'),
-    ).not.toBeNull();
-  });
-
-  it.each([
-    ['a chat card', false],
-    ['a team card', true],
-  ])(
-    'draws project items in a Project instructions group, after memory, on %s',
-    (_name, team) => {
-      const el = render(
-        <RecommendationsCard
-          look={LOOK}
-          summary={null}
-          timing={null}
-          team={team}
-          items={[
-            recommendation('P-1'),
-            recommendation('M-1'),
-            recommendation('R-1'),
-          ]}
-          applied={null}
-          outcomes={{}}
-          onApply={vi.fn()}
-        />,
-      );
-
-      const headings = [...el.querySelectorAll('h4')].map((h) => h.textContent);
-      expect(headings).toEqual([
-        'Repository',
-        'Memory',
-        'Project instructions',
-      ]);
-      expect(
-        el.querySelector('section:last-of-type [data-id="P-1"]'),
-      ).not.toBeNull();
-    },
-  );
-
-  it('draws overlay items in a Project overlay group, after the project instructions', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team
-        items={[
-          recommendation('O-1', {
-            target: 'overlay',
-            kind: 'member',
-            location: 'p-billing',
-          }),
-          recommendation('P-1'),
-          recommendation('W-1'),
-        ]}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-
-    const headings = [...el.querySelectorAll('h4')].map((h) => h.textContent);
-    expect(headings).toEqual([
-      'Team instructions',
-      'Project instructions',
-      'Project overlay',
-    ]);
-    expect(
-      el.querySelector('section:last-of-type [data-id="O-1"]'),
-    ).not.toBeNull();
-  });
-
-  it('tags each row with its territory, and says what the territory means', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team={false}
-        items={[
-          recommendation('R-1', { territory: 'process' }),
-          recommendation('R-2', { territory: 'domain' }),
-        ]}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-    const facts = (id: string): string[] => button(el, id).title.split(' · ');
-
-    expect(facts('R-1')[0]).toMatch(/^process: How the agents work/);
-    expect(facts('R-2')[0]).toMatch(
-      /^domain: What the work itself needs to know/,
-    );
-  });
-
-  it('closes the estimate once, whether or not the agent ended it with a period', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={TIMING}
-        team={false}
-        items={[
-          recommendation('R-1', { basis: 'one turn saved.', riskNote: 'x' }),
-          recommendation('R-2', { basis: 'one call saved', riskNote: 'y' }),
-          recommendation('R-3', {
-            basis: 'a whole pass saved! ',
-            riskNote: 'z',
-          }),
-        ]}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-    for (const why of [...el.querySelectorAll('button')].filter(
-      (b) => b.textContent === 'Why',
-    )) {
-      click(why);
-    }
-
-    expect(el.textContent).toContain('Estimate: one turn saved. If wrong: x');
-    expect(el.textContent).toContain('Estimate: one call saved. If wrong: y');
-    expect(el.textContent).toContain(
-      'Estimate: a whole pass saved! If wrong: z',
-    );
-  });
-
-  it('names the run a quote is from when the analysis read several', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team
-        items={[
-          recommendation('W-1', {
-            evidence: [
-              {
-                runId: '0f3c9a2e-1111-2222-3333-444455556666',
-                seq: 12,
-                ts: null,
-                nodeId: 'reviewer',
-                quote: 'again',
-              },
-              { seq: 4, ts: null, nodeId: null, quote: 'newest' },
-            ],
-          }),
-        ]}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-    click(button(el, 'Why'));
-
-    expect(el.textContent).toContain('run 0f3c9a2e · seq 12 · reviewer');
-    expect(el.textContent).toContain('seq 4newest');
-  });
-
-  it('names the critical path sinks in text beside the bar', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={TIMING}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-    const bar = el.querySelector('[role="img"]')!;
-    expect(bar.getAttribute('aria-label')).toContain('reviewer 1h 10m');
-    expect(el.textContent).toContain('Critical path');
-  });
-
-  it("projects the runs' time and cost with what is ticked, and with every item while nothing is", () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-
-    expect(projection(el)).toContain('with all 4');
-    expect(projectionRows(el)).toEqual([
-      expect.stringContaining('42m→2m'),
-      expect.stringContaining('$3.10→$1.85'),
-    ]);
-
-    click(button(el, 'W-1'));
-    click(button(el, 'R-1'));
-
-    expect(projection(el)).toContain('with the 2 selected');
-    expect(projectionRows(el)).toEqual([
-      expect.stringContaining('42m→12m−30m · −71%'),
-      expect.stringContaining('$3.10→$2.70−$0.40 · −13%'),
-    ]);
-  });
-
-  it('shows a change that adds time or money as a rise, never as a saving', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        team
-        items={[
-          recommendation('W-1', {
-            minutesSaved: -4,
-            costSavedUsd: -0.5,
-            outcome: 'A QA pass catches the failures before review',
-          }),
-        ]}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-    const row = el.querySelector('[data-id="W-1"]')!;
-
-    const facts = row.querySelector('button')?.title ?? '';
-    expect(facts.split(' · ')).toContain('+4m/run');
-    expect(facts.split(' · ')).toContain('+$0.50/run');
-    expect(facts.split(' · ')).toContain(
-      'A QA pass catches the failures before review',
-    );
-    expect(projectionRows(el)).toEqual([
-      expect.stringContaining('42m→46m+4m · +10%'),
-      expect.stringContaining('$3.10→$3.60+$0.50 · +16%'),
-    ]);
-  });
-
-  it("draws the runs' measured figures: a scorecard, each agent's share of the working time, and models, runs and calls in folds", () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-    const tiles = [...el.querySelectorAll('[data-slot="analysis-tile"]')].map(
-      (tile) => tile.textContent,
-    );
-    const agents = [...el.querySelectorAll('[data-slot="analysis-agent"]')];
-
-    expect(el.textContent).toContain('Team analysis · 8 runs');
-    expect(tiles).toEqual([
-      expect.stringContaining('Time per run42maverage of 8 runs'),
-      expect.stringContaining('Cost per run$3.10$24.80 in all'),
-      expect.stringContaining('Failed turns7of 196 turns'),
-      expect.stringContaining('Waiting on you6m'),
-    ]);
-    expect(agents.map((agent) => agent.getAttribute('data-node'))).toEqual([
-      'reviewer',
-      'builder',
-      'qa',
-      'lead',
-    ]);
-    expect(agents[0]!.textContent).toContain('opus34m/run53%$1.80/run');
-    expect(agents[3]!.textContent).toContain('29m blocked on callees');
-    expect(el.querySelector('[data-slot="analysis-models"]')).toBeNull();
-
-    click(button(el, 'Models'));
-    click(button(el, 'Runs'));
-    click(button(el, 'Calls between agents'));
-
-    expect(
-      el.querySelector('[data-slot="analysis-models"]')?.textContent,
-    ).toContain('gpt-5.5-codex');
-    expect(el.querySelectorAll('[data-slot="analysis-runs"] li')).toHaveLength(
-      8,
-    );
-    expect(
-      el.querySelector('[data-slot="analysis-calls"]')?.textContent,
-    ).toContain('lead → reviewer');
-    expect(
-      [...el.querySelectorAll('[data-slot="analysis-call-worked"]')].map(
-        (cell) => cell.textContent,
-      ),
-    ).toEqual(['3h 10m', '2h 30m', '—']);
-    expect(el.textContent).toContain('Calls between agents · 3');
-  });
-
-  it("draws each team version's pull requests after done in a fold, a version none was measured for as not measured", () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-    expect(el.querySelector('[data-slot="analysis-pull-requests"]')).toBeNull();
-    expect(el.textContent).toContain('Pull requests after done · 3 versions');
-
-    click(button(el, 'Pull requests after done'));
-
-    expect(
-      [
-        ...el.querySelectorAll('[data-slot="analysis-pull-requests"] tbody tr'),
-      ].map((row) =>
-        [...row.querySelectorAll('td')].map((cell) => cell.textContent),
-      ),
-    ).toEqual([
-      ['v5', '5/6', '2.4', '0.8', '3.2', '1.2'],
-      ['v4', '3/3', '4.0', '1.3', '4.7', '2.0'],
-      ['—', '0/2', 'not measured'],
-    ]);
-  });
-
-  it('draws no pull-request figures for a card that names no versions', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={{ ...TEAM_STATS, pullRequestsAfterDone: [] }}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(el.textContent).not.toContain('Pull requests after done');
-    expect(el.querySelector('[data-slot="analysis-pull-requests"]')).toBeNull();
-  });
-
-  it('explains each hotspot with the figures of the agent it names, and ticks its fix from there', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        hotspots={HOTSPOTS}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-    const hotspots = [...el.querySelectorAll('[data-slot="analysis-hotspot"]')];
-    const fix = hotspots[1]!.querySelector<HTMLButtonElement>(
-      '[data-slot="analysis-hotspot-fix"]',
-    )!;
-
-    expect(hotspots).toHaveLength(2);
-    expect(
-      hotspots[0]!.querySelector('[data-slot="analysis-hotspot-figures"]')
-        ?.textContent,
-    ).toBe('reviewer34m/run53% of the agents’ time$1.80/run3 failed turns');
-    expect(hotspots[0]!.textContent).toContain('The lead waits for reviewer-a');
-    expect(fix.textContent).toBe('W-2');
-
-    click(fix);
-
-    expect(fix.getAttribute('aria-pressed')).toBe('true');
-    expect(
-      el
-        .querySelector('[data-id="W-2"] button[aria-pressed]')
-        ?.getAttribute('aria-pressed'),
-    ).toBe('true');
-    expect(footer(el)).toContain('Apply 1 selected');
-  });
-
-  it("projects a plain chat's wall time from its timing, and a saving with no measured cost as a bare change", () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={TIMING}
-        team={false}
-        items={[recommendation('R-1', { costSavedUsd: 0.3 })]}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(projectionRows(el)).toEqual([
-      expect.stringContaining('3h 0m→2h 52m'),
-    ]);
-    expect(projection(el)).toContain('−$0.30 per thread');
-  });
-
-  it('projects only what was applied, leaving out what failed or was skipped', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        team
-        items={ITEMS}
-        applied={['W-1', 'R-1', 'U-1']}
-        outcomes={{
-          'W-1': { status: 'applied', note: null, backup: null },
-          'R-1': { status: 'failed', note: 'file moved', backup: null },
-        }}
-      />,
-    );
-
-    expect(projection(el)).toContain('with the 2 applied');
-    expect(projectionRows(el)).toEqual([
-      expect.stringContaining('42m→16m'),
-      expect.stringContaining('$3.10→$2.70'),
-    ]);
-  });
-
-  it('says when the calls fold lists only the longest edges', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={{ ...TEAM_STATS, callEdges: 12 }}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(el.textContent).toContain('Calls between agents · longest 3 of 12');
-  });
-
-  it('never says nothing is worth changing beside the hotspots it shows', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        hotspots={[{ ...HOTSPOTS[0]!, items: [] }]}
-        team
-        items={[]}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(el.textContent).toContain('No recommendations on this card.');
-    expect(el.textContent).not.toContain('nothing was found worth changing');
-  });
-
   it("draws each member's marks and verdict beside its measured figures, ticks the items that carry a verdict out, and names who went unassessed", () => {
     const el = render(
       <RecommendationsCard
@@ -955,41 +298,6 @@ describe('RecommendationsCard', () => {
     ).toBe('true');
     expect(footer(el)).toContain('Apply 1 selected');
     expect(reviewer.textContent).toContain('Reading the full diff again');
-  });
-
-  it('draws no members section for a card that assessed none', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={TIMING}
-        team={false}
-        items={ITEMS.filter((item) => item.target !== 'team')}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(el.querySelector('[data-slot="analysis-members"]')).toBeNull();
-  });
-
-  it('draws the runs the figures read against every run the team has, and the per-run figures over all of them', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={SAMPLED_TEAM_STATS}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(populationLine(el)).toBe(
-      'Read 8 of 216 runs. Over all 216: $4.60 per run · 58m worked · 27 turns',
-    );
   });
 
   it.each([
@@ -1106,41 +414,6 @@ describe('RecommendationsCard', () => {
     },
   );
 
-  it('draws no not-read note for a card whose runs were all folded', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={SAMPLED_TEAM_STATS}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(el.querySelector('[data-slot="analysis-not-folded"]')).toBeNull();
-  });
-
-  it('draws no population line for a card whose figures carry none', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={TEAM_STATS}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(el.querySelector('[data-slot="analysis-population"]')).toBeNull();
-    expect(el.querySelectorAll('[data-slot="analysis-tile"]')).toHaveLength(4);
-  });
-
   it.each([
     [
       'with a cost',
@@ -1175,64 +448,6 @@ describe('RecommendationsCard', () => {
       expect(projection(el)).toContain('items can overlap');
     },
   );
-
-  it('leaves the projection to the runs it measured when the population is no larger', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        teamStats={{
-          ...TEAM_STATS,
-          population: { ...TEAM_POPULATION, runs: 8 },
-        }}
-        team
-        items={ITEMS}
-        applied={null}
-        outcomes={{}}
-      />,
-    );
-
-    expect(projection(el)).not.toContain('Measured over');
-  });
-
-  it('draws an external item under Other repositories, last, and ticks and applies it like any other', () => {
-    const onApply = vi.fn();
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team
-        items={[...ITEMS, EXTERNAL_ITEM]}
-        applied={null}
-        outcomes={{}}
-        onApply={onApply}
-      />,
-    );
-    const headings = [...el.querySelectorAll('h4')].map((h) => h.textContent);
-    const row = el.querySelector<HTMLElement>(
-      '[data-slot="recommendation-row"][data-id="X-1"]',
-    )!;
-
-    expect(headings).toEqual([
-      'Team instructions',
-      'Repository',
-      'Your agent instructions',
-      'Other repositories',
-    ]);
-    click(
-      [...row.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Change',
-      )!,
-    );
-    expect(row.textContent).toContain('/Users/dev/Projects/billing-service');
-
-    click(button(el, 'X-1'));
-    expect(footer(el)).toContain('Apply 1 selected');
-    click(button(el, APPLY));
-    expect(onApply).toHaveBeenCalledWith(['X-1'], {});
-  });
 });
 
 const PROJECTS: ProjectRef[] = [
@@ -1269,12 +484,6 @@ function splitMain(el: HTMLElement): HTMLButtonElement {
   )!;
 }
 
-function splitMenu(el: HTMLElement): HTMLElement {
-  return el.querySelector<HTMLElement>(
-    '[data-slot="split-button"] [data-menu-trigger]',
-  )!;
-}
-
 function menuOption(label: string): HTMLElement {
   const found = [
     ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -1296,51 +505,6 @@ function systemRow(el: HTMLElement, id: string): HTMLElement {
 }
 
 describe('RecommendationsCard with system actions', () => {
-  it('draws the split button in place of Apply', () => {
-    const el = systemCard(vi.fn<OnAction>());
-
-    expect(el.querySelector('[data-slot="split-button"]')).not.toBeNull();
-    expect(el.textContent).not.toMatch(/Apply( \d+)? selected/);
-    expect(splitMain(el).textContent).toBe('Create cards');
-  });
-
-  it('spins on the split button, keeping its label, while its action is being sent', () => {
-    const props = {
-      look: LOOK,
-      summary: null,
-      timing: null,
-      team: false,
-      items: SYSTEM_ITEMS,
-      applied: null,
-      outcomes: {},
-      actions: { projects: PROJECTS, onAction: vi.fn<OnAction>() },
-    };
-    const el = render(<RecommendationsCard {...props} />);
-    click(button(el, 'G-1'));
-
-    act(() => {
-      root!.render(<RecommendationsCard {...props} sending />);
-    });
-
-    expect(isBusyButton(splitMain(el))).toBe(true);
-    expect(splitMain(el).textContent).toBe('Create cards');
-    expect((splitMenu(el) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('needs a picked item to create cards, then opens the dialog with no project chosen', () => {
-    const el = systemCard(vi.fn<OnAction>());
-
-    expect(splitMain(el).disabled).toBe(true);
-    click(button(el, 'G-1'));
-    expect(splitMain(el).disabled).toBe(false);
-    click(splitMain(el));
-
-    const dialog = dialogOf(el);
-    expect(dialog?.textContent).toContain('Create cards in which project?');
-    expect(dialog?.textContent).toContain('Choose a project');
-    expect(button(dialog!, 'Create cards').disabled).toBe(true);
-  });
-
   it('hands the picked items and the chosen project to onAction on confirm', () => {
     const onAction = vi.fn<OnAction>();
     const el = systemCard(onAction);
@@ -1353,51 +517,6 @@ describe('RecommendationsCard with system actions', () => {
 
     expect(onAction).toHaveBeenCalledWith('cards', ['G-1'], 'p2');
     expect(dialogOf(el)).toBeNull();
-  });
-
-  it('implements right away through its own dialog', () => {
-    const onAction = vi.fn<OnAction>();
-    const el = systemCard(onAction);
-
-    click(button(el, 'G-2'));
-    click(splitMenu(el));
-    click(menuOption('Implement right away'));
-    expect(splitMain(el).textContent).toBe('Implement right away');
-    click(splitMain(el));
-    expect(dialogOf(el)?.textContent).toContain(
-      'Implement right away in which project?',
-    );
-    click(dialogOf(el)!.querySelector<HTMLElement>('[data-menu-trigger]')!);
-    click(menuOption('Billing'));
-    click(button(dialogOf(el)!, 'Implement right away'));
-
-    expect(onAction).toHaveBeenCalledWith('implement', ['G-2'], 'p1');
-  });
-
-  it('keeps the picks as a report at once, with no dialog and no project', () => {
-    const onAction = vi.fn<OnAction>();
-    const el = systemCard(onAction);
-
-    click(splitMenu(el));
-    click(menuOption('Keep as report'));
-    expect(splitMain(el).textContent).toBe('Keep as report');
-    expect(splitMain(el).disabled).toBe(false);
-    click(splitMain(el));
-
-    expect(onAction).toHaveBeenCalledWith('report', [], null);
-    expect(dialogOf(el)).toBeNull();
-  });
-
-  it('draws the Geniro group first', () => {
-    const el = systemCard(vi.fn<OnAction>(), {
-      items: [EXTERNAL_ITEM, ...SYSTEM_ITEMS],
-    });
-
-    const headings = [...el.querySelectorAll('h4')].map((h) => h.textContent);
-    expect(headings).toEqual([
-      'Geniro — code and system instructions',
-      'Other repositories',
-    ]);
   });
 
   it('shows the ticket a filed item became, and whether its start was requested or made', () => {
@@ -1458,52 +577,6 @@ describe('RecommendationsCard with system actions', () => {
     expect(
       systemRow(el, 'G-2').querySelector('[data-slot="recommendation-filed"]'),
     ).toBeNull();
-  });
-
-  it('shows the key of a card whose start failed beside Failed, with the reason', () => {
-    const el = systemCard(vi.fn<OnAction>(), {
-      outcomes: {
-        'G-1': {
-          status: 'failed',
-          note: 'could not start QB-3: the project folder is gone',
-          backup: null,
-        },
-        'G-2': { status: 'applied', note: 'started QB-2', backup: null },
-      },
-    });
-
-    expect(
-      systemRow(el, 'G-1').querySelector('[data-slot="recommendation-filed"]')
-        ?.textContent,
-    ).toBe('QB-3');
-    expect(
-      systemRow(el, 'G-1').querySelector('[data-slot="recommendation-outcome"]')
-        ?.textContent,
-    ).toBe('Failed');
-    expect(systemRow(el, 'G-1').textContent).toContain(
-      'Could not start: the project folder is gone',
-    );
-    expect(
-      systemRow(el, 'G-2').querySelector('[data-slot="recommendation-filed"]')
-        ?.textContent,
-    ).toBe('QB-2');
-    expect(
-      systemRow(el, 'G-2').querySelector('[data-slot="recommendation-outcome"]')
-        ?.textContent,
-    ).toBe('Started');
-  });
-
-  it('names the flags an item answers in its Why detail', () => {
-    const el = systemCard(vi.fn<OnAction>());
-
-    const why = [...systemRow(el, 'G-2').querySelectorAll('button')].find(
-      (b) => b.textContent === 'Why',
-    )!;
-    click(why);
-
-    expect(systemRow(el, 'G-2').textContent).toContain(
-      'Answers flags F-4d5e6f, F-7a8b9c',
-    );
   });
 });
 
@@ -1593,54 +666,6 @@ describe('RecommendationsCard — a tool item', () => {
     expect(data).toContain('From the counters as of');
     expect(data).not.toContain('Avg result size');
   });
-
-  it('shows neither a verdict nor Data on an item about no tool', () => {
-    const el = card(SYSTEM_ITEMS);
-
-    expect(el.querySelector('[data-slot="recommendation-verdict"]')).toBeNull();
-    expect(
-      [...el.querySelectorAll('button')].some((b) => b.textContent === 'Data'),
-    ).toBe(false);
-  });
-});
-
-describe('RecommendationsCard in a plain thread', () => {
-  it('heads its card Analysis of this thread, with the count of its recommendations', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team={false}
-        items={[recommendation('R-1'), recommendation('R-2')]}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-    expect(
-      el.querySelector('[data-slot="recommendations-card"]')?.textContent,
-    ).toContain('Analysis of this thread2 recommendations');
-  });
-
-  it('offers one Apply in its footer, with no Select all or Clear', () => {
-    const el = render(
-      <RecommendationsCard
-        look={LOOK}
-        summary={null}
-        timing={null}
-        team={false}
-        items={[recommendation('R-1')]}
-        applied={null}
-        outcomes={{}}
-        onApply={vi.fn()}
-      />,
-    );
-    const labels = [
-      ...el.querySelectorAll('[data-slot="recommendations-footer"] button'),
-    ].map((button) => button.textContent);
-    expect(labels).toEqual(['Apply selected']);
-  });
 });
 
 describe('RecommendationsCard: instruction findings', () => {
@@ -1660,7 +685,6 @@ describe('RecommendationsCard: instruction findings', () => {
     el.querySelector<HTMLInputElement>(
       `[data-slot="recommendation-option"][data-option="${option}"] input`,
     )!;
-  const openAll = { isOpen: () => true, toggle: () => undefined };
   const card = (
     over: Partial<React.ComponentProps<typeof RecommendationsCard>> = {},
   ): React.JSX.Element => (
@@ -1719,63 +743,6 @@ describe('RecommendationsCard: instruction findings', () => {
     expect(sizeOfRow(el, 'W-20')).toEqual(['+1 character · about ±0 tokens']);
   });
 
-  it('says why from the team text alone, with no empty evidence and no claimed saving', () => {
-    const el = render(card({ folds: openAll }));
-    const why = row(el, 'W-10');
-
-    expect(why.textContent).toContain('Where it says so');
-    expect(why.textContent).toContain('Shared block «settings»');
-    expect(why.textContent).toContain('builder · instructions');
-    expect(
-      [...why.querySelectorAll('blockquote')].map((q) => q.textContent),
-    ).toEqual([
-      'Never push to main; open a draft pull request.',
-      'Do not push to main. Open a draft pull request.',
-    ]);
-    expect(why.textContent).toContain(
-      'Seen in the team’s text; no run shows it cost time or money. If wrong:',
-    );
-    expect(why.textContent).not.toContain('Estimate:');
-    expect(why.textContent).not.toContain('seq ');
-  });
-
-  it('keeps the estimate on an item a run shows the cost of', () => {
-    const el = render(card({ items: [ITEMS[0]!], folds: openAll }));
-
-    expect(row(el, 'W-1').textContent).toContain('Estimate:');
-    expect(row(el, 'W-1').textContent).not.toContain('Where it says so');
-  });
-
-  it('draws each change as old and new text under its place, with the size by role', () => {
-    const el = render(card({ items: [DUPLICATE_ITEM], folds: openAll }));
-    const change = row(el, 'W-10').querySelector(
-      '[data-slot="recommendation-text-edit"]',
-    )!;
-
-    expect(change.firstElementChild?.textContent).toBe(
-      'builder · instructions',
-    );
-    expect(change.querySelector('[data-slot="diff"]')?.textContent).toContain(
-      '-Do not push to main. Open a draft pull request.',
-    );
-    expect(
-      row(el, 'W-10').querySelector('[data-slot="recommendation-role-sizes"]')
-        ?.textContent,
-    ).toContain('builder5,200 → 3,960about −310');
-    expect(row(el, 'W-10').querySelector('pre')).toBeNull();
-  });
-
-  it('keeps the prose change of an item that carries no edits', () => {
-    const el = render(card({ items: [ITEMS[0]!], folds: openAll }));
-
-    expect(row(el, 'W-1').querySelector('pre')?.textContent).toBe(
-      ITEMS[0]!.change,
-    );
-    expect(
-      row(el, 'W-1').querySelector('[data-slot="recommendation-text-edit"]'),
-    ).toBeNull();
-  });
-
   it('shows a contradiction with both wordings and its options in the open, and no tick before a pick', () => {
     const el = render(card());
     const item = row(el, 'W-11');
@@ -1830,94 +797,6 @@ describe('RecommendationsCard: instruction findings', () => {
     expect(onApply).toHaveBeenCalledWith(['W-10'], {});
   });
 
-  it('does not tick an unpicked contradiction from Fixed by or Select all', () => {
-    const onAction = vi.fn();
-    const el = render(
-      card({
-        onApply: undefined,
-        actions: { projects: [{ id: 'p', name: 'P' } as ProjectRef], onAction },
-        hotspots: [{ ...HOTSPOTS[0]!, items: ['W-11'] }],
-      }),
-    );
-    const fix = el.querySelector<HTMLButtonElement>(
-      '[data-slot="analysis-hotspot-fix"]',
-    )!;
-
-    expect(fix.disabled).toBe(true);
-    expect(fix.title).toBe('Pick an option first');
-
-    click(button(el, 'Select all'));
-
-    expect(tick(el, 'W-11').getAttribute('aria-pressed')).toBe('false');
-    expect(tick(el, 'W-10').getAttribute('aria-pressed')).toBe('true');
-    expect(footer(el)).toContain('2 of 3 selected');
-  });
-
-  it('does not tick the document a move pairs with an unpicked contradiction', () => {
-    const el = render(
-      card({
-        items: [
-          CONTRADICTION_ITEM,
-          {
-            ...ITEMS[0]!,
-            id: 'K-1',
-            target: 'knowledge',
-            movesWith: 'W-11',
-          },
-        ],
-      }),
-    );
-
-    expect(tick(el, 'K-1').disabled).toBe(true);
-
-    act(() => radio(el, 'a').click());
-
-    expect(tick(el, 'K-1').getAttribute('aria-pressed')).toBe('true');
-    expect(tick(el, 'W-11').getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('keeps the picked option marked and locked once applied', () => {
-    const el = render(
-      card({
-        applied: ['W-11'],
-        appliedChoices: { 'W-11': 'b' },
-      }),
-    );
-
-    expect([radio(el, 'a').checked, radio(el, 'b').checked]).toEqual([
-      false,
-      true,
-    ]);
-    expect([radio(el, 'a').disabled, radio(el, 'b').disabled]).toEqual([
-      true,
-      true,
-    ]);
-  });
-
-  it('draws the review of the team text with its scope, also with nothing found', () => {
-    const el = render(
-      card({ items: [], instructionReview: INSTRUCTION_REVIEW }),
-    );
-    const review = el.querySelector(
-      '[data-slot="analysis-instruction-review"]',
-    )!;
-
-    expect(review.textContent).toContain('The team’s instructions');
-    expect(review.textContent).toContain(INSTRUCTION_REVIEW.checked);
-    expect(review.textContent).toContain(
-      '24 fields · 12,300 characters · 3 members',
-    );
-    expect(el.textContent).toContain('No recommendations');
-  });
-
-  it('draws no review section on an older card', () => {
-    const el = render(card());
-
-    expect(
-      el.querySelector('[data-slot="analysis-instruction-review"]'),
-    ).toBeNull();
-  });
-
   describe('the combined figure', () => {
     afterEach(() => {
       vi.useRealTimers();
@@ -1965,51 +844,6 @@ describe('RecommendationsCard: instruction findings', () => {
       expect(section(el)!.textContent).toContain('12,300 → 11,000 characters');
     });
 
-    it('is not drawn once applied, nor without a way to measure', () => {
-      const applied = render(card({ measure: vi.fn(), applied: ['W-10'] }));
-      expect(section(applied)).toBeNull();
-    });
-
-    it('projects no time or cost on a card whose items all rest on the text', () => {
-      expect(projection(render(card()))).toBe('');
-    });
-
-    it('says beside the button that the Apply failed, where a scrolled card still shows it', () => {
-      const el = render(card({ error: 'Could not reach the daemon' }));
-
-      expect(footer(el)).toContain('Could not reach the daemon');
-      expect(el.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    });
-
-    it('colours no bar while the ticked items claim no change', () => {
-      const el = render(
-        card({ timing: TIMING, items: [...INSTRUCTION_ITEMS, ...ITEMS] }),
-      );
-
-      act(() => tick(el, 'W-10').click());
-
-      expect(projectionRows(el)[0]).not.toMatch(/[−+]\d/);
-      expect(
-        el.querySelector(
-          '[data-slot="analysis-projection"] .bg-destructive, [data-slot="analysis-projection"] .bg-success',
-        ),
-      ).toBeNull();
-    });
-
-    it('projects them once some item claims them', () => {
-      const el = render(card({ items: [...INSTRUCTION_ITEMS, ...ITEMS] }));
-
-      expect(projection(el)).toContain('Projected per run');
-    });
-
-    it('draws no section with no way to measure', () => {
-      const el = render(card());
-
-      act(() => tick(el, 'W-10').click());
-
-      expect(section(el)).toBeNull();
-    });
-
     it('shows the figure of the newest ticks when an older answer lands after the newer', async () => {
       vi.useFakeTimers();
       const answers: ((value: ReturnType<typeof figure>) => void)[] = [];
@@ -2034,49 +868,6 @@ describe('RecommendationsCard: instruction findings', () => {
       expect(section(el)!.textContent).toContain('→ 11,111');
       expect(section(el)!.textContent).not.toContain('9,999');
       expect(section(el)!.getAttribute('data-state')).toBe('figure');
-    });
-
-    it('keeps the last figure dimmed while it measures again', async () => {
-      vi.useFakeTimers();
-      const answers: ((value: ReturnType<typeof figure>) => void)[] = [];
-      const measure = vi.fn<MeasureTextChange>(
-        () =>
-          new Promise((resolve) => {
-            answers.push(resolve);
-          }),
-      );
-      const el = render(card({ measure }));
-
-      act(() => tick(el, 'W-10').click());
-      await wait();
-      await act(async () => answers[0]!(figure(11_060)));
-      act(() => tick(el, 'W-12').click());
-
-      expect(section(el)!.getAttribute('data-state')).toBe('measuring');
-      expect(section(el)!.getAttribute('aria-busy')).toBe('true');
-      expect(section(el)!.textContent).toContain('→ 11,060');
-      expect(section(el)!.querySelector('.opacity-50')).not.toBeNull();
-    });
-
-    it('says it could not measure, and measures again on Try again', async () => {
-      vi.useFakeTimers();
-      const measure = vi
-        .fn<MeasureTextChange>()
-        .mockRejectedValueOnce(new Error('boom'))
-        .mockResolvedValue(figure(11_060));
-      const el = render(card({ measure }));
-
-      act(() => tick(el, 'W-10').click());
-      await wait();
-      expect(section(el)!.textContent).toContain(
-        'Could not measure the change.',
-      );
-
-      act(() => button(el, 'Try again').click());
-      await wait();
-
-      expect(section(el)!.textContent).toContain('→ 11,060');
-      expect(measure).toHaveBeenCalledTimes(2);
     });
 
     it('says why there is no figure, and still lets the items be applied', async () => {

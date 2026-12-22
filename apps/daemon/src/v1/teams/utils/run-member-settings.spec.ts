@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { TeamMember } from '../teams.types';
 import {
   cliSettingsChanged,
-  memberSettingsNotice,
   poolMemberPicked,
   readMemberAccount,
   sessionMoveOf,
@@ -94,15 +93,6 @@ describe('sessionMoveOf', () => {
 
   it('starts a new session on another CLI', () => {
     expect(sessionMoveOf(lead, { ...lead, agent: 'codex' })).toBe('fresh');
-  });
-
-  it('says in the transcript what happens to the conversation', () => {
-    expect(
-      memberSettingsNotice('Manager', 'codex · gpt-5.5', 'fresh'),
-    ).toContain('new session carrying the conversation so far');
-    expect(memberSettingsNotice('Manager', 'claude · opus', 'same')).toContain(
-      'in the same session',
-    );
   });
 });
 

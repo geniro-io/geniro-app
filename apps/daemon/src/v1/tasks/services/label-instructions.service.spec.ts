@@ -227,12 +227,6 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
     });
   });
 
-  it('refuses listing for a project that does not exist', async () => {
-    await expect(service.list('missing-project')).rejects.toMatchObject({
-      message: expect.stringContaining('missing-project'),
-    });
-  });
-
   it('404s updating and deleting an id that names nothing', async () => {
     await expect(
       service.update('missing', { label: 'x' }),

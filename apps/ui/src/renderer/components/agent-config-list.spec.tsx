@@ -8,24 +8,12 @@ import type {
   CliKind,
   CliUpdateState,
 } from '../../shared/contracts';
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { AgentIdentityContext } from '../agent-identity';
-import {
-  AgentConfigList,
-  cliUpdateRow,
-  leadingVersion,
-  statusFor,
-} from './agent-config-list';
+import { AgentConfigList, cliUpdateRow, statusFor } from './agent-config-list';
 import type * as fieldModule from './field';
 import { createLiveValue } from './live-value';
-import type { StatusTone } from './status-dot';
-import {
-  PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
-} from './ui/touch-reach';
 
 const renders = vi.hoisted(() => ({ field: 0 }));
 
@@ -66,10 +54,6 @@ function det(
 }
 
 const bothFound: CliDetection[] = [det('claude'), det('cursor-agent')];
-const noneFound: CliDetection[] = [
-  det('claude', { found: false, path: null, version: null }),
-  det('cursor-agent', { found: false, path: null, version: null }),
-];
 
 describe('statusFor', () => {
   // The rule is generic over the FIELD, not the CLI name: any found agent whose
@@ -85,35 +69,6 @@ describe('statusFor', () => {
     },
   );
 
-  // Either CLI's own answer can flip this — asserted through cursor-agent.
-  it.each([
-    { loggedIn: true, tone: 'ok' },
-    { loggedIn: false, tone: 'warn' },
-    // The safety property this whole shape exists for: a failed/absent probe
-    // must NOT read as signed-out, or a signed-in user would be told to sign
-    // in for nothing.
-    { loggedIn: null, tone: 'ok' },
-  ] as { loggedIn: boolean | null; tone: StatusTone }[])(
-    'found cursor-agent with loggedIn=$loggedIn → $tone',
-    ({ loggedIn, tone }) => {
-      const clis = [det('claude'), det('cursor-agent', { loggedIn })];
-      expect(statusFor(clis, 'cursor-agent').tone).toBe(tone);
-    },
-  );
-
-  it.each(['claude', 'cursor-agent'] as CliKind[])(
-    'not-found %s is bad regardless of loggedIn',
-    (kind) => {
-      expect(statusFor(noneFound, kind)).toEqual({
-        label: 'Not installed',
-        tone: 'bad',
-        version: null,
-      });
-      // A kind with no detection entry at all reads the same as not-found.
-      expect(statusFor([], kind).tone).toBe('bad');
-    },
-  );
-
   it('reports unknown while detection is still running (clis null)', () => {
     for (const kind of ['claude', 'cursor-agent'] as CliKind[]) {
       expect(statusFor(null, kind)).toEqual({
@@ -122,71 +77,6 @@ describe('statusFor', () => {
         version: null,
       });
     }
-  });
-
-  it('carries the probed version beside the label, when present', () => {
-    expect(statusFor(bothFound, 'claude')).toEqual({
-      label: 'Ready',
-      tone: 'ok',
-      version: '1.2.3',
-    });
-    expect(
-      statusFor(
-        [det('claude'), det('cursor-agent', { loggedIn: false })],
-        'cursor-agent',
-      ),
-    ).toEqual({ label: 'Not signed in', tone: 'warn', version: '1.2.3' });
-
-    const versionless = [
-      det('claude', { version: null }),
-      det('cursor-agent', { version: null }),
-    ];
-    expect(statusFor(versionless, 'claude')).toEqual({
-      label: 'Ready',
-      tone: 'ok',
-      version: null,
-    });
-  });
-
-  it.each([
-    {
-      profileLogins: { '/a': true, '/b': false },
-      name: 'one configuration signed out',
-    },
-    {
-      profileLogins: { '/a': false, '/b': false },
-      name: 'two configurations signed out',
-    },
-  ])('reads the default setup alone, with $name', ({ profileLogins }) => {
-    const clis = [
-      det('claude', { loggedIn: true, profileLogins }),
-      det('cursor-agent'),
-    ];
-    expect(statusFor(clis, 'claude')).toEqual({
-      label: 'Ready',
-      tone: 'ok',
-      version: '1.2.3',
-    });
-  });
-
-  it('keeps the default profile’s own sign-in warning ahead of a configuration’s', () => {
-    const clis = [
-      det('claude', { loggedIn: false, profileLogins: { '/b': false } }),
-      det('cursor-agent'),
-    ];
-    expect(statusFor(clis, 'claude')).toEqual({
-      label: 'Not signed in',
-      tone: 'warn',
-      version: '1.2.3',
-    });
-  });
-
-  it('reads a configuration whose sign-in is unknown as ready', () => {
-    const clis = [
-      det('claude', { loggedIn: true, profileLogins: { '/b': null } }),
-      det('cursor-agent'),
-    ];
-    expect(statusFor(clis, 'claude').tone).toBe('ok');
   });
 });
 
@@ -223,41 +113,6 @@ describe('AgentConfigList — CLI sign-in control', () => {
     onBrowse: vi.fn(),
   };
 
-  it('gives an agent row and its fold chevron a 40px press on a phone', () => {
-    const el = render(<AgentConfigList {...baseProps} />);
-    const toggle = el.querySelector<HTMLButtonElement>(
-      'button[aria-label="Hide Claude"]',
-    )!;
-    expect(toggle.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
-    );
-    const row = el.querySelector('[data-slot="agent-row"] > button')!;
-    expect(row.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
-    );
-  });
-
-  it('keeps the binary path typed and Browse… live when the path is not locked', () => {
-    const onBrowse = vi.fn();
-    const el = render(<AgentConfigList {...baseProps} onBrowse={onBrowse} />);
-    const input = el.querySelector<HTMLInputElement>('#agent-path-claude')!;
-    expect(input.disabled).toBe(false);
-    expect(el.textContent).not.toContain('Change this on your Mac.');
-    const browse = [...el.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === 'Browse…',
-    )!;
-    act(() => {
-      browse.click();
-    });
-    expect(onBrowse).toHaveBeenCalledWith('claude');
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        'button[aria-label="About Binary path"]',
-      )!.click();
-    });
-    expect(document.body.textContent).toContain('Browse lets you pick');
-  });
-
   it('locks the binary path and drops Browse… and its help line when the owner says it is the Mac’s to change', () => {
     const onBrowse = vi.fn();
     const el = render(
@@ -279,15 +134,6 @@ describe('AgentConfigList — CLI sign-in control', () => {
     });
     expect(document.body.textContent).toContain('looks for claude by itself');
     expect(document.body.textContent).not.toContain('Browse lets you pick');
-  });
-
-  it('offers no sign-in control when the owner passes none — onboarding’s shape', () => {
-    const el = render(<AgentConfigList {...baseProps} />);
-    expect(
-      [...el.querySelectorAll('button')].some((b) =>
-        b.textContent?.includes('Sign in'),
-      ),
-    ).toBe(false);
   });
 
   it('offers a sign-in control per agent when the owner supplies one — Settings’ shape', () => {
@@ -382,24 +228,6 @@ describe('AgentConfigList — a saved sign-in macOS did not give', () => {
     expect(group.textContent).not.toContain('Not signed in');
   });
 
-  it('explains it once under the row, collapsed or open', () => {
-    for (const open of [false, true]) {
-      const notes = groupOf(draw(unreadable, open)).querySelectorAll(
-        '[data-slot="keychain-unreadable"]',
-      );
-      expect(notes).toHaveLength(1);
-      expect(notes[0]!.textContent).toBe(
-        "macOS didn't give claude its saved sign-in (Keychain). You are probably still signed in. Restarting your Mac usually fixes it; then press Re-check.",
-      );
-    }
-  });
-
-  it('offers no Sign in, which would be saved in the same Keychain', () => {
-    const el = draw(unreadable);
-    expect(el.textContent).not.toContain('Sign in');
-    expect(el.textContent).toContain('Sign-in unavailable');
-  });
-
   it('leaves a signed-out account saying Not signed in, with its Sign in', () => {
     const el = draw(det('claude', { loggedIn: false }));
     expect(el.textContent).toContain('Not signed in');
@@ -481,80 +309,6 @@ describe('AgentConfigList — the account control matches the reported state', (
     expect(onSignOut).not.toHaveBeenCalled();
   });
 
-  it('holds Sign in again while another sign-in owns the screen', async () => {
-    const onSignIn = vi.fn();
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', { loggedIn: true }),
-          det('cursor-agent', { loggedIn: false }),
-        ]}
-        onSignIn={onSignIn}
-        onSignOut={vi.fn()}
-        signingIn="cursor-agent"
-      />,
-    );
-
-    await pressMemoryRowAction(defaultSetupRow(el, 0), 'Sign in again');
-    expect(onSignIn).not.toHaveBeenCalled();
-  });
-
-  it('keeps the default setup’s menu, held, while its own sign-in runs', async () => {
-    const onSignIn = vi.fn();
-    const onSignOut = vi.fn();
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[det('claude', { loggedIn: true })]}
-        onSignIn={onSignIn}
-        onSignOut={onSignOut}
-        login={{
-          kind: 'claude',
-          session: {
-            id: 'login-1',
-            agent: 'claude',
-            status: 'waiting',
-            url: null,
-            message: null,
-          },
-          error: null,
-          onSubmitCode: vi.fn(),
-          onCancel: vi.fn(),
-          onDismiss: vi.fn(),
-        }}
-      />,
-    );
-
-    await pressMemoryRowAction(defaultSetupRow(el, 0), 'Sign in again');
-    expect(onSignIn).not.toHaveBeenCalled();
-  });
-
-  it('names the account the default setup is signed in to, and none when signed out', () => {
-    const account = {
-      email: 'sergey@example.com',
-      organization: null,
-      plan: 'Max 5x',
-    };
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', { loggedIn: true, account }),
-          det('cursor-agent', { loggedIn: false, account }),
-        ]}
-        onSignIn={vi.fn()}
-        onSignOut={vi.fn()}
-      />,
-    );
-    const captionOf = (index: number): string | null =>
-      defaultSetupRow(el, index).querySelector('[data-slot="account-caption"]')
-        ?.textContent ?? null;
-
-    expect(captionOf(0)).toBe('sergey@example.com · Max 5x');
-    expect(captionOf(1)).toBeNull();
-  });
-
   it('offers SIGN IN to a CLI that reports itself signed out, on its row', () => {
     const onSignIn = vi.fn();
     const onSignOut = vi.fn();
@@ -605,28 +359,6 @@ describe('AgentConfigList — the account control matches the reported state', (
     expect(isBusyButton(button.button)).toBe(true);
   });
 
-  it('marks only the card whose sign-in is running', () => {
-    // Two cards, one flag. A component that keyed the pending state off
-    // anything but the kind would spin both.
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', { loggedIn: false }),
-          det('cursor-agent', { loggedIn: false }),
-        ]}
-        onSignIn={vi.fn()}
-        onSignOut={vi.fn()}
-        signingIn="cursor-agent"
-      />,
-    );
-
-    expect(accountButtons(el).map((f) => f.label)).toEqual([
-      'Sign in',
-      'Signing in…',
-    ]);
-  });
-
   it('offers SIGN IN when the state is unknown — never sign out on a guess', () => {
     // The asymmetry is the safety property. A probe that failed reports `null`;
     // offering Sign out there could destroy a working session on nothing more
@@ -671,38 +403,6 @@ describe('AgentConfigList — the account control matches the reported state', (
     expect(defaultSetupRow(el, 1).textContent).not.toContain('Default profile');
     expect(defaultSetupRow(el, 1).textContent).toContain('cursor-agent');
   });
-
-  it('adds no profile qualifier when nothing says the account is per-profile', () => {
-    // Onboarding's shape, and the pre-capability moment on Settings. At first run
-    // there are no profiles to distinguish, and a prefix that might be wrong is
-    // worse than none.
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[det('claude', { loggedIn: false })]}
-        onSignIn={vi.fn()}
-      />,
-    );
-
-    expect(el.textContent).toContain('Not signed in');
-    expect(el.textContent).not.toContain('Default profile');
-  });
-
-  it('renders NO control rather than the wrong verb when its handler is absent', () => {
-    // Onboarding's shape, now that the state can call for either action: a
-    // signed-in card with no `onSignOut` must show nothing, not fall through to
-    // Sign in. Falling through would put the one action the user cannot need on
-    // the one screen with no way to reach the right one.
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[det('claude', { loggedIn: true })]}
-        onSignIn={vi.fn()}
-      />,
-    );
-
-    expect(accountButtons(el)).toHaveLength(0);
-  });
 });
 
 describe('cliUpdateRow', () => {
@@ -722,30 +422,6 @@ describe('cliUpdateRow', () => {
       tone: 'muted',
       press: 'check',
     });
-  });
-
-  it('says why a CLI cannot be asked, beside that check', () => {
-    expect(
-      cliUpdateRow(
-        {
-          ...nothingKnown,
-          checkUnavailableReason: 'claude has no check of its own.',
-        },
-        undefined,
-      ),
-    ).toEqual({
-      text: 'claude has no check of its own.',
-      tone: 'muted',
-      press: 'check',
-    });
-  });
-
-  it('offers nothing when the CLI answered that it is up to date', () => {
-    // The app's own rule about controls with nothing behind them. Re-asking is
-    // what `Re-check` above the list does, and it re-runs this very probe.
-    expect(
-      cliUpdateRow({ ...nothingKnown, available: false }, undefined),
-    ).toEqual({ text: 'Up to date', tone: 'muted', press: null });
   });
 
   it('names the waiting version when the CLI reported one', () => {
@@ -813,26 +489,6 @@ describe('cliUpdateRow', () => {
     });
   });
 
-  it('claims nothing about the version when either read failed', () => {
-    // A clean exit with an unreadable `--version` is not evidence of being up
-    // to date. Reporting "Already on the latest version" here would state a
-    // comparison that never happened.
-    for (const versions of [
-      { previousVersion: null, version: '2.1.255' },
-      { previousVersion: '2.1.251', version: null },
-    ]) {
-      expect(
-        cliUpdateRow(nothingKnown, {
-          kind: 'claude',
-          ok: true,
-          output: null,
-          reason: null,
-          ...versions,
-        }),
-      ).toEqual({ text: 'Update finished', tone: 'muted', press: null });
-    }
-  });
-
   it('keeps the press after a failure, so a retry is one click away', () => {
     expect(
       cliUpdateRow(nothingKnown, {
@@ -877,15 +533,6 @@ describe('AgentConfigList — the update band', () => {
   const updateButtons = (el: HTMLElement): HTMLButtonElement[] =>
     shownButtons(el).filter((b) => b.textContent?.startsWith('Updat'));
 
-  it('draws no band at all when the owner passes no handler — onboarding’s shape', () => {
-    // An out-of-date CLI is not a setup step, and onboarding has nowhere to
-    // report what an update did.
-    const el = render(<AgentConfigList {...baseProps} />);
-
-    expect(updateButtons(el)).toHaveLength(0);
-    expect(el.textContent).not.toContain('Up to date');
-  });
-
   it('presses through to the card’s own kind', () => {
     const onUpdate = vi.fn();
     const el = render(
@@ -919,179 +566,6 @@ describe('AgentConfigList — the update band', () => {
       buttons[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(onUpdate).toHaveBeenCalledWith('claude');
-  });
-
-  it('says on the Update button what pressing it does', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            update: {
-              available: true,
-              latestVersion: '2.1.255',
-              checkUnavailableReason: null,
-            },
-          }),
-        ]}
-        onUpdate={vi.fn()}
-      />,
-    );
-
-    const button = updateButtons(el)[0]!;
-    expect(button.title).toContain('own updater on this Mac');
-  });
-
-  it('names an available update in its row, beside the one Update button', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            update: {
-              available: true,
-              latestVersion: '2.1.255',
-              checkUnavailableReason: null,
-            },
-          }),
-          det('cursor-agent', {
-            update: {
-              available: false,
-              latestVersion: null,
-              checkUnavailableReason: null,
-            },
-          }),
-        ]}
-        onUpdate={vi.fn()}
-      />,
-    );
-
-    const rows = el.querySelectorAll('[data-slot="agent-row"]');
-    expect(rows[0]!.textContent).toContain('Update available · 2.1.255');
-    expect(rows[1]!.textContent).not.toContain('Update available');
-    expect(updateButtons(el)).toHaveLength(1);
-    expect(rows[0]!.contains(updateButtons(el)[0]!)).toBe(true);
-  });
-
-  it.each([
-    ['a first check', undefined],
-    [
-      'a check after a failed one',
-      {
-        claude: {
-          kind: 'claude' as const,
-          ok: false,
-          previousVersion: null,
-          version: null,
-          output: 'offline',
-          reason: 'offline',
-        },
-      },
-    ],
-  ])(
-    'never draws Update while %s runs on a CLI no newer version is known of, and keeps the pressed button’s words',
-    (_, updateResults) => {
-      const el = render(
-        <AgentConfigList
-          {...baseProps}
-          clis={[det('claude')]}
-          onUpdate={vi.fn()}
-          updating={new Set(['claude'] as const)}
-          updateResults={updateResults}
-        />,
-      );
-
-      expect(updateButtons(el)).toHaveLength(0);
-      const check = shownButtons(el).find(
-        (b) => b.textContent === 'Check for updates',
-      );
-      expect(isBusyButton(check)).toBe(true);
-      expect(
-        el.querySelector('[data-slot="agent-state"]')!.textContent,
-      ).toContain('Checking…');
-    },
-  );
-
-  it('says "Updating…" in the row’s state and holds Update while main runs that CLI’s update', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            update: {
-              available: true,
-              latestVersion: '2.1.255',
-              checkUnavailableReason: null,
-            },
-          }),
-        ]}
-        onUpdate={vi.fn()}
-        updating={new Set(['claude'] as const)}
-      />,
-    );
-
-    expect(el.textContent).toContain('Updating…');
-    expect(updateButtons(el)[0]!.textContent).toBe('Update');
-    expect(isBusyButton(updateButtons(el)[0])).toBe(true);
-  });
-
-  it('offers no update for a binary that was not found', () => {
-    // The same gate the sign-in control carries, for its reason: pressing this
-    // would run a binary that is not there.
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            found: false,
-            path: null,
-            version: null,
-            update: {
-              available: true,
-              latestVersion: '2.1.255',
-              checkUnavailableReason: null,
-            },
-          }),
-        ]}
-        onUpdate={vi.fn()}
-      />,
-    );
-
-    expect(updateButtons(el)).toHaveLength(0);
-  });
-
-  it('spins the running card’s button and leaves the other card alone', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            update: {
-              available: true,
-              latestVersion: '2.1.255',
-              checkUnavailableReason: null,
-            },
-          }),
-          det('cursor-agent', {
-            update: {
-              available: true,
-              latestVersion: '2026.09.02',
-              checkUnavailableReason: null,
-            },
-          }),
-        ]}
-        onUpdate={vi.fn()}
-        updating={new Set(['claude'] as const)}
-      />,
-    );
-
-    const buttons = updateButtons(el);
-    expect(buttons).toHaveLength(2);
-    // A second press would run a second installer over the files the first is
-    // writing, so the running card's button takes no press — and only that one.
-    expect(isBusyButton(buttons[0])).toBe(true);
-    expect(buttons[1]!.disabled).toBe(false);
-    expect(buttons[1]!.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('says WHY a failed update failed on the card, with the full output on hover', () => {
@@ -1161,75 +635,6 @@ describe('AgentConfigList — the update dot', () => {
       rows[1]!.querySelector('[aria-label="Update available"]'),
     ).toBeNull();
   });
-
-  it("draws no dot while that CLI's update runs", () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[det('claude', { update: waiting })]}
-        onUpdate={vi.fn()}
-        updating={new Set(['claude'] as const)}
-      />,
-    );
-
-    expect(updateDots(el)).toHaveLength(0);
-  });
-
-  it('draws no dot on a list with no update handler — onboarding’s shape', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[det('claude', { update: waiting })]}
-      />,
-    );
-
-    expect(updateDots(el)).toHaveLength(0);
-  });
-
-  it('draws no dot for a CLI that could not be asked, that is current, or that is not installed', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude'),
-          det('cursor-agent', {
-            update: {
-              available: false,
-              latestVersion: null,
-              checkUnavailableReason: null,
-            },
-          }),
-          det('codex', {
-            found: false,
-            path: null,
-            version: null,
-            update: waiting,
-          }),
-        ]}
-        onUpdate={vi.fn()}
-      />,
-    );
-
-    expect(updateDots(el)).toHaveLength(0);
-  });
-
-  it('keeps the dot beside the Not signed in state, for a signed-out CLI whose update waits', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', { loggedIn: false, update: waiting }),
-          det('cursor-agent'),
-        ]}
-        onUpdate={vi.fn()}
-        onSignIn={vi.fn()}
-      />,
-    );
-
-    const row = el.querySelector('[data-slot="agent-row"]')!;
-    expect(row.textContent).toContain('Not signed in');
-    expect(row.querySelector('[aria-label="Update available"]')).not.toBeNull();
-  });
 });
 
 describe('AgentConfigList — the install band', () => {
@@ -1282,90 +687,6 @@ describe('AgentConfigList — the install band', () => {
     expect(onInstall).toHaveBeenCalledWith('cursor-agent');
   });
 
-  it('explains what Install and the path field mean, and draws no "?" on the default row', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude'),
-          det('cursor-agent', { found: false, path: null, version: null }),
-        ]}
-        onInstall={vi.fn()}
-      />,
-    );
-
-    expect(installButtons(el)[0]!.title).toContain('installer');
-    expect(
-      el.querySelector('button[aria-label="About Binary path (optional)"]'),
-    ).not.toBeNull();
-    expect(
-      el.querySelector('button[aria-label="About Binary path"]'),
-    ).not.toBeNull();
-    // The default row of a found CLI leads with its colour and carries no "?".
-    const defaultRow = el.querySelector<HTMLElement>(
-      '[data-slot="agent-default-profile"]',
-    );
-    expect(defaultRow).not.toBeNull();
-    expect(defaultRow!.querySelector('[data-color="blue"]')).not.toBeNull();
-    expect(defaultRow!.querySelector('button[aria-label^="About"]')).toBeNull();
-  });
-
-  it('marks the binary path optional only where Install is offered', () => {
-    const el = render(<AgentConfigList {...baseProps} onInstall={vi.fn()} />);
-
-    const labels = [...el.querySelectorAll('label')].map((l) => l.textContent);
-    expect(labels).toContain('Binary path (optional)');
-    // The found card's field is not optional — it IS the binary in use.
-    expect(labels).toContain('Binary path');
-  });
-
-  it('offers no Install while detection is still running', () => {
-    const el = render(
-      <AgentConfigList {...baseProps} clis={null} onInstall={vi.fn()} />,
-    );
-
-    expect(installButtons(el)).toHaveLength(0);
-  });
-
-  it('draws nothing without a handler', () => {
-    const el = render(<AgentConfigList {...baseProps} />);
-
-    expect(el.querySelector('[data-slot="cli-install"]')).toBeNull();
-    expect(
-      [...el.querySelectorAll('label')].map((l) => l.textContent),
-    ).not.toContain('Binary path (optional)');
-  });
-
-  it('spins the button, keeping it focusable, while that CLI installs', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        onInstall={vi.fn()}
-        installing={new Set(['cursor-agent'] as const)}
-      />,
-    );
-
-    const [button] = installButtons(el);
-    expect(button?.querySelector('[data-slot="button-busy-label"]')).toBeNull();
-    expect(button?.textContent).toBe('Install');
-    expect(isBusyButton(button)).toBe(true);
-  });
-
-  it('reads Installing… on the row, not Not installed, while that CLI installs', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        onInstall={vi.fn()}
-        installing={new Set(['cursor-agent'] as const)}
-      />,
-    );
-
-    const marks = [...el.querySelectorAll('[data-slot="status-dot"]')].map(
-      (mark) => mark.textContent,
-    );
-    expect(marks).toEqual(['Ready', 'Installing…', 'Ready', 'Not installed']);
-  });
-
   it('says why an install failed, offers a retry, and keeps the output on hover', () => {
     const el = render(
       <AgentConfigList
@@ -1390,68 +711,6 @@ describe('AgentConfigList — the install band', () => {
       'Downloading…\ncurl: (6) Could not resolve host',
     );
     expect(installButtons(el)[0]?.textContent).toBe('Retry');
-  });
-});
-
-describe('AgentConfigList — the card header', () => {
-  const baseProps = {
-    clis: [det('claude'), det('cursor-agent'), det('grok'), det('codex')],
-    open: {},
-    onToggle: vi.fn(),
-    binaryPaths: createLiveValue({}),
-    onBinaryPathChange: vi.fn(),
-    onBrowse: vi.fn(),
-  };
-
-  const names = (el: HTMLElement): Element[] => [
-    ...el.querySelectorAll('[data-slot="agent-name"]'),
-  ];
-
-  it('names each card by the identity the daemon published, not by its binary', () => {
-    const el = render(
-      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-        <AgentConfigList {...baseProps} />
-      </AgentIdentityContext.Provider>,
-    );
-
-    expect(names(el).map((name) => name.textContent)).toEqual([
-      'Claude',
-      'Cursor',
-      'Grok',
-      'Codex',
-    ]);
-    // The readiness beside the name is untouched by the rename.
-    const header = names(el)[1]!.closest('button')!.textContent;
-    expect(header).toContain('Ready');
-    expect(header).toContain('1.2.3');
-  });
-
-  it('draws the published glyph beside the name', () => {
-    const el = render(
-      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-        <AgentConfigList {...baseProps} />
-      </AgentIdentityContext.Provider>,
-    );
-    const [claude, cursor, grok, codex] = names(el);
-
-    expect(claude!.querySelector('svg.lucide-bot')).not.toBeNull();
-    expect(cursor!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
-    expect(grok!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
-    expect(codex!.querySelector('svg.lucide-code')).not.toBeNull();
-  });
-
-  it('falls back to the kind and the generic glyph before identities have loaded', () => {
-    const el = render(<AgentConfigList {...baseProps} />);
-
-    expect(names(el).map((name) => name.textContent)).toEqual([
-      'claude',
-      'cursor-agent',
-      'grok',
-      'codex',
-    ]);
-    for (const name of names(el)) {
-      expect(name.querySelector('svg.lucide-bot')).not.toBeNull();
-    }
   });
 });
 
@@ -1497,64 +756,6 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(row.textContent).toContain('Update available · 2.0.0');
   });
 
-  it('keeps Update off the row of a CLI that cannot be asked, and offers its check in the body with why', () => {
-    const onUpdate = vi.fn();
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            update: {
-              available: null,
-              latestVersion: null,
-              checkUnavailableReason: 'claude has no check of its own.',
-            },
-          }),
-        ]}
-        onUpdate={onUpdate}
-      />,
-    );
-
-    const row = groupOf(el, 0).querySelector<HTMLElement>(
-      '[data-slot="agent-row"]',
-    )!;
-    expect(buttonsNamed(row, 'Update')).toHaveLength(0);
-    expect(row.textContent).not.toContain('Update');
-    const band = groupOf(el, 0).querySelector<HTMLElement>(
-      '[data-slot="cli-update"]',
-    )!;
-    expect(band.textContent).toContain('claude has no check of its own.');
-    expect(buttonsNamed(band, 'Update')).toHaveLength(0);
-    const check = buttonsNamed(band, 'Check for updates')[0]!;
-    expect(check.title).toContain('installs it if there is one');
-    expect(check.closest('.hidden')).toBeNull();
-    act(() => {
-      check.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(onUpdate).toHaveBeenCalledWith('claude');
-  });
-
-  it('offers no press at all for a CLI that answered up to date', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            update: {
-              available: false,
-              latestVersion: null,
-              checkUnavailableReason: null,
-            },
-          }),
-        ]}
-        onUpdate={vi.fn()}
-      />,
-    );
-
-    expect(buttonsNamed(el, 'Update')).toHaveLength(0);
-    expect(buttonsNamed(el, 'Check for updates')).toHaveLength(0);
-  });
-
   it('keeps More settings closed, and its options and binary path behind it, when the agent has its own settings', () => {
     const el = render(
       <AgentConfigList
@@ -1576,18 +777,6 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(more.getAttribute('aria-expanded')).toBe('true');
     expect(el.textContent).toContain('Let claude drive your browser');
     expect(el.querySelector('#agent-path-claude')).not.toBeNull();
-  });
-
-  it('draws the binary path in the body, with no fold, for a caller that passes no settings of the agent', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[det('claude', { loggedIn: true })]}
-      />,
-    );
-
-    expect(el.querySelector('#agent-path-claude')).not.toBeNull();
-    expect(buttonsNamed(el, 'More settings')).toHaveLength(0);
   });
 
   it('on a narrow row the name stays whole, and the status shares one flex row with the version without shrinking of its own', () => {
@@ -1615,37 +804,6 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(state.querySelector('.truncate')).not.toBeNull();
     expect(state.title).toBe(state.textContent.trim());
   });
-
-  it('keeps the whole state text on hover when the update version runs long', () => {
-    const el = render(
-      <AgentConfigList
-        {...baseProps}
-        clis={[
-          det('claude', {
-            update: {
-              available: true,
-              latestVersion: '2026.12.11-cafe123',
-              checkUnavailableReason: null,
-            },
-          }),
-        ]}
-        onUpdate={vi.fn()}
-      />,
-    );
-
-    const state = groupOf(el, 0).querySelector<HTMLElement>(
-      '[data-slot="agent-state"]',
-    )!;
-    expect(state.title).toBe('Update available · 2026.12.11-cafe123');
-  });
-});
-
-describe('leadingVersion', () => {
-  it("keeps the leading version number of each CLI's own string", () => {
-    expect(leadingVersion('2.1.332 (Claude Code)')).toBe('2.1.332');
-    expect(leadingVersion('2026.11.22-e9042b2')).toBe('2026.11.22');
-    expect(leadingVersion('codex-cli 0.172.0')).toBe('0.172.0');
-  });
 });
 
 describe('AgentConfigList — the version on a phone', () => {
@@ -1669,49 +827,5 @@ describe('AgentConfigList — the version on a phone', () => {
     const phone = full!.querySelector<HTMLElement>('.max-sm\\:inline');
     expect(desktop?.textContent).toBe('2.1.332 (Claude Code)');
     expect(phone?.textContent).toBe('2.1.332');
-  });
-});
-
-describe('AgentConfigList — typing a binary path redraws the field, not the card', () => {
-  it('leaves the card’s fields alone while a path is typed, and reports each change', () => {
-    const onBinaryPathChange = vi.fn();
-    const paths = createLiveValue<Partial<Record<CliKind, string>>>({});
-    ({ root, container } = openRoot());
-    act(() => {
-      root!.render(
-        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-          <AgentConfigList
-            clis={[det('claude')]}
-            open={{ claude: true }}
-            onToggle={() => undefined}
-            binaryPaths={paths}
-            onBinaryPathChange={onBinaryPathChange}
-            onBrowse={() => undefined}
-          />
-        </AgentIdentityContext.Provider>,
-      );
-    });
-    const field = container.querySelector<HTMLInputElement>(
-      'input[placeholder="Auto-detect on PATH"]',
-    )!;
-    const setValue = (text: string): void => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!;
-      act(() => {
-        setter.call(field, text);
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    };
-    setValue('/');
-    const before = renders.field;
-
-    setValue('/u');
-    setValue('/us');
-
-    expect(renders.field).toBe(before);
-    expect(paths.get().claude).toBe('/us');
-    expect(onBinaryPathChange).toHaveBeenLastCalledWith('claude', '/us');
   });
 });

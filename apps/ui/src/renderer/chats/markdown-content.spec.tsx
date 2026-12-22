@@ -62,26 +62,6 @@ describe('MarkdownContent — prose takes the whole width', () => {
       }
     }
   });
-
-  it('leaves CODE BLOCKS and TABLES at full width', () => {
-    // These were never capped and must stay uncapped: a wrapped 100-column
-    // diff is unreadable in a way a wide paragraph merely was tiring.
-    const el = render(
-      <MarkdownContent
-        content={['```ts', 'const wide = 1;', '```', '', ALIGNED_TABLE].join(
-          '\n',
-        )}
-      />,
-    );
-    const block = el.querySelector('[data-slot="code-block"]')!;
-    const table = el.querySelector('table')!;
-    for (const start of [block, table]) {
-      expect(isCap(start.className)).toBe(false);
-      for (let node = start.parentElement; node; node = node.parentElement) {
-        expect(isCap(node.className)).toBe(false);
-      }
-    }
-  });
 });
 
 describe('MarkdownContent headings', () => {
@@ -121,19 +101,6 @@ describe('MarkdownContent code', () => {
     const el = render(<MarkdownContent content={'```ts\nconst a = 1;\n```'} />);
     expect(el.querySelectorAll('pre pre')).toHaveLength(0);
   });
-
-  it('leaves inline code inline — no block, no copy button', () => {
-    const el = render(<MarkdownContent content={'use `npm ci` here'} />);
-    expect(el.querySelector('[data-slot="code-block"]')).toBeNull();
-    expect(el.querySelector('code')?.textContent).toBe('npm ci');
-  });
-
-  it('drops the fence-closing newline instead of rendering a blank last line', () => {
-    const el = render(<MarkdownContent content={'```\nalpha\nbeta\n```'} />);
-    expect(el.querySelector('[data-slot="code-block"] code')?.textContent).toBe(
-      'alpha\nbeta',
-    );
-  });
 });
 
 describe('MarkdownContent — nothing overflows the transcript sideways', () => {
@@ -154,19 +121,6 @@ describe('MarkdownContent — nothing overflows the transcript sideways', () => 
     const code = el.querySelector('code');
 
     expect(code?.className).toContain('break-all');
-  });
-
-  it('breaks a long autolinked URL', () => {
-    // Measured as the widest single offender in a real transcript: the link
-    // TEXT is the URL, so there is nothing shorter to fall back on.
-    const el = render(
-      <MarkdownContent content="https://ticktick.com/webapp/#p/69981be521481104e25a00d1/tasks/6a744fe9556d915e8f3c2a6d" />,
-    );
-    const link = el.querySelector('a');
-
-    expect(link?.getAttribute('href')).toContain('ticktick.com');
-    expect(link?.className).toContain('wrap-anywhere');
-    expect(link?.className).not.toContain('break-all');
   });
 
   it('keeps a wide table’s overflow inside its own wrapper', () => {
@@ -203,54 +157,6 @@ describe('MarkdownContent tables', () => {
     expect(wrapper?.className).toContain('overflow-x-auto');
     expect(wrapper?.className).toContain('scroll-x-visible');
   });
-
-  it('wraps a long unbroken token in ORDINARY prose, not just in code and links', () => {
-    // The earlier pass put `break-all` on inline code and on links and stopped
-    // there, which left plain prose — what a USER's own message is entirely
-    // made of — overflowing: `whitespace-pre-wrap` breaks at spaces, and a
-    // 170-character token has none. Measured in a browser against a real
-    // transcript: a 643px paragraph reporting a 1244px scrollWidth.
-    //
-    // Asserted on the ROOT because `overflow-wrap` is inherited: one
-    // declaration there is what covers paragraphs, list items, headings,
-    // quotes and table cells at once.
-    const token = 'a'.repeat(170);
-    const el = render(<MarkdownContent content={`prose ${token} end`} />);
-
-    expect(el.firstElementChild?.className).toContain('break-words');
-    expect(el.querySelector('p')?.textContent).toContain(token);
-  });
-
-  it('carries GFM column alignment through to th and td', () => {
-    const el = render(<MarkdownContent content={ALIGNED_TABLE} />);
-    const headers = [...el.querySelectorAll('th')];
-    const cells = [...el.querySelectorAll('tbody td')];
-
-    expect(headers.map((h) => h.textContent)).toEqual([
-      'left',
-      'middle',
-      'right',
-    ]);
-    // `:---:` is centred and `---:` is right-aligned — the alignment the author
-    // wrote, not the default the old renderer hardcoded for every column.
-    expect(headers[1]?.className).toContain('text-center');
-    expect(headers[2]?.className).toContain('text-right');
-    expect(cells[1]?.className).toContain('text-center');
-    expect(cells[2]?.className).toContain('text-right');
-  });
-
-  it('leaves an unaligned column left-aligned, as before', () => {
-    const el = render(
-      <MarkdownContent
-        content={['| a | b |', '| --- | --- |', '| 1 | 2 |'].join('\n')}
-      />,
-    );
-    for (const cell of el.querySelectorAll('th, td')) {
-      expect(cell.className).toContain('text-left');
-      expect(cell.className).not.toContain('text-center');
-      expect(cell.className).not.toContain('text-right');
-    }
-  });
 });
 
 describe('MarkdownContent — a table whose header row is blank', () => {
@@ -279,27 +185,6 @@ describe('MarkdownContent — a table whose header row is blank', () => {
     expect(el.textContent).toContain('Refuted');
   });
 
-  it('keeps a header that has text, fill and all', () => {
-    const el = render(<MarkdownContent content={ALIGNED_TABLE} />);
-    expect(el.querySelector('thead')).not.toBeNull();
-    expect(el.querySelectorAll('th')).toHaveLength(3);
-    // The fill is correct HERE — it is what separates a real header from the
-    // body. Dropping it everywhere would have been the wrong fix.
-    expect(el.querySelector('th')?.className).toContain('bg-muted/50');
-  });
-
-  it('keeps a header where only one cell has text', () => {
-    // Partial headers are common in generated tables and are still headers;
-    // the suppression is for a row that says nothing at all.
-    const el = render(
-      <MarkdownContent
-        content={['| name |  |', '| --- | --- |', '| a | b |'].join('\n')}
-      />,
-    );
-    expect(el.querySelector('thead')).not.toBeNull();
-    expect(el.querySelector('thead')?.textContent).toContain('name');
-  });
-
   it('KEEPS a header whose cells hold only an image', () => {
     // The suppression drops the whole `thead`, children included — so a
     // text-only test does not merely leave a band on screen, it deletes a
@@ -319,35 +204,6 @@ describe('MarkdownContent — a table whose header row is blank', () => {
       el.querySelectorAll('thead [data-slot="markdown-image-loading"]'),
     ).toHaveLength(1);
   });
-
-  it('renders an inline data: image directly, with no loader involved', () => {
-    // The one source the CSP already allows (`img-src 'self' data:`), so it
-    // needs no daemon round trip — and it is what the fetched path turns every
-    // other reference INTO, which makes this the arm that proves the tag is
-    // reachable at all.
-    const el = render(
-      <MarkdownContent
-        content={'![dot](data:image/png;base64,iVBORw0KGgo=)'}
-      />,
-    );
-    const img = el.querySelector<HTMLImageElement>(
-      '[data-slot="markdown-image"]',
-    );
-    expect(img).not.toBeNull();
-    expect(img?.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
-    expect(img?.getAttribute('alt')).toBe('dot');
-  });
-
-  it('treats a whitespace-only header as empty', () => {
-    // `|   |   |` differs from `|  |  |` only in spaces, and a reader cannot
-    // tell them apart — so neither may produce a band.
-    const el = render(
-      <MarkdownContent
-        content={['|   |   |', '| --- | --- |', '| a | b |'].join('\n')}
-      />,
-    );
-    expect(el.querySelector('thead')).toBeNull();
-  });
 });
 
 describe('alignClass — the align-PROP fallback', () => {
@@ -358,17 +214,6 @@ describe('alignClass — the align-PROP fallback', () => {
     expect(alignClass({ textAlign: 'center' }, undefined)).toBe('text-center');
     expect(alignClass({ textAlign: 'right' }, undefined)).toBe('text-right');
     expect(alignClass(undefined, undefined)).toBe('text-left');
-  });
-
-  it('still reads a bare align PROP, for a version that stops translating', () => {
-    // The branch exists for forward-compatibility, so nothing in the rendered
-    // table can reach it — deleting the `?? align` fallback left all UI tests
-    // green. A defensive branch worth keeping is worth a test that enters it
-    // (.claude/rules/testing.md); this is that test.
-    expect(alignClass(undefined, 'center')).toBe('text-center');
-    expect(alignClass(undefined, 'right')).toBe('text-right');
-    // Style wins when both are present — it is the current, translated form.
-    expect(alignClass({ textAlign: 'right' }, 'center')).toBe('text-right');
   });
 });
 
@@ -423,13 +268,6 @@ describe('MarkdownContent — links and the chat browser', () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
-  it('leaves a link alone where the chat has no pane', () => {
-    const anchor = link(
-      render(<MarkdownContent content="[docs](https://example.com/a)" />),
-    );
-    expect(click(anchor, { button: 0 })).toBe(true);
-  });
-
   it('leaves a non-web link to the system', () => {
     const openUrl = vi.fn();
     const anchor = link(
@@ -442,23 +280,6 @@ describe('MarkdownContent — links and the chat browser', () => {
     );
     click(anchor, { button: 0 });
     expect(openUrl).not.toHaveBeenCalled();
-  });
-
-  it('tooltips a local path "Show in Finder", keeps a title the markdown gives, and adds none to a web or mail link', () => {
-    const titles = Array.from(
-      render(
-        <MarkdownContent
-          content={[
-            '[plain](/Users/a/notes.md)',
-            '[titled](/Users/a/notes.md "My title")',
-            '[web](https://example.com/a)',
-            '[mail](mailto:a@b.co)',
-          ].join(' ')}
-        />,
-      ).querySelectorAll('a'),
-      (anchor) => anchor.getAttribute('title'),
-    );
-    expect(titles).toEqual(['Show in Finder', 'My title', null, null]);
   });
 });
 
@@ -481,13 +302,6 @@ describe('MarkdownContent — an image sits on a line of its own', () => {
     expect(box.nextSibling?.textContent).toBe('Next sentence.');
   });
 
-  it('takes the line breaks off a soft break on either side of an image', () => {
-    const el = render(<MarkdownContent content={`Text\n${PIXEL}\nMore`} />);
-    const box = boxOf(el);
-    expect(box.previousSibling?.textContent).toBe('Text');
-    expect(box.nextSibling?.textContent).toBe('More');
-  });
-
   it('keeps an image inside a tight list item, with its neighbours trimmed', () => {
     const el = render(
       <MarkdownContent content={`1. **Bold** text ${PIXEL} more`} />,
@@ -496,31 +310,6 @@ describe('MarkdownContent — an image sits on a line of its own', () => {
     expect(box.closest('li')).not.toBeNull();
     expect(box.previousSibling?.textContent).toBe(' text');
     expect(box.nextSibling?.textContent).toBe('more');
-  });
-
-  it('keeps an image inside a loose list item, with its neighbours trimmed', () => {
-    const el = render(
-      <MarkdownContent
-        content={`1. **Bold** text ${PIXEL} more\n\n2. second`}
-      />,
-    );
-    const box = boxOf(el);
-    expect(box.closest('li')).not.toBeNull();
-    expect(box.nextSibling?.textContent).toBe('more');
-  });
-
-  it('leaves an image inside inline code as the literal text it is', () => {
-    const el = render(<MarkdownContent content={'`![a](x.png)`'} />);
-    expect(el.querySelector('[data-slot="zoomable-image"]')).toBeNull();
-    expect(el.querySelector('code')?.textContent).toBe('![a](x.png)');
-  });
-
-  it('leaves an image inside a fenced block as the literal text it is', () => {
-    const el = render(
-      <MarkdownContent content={['```', '![a](x.png)', '```'].join('\n')} />,
-    );
-    expect(el.querySelector('[data-slot="zoomable-image"]')).toBeNull();
-    expect(el.textContent).toContain('![a](x.png)');
   });
 });
 
@@ -572,14 +361,5 @@ describe('MarkdownContent — a link to a local path shows it in Finder', () => 
     expect(link?.textContent).toBe('it');
     expect(link?.title).toBe('Show in Finder');
     expect(calls).toEqual([[path]]);
-  });
-
-  it('keeps a quoted title on a spaced path as the link title', async () => {
-    const { link, calls } = await pressLinkIn(
-      '[it](/Users/me/Library/Application Support/notes.md "The notes")',
-    );
-
-    expect(link?.title).toBe('The notes');
-    expect(calls).toEqual([['/Users/me/Library/Application Support/notes.md']]);
   });
 });

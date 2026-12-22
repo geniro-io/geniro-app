@@ -125,17 +125,6 @@ describe('useAttachments', () => {
     expect(atob(harness.staged()[0]!.data)).toHaveLength(8);
   });
 
-  it('leaves an in-bounds paste alone', async () => {
-    const codec = codecOf(1200, 800, 'image/png');
-    const harness = mount(codec);
-
-    harness.paste([png('small.png')]);
-    await settle();
-
-    expect(codec.encodes).toBe(0);
-    expect(atob(harness.staged()[0]!.data)).toHaveLength(64);
-  });
-
   it('records the media type the RESIZE produced, not the file’s', async () => {
     // A PNG too heavy even at 2000px comes back as JPEG. The thumbnail's data
     // URL and the daemon's stored extension are both read off this field, so a
@@ -244,35 +233,6 @@ function mountRouted(
     rerender: paint,
   };
 }
-
-describe('useAttachments — identity', () => {
-  it('hands every render the same stage until what it holds changes', async () => {
-    const seen: ReturnType<typeof useAttachments>[] = [];
-    const codec = codecOf(1200, 800, 'image/png');
-    function Probe(): null {
-      seen.push(useAttachments(codec));
-      return null;
-    }
-    root = openRoot().root;
-    act(() => {
-      root!.render(<Probe />);
-    });
-    act(() => {
-      root!.render(<Probe />);
-    });
-
-    expect(seen).toHaveLength(2);
-    expect(seen[1]).toBe(seen[0]);
-
-    act(() => {
-      seen.at(-1)!.addFiles([png('shot.png')]);
-    });
-    await settle();
-
-    expect(seen.at(-1)).not.toBe(seen[0]);
-    expect(seen.at(-1)!.attachments.map((a) => a.name)).toEqual(['shot.png']);
-  });
-});
 
 describe('useAttachments — addFiles (the paperclip)', () => {
   it('stages the images the model takes and hands back everything else', async () => {

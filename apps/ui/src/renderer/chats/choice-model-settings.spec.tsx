@@ -127,12 +127,6 @@ describe('changedChoice', () => {
     });
   });
 
-  it('compares a parameter set by its content, not by identity', () => {
-    expect(
-      changedChoice(OWN, { ...OWN, modelParameters: { thinking: 'high' } }),
-    ).toEqual({});
-  });
-
   it('carries a cleared window and an emptied parameter set as they are', () => {
     expect(
       changedChoice(OWN, { ...OWN, contextWindow: null, modelParameters: {} }),

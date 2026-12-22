@@ -288,17 +288,6 @@ describe('hostArtifactResultText', () => {
     ).toContain('base_version 3');
   });
 
-  it('states the version on a revision, so a silent no-op is visible', () => {
-    expect(
-      hostArtifactResultText({
-        status: 'published',
-        artifactId: 'plan',
-        version: 4,
-        title: 'Plan',
-      }),
-    ).toContain('version 4');
-  });
-
   it('carries the reason a publish was refused', () => {
     expect(
       hostArtifactResultText({

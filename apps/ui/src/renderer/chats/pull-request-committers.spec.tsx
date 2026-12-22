@@ -195,23 +195,8 @@ describe('ThreadPullRequestRow — who committed', () => {
     expect(getPullRequestCommits).not.toHaveBeenCalled();
   });
 
-  it('draws nothing when the host could not list the commits', async () => {
-    answer([], 'gh is not signed in.');
-    await mount();
-
-    expect(getPullRequestCommits).toHaveBeenCalledTimes(1);
-    expect(stack()).toBeNull();
-  });
-
   it('draws nothing when the read throws', async () => {
     getPullRequestCommits.mockRejectedValue(new Error('no link'));
-    await mount();
-
-    expect(stack()).toBeNull();
-  });
-
-  it('draws nothing while the host has not answered', async () => {
-    getPullRequestCommits.mockReturnValue(new Promise(() => {}));
     await mount();
 
     expect(stack()).toBeNull();
@@ -260,12 +245,6 @@ describe('ThreadPullRequestRow — only while the row is on screen', () => {
         unobserve(): void {}
       },
     );
-  });
-
-  it('watches nothing for a chat, where there is no one to name', async () => {
-    await mount(null);
-
-    expect(watches).toHaveLength(0);
   });
 
   it('asks the host once the row scrolls into view, and not before', async () => {

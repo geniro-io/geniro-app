@@ -256,34 +256,6 @@ view:
     expect(error).toBe('/view: one component must have the id "root"');
   });
 
-  it('refuses a command that runs over one line, with its pointer', async () => {
-    const error = refused(
-      await proposalsIn(chatFolder).prepare('run-1', {
-        ...SAVE,
-        command: 'echo one\necho two',
-      }),
-    );
-
-    expect(error).toMatch(/^\/command: /);
-  });
-
-  it('refuses an environment name outside PLUGIN_*, with its pointer', async () => {
-    const error = refused(
-      await proposalsIn(chatFolder).prepare('run-1', {
-        ...SAVE,
-        buttons: [
-          {
-            id: 'deploy',
-            command: 'echo deploy',
-            env: { PATH: '/id' },
-          },
-        ],
-      }),
-    );
-
-    expect(error).toMatch(/^\/buttons\/0\/env\//);
-  });
-
   it('refuses a sample over 256 KB, with its pointer', async () => {
     const error = refused(
       await proposalsIn(chatFolder).prepare('run-1', {

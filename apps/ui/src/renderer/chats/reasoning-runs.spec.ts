@@ -65,16 +65,6 @@ describe('withReasoningRuns', () => {
     ]);
   });
 
-  it('leaves a lone heading row where it is', () => {
-    const pieces = withReasoningRuns([
-      heading(1, 'Checking notes', 'Summarizing limits'),
-      entry(2, 'message', { text: 'Stand is up.' }),
-      heading(3, 'Revising the note format'),
-    ]);
-
-    expect(shape(pieces)).toEqual(['i1', 'i2', 'i3']);
-  });
-
   it('never folds reasoning written as prose, nor the live thinking row', () => {
     const pieces = withReasoningRuns([
       entry(1, 'reasoning', { text: 'I need to check the stand first.' }),

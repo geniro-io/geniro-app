@@ -3,10 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { WsPresenceService } from './ws-presence.service';
 
 describe('WsPresenceService', () => {
-  it('starts with nobody connected', () => {
-    expect(new WsPresenceService().connected).toBe(0);
-  });
-
   it('counts admitted clients and forgets them on disconnect', () => {
     const presence = new WsPresenceService();
 

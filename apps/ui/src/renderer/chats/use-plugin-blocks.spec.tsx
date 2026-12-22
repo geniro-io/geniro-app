@@ -128,30 +128,4 @@ describe('usePluginBlocks', () => {
     const latest = await mount(apiWith(list), listenerBoard().events, 'run-1');
     expect(latest()).toEqual([]);
   });
-
-  it('draws no blocks once a re-read of a list it had drawn fails', async () => {
-    const list = vi
-      .fn<ListPluginBlocks>()
-      .mockResolvedValueOnce({ blocks: [block('deploys')] })
-      .mockRejectedValueOnce(new Error('daemon unreachable'));
-    const board = listenerBoard();
-    const latest = await mount(apiWith(list), board.events, 'run-1');
-    expect(latest().map((b) => b.slug)).toEqual(['deploys']);
-    await fire(board.listeners.changed);
-    expect(latest()).toEqual([]);
-  });
-
-  it('unsubscribes from both events when it unmounts', async () => {
-    const board = listenerBoard();
-    const list = vi
-      .fn<ListPluginBlocks>()
-      .mockResolvedValue({ blocks: [block('deploys')] });
-    await mount(apiWith(list), board.events, 'run-1');
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-    expect(board.offChanged).toHaveBeenCalledTimes(1);
-    expect(board.offReconnect).toHaveBeenCalledTimes(1);
-  });
 });

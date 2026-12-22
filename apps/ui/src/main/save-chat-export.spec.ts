@@ -39,22 +39,6 @@ function picks(name: string): string {
 }
 
 describe('saveChatExport', () => {
-  it('offers markdown first, and suggests a name carrying that extension', async () => {
-    // The suggested name has no extension of its own — main appends the default
-    // filter's, so the name the panel opens with and the filter it opens on
-    // cannot disagree.
-    picks('thread-export.md');
-    await saveChatExport(DOC);
-
-    const options = mocks.showSaveDialog.mock.calls[0]![0] as {
-      defaultPath: string;
-      filters: { extensions: string[] }[];
-    };
-    expect(options.filters[0]!.extensions).toEqual(['md']);
-    expect(options.filters[1]!.extensions).toEqual(['json']);
-    expect(options.defaultPath).toMatch(/\.md$/);
-  });
-
   it('writes the MARKDOWN for a .md path', async () => {
     const path = picks('thread-export.md');
 

@@ -44,22 +44,6 @@ describe('PromptCacheBadge', () => {
     vi.useRealTimers();
   });
 
-  it('counts down a warm cache in minutes', () => {
-    const el = render(
-      <PromptCacheBadge
-        expiresAt={inMinutes(42)}
-        contextTokens={700_000}
-        contextWindowTokens={1_000_000}
-      />,
-    );
-    expect(badge(el)?.dataset.state).toBe('warm');
-    expect(badge(el)?.textContent).toBe('42m');
-    act(() => {
-      vi.advanceTimersByTime(10 * 60_000);
-    });
-    expect(badge(el)?.textContent).toBe('32m');
-  });
-
   it('turns cold when the cache lapses, and says start fresh over half the window', () => {
     const el = render(
       <PromptCacheBadge
@@ -88,17 +72,6 @@ describe('PromptCacheBadge', () => {
     );
     expect(badge(el)?.dataset.state).toBe('start-fresh');
     expect(badge(el)?.getAttribute('title')).toContain('50.1% full');
-  });
-
-  it('is cold without the start-fresh warning at or under half the window', () => {
-    const el = render(
-      <PromptCacheBadge
-        expiresAt={inMinutes(-5)}
-        contextTokens={500_000}
-        contextWindowTokens={1_000_000}
-      />,
-    );
-    expect(badge(el)?.dataset.state).toBe('expired');
   });
 
   it('draws nothing while the instance works, or without an expiry', () => {

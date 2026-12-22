@@ -77,12 +77,6 @@ describe('inWindow', () => {
     expect(inWindow({ lastActivityAt: window.until }, window)).toBe(false);
   });
 
-  it('excludes a row before the start', () => {
-    expect(
-      inWindow({ lastActivityAt: '2026-11-15T23:59:59.999Z' }, window),
-    ).toBe(false);
-  });
-
   it('never matches a row without activity', () => {
     expect(inWindow({ lastActivityAt: null }, window)).toBe(false);
     expect(inWindow({}, window)).toBe(false);

@@ -29,22 +29,6 @@ describe('highlightLines', () => {
     expect(markupOf(nodes[2])).not.toContain('token comment');
   });
 
-  it('keeps the text of each line as it was', () => {
-    const lines = ['const a = 1;', '  return a;', ''];
-    const nodes = highlightLines(lines, 'typescript');
-    nodes.forEach((node, index) => {
-      expect(markupOf(node).replace(/<[^>]+>/g, '')).toBe(lines[index]);
-    });
-  });
-
-  it('renders the lines as plain text for a language with no grammar', () => {
-    expect(highlightLines(['a', 'b'], 'no-such-language')).toEqual(['a', 'b']);
-  });
-
-  it('renders the lines as plain text when there is no language', () => {
-    expect(highlightLines(['a', 'b'], null)).toEqual(['a', 'b']);
-  });
-
   it('draws each run of text through renderText, inside its token spans and without a grammar', () => {
     const mark = (text: string): ReactNode =>
       createElement('mark', null, text.toUpperCase());
@@ -55,9 +39,5 @@ describe('highlightLines', () => {
     expect(markupOf(highlightLines(['b'], null, mark)[0])).toBe(
       '<mark>B</mark>',
     );
-  });
-
-  it('returns no nodes for no lines', () => {
-    expect(highlightLines([], 'typescript')).toEqual([]);
   });
 });

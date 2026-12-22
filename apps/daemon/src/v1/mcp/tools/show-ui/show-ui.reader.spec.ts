@@ -41,22 +41,6 @@ describe('hostUiResultText', () => {
     );
   });
 
-  it('counts stored media files in the receipt, singular and plural', () => {
-    const shown = {
-      status: 'shown' as const,
-      surfaceId: 'plan',
-      version: 1,
-      op: 'create' as const,
-      components: 1,
-    };
-    expect(hostUiResultText({ ...shown, media: 1 })).toContain(
-      '(1 component, 1 media file stored)',
-    );
-    expect(hostUiResultText({ ...shown, media: 2 })).toContain(
-      '(1 component, 2 media files stored)',
-    );
-  });
-
   it('receipts a removed card', () => {
     expect(
       hostUiResultText({

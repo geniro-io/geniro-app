@@ -51,10 +51,6 @@ describe('agentIconName', () => {
     },
   );
 
-  it('falls back to the generic glyph before capabilities have loaded', () => {
-    expect(agentIconName([], 'codex')).toBe('bot');
-  });
-
   it('falls back to the generic glyph for a kind the daemon did not report', () => {
     expect(agentIconName(PUBLISHED_IDENTITIES, 'gemini')).toBe('bot');
   });

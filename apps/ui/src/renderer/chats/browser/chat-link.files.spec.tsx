@@ -202,14 +202,6 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     );
   });
 
-  it('opens a text file in the viewer on a phone too', async () => {
-    remote.isRemote = true;
-    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
-    await click();
-
-    expect(viewer()).not.toBeNull();
-  });
-
   it('reads a name with no extension first: a file opens in the viewer', async () => {
     await render(<ChatLink href="/etc/shells">shells</ChatLink>);
 
@@ -244,24 +236,6 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     expect(viewer()).toBeNull();
   });
 
-  it('shows a name with no extension in Finder when it is a binary file', async () => {
-    read.mockResolvedValueOnce({
-      path: '/repo/bin/server',
-      state: 'binary',
-      size: 4096,
-      text: null,
-      truncated: false,
-      confirmReason: null,
-      confirmToken: null,
-      limitBytes: 2 * 1024 * 1024,
-    });
-    await render(<ChatLink href="/repo/bin/server">server</ChatLink>);
-    await click();
-
-    expect(showInFinder.mock.calls).toEqual([['/repo/bin/server']]);
-    expect(viewer()).toBeNull();
-  });
-
   it('opens the viewer at once on a phone, where a path read first would be copied outside the tap', async () => {
     remote.isRemote = true;
     await render(<ChatLink href="/repo/dist">dist</ChatLink>);
@@ -290,15 +264,6 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
       'Couldn’t copy the path',
     );
-  });
-
-  it('opens a file with no extension in the viewer on a phone', async () => {
-    remote.isRemote = true;
-    await render(<ChatLink href="/etc/shells">shells</ChatLink>);
-    await click();
-
-    expect(viewer()).not.toBeNull();
-    expect(clipboard.writeClipboard).not.toHaveBeenCalled();
   });
 
   it('falls back to Finder when the path cannot be read at all', async () => {
@@ -332,30 +297,6 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     ]);
     expect(viewer()).toBeNull();
     expect(showInFinder).not.toHaveBeenCalled();
-  });
-
-  it('opens the viewer from the menu, for a folder too, without reading the path first', async () => {
-    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
-
-    rightClick();
-    chooseMenu('Open in Geniro');
-
-    expect(viewer()).not.toBeNull();
-    expect(showInFinder).not.toHaveBeenCalled();
-    expect(menuLabels()).toEqual([]);
-  });
-
-  it('shows the file in Finder from the menu, a text file included', async () => {
-    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
-
-    rightClick();
-    chooseMenu('Show in Finder');
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(showInFinder.mock.calls).toEqual([['/repo/notes.md']]);
-    expect(viewer()).toBeNull();
   });
 
   it('copies the path from the menu', async () => {

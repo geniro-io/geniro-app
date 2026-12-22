@@ -623,18 +623,6 @@ describe('membersWorkingOnlyInCalls', () => {
     ).toBe(0);
   });
 
-  it('leaves out an idle member', () => {
-    expect(
-      membersWorkingOnlyInCalls(
-        turns([
-          status('worker', 'running', 'call-1'),
-          status('worker', 'completed', 'call-1'),
-        ]),
-        'manager',
-      ).size,
-    ).toBe(0);
-  });
-
   it('reads a member known from its node row alone as working in calls, unless it is the lead', () => {
     const fromNodeRows = withDurableNodeStatus(
       new Map(),

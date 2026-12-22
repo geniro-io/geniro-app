@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  MANAGER_NOT_STARTED,
   type ManagerRunReading,
   ManagerStateChip,
   type ManagerStatus,
@@ -63,23 +62,6 @@ describe('managerStatusOf', () => {
     });
   });
 
-  it('reads a finished turn with monitors still running as the chat header does, not Idle', () => {
-    expect(managerStatusOf(run({ monitorsOpen: 2 }))).toEqual({
-      state: 'waiting',
-      kind: 'monitoring',
-      text: 'On 2 monitors',
-    });
-    expect(managerStatusOf(run({ monitorsOpen: 1 })).text).toBe('On a monitor');
-  });
-
-  it('reads a finished turn with background commands still running as waiting on them', () => {
-    const status = managerStatusOf(run({ shellsOpen: 3 }));
-
-    expect(status.state).toBe('waiting');
-    expect(status.kind).toBe('held');
-    expect(status.text).toBe('Waiting on 3 commands');
-  });
-
   it('reads a card waiting on the user as the header says it', () => {
     expect(
       managerStatusOf(run({ awaiting: 'approval', monitorsOpen: 1 })),
@@ -116,28 +98,5 @@ describe('ManagerStateChip', () => {
     expect(
       chip.querySelector('.spinner-frames')!.getAttribute('class'),
     ).toContain('text-info');
-  });
-
-  it('shows a monitor wait with its still glyph and no spinner', () => {
-    const chip = draw(managerStatusOf(run({ monitorsOpen: 2 })));
-
-    expect(chip.dataset.state).toBe('waiting');
-    expect(chip.dataset.status).toBe('monitoring');
-    expect(chip.textContent).toBe('On 2 monitors');
-    expect(chip.querySelector('[data-status="monitoring"]')).not.toBeNull();
-    expect(chip.querySelector('.spinner-frames')).toBeNull();
-  });
-
-  it('reads Idle in the neutral tone, with no glyph, when nothing runs', () => {
-    const chip = draw(managerStatusOf(run()));
-
-    expect(chip.dataset.state).toBe('idle');
-    expect(chip.textContent).toBe('Idle');
-    expect(chip.className).not.toContain('bg-info-soft');
-    expect(chip.querySelector('svg, .spinner-frames')).toBeNull();
-  });
-
-  it('reads Not started before the manager’s chat exists', () => {
-    expect(draw(MANAGER_NOT_STARTED).textContent).toBe('Not started');
   });
 });

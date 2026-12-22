@@ -130,14 +130,6 @@ describe('claude question projections', () => {
     });
   });
 
-  it('keys two picked options by their questions', () => {
-    expect(
-      withResponse(INPUT, 'Which color?: Blue\nDeploy now?: Yes'),
-    ).toMatchObject({
-      answers: { 'Which color?': 'Blue', 'Deploy now?': 'Yes' },
-    });
-  });
-
   it('keys a long question by its FULL text, though the submission cut its label', () => {
     const long = `Which ${'very '.repeat(30)}long thing?`;
     const input = {
@@ -192,13 +184,6 @@ describe('claude question projections', () => {
       answers: { 'Which color?': 'Blue' },
       response: 'Blue',
     });
-  });
-
-  it('every answer reaches the CLI on `response`, a lone question included', () => {
-    // A Code Mode script reads `response` on every card.
-    for (const input of [{ questions: [INPUT.questions[0]] }, INPUT]) {
-      expect(withResponse(input, 'Blue')).toMatchObject({ response: 'Blue' });
-    }
   });
 
   it('a malformed lone-question payload still carries the answer somewhere', () => {

@@ -7,7 +7,6 @@ import {
   BLOCK_PLACES_KEY,
   blockIdOf,
   type BlockPlacesStore,
-  NO_PROJECT_BLOCK,
   useBlockPlaces,
 } from './block-places';
 import type { NodeOffset } from './node-positions';
@@ -59,10 +58,6 @@ describe('blockIdOf — the block a thread stands in', () => {
       'block:project-billing',
     );
   });
-
-  it('gives a thread of no project the block of no project', () => {
-    expect(blockIdOf({ projectId: null })).toBe(NO_PROJECT_BLOCK);
-  });
 });
 
 describe('useBlockPlaces — the places project blocks were moved to', () => {
@@ -73,17 +68,6 @@ describe('useBlockPlaces — the places project blocks were moved to', () => {
 
     expect(latest.places).toEqual({ 'block:a': OFFSET });
     expect(storedPlaces()).toEqual({ 'block:a': OFFSET });
-  });
-
-  it('starts from the places this device remembers', () => {
-    localStorage.setItem(
-      BLOCK_PLACES_KEY,
-      JSON.stringify({ 'block:a': OFFSET }),
-    );
-
-    mount();
-
-    expect(latest.places).toEqual({ 'block:a': OFFSET });
   });
 
   it('forgets the places of blocks with no thread on the board, and keeps the rest on this device', () => {

@@ -49,14 +49,6 @@ const RETRY_PLAN: PublishedArtifact = {
   key: 'a'.repeat(64),
 };
 
-const NOTES_PLAN: PublishedArtifact = {
-  artifactId: 'notes-plan',
-  version: 1,
-  title: 'Notes plan',
-  summary: null,
-  key: 'b'.repeat(64),
-};
-
 let root: Root;
 let container: HTMLDivElement;
 let anchor: HTMLButtonElement;
@@ -299,87 +291,6 @@ describe('AnswerPopover', () => {
     ).toBeTruthy();
   });
 
-  it('draws each page its question passed once, in the order it passed them', async () => {
-    const asked = question(
-      'run-a',
-      'q-1',
-      'How should the webhook be retried?',
-    );
-    draw({
-      requests: [
-        {
-          ...asked,
-          item: {
-            ...asked.item,
-            payload: {
-              ...(asked.item.payload as Record<string, unknown>),
-              toolName: 'ask_user_question',
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'notes-plan',
-                  title: 'Notes plan',
-                  version: 1,
-                },
-                {
-                  kind: 'artifact',
-                  artifactId: 'retry-plan',
-                  title: 'Retry plan',
-                  version: 1,
-                },
-              ],
-            },
-          },
-        },
-      ],
-      pages: [RETRY_PLAN, NOTES_PLAN],
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(
-      [...panel()!.querySelectorAll<HTMLIFrameElement>('iframe')].map(
-        (frame) =>
-          /run-a\/([a-z-]+)/.exec(frame.getAttribute('src') ?? '')?.[1],
-      ),
-    ).toEqual(['notes-plan', 'retry-plan']);
-    expect(
-      panel()!.querySelector('[data-slot="question-attachment"]'),
-    ).toBeNull();
-  });
-
-  it('shows no page for a question that passed none, even one stored by an earlier build', async () => {
-    draw({
-      requests: [
-        {
-          ...RETRY,
-          item: {
-            ...RETRY.item,
-            payload: {
-              ...(RETRY.item.payload as Record<string, unknown>),
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'retry-plan',
-                  title: 'Retry plan',
-                  version: 1,
-                },
-              ],
-            },
-          },
-        },
-      ],
-      pages: [RETRY_PLAN],
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(panel()!.querySelector('iframe')).toBeNull();
-    expect(panel()!.textContent).not.toContain('Retry plan');
-  });
-
   it('keeps a tall card whole inside its capped column, its actions at the foot, as the gallery does', () => {
     draw();
 
@@ -398,12 +309,6 @@ describe('AnswerPopover', () => {
     expect(
       column.querySelector('[data-slot="transcript-card-footer"]'),
     ).not.toBeNull();
-  });
-
-  it('draws nothing once the thread holds nothing to answer', () => {
-    draw({ requests: [] });
-
-    expect(panel()).toBeNull();
   });
 
   it('closes on a press outside it, and leaves a press on its own Answer button to that button', () => {

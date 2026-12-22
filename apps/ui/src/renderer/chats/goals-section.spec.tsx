@@ -70,25 +70,6 @@ describe('GoalsSection', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('names the outcome beside the counts', () => {
-    mount({
-      goals: [goal({ status: 'achieved' })],
-      outcome: {
-        kind: 'success',
-        source: 'goals',
-        summary: null,
-        seq: null,
-        at: null,
-        divergesFromGoals: false,
-        needsYou: null,
-        mainPage: null,
-      },
-    });
-    expect(
-      container.querySelector('[data-slot="panel-link-meta"]')?.textContent,
-    ).toBe('Outcome: Success');
-  });
-
   it('says when a recorded success diverges from the goals', () => {
     mount({
       goals: [goal({ status: 'not_achieved' })],

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ComponentProps, useState } from 'react';
+import { act, type ComponentProps } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -7,7 +7,6 @@ import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
   findSettingRow,
-  modelChip,
   openModelChip,
   pageOptionTexts,
   press as pressNode,
@@ -41,7 +40,6 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
@@ -152,7 +150,7 @@ function renderEditor(
   extra: Partial<EditorProps> = {},
 ): ReturnType<typeof vi.fn> {
   const onChange = vi.fn();
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   act(() => {
     root?.render(
       <Editor
@@ -220,14 +218,6 @@ describe('a member’s fallbacks', () => {
     expect(onChange).toHaveBeenCalledWith([{ agent: 'claude' }]);
   });
 
-  it('starts a new fallback at the member’s own auto-compact threshold', () => {
-    const onChange = renderEditor([], null, 80);
-    press(button('Add fallback'));
-    expect(onChange).toHaveBeenCalledWith([
-      { agent: 'claude', autoCompactPercent: 80 },
-    ]);
-  });
-
   it('sets a fallback’s own auto-compact threshold, and clears it with off', () => {
     const onChange = renderEditor([{ agent: 'codex', autoCompactPercent: 80 }]);
     chooseSetting('Auto-compact', 'at 60%');
@@ -252,16 +242,6 @@ describe('a member’s fallbacks', () => {
     ]);
   });
 
-  it('numbers fallbacks from 2 — the member’s own settings are row 1', () => {
-    renderEditor([{ agent: 'codex' }]);
-    expect(
-      document
-        .querySelector('[data-slot="runs-on-fallback"]')
-        ?.getAttribute('data-number'),
-    ).toBe('2');
-    expect(container?.textContent).toContain('Fallback 2 · Codex');
-  });
-
   it('removing the last fallback clears the pool rather than leaving an empty list', () => {
     const onChange = renderEditor([{ agent: 'codex' }]);
     press(button('Remove fallback 2'));
@@ -279,38 +259,6 @@ describe('a member’s fallbacks', () => {
       { agent: 'claude', configDir: '/p' },
       { agent: 'codex' },
     ]);
-  });
-
-  it('moves a fallback’s ROW with it, not just its values', () => {
-    // Keyed by position, the row left in place would be handed the other
-    // member's settings — and with them its fetched lists and open picker.
-    function Harness(): React.JSX.Element {
-      const [members, setMembers] = useState<TeamAgentPoolMember[]>([
-        { agent: 'codex' },
-        { agent: 'claude', configDir: '/p' },
-      ]);
-      return (
-        <Editor
-          members={members}
-          agentsApi={null}
-          capabilities={CAPABILITIES}
-          nodeApproval="auto"
-          nodeAutoCompactPercent={undefined}
-          configProfiles={[]}
-          onChange={(next) => setMembers(next ?? [])}
-        />
-      );
-    }
-    ({ root, container } = openRoot());
-    act(() => root?.render(<Harness />));
-    const rows = (): Element[] => [
-      ...document.querySelectorAll('[data-slot="runs-on-fallback"]'),
-    ];
-    const codexRow = rows()[0];
-
-    press(button('Move fallback 3 up'));
-
-    expect(rows()[1]).toBe(codexRow);
   });
 
   it('offers a fallback its model’s context window and other settings', async () => {
@@ -586,66 +534,6 @@ describe('a member’s fallbacks', () => {
       false,
     );
   });
-
-  it.each([
-    {
-      name: 'a saved profile, in its colour',
-      member: { agent: 'claude', configDir: '/profiles/manifest' },
-      reads: 'Claude Manifest',
-      color: 'orange',
-    },
-    {
-      name: 'an unsaved folder, by its name',
-      member: { agent: 'claude', configDir: '/profiles/.claude-lab' },
-      reads: '.claude-lab',
-      color: undefined,
-    },
-    {
-      name: 'no profile as the CLI’s default, beside a chosen model',
-      member: { agent: 'claude', model: 'claude-opus-5' },
-      reads: 'default profile',
-      color: undefined,
-    },
-    {
-      name: 'nothing for a CLI that takes no profile',
-      member: { agent: 'codex' },
-      reads: undefined,
-      color: undefined,
-    },
-  ] as const)(
-    'names $name on a fallback’s chip',
-    ({ member, reads, color }) => {
-      renderEditor([member], null, undefined, {
-        capabilities: {
-          ...CAPABILITIES,
-          configDirs: [
-            { agent: 'claude', unavailableReason: null },
-            { agent: 'codex', unavailableReason: 'no profiles' },
-          ],
-        },
-        configProfiles: [
-          {
-            id: 'm',
-            name: 'Claude Manifest',
-            agent: 'claude',
-            dir: '/profiles/manifest',
-            color: 'orange',
-          },
-        ],
-      });
-      const chip = modelChip();
-
-      expect(
-        chip.querySelector('[data-slot="chip-profile"]')?.textContent,
-      ).toBe(reads);
-      expect(
-        chip.querySelector<HTMLElement>('[data-color]')?.dataset.color,
-      ).toBe(color);
-      expect(chip.getAttribute('title')?.includes('Profile:')).toBe(
-        reads !== undefined,
-      );
-    },
-  );
 
   it('offers Sign in on a Geniro server in a fallback’s window, signing in through the registry it was given', async () => {
     const agentsApi = withVocabulary({

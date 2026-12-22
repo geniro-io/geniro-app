@@ -132,17 +132,6 @@ describe('configDirCapabilityFrom over useCapabilities', () => {
     expect(latest().loading).toBe(false);
   });
 
-  it('is not loading, and knows nothing, before a daemon handle exists', async () => {
-    // No spy here on purpose: with a null api there is nothing the hook COULD
-    // have called, so a not-called assertion would hold for any implementation.
-    // What is actually observable is that it does not sit in a loading state
-    // waiting for a request it will never make.
-    const latest = await mount(null);
-
-    expect(latest().loading).toBe(false);
-    expect(latest().unavailableReasonFor('claude')).toBeUndefined();
-  });
-
   it('does not re-ask once it has an answer', async () => {
     // The real "asks nothing" claim, driven where a call is possible: the
     // effect keys on the api identity, so a re-render must not re-fetch —

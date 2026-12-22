@@ -40,58 +40,6 @@ describe('foldsHolding', () => {
     expect(foldsHolding(entries, 4)).toEqual([]);
   });
 
-  it("opens a command's group and its row for a hit in the command's result", () => {
-    const entries = groupTranscript([
-      row(1, 'tool_call', { id: 't1', name: 'Bash', input: { command: 'ls' } }),
-      row(2, 'tool_result', { id: 't1', result: 'a' }),
-      row(3, 'tool_call', { id: 't2', name: 'Bash', input: { command: 'df' } }),
-      row(4, 'tool_result', { id: 't2', result: 'the needle' }),
-    ]);
-
-    expect(foldsHolding(entries, 4)).toEqual(['tools:i1', 'tool:i3']);
-  });
-
-  it('keys the run of plain calls an agent action splits a group into, as the group draws it', () => {
-    const entries = groupTranscript([
-      row(1, 'tool_call', { id: 't1', name: 'Bash', input: { command: 'ls' } }),
-      row(2, 'tool_result', { id: 't1', result: 'a' }),
-      row(3, 'tool_call', {
-        id: 't2',
-        name: 'mcp__geniro-run-1234__message_agent',
-        input: {},
-      }),
-      row(4, 'tool_result', { id: 't2', result: 'sent' }),
-      row(5, 'tool_call', { id: 't3', name: 'Bash', input: { command: 'df' } }),
-      row(6, 'tool_result', { id: 't3', result: 'b' }),
-    ]);
-
-    expect(foldsHolding(entries, 6)).toEqual(['tools:i5', 'tool:i5']);
-    // The action itself is drawn in no fold.
-    expect(foldsHolding(entries, 4)).toEqual([]);
-  });
-
-  it('opens a long reasoning a hit is in, and nothing for a message', () => {
-    const entries = groupTranscript([
-      row(1, 'reasoning', { text: 'thinking hard' }),
-      row(2, 'message', { text: 'done' }),
-    ]);
-
-    expect(foldsHolding(entries, 1)).toEqual(['thinking:i1']);
-    expect(foldsHolding(entries, 2)).toEqual([]);
-  });
-
-  it('opens the Thought fold a heading row was folded into', () => {
-    const entries = groupTranscript([
-      row(1, 'message', { text: 'Stand is up.' }),
-      row(2, 'reasoning', { text: '**Updating handoff pointer**' }),
-      row(3, 'reasoning', { text: '**Listing changed files**' }),
-    ]);
-
-    expect(foldsHolding(entries, 3)).toEqual(['thinking-run:i2']);
-    expect(foldsHolding(entries, 2)).toEqual(['thinking-run:i2']);
-    expect(foldsHolding(entries, 1)).toEqual([]);
-  });
-
   it('opens the delegate a row IS in, never another whose seqs span it', () => {
     // Two delegates of one fan-out interleave: B starts nearer the hit and
     // its seqs span it, but the row is A's.

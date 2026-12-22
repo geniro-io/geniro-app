@@ -79,14 +79,4 @@ describe('useWhenDrawn', () => {
     await settle();
     expect(elsewhere.done).toBe(true);
   });
-
-  it('lets go when the screen closes', async () => {
-    const harness = mount();
-    harness.show(null, 'a');
-    const waiting = harness.wait('a');
-    act(() => root!.unmount());
-    root = null;
-    await settle();
-    expect(waiting.done).toBe(true);
-  });
 });

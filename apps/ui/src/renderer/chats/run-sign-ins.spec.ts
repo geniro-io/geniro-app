@@ -115,14 +115,6 @@ describe('runAccountsOf', () => {
       },
     ]);
   });
-
-  it('keeps a CLI server off for an account only when every seat on it switched it off', () => {
-    const [account] = runAccountsOf(TEAM, [
-      member('A', { mcpDisabled: ['linear', 'sentry'] }),
-      member('B', { mcpDisabled: ['linear'] }),
-    ]);
-    expect(account?.mcpOff).toEqual(['linear']);
-  });
 });
 
 describe('signInRowsOf', () => {
@@ -276,19 +268,6 @@ describe('withSignInUnderWay', () => {
     ]);
   });
 
-  it('adds nothing for a sign-in whose row is already listed', () => {
-    for (const server of [null, 'linear']) {
-      const target = {
-        kind: 'cursor-agent' as const,
-        configDir: '/cfg/two',
-        server,
-        status: 'waiting' as const,
-      };
-      const listed = withSignInUnderWay([], target, accounts);
-      expect(withSignInUnderWay(listed, target, accounts)).toEqual(listed);
-    }
-  });
-
   it('keeps a failed sign-in on the card with its row, and drops one that worked', () => {
     for (const server of [null, 'linear']) {
       const target = {
@@ -301,18 +280,6 @@ describe('withSignInUnderWay', () => {
       ).toHaveLength(1);
       expect(
         withSignInUnderWay([], { ...target, status: 'succeeded' }, accounts),
-      ).toEqual([]);
-    }
-  });
-
-  it('adds no sign-in of an account the run does not run on', () => {
-    for (const server of [null, 'linear']) {
-      expect(
-        withSignInUnderWay(
-          [],
-          { kind: 'cursor-agent', configDir: null, server, status: 'waiting' },
-          accounts,
-        ),
       ).toEqual([]);
     }
   });

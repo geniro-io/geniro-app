@@ -191,6 +191,23 @@ describe('McpServerRow', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the reason a server fails two lines on a wide row, so its advice is not cut off, and an address one', () => {
+    const lineOf = (props: Partial<McpServerRowProps>): DOMTokenList =>
+      renderRow(props).querySelector('[data-slot="mcp-server-line"]')!
+        .classList;
+
+    const bad = lineOf({
+      line: 'Address not found — check your network, others failed too — a.invalid',
+      lineBad: true,
+    });
+    expect(bad.contains('line-clamp-2')).toBe(true);
+    expect(bad.contains('truncate')).toBe(false);
+
+    expect(
+      lineOf({ line: 'https://a.example.com/mcp' }).contains('truncate'),
+    ).toBe(true);
+  });
+
   it('ends the wide line with its tail and leaves the tail off a phone', () => {
     const row = renderRow({
       line: 'Connection closed',

@@ -13,7 +13,11 @@ import { jumpAnchorProps } from './jump-target';
 import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
 import { useFreshLiveItem } from './live-text-store';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
-import { NewMessagesContext, NewMessagesDivider } from './new-messages-divider';
+import {
+  NewMessagesContext,
+  NewMessagesMark,
+  type NewMessagesPlace,
+} from './new-messages-divider';
 import { isNewEntry } from './read-marks';
 import {
   reasoningRunFoldKey,
@@ -117,10 +121,11 @@ export const TurnBlock = memo(function TurnBlock({
     );
   const mark = useContext(JumpMarkContext);
   const newMessages = useContext(NewMessagesContext);
-  const newFrom =
-    newMessages !== null && newMessages.blockKey === transcriptEntryKey(block)
-      ? newMessages.newFrom
-      : null;
+  const blockKey = transcriptEntryKey(block);
+  const placesInside = [newMessages.line, ...newMessages.spaces].filter(
+    (place): place is NewMessagesPlace =>
+      place !== null && place.inside && place.key === blockKey,
+  );
   /**
    * Each row of the block as a place a jump can land (`data-row-seq`), marked
    * the way the transcript marks its own rows — a turn runs to hundreds of
@@ -163,16 +168,20 @@ export const TurnBlock = memo(function TurnBlock({
     entries: readonly TranscriptEntry[],
   ): React.ReactNode[] => {
     const out: React.ReactNode[] = [];
-    let lineDrawn = newFrom === null;
-    const lineBefore = (piece: ReasoningRunPiece): void => {
-      const rows = piece.type === 'reasoning-run' ? piece.entries : [piece];
-      if (
-        !lineDrawn &&
-        newFrom !== null &&
-        rows.some((row) => isNewEntry(row, newFrom))
-      ) {
-        lineDrawn = true;
-        out.push(<NewMessagesDivider key="new-messages-divider" />);
+    let toDraw = placesInside;
+    const markBefore = (rows: readonly TranscriptEntry[]): void => {
+      const here = toDraw.filter((place) =>
+        rows.some((row) => isNewEntry(row, place.from)),
+      );
+      if (here.length > 0) {
+        toDraw = toDraw.filter((place) => !here.includes(place));
+        out.push(
+          <NewMessagesMark
+            key={`new-messages:${here[0]!.from}`}
+            marks={newMessages}
+            holds={(place) => here.includes(place)}
+          />,
+        );
       }
     };
     let calls: CallBlockEntry[] = [];
@@ -181,14 +190,7 @@ export const TurnBlock = memo(function TurnBlock({
       if (first === undefined) {
         return;
       }
-      if (
-        !lineDrawn &&
-        newFrom !== null &&
-        calls.some((call) => isNewEntry(call, newFrom))
-      ) {
-        lineDrawn = true;
-        out.push(<NewMessagesDivider key="new-messages-divider" />);
-      }
+      markBefore(calls);
       const seq = entryStartSeq(first);
       out.push(
         <TranscriptRow
@@ -210,7 +212,7 @@ export const TurnBlock = memo(function TurnBlock({
         continue;
       }
       flush();
-      lineBefore(piece);
+      markBefore(piece.type === 'reasoning-run' ? piece.entries : [piece]);
       out.push(renderRow(piece));
     }
     flush();

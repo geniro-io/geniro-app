@@ -12,26 +12,17 @@ import { payloadString } from './transcript-payload';
 import { readWakeNotice, readWakeReason } from './wake-payload';
 
 const KEY_PREFIX = 'geniro.readMark.';
-const INDEX_KEY = `${KEY_PREFIX}index`;
-
-export const MAX_READ_MARKS = 500;
 
 function storageKey(runId: string): string {
   return KEY_PREFIX + runId;
 }
 
-function readIndex(): string[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(INDEX_KEY) ?? '[]');
-    return Array.isArray(value)
-      ? value.filter((id): id is string => typeof id === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The newest row of a thread this device last showed its reader, and when the reader last left it. */
+/**
+ * What this device kept of a thread before the daemon held one read position
+ * for every device (`Run.lastReadRootSeq`): the newest row it showed, and when
+ * the reader left it. Nothing writes it any more; it only says where "new"
+ * starts for a run the daemon has no position for.
+ */
 export interface ReadMark {
   seq: number;
   at: number;
@@ -59,58 +50,17 @@ export function readReadMark(runId: string): ReadMark | null {
   return null;
 }
 
-/** A storage write that failed (a full quota, storage turned off): the thread opens with no mark, and the log says why. */
-function reportUnsaved(action: string, error: unknown): void {
-  reportRendererIssue(`read mark not ${action}`, {
-    reason:
-      typeof error === 'object' &&
-      error !== null &&
-      'name' in error &&
-      typeof error.name === 'string'
-        ? error.name
-        : String(error),
-  });
-}
-
-/** Records that the reader left the thread having seen `seq`; the row never moves back. The index is written first, so no mark is ever left out of it to outlive the cap. */
-export function writeReadMark(runId: string, seq: number, at: number): void {
-  if (!Number.isInteger(seq) || seq <= 0) {
-    return;
-  }
-  const held = readReadMark(runId);
-  try {
-    const index = readIndex().filter((id) => id !== runId);
-    index.push(runId);
-    while (index.length > MAX_READ_MARKS) {
-      const evicted = index.shift();
-      if (evicted !== undefined) {
-        localStorage.removeItem(storageKey(evicted));
-      }
-    }
-    localStorage.setItem(INDEX_KEY, JSON.stringify(index));
-    localStorage.setItem(
-      storageKey(runId),
-      JSON.stringify({ seq: Math.max(seq, held?.seq ?? 0), at }),
-    );
-  } catch (error) {
-    reportUnsaved('saved', error);
-  }
-}
-
 export function forgetReadMark(runId: string): void {
   try {
     localStorage.removeItem(storageKey(runId));
-    localStorage.setItem(
-      INDEX_KEY,
-      JSON.stringify(readIndex().filter((id) => id !== runId)),
-    );
   } catch (error) {
-    reportUnsaved('forgotten', error);
+    reportRendererIssue('read mark not forgotten', { reason: String(error) });
   }
 }
 
 /**
- * Where "new" starts on an opening: this device's mark, moved past every row
+ * Where "new" starts on an opening of a run the daemon has no read position
+ * for: this device's old mark, moved past every row
  * written before the thread was opened on another device after the reader
  * left it here (`seenAt` later than the mark). Null when this device never
  * showed the thread, so a first opening lands on the tail.
@@ -253,14 +203,14 @@ export interface NewMessagesStart {
  * The first new entry in drawn order — what the "New messages" line stands
  * above. The reader's own delivered message reads everything before it, so the
  * line never stands above it. Null when nothing is new, or when rows past
- * `newFrom` may stand above the loaded window.
+ * `newFrom` may stand above the loaded window and no such message is in it.
  */
 export function firstNewEntry(
   entries: readonly TranscriptEntry[],
   newFrom: number | null,
   missingAbove: boolean,
 ): NewMessagesStart | null {
-  if (newFrom === null || missingAbove) {
+  if (newFrom === null) {
     return null;
   }
   let from = newFrom;
@@ -275,16 +225,23 @@ export function firstNewEntry(
       after = index + 1;
     }
   });
+  if (missingAbove && after === 0) {
+    return null;
+  }
   const entry = entries.slice(after).find((each) => isNewEntry(each, from));
   return entry === undefined ? null : { entry, from };
 }
 
 const ANCHOR_SELECTOR = '[data-transcript-seq],[data-row-seq],[data-call-seq]';
 
-/** The newest row whose top the reader has scrolled past the bottom edge of `scroller`. */
-export function lastSeqOnScreen(scroller: HTMLElement): number {
+/** The newest of the run's own `rows` whose top the reader has scrolled past the bottom edge of `scroller`, or -1: a member's later row inside an earlier card reads nothing below it. */
+export function lastSeqOnScreen(
+  scroller: HTMLElement,
+  rows: readonly Pick<ChatItem, 'seq'>[],
+): number {
+  const own = new Set(rows.map((row) => row.seq));
   const bottom = scroller.getBoundingClientRect().bottom;
-  let newest = 0;
+  let newest = -1;
   for (const anchor of scroller.querySelectorAll<HTMLElement>(
     ANCHOR_SELECTOR,
   )) {
@@ -294,9 +251,8 @@ export function lastSeqOnScreen(scroller: HTMLElement): number {
         anchor.dataset.callSeq,
     );
     if (
-      Number.isFinite(seq) &&
       seq > newest &&
-      seq < LIVE_SEQ &&
+      own.has(seq) &&
       anchor.getBoundingClientRect().top < bottom
     ) {
       newest = seq;

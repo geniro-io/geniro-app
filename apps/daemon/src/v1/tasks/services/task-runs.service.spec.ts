@@ -210,6 +210,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     archivedAt: null,
     attentionAt: null,
     seenAt: null,
+    lastReadRootSeq: null,
     notes: null,
     lastMessage: null,
     lastActivityAt: null,

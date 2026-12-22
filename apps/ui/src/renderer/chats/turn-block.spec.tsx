@@ -1090,7 +1090,15 @@ describe('TurnBlock — the New messages line inside a half-read turn', () => {
     act(() => {
       root.render(
         <NewMessagesContext.Provider
-          value={{ blockKey: transcriptEntryKey(block), newFrom }}>
+          value={{
+            line: {
+              key: transcriptEntryKey(block),
+              inside: true,
+              from: newFrom,
+            },
+            flat: false,
+            spaces: [],
+          }}>
           {entries.map((entry, index) => (
             <TranscriptEntryView
               key={index}

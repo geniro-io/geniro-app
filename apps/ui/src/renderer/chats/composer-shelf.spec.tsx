@@ -27,6 +27,7 @@ import {
   ThreadPullRequestChips,
   WaitingMessagesChip,
 } from './composer-shelf';
+import { QueueSummary } from './queued-strip';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import type { ChangesReading } from './use-changes-source';
@@ -1295,6 +1296,32 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
 
     expect(pressed).toEqual(['pause', 'open']);
     expect(listOf(el)).toBeNull();
+  });
+
+  it('keeps the queue’s Pause reachable in the list and the list open behind it', () => {
+    slotWidths = { 'queue-summary': 90, 'queue-pause': 70 };
+    const toggled = vi.fn();
+    const el = mount(
+      <ComposerShelf
+        trailing={
+          <QueueSummary count={2} paused={false} onTogglePause={toggled} />
+        }>
+        {item('changes', 250)}
+      </ComposerShelf>,
+    );
+    openList(el);
+
+    expect(
+      listOf(el)!.querySelector('[data-slot="queue-summary"]')?.textContent,
+    ).toContain('2 queued');
+    act(() =>
+      listOf(el)!
+        .querySelector<HTMLButtonElement>('[data-slot="queue-pause"]')!
+        .click(),
+    );
+
+    expect(toggled).toHaveBeenCalledOnce();
+    expect(listOf(el)).not.toBeNull();
   });
 
   it('closes once everything fits again, and stays closed when a chip is hidden anew', async () => {

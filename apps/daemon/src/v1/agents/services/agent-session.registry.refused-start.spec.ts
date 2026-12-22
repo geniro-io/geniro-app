@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeChild } from '../__tests__/fake-child';
 import type { AgentEvent, AgentSession } from '../adapters/adapter.types';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
+import { CLAUDE_MCP_READY_SILENCE_MS } from '../adapters/claude/claude.const';
 import type { SpawnedProcess } from '../utils/spawn-cli';
 import { AgentSessionRegistry } from './agent-session.registry';
 
@@ -47,11 +48,13 @@ describe('AgentSessionRegistry — a Claude session refused for now', () => {
     vi.useRealTimers();
   });
 
-  function startResumedTurn() {
+  function startResumedTurn(
+    options: { waitForMcpServers: boolean } = { waitForMcpServers: false },
+  ) {
     const children: FakeChild[] = [];
     const argv: string[][] = [];
     const adapter = new ClaudeAdapter({
-      waitForMcpServers: false,
+      ...options,
       spawn: (_command, args) => {
         const child = new FakeChild();
         children.push(child);
@@ -65,7 +68,12 @@ describe('AgentSessionRegistry — a Claude session refused for now', () => {
     const handle = registry.startTurn(
       'run-1',
       adapter,
-      { prompt: 'carry on', cwd: '/proj', resumeSessionId: SESSION },
+      {
+        prompt: 'carry on',
+        cwd: '/proj',
+        resumeSessionId: SESSION,
+        approvalMode: 'ask',
+      },
       (event) => events.push(event),
       undefined,
       undefined,
@@ -167,12 +175,32 @@ describe('AgentSessionRegistry — a Claude session refused for now', () => {
     ]);
     expect(turn.events.at(-1)).toMatchObject({
       message:
-        "Claude could not read your organization's policy, so it did not continue this conversation in Code mode. Your message was not sent to it. Check the network or VPN, then try again.",
+        "Claude could not read your organization's policy, so it did not continue this conversation in Code mode. Nothing was sent to it. Check the network or VPN, then try again.",
       detail: {
         code: 'opt_in_refused_admin_unread',
         cliMessage: CLI_SENTENCE,
       },
     });
+  });
+
+  it('gives a notice of the refused start only once', async () => {
+    const turn = startResumedTurn({ waitForMcpServers: true });
+    for (const [index, pause] of [
+      [0, 5_000],
+      [1, 15_000],
+      [2, 0],
+    ] as const) {
+      await vi.advanceTimersByTimeAsync(CLAUDE_MCP_READY_SILENCE_MS + 2_000);
+      await turn.refuse(index);
+      await vi.advanceTimersByTimeAsync(pause);
+    }
+
+    const notices = turn.events.flatMap((event) =>
+      event.type === 'notice' ? [event.message] : [],
+    );
+    expect(turn.events.at(-1)?.type).toBe('error');
+    expect(notices).toHaveLength(3);
+    expect(new Set(notices).size).toBe(3);
   });
 
   it('a Stop during the pause ends the turn and starts nothing', async () => {

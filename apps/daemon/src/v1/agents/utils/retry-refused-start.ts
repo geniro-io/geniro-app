@@ -9,7 +9,8 @@ type TurnError = Extract<AgentEvent, { type: 'error' }>;
 /**
  * Open a turn, and open it again after a pause while the CLI refuses to start
  * it for a cause that passes (`startRefused`). The refusals in between are told
- * as notices, so `onEvent` hears one ending, and `done` settles after it.
+ * as notices, so `onEvent` hears one ending, and `done` settles after it. A
+ * notice an earlier start already gave is not given again.
  */
 export function retryRefusedStart(
   open: (onEvent: (event: AgentEvent) => void) => AgentTurnHandle,
@@ -17,6 +18,7 @@ export function retryRefusedStart(
 ): AgentTurnHandle {
   const attempts = REFUSED_START_RETRY_DELAYS_MS.length;
   const attempt: { refused: TurnError | null } = { refused: null };
+  const told = new Set<string>();
   let retries = 0;
   let cancelled = false;
   let endPause = (): void => {};
@@ -28,6 +30,12 @@ export function retryRefusedStart(
     ) {
       attempt.refused = event;
       return;
+    }
+    if (event.type === 'notice') {
+      if (retries > 0 && told.has(event.message)) {
+        return;
+      }
+      told.add(event.message);
     }
     onEvent(event);
   };

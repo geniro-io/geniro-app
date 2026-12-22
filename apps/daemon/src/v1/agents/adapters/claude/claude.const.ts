@@ -2052,7 +2052,7 @@ export const CLAUDE_POLICY_UNREAD_CAUSE =
   "Claude could not read your organization's policy, which Code mode needs.";
 
 export const CLAUDE_POLICY_UNREAD_MESSAGE =
-  "Claude could not read your organization's policy, so it did not continue this conversation in Code mode. Your message was not sent to it. Check the network or VPN, then try again.";
+  "Claude could not read your organization's policy, so it did not continue this conversation in Code mode. Nothing was sent to it. Check the network or VPN, then try again.";
 
 /** Fallback for an error `result` line that carries no text of its own. */
 export const CLAUDE_RUN_FAILED_MESSAGE = 'Claude run failed';

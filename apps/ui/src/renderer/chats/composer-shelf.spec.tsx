@@ -1203,6 +1203,15 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
     expect(itemOf(wider, 'notes').hasAttribute('data-shelf-hidden')).toBe(true);
   });
 
+  it('keeps the needs-you fill on "N more", open or closed, while a hidden chip wears it', () => {
+    const el = mount(crowded('bg-attention-soft'));
+    expect(moreOf(el).className).toContain('bg-attention-soft');
+
+    openList(el);
+
+    expect(moreOf(el).className).toContain('bg-attention-soft');
+  });
+
   it('stays one line on a press and lists exactly the hidden chips over the row', () => {
     const el = mount(crowded());
 

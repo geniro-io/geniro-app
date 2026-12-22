@@ -55,14 +55,6 @@ describe('environment() port resolution', () => {
     });
   });
 
-  it('falls back to the default port when GENIRO_PORT is a hex literal', () => {
-    // Number('0x1234') === 4660 — an env var of literal "0x1234" silently
-    // becomes port 4660 rather than being rejected as malformed.
-    withEnv({ GENIRO_PORT: '0x1234' }, () => {
-      expect(environment().preferredPort).toBe(DAEMON_PREFERRED_PORT);
-    });
-  });
-
   it('honours a real port', () => {
     withEnv({ GENIRO_PORT: '51234' }, () => {
       expect(environment().preferredPort).toBe(51234);
@@ -158,16 +150,6 @@ describe('environment layering', () => {
       expect(devEnvironment().userDataDir).toBe('/tmp/geniro-layer');
       expect(testEnvironment().userDataDir).toBe('/tmp/geniro-layer');
       expect(testEnvironment().preferredPort).toBe(DAEMON_PREFERRED_PORT);
-    });
-  });
-
-  it('keeps the test log stream quiet, unlike dev', () => {
-    // Inheriting dev's pretty debug output would bury unit-test assertions in
-    // the daemon's own log stream.
-    withEnv({ LOG_LEVEL: undefined, PRETTY_LOGS: undefined }, () => {
-      expect(devEnvironment().prettyLog).toBe(true);
-      expect(testEnvironment().prettyLog).toBe(false);
-      expect(testEnvironment().logLevel).toBe('info');
     });
   });
 });

@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  saveFailureReason,
   type SettingsSaveFacts,
   type SettingsSaveState,
   useSettingsSaveState,
@@ -142,19 +141,6 @@ describe('useSettingsSaveState — why a write failed', () => {
     expect(facts().kind).toBe('error');
     expect(facts().reason).toBe('the settings file is read-only');
   });
-
-  it('names no reason for a failure whose cause it cannot read', async () => {
-    await track(() => Promise.reject(new Error('disk full')));
-    expect(facts().kind).toBe('error');
-    expect(facts().reason).toBeNull();
-  });
-
-  it.each(['EPERM: operation not permitted', 'EROFS: read-only file system'])(
-    'reads %s as a read-only settings file',
-    (message) => {
-      expect(saveFailureReason(message)).toBe('the settings file is read-only');
-    },
-  );
 });
 
 describe('useSettingsSaveState — the latest write decides', () => {

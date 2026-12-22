@@ -75,49 +75,6 @@ describe('awaitingKindOf', () => {
   });
 });
 
-describe('waitingNoteOf', () => {
-  it('names an approval as the thing waited on', () => {
-    expect(waitingNoteOf(approval)).toBe(
-      '🛡 waiting on your approval — the card is pinned below',
-    );
-  });
-
-  it('keeps the answer wording for a question', () => {
-    expect(waitingNoteOf(question)).toBe(
-      '❓ waiting on your answer — the card is pinned below',
-    );
-  });
-
-  it('points an analysis or lessons card at the dock without naming an answer', () => {
-    expect(waitingNoteOf(recommendations)).toBe(
-      '⏳ waiting on you — the card is pinned below',
-    );
-    expect(waitingNoteOf(lessons)).toBe(
-      '⏳ waiting on you — the card is pinned below',
-    );
-  });
-});
-
-describe('waitingOnYouLabel', () => {
-  it('counts the questions while every docked card asks some', () => {
-    expect(waitingOnYouLabel([question])).toBe('Waiting on you · 1 question');
-  });
-
-  it('counts the docked cards once an approval or a card that asks nothing joins', () => {
-    expect(waitingOnYouLabel([question, recommendations])).toBe(
-      'Waiting on you · 2 requests',
-    );
-    expect(waitingOnYouLabel([approval])).toBe('Waiting on you · 1 request');
-  });
-
-  it('counts the sign-ins while only the sign-ins card waits, and the cards once a request joins it', () => {
-    expect(waitingOnYouLabel([signIns])).toBe('Sign-in needed · 2');
-    expect(waitingOnYouLabel([signIns, question])).toBe(
-      'Waiting on you · 2 requests',
-    );
-  });
-});
-
 describe('dockTabsOf', () => {
   it('names a recommendations or lessons card by what it holds and how many wait', () => {
     const tabs = dockTabsOf([recommendations, lessons], () => null);

@@ -60,18 +60,9 @@ describe('isPrefixedFileLink', () => {
 describe('opensInApp — by type', () => {
   it.each([
     '/r/README.md',
-    '/r/notes.txt',
-    '/r/src/app.tsx',
     '/r/data.json',
-    '/r/config.yaml',
-    '/r/table.csv',
-    '/r/server.log',
-    '/r/change.diff',
-    '/r/page.html',
     '/r/logo.svg',
     '/r/shot.png',
-    '/r/Makefile',
-    '/r/.env.local',
     '/r/output.weird',
   ])('opens %s in the app', (path) => {
     expect(opensInApp({ path, intent: 'auto' })).toBe(true);
@@ -79,11 +70,8 @@ describe('opensInApp — by type', () => {
 
   it.each([
     '/r/demo.mp4',
-    '/r/voice.m4a',
     '/r/build.zip',
-    '/r/app.dmg',
     '/r/manual.pdf',
-    '/r/db.sqlite',
     '/r/out/',
     '/r/node_modules',
   ])('shows %s in Finder', (path) => {

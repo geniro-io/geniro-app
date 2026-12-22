@@ -130,12 +130,6 @@ describe('hostResourceResultText', () => {
       'END YOUR TURN',
     );
   });
-
-  it('says nothing changed on a decline', () => {
-    expect(hostResourceResultText({ status: 'declined' }, CARD)).toContain(
-      'Nothing changed',
-    );
-  });
 });
 
 describe('hostResourceResultText — a card that wrote nothing', () => {

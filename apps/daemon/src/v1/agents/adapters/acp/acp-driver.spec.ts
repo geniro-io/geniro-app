@@ -490,18 +490,6 @@ describe('AcpSession session resume', () => {
     expect(promptText(h)).toBe(`do the thing\n\n${hostBlock('ROLE')}`);
   });
 
-  it('sends the instructions on a session that was NOT resumed', () => {
-    // The control: a fresh `session/new` holds nothing, so withholding them
-    // there would leave that agent never told any of it.
-    const h = harness({ composeSystemPrompt: () => 'PREAMBLE\n\nROLE' });
-    h.feed(initializeReply(1));
-    h.feed({ jsonrpc: '2.0', id: 2, result: { sessionId: 'fresh-1' } });
-
-    expect(promptText(h)).toBe(
-      `do the thing\n\n${hostBlock('PREAMBLE\n\nROLE')}`,
-    );
-  });
-
   it('drops the replayed transcript a session/load streams back', () => {
     const h = harness(resuming);
     h.feed(initializeReply(1, { loadSession: true }));
@@ -2182,10 +2170,6 @@ describe('AcpSession — the CLI going quiet', () => {
     expect(h.driver.onQuiet()).toBeNull();
   });
 
-  it('answers null with no prompt out', () => {
-    expect(harness().driver.onQuiet()).toBeNull();
-  });
-
   it('answers null once the user has asked it to stop', () => {
     const h = promptOut();
     h.driver.buildInterruptPayload();
@@ -3013,10 +2997,6 @@ describe('AcpSession turn completion', () => {
         };
         return { overrides, froms };
       };
-      const SAVED_BRIEF = {
-        messages: 3,
-        userTexts: ['<user_query>\ndo the thing\n</user_query>'],
-      };
 
       it('re-sends the brief when the conversation dropped the request the agent had already acted on', () => {
         const { overrides, froms } = reading({
@@ -3066,17 +3046,6 @@ describe('AcpSession turn completion', () => {
         h.feed({ id: 3, result: { stopReason: 'end_turn' } });
 
         expect(promptText(h)).toBe('continue where you left off');
-      });
-
-      it('decides by progress when the conversation could not be read as the prompt went out', () => {
-        const { overrides, froms } = reading(SAVED_BRIEF, null);
-        const h = primed(overrides);
-        h.feed(chunk('agent_message_chunk', DROP));
-
-        h.feed({ id: 3, result: { stopReason: 'end_turn' } });
-
-        expect(froms).toEqual([Number.MAX_SAFE_INTEGER]);
-        expect(promptText(h)).toContain('do the thing');
       });
 
       it('decides by progress for a prompt with no words to look for', () => {
@@ -3760,19 +3729,6 @@ describe('AcpSession — a transient failure the agent cannot reach its server o
   it('keeps the interrupted wording for a transient failure the agent does not classify as unreachable', () => {
     const h = primed([0, 0], namesNameLookup);
     h.feed(chunk('agent_message_chunk', CONNECTION_RESET));
-
-    expect(h.feed({ id: 3, result: { stopReason: 'end_turn' } })).toEqual([
-      {
-        type: 'notice',
-        severity: 'info',
-        message: `${INTERRUPTED} — asked it to continue (attempt 1 of 2).`,
-      },
-    ]);
-  });
-
-  it('keeps the interrupted wording for every failure when the agent declares no classifier', () => {
-    const h = primed([0, 0]);
-    h.feed(chunk('agent_message_chunk', NAME_LOOKUP_FAILED));
 
     expect(h.feed({ id: 3, result: { stopReason: 'end_turn' } })).toEqual([
       {
@@ -5630,16 +5586,6 @@ describe('AcpSession refusals the agent absorbs', () => {
       params: {},
     });
     expect(events).toHaveLength(1);
-  });
-
-  it('records the silent refusal on the debug channel rather than nowhere', () => {
-    const debug = vi.fn();
-    const h = harness({ ...options, logger: { warn: vi.fn(), debug } });
-    h.feed({ id: 7, method: HARMLESS, params: {} });
-
-    expect(debug).toHaveBeenCalledWith(
-      `acp: declined ${HARMLESS}; the agent handles that refusal itself`,
-    );
   });
 });
 

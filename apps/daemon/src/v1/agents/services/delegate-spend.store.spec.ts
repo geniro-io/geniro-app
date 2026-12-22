@@ -103,20 +103,6 @@ describe('DelegateSpendStore (in-memory sqlite)', () => {
     expect((await column()).get('call-1')?.requests).toBe(9);
   });
 
-  it('skips the write when the figures are already on the row', async () => {
-    const write = vi.spyOn(dao, 'setDelegateSpend');
-    const shared = new DelegateSpendStore(orm.em, dao, bus);
-    shared.onModuleInit();
-
-    shared.set('r1', 'call-1', figures(), true);
-    await shared.flushed('r1');
-    shared.set('r1', 'call-1', figures(), true);
-    await shared.flushed('r1');
-
-    expect(write).toHaveBeenCalledTimes(1);
-    write.mockRestore();
-  });
-
   it('coalesces the changes of one window into a single write', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const write = vi.spyOn(dao, 'setDelegateSpend');

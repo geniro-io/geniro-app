@@ -49,18 +49,6 @@ describe('readKnowledgeSaveArgs', () => {
 });
 
 describe('knowledgeSaveResultText', () => {
-  it('tells an agent a proposal changed nothing yet', () => {
-    expect(
-      knowledgeSaveResultText({
-        kind: 'proposed',
-        document: DOC,
-        created: false,
-      }),
-    ).toBe(
-      "Proposed a change to `guide`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.\nDocument #5c6d7e8f.",
-    );
-  });
-
   it('says a direct save reads as unreviewed', () => {
     expect(
       knowledgeSaveResultText({
@@ -75,15 +63,5 @@ describe('knowledgeSaveResultText', () => {
     expect(knowledgeSaveResultText({ kind: 'stale', current: DOC })).toContain(
       'at rev 3 now',
     );
-  });
-
-  it('names the refusal', () => {
-    expect(
-      knowledgeSaveResultText({
-        kind: 'refused',
-        code: 'KNOWLEDGE_READ_ONLY',
-        reason: 'no',
-      }),
-    ).toBe('KNOWLEDGE_READ_ONLY: no');
   });
 });

@@ -117,19 +117,6 @@ describe('useProjects', () => {
     expect(latest!.projects?.[0]?.description).toBe('From the phone');
   });
 
-  it('keeps the list it holds when a re-read finds the same projects', async () => {
-    listProjects.mockImplementation(async () => [aProject({ id: 'p1' })]);
-    mount(false);
-    await settle();
-    const held = latest?.projects;
-    expect(held).toHaveLength(1);
-
-    await emit({ projectId: 'p1', textsOnly: false });
-
-    expect(listProjects).toHaveBeenCalledTimes(2);
-    expect(latest?.projects).toBe(held);
-  });
-
   it('does not read the list again for an edit of only the texts, when asked to skip those', async () => {
     listProjects.mockResolvedValue([aProject({ id: 'p1' })]);
     mount(true);

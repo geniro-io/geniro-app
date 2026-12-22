@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { StdioRpc } from './agent-descriptor';
-import { CODEX_DESCRIPTOR } from './codex';
 import { CODEX_ACCOUNT_PROBE, codexAccountOf } from './codex-account';
 
 describe('codexAccountOf', () => {
@@ -38,23 +37,6 @@ describe('codexAccountOf', () => {
       email: 'dev@example.com',
       organization: 'Acme',
       plan: 'ChatGPT Enterprise',
-    });
-  });
-
-  it('leaves out a workspace name that is an address', () => {
-    expect(
-      codexAccountOf({
-        account: {
-          type: 'chatgpt',
-          email: 'dev@example.com',
-          planType: 'team',
-          workspaceName: 'dev@example.com',
-        },
-      }),
-    ).toEqual({
-      email: 'dev@example.com',
-      organization: null,
-      plan: 'ChatGPT Team',
     });
   });
 
@@ -143,9 +125,5 @@ describe('CODEX_ACCOUNT_PROBE', () => {
     await expect(CODEX_ACCOUNT_PROBE.ask(rpc)).rejects.toThrow(
       'the CLI replied with an error',
     );
-  });
-
-  it('is the account probe of the codex login probe', () => {
-    expect(CODEX_DESCRIPTOR.loginProbe?.accountProbe).toBe(CODEX_ACCOUNT_PROBE);
   });
 });

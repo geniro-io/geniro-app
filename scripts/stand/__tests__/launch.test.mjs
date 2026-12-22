@@ -326,6 +326,23 @@ describe("a launch's own processes", () => {
       [100, 200, 500],
     );
   });
+
+  it('take the parent the boot names, though ps dates its start before the record', () => {
+    const table = new Map([
+      [100, proc(100, 'Mon Dec 21 09:59:59 2026', 'node electron-vite dev')],
+    ]);
+    assert.deepEqual(
+      launchLeftovers({
+        table,
+        parentPid: 100,
+        listeners: [],
+        holders: [],
+        since: new Date(Date.parse(STARTED)).toISOString(),
+        marks: ['/wt/'],
+      }),
+      [100],
+    );
+  });
 });
 
 describe('a stand record', () => {

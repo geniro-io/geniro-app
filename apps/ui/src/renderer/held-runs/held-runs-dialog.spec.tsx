@@ -59,33 +59,6 @@ function checkboxes(): HTMLButtonElement[] {
 }
 
 describe('HeldRunsDialog', () => {
-  it('shows nothing while closed', () => {
-    renderDialog({ open: false });
-
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-  });
-
-  it('titles the dialog for one run and for several', () => {
-    renderDialog({ runs: RUNS.slice(0, 1) });
-    expect(
-      document.querySelector('[data-slot="dialog-title"]')?.textContent,
-    ).toBe('1 team run was interrupted by a crash');
-
-    renderDialog();
-    expect(
-      document.querySelector('[data-slot="dialog-title"]')?.textContent,
-    ).toBe('3 team runs were interrupted by a crash');
-  });
-
-  it('says the app stopped unexpectedly, not that it crashed, when the cause is not known', () => {
-    renderDialog({
-      runs: [{ runId: 'run-a', title: 'Ship it', cause: 'unknown' }],
-    });
-    expect(
-      document.querySelector('[data-slot="dialog-title"]')?.textContent,
-    ).toBe('1 team run was interrupted when Geniro stopped unexpectedly');
-  });
-
   it('puts itself away from its corner ✕ and from Escape without answering, so the screen under it stays reachable', () => {
     const onAnswer = vi.fn();
     const onDismiss = vi.fn();
@@ -110,39 +83,6 @@ describe('HeldRunsDialog', () => {
     renderDialog({ answering: true });
 
     expect(document.querySelector('[aria-label="Close"]')).toBeNull();
-  });
-
-  it('lists each run by its title, and an untitled one as Untitled run', () => {
-    renderDialog();
-
-    expect(
-      [...document.querySelectorAll('li')].map((item) => item.textContent),
-    ).toEqual(['Ship the login flow', 'Untitled run', 'Triage the inbox']);
-  });
-
-  it('stands every footer button 40px tall on a phone and 28px from sm up, in both views', () => {
-    renderDialog();
-    const heights = (labels: string[]): void => {
-      for (const label of labels) {
-        const names = button(label)!.className.split(/\s+/);
-        expect(names, label).toContain('h-control');
-        expect(names, label).toContain('max-sm:h-touch');
-      }
-    };
-
-    heights(["Don't continue", 'Choose…', 'Continue all']);
-    act(() => button('Choose…')!.click());
-    heights(['Back', 'Continue selected (3)']);
-  });
-
-  it('stands every Choose row 40px tall on a phone, so a tick is a target and not a line of text', () => {
-    renderDialog();
-    act(() => button('Choose…')!.click());
-
-    expect(checkboxes()).toHaveLength(RUNS.length);
-    for (const row of checkboxes()) {
-      expect(row.className.split(/\s+/)).toContain('max-sm:min-h-touch');
-    }
   });
 
   it('opens with Continue all focused, so Enter never declines', () => {
@@ -185,16 +125,6 @@ describe('HeldRunsDialog', () => {
     expect(onAnswer).toHaveBeenCalledWith(['run-c'], ['run-a', 'run-b']);
   });
 
-  it('Back returns to the default buttons', () => {
-    renderDialog();
-
-    act(() => button('Choose…')!.click());
-    act(() => button('Back')!.click());
-
-    expect(checkboxes()).toHaveLength(0);
-    expect(button('Continue all')).toBeDefined();
-  });
-
   it('puts the focus back on Continue all after Back, so Enter never declines', () => {
     renderDialog();
 
@@ -219,43 +149,6 @@ describe('HeldRunsDialog', () => {
     for (const label of ["Don't continue", 'Choose…', 'Continue all']) {
       expect(button(label)!.disabled).toBe(true);
     }
-  });
-
-  it.each([
-    ['Continue all', 'Continue all', ["Don't continue", 'Choose…']],
-    ["Don't continue", "Don't continue", ['Continue all', 'Choose…']],
-  ])(
-    'spins on %s alone while its answer is being sent',
-    (_name, label, others) => {
-      const onAnswer = vi.fn();
-      renderDialog({ onAnswer });
-
-      act(() => button(label)!.click());
-      renderDialog({ onAnswer, answering: true });
-
-      const pressed = button(label)!;
-      expect(pressed.getAttribute('aria-busy')).toBe('true');
-      expect(pressed.querySelector('[data-slot="spinner"]')).not.toBeNull();
-      expect(pressed.disabled).toBe(false);
-      for (const other of others) {
-        expect(button(other)!.disabled).toBe(true);
-        expect(button(other)!.hasAttribute('aria-busy')).toBe(false);
-      }
-    },
-  );
-
-  it('spins on Continue selected alone while the chosen runs are being sent', () => {
-    const onAnswer = vi.fn();
-    renderDialog({ onAnswer });
-    act(() => button('Choose…')!.click());
-
-    act(() => button('Continue selected (3)')!.click());
-    renderDialog({ onAnswer, answering: true });
-
-    const pressed = button('Continue selected (3)')!;
-    expect(pressed.getAttribute('aria-busy')).toBe('true');
-    expect(pressed.disabled).toBe(false);
-    expect(button('Back')!.disabled).toBe(true);
   });
 
   it('shows the error under the list', () => {

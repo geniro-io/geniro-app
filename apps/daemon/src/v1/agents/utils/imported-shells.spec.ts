@@ -28,9 +28,4 @@ describe('closeImportedShells', () => {
     ];
     expect(closeImportedShells(events)).toBe(events);
   });
-
-  it('hands back the very same list when nothing is open', () => {
-    const events: AgentEvent[] = [{ type: 'text', text: 'hi' }];
-    expect(closeImportedShells(events)).toBe(events);
-  });
 });

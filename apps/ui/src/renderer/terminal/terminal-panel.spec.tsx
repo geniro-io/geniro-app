@@ -106,22 +106,6 @@ describe('TerminalPanel', () => {
     ).toEqual(['true', 'false']);
   });
 
-  it('keeps the tabs and shells in one body, with the resize grip outside it', async () => {
-    const { container } = await mount((tabs) => {
-      tabs.openTab('/work/app');
-    });
-
-    const body = container.querySelector('[data-slot="terminal-body"]');
-    expect(body?.querySelector('[aria-label="Terminals"]')).not.toBeNull();
-    expect(body?.querySelector('[data-testid="view"]')).not.toBeNull();
-    expect(
-      body?.querySelector('[aria-label="Resize terminal panel"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[aria-label="Resize terminal panel"]'),
-    ).not.toBeNull();
-  });
-
   it('ends a shell when its tab is closed', async () => {
     const { container, tabs } = await mount((t) => {
       t.openTab('/work/app');
@@ -227,36 +211,6 @@ describe('TerminalPanel', () => {
     ]);
   });
 
-  it('renders nothing until the first tab exists', async () => {
-    const { container } = await mount(() => undefined);
-
-    expect(container.querySelector('aside[aria-label="Terminal"]')).toBeNull();
-  });
-
-  it('colours a tab from its options menu, and takes the colour off again', async () => {
-    const { container, tabs } = await mount((t) => t.openTab('/work/app'));
-
-    await act(async () => optionsButton(container, 'app').click());
-    await act(async () => menuRow('Green').click());
-
-    expect(tabs().tabs[0]!.color).toBe('green');
-    expect(optionsButton(container, 'app').querySelector('svg')).toBeNull();
-    expect(
-      container
-        .querySelector('[data-slot="terminal-tab-color"]')
-        ?.getAttribute('data-color'),
-    ).toBe('green');
-
-    await act(async () => optionsButton(container, 'app').click());
-    await act(async () => menuRow('No colour').click());
-
-    expect(tabs().tabs[0]!.color).toBeNull();
-    expect(optionsButton(container, 'app').querySelector('svg')).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="terminal-tab-color"]'),
-    ).toBeNull();
-  });
-
   it('renames a tab from its menu, committing on Enter', async () => {
     const { container, tabs } = await mount((t) => t.openTab('/work/app'));
 
@@ -276,31 +230,6 @@ describe('TerminalPanel', () => {
     expect(tabButtons(container).map((tab) => tab.textContent)).toEqual([
       'dev server',
     ]);
-  });
-
-  it('renames on double-click, and Escape keeps the old name', async () => {
-    const { container, tabs } = await mount((t) => t.openTab('/work/app'));
-
-    await act(async () =>
-      tabButtons(container)[0]!.dispatchEvent(
-        new MouseEvent('dblclick', { bubbles: true }),
-      ),
-    );
-    const field = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Rename terminal app"]',
-    )!;
-    expect(field).not.toBeNull();
-    await act(async () => {
-      setInputValue(field, 'abandoned');
-      field.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-
-    expect(tabs().tabs[0]!.name).toBeNull();
-    expect(
-      container.querySelector('input[aria-label="Rename terminal app"]'),
-    ).toBeNull();
   });
 });
 

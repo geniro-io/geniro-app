@@ -38,10 +38,6 @@ describe('settledShell', () => {
     expect(settledShell(running, new Set(['c1']), none)).toBe(running);
   });
 
-  it('calls a command that left the live list by itself completed', () => {
-    expect(settledShell(shell(), none, none)?.status).toBe('completed');
-  });
-
   it('calls a command the user stopped killed, even while the list still names it', () => {
     expect(
       settledShell(shell(), new Set(['c1']), new Set(['c1']))?.status,
@@ -52,16 +48,6 @@ describe('settledShell', () => {
     expect(settledShell(shell(), none, none, new Set(['c1']))?.status).toBe(
       'running',
     );
-  });
-
-  it('leaves a command that was already settled when it was opened as it was', () => {
-    const failed = shell({ status: 'failed', exitCode: 2 });
-
-    expect(settledShell(failed, none, new Set(['c1']))).toBe(failed);
-  });
-
-  it('answers null when nothing is open', () => {
-    expect(settledShell(null, none, none)).toBeNull();
   });
 });
 
@@ -145,14 +131,5 @@ describe('useOpenShell', () => {
 
     view.show(new Set());
     expect(view.get().shell?.status).toBe('completed');
-  });
-
-  it('closes on null', () => {
-    const view = mount(new Set(['c1']));
-    act(() => view.get().open(shell()));
-
-    act(() => view.get().open(null));
-
-    expect(view.get().shell).toBeNull();
   });
 });

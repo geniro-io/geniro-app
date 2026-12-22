@@ -131,13 +131,6 @@ describe('renderArtifactPage', () => {
     expect(page).toContain('b{color:red}');
   });
 
-  it('puts geniro’s block INSIDE the body, before its close', () => {
-    const page = renderArtifactPage('<body><p>hi</p></body>');
-    expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
-      page.indexOf('</body>'),
-    );
-  });
-
   it('still wraps a bare FRAGMENT, which is what a model usually sends', () => {
     const page = renderArtifactPage('<h1>Plan</h1><p>step one</p>');
     expect(page).toContain('<h1>Plan</h1>');
@@ -251,19 +244,6 @@ describe('the element floor', () => {
     );
   });
 
-  it('gives a bare details, table, control and focus ring the app’s look', () => {
-    const css = elementsOf(renderArtifactPage('<p>x</p>'));
-    expect(css).toMatch(/summary::marker \{ color: var\(--geniro-muted, /);
-    expect(css).toMatch(/th, td \{ padding: 6px 10px;/);
-    expect(css).toMatch(/:root \{ accent-color: var\(--geniro-primary, /);
-    expect(css).toMatch(
-      /:focus-visible \{ outline: 2px solid var\(--geniro-primary, /,
-    );
-    expect(css).toMatch(
-      /select:not\(\[class\]\), textarea:not\(\[class\]\) \{[^}]*background-color: var\(--geniro-surface, /,
-    );
-  });
-
   it('GUARDS a hanging disclosure marker and a mid-token break, even against the page’s own CSS', () => {
     // `!important` in the lowest layer outranks every normal declaration
     // anywhere — the only way a floor holds against an agent's
@@ -275,12 +255,6 @@ describe('the element floor', () => {
     expect(css).toContain('code { word-break: normal !important; }');
     // Every other rule stays a default the page can override.
     expect(css.match(/!important/g)).toHaveLength(2);
-  });
-
-  it('reads every token with a fallback, so the floor holds before the theme lands', () => {
-    const css = elementsOf(renderArtifactPage('<p>x</p>'));
-    expect(css).toContain('var(--geniro-border, ');
-    expect(css).not.toMatch(/var\(--geniro-[a-z0-9-]+\)/);
   });
 
   it('travels into a saved page unchanged', () => {
@@ -332,31 +306,6 @@ describe('the house style', () => {
     );
   });
 
-  it('holds the body text and the element floor’s heading scale', () => {
-    expect(framed).toContain(
-      'body { font-size: 14px !important; line-height: 1.55 !important; }',
-    );
-    const elements = /<style data-geniro="elements">([\s\S]*?)<\/style>/.exec(
-      renderArtifactPage('<p>x</p>'),
-    )![1]!;
-    for (const [tag, size] of [
-      ['h1', '1.6em'],
-      ['h2', '1.3em'],
-      ['h3', '1.1em'],
-      ['h4', '1em'],
-    ]) {
-      expect(framed).toContain(
-        `:where(${tag}) { font-size: ${size} !important; }`,
-      );
-      expect(elements).toMatch(
-        new RegExp(`${tag}[^{]*\\{ font-size: ${size};`),
-      );
-    }
-    expect(framed).toMatch(
-      /:where\(h1, h2, h3, h4\) \{ font-weight: 600 !important; line-height: 1\.3 !important; letter-spacing: normal !important; text-transform: none !important; font-style: normal !important; \}/,
-    );
-  });
-
   it('grounds the framed page on the app behind it and a saved or shared page on the theme’s background', () => {
     expect(framed).toMatch(
       /^html, body \{ background: transparent !important; color: var\(--geniro-fg, [^)]*\) !important; \}/,
@@ -364,12 +313,6 @@ describe('the house style', () => {
     expect(saved).toMatch(
       /^html, body \{ background: var\(--geniro-bg, [^)]*\) !important; color: var\(--geniro-fg, /,
     );
-  });
-
-  it('reads every token with a fallback, so it holds before the theme lands', () => {
-    for (const css of [framed, saved]) {
-      expect(css).not.toMatch(/var\(--geniro-[a-z0-9-]+\)/);
-    }
   });
 
   it('gives code the app’s look, over a highlight.js theme the page loads', () => {

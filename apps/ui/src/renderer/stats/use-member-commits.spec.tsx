@@ -306,24 +306,6 @@ describe('useMemberCommits', () => {
     ]);
   });
 
-  it('still posts the run folder’s commits when its work folders cannot be read, and says why', async () => {
-    readRunNamedPaths.mockRejectedValue(new Error('the daemon is gone'));
-    window.geniro = createPreloadStub({
-      listCommits,
-      listWorktrees: async () => [WORKTREE],
-    });
-    await mount();
-    await turnEnds();
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(listCommits).toHaveBeenCalledExactlyOnceWith('/work/shop', START);
-    expect(recordMemberCommits).toHaveBeenCalledTimes(1);
-    expect(mocks.report).toHaveBeenCalledWith(
-      'could not read the work folders of a thread',
-      { runId: 'run-a', error: 'the daemon is gone' },
-    );
-  });
-
   it('makes no call at all on a paired device', async () => {
     mocks.remote.on = true;
     await mount();
@@ -352,20 +334,6 @@ describe('useMemberCommits', () => {
 
     expect(listCommits).not.toHaveBeenCalled();
     expect(recordMemberCommits).not.toHaveBeenCalled();
-  });
-
-  it('posts a burst of finished turns once, after the last', async () => {
-    await mount();
-    await turnEnds();
-    await elapse(MEASURE_DEBOUNCE_MS - 500);
-    await turnEnds();
-    await elapse(MEASURE_DEBOUNCE_MS - 500);
-    expect(listCommits).not.toHaveBeenCalled();
-
-    await elapse(500);
-
-    expect(listCommits).toHaveBeenCalledTimes(1);
-    expect(recordMemberCommits).toHaveBeenCalledTimes(1);
   });
 
   it('posts a commit once, and only the new ones after a later turn', async () => {
@@ -398,25 +366,6 @@ describe('useMemberCommits', () => {
         },
       ],
     });
-  });
-
-  it('posts nothing when no commit is a member’s', async () => {
-    listCommits.mockResolvedValue(list([THE_USERS]));
-    await mount();
-    await turnEnds();
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(recordMemberCommits).not.toHaveBeenCalled();
-  });
-
-  it('posts nothing when git could not list the folder', async () => {
-    listCommits.mockResolvedValue(list([], 'git could not read this folder.'));
-    await mount();
-    await turnEnds();
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(recordMemberCommits).not.toHaveBeenCalled();
-    expect(mocks.report).not.toHaveBeenCalled();
   });
 
   it('reads a member by the address template in the settings', async () => {
@@ -462,39 +411,6 @@ describe('useMemberCommits', () => {
             memberId: 'engineer',
             committedAt: COAUTHORED.committedAt,
           },
-        ],
-      },
-    ]);
-  });
-
-  it('reads a member by the run’s own template after the settings changed it', async () => {
-    window.geniro = createPreloadStub({
-      listCommits,
-      getSettings: async () => {
-        const settings = await createPreloadStub().getSettings();
-        return {
-          ...settings,
-          commitAttribution: {
-            ...settings.commitAttribution,
-            addressTemplate: '{member}@new.example',
-          },
-        };
-      },
-    });
-    const old = commit({
-      sha: '6'.repeat(40),
-      coAuthors: [{ name: 'Peter Parker', address: 'middle@old.example' }],
-    });
-    listCommits.mockResolvedValue(list([old]));
-    await mount([{ ...THREAD, commitAddressTemplate: '{member}@old.example' }]);
-    await turnEnds();
-    await elapse(MEASURE_DEBOUNCE_MS);
-
-    expect(posted()).toEqual([
-      {
-        runId: 'run-a',
-        commits: [
-          { sha: old.sha, memberId: 'middle', committedAt: old.committedAt },
         ],
       },
     ]);

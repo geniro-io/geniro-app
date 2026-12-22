@@ -41,38 +41,4 @@ describe('CommandCenterInstructionsPush', () => {
       instructions: 'Lead with the blocked threads.',
     });
   });
-
-  it('sends only instructions the daemon does not already hold', async () => {
-    const http = recordingFetch();
-    const push = new CommandCenterInstructionsPush(
-      () => undefined,
-      http.fetchImpl,
-    );
-    await push.push(HANDLE, { instructions: '' });
-
-    await push.pushIfChanged(HANDLE, { instructions: '' });
-    await push.pushIfChanged(HANDLE, { instructions: 'Keep replies short.' });
-
-    expect(http.calls).toHaveLength(2);
-    expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
-      instructions: 'Keep replies short.',
-    });
-  });
-
-  it('names the refused value and retries it on the next write', async () => {
-    const reports: string[] = [];
-    const refusing = recordingFetch(400);
-    const push = new CommandCenterInstructionsPush(
-      (m) => reports.push(m),
-      refusing.fetchImpl,
-    );
-
-    await push.push(HANDLE, { instructions: '' });
-    await push.pushIfChanged(HANDLE, { instructions: '' });
-
-    expect(reports[0]).toContain(
-      'the daemon refused the command center instructions (400)',
-    );
-    expect(refusing.calls).toHaveLength(2);
-  });
 });

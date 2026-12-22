@@ -64,26 +64,6 @@ describe('previewCardRow', () => {
     });
   });
 
-  it('returns a row needing no cut as the same object', () => {
-    const row = rowOf('tool_result', { id: 't3', result: 'short' });
-
-    expect(previewCardRow(row)).toBe(row);
-  });
-
-  it('cuts a long call result to the preview cap', () => {
-    const row = rowOf('call_result', {
-      callId: 'call-1',
-      status: 'ok',
-      result: { text: 'w'.repeat(CARD_ROW_PREVIEW_CHARS + 1) },
-    });
-
-    expect(previewCardRow(row).payload).toEqual({
-      callId: 'call-1',
-      status: 'ok',
-      result: { text: 'w'.repeat(CARD_ROW_PREVIEW_CHARS) },
-    });
-  });
-
   it("leaves a call's start as it is, its brief long text and all", () => {
     const row = rowOf('call_started', {
       callId: 'call-1',

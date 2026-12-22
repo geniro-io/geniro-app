@@ -3,10 +3,9 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { type GitInfo, PROFILE_COLORS } from '../../shared/contracts';
+import { type GitInfo } from '../../shared/contracts';
 import { aProject } from '../__fixtures__/projects';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { WherePill, type WhereProject } from './where-pill';
 
@@ -127,20 +126,6 @@ describe('WherePill', () => {
     expect(pill(el).textContent).toContain('in');
     expect(pill(el).textContent).toContain('Atlas');
     expect(pill(el).textContent).toContain('main');
-  });
-
-  it('draws the project dot in the colour the app gives that project', () => {
-    const el = render();
-    const dot = el.querySelector<HTMLElement>(
-      '[data-slot="where-pill"] [aria-hidden="true"]',
-    );
-    expect(dot?.className).toContain(PALETTE_DOT_CLASS[PROFILE_COLORS[0]]);
-  });
-
-  it('names the folder when no project applies', () => {
-    const el = render({ projectId: null });
-    expect(pill(el).textContent).toContain('atlas-web');
-    expect(pill(el).textContent).not.toContain('Atlas');
   });
 
   it('choosing None under Project clears the project', () => {

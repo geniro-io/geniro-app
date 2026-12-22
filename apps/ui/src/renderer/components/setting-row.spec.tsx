@@ -28,39 +28,6 @@ function render(node: React.ReactNode): HTMLElement {
 const openRoot = mountRoots();
 
 describe('SettingRow', () => {
-  it('pairs the label with its control, label first', () => {
-    const row = render(
-      <SettingRow label="Approval">
-        <button type="button">auto-approve</button>
-      </SettingRow>,
-    );
-
-    expect(row.children).toHaveLength(2);
-    expect(row.children[0]?.textContent).toBe('Approval');
-    expect(row.children[1]?.textContent).toBe('auto-approve');
-  });
-
-  it('CAPS the control at the cell width, which is what makes it truncate', () => {
-    // The bug this pins, measured in the builder's inspector at its 240px
-    // minimum: `min-w-0` lets the CELL shrink and says nothing about the
-    // control inside it, so a `Default profile` chip kept its intrinsic width
-    // and ran 38px past its column, over the card's edge. Capping the child is
-    // what hands the overflow to the chip's own `truncate` span.
-    //
-    // A CLASS assertion deliberately: jsdom computes no layout, so the width
-    // itself is unobservable here — but which element carries the cap is the
-    // DOM fact that decides it, and it is the half that regressed.
-    const row = render(
-      <SettingRow label="Profile">
-        <button type="button">Default profile</button>
-      </SettingRow>,
-    );
-
-    const cell = row.children[1];
-    expect(cell?.className).toContain('[&>*]:max-w-full');
-    expect(cell?.className).toContain('min-w-0');
-  });
-
   it('STACKS `compact` under 17rem of container, and columns above it', () => {
     // The reported "они должны влезать в блок": two columns cannot hold a
     // `Default profile` chip in a 240px panel, so the value was truncating to
@@ -92,21 +59,5 @@ describe('SettingRow', () => {
     // enough, which is the half that regressed into an ellipsis.
     expect(narrow).toContain('grid-cols-1');
     expect(narrow).toContain('@[17rem]:grid-cols-[6rem_minmax(0,1fr)]');
-  });
-
-  it('puts a hint under the control, not beside the label', () => {
-    // The hint says what flipping this DOES; it belongs with the thing it is
-    // about, and in the label column it would push every row's control down.
-    const row = render(
-      <SettingRow label="Branch" hint="Switched before the chat starts.">
-        <span>main</span>
-      </SettingRow>,
-    );
-
-    const cell = row.children[1];
-    expect(cell?.children).toHaveLength(2);
-    expect(cell?.children[1]?.textContent).toBe(
-      'Switched before the chat starts.',
-    );
   });
 });

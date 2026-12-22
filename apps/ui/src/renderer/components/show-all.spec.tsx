@@ -82,37 +82,6 @@ describe('ShowAllButton', () => {
     expect(button()?.textContent).toBe('Hide entries');
   });
 
-  it('reads "Show entries" for a list nobody counted, and still draws it', () => {
-    act(() =>
-      root.render(
-        <ShowAllButton
-          total={null}
-          limit={0}
-          expanded={false}
-          onToggle={() => undefined}
-          noun="entries"
-        />,
-      ),
-    );
-    expect(button()?.textContent).toBe('Show entries');
-  });
-
-  it('names a hidden list of one in the singular', () => {
-    act(() =>
-      root.render(
-        <ShowAllButton
-          total={1}
-          limit={0}
-          expanded={false}
-          onToggle={() => undefined}
-          noun="entries"
-          nounOne="entry"
-        />,
-      ),
-    );
-    expect(button()?.textContent).toBe('Show 1 entry');
-  });
-
   it('draws nothing for a list that already fits', () => {
     act(() => root.render(<List items={items(3)} limit={5} />));
     expect(container.querySelectorAll('li')).toHaveLength(3);

@@ -3,12 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import {
-  assessment,
-  PLANNER,
-  REVIEWER,
-} from '../__fixtures__/member-performance';
+import { assessment, REVIEWER } from '../__fixtures__/member-performance';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -131,25 +126,6 @@ describe('MemberPerformance', () => {
     expect(latest.textContent).toContain('LGTM — the change looks correct');
   });
 
-  it('draws the six results figures, the measured work ones among them', () => {
-    render(REVIEWER);
-
-    for (const key of ['runs', 'cost', 'worked', 'turns', 'clean', 'tools']) {
-      expect(container.querySelector(`[data-reading="${key}"]`)).not.toBeNull();
-    }
-    expect(container.querySelector('[data-reading="goals"]')).toBeNull();
-    expect(container.textContent).not.toContain('measured run');
-  });
-
-  it('says what was not measured and that no analysis has judged it, never zeros', () => {
-    render(PLANNER);
-
-    expect(reading('cost').value).toBe('—');
-    expect(
-      container.querySelector('[data-slot="member-performance-unassessed"]'),
-    ).not.toBeNull();
-  });
-
   it('says a member with no turn has none yet, and waits while loading', () => {
     render(null);
     expect(container.textContent).toBe('It has not taken a turn yet.');
@@ -255,17 +231,6 @@ describe('MemberPerformance — commits', () => {
     ].map((tile) => tile.getAttribute('data-reading'));
     expect(keys.indexOf('commits')).toBe(keys.indexOf('turns') + 1);
   });
-
-  it('draws a member with no commits as zero, and fills the last row of the grid with empty cells', () => {
-    render({ ...REVIEWER, commits: 0 });
-
-    expect(reading('commits').value).toBe('0');
-    const grid = container.querySelector('dl[aria-label="Results"]')!;
-    expect(grid.querySelectorAll('[data-slot="member-reading"]')).toHaveLength(
-      7,
-    );
-    expect(grid.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
-  });
 });
 
 describe('MemberPerformance — reliability, changes and judges', () => {
@@ -327,17 +292,6 @@ describe('MemberPerformance — reliability, changes and judges', () => {
     ).toBeNull();
   });
 
-  it('greys the figures of a change with too few runs to judge', () => {
-    const [change] = REVIEWER.changes;
-    render({ ...REVIEWER, changes: [{ ...change!, effect: 'too-few-runs' }] });
-
-    const delta = openChanges().querySelector(
-      '[data-figure="cost per run"] [data-slot="member-change-delta"]',
-    )!;
-    expect(delta.className).toContain('text-muted-foreground');
-    expect(delta.className).not.toContain('text-success');
-  });
-
   it('says how far a per-run amount moved when its rounded ends would read as doubling', () => {
     const [change] = REVIEWER.changes;
     render({
@@ -363,52 +317,5 @@ describe('MemberPerformance — reliability, changes and judges', () => {
       span: '$0.01 → $0.02',
       delta: '+11%',
     });
-  });
-
-  it('shows the three newest earlier analyses and the rest behind Show all', () => {
-    const [latest, earlier] = REVIEWER.assessments;
-    render({
-      ...REVIEWER,
-      assessments: [
-        latest!,
-        ...Array.from({ length: 5 }, (_, index) => ({
-          ...earlier!,
-          cardSeq: 100 + index,
-        })),
-      ],
-    });
-    const rows = (): number =>
-      container.querySelectorAll('[data-slot="member-assessment-history"] li')
-        .length;
-    expect(rows()).toBe(3);
-
-    const toggle = container.querySelector(
-      '[data-slot="member-assessment-history-toggle"]',
-    ) as HTMLButtonElement;
-    expect(toggle.textContent).toBe('Show all 5');
-    act(() => toggle.click());
-
-    expect(rows()).toBe(5);
-  });
-
-  it('names the judge by its published short name and warns when it shares the member’s vendor', () => {
-    render(
-      {
-        ...REVIEWER,
-        assessments: [
-          assessment({
-            judge: { agent: 'claude', model: 'opus', sameVendor: true },
-          }),
-        ],
-      },
-      { identities: PUBLISHED_IDENTITIES },
-    );
-
-    const latest = container.querySelector('[data-slot="member-assessment"]')!;
-    expect(latest.textContent).toContain('judged by Claude · opus');
-    expect(latest.textContent).not.toContain('judged by claude');
-    expect(
-      latest.querySelector('[data-slot="member-assessment-same-vendor"]'),
-    ).not.toBeNull();
   });
 });

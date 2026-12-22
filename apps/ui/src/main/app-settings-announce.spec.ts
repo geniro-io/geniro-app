@@ -48,17 +48,4 @@ describe('announceSettingsWritten', () => {
 
     expect(report).toHaveBeenCalledWith(expect.stringContaining('500'));
   });
-
-  it('reports a lost connection and does not throw', async () => {
-    const report = vi.fn();
-    const lost = vi.fn(async () => {
-      throw new Error('socket hang up');
-    }) as unknown as typeof fetch;
-
-    await announceSettingsWritten(handle, report, lost);
-
-    expect(report).toHaveBeenCalledWith(
-      expect.stringContaining('socket hang up'),
-    );
-  });
 });

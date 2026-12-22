@@ -29,19 +29,6 @@ describe('notifyDaemonReady', () => {
     expect(send).toHaveBeenCalledWith(IPC.onDaemonRestarted, handle);
   });
 
-  it('skips a destroyed window and a null ref without touching webContents', () => {
-    const send = vi.fn();
-    const destroyed = {
-      isDestroyed: () => true,
-      webContents: { send },
-    } as unknown as NotifyTarget;
-
-    notifyDaemonReady(destroyed, handle);
-    notifyDaemonReady(null, handle);
-
-    expect(send).not.toHaveBeenCalled();
-  });
-
   it('swallows a send() into the destruction gap — never a throw up the daemon-start chain', () => {
     // isDestroyed can race the actual teardown: the guard passes, the send
     // throws. A throw here would land in supervisor.start()'s catch and

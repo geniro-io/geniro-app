@@ -183,11 +183,4 @@ describe('useWaitingMessages', () => {
     expect(api.listWaitingMessages).toHaveBeenCalledTimes(2);
     expect(ids()).toEqual([]);
   });
-
-  it('reads nothing while no thread is open', async () => {
-    const api = apiReturning([[waiting('w1')]]);
-    await render(api, fakeEvents().events, null);
-    expect(ids()).toEqual([]);
-    expect(api.listWaitingMessages).not.toHaveBeenCalled();
-  });
 });

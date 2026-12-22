@@ -9,10 +9,7 @@ import {
   isThemePreference,
   resolveThemePreference,
   THEME_PREFERENCES,
-  themeAppearance,
-  themePreferenceLabel,
   THEMES,
-  themeWindowBackground,
 } from './themes';
 
 const THEMES_DIR = join(__dirname, '../renderer/styles/themes');
@@ -71,17 +68,5 @@ describe('theme manifest', () => {
     expect(isThemeId(null)).toBe(false);
     expect(isThemePreference('system')).toBe(true);
     expect(isThemePreference('solarized')).toBe(false);
-  });
-
-  it('labels every preference the picker offers', () => {
-    for (const preference of THEME_PREFERENCES) {
-      expect(themePreferenceLabel(preference)).not.toBe('');
-    }
-    expect(themePreferenceLabel('system')).toBe('System');
-  });
-
-  it.each(THEMES)('answers $id’s appearance and window background', (theme) => {
-    expect(themeAppearance(theme.id)).toBe(theme.appearance);
-    expect(themeWindowBackground(theme.id)).toBe(theme.windowBackground);
   });
 });

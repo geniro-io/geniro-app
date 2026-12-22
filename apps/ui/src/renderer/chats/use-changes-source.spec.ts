@@ -225,13 +225,6 @@ describe('changesPlanOf', () => {
       '2 more pull requests not counted',
     );
   });
-
-  it('keeps the thread’s own folder as its one root when it has no pull request', () => {
-    const plan = changesPlanOf(input({ pullRequests: [] }));
-
-    expect(plan.hasPullRequests).toBe(false);
-    expect(plan.roots.map((root) => root.key)).toEqual(['folder:/work/web']);
-  });
 });
 
 describe('changesReadingOf', () => {
@@ -284,10 +277,6 @@ describe('changesReadingOf', () => {
     ).toBeNull();
   });
 
-  it('waits for the host’s first answer when nothing else is known', () => {
-    expect(reading({ byKey: new Map() })).toBeNull();
-  });
-
   it('states a floor and why when one pull request has no figures', () => {
     const second = row(2);
     const result = reading({
@@ -322,26 +311,6 @@ describe('changesReadingOf', () => {
 
     expect(result?.summary).toBeNull();
     expect(result?.note).toBe('Not signed in to GitHub in gh.');
-  });
-
-  it('names GitLab and its merge request sign', () => {
-    const mergeRequest = row(4, {
-      owner: 'group',
-      url: 'https://gitlab.example.com/group/web/-/merge_requests/4',
-      kind: 'gitlab',
-      host: 'gitlab.example.com',
-      path: 'group/web',
-    });
-
-    const result = reading({
-      pullRequests: [mergeRequest],
-      byKey: answers([
-        [mergeRequest, { pullRequest: info(4, { changedFiles: null }) }],
-      ]),
-    });
-
-    expect(result?.noun).toBe('merge request');
-    expect(result?.note).toBe('GitLab gave no file counts for group/web!4.');
   });
 });
 

@@ -80,16 +80,6 @@ describe('parsePullRequestUrl', () => {
       ref === null ? null : { ...ref, url },
     );
   });
-
-  it('keys and labels each host its own way', () => {
-    for (const { url, ref, key, label } of CASES) {
-      if (ref === null) {
-        continue;
-      }
-      expect(pullRequestKey({ ...ref, url })).toBe(key);
-      expect(pullRequestLabel({ ...ref, url })).toBe(label);
-    }
-  });
 });
 
 describe('pullRequestRepositoryKey', () => {

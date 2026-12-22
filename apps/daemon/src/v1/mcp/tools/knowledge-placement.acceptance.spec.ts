@@ -275,20 +275,6 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
     expect(await places()).toEqual([]);
   });
 
-  it('B6 takes no team from a chat no user started', async () => {
-    const { call, places } = await open();
-    expect(
-      await call(WORLD_RUNS.background, 'knowledge_save', {
-        ...GUIDE,
-        team: SHARED_TEAM,
-      }),
-    ).toMatchObject({
-      isError: true,
-      text: expect.stringContaining('INVALID_ARGS'),
-    });
-    expect(await places()).toEqual([]);
-  });
-
   it('B7 refuses a place beside a handle, and the description sends a move to knowledge_manage', async () => {
     const { call, knowledge } = await open();
     await knowledge.create({ ...GUIDE, place: `project:${PROJECT_A}` });

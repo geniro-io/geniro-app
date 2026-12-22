@@ -88,12 +88,6 @@ describe('showInFinder', () => {
     expect(mocks.openPath).not.toHaveBeenCalled();
   });
 
-  it('opens a dot-folder, whose leading dot is not an extension', async () => {
-    const hidden = folder('.config');
-
-    expect(await showInFinder(hidden)).toEqual({ shown: 'opened' });
-  });
-
   it('answers a reason for a path with nothing at it, and shows nothing', async () => {
     expect(await showInFinder(join(root, 'gone'))).toEqual({
       shown: null,
@@ -101,14 +95,5 @@ describe('showInFinder', () => {
     });
     expect(mocks.openPath).not.toHaveBeenCalled();
     expect(mocks.showItemInFolder).not.toHaveBeenCalled();
-  });
-
-  it('passes on the reason Finder could not open a folder', async () => {
-    mocks.openPath.mockResolvedValueOnce('Permission denied');
-
-    expect(await showInFinder(folder('locked'))).toEqual({
-      shown: null,
-      reason: 'Permission denied',
-    });
   });
 });

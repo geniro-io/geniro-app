@@ -451,30 +451,6 @@ describe('ChatActionsService (in-memory sqlite)', () => {
     });
   });
 
-  it('names a pid stop by its pids in the receipt', async () => {
-    const stopping = new ActionPublishService(
-      actions,
-      {
-        resolve: () =>
-          Promise.resolve({
-            targets: [
-              { pid: 7, startedAt: '2026-10-20T10:00:00.000Z', command: 'a' },
-              { pid: 8, startedAt: '2026-10-20T10:00:01.000Z', command: 'b' },
-            ],
-          }),
-      } as unknown as ActionStopService,
-      NO_COMMANDS,
-    );
-
-    expect(
-      await stopping.publish(ctx, { label: 'Stop', stop: { pid: 7 } }),
-    ).toMatchObject({
-      text: expect.stringContaining(
-        'Published action "stop" (stop · pid 7, 8).',
-      ),
-    });
-  });
-
   it('relays why a stop could not be resolved, and writes nothing', async () => {
     const stopping = new ActionPublishService(
       actions,

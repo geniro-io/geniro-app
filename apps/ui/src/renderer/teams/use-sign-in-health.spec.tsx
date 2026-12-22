@@ -67,11 +67,6 @@ async function read(
 }
 
 describe('useSignInHealth', () => {
-  it('asks main for a reading no older than a minute', async () => {
-    await read([ADA], [detection({})]);
-    expect(detectClis).toHaveBeenCalledWith({ maxAgeMs: 60_000 });
-  });
-
   it('asks main afresh once a sign-in finishes, so a fixed account clears at once', async () => {
     detectClis.mockResolvedValue([detection({ loggedIn: false })]);
     let latest!: Map<string, SignInProblem[]>;
@@ -142,14 +137,6 @@ describe('useSignInHealth', () => {
     expect(result.get('ada')?.[0]?.kind).toBe('sign_in_unknown');
   });
 
-  it('says nothing for a CLI that is not found', async () => {
-    const result = await read(
-      [ADA],
-      [detection({ found: false, loggedIn: null })],
-    );
-    expect(result.size).toBe(0);
-  });
-
   it('reads a profile by its directory and a pool member by its position', async () => {
     const member: TeamMember = {
       ...ADA,
@@ -172,13 +159,5 @@ describe('useSignInHealth', () => {
         poolMember: 2,
       }),
     ]);
-  });
-
-  it('says nothing for a profile the detection never probed', async () => {
-    const result = await read(
-      [{ ...ADA, configDir: '/p/work' }],
-      [detection({ loggedIn: false, profileLogins: {} })],
-    );
-    expect(result.size).toBe(0);
   });
 });

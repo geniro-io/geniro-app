@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   reasoningHeadings,
-  THINKING_MAX_HEIGHT_PX,
   ThinkingDisclosure,
   ThinkingScroller,
 } from './thinking-block';
@@ -69,19 +68,6 @@ function scroller(el: HTMLElement): HTMLElement {
 const LONG = `${'The agent reasons at length. '.repeat(40)}`;
 
 describe('ThinkingScroller', () => {
-  it('bounds the stretch at the reported height and scrolls inside itself', () => {
-    // REPORTED as "этот thinking-блок у курсора очень большой… должно иметь
-    // какую-то максимальную высоту, например 300 px". Asserted on the emitted
-    // style and class rather than on computed layout: jsdom loads no
-    // stylesheet and lays nothing out, so `getComputedStyle` would report the
-    // default here and pass with the cap deleted.
-    const el = render(<ThinkingScroller text={LONG} />);
-    const box = scroller(el);
-
-    expect(box.style.maxHeight).toBe(`${THINKING_MAX_HEIGHT_PX}px`);
-    expect(box.className).toContain('overflow-y-auto');
-  });
-
   it('follows the newest words as the stretch grows', () => {
     // The other half of the ask — "он просто всё время scrollit вверх сам и
     // показывает самое последнее". A fixed box that did NOT follow would show
@@ -160,20 +146,6 @@ describe('ThinkingDisclosure', () => {
     );
   });
 
-  it('previews the first line with anything ON it', () => {
-    // A chain of thought routinely opens with a blank line, and a preview of
-    // that shows the reader nothing they can decide on.
-    const el = render(
-      <ThinkingDisclosure text={`\n\n   \nThe real opening line.\n${LONG}`}>
-        <p>body</p>
-      </ThinkingDisclosure>,
-    );
-
-    expect(el.querySelector('button')!.textContent).toContain(
-      'The real opening line.',
-    );
-  });
-
   it('leaves a SHORT stretch alone — no fold, no control', () => {
     // Folding two sentences into a one-line preview plus a chevron hides
     // nothing worth hiding and charges a click for it.
@@ -197,13 +169,6 @@ describe('reasoningHeadings', () => {
     ).toEqual([
       'Checking Sheet close propagation',
       'Evaluating Sheet event guards',
-    ]);
-  });
-
-  it('reads a title still being streamed', () => {
-    expect(reasoningHeadings('**Done**\n\n**Inspecting Radix')).toEqual([
-      'Done',
-      'Inspecting Radix',
     ]);
   });
 

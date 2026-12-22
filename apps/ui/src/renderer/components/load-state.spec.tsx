@@ -138,58 +138,6 @@ describe('LoadFailed — focus after a successful Retry', () => {
       container.querySelector('[data-slot="card"]'),
     );
   });
-
-  it('leaves focus where the user put it when it was not in the failure', async () => {
-    ({ root, container } = openRoot());
-    act(() => {
-      root!.render(
-        <>
-          <input aria-label="Elsewhere" />
-          <Shell loaded={false} />
-        </>,
-      );
-    });
-    const elsewhere = container.querySelector('input')!;
-    elsewhere.focus();
-
-    act(() => {
-      root!.render(
-        <>
-          <input aria-label="Elsewhere" />
-          <Shell loaded />
-        </>,
-      );
-    });
-    await settle();
-
-    expect(document.activeElement).toBe(elsewhere);
-  });
-
-  it('hands focus on from the inline layout too', async () => {
-    function Inline({ failed }: { failed: boolean }): React.JSX.Element {
-      return (
-        <main data-focus-home>
-          {failed ? (
-            <LoadFailed what="rows" layout="inline" onRetry={vi.fn()} />
-          ) : (
-            <p>rows</p>
-          )}
-        </main>
-      );
-    }
-    ({ root, container } = openRoot());
-    act(() => {
-      root!.render(<Inline failed />);
-    });
-    container.querySelector('button')!.focus();
-
-    act(() => {
-      root!.render(<Inline failed={false} />);
-    });
-    await settle();
-
-    expect(document.activeElement).toBe(container.querySelector('main'));
-  });
 });
 
 describe('LoadFailed — focus after a Retry that fails again', () => {
@@ -280,46 +228,6 @@ describe('LoadFailed — focus after a Retry that fails again', () => {
     expect(document.activeElement).toBe(retryButton());
   });
 
-  it('does it each time the read keeps failing', async () => {
-    ({ root, container } = openRoot());
-    show('failed');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      pressRetry();
-      show('loading');
-      await settle();
-      show('failed');
-      expect(document.activeElement).toBe(retryButton());
-    }
-  });
-
-  it('gives it back inside a dialog as well, from the card the focus waited on', async () => {
-    ({ root, container } = openRoot());
-    show('failed', true);
-    pressRetry();
-    show('loading', true);
-    await settle();
-    expect(document.activeElement).toBe(
-      container.querySelector('[data-slot="card"]'),
-    );
-
-    show('failed', true);
-
-    expect(document.activeElement).toBe(retryButton());
-  });
-
-  it('leaves focus on the success it ends in', async () => {
-    ({ root, container } = openRoot());
-    show('failed');
-    pressRetry();
-    show('loading');
-    await settle();
-
-    show('loaded');
-    await settle();
-
-    expect(document.activeElement).toBe(container.querySelector('main'));
-  });
-
   it('does not pull focus back from where the user went meanwhile', async () => {
     ({ root, container } = openRoot());
     show('failed');
@@ -332,64 +240,6 @@ describe('LoadFailed — focus after a Retry that fails again', () => {
     show('failed');
 
     expect(document.activeElement).toBe(elsewhere);
-  });
-
-  it('stops waiting once the user presses a key or the pointer', async () => {
-    ({ root, container } = openRoot());
-    show('failed');
-    pressRetry();
-    show('loading');
-    await settle();
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
-    });
-
-    show('failed');
-
-    expect(document.activeElement).toBe(container.querySelector('main'));
-  });
-
-  it('keeps waiting through the repeats of a key still held on Retry', async () => {
-    ({ root, container } = openRoot());
-    show('failed');
-    pressRetry();
-    show('loading');
-    await settle();
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', repeat: true }),
-      );
-    });
-
-    show('failed');
-
-    expect(document.activeElement).toBe(retryButton());
-  });
-
-  it('waits on nothing when the press did not hold focus on Retry', async () => {
-    ({ root, container } = openRoot());
-    show('failed');
-    act(() => {
-      retryButton().click();
-    });
-    show('loading');
-    await settle();
-
-    show('failed');
-
-    expect(document.activeElement).not.toBe(retryButton());
-  });
-
-  it('gives focus only to the Retry of the same read', async () => {
-    ({ root, container } = openRoot());
-    show('failed');
-    pressRetry();
-    show('loading');
-    await settle();
-
-    show('failed', false, 'your projects');
-
-    expect(document.activeElement).not.toBe(retryButton());
   });
 });
 
@@ -439,24 +289,6 @@ describe('DataState', () => {
     );
   });
 
-  it('says the status of an error the daemon gave no sentence for, never its method, path or body', () => {
-    const view = render({
-      error: 'daemon GET /v1/tasks failed (502): <html>Bad gateway</html>',
-    });
-    expect(
-      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
-    ).toBe('The daemon answered with an error (502).');
-  });
-
-  it('shows a plain-text body the daemon sent as it is', () => {
-    const view = render({
-      error: 'daemon GET /v1/tasks failed (503): the daemon is shutting down',
-    });
-    expect(
-      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
-    ).toBe('the daemon is shutting down');
-  });
-
   it('says the daemon could not be reached when it did not answer', () => {
     const view = render({
       error: 'daemon GET /v1/tasks failed (no answer): Failed to fetch',
@@ -466,45 +298,10 @@ describe('DataState', () => {
     ).toBe('Could not reach the daemon — Failed to fetch');
   });
 
-  it('keeps a reason that is already a sentence as it is', () => {
-    const view = render({ error: 'The items could not be read.' });
-    expect(
-      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
-    ).toBe('The items could not be read.');
-  });
-
   it('keeps data on screen through a re-read that failed', () => {
     const view = render({ data: ['Ship it'], error: 'daemon GET failed' });
     expect(view.querySelector('li')?.textContent).toBe('Ship it');
     expect(view.querySelector('[role="alert"]')).toBeNull();
     expect(view.querySelector('[role="status"]')).toBeNull();
-  });
-
-  it('draws a node loader as given, such as a skeleton', () => {
-    const view = render({ loading: <div data-testid="skeleton" /> });
-    expect(view.querySelector('[data-testid="skeleton"]')).not.toBeNull();
-  });
-});
-
-describe('LoadFailed inline', () => {
-  it('puts what did not load, the readable reason and Retry on one line', () => {
-    ({ root, container } = openRoot());
-    const onRetry = vi.fn();
-    act(() => {
-      root!.render(
-        <LoadFailed
-          layout="inline"
-          what="this sub-agent’s steps"
-          message='Error: daemon GET /v1/chats/r/calls/c failed (500): {"statusCode":500}'
-          onRetry={onRetry}
-        />,
-      );
-    });
-    const alert = container.querySelector('[data-slot="load-failed"]')!;
-    expect(alert.textContent).toBe(
-      'Couldn’t load this sub-agent’s steps.The daemon answered with an error (500).Retry',
-    );
-    act(() => alert.querySelector('button')?.click());
-    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

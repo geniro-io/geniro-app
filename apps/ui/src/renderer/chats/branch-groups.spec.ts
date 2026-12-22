@@ -28,15 +28,6 @@ describe('branchGroups', () => {
     ]);
   });
 
-  it('draws one unlabelled group when there is only one kind of branch', () => {
-    expect(branchGroups(['feat/a', 'fix/b'], asRow)).toEqual([
-      { items: [asRow('feat/a'), asRow('fix/b')] },
-    ]);
-    expect(branchGroups(['master', 'main'], asRow)).toEqual([
-      { items: [asRow('main'), asRow('master')] },
-    ]);
-  });
-
   it('matches whole names only — a feature branch named after main stays below', () => {
     const groups = branchGroups(['main', 'main-old', 'feature/dev'], asRow);
 

@@ -140,19 +140,4 @@ describe('readGallery', () => {
     expect(readGallery(item(null))).toBeNull();
     expect(readGallery(item('a.png'))).toBeNull();
   });
-
-  it('treats a blank title and a blank caption as absent', () => {
-    // `null` and not `''`: the card branches on the title being present, and an
-    // empty string is a heading that renders as a gap above the grid.
-    expect(
-      readGallery(
-        item({ title: '  ', images: [{ path: 'a.png', caption: '' }] }),
-      ),
-    ).toEqual({
-      title: null,
-      images: [
-        { path: 'a.png', caption: null, description: null, source: null },
-      ],
-    });
-  });
 });

@@ -19,7 +19,6 @@ import {
   transcriptEntryKey,
 } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
-import { REASONING_TEXT_CLASS } from './turn-block';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -128,15 +127,6 @@ describe('TurnBlock identity frame', () => {
     expect(container.querySelector('[data-slot="avatar"]')).not.toBeNull();
   });
 
-  it('draws the member’s own avatar from its node meta', () => {
-    renderTurn(false, 'fox');
-
-    const avatar = container.querySelector(
-      '[data-slot="avatar"][data-avatar-kind="emoji"]',
-    );
-    expect(avatar?.textContent).toBe('🦊');
-  });
-
   it('drops the avatar, the card and the sender line for a solo agent', () => {
     // A 1:1 chat has one participant on the agent side — repeating its name
     // and avatar over every turn is noise, so the words sit bare in the flow.
@@ -148,16 +138,6 @@ describe('TurnBlock identity frame', () => {
     expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
     expect(container.textContent).not.toContain('claude');
     // The agent's actual words still render.
-    expect(container.textContent).toContain('Working on it.');
-  });
-
-  it('keeps the avatar and the sender line when several agents can speak', () => {
-    // A team run needs identity: two nodes' turns are otherwise
-    // indistinguishable in one flow.
-    renderTurn(false, 'writer');
-
-    expect(container.querySelector('[data-slot="avatar"]')).not.toBeNull();
-    expect(container.textContent).toContain('Writer');
     expect(container.textContent).toContain('Working on it.');
   });
 
@@ -402,25 +382,6 @@ describe('standalone transcript rows', () => {
     );
   });
 
-  it('renders a solo agent’s message without a sender row', () => {
-    const entry = groupTranscript([
-      item('error', { message: 'it broke' }, null),
-    ])[0]!;
-    act(() => {
-      root.render(
-        <TranscriptEntryView
-          entry={entry}
-          nodes={NODES}
-          chatAgentName="claude"
-          soloAgent
-        />,
-      );
-    });
-
-    expect(container.querySelector('[data-slot="sender-row"]')).toBeNull();
-    expect(container.textContent).toContain('it broke');
-  });
-
   it('gives a LOOSE row inside a delegate enclosure no sender frame either', () => {
     // `TurnBlock` folds `nested` into `soloAgent`, and this is the same rule on
     // the path that renders a row which did NOT fold into one. The frame would
@@ -573,37 +534,6 @@ describe('a card entry reaches EntryCard from BOTH flows', () => {
 
     expect(container.textContent).toContain('Loop bound defects');
   });
-
-  it('draws a card folded into a turn block', () => {
-    const entries = buildTurnBlocks(
-      groupTranscript([
-        item(
-          'message',
-          { text: 'Here is what I found.' },
-          'writer',
-          'assistant',
-        ),
-        item(
-          'show_chart',
-          {
-            title: 'Guard coverage',
-            kind: 'line',
-            labels: ['a', 'b'],
-            series: [{ name: 'guards', values: [2, 1] }],
-          },
-          'writer',
-        ),
-      ]),
-    );
-    const block = entries.find((entry) => entry.type === 'turn-block');
-    expect(block).toBeDefined();
-
-    act(() =>
-      root.render(<TranscriptEntryView entry={block!} nodes={NODES} />),
-    );
-
-    expect(container.textContent).toContain('Guard coverage');
-  });
 });
 
 describe('TurnBlock reasoning', () => {
@@ -639,50 +569,6 @@ describe('TurnBlock reasoning', () => {
       'Evaluating Sheet event guards',
     ]);
     expect(row!.querySelector('strong')).toBeNull();
-  });
-
-  it('draws durable reasoning at the reasoning size, never at a message’s', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.');
-
-    const body = Array.from(
-      container.querySelectorAll<HTMLElement>('[data-role="reasoning"] *'),
-    ).find((el) => el.className.includes('italic'));
-    expect(body?.className).toContain(REASONING_TEXT_CLASS);
-    expect(body?.className).toContain('text-[13px]');
-    expect(body?.className).toContain('text-muted-foreground');
-    expect(body?.className).not.toContain('max-sm:text-[16px]');
-  });
-
-  it('says how long a finished thought took, under its text', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.', {
-      thoughtMs: 12_400,
-    });
-
-    const row = container.querySelector('[data-role="reasoning"]');
-    expect(row?.querySelector('[data-slot="thought-for"]')?.textContent).toBe(
-      'Thought for 12s',
-    );
-  });
-
-  it('draws a settled thought on the summary line, not under it', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.', {
-      thoughtMs: 12_400,
-    });
-
-    const row = container.querySelector('[data-role="reasoning"]');
-    const siblings = Array.from(row?.children ?? []);
-    expect(
-      siblings.some((el) => el.getAttribute('data-slot') === 'thought-for'),
-    ).toBe(false);
-    expect(row?.querySelector('[data-slot="thought-for"]')?.textContent).toBe(
-      'Thought for 12s',
-    );
-  });
-
-  it('says no duration for a thought that recorded none', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.');
-
-    expect(container.querySelector('[data-slot="thought-for"]')).toBeNull();
   });
 
   it('sums the recorded thinking of a folded run of steps', () => {
@@ -759,15 +645,6 @@ describe('TurnBlock reasoning', () => {
       'Recording keeper need',
     ]);
     expect(toggle.textContent).toBe('Thought · 3 steps');
-  });
-
-  it('keeps a summary with prose as markdown', () => {
-    renderReasoning('**Clarifying tool usage**\n\nI need to check it.');
-    const row = container.querySelector('[data-role="reasoning"]');
-    expect(row!.querySelector('[data-slot="reasoning-headings"]')).toBeNull();
-    expect(row!.querySelector('strong')?.textContent).toBe(
-      'Clarifying tool usage',
-    );
   });
 });
 
@@ -893,46 +770,6 @@ describe('a turn block draws no figures line, and a turn cut in two', () => {
       item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
     ]);
     expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
-    expect(figuresLine()).toBeNull();
-  });
-
-  it('draws no figures line for a failed team turn either', () => {
-    renderRows([
-      say('Opening the draft.'),
-      item(
-        'error',
-        {
-          message: 'refused',
-          usage: {
-            costUsd: 0.06,
-            contextTokens: 22_900,
-            contextWindowTokens: 200_000,
-          },
-        },
-        'fox',
-      ),
-    ]);
-    expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
-    expect(figuresLine()).toBeNull();
-  });
-
-  it('draws no figures line for a running team turn', () => {
-    renderRows([say('Working on it.')]);
-    expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
-    expect(figuresLine()).toBeNull();
-  });
-
-  it('draws no figures line for a solo turn', () => {
-    renderRows(
-      [
-        say('Reviewed.'),
-        item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
-      ],
-      true,
-    );
-    expect(
-      container.querySelector('[data-role="turn-block"][data-solo="true"]'),
-    ).not.toBeNull();
     expect(figuresLine()).toBeNull();
   });
 

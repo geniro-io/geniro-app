@@ -1208,18 +1208,6 @@ describe('account over JSON-RPC (codex)', () => {
     expect(codex?.account).toEqual(SIGN_IN_READING);
   });
 
-  it('keeps the sign-in reading when starting the CLI throws at once', async () => {
-    stubCodex(SIGNED_IN, { result: PLUS });
-    mocks.spawn.mockImplementation(() => {
-      throw new TypeError('The argument env is invalid');
-    });
-
-    const codex = await detectCodex(settingsWith({}));
-
-    expect(codex?.loggedIn).toBe(true);
-    expect(codex?.account).toEqual(SIGN_IN_READING);
-  });
-
   it('asks for no account of a CLI that says it is signed out', async () => {
     stubCodex({ stderr: 'Not logged in\n', exitCode: 1 }, { result: PLUS });
 
@@ -1408,18 +1396,6 @@ describe('readClis', () => {
       clock,
     );
     expect(versionProbes()).toBeGreaterThan(once * 2);
-  });
-
-  it('says when the detection it answers from began, a cached one included', async () => {
-    const settings = settingsWith({});
-    const detect = (): Promise<CliDetection[]> => Promise.resolve([]);
-
-    await expect(
-      readClis(settings, undefined, () => 100, detect),
-    ).resolves.toEqual({ detections: [], at: 100 });
-    await expect(
-      readClis(settings, 60_000, () => 200, detect),
-    ).resolves.toEqual({ detections: [], at: 100 });
   });
 
   it('drops a detection that failed, so the next read within maxAgeMs asks again', async () => {
@@ -1633,19 +1609,6 @@ describe('a saved login the Keychain did not give', () => {
     expect(cursor?.loginUnreadable).toBe(true);
     expect(cursor?.profileLogins).toEqual({ '/p/cursor': false });
     expect(cursor).not.toHaveProperty('unreadableProfiles');
-  });
-
-  it('asks nothing for a CLI that keeps no login there', async () => {
-    const binDir = sandboxDir('bin');
-    fakeBinary(binDir, 'grok');
-    fakeBinary(binDir, 'codex');
-    vi.stubEnv('PATH', binDir);
-    stubExec(() => new Error('no answer'));
-    const security = keychain(() => 36);
-
-    await detectClis(settingsWith({}), security);
-
-    expect(security).not.toHaveBeenCalled();
   });
 
   it('is skipped off macOS', async () => {

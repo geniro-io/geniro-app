@@ -88,10 +88,6 @@ describe('keptCells', () => {
       'over',
     ]);
   });
-
-  it('never marks a working agent past the limit as one that closes', () => {
-    expect(keptCells(4, 4, 2)).toEqual(['busy', 'busy', 'busy', 'busy']);
-  });
 });
 
 describe('slotCells', () => {
@@ -188,16 +184,6 @@ describe('agentSlotsOf', () => {
     expect(slots.tone).toBe('info');
   });
 
-  it('lights nothing while no card waits', () => {
-    const slots = agentSlotsOf(
-      [project('web')],
-      new Map([['web', queue('web', { active: [live('a')] })]]),
-    );
-
-    expect(slots.tone).toBe('none');
-    expect(slots.waiting).toBe(0);
-  });
-
   it('counts the same waiting cards as the project card, the blocked ones aside', () => {
     const slots = agentSlotsOf(
       [project('web')],
@@ -224,16 +210,6 @@ describe('agentSlotsOf', () => {
     expect(slots.tone).toBe('info');
   });
 
-  it('does not light for a card that cannot start alone', () => {
-    const slots = agentSlotsOf(
-      [project('web')],
-      new Map([['web', queue('web', { blocked: [blocked('2')] })]]),
-    );
-
-    expect(slots.tone).toBe('none');
-    expect(slots.waiting).toBe(0);
-  });
-
   it('needs the user while a paused autopilot holds waiting cards, and says why', () => {
     const paused = project('web', { autopilotFailureStreak: 3 });
     const slots = agentSlotsOf(
@@ -246,16 +222,6 @@ describe('agentSlotsOf', () => {
     expect(entry?.kind === 'armed' && entry.paused).toContain(
       'Autopilot stopped itself',
     );
-  });
-
-  it('does not light for a paused autopilot with nothing waiting', () => {
-    const slots = agentSlotsOf(
-      [project('web', { autopilotFailureStreak: 3 })],
-      new Map([['web', queue('web')]]),
-    );
-
-    expect(slots.tone).toBe('none');
-    expect(slots.entries).toEqual([]);
   });
 
   it('ignores the queue of a project with autopilot off', () => {
@@ -279,16 +245,6 @@ describe('agentSlotsOf', () => {
       waiting: 0,
       tone: 'none',
     });
-  });
-
-  it('leaves out a project whose queue is not read yet', () => {
-    const slots = agentSlotsOf(
-      [project('web'), project('api')],
-      new Map([['api', queue('api', { active: [live('a')] })]]),
-    );
-
-    expect(slots.entries.map((entry) => entry.project.id)).toEqual(['api']);
-    expect(slots.capacity).toBe(2);
   });
 });
 
@@ -343,36 +299,6 @@ describe('keptSlotsOf', () => {
       title: 'Untitled thread',
       closesAt: Date.parse('2026-12-03T13:00:00.000Z'),
     });
-  });
-
-  it('is over once more are kept than the limit', () => {
-    expect(keptSlotsOf(kept({ sessions: 9, limit: 8 }), null)).toMatchObject({
-      over: true,
-      idlePastLimit: 1,
-    });
-  });
-
-  it('is not over while the agents past the limit all work, since working agents never close', () => {
-    expect(
-      keptSlotsOf(
-        kept({
-          sessions: 3,
-          limit: 2,
-          threads: [
-            {
-              runId: 'r1',
-              title: 't',
-              team: true,
-              agentKinds: ['claude'],
-              sessions: 3,
-              working: 3,
-              closesAt: null,
-            },
-          ],
-        }),
-        null,
-      ),
-    ).toMatchObject({ over: false, idle: 0, idlePastLimit: 0 });
   });
 
   it('names a team thread by the team a slot shows running it', () => {

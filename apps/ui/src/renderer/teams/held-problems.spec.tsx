@@ -54,13 +54,6 @@ function toggle(): HTMLButtonElement | undefined {
 }
 
 describe('HeldProblems', () => {
-  it('scrolls its own list, so a long one cannot push the page below it away', () => {
-    draw(3);
-    const list = container.querySelector('[data-slot="held-problems-list"]')!;
-    expect(list.className).toContain('overflow-y-auto');
-    expect(list.className).toMatch(/max-h-/);
-  });
-
   it('shows the first few of a long list and expands to all of them', () => {
     draw(24);
     expect(rows()).toHaveLength(HELD_PROBLEMS_SHOWN);

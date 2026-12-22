@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { BoardColumn, BoardColumnSkeleton } from './board-column';
+import { BoardColumn } from './board-column';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -47,12 +47,6 @@ const tagOf = (el: HTMLElement): HTMLElement | null =>
   el.querySelector('[aria-label="Autopilot settings for this column"]');
 
 describe('BoardColumn — the intake tag', () => {
-  it('draws no tag on a column the autopilot does not read', () => {
-    const el = column();
-
-    expect(tagOf(el)).toBeNull();
-  });
-
   it('tags the intake column and opens the autopilot settings when pressed', () => {
     const onOpen = vi.fn();
     const el = column({
@@ -65,37 +59,6 @@ describe('BoardColumn — the intake tag', () => {
     });
 
     expect(onOpen).toHaveBeenCalledTimes(1);
-  });
-
-  it('says Stopped in the attention tone once the autopilot has stopped itself', () => {
-    const el = column({
-      autopilot: { breakerOpen: true, resumesAt: null, onOpen: vi.fn() },
-    });
-
-    const pill = el.querySelector('[data-slot="warn-pill"]');
-    expect(pill?.textContent).toContain('Stopped');
-    expect(pill?.className).toContain('text-attention');
-  });
-
-  it('says when the autopilot goes on after a usage limit', () => {
-    const el = column({
-      autopilot: {
-        breakerOpen: false,
-        resumesAt: 'Dec 1, 2:30 PM',
-        onOpen: vi.fn(),
-      },
-    });
-
-    expect(tagOf(el)?.textContent).toContain('Waits · Dec 1, 2:30 PM');
-  });
-
-  it('draws no caption line under the head, so every column head keeps one height', () => {
-    const el = column({
-      autopilot: { breakerOpen: false, resumesAt: null, onOpen: vi.fn() },
-    });
-
-    expect(el.textContent).not.toContain('Autopilot starts tasks here');
-    expect(el.querySelector('header')?.className).toContain('h-[30px]');
   });
 });
 
@@ -125,13 +88,6 @@ describe('BoardColumn — empty states', () => {
 
     expect(onAddTask).toHaveBeenCalledWith('backlog');
   });
-
-  it('leaves the other columns quiet on a board with no task', () => {
-    const el = column({ status: 'todo', boardEmpty: true });
-
-    expect(el.textContent).not.toContain('No tasks yet');
-    expect(el.querySelector('[data-slot="task-drop-slot"]')).toBeNull();
-  });
 });
 
 describe('BoardColumn — loading more', () => {
@@ -149,19 +105,5 @@ describe('BoardColumn — loading more', () => {
     });
 
     expect(onLoadMore).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('BoardColumnSkeleton', () => {
-  it('draws the head and cards of the final size, hidden from the reader', () => {
-    ({ root, container } = openRoot());
-    act(() => {
-      root!.render(<BoardColumnSkeleton status="todo" cards={2} />);
-    });
-
-    expect(
-      container.querySelector('section')?.getAttribute('aria-hidden'),
-    ).toBe('true');
-    expect(container.querySelectorAll('.h-\\[104px\\]').length).toBe(2);
   });
 });

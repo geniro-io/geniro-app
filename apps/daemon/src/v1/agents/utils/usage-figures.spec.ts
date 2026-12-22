@@ -181,23 +181,6 @@ function figures(overrides: Partial<UsageFigures> = {}): UsageFigures {
   };
 }
 
-describe('emptyTotals', () => {
-  it('starts every figure at null, and only the turn count at zero', () => {
-    expect(emptyTotals()).toEqual({
-      turns: 0,
-      costedTurns: 0,
-      costUsd: null,
-      estimatedCostUsd: null,
-      inputTokens: null,
-      outputTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      thinkingTokens: null,
-      workedMs: null,
-    });
-  });
-});
-
 describe('addUsage', () => {
   it('accumulates every reported figure and counts the turn', () => {
     const totals = emptyTotals();

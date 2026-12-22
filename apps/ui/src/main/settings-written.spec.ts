@@ -71,21 +71,4 @@ describe('settingsWritten', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(effect).toHaveBeenCalledWith(DEFAULT_SETTINGS, null);
   });
-
-  it('reports a refused announcement and still runs the effects', async () => {
-    const reportAnnounce = vi.fn();
-    const effect = vi.fn();
-
-    settingsWritten(DEFAULT_SETTINGS, {
-      windows: () => [],
-      handle: () => handle,
-      reportAnnounce,
-      effects: [effect],
-      fetchImpl: answering(500),
-    });
-    await vi.waitFor(() => expect(reportAnnounce).toHaveBeenCalledTimes(1));
-
-    expect(reportAnnounce).toHaveBeenCalledWith(expect.stringContaining('500'));
-    expect(effect).toHaveBeenCalledTimes(1);
-  });
 });

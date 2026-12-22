@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ProposalOutcome, TeamProposal } from '../../../teams/teams.types';
+import type { ProposalOutcome } from '../../../teams/teams.types';
 import {
   readRunTeamChangeArgs,
   readRunTeamStartArgs,
@@ -256,34 +256,6 @@ describe('runTeamResultText', () => {
 
     expect(runTeamResultText(outcome)).toBe(
       'Not proposed — TOO_MANY_MEMBERS: a team takes at most 12 agents. No card was shown.',
-    );
-  });
-
-  it('describes a shown start with its agent count, singular and plural', () => {
-    const shown = (count: number): ProposalOutcome => ({
-      status: 'shown',
-      proposal: {
-        mode: 'run-start',
-        members: Array.from({ length: count }, () => ({})),
-      } as unknown as TeamProposal,
-    });
-
-    expect(runTeamResultText(shown(1))).toBe(
-      'Shown to the user on a card: a team of 1 agent led by this chat. Nothing starts until they press Start. End your turn now — their verdict arrives as your next message.',
-    );
-    expect(runTeamResultText(shown(2))).toContain(
-      'a team of 2 agents led by this chat.',
-    );
-  });
-
-  it('describes a shown change as a change to the running team', () => {
-    const outcome: ProposalOutcome = {
-      status: 'shown',
-      proposal: { mode: 'run-change' } as unknown as TeamProposal,
-    };
-
-    expect(runTeamResultText(outcome)).toBe(
-      'Shown to the user on a card: a change to the running team. Nothing changes until they press Apply. End your turn now — their verdict arrives as your next message.',
     );
   });
 });

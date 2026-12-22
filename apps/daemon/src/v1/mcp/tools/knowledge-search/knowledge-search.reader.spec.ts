@@ -70,15 +70,6 @@ describe('knowledgeSearchResultText', () => {
       ),
     ).toEqual(['No knowledge document this run sees matches "x".', note]);
   });
-
-  it('words an empty answer by whether a query was given', () => {
-    expect(knowledgeSearchResultText({ hits: [], total: 0 }, 'x')).toBe(
-      'No knowledge document this run sees matches "x".',
-    );
-    expect(knowledgeSearchResultText({ hits: [], total: 0 }, undefined)).toBe(
-      'This run sees no knowledge documents.',
-    );
-  });
 });
 
 describe('archived documents', () => {

@@ -273,6 +273,7 @@ describe('a read_analyzed_thread call starts no read past its deadline', () => {
     const result = await answering;
 
     expect(result.content[0]?.text).toContain('READ_TIME_SPENT');
+    expect(result.noteThenJson).toBe(true);
     expect(threads.calls).toEqual([]);
   });
 });

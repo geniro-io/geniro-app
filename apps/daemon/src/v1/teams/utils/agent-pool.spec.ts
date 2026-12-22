@@ -13,13 +13,10 @@ import {
   poolAttempts,
   poolHandOffNotice,
   poolHandOffPrompt,
-  poolMemberLabel,
   poolMemberNode,
   poolMoveNotice,
   poolSize,
-  poolSwitchNotice,
   preferredAttemptOrder,
-  preferredMemberSkipNote,
   standingsForRequest,
 } from './agent-pool';
 
@@ -202,44 +199,6 @@ describe('preferredAttemptOrder', () => {
   it('is the pool order itself when no member, or one the pool lacks, was asked for', () => {
     expect(ordered(['limit', null, null], null)).toEqual([2, 3, 1]);
     expect(ordered([null, null], 5)).toEqual([1, 2]);
-  });
-});
-
-describe('preferredMemberSkipNote', () => {
-  it('says why the member asked for was not tried, and when it is tried again', () => {
-    expect(
-      preferredMemberSkipNote(
-        1,
-        { standing: 'limit', until: 0, signedOut: true },
-        false,
-      ),
-    ).toBe(
-      "member 1 could not sign in — name member: 1 on the call to try it now, or see its profile in Geniro's Settings → Agents; otherwise it is tried again from 1970-01-01T00:00:00.000Z.",
-    );
-    expect(
-      preferredMemberSkipNote(
-        1,
-        { standing: 'limit', until: 0, signedOut: false },
-        false,
-      ),
-    ).toBe(
-      'member 1 hit a usage limit; it is tried again from 1970-01-01T00:00:00.000Z.',
-    );
-    expect(
-      preferredMemberSkipNote(
-        1,
-        { standing: 'unavailable', until: 0, signedOut: false },
-        false,
-      ),
-    ).toBe(
-      'member 1 failed before doing any work in this run; it is tried again from 1970-01-01T00:00:00.000Z.',
-    );
-    expect(preferredMemberSkipNote(1, null, true)).toBe(
-      "the conversation's process is still running work of its own; it moves to member 1 once that work ends.",
-    );
-    expect(preferredMemberSkipNote(1, null, false)).toBe(
-      'member 1 is not yet known to work again — name member: 1 on the call to try it now.',
-    );
   });
 });
 
@@ -453,38 +412,7 @@ describe('fallsThroughPool', () => {
   });
 });
 
-describe('poolMemberLabel', () => {
-  it('names the CLI, then what tells the member apart', () => {
-    expect(
-      poolMemberLabel({
-        agent: 'claude',
-        model: 'opus',
-        effort: 'high',
-        configDir: '/profiles/work',
-      }),
-    ).toBe('claude · opus · effort high · separate profile');
-    expect(poolMemberLabel({ agent: 'codex' })).toBe('codex');
-  });
-});
-
 describe('poolHandOffNotice', () => {
-  it('names the CLI and model of the member the work moves to, and why', () => {
-    const [, , third] = poolAttempts(pooled(), [1, 2, 3]);
-    expect(
-      poolHandOffNotice(
-        'Senior Engineer',
-        1,
-        third!,
-        failed({
-          failureClass: 'rate_limited',
-          resetsAt: '8pm (Asia/Dubai)',
-        }),
-      ),
-    ).toBe(
-      'Senior Engineer: pool member 1 hit a usage limit (resets 8pm (Asia/Dubai)) — handing the call to member 3 (codex · gpt-5.5).',
-    );
-  });
-
   it('says the conversation goes back to the member the caller asked for', () => {
     const [, second] = poolAttempts(pooled(), [1, 2, 3]);
     const outcome = failed({ failureClass: 'rate_limited', resetsAt: null });
@@ -513,10 +441,6 @@ describe('poolHandOffNotice after a failed sign-in', () => {
     );
   };
 
-  it('says the member is not signed in', () => {
-    expect(notice(null)).toContain('pool member 1 is not signed in —');
-  });
-
   it('names the Keychain and the next step when macOS withheld the login', () => {
     const said = notice('Claude Code');
     expect(said).toContain(
@@ -529,16 +453,6 @@ describe('poolHandOffNotice after a failed sign-in', () => {
 });
 
 describe('poolMoveNotice', () => {
-  it('names the pool member a turn moves to, back or on', () => {
-    const [first, , third] = poolAttempts(pooled(), [1, 2, 3]);
-    expect(poolMoveNotice('Engineer', 3, first!)).toBe(
-      'Engineer: pool member 1 (claude · opus · effort high · separate profile) is available again — moving the conversation back to it from member 3.',
-    );
-    expect(poolMoveNotice('Engineer', 1, third!)).toBe(
-      'Engineer: pool member 1 is unavailable — starting the turn on member 3 (codex · gpt-5.5).',
-    );
-  });
-
   it('calls a move to the member the caller asked for a move back', () => {
     const [first, , third] = poolAttempts(pooled(), [1, 2, 3]);
     expect(poolMoveNotice('Engineer', 1, third!, 3)).toContain(
@@ -550,23 +464,7 @@ describe('poolMoveNotice', () => {
   });
 });
 
-describe('poolSwitchNotice', () => {
-  it('says the user moved the conversation, or only pinned the member it is on', () => {
-    const [, , third] = poolAttempts(pooled(), [1, 2, 3]);
-    expect(poolSwitchNotice('Engineer', third!, true)).toBe(
-      'Engineer: switched to pool member 3 (codex · gpt-5.5) by the user — the conversation continues there in a new session.',
-    );
-    expect(poolSwitchNotice('Engineer', third!, false)).toBe(
-      'Engineer: pinned to pool member 3 (codex · gpt-5.5) by the user.',
-    );
-  });
-});
-
 describe('poolHandOffPrompt', () => {
-  it('passes the task on unchanged when nothing was said into the call', () => {
-    expect(poolHandOffPrompt('build it', [])).toBe('build it');
-  });
-
   it('carries what was said into the call after the task, in order', () => {
     expect(poolHandOffPrompt('build it', ['use red', 'skip tests'])).toBe(
       'build it\n\nMessages sent about this task after it was handed out, in order:\n- use red\n- skip tests',

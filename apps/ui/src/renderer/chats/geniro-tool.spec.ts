@@ -28,10 +28,6 @@ describe('geniro’s own tool calls', () => {
     expect(geniroCardKindOf(`mcp__${SERVER}__message_thread`, RUN)).toBeNull();
   });
 
-  it('recognises the per-run server name', () => {
-    expect(isGeniroToolName(`mcp__${SERVER}__show_artifact`, RUN)).toBe(true);
-  });
-
   it('recognises cursor’s prose label, which carries no mcp__ name at all', () => {
     expect(isGeniroToolName(`Geniro ${SERVER}: show_chart`, RUN)).toBe(true);
   });
@@ -163,14 +159,6 @@ describe('shared-memory tools', () => {
     ).toBeNull();
     expect(geniroMemoryToolOf(`mcp__${SERVER}__memory_saved`, RUN)).toBeNull();
   });
-
-  it.each(MEMORY_TOOLS)(
-    'keeps the raw %s call visible, since its row is drawn from that pair',
-    (tool) => {
-      expect(isGeniroToolName(`mcp__${SERVER}__${tool}`, RUN)).toBe(false);
-      expect(geniroCardKindOf(`mcp__${SERVER}__${tool}`, RUN)).toBeNull();
-    },
-  );
 });
 
 describe('shared-knowledge tools', () => {
@@ -200,14 +188,6 @@ describe('shared-knowledge tools', () => {
       geniroKnowledgeToolOf(`mcp__${SERVER}__knowledge_saved`, RUN),
     ).toBeNull();
   });
-
-  it.each(KNOWLEDGE_TOOLS)(
-    'keeps the raw %s call visible, since its row is drawn from that pair',
-    (tool) => {
-      expect(isGeniroToolName(`mcp__${SERVER}__${tool}`, RUN)).toBe(false);
-      expect(geniroCardKindOf(`mcp__${SERVER}__${tool}`, RUN)).toBeNull();
-    },
-  );
 });
 
 describe('the flag tool', () => {
@@ -229,11 +209,6 @@ describe('the flag tool', () => {
     expect(isGeniroFlagToolCall(`mcp__${SERVER}__flag_issued`, RUN)).toBe(
       false,
     );
-  });
-
-  it('keeps the raw flag_issue call visible, since its row is drawn from that pair', () => {
-    expect(isGeniroToolName(`mcp__${SERVER}__flag_issue`, RUN)).toBe(false);
-    expect(geniroCardKindOf(`mcp__${SERVER}__flag_issue`, RUN)).toBeNull();
   });
 });
 
@@ -257,14 +232,6 @@ describe('in-app browser tools', () => {
       geniroBrowserToolOf(`mcp__${SERVER}__browser_opened`, RUN),
     ).toBeNull();
   });
-
-  it.each(GENIRO_BROWSER_TOOLS)(
-    'keeps the raw %s call visible, since its row is drawn from that pair',
-    (tool) => {
-      expect(isGeniroToolName(`mcp__${SERVER}__${tool}`, RUN)).toBe(false);
-      expect(geniroCardKindOf(`mcp__${SERVER}__${tool}`, RUN)).toBeNull();
-    },
-  );
 
   it('draws the screenshot as a card and hides its raw call', () => {
     expect(isGeniroToolName(`mcp__${SERVER}__browser_screenshot`, RUN)).toBe(

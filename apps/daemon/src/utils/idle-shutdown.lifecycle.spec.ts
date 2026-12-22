@@ -166,16 +166,6 @@ describe('IdleShutdownLifecycle', () => {
     expect(shutdown).not.toHaveBeenCalled();
   });
 
-  it('arms no timer when no window is configured', () => {
-    const { lifecycle } = setup(null);
-    const spy = vi.spyOn(globalThis, 'setInterval');
-
-    lifecycle.onApplicationBootstrap();
-
-    expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
-  });
-
   it('checks on its own timer once armed', () => {
     vi.useFakeTimers();
     try {

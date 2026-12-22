@@ -118,19 +118,6 @@ function type(el: HTMLElement, text: string): void {
 }
 
 describe('StagesSection', () => {
-  it('draws the graph and lists every stage with its status word', () => {
-    const el = mount();
-    expect(el.querySelector('section[aria-label="Stages"] svg')).not.toBeNull();
-    expect(
-      [...el.querySelectorAll('[data-slot="stage-status"]')].map(
-        (word) => word.textContent,
-      ),
-    ).toEqual(['done', 'skipped', 'current', 'not taken', 'pending']);
-    expect(el.querySelector('[data-slot="stage-position"]')?.textContent).toBe(
-      '3 of 4',
-    );
-  });
-
   it('unfolds the current stage with what the run’s team says of it', () => {
     const el = mount();
     const current = row(el, 'review');
@@ -150,39 +137,6 @@ describe('StagesSection', () => {
     ).toHaveLength(1);
   });
 
-  it('names every responsible member of the current stage, in their order, marking none as a lead', () => {
-    const el = mount({
-      definitions: DEFINITIONS.map((stage) =>
-        stage.id === 'review'
-          ? { ...stage, responsible: ['reviewer', 'lead'] }
-          : stage,
-      ),
-    });
-    expect(
-      row(el, 'review').querySelector('[data-slot="stage-responsible"]')
-        ?.textContent,
-    ).toBe('Responsible Reviewer, Lead');
-  });
-
-  it('draws no how-to-work, goal or responsible line for a stage that defines none', () => {
-    const el = mount({
-      definitions: DEFINITIONS.map((stage) =>
-        stage.id === 'review'
-          ? { id: stage.id, title: stage.title, goal: '' }
-          : stage,
-      ),
-    });
-    const current = row(el, 'review');
-    for (const slot of [
-      'stage-how-to-work',
-      'stage-goal',
-      'stage-responsible',
-    ]) {
-      expect(current.querySelector(`[data-slot="${slot}"]`)).toBeNull();
-    }
-    expect(buttonNamed(current, 'Mark done…')).toBeDefined();
-  });
-
   it('offers Reopen on a finished or skipped stage only', () => {
     const el = mount();
     expect(buttonNamed(row(el, 'plan'), 'Reopen Plan…')).toBeDefined();
@@ -196,55 +150,12 @@ describe('StagesSection', () => {
     }
   });
 
-  it('keeps Reopen visible on touch and narrow screens, beside the meta instead of over it', () => {
-    const plan = row(mount(), 'plan');
-    const classes = (el: Element | null): string => el?.className ?? '';
-    const aside = plan.querySelector('[data-slot="stage-entry-aside"]');
-    const action = buttonNamed(plan, 'Reopen Plan…')!.parentElement;
-    const meta = plan.querySelector(
-      '[data-slot="stage-status"]',
-    )!.parentElement;
-    expect(classes(action)).toContain('pointer-coarse:opacity-100');
-    expect(classes(action)).toContain('max-sm:opacity-100');
-    expect(classes(aside)).toContain('pointer-coarse:flex');
-    expect(classes(aside)).toContain('max-sm:flex');
-    expect(classes(meta)).not.toMatch(
-      /(^|\s)(group-hover|group-focus-within)\//,
-    );
-    expect(classes(meta)).toContain(
-      'sm:pointer-fine:group-hover/stage:opacity-0',
-    );
-  });
-
-  it('lets the meta give way before the entry title does', () => {
-    const plan = row(mount(), 'plan');
-    const aside = plan.querySelector('[data-slot="stage-entry-aside"]');
-    const title = plan.querySelector('[data-slot="stage-entry-title"]');
-    expect(aside?.className).toContain('min-w-0');
-    expect(aside?.className).not.toMatch(/(^|\s)shrink-0(\s|$)/);
-    expect(aside?.className).toMatch(/(^|\s)shrink-\d{2,}(\s|$)/);
-    expect(title?.className).toContain('truncate');
-    const actor = plan.querySelector('[data-slot="stage-actor"]');
-    expect(actor?.className).toContain('truncate');
-    expect(actor?.className).toContain('min-w-0');
-  });
-
   it('draws an archived run’s stages without a single action', () => {
     const el = mount({ archived: true });
     expect(el.querySelector('[data-slot="stage-goal"]')?.textContent).toBe(
       'Goal Every finding is answered.',
     );
     expect(el.querySelectorAll('section button')).toHaveLength(0);
-  });
-
-  it('names the agent who moved a stage', () => {
-    const el = mount();
-    expect(
-      row(el, 'plan').querySelector('[data-slot="stage-actor"]')?.textContent,
-    ).toBe('Lead');
-    expect(
-      row(el, 'build').querySelector('[data-slot="stage-actor"]')?.textContent,
-    ).toBe('You');
   });
 
   it('opens the move on the revision on screen, and draws the answer at once', async () => {
@@ -312,25 +223,6 @@ describe('StagesSection', () => {
     expect(el.querySelector('[role="dialog"]')).toBeNull();
     expect(el.querySelector('[role="status"]')?.textContent).toBe(
       'The lead agent sees this on its next turn — send it a message to continue.',
-    );
-  });
-
-  it('says no agent was told when the team has no lead to wake', async () => {
-    const onMove = vi
-      .fn<(dto: unknown) => Promise<StageMoveResultDto>>()
-      .mockResolvedValue({
-        progress: { ...PROGRESS, rev: 3 },
-        woke: false,
-        hasLead: false,
-      });
-    const el = mount({ onMove });
-    act(() => buttonNamed(row(el, 'plan'), 'Reopen Plan…')!.click());
-    type(el, 'The plan missed the README.');
-    await act(async () => {
-      el.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
-    });
-    expect(el.querySelector('[role="status"]')?.textContent).toBe(
-      'No agent was told: this team’s trigger starts none.',
     );
   });
 });

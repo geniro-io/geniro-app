@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-import { SUITE_GLOBAL_SETUP, SUITE_TIMEZONE } from '../../vitest.base';
+import { SUITE_ENV, SUITE_GLOBAL_SETUP } from '../../vitest.base';
 
 export default defineConfig({
   test: {
@@ -17,7 +17,7 @@ export default defineConfig({
     // calendar day from LOCAL date parts, and under UTC a UTC-derived
     // implementation passes those assertions too. Spelled here rather than
     // inherited because this config does not extend the base one.
-    env: { TZ: SUITE_TIMEZONE },
+    env: SUITE_ENV,
   },
   // `@packages/*` from SOURCE, through the root tsconfig's paths — what every
   // other workspace's suite already does via `defineBaseConfig`. Without it the

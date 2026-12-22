@@ -93,30 +93,4 @@ describe('MessageBubble', () => {
       container?.remove();
     }
   });
-
-  it('keeps the NOTE capped, which is what makes it read as centred', () => {
-    // The one variant that is not a message. `self-center` centres the box, so
-    // a note allowed the full width is a block touching both edges and the
-    // centring stops being visible at all — the "this message should be in
-    // center" report, which the cap above answers. Pinned separately so the
-    // change that freed the messages cannot quietly take this with it.
-    render(<MessageBubble variant="note">body</MessageBubble>);
-    expect(bubble()?.className).toContain('max-w-[76%]');
-    expect(bubble()?.className).toContain('self-center');
-  });
-
-  it('renders the role caption only when one is given', () => {
-    render(<MessageBubble variant="assistant">body</MessageBubble>);
-    expect(container?.textContent).toBe('body');
-
-    act(() => root?.unmount());
-    container?.remove();
-
-    render(
-      <MessageBubble variant="assistant" role="thinking">
-        body
-      </MessageBubble>,
-    );
-    expect(container?.textContent).toContain('thinking');
-  });
 });

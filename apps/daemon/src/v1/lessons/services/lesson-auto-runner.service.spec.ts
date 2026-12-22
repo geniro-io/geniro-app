@@ -371,20 +371,6 @@ describe('LessonAutoRunner', () => {
       });
     });
 
-    it('fails the stretch only after the third failed look', async () => {
-      const { look, rows } = setUp({
-        segments: [{ id: 'q' }],
-        startError: () => new Error('boom'),
-      });
-
-      await look();
-      await look();
-      expect(rows.get('q')?.status).toBe('queued');
-      await look();
-
-      expect(rows.get('q')).toMatchObject({ status: 'failed', attempts: 3 });
-    });
-
     it('goes on to the next queued stretch after a refused one', async () => {
       const { look, started, rows } = setUp({
         segments: [

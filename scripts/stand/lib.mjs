@@ -553,9 +553,25 @@ export function parseViteUrl(log) {
   return match ? match[1] : null;
 }
 
+/**
+ * `execFileSync` for the ps and lsof a sweep reads with. A second Ctrl+C reaches
+ * them too, so one killed by a signal is run again.
+ */
+export function runProbe(command, args, options) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return execFileSync(command, args, options);
+    } catch (error) {
+      if (!error.signal || attempt === 5) {
+        throw error;
+      }
+    }
+  }
+}
+
 export function listenerPids(port) {
   try {
-    return execFileSync(
+    return runProbe(
       'lsof',
       ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'],
       {
@@ -597,7 +613,7 @@ export function parsePsTable(text) {
 
 export function readProcessTable() {
   return parsePsTable(
-    execFileSync(
+    runProbe(
       'ps',
       ['-axww', '-o', 'pid=,ppid=,pgid=,uid=,lstart=,command='],
       {

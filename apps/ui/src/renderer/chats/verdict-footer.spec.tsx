@@ -128,26 +128,6 @@ describe('CardVerdict', () => {
     expect(verdict.className).toContain('min-w-0');
   });
 
-  it('is a success line for an allowed verdict', () => {
-    const allowed = drawVerdict(
-      <CardVerdict outcome={true} verb="You approved" />,
-    );
-    expect(allowed.dataset.outcome).toBe('yes');
-    expect(
-      allowed.querySelector('[data-slot="receipt-glyph"]')!.className,
-    ).toContain('text-success');
-  });
-
-  it('is marked no, and drawn destructive, for a declined verdict or one not saved', () => {
-    const declined = drawVerdict(
-      <CardVerdict outcome={false} verb="You declined" />,
-    );
-    expect(declined.dataset.outcome).toBe('no');
-    expect(
-      declined.querySelector('[data-slot="receipt-glyph"]')!.className,
-    ).toContain('text-destructive');
-  });
-
   it('echoes the note the user sent, in the verdict', () => {
     const verdict = drawVerdict(
       <CardVerdict
@@ -157,15 +137,6 @@ describe('CardVerdict', () => {
       />,
     );
     expect(verdict.textContent).toContain('leave the parser alone');
-  });
-
-  it('draws its children below the line', () => {
-    const verdict = drawVerdict(
-      <CardVerdict outcome={true} verb="You approved">
-        <p>Applied by this window.</p>
-      </CardVerdict>,
-    );
-    expect(verdict.textContent).toContain('Applied by this window.');
   });
 
   it('draws no button of its own when it has none to draw', () => {

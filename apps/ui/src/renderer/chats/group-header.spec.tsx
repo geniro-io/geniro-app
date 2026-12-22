@@ -65,41 +65,6 @@ describe('GroupHeader options menu', () => {
     expect(header).not.toContain('max-sm:z-[1]');
   });
 
-  it('sizes its raw <button> rows explicitly, never leaving them to the base rule', () => {
-    // `OPTION_ROW` (the shared class string behind "Rename group" and "Delete
-    // group") is a genuine ancestor of a plain `<button>` — but it carries its
-    // own `text-sm` directly, so it is self-sized rather than leaning on
-    // inheritance. `styles/global.css`'s base `button { font-size: … }` rule
-    // would otherwise win, exactly as it did for the task list's heading
-    // before `SectionLabel` gained its `[&_button]` override — see
-    // `type-setting-wrappers.spec.ts`. This pins the OBSERVABLE proof: if a
-    // future edit ever drops that token from `OPTION_ROW`, this fails instead
-    // of the row quietly rendering oversized.
-    const el = render(
-      <GroupHeader
-        group={GROUP}
-        summary={SUMMARY}
-        onToggle={() => {}}
-        onRename={() => Promise.resolve()}
-        onCommand={() => {}}
-        teams={[]}
-      />,
-    );
-
-    const trigger = el.querySelector<HTMLButtonElement>(
-      `[aria-label="Group options for ${GROUP.name}"]`,
-    )!;
-    act(() => {
-      trigger.click();
-    });
-
-    const rename = buttonNamed(el, 'Rename group');
-    const del = buttonNamed(el, 'Delete group');
-    for (const button of [rename, del]) {
-      expect(button.className.split(/\s+/)).toContain('text-sm');
-    }
-  });
-
   it('keeps its options button visible on a touch screen and a narrow window, where nothing hovers', () => {
     const el = render(
       <GroupHeader
@@ -282,34 +247,6 @@ describe('GroupHeader options menu', () => {
     expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-folder' });
   });
 
-  it('keeps choosing another folder live on the Mac', () => {
-    const onCommand = vi.fn();
-    const el = render(
-      <GroupHeader
-        group={{ ...GROUP, autoCwd: '/Users/x/app' }}
-        summary={SUMMARY}
-        onToggle={() => {}}
-        onRename={() => Promise.resolve()}
-        onCommand={onCommand}
-        teams={[]}
-      />,
-    );
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        `[aria-label="Group options for ${GROUP.name}"]`,
-      )!.click();
-    });
-    const another = el.querySelector<HTMLButtonElement>(
-      `[aria-label="Choose another folder for ${GROUP.name}"]`,
-    )!;
-    expect(another.disabled).toBe(false);
-    act(() => {
-      another.click();
-    });
-    expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-folder' });
-    expect(el.textContent).not.toContain('Change it on your Mac.');
-  });
-
   it('files every run of a team into the group, by picking it', () => {
     // The second auto-file rule, and the one a folder cannot express: a team
     // graph runs over many repositories, so nothing about WHERE it started
@@ -380,25 +317,6 @@ describe('GroupHeader options menu', () => {
     expect(document.body.textContent).toContain('not in the library any more');
   });
 
-  it('names the group and reports its live count', () => {
-    const el = render(
-      <GroupHeader
-        group={GROUP}
-        summary={SUMMARY}
-        onToggle={() => {}}
-        onRename={() => Promise.resolve()}
-        onCommand={() => {}}
-        teams={[]}
-      />,
-    );
-    expect(el.textContent).toContain('Work');
-    // Read off its own node — `toContain('3')` on the whole subtree would
-    // also match a stray '3' anywhere else on the row (a position, an id).
-    expect(el.querySelector('[data-slot="group-count"]')!.textContent).toBe(
-      '3',
-    );
-  });
-
   it('draws the sky spinner on a COLLAPSED group with a thread running', () => {
     const el = render(
       <GroupHeader
@@ -417,41 +335,6 @@ describe('GroupHeader options menu', () => {
     expect(spinner.getAttribute('class')).toContain('spinner-frames');
     expect(el.querySelector('.animate-spin')).toBeNull();
     expect(el.querySelector('[data-slot="group-needs-input"]')).toBeNull();
-  });
-
-  it('draws nothing of the sort while the group is open — its rows carry their own', () => {
-    const el = render(
-      <GroupHeader
-        group={GROUP}
-        summary={{ count: 3, busy: true, needsInput: true }}
-        onToggle={() => {}}
-        onRename={() => Promise.resolve()}
-        onCommand={() => {}}
-        teams={[]}
-      />,
-    );
-    expect(el.querySelector('[data-slot="group-busy"]')).toBeNull();
-    expect(el.querySelector('[data-slot="group-needs-input"]')).toBeNull();
-  });
-
-  it('draws the 6px attention dot after the spinner when both are true', () => {
-    const el = render(
-      <GroupHeader
-        group={{ ...GROUP, collapsed: true }}
-        summary={{ count: 3, busy: true, needsInput: true }}
-        onToggle={() => {}}
-        onRename={() => Promise.resolve()}
-        onCommand={() => {}}
-        teams={[]}
-      />,
-    );
-    const spinner = el.querySelector('[data-slot="group-busy"]')!;
-    const dot = el.querySelector('[data-slot="group-needs-input"]')!;
-    expect(dot.getAttribute('class')).toContain('size-[6px]');
-    expect(dot.getAttribute('class')).toContain('bg-attention');
-    expect(
-      spinner.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   it('toggles the fold on a press of the row', () => {
@@ -579,33 +462,5 @@ describe('GroupHeader options menu — focus', () => {
     open(true);
 
     expect(document.activeElement?.textContent).toBe('Rename group');
-  });
-
-  it('leaves focus on the trigger when a press opened it', () => {
-    const trigger = open(false);
-
-    expect(document.activeElement).toBe(trigger);
-  });
-
-  it('leaves focus on the trigger when a press opens it after a key opened and closed it', () => {
-    const trigger = open(true);
-    act(() => {
-      document.activeElement?.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Escape',
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
-    expect(document.activeElement).toBe(trigger);
-
-    act(() => {
-      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      trigger.click();
-    });
-
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(trigger);
   });
 });

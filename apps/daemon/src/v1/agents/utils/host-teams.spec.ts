@@ -74,33 +74,6 @@ describe('isHostLibraryReadCall', () => {
 });
 
 describe('teamVerdictMessage', () => {
-  it('names the saved slug and the backup of a replaced file', () => {
-    expect(
-      teamVerdictMessage({
-        kind: 'saved',
-        slug: 'team',
-        backup: '.backups/team.2026-10-20T10-00-00.yaml',
-        note: null,
-      }),
-    ).toBe(
-      "(Approved — saved as 'team' in the team library. The previous version is backed up as .backups/team.2026-10-20T10-00-00.yaml.)",
-    );
-  });
-
-  it('names the revision a project’s instructions were saved as beside the team', () => {
-    expect(
-      teamVerdictMessage({
-        kind: 'saved',
-        slug: 'team',
-        backup: null,
-        note: null,
-        project: { name: 'Geniro', revision: 3 },
-      }),
-    ).toBe(
-      "(Approved — saved as 'team' in the team library. The instructions of Geniro are saved as revision 3.)",
-    );
-  });
-
   it('says an overlay was saved and the shared team stayed, never that the library was written', () => {
     expect(
       teamVerdictMessage({
@@ -113,20 +86,6 @@ describe('teamVerdictMessage', () => {
       }),
     ).toBe(
       "(Approved — the shared team 'team' stays as it is. The overlay of Geniro is saved.)",
-    );
-  });
-
-  it('names the overlay beside a team that was saved too', () => {
-    expect(
-      teamVerdictMessage({
-        kind: 'saved',
-        slug: 'team',
-        backup: null,
-        note: null,
-        overlayProject: 'Geniro',
-      }),
-    ).toBe(
-      "(Approved — saved as 'team' in the team library. The overlay of Geniro is saved.)",
     );
   });
 

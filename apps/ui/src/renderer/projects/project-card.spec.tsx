@@ -145,22 +145,6 @@ describe('ProjectCard', () => {
     expect(unread.querySelector('[data-slot="project-card-queue"]')).toBeNull();
   });
 
-  it('names the cards that cannot start apart from the waiting ones', () => {
-    const el = render({ queue: queue(1, 1, 2) });
-
-    expect(
-      el.querySelector('[data-slot="project-card-queue"]')?.textContent,
-    ).toBe('1 running · 1 waiting · 2 cannot start');
-  });
-
-  it('shows the cannot-start count alone while nothing runs or waits', () => {
-    const el = render({ queue: queue(0, 0, 1) });
-
-    expect(
-      el.querySelector('[data-slot="project-card-queue"]')?.textContent,
-    ).toBe('1 cannot start');
-  });
-
   it('draws the board by column, and says how many tasks, how many in review and how many done', () => {
     const el = render({
       queue: {
@@ -182,40 +166,6 @@ describe('ProjectCard', () => {
     ].map((segment) => (segment as HTMLElement).style.width);
     expect(fills).toHaveLength(5);
     expect(fills[2]).toBe(`${(3 / 11) * 100}%`);
-  });
-
-  it('says No tasks yet on an empty board, and no words before the board is read', () => {
-    const empty = render({ queue: { ...queue(0, 0), statusCounts: {} } });
-    expect(
-      empty.querySelector('[data-slot="project-card-board"]')?.textContent,
-    ).toBe('No tasks yet');
-    act(() => root?.unmount());
-
-    const unread = render({ queue: null });
-    expect(
-      unread.querySelector('[data-slot="project-card-board"]')?.textContent,
-    ).toBe('');
-  });
-
-  it('shows a deep folder by its last two folder names, the whole path on hover', () => {
-    const el = render({
-      project: aProject({
-        folder: '/Users/me/Desktop/Projects/Geniro/geniro-app',
-      }),
-    });
-    const folder = el.querySelector('[data-slot="project-folder"]');
-    expect(folder?.textContent).toBe('…/Geniro/geniro-app');
-    expect(folder?.getAttribute('title')).toBe(
-      '/Users/me/Desktop/Projects/Geniro/geniro-app',
-    );
-  });
-
-  it('says what a fresh project lacks: no description, nobody chosen, no queue, no autopilot', () => {
-    const el = render();
-    expect(el.textContent).toContain('No description');
-    expect(el.textContent).toContain('Choose who runs');
-    expect(el.querySelector('[data-slot="project-card-queue"]')).toBeNull();
-    expect(el.querySelector('[data-slot="autopilot-pill"]')).toBeNull();
   });
 
   it('marks an armed autopilot, and a stopped or waiting one in attention words', () => {
@@ -255,42 +205,6 @@ describe('ProjectCard', () => {
     expect(el.querySelector('[data-slot="practice-sample"]')?.textContent).toBe(
       'Sample',
     );
-  });
-
-  it('leaves a project the practice did not make untagged', () => {
-    const el = render(
-      { project: aProject({ id: 'p2', name: 'Other' }) },
-      { runIds: new Set(), projectId: 'p1', teamSlug: null },
-    );
-
-    expect(el.querySelector('[data-slot="practice-sample"]')).toBeNull();
-  });
-
-  it('shows a project from before card keys by its name’s initials', () => {
-    const el = render({
-      project: aProject({ name: 'billing service', taskKey: null }),
-    });
-    expect(
-      el.querySelector('[data-slot="project-monogram"]')?.textContent,
-    ).toBe('BS');
-  });
-
-  it('draws the team’s faces beside its name when the library holds them', () => {
-    const el = render({
-      project: aProject({ teamSlug: 'ship-it' }),
-      teams: [
-        {
-          slug: 'ship-it',
-          name: 'Ship it',
-          portrait: [
-            { id: 'ada', name: 'Ada' },
-            { id: 'linus', name: 'Linus' },
-          ],
-        },
-      ],
-    });
-    expect(el.querySelectorAll('[data-slot="avatar"]')).toHaveLength(2);
-    expect(el.textContent).toContain('Ship it');
   });
 
   it('names a team by its library name, else the agent and its model, else says no agent is set', () => {

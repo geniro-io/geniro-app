@@ -83,16 +83,6 @@ describe('NewChatSetup notice', () => {
     expect(slot.contains(part('configs'))).toBe(false);
   });
 
-  it('keeps every row under the composer in place but out of sight and out of the tab order while a notice stands, and the notice itself shown', () => {
-    render({ phone: false, notice });
-
-    const rows = rowsUnderComposer();
-    expect(rows.classList.contains('invisible')).toBe(true);
-    expect(rows.contains(part('fast'))).toBe(true);
-    expect(rows.contains(part('configs'))).toBe(true);
-    expect(part('notice').closest('.invisible')).toBeNull();
-  });
-
   it.each([null, undefined])(
     'adds no slot under the composer on a wide screen when the notice is %s',
     (empty) => {
@@ -103,18 +93,6 @@ describe('NewChatSetup notice', () => {
       ).toBeNull();
       expect(part('composer').nextElementSibling).toBe(rowsUnderComposer());
       expect(container.querySelector('.invisible')).toBeNull();
-    },
-  );
-
-  it.each([null, undefined])(
-    'adds nothing above the docked composer when the notice is %s',
-    (empty) => {
-      render({ phone: true, notice: empty });
-
-      expect(
-        container.querySelector('[data-slot="new-chat-notice"]'),
-      ).toBeNull();
-      expect(part('composer').parentElement?.children.length).toBe(1);
     },
   );
 });

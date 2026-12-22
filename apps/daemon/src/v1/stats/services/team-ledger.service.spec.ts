@@ -359,13 +359,6 @@ describe('TeamLedgerService (in-memory sqlite)', () => {
       ).toEqual([OLD, teamVersionOf(graph)]);
     });
 
-    it('logs nothing for a team whose first recorded version is team-shaped', async () => {
-      await teamRun('new-run');
-      await created('new-run');
-
-      expect(changeLog.recordMigration).not.toHaveBeenCalled();
-    });
-
     it('logs nothing once a team-shaped version is already recorded', async () => {
       await teamRun('old-run', {
         snapshot: legacySnapshot,

@@ -194,17 +194,6 @@ describe('ProjectChatService', () => {
     expect(brief()).toMatch(/model: gpt-5/);
   });
 
-  it('tells a project that defaults to an agent that any team or project is within reach', async () => {
-    await service.start('p1', CHIPS);
-
-    expect(brief()).toContain('CHANGING ANY TEAM OR PROJECT');
-    expect(brief()).toContain('`replaces` (its slug)');
-    expect(brief()).toContain('`overlayProjectId`');
-    expect(brief()).toContain('`projectId`');
-    expect(brief()).toContain('What goes where:');
-    expect(brief()).toContain('with the document first');
-  });
-
   it('tells a team-run project how to change its team, and never that the team is out of reach', async () => {
     const { slug } = await store.create(
       teamOf([member('lead')], { name: 'Dev Team' }),

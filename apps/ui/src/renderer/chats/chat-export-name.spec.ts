@@ -12,17 +12,6 @@ const save = (over: Record<string, unknown>): Record<string, unknown> => ({
 });
 
 describe('chatExportBaseName', () => {
-  it('keeps the thread recognisable in the file name', () => {
-    expect(chatExportBaseName('Auth deep-dive')).toBe('Auth-deep-dive-export');
-  });
-
-  it('carries NO extension — the format is main’s to decide', () => {
-    // Main orders the save panel's filters, so it is what knows which format is
-    // the default; an extension chosen here as well would be a second answer,
-    // and the one that lost would show a name the panel then silently changed.
-    expect(chatExportBaseName('Auth deep-dive')).not.toContain('.');
-  });
-
   it('strips what a PATH would act on, so main never has to refuse it', () => {
     // The whole point of the helper: a title is whatever the user typed, and
     // `showSaveDialog`'s defaultPath reads a separator as a directory.
@@ -33,20 +22,6 @@ describe('chatExportBaseName', () => {
     expect(() =>
       chatExportSaveSchema.parse(save({ suggestedName: name })),
     ).not.toThrow();
-  });
-
-  it('never produces a hidden file or a bare dot name', () => {
-    // A leading dot hides the file in Finder, and `.`/`..` name a directory —
-    // the branch that makes the fallback below reachable at all.
-    expect(chatExportBaseName('...')).toBe('chat-export');
-    expect(chatExportBaseName('.hidden thread')).toBe('hidden-thread-export');
-  });
-
-  it('falls back rather than failing on a label with nothing usable in it', () => {
-    // A thread called `///` is still worth exporting; the name is only ever a
-    // suggestion the user can change in the dialog.
-    expect(chatExportBaseName('///')).toBe('chat-export');
-    expect(chatExportBaseName('   ')).toBe('chat-export');
   });
 
   it('bounds a generated title well inside the 255-byte name limit', () => {

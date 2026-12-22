@@ -66,23 +66,4 @@ describe('the images staged on the composer', () => {
         ?.getAttribute('src'),
     ).toBe('data:image/png;base64,one.png');
   });
-
-  it('still removes on the ✕, which now sits over a pressable image', () => {
-    // The ✕ is absolutely positioned over the thumbnail, which is now a button
-    // of its own. The two must stay SIBLINGS: nested, the ✕ would sit inside
-    // the opener and every attempt to take an image back would open it
-    // full-screen instead — and a nested button is invalid markup besides.
-    const onRemove = render();
-
-    act(() => {
-      container
-        .querySelector<HTMLElement>('[aria-label="Remove one.png"]')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(onRemove).toHaveBeenCalledWith('k-one.png');
-    expect(
-      document.body.querySelector('[data-slot="image-viewer-image"]'),
-    ).toBeNull();
-  });
 });

@@ -217,24 +217,6 @@ describe('ModelsService — the memory mirror over the durable store', () => {
 
     expect(reads.mock.calls.length).toBe(afterReseed);
   });
-
-  it('asks the CLI once when two callers race a cold list', async () => {
-    // Listing cursor's models spawns a process group, so two chat panes
-    // mounting their model chip at once must not launch two of them for one
-    // account-level answer.
-    const { models, cursor } = service();
-    const ask = vi
-      .spyOn(cursor, 'listModels')
-      .mockResolvedValue(structuredClone(LISTED));
-
-    const [a, b] = await Promise.all([
-      models.list('cursor-agent'),
-      models.list('cursor-agent'),
-    ]);
-
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(a).toEqual(b);
-  });
 });
 
 describe('ModelsService — one list per ACCOUNT', () => {

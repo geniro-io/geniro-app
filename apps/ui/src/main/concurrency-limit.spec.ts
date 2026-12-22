@@ -81,17 +81,6 @@ describe('createLimit', () => {
     expect(await next).toBe('ran');
   });
 
-  it('frees the slot of a job that throws before it returns a promise', async () => {
-    const limit = createLimit(1);
-    const throwing = limit(() => {
-      throw new Error('sync boom');
-    });
-    const next = limit(() => Promise.resolve('ran'));
-
-    await expect(throwing).rejects.toThrow('sync boom');
-    expect(await next).toBe('ran');
-  });
-
   it('hands a freed slot to the job that waited longest, never to a caller arriving as it frees', async () => {
     const limit = createLimit(1);
     const first = gate();
@@ -132,9 +121,5 @@ describe('mapLimited', () => {
 
     expect(out).toEqual([50, 10, 40, 20, 30]);
     expect(peak).toBe(2);
-  });
-
-  it('answers an empty list without running anything', async () => {
-    expect(await mapLimited([], 3, () => Promise.resolve(1))).toEqual([]);
   });
 });

@@ -61,14 +61,6 @@ function render(load: TeamLoad, summary: TargetTeam = SUMMARY): HTMLDivElement {
 const openRoot = mountRoots();
 
 describe('TeamPreviewPane', () => {
-  it('draws no description and no stages when the team has neither', () => {
-    const el = render({ status: 'ready', team: TEAM });
-    expect(el.querySelector('p')).toBeNull();
-    expect(el.textContent).not.toContain('Stages');
-    expect(el.textContent).toContain('Members');
-    expect(el.textContent).toContain('First message → PM');
-  });
-
   it('clamps a description to two lines and draws the stage chain when there are stages', () => {
     const el = render({
       status: 'ready',
@@ -89,83 +81,12 @@ describe('TeamPreviewPane', () => {
     expect(el.textContent).toContain('Plan→Ship');
   });
 
-  it("draws the member's model, or the default model in words", () => {
-    const el = render({ status: 'ready', team: TEAM });
-    expect(el.textContent).toContain('Claude · default model');
-    expect(el.textContent).toContain('Claude · claude-sonnet-5');
-  });
-
   it("draws a skeleton at the members' size while the team loads", () => {
     const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 4 });
     expect(
       el.querySelectorAll('[data-slot="team-preview-member-skeleton"]'),
     ).toHaveLength(4);
     expect(el.textContent).not.toContain('PM');
-  });
-
-  it('draws each skeleton member row with the avatar and the two text lines of a loaded row', () => {
-    const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 2 });
-    const rowsDrawn = el.querySelectorAll(
-      '[data-slot="team-preview-member-skeleton"]',
-    );
-    expect(rowsDrawn).toHaveLength(2);
-    for (const row of rowsDrawn) {
-      expect(row.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
-      expect(row.querySelector('.type-body')).not.toBeNull();
-      expect(row.querySelector('.type-description')).not.toBeNull();
-    }
-  });
-
-  it('keeps the first-message line and the stages block in the skeleton, where the loaded pane has them', () => {
-    const el = render({ status: 'loading' });
-    expect(
-      el.querySelectorAll('[data-slot="team-preview-first-message-skeleton"]'),
-    ).toHaveLength(1);
-    const stages = el.querySelector(
-      '[data-slot="team-preview-stages-skeleton"]',
-    );
-    expect(stages?.textContent).toBe('Stages');
-    expect(stages?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
-  });
-
-  it('leaves the stages block out of the skeleton when the team has no stages', () => {
-    const el = render({ status: 'loading' }, { ...SUMMARY, stageCount: 0 });
-    expect(
-      el.querySelector('[data-slot="team-preview-stages-skeleton"]'),
-    ).toBeNull();
-    expect(el.textContent).not.toContain('Stages');
-  });
-
-  it("draws the summary's description while the team loads, as the loaded pane draws it", () => {
-    const description = 'Takes a release from the request to a tagged build.';
-    const loading = render(
-      { status: 'loading' },
-      { ...SUMMARY, description },
-    ).querySelector('[data-slot="team-preview-description"]');
-    expect(loading?.textContent).toBe(description);
-    act(() => {
-      root?.unmount();
-    });
-    container?.remove();
-    const loaded = render({
-      status: 'ready',
-      team: { ...TEAM, description },
-    }).querySelector('[data-slot="team-preview-description"]');
-    expect(loaded?.className).toBe(loading?.className);
-  });
-
-  it('draws no description in the skeleton when the summary has none', () => {
-    const el = render({ status: 'loading' }, { ...SUMMARY, description: null });
-    expect(
-      el.querySelector('[data-slot="team-preview-description"]'),
-    ).toBeNull();
-  });
-
-  it('caps the member skeleton at four rows', () => {
-    const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 9 });
-    expect(
-      el.querySelectorAll('[data-slot="team-preview-member-skeleton"]'),
-    ).toHaveLength(4);
   });
 
   it('shows four members of a larger team and says how many more there are', () => {

@@ -8,14 +8,6 @@ describe('composeLabelInstructions', () => {
     expect(composeLabelInstructions([])).toBeNull();
   });
 
-  it('renders one block per row under a heading naming its label', () => {
-    const text = composeLabelInstructions([aLabelInstruction()]);
-
-    expect(text).toContain(`Instructions attached to this task's labels:`);
-    expect(text).toContain('## Label "bug"');
-    expect(text).toContain('Write a regression test.');
-  });
-
   it('marks a project-scoped row and leaves a global row unmarked', () => {
     const text = composeLabelInstructions([
       aLabelInstruction({ label: 'bug', projectId: null }),

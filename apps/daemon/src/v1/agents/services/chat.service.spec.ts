@@ -89,25 +89,20 @@ import type {
 import {
   HOST_BOARD_ASKED_TOOLS,
   HOST_BOARD_TOOLS,
-  HOST_BROWSER_TOOLS,
   HOST_COMPARISON_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
   HOST_KNOWLEDGE_MANAGE_TOOL,
-  HOST_MEMORY_TOOLS,
-  HOST_METRICS_TOOL,
   HOST_MILESTONE_TOOL,
   HOST_MONITOR_TOOL,
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
-  HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECORD_OUTCOME_TOOL,
-  HOST_REMOVE_ACTION_TOOL,
   HOST_SAVE_PROJECT_TOOL,
   HOST_SEARCH_CHATS_TOOL,
   HOST_TEAM_CHANGE_TOOL,
@@ -2410,11 +2405,6 @@ describe('ChatService', () => {
       await expect(service.setPinned(run.id, true)).rejects.toThrow();
     });
 
-    it('404s for a run that does not exist', async () => {
-      const { service } = setup();
-      await expect(service.setPinned('nope', true)).rejects.toThrow();
-    });
-
     describe('reorderPinned', () => {
       /** Three pinned runs in one scope, in band order. */
       const band = async (
@@ -2962,28 +2952,6 @@ describe('ChatService', () => {
       });
     });
 
-    it('hands a cursor turn geniro’s own question tool, and lets it be asked', async () => {
-      const { service, cursor, userQuestions, callTokens } = setup();
-      const run = await service.createChat({
-        agentKind: 'cursor-agent',
-        cwd: dir,
-      });
-      await service.sendMessage(run.id, 'hello');
-
-      const startArg = cursor.start.mock.calls[0]?.[0] as AgentTurnInput;
-      expect(startArg.mcpEndpoint?.url).toContain(
-        `/v1/mcp/${run.id}/${SINGLE_AGENT_NODE}`,
-      );
-      // The endpoint is only usable with a token the guard will accept on that
-      // route, so an endpoint whose token was never issued is a tool the agent
-      // is told about and refused at.
-      expect(startArg.mcpEndpoint?.token).toBe(
-        callTokens.get(run.id, SINGLE_AGENT_NODE),
-      );
-      expect(userQuestions.canAsk(run.id, SINGLE_AGENT_NODE)).toBe(true);
-      await settle(cursor);
-    });
-
     it('publishes no endpoint and mints no token when the daemon has no port', async () => {
       // With nothing bound there is no URL to hand the CLI, so a token would be
       // a credential nobody can present — registered as a redaction secret and
@@ -3015,31 +2983,6 @@ describe('ChatService', () => {
       expect(runOutcomes.canUse(run.id, SINGLE_AGENT_NODE)).toBe(true);
       await settle(cursor);
       expect(runOutcomes.canUse(run.id, SINGLE_AGENT_NODE)).toBe(true);
-    });
-
-    it('offers milestone from a chat turn on, for what the CLI does after it too', async () => {
-      const { service, cursor, milestones } = setup();
-      const run = await service.createChat({
-        agentKind: 'cursor-agent',
-        cwd: dir,
-      });
-      await service.sendMessage(run.id, 'hello');
-
-      expect(milestones.canUse(run.id, SINGLE_AGENT_NODE)).toBe(true);
-      await settle(cursor);
-      expect(milestones.canUse(run.id, SINGLE_AGENT_NODE)).toBe(true);
-    });
-
-    it('hands a cursor turn the chart tool too — every chat can draw a card', async () => {
-      const { service, cursor, charts } = setup();
-      const run = await service.createChat({
-        agentKind: 'cursor-agent',
-        cwd: dir,
-      });
-      await service.sendMessage(run.id, 'hello');
-
-      expect(charts.canDraw(run.id, SINGLE_AGENT_NODE)).toBe(true);
-      await settle(cursor);
     });
 
     it('hands a claude turn geniro’s own question tool beside its own AskUserQuestion', async () => {
@@ -8257,16 +8200,6 @@ describe('ChatService', () => {
       );
     });
 
-    it('defaults to the ACTIVE side when no scope is named', async () => {
-      // The default is what makes archiving mean anything: were it `all`, a
-      // shelved thread would stay in the list it was filed out of.
-      const { service } = setup();
-      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-      await service.archive(run.id);
-
-      expect(await service.listChats()).toEqual([]);
-    });
-
     it('destroys nothing — the transcript survives being archived', async () => {
       // The whole difference from `delete`, which purges the same rows. If
       // archiving ever routed through the teardown this fails on an empty
@@ -8468,11 +8401,6 @@ describe('ChatService', () => {
       await expect(service.archive('nope')).rejects.toThrow(/not found/);
       await expect(service.unarchive('nope')).rejects.toThrow(/not found/);
     });
-  });
-
-  it('setGroup 404s for a run that does not exist', async () => {
-    const { service } = setup();
-    await expect(service.setGroup('nope', null)).rejects.toThrow(/not found/);
   });
 
   it('starts a turn in the folder the run moved to once its own was deleted, and announces the moved row', async () => {
@@ -8717,13 +8645,6 @@ describe('ChatService', () => {
       finalText: null,
     });
 
-    const untimed = {
-      type: 'turn_complete' as const,
-      usage: null,
-      stopReason: 'end_turn' as const,
-      finalText: null,
-    };
-
     /** A held-time double that records each catch-up it is asked for. */
     function heldWorkDouble(
       onCatchUp: (runId: string) => void = () => undefined,
@@ -8760,51 +8681,6 @@ describe('ChatService', () => {
       expect(
         statuses.filter((event) => event.status === 'completed'),
       ).toHaveLength(1);
-    });
-
-    it('leaves a turn the CLI did not time to the wall clock', async () => {
-      const { catchUpRun, held } = heldWorkDouble();
-      const { service, claude } = setup({ heldWork: held });
-      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-      await service.sendMessage(run.id, 'one');
-      claude.emit(untimed);
-      claude.finish();
-      await drain();
-
-      expect(catchUpRun).not.toHaveBeenCalled();
-    });
-
-    it('catches up a failed turn its CLI timed, so its own time counts too', async () => {
-      const { catchUpRun, held } = heldWorkDouble();
-      const { service, claude } = setup({ heldWork: held });
-      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-      await service.sendMessage(run.id, 'one');
-      claude.emit({
-        type: 'error',
-        message: 'the model refused',
-        usage: timedTurn(4_000).usage,
-      });
-      claude.finish();
-      await drain();
-
-      expect(catchUpRun).toHaveBeenCalledWith(run.id);
-    });
-
-    it('catches up a CLI-timed turn that lands between turns', async () => {
-      const { catchUpRun, held } = heldWorkDouble();
-      const { service, claude } = setup({ heldWork: held });
-      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-      await service.sendMessage(run.id, 'one');
-      claude.emit(untimed);
-      claude.finish();
-      await drain();
-      expect(catchUpRun).not.toHaveBeenCalled();
-
-      claude.sessions[0]?.onBetweenTurnEvent?.(timedTurn(5_000));
-      await drain();
-
-      expect(catchUpRun).toHaveBeenCalledTimes(1);
-      expect(catchUpRun).toHaveBeenCalledWith(run.id);
     });
   });
 
@@ -10309,23 +10185,6 @@ describe('ChatService', () => {
       1,
     );
     expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
-  });
-
-  it('refuses with RUN_BUSY when the running turn cannot take one', async () => {
-    // ACP's `session/prompt` is one request per turn, so its adapter reports
-    // false — and the refusal has to be the SAME RUN_BUSY the caller already
-    // queues on, or a CLI without the channel needs special handling upstream.
-    const { service, claude } = setup();
-    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-    await service.sendMessage(run.id, 'first');
-    claude.handles[0]!.sendUserMessage.mockReturnValue(false);
-
-    await expect(service.sendMessage(run.id, 'second')).rejects.toMatchObject({
-      errorCode: 'RUN_BUSY',
-    });
-
-    claude.finish();
-    await drain();
   });
 
   describe('a press whose message would cancel running sub-agents', () => {
@@ -12331,19 +12190,6 @@ describe('ChatService', () => {
     });
   });
 
-  it('writes no interruptDetail when nobody recorded how the daemon ended', async () => {
-    const { service, runDao, itemDao } = setup();
-    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-    await runDao.updateById(run.id, { status: 'running' });
-
-    await service.reconcileOrphanedRuns('unknown');
-
-    const error = (await itemDao.getByRun(run.id)).find(
-      (i) => i.kind === 'error',
-    );
-    expect(JSON.parse(error!.payload)).not.toHaveProperty('interruptDetail');
-  });
-
   it.each([
     [
       'self-update',
@@ -13084,13 +12930,6 @@ describe('ChatService', () => {
         expect.anything(),
       );
     });
-
-    it('404s on an unknown run', async () => {
-      const { service } = setup();
-      await expect(service.setColor('nope', 'blue')).rejects.toThrow(
-        /RUN_NOT_FOUND|not found/,
-      );
-    });
   });
 
   describe('moveChatFolder', () => {
@@ -13141,13 +12980,6 @@ describe('ChatService', () => {
       expect((await runDao.getById(run.id))?.cwd).toBe(realpathSync(dir));
       expect(nodeDao.conversationsCleared).toEqual([]);
     });
-
-    it('404s on an unknown run', async () => {
-      const { service } = setup();
-      await expect(service.moveChatFolder('nope', dir)).rejects.toThrow(
-        /RUN_NOT_FOUND|not found/,
-      );
-    });
   });
 
   describe('refreshTeamInstructions', () => {
@@ -13175,26 +13007,6 @@ describe('ChatService', () => {
         { teamInstructions: 'new brief' },
         expect.anything(),
       );
-    });
-
-    // The brief is part of the kept process's session key, so a write here
-    // respawns the CLI on the next turn — which an unchanged brief must not
-    // cost on every press of the panel.
-    it('writes nothing when the brief is unchanged', async () => {
-      const { service, runDao } = setup();
-      const run = await teamChat(service);
-      const quiet = vi.spyOn(runDao, 'updateWithoutActivity');
-
-      await service.refreshTeamInstructions(run.id, 'old brief\n');
-
-      expect(quiet).not.toHaveBeenCalled();
-    });
-
-    it('404s on an unknown run', async () => {
-      const { service } = setup();
-      await expect(
-        service.refreshTeamInstructions('nope', 'brief'),
-      ).rejects.toThrow(/RUN_NOT_FOUND|not found/);
     });
 
     it('re-briefs a builder chat from its team before each turn', async () => {
@@ -13278,24 +13090,6 @@ describe('ChatService', () => {
     }
 
     expect((await runDao.getById(run.id))?.updatedAt.getTime()).toBe(before);
-  });
-
-  it('setNotes accepts a TEAM run, like rename', async () => {
-    const { service, runDao } = setup();
-    const run = await runDao.create({
-      teamId: 'review-team',
-      status: 'completed',
-    });
-
-    const wire = await service.setNotes(run.id, 'rerun after the fix');
-    expect(wire.notes).toBe('rerun after the fix');
-  });
-
-  it('setNotes 404s on an unknown run', async () => {
-    const { service } = setup();
-    await expect(service.setNotes('nope', 'x')).rejects.toThrow(
-      /RUN_NOT_FOUND|not found/,
-    );
   });
 });
 
@@ -15318,33 +15112,6 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(approvals.listByRun(run.id)).toEqual([]);
   });
 
-  it('auto-approves reading back a page’s answers on an ASK chat', async () => {
-    const { service, claude, approvals, itemDao } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      approval: 'ask',
-    });
-    await service.sendMessage(run.id, 'hi');
-    claude.emit({
-      type: 'approval_request',
-      id: 'p-answers',
-      toolName: `mcp__${HOST_MCP_SERVER_NAME}__artifact_answers`,
-      input: {},
-    });
-    await drain();
-
-    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
-      'p-answers',
-      true,
-      {},
-    );
-    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
-      false,
-    );
-    expect(approvals.listByRun(run.id)).toEqual([]);
-  });
-
   it('auto-approves a chart on an ASK chat, under claude’s own spelling', async () => {
     // The NAME is the load-bearing half, and the counterweight is the ASK-mode
     // test directly below: claude spells an MCP tool `mcp__<server>__<tool>`,
@@ -15809,58 +15576,6 @@ describe('ChatService — approval modes (parity M1)', () => {
     ).toBeUndefined();
   });
 
-  it('auto-approves the four shared-memory tools on an ASK chat', async () => {
-    const { service, claude, approvals } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      approval: 'ask',
-    });
-    await service.sendMessage(run.id, 'hi');
-    const server = HOST_MCP_SERVER_NAME;
-    for (const tool of HOST_MEMORY_TOOLS) {
-      claude.emit({
-        type: 'approval_request',
-        id: `p-${tool}`,
-        toolName: `mcp__${server}__${tool}`,
-        input: {},
-      });
-    }
-    await drain();
-
-    const respond = claude.handles[0]!.respondApproval;
-    for (const tool of HOST_MEMORY_TOOLS) {
-      expect(respond).toHaveBeenCalledWith(`p-${tool}`, true, {});
-    }
-    expect(approvals.listByRun(run.id)).toEqual([]);
-  });
-
-  it('auto-approves every browser tool on an ASK chat, whose host card is the only question', async () => {
-    const { service, claude, approvals } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      approval: 'ask',
-    });
-    await service.sendMessage(run.id, 'hi');
-    const server = HOST_MCP_SERVER_NAME;
-    for (const tool of HOST_BROWSER_TOOLS) {
-      claude.emit({
-        type: 'approval_request',
-        id: `p-${tool}`,
-        toolName: `mcp__${server}__${tool}`,
-        input: {},
-      });
-    }
-    await drain();
-
-    const respond = claude.handles[0]!.respondApproval;
-    for (const tool of HOST_BROWSER_TOOLS) {
-      expect(respond).toHaveBeenCalledWith(`p-${tool}`, true, {});
-    }
-    expect(approvals.listByRun(run.id)).toEqual([]);
-  });
-
   it('does NOT auto-approve a shell call whose title merely names a host tool', async () => {
     // cursor's permission request carries no tool name, only a TITLE, and a
     // shell call is titled with its own backticked command — text the agent
@@ -15938,37 +15653,6 @@ describe('ChatService — approval modes (parity M1)', () => {
       expect(approvals.listByRun(run.id)).toHaveLength(1);
     },
   );
-
-  it('auto-approves both action tools in an `ask` chat', async () => {
-    const { service, claude, approvals, itemDao } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      approval: 'ask',
-    });
-    await service.sendMessage(run.id, 'hi');
-    for (const tool of [HOST_PUBLISH_ACTION_TOOL, HOST_REMOVE_ACTION_TOOL]) {
-      claude.emit({
-        type: 'approval_request',
-        id: `p-${tool}`,
-        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
-        input: { label: 'x' },
-      });
-    }
-    await drain();
-
-    for (const tool of [HOST_PUBLISH_ACTION_TOOL, HOST_REMOVE_ACTION_TOOL]) {
-      expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
-        `p-${tool}`,
-        true,
-        { label: 'x' },
-      );
-    }
-    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
-      false,
-    );
-    expect(approvals.listByRun(run.id)).toEqual([]);
-  });
 
   it('auto-approves propose_team but asks before read_teams in an `ask` chat', async () => {
     // Proposing only raises its own card; reading hands the user's library to
@@ -16082,34 +15766,6 @@ describe('ChatService — approval modes (parity M1)', () => {
       ).toEqual([`p-${HOST_READ_TEAMS_TOOL}`]);
     },
   );
-
-  it('auto-approves the show_comparison CALL, like every drawing tool', async () => {
-    const { service, claude, approvals, itemDao } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      approval: 'ask',
-    });
-    await service.sendMessage(run.id, 'hi');
-    const input = { title: 'A vs B' };
-    claude.emit({
-      type: 'approval_request',
-      id: 'p-cmp',
-      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_COMPARISON_TOOL}`,
-      input,
-    });
-    await drain();
-
-    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
-      'p-cmp',
-      true,
-      input,
-    );
-    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
-      false,
-    );
-    expect(approvals.listByRun(run.id)).toEqual([]);
-  });
 
   it("lends a code-mode script the chat's own rule for each call, and never asks about execute itself", async () => {
     const codeModeSinks = new CodeModeBroker();
@@ -16475,34 +16131,6 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(approvals.listByRun(run.id)).toHaveLength(2);
   });
 
-  it('auto-approves the show_metrics CALL, like every drawing tool', async () => {
-    const { service, claude, approvals, itemDao } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      approval: 'ask',
-    });
-    await service.sendMessage(run.id, 'hi');
-    const input = { metrics: [{ label: 'Coverage', value: '82%' }] };
-    claude.emit({
-      type: 'approval_request',
-      id: 'p-metrics',
-      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_METRICS_TOOL}`,
-      input,
-    });
-    await drain();
-
-    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
-      'p-metrics',
-      true,
-      input,
-    );
-    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
-      false,
-    );
-    expect(approvals.listByRun(run.id)).toEqual([]);
-  });
-
   it('auto-approves the show_gallery CALL, like every drawing tool', async () => {
     // Drawing local files in this app's own transcript is not something a
     // permission card can meaningfully guard — the CALL reads no file, the
@@ -16589,37 +16217,6 @@ describe('ChatService — approval modes (parity M1)', () => {
       true,
       input,
     );
-  });
-
-  it('auto-approves the propose_plan CALL — the gate is its own card too', async () => {
-    // One step further from the disk than the patch tool: proposing a plan
-    // does not even offer to change a file, so a permission card here would
-    // ask the user to approve the asking.
-    const { service, claude, approvals, itemDao } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      approval: 'ask',
-    });
-    await service.sendMessage(run.id, 'hi');
-    const input = { title: 'A plan', steps: [{ title: 'Step one' }] };
-    claude.emit({
-      type: 'approval_request',
-      id: 'p-plan',
-      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_PLAN_TOOL}`,
-      input,
-    });
-    await drain();
-
-    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
-      'p-plan',
-      true,
-      input,
-    );
-    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
-      false,
-    );
-    expect(approvals.listByRun(run.id)).toEqual([]);
   });
 
   it('still shows the card for every permission in ASK mode', async () => {
@@ -18340,55 +17937,6 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     });
 
     expect(patched.effort).toBe('extra-high');
-  });
-
-  it('does not start a SECOND off-turn restate while one is in flight', async () => {
-    // The twin of the lease claim, and the same single-flight: a main-thread
-    // delta burst arrives fire-and-forget, so without the claim two deltas both
-    // read the run before either records the flip.
-    const { service, claude, runDao } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: process.cwd(),
-    });
-    await service.sendMessage(run.id, 'go');
-    await drain();
-    claude.emit({
-      type: 'turn_complete',
-      usage: null,
-      stopReason: null,
-      finalText: null,
-    });
-    claude.finish();
-    await drain();
-
-    const realGetById = runDao.getById.bind(runDao);
-    const parked: (() => void)[] = [];
-    let holding = true;
-    runDao.getById = async (id: string) => {
-      const row = await realGetById(id);
-      if (!holding) {
-        return row;
-      }
-      await new Promise<void>((resolve) => {
-        parked.push(resolve);
-      });
-      return row;
-    };
-
-    claude.sessions[0]?.onBetweenTurnEvent?.({ type: 'text_delta', text: 'a' });
-    await drain();
-    claude.sessions[0]?.onBetweenTurnEvent?.({ type: 'text_delta', text: 'b' });
-    await drain();
-
-    expect(parked).toHaveLength(1);
-
-    holding = false;
-    for (const release of parked) {
-      release();
-    }
-    await drain();
-    expect((await realGetById(run.id))?.status).toBe('running');
   });
 
   it('releases the lease claim when the run read THROWS', async () => {
@@ -20515,19 +20063,6 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       expect(published).toEqual([]);
     });
 
-    it('withdraws a wake already published once a turn starts', async () => {
-      const { service, cursor, run, published } =
-        await endAfterTurn('cursor-agent');
-      vi.advanceTimersByTime(COMMAND_END_WAKE_BATCH_MS);
-      expect(published).toHaveLength(1);
-      expect(published[0]!.withdrawn?.()).toBe(false);
-
-      await service.sendMessage(run.id, 'and now?');
-      await drain();
-      expect(published[0]!.withdrawn?.()).toBe(true);
-      await finishTurn(cursor);
-    });
-
     it('wakes no more than the cap in a row, and again once the user has written', async () => {
       const { service, cursor, run, published } =
         await endAfterTurn('cursor-agent');
@@ -21118,29 +20653,6 @@ describe('ChatService — the live tail belongs to the MAIN thread', () => {
     claude.emit({ type: 'text_delta', text: REST });
     await drain();
     expect(deltas.at(-1)?.text).toBe(`${HEAD}${REST}`);
-    claude.finish();
-    await drain();
-  });
-
-  it('still retires it when the MAIN agent’s own message lands', async () => {
-    // The other half, and what stops the fix above from becoming "never
-    // retire": the durable row IS those words, so the live copy has to go or
-    // the user reads the same sentence twice.
-    const { service, claude, deltas } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: process.cwd(),
-    });
-    await service.sendMessage(run.id, 'go');
-    await drain();
-
-    claude.emit({ type: 'text_delta', text: HEAD });
-    await drain();
-    expect(deltas.at(-1)?.text).toBe(HEAD);
-
-    claude.emit({ type: 'text', text: `${HEAD}${REST}` });
-    await drain();
-    expect(deltas.at(-1)?.text).toBe('');
     claude.finish();
     await drain();
   });

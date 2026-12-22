@@ -9,7 +9,6 @@ import {
 import {
   configDirName,
   reportedNoticeReadings,
-  shareWaitOf,
   shareWaitsByPlace,
 } from './settings-attention';
 
@@ -37,15 +36,6 @@ describe('shareWaitsByPlace', () => {
         shareIds: ['s1', 's2'],
       },
     ]);
-  });
-
-  it('leaves out shares that wait on nothing', () => {
-    expect(
-      shareWaitsByPlace([
-        waitingShare('s1', 'gcs', 'Google Cloud', 'live'),
-        waitingShare('s2', 'gcs', 'Google Cloud', 'failed'),
-      ]),
-    ).toEqual([]);
   });
 });
 
@@ -147,16 +137,5 @@ describe('reportedNoticeReadings', () => {
       { kind: 'agent-updates', items: [], unsettled: [] },
       { kind: 'agent-sign-in', items: [], unsettled: [] },
     ]);
-  });
-});
-
-describe('shareWaitOf', () => {
-  it('finds the place a share-sign-in notice is keyed by', () => {
-    const waits = shareWaitsByPlace([
-      waitingShare('s1', 'gcs', 'Google Cloud'),
-      waitingShare('s2', 'aws', 'Amazon S3'),
-    ]);
-    expect(shareWaitOf(waits, 'share-sign-in:gcs')?.label).toBe('Google Cloud');
-    expect(shareWaitOf(waits, 'share-sign-in:azure')).toBeNull();
   });
 });

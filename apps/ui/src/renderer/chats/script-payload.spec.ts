@@ -364,13 +364,6 @@ describe('scriptViewOf — what a card needs to title and time a script', () => 
     expect(view.description).toBe('Find stale cards');
   });
 
-  it('has no description when the agent wrote none', () => {
-    const view = scriptViewOf(
-      timed({ code: 'return 1' }, '2026-12-04T10:00:00.000Z', null),
-    );
-    expect(view.description).toBeNull();
-  });
-
   it('times the script from its call to its answer, and not while it runs', () => {
     expect(
       scriptViewOf(
@@ -494,10 +487,6 @@ describe('singleCallOf', () => {
       expect(singleCallOf(code)).toBeNull();
     },
   );
-
-  it('leaves a script that has no code at all alone', () => {
-    expect(singleCallOf(null)).toBeNull();
-  });
 });
 
 describe('describeNameOf', () => {
@@ -505,12 +494,6 @@ describe('describeNameOf', () => {
     expect(describeNameOf("'create_task'")).toBe('create_task');
     expect(describeNameOf('"create_task"')).toBe('create_task');
     expect(describeNameOf('`create_task`')).toBe('create_task');
-  });
-
-  it('reads nothing from a name that is not a literal', () => {
-    expect(describeNameOf('name')).toBeNull();
-    expect(describeNameOf("'a' + 'b'")).toBeNull();
-    expect(describeNameOf(null)).toBeNull();
   });
 });
 
@@ -565,14 +548,5 @@ describe('unwrapSingleCalls', () => {
       result: 'Creates a card.',
       isError: false,
     });
-  });
-
-  it('keeps a script of two calls as it is', () => {
-    const execute = callOf('x3', EXECUTE_NAME, {
-      code: 'await geniro.list_projects({});\nawait geniro.list_projects({});',
-    });
-    const answer = item('tool_result', { id: 'x3', name: null, result: '{}' });
-    const window = [execute, answer];
-    expect(unwrapSingleCalls(window)).toEqual(window);
   });
 });

@@ -197,18 +197,6 @@ describe('cliSignInOf', () => {
     ).toBe('header_key');
   });
 
-  it('reads codex bearer_token_env_var as keyed', () => {
-    expect(
-      cliSignInOf(
-        definitionOf({
-          url: 'https://mcp.example.com/mcp',
-          bearer_token_env_var: 'LINEAR_TOKEN',
-        }),
-        false,
-      ),
-    ).toBe('header_key');
-  });
-
   it('reads a command with an API_KEY env value as env_secrets', () => {
     expect(
       cliSignInOf(

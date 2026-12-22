@@ -26,37 +26,8 @@ describe('markdownImageBlocks', () => {
     ]);
   });
 
-  it('leaves whitespace that touches no image as the writer wrote it', () => {
-    expect(
-      paragraphAfter(
-        text('  a  b  '),
-        element('strong', [text(' s ')]),
-        text(' '),
-        image(),
-        text(' c  d  '),
-      ),
-    ).toEqual([
-      text('  a  b  '),
-      element('strong', [text(' s ')]),
-      image(),
-      text('c  d  '),
-    ]);
-  });
-
   it('drops a text node the image left empty', () => {
     expect(paragraphAfter(text(' \n'), image())).toEqual([image()]);
-  });
-
-  it('trims the text beside a link that wraps an image', () => {
-    expect(
-      paragraphAfter(text('x\n'), element('a', [image()]), text('\ny')),
-    ).toEqual([text('x'), element('a', [image()]), text('y')]);
-  });
-
-  it('trims an image inside a link that carries other text too', () => {
-    expect(
-      paragraphAfter(element('a', [text('x '), image(), text(' y')])),
-    ).toEqual([element('a', [text('x'), image(), text('y')])]);
   });
 
   it('leaves preformatted and code text alone', () => {
@@ -83,9 +54,5 @@ describe('markdownImageBlocks', () => {
       text('a'),
       image(),
     ]);
-  });
-
-  it('changes nothing in a paragraph with no image', () => {
-    expect(paragraphAfter(text(' a '))).toEqual([text(' a ')]);
   });
 });

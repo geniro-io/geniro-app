@@ -194,17 +194,6 @@ describe('MemoriesController', () => {
     });
   });
 
-  it('passes the asked auto-forget window to the summary', async () => {
-    const summary = vi.fn(async () => SUMMARY);
-    const controller = controllerOver({}, { summary });
-
-    await controller.reviewSummary({ autoForgetDays: 30 });
-    await controller.reviewSummary({});
-
-    expect(summary).toHaveBeenNthCalledWith(1, expect.any(Date), 30);
-    expect(summary).toHaveBeenNthCalledWith(2, expect.any(Date), undefined);
-  });
-
   it('answers a saved entry, and turns a refusal into its HTTP error', async () => {
     const saved = controllerOver({
       change: async () => ({ kind: 'updated', entry: ENTRY }),

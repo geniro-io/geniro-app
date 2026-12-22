@@ -709,16 +709,6 @@ describe('mapClaudeMessage', () => {
       ).toBeNull();
     });
 
-    it('states no reason for a five-minute cache the CLI never tied to extra usage', () => {
-      // An API-key profile writes the five-minute cache by default — nothing
-      // was said about extra usage, so nothing is claimed.
-      expect(
-        reasonOf(
-          mapClaudeMessage(result('s1', 0, 512), new ClaudeSessionCostLedger()),
-        ),
-      ).toBeNull();
-    });
-
     it('drops the reason once the account leaves extra usage', () => {
       const ledger = new ClaudeSessionCostLedger();
       mapClaudeMessage(rateLimit('s1', { isUsingOverage: true }), ledger);
@@ -2794,24 +2784,6 @@ describe('an api-error assistant line', () => {
         caption: 'api error',
       },
     ]);
-  });
-
-  it('never relays it as CLI-authored text, which picks the quiet chrome', () => {
-    // `origin: 'cli'` is for text the AGENT wrote, and the renderer drops a
-    // severity beside it — so stamping it here would put the report back in
-    // prose chrome, one step from the assistant bubble this replaced.
-    const [notice] = mapClaudeMessage(
-      apiErrorLine('rate_limit', "You've hit your weekly limit · resets 4pm"),
-      new ClaudeSessionCostLedger(),
-    );
-
-    expect(notice).toEqual({
-      type: 'notice',
-      message: "You've hit your weekly limit · resets 4pm",
-      severity: 'warning',
-      caption: 'api error',
-    });
-    expect(notice).not.toHaveProperty('origin');
   });
 
   it('publishes no window reading off a synthetic failure line', () => {

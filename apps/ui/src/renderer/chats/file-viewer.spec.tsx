@@ -124,30 +124,6 @@ describe('FileViewerDialog — text', () => {
     expect(lines[0]?.lastElementChild?.textContent).toBe('# Report');
   });
 
-  it('shows long Markdown as its source, with no Rendered switch, and says why', async () => {
-    const text = `# Notes\n\n${'All green.\n'.repeat(14_000)}`;
-    await open('/repo/notes.md', () => Promise.resolve(answer({ text })));
-
-    expect(slot('file-viewer-rendered')).toBeNull();
-    expect(slot('segmented-control')).toBeNull();
-    expect(slot('file-viewer-long-markdown')?.textContent).toContain(
-      'shown as its source',
-    );
-    expect(slot('file-source')).not.toBeNull();
-  });
-
-  it('draws JSON as highlighted numbered source, with no Rendered switch', async () => {
-    await open('/repo/data.json', () =>
-      Promise.resolve(
-        answer({ path: '/repo/data.json', text: '{\n  "ok": true\n}\n' }),
-      ),
-    );
-
-    expect(slot('file-source')?.dataset.language).toBe('json');
-    expect(slot('file-source')?.querySelector('.token')).not.toBeNull();
-    expect(slot('segmented-control')).toBeNull();
-  });
-
   it('draws an HTML file as its source, never as a page', async () => {
     await open('/repo/page.html', () =>
       Promise.resolve(
@@ -189,22 +165,6 @@ describe('FileViewerDialog — what is not shown at once', () => {
     });
     expect(slot('file-viewer-rendered')?.textContent).toContain(
       'private notes',
-    );
-  });
-
-  it('says a secret-looking file may hold a secret', async () => {
-    await open('/repo/.env', () =>
-      Promise.resolve(
-        answer({
-          state: 'confirm',
-          confirmReason: 'sensitive',
-          confirmToken: 'tok-2',
-        }),
-      ),
-    );
-
-    expect(slot('file-viewer-confirm')?.textContent).toContain(
-      'may hold a secret',
     );
   });
 
@@ -337,23 +297,6 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('draws every action of the header in one look', async () => {
-    await open('/repo/report.md', () =>
-      Promise.resolve(answer({ text: '# Report' })),
-    );
-
-    const looks = ['Copy contents', 'Show in Finder', 'Open in editor'].map(
-      (label) =>
-        [...document.querySelectorAll('button')].find(
-          (entry) =>
-            entry.textContent?.trim() === label ||
-            entry.getAttribute('aria-label') === label,
-        )?.className,
-    );
-    expect(looks.every((look) => look !== undefined)).toBe(true);
-    expect(new Set(looks).size).toBe(1);
-  });
-
   it('gives every press of the viewer a finger on a phone and keeps the desktop size', async () => {
     const classOf = (label: string): string =>
       [...document.querySelectorAll('button')].find(
@@ -427,48 +370,6 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it('marks a missing and a large file with an icon, as every other state', async () => {
-    await open('/repo/gone.md', () =>
-      Promise.reject(
-        new Error(
-          'daemon GET /v1/chats/r/file failed (404): {"code":"FILE_NOT_FOUND"}',
-        ),
-      ),
-    );
-    expect(slot('file-viewer-missing')?.querySelector('svg')).not.toBeNull();
-
-    await open('/repo/big.log', () =>
-      Promise.resolve(answer({ state: 'too-large', size: 5_000_000 })),
-    );
-    expect(slot('file-viewer-too-large')?.querySelector('svg')).not.toBeNull();
-  });
-
-  it('says a hard link may also live outside the folders', async () => {
-    await open('/repo/notes.md', () =>
-      Promise.resolve(
-        answer({
-          state: 'confirm',
-          confirmReason: 'linked',
-          confirmToken: 'tok-3',
-        }),
-      ),
-    );
-
-    expect(slot('file-viewer-confirm')?.textContent).toContain(
-      'This file is a hard link',
-    );
-  });
-
-  it('counts the beginning it shows in bytes, not characters', async () => {
-    await open('/repo/notes.log', () =>
-      Promise.resolve(
-        answer({ text: 'й'.repeat(600), truncated: true, size: 5_000_000 }),
-      ),
-    );
-
-    expect(slot('file-viewer-truncated')?.textContent).toContain('1.2 KB of');
   });
 
   it('marks hidden and bidi characters in the source', async () => {

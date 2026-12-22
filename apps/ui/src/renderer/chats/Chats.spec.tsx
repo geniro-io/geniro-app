@@ -20997,6 +20997,31 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     expect(container.textContent).toContain('no space left on device');
     expect(signInOnRow(container)).toBeNull();
   });
+
+  it('says why a refused sign-in went nowhere', async () => {
+    // A refusal never becomes a session, so the progress panel — which only
+    // exists once there is one — has nothing to show it in. Without the
+    // screen's own error slot the press is silent, which is the exact failure
+    // the panel was added to end.
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), authError(1)]);
+    cliAuthApi.startCliLogin.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/auth/login failed (400): this CLI has no account sign-in',
+      ),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await act(async () => {
+      signInOnRow(container)!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      );
+    });
+
+    expect(window.geniro.openInTerminal).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('this CLI has no account sign-in');
+  });
 });
 
 describe('Chats — the MCP read waits to be asked, on every chat', () => {

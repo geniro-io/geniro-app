@@ -2130,6 +2130,36 @@ describe("ApprovalCard — the agent's remembering options", () => {
     expect(onRespond).toHaveBeenLastCalledWith(true);
   });
 
+  it('answers no when Deny or an option that refuses is pressed', () => {
+    const refuse = {
+      ...SESSION,
+      id: 'reject-always',
+      label: 'Always refuse',
+      allow: false,
+    };
+    const press = (name: string): ReturnType<typeof vi.fn> => {
+      const onRespond = vi.fn();
+      const el = render(
+        <ApprovalCard
+          toolName="Bash"
+          input={{ command: 'npm test' }}
+          options={[refuse]}
+          verdict={null}
+          onRespond={onRespond}
+        />,
+      );
+      click(buttonNamed(el, name));
+      return onRespond;
+    };
+    expect(press('Deny')).toHaveBeenLastCalledWith(false);
+    expect(press('Always refuse')).toHaveBeenLastCalledWith(
+      false,
+      undefined,
+      undefined,
+      'reject-always',
+    );
+  });
+
   it('drops an option it cannot read rather than drawing a guessed one', () => {
     const el = render(
       <ApprovalCard

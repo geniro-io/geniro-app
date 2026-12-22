@@ -3043,12 +3043,11 @@ describe('Chats transcript auto-scroll', () => {
     expect(rowAfterLine(container)).not.toContain('read on the phone');
   });
 
-  it('opens a long thread on the first row no device has read, though the newest page starts far below it, and reads on without taking the reader along', async () => {
-    openAtSmallestPage();
-    const rows = Array.from({ length: SMALL_PAGE * 4 }, (_, seq) =>
-      msg(seq, 'assistant', `row ${seq}.`),
-    );
-    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: SMALL_PAGE }]);
+  /** Answers every read of a thread's rows from `rows`, page by page, as the daemon does; with `newestOnly`, a read below a row fails. */
+  const servePages = (
+    rows: readonly ChatItem[],
+    { newestOnly = false }: { newestOnly?: boolean } = {},
+  ): void => {
     api.listRunItems.mockImplementation(
       ({
         afterSeq = -1,
@@ -3061,6 +3060,9 @@ describe('Chats transcript auto-scroll', () => {
         limit?: number;
         take?: string;
       }) => {
+        if (newestOnly && Number.isFinite(beforeSeq)) {
+          return Promise.reject(new Error('unavailable'));
+        }
         const range = rows.filter(
           (row) => row.seq > afterSeq && row.seq < beforeSeq,
         );
@@ -3069,6 +3071,44 @@ describe('Chats transcript auto-scroll', () => {
         );
       },
     );
+  };
+
+  it('offers Retry when a thread did not open around its read position, reads nothing of it meanwhile, and opens it there on the press', async () => {
+    openAtSmallestPage();
+    const rows = Array.from({ length: SMALL_PAGE * 4 }, (_, seq) =>
+      msg(seq, 'assistant', `row ${seq}.`),
+    );
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: SMALL_PAGE }]);
+    servePages(rows, { newestOnly: true });
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const retry = (): HTMLButtonElement | null =>
+      container.querySelector('[data-slot="open-retry"]');
+    expect(retry()?.textContent).toBe('Retry');
+    await act(async () => {
+      emitItem(msg(rows.length, 'assistant', 'came live meanwhile'));
+    });
+    await settleReading();
+    expect(readsOf('r1')).toEqual([]);
+
+    servePages(rows);
+    await act(async () => {
+      retry()!.click();
+    });
+    await flushChats();
+
+    expect(rowAfterLine(container)).toContain(`row ${SMALL_PAGE + 1}.`);
+    expect(retry()).toBeNull();
+  });
+
+  it('opens a long thread on the first row no device has read, though the newest page starts far below it, and reads on without taking the reader along', async () => {
+    openAtSmallestPage();
+    const rows = Array.from({ length: SMALL_PAGE * 4 }, (_, seq) =>
+      msg(seq, 'assistant', `row ${seq}.`),
+    );
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: SMALL_PAGE }]);
+    servePages(rows);
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');
     expect(rowAfterLine(container)).toContain(`row ${SMALL_PAGE + 1}.`);

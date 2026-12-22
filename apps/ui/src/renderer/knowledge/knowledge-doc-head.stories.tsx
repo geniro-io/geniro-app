@@ -9,7 +9,7 @@ const meta: Meta<typeof KnowledgeDocHead> = {
   args: {
     document: aKnowledgeDocument(),
     place: { key: 'global', label: 'Global', kind: 'global' },
-    placeName: 'Global',
+    nameOf: () => 'Global',
     canExport: true,
     phone: false,
     waitingKind: null,
@@ -20,7 +20,7 @@ const meta: Meta<typeof KnowledgeDocHead> = {
     onExport: () => {},
     onArchive: () => {},
     onIndexed: () => {},
-    onDelete: async () => {},
+    onDelete: async () => null,
   },
 };
 
@@ -71,6 +71,27 @@ export const ChangedElsewhere: Story = {
       placeName="Global"
       phone={false}
       stale
+      busy={false}
+      formId="f"
+      isNew={false}
+      handle="release-checklist"
+      listToggle={null}
+      onCancel={() => {}}
+      onReload={() => {}}
+    />
+  ),
+};
+
+export const DeletedElsewhere: Story = {
+  render: () => (
+    <KnowledgeEditHead
+      title="Release checklist"
+      place={undefined}
+      placeKey="global"
+      placeName="Global"
+      phone={false}
+      stale={false}
+      gone
       busy={false}
       formId="f"
       isNew={false}

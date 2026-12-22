@@ -134,6 +134,7 @@ import { InterruptedSpendService } from './services/interrupted-spend.service';
 import { ItemCallIndexService } from './services/item-call-index.service';
 import { ItemSeqAllocator } from './services/item-seq.allocator';
 import { KnowledgeItemsService } from './services/knowledge-items.service';
+import { KnowledgeManageCard } from './services/knowledge-manage-card';
 import { LocalFileService } from './services/local-file.service';
 import { LocalImageService } from './services/local-image.service';
 import { McpGatewayDirectory } from './services/mcp-gateway-directory';
@@ -723,6 +724,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunGroupsService,
     SaveGroupCard,
     DeleteGroupCard,
+    KnowledgeManageCard,
     ShellOutputService,
     ItemSeqAllocator,
     RunWriteQueue,

@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import {
+  KnowledgeApproveSchema,
   KnowledgeCountsSchema,
   KnowledgeCreateSchema,
   KnowledgeDocumentSchema,
@@ -10,6 +11,9 @@ import {
   KnowledgeHeadSchema,
   KnowledgeListQuerySchema,
   KnowledgeListSchema,
+  KnowledgeMovePreviewQuerySchema,
+  KnowledgeMovePreviewSchema,
+  KnowledgeMoveSchema,
   KnowledgePatchSchema,
   KnowledgeRemovedSchema,
   KnowledgeRevisionDetailSchema,
@@ -17,6 +21,7 @@ import {
   KnowledgeRevisionRestoreSchema,
   KnowledgeRunSearchQuerySchema,
   KnowledgeRunSearchSchema,
+  KnowledgeShownSchema,
 } from '../knowledge.types';
 
 export class KnowledgeListQueryDto extends createZodDto(
@@ -63,6 +68,24 @@ export class KnowledgeRevisionListDto extends createZodDto(
 
 export class KnowledgeRevisionDetailDto extends createZodDto(
   KnowledgeRevisionDetailSchema,
+) {}
+
+export class KnowledgeMovePreviewQueryDto extends createZodDto(
+  KnowledgeMovePreviewQuerySchema,
+) {}
+
+export class KnowledgeMovePreviewDto extends createZodDto(
+  KnowledgeMovePreviewSchema,
+) {}
+
+export class MoveKnowledgeDto extends createZodDto(KnowledgeMoveSchema) {}
+
+export class ArchiveAndDeleteKnowledgeDto extends createZodDto(
+  KnowledgeShownSchema,
+) {}
+
+export class ApproveKnowledgeRevisionDto extends createZodDto(
+  KnowledgeApproveSchema,
 ) {}
 
 export class RestoreKnowledgeRevisionDto extends createZodDto(

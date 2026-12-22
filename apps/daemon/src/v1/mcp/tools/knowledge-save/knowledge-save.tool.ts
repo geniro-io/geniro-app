@@ -122,7 +122,9 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
     });
     return this.masked(
       knowledgeSaveResultText(outcome, elsewhere === true),
-      outcome.kind === 'refused' || outcome.kind === 'duplicate',
+      outcome.kind === 'refused' ||
+        outcome.kind === 'duplicate' ||
+        outcome.kind === 'moveInstead',
     );
   }
 }

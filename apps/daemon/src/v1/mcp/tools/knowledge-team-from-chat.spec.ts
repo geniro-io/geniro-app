@@ -39,6 +39,11 @@ const DOCUMENT = {
   reason: 'The user asked for it.',
 };
 
+/** A result without its line marking which document it speaks of, whose id is new on every run. */
+function unmarked(text: string): string {
+  return text.replace(/\nDocument #[0-9a-f]{8}\./, '');
+}
+
 describe("a team's knowledge from an ordinary chat", () => {
   let orm: MikroORM;
   let knowledge: KnowledgeService;
@@ -107,7 +112,7 @@ describe("a team's knowledge from an ordinary chat", () => {
     const answer = await tool.call(name, args, context);
     const [content] = answer.content;
     return {
-      text: content?.type === 'text' ? content.text : '',
+      text: unmarked(content?.type === 'text' ? content.text : ''),
       isError: answer.isError === true,
     };
   }

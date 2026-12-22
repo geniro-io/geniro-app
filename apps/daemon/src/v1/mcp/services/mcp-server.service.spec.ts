@@ -4340,7 +4340,7 @@ describe('McpServerService — the resource tools', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      fakeKnowledge(true).service,
       undefined,
       undefined,
       undefined,

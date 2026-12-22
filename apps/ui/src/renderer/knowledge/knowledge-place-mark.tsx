@@ -3,7 +3,11 @@ import { Globe } from 'lucide-react';
 import { AvatarStack } from '../components/member-avatar';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
-import { GLOBAL_PLACE, type KnowledgePlace } from './knowledge-text';
+import {
+  DELETED_MARK,
+  GLOBAL_PLACE,
+  type KnowledgePlace,
+} from './knowledge-text';
 
 const MAX_AVATARS = 3;
 
@@ -51,6 +55,22 @@ export function KnowledgePlaceGlyph({
   );
 }
 
+/** A deleted place's name, cut before its mark is. */
+export function DeletedPlaceName({
+  name,
+}: {
+  name: string;
+}): React.JSX.Element {
+  return (
+    <span className="flex min-w-0">
+      <span className="min-w-0 truncate">{name}</span>
+      <span data-slot="deleted-mark" className="shrink-0 whitespace-pre">
+        {DELETED_MARK}
+      </span>
+    </span>
+  );
+}
+
 /** Where a document is filed: its glyph and the place's name. */
 export function KnowledgePlaceMark({
   placeKey,
@@ -71,7 +91,11 @@ export function KnowledgePlaceMark({
         className,
       )}>
       <KnowledgePlaceGlyph placeKey={placeKey} place={place} />
-      <span className="min-w-0 truncate">{name}</span>
+      {place?.deletedName === undefined ? (
+        <span className="min-w-0 truncate">{name}</span>
+      ) : (
+        <DeletedPlaceName name={place.deletedName} />
+      )}
     </span>
   );
 }

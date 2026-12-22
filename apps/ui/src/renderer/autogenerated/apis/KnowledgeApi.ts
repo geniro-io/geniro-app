@@ -15,6 +15,8 @@
 
 import * as runtime from '../runtime';
 import type {
+  ApproveKnowledgeRevisionDto,
+  ArchiveAndDeleteKnowledgeDto,
   CreateKnowledgeDto,
   KnowledgeConfigAckDto,
   KnowledgeConfigDto,
@@ -23,16 +25,24 @@ import type {
   KnowledgeExportDto,
   KnowledgeHead,
   KnowledgeListDto,
+  KnowledgeMovePreviewDto,
   KnowledgeRemovedDto,
   KnowledgeRevisionDetailDto,
   KnowledgeRevisionListDto,
   KnowledgeRunSearchDto,
+  MoveKnowledgeDto,
   RestoreKnowledgeRevisionDto,
   UpdateKnowledgeDto,
 } from '../models/index';
 
 export interface KnowledgeApiApproveKnowledgeRevisionRequest {
     revisionId: string;
+    approveKnowledgeRevisionDto?: ApproveKnowledgeRevisionDto;
+}
+
+export interface KnowledgeApiArchiveAndDeleteKnowledgeRequest {
+    id: string;
+    archiveAndDeleteKnowledgeDto: ArchiveAndDeleteKnowledgeDto;
 }
 
 export interface KnowledgeApiArchiveKnowledgeRequest {
@@ -70,6 +80,17 @@ export interface KnowledgeApiListKnowledgeRevisionsRequest {
     id: string;
 }
 
+export interface KnowledgeApiMoveKnowledgeRequest {
+    id: string;
+    moveKnowledgeDto: MoveKnowledgeDto;
+}
+
+export interface KnowledgeApiPreviewKnowledgeMoveRequest {
+    id: string;
+    to: string;
+    handle?: string;
+}
+
 export interface KnowledgeApiReadKnowledgeRequest {
     id: string;
 }
@@ -94,6 +115,7 @@ export interface KnowledgeApiRestoreKnowledgeRevisionRequest {
 export interface KnowledgeApiSearchKnowledgeForRunRequest {
     runId: string;
     q?: string;
+    status?: SearchKnowledgeForRunStatusEnum;
 }
 
 export interface KnowledgeApiSearchOnlyKnowledgeRequest {
@@ -129,6 +151,8 @@ export class KnowledgeApi extends runtime.BaseAPI {
 
         const headerParameters: runtime.HTTPHeaders = {};
 
+        headerParameters['Content-Type'] = 'application/json';
+
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
             const tokenString = await token("bearer", []);
@@ -146,6 +170,7 @@ export class KnowledgeApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: requestParameters['approveKnowledgeRevisionDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);
@@ -156,6 +181,61 @@ export class KnowledgeApi extends runtime.BaseAPI {
      */
     async approveKnowledgeRevision(requestParameters: KnowledgeApiApproveKnowledgeRevisionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeDocumentDetailDto> {
         const response = await this.approveKnowledgeRevisionRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async archiveAndDeleteKnowledgeRaw(requestParameters: KnowledgeApiArchiveAndDeleteKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeRemovedDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling archiveAndDeleteKnowledge().'
+            );
+        }
+
+        if (requestParameters['archiveAndDeleteKnowledgeDto'] == null) {
+            throw new runtime.RequiredError(
+                'archiveAndDeleteKnowledgeDto',
+                'Required parameter "archiveAndDeleteKnowledgeDto" was null or undefined when calling archiveAndDeleteKnowledge().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/knowledge/{id}/archive-and-delete`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['archiveAndDeleteKnowledgeDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async archiveAndDeleteKnowledge(requestParameters: KnowledgeApiArchiveAndDeleteKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeRemovedDto> {
+        const response = await this.archiveAndDeleteKnowledgeRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -536,6 +616,121 @@ export class KnowledgeApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async moveKnowledgeRaw(requestParameters: KnowledgeApiMoveKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeHead>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling moveKnowledge().'
+            );
+        }
+
+        if (requestParameters['moveKnowledgeDto'] == null) {
+            throw new runtime.RequiredError(
+                'moveKnowledgeDto',
+                'Required parameter "moveKnowledgeDto" was null or undefined when calling moveKnowledge().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/knowledge/{id}/move`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['moveKnowledgeDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async moveKnowledge(requestParameters: KnowledgeApiMoveKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeHead> {
+        const response = await this.moveKnowledgeRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async previewKnowledgeMoveRaw(requestParameters: KnowledgeApiPreviewKnowledgeMoveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeMovePreviewDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling previewKnowledgeMove().'
+            );
+        }
+
+        if (requestParameters['to'] == null) {
+            throw new runtime.RequiredError(
+                'to',
+                'Required parameter "to" was null or undefined when calling previewKnowledgeMove().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['to'] != null) {
+            queryParameters['to'] = requestParameters['to'];
+        }
+
+        if (requestParameters['handle'] != null) {
+            queryParameters['handle'] = requestParameters['handle'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/knowledge/{id}/move-preview`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async previewKnowledgeMove(requestParameters: KnowledgeApiPreviewKnowledgeMoveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeMovePreviewDto> {
+        const response = await this.previewKnowledgeMoveRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async readKnowledgeRaw(requestParameters: KnowledgeApiReadKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeDocumentDetailDto>> {
         if (requestParameters['id'] == null) {
             throw new runtime.RequiredError(
@@ -785,6 +980,10 @@ export class KnowledgeApi extends runtime.BaseAPI {
             queryParameters['q'] = requestParameters['q'];
         }
 
+        if (requestParameters['status'] != null) {
+            queryParameters['status'] = requestParameters['status'];
+        }
+
         const headerParameters: runtime.HTTPHeaders = {};
 
         if (this.configuration && this.configuration.accessToken) {
@@ -975,3 +1174,11 @@ export const ListKnowledgeStatusEnum = {
     Archived: 'archived'
 } as const;
 export type ListKnowledgeStatusEnum = typeof ListKnowledgeStatusEnum[keyof typeof ListKnowledgeStatusEnum];
+/**
+ * @export
+ */
+export const SearchKnowledgeForRunStatusEnum = {
+    Active: 'active',
+    Archived: 'archived'
+} as const;
+export type SearchKnowledgeForRunStatusEnum = typeof SearchKnowledgeForRunStatusEnum[keyof typeof SearchKnowledgeForRunStatusEnum];

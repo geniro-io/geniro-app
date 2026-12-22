@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { Run } from '../../runs/entity/run.entity';
 import type { Team } from '../teams.types';
 import { runTeamHashOf } from '../utils/team-snapshot';
@@ -37,7 +39,16 @@ const team: Team = {
   trigger: { memberId: 'lead' },
 } as unknown as Team;
 
-function build(run: Partial<Run> = {}, ofTeam: Team = team, onMember = 1) {
+const everyRunOwned = {
+  assertOwns: () => undefined,
+} as unknown as ProfileIdentityService;
+
+function build(
+  run: Partial<Run> = {},
+  ofTeam: Team = team,
+  onMember = 1,
+  profiles = everyRunOwned,
+) {
   const stored = {
     id: 'run-1',
     teamId: 'builders',
@@ -79,6 +90,7 @@ function build(run: Partial<Run> = {}, ofTeam: Team = team, onMember = 1) {
         getConfig: () => ({ configDir: { unavailableReason: profileReason } }),
       }),
     } as unknown as AgentAdapterRegistry,
+    profiles,
   );
   return {
     service,
@@ -178,6 +190,26 @@ describe('RunMemberSettingsService', () => {
       }),
     ).rejects.toMatchObject({ code: 'NODE_NOT_FOUND' });
     expect(t.changeRunTeam).not.toHaveBeenCalled();
+  });
+
+  it('refuses a run copied in from another profile even when the request would change nothing', async () => {
+    const profiles = profileOwning('own-profile');
+    await profiles.ownId();
+    const t = build({ profileId: 'another-profile' }, team, 1, profiles);
+
+    await expect(
+      t.service.change('run-1', 'lead', {
+        agent: 'claude',
+        model: 'opus',
+        effort: null,
+        configDir: null,
+      }),
+    ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
+    await expect(
+      t.service.changeAutoCompact('run-1', 'lead', {
+        autoCompactPercent: null,
+      }),
+    ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
   });
 
   it('refuses a profile for a CLI that cannot take one', async () => {

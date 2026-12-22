@@ -8,6 +8,7 @@ import {
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { assertTeamRun } from '../../agents/utils/run-kind';
@@ -51,6 +52,7 @@ export class RunMemberSettingsService {
     private readonly executor: TeamExecutorService,
     private readonly health: TeamHealthService,
     private readonly adapters: AgentAdapterRegistry,
+    private readonly profiles: ProfileIdentityService,
   ) {}
 
   async change(
@@ -123,6 +125,7 @@ export class RunMemberSettingsService {
   ): Promise<{ run: Run; team: Team; member: TeamMember }> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    this.profiles.assertOwns(run);
     if (run.archivedAt !== null) {
       throw new ConflictException(
         'RUN_ARCHIVED',

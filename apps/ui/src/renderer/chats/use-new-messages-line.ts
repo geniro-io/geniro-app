@@ -31,6 +31,7 @@ import {
   restoreReadingPlace,
 } from './reading-anchor';
 import { keepReadingPlace } from './reading-places';
+import { isUncovered } from './reading-surface';
 import { isScrolledToBottom } from './scroll-follow';
 import {
   entryStartSeq,
@@ -43,6 +44,9 @@ const SEEN_SETTLE_MS = 200;
 
 /** What only the reader's own hand does to the transcript; a scroll alone may be the app following its tail. */
 const READER_MOVES = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
+
+/** What can bring a covered or panned-away chat into sight: the close of what covered it, a press on its window, a pan of the canvas. */
+const MAY_UNCOVER = ['pointerup', 'keyup', 'wheel'] as const;
 
 export const NEW_MESSAGES_MARGIN_PX = 8;
 
@@ -299,7 +303,7 @@ export function useNewMessagesLine({
       activeRunId,
       isScrolledToBottom(scroller) ? null : readReadingPlace(scroller),
     );
-    if (seq < 0 || catchingUp || !isWindowWatched()) {
+    if (seq < 0 || catchingUp || !isWindowWatched() || !isUncovered(scroller)) {
       return;
     }
     const read = readHereRef.current;
@@ -517,22 +521,43 @@ export function useNewMessagesLine({
     const onReaderMove = (): void => {
       readerMovedRef.current = true;
     };
+    const onPress = (): void => {
+      meter.cancel();
+      noteSeen();
+    };
+    // Every letter typed would measure the transcript under a long reply.
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key.length > 1) {
+        onPress();
+      } else {
+        meter.flush();
+      }
+    };
     scroller.addEventListener('scroll', onScroll, { passive: true });
     for (const kind of READER_MOVES) {
       scroller.addEventListener(kind, onReaderMove, { passive: true });
     }
-    window.addEventListener('pointerdown', meter.flush, { capture: true });
-    window.addEventListener('keydown', meter.flush, { capture: true });
+    window.addEventListener('pointerdown', onPress, { capture: true });
+    window.addEventListener('keydown', onKey, { capture: true });
+    for (const kind of MAY_UNCOVER) {
+      window.addEventListener(kind, meter.schedule, {
+        capture: true,
+        passive: true,
+      });
+    }
     return () => {
       scroller.removeEventListener('scroll', onScroll);
       for (const kind of READER_MOVES) {
         scroller.removeEventListener(kind, onReaderMove);
       }
-      window.removeEventListener('pointerdown', meter.flush, { capture: true });
-      window.removeEventListener('keydown', meter.flush, { capture: true });
+      window.removeEventListener('pointerdown', onPress, { capture: true });
+      window.removeEventListener('keydown', onKey, { capture: true });
+      for (const kind of MAY_UNCOVER) {
+        window.removeEventListener(kind, meter.schedule, { capture: true });
+      }
       meter.cancel();
     };
-  }, [activeRunId, threadOpening, dropReadLine]);
+  }, [activeRunId, threadOpening, dropReadLine, noteSeen]);
   // A layout cleanup, as the hold's: the thread left is written before the
   // next thread's landing notes what it shows.
   useLayoutEffect(() => {

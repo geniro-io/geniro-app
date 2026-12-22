@@ -79,6 +79,7 @@ import {
   revealInspectorTab,
   setInspectorOpen,
 } from './panel-flags';
+import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { FRAME_GESTURE_EVENT, TOUCH_SETTLE_MS } from './scroll-follow';
@@ -1182,6 +1183,9 @@ const retractNotification = vi.fn(() => Promise.resolve());
 beforeEach(() => {
   forgetReadingPlaces();
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  // jsdom lays nothing out: every transcript stands in sight unless a test covers it.
+  document.elementFromPoint = () =>
+    document.querySelector('[data-slot="transcript"]');
   // The composer's queues persist in localStorage (`queued-message-store.ts`),
   // and every spec here reuses the same run ids — so a queue one test left
   // behind would be drained into the next one's run.
@@ -2818,6 +2822,15 @@ describe('Chats transcript auto-scroll', () => {
     });
   };
 
+  /** Long enough for a scroll to settle and for a held report to go out. */
+  const flushReadReports = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, READ_REPORT_EVERY_MS + 300);
+      });
+    });
+  };
+
   /** Opens a thread in a window nobody watches, so nothing in it is read. */
   const showUnread = async (
     container: HTMLElement,
@@ -2941,6 +2954,55 @@ describe('Chats transcript auto-scroll', () => {
     expect(readsOf('r1')).toEqual([]);
 
     await watchWindow(true);
+
+    expect(readsOf('r1')).toEqual([1]);
+  });
+
+  it('reads nothing under a window or a dialog that covers it, and reads what stands there once it is gone', async () => {
+    api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(readsOf('r1')).toEqual([1]);
+    const inSight = document.elementFromPoint;
+    document.elementFromPoint = () => document.body;
+    await act(async () => {
+      emitItem(msg(2, 'assistant', 'came under a dialog'));
+    });
+    const press = async (type: 'keydown' | 'keyup'): Promise<void> => {
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent(type, { key: 'Escape' }));
+      });
+    };
+    await press('keydown');
+    await flushReadReports();
+    expect(readsOf('r1')).toEqual([1]);
+
+    document.elementFromPoint = inSight;
+    await press('keyup');
+    await flushReadReports();
+
+    expect(readsOf('r1')).toEqual([1, 2]);
+  });
+
+  it('reads what is in sight at the press that leaves it, though nothing had measured it since it came into sight', async () => {
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat' },
+    ]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read at a glance'),
+    ]);
+    const inSight = document.elementFromPoint;
+    document.elementFromPoint = () => null;
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    expect(readsOf('r1')).toEqual([]);
+
+    document.elementFromPoint = inSight;
+    await act(async () => {
+      window.dispatchEvent(new Event('pointerdown'));
+    });
 
     expect(readsOf('r1')).toEqual([1]);
   });

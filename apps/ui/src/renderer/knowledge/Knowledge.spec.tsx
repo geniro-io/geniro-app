@@ -1816,7 +1816,13 @@ describe('Knowledge — moving a document from its form', () => {
   });
 
   it('checks again when the project it was going to is gone', async () => {
-    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.previewKnowledgeMove
+      .mockResolvedValueOnce(movePreview())
+      .mockRejectedValue(
+        new Error(
+          'daemon GET /v1/knowledge/d1/move-preview failed (400): {"code":"NO_PROJECT","message":"no project p2"}',
+        ),
+      );
     knowledgeApi.moveKnowledge.mockRejectedValue(
       new Error(
         'daemon POST /v1/knowledge/d1/move failed (400): {"code":"NO_PROJECT","message":"no project p2"}',
@@ -1833,6 +1839,10 @@ describe('Knowledge — moving a document from its form', () => {
       'This changed meanwhile: look again, then save.',
     );
     expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+    expect(pane(el).textContent).toContain(
+      'That place no longer exists. Pick another one.',
+    );
+    expect(pane(el).textContent).not.toContain('no project p2');
   });
 
   it('checks again when the daemon says what the move changes is different now', async () => {

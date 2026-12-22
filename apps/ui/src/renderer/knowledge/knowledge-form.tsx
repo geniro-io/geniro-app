@@ -13,7 +13,7 @@ import { FieldError } from '../components/ui/input';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
-import { describeDaemonError } from '../daemon-api';
+import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import { formatBytes } from '../format-bytes';
 import {
   KnowledgeMoveChecking,
@@ -53,6 +53,14 @@ export type KnowledgeMoveState =
       | { phase: 'ready'; preview: KnowledgeMovePreviewDto }
     ))
   | null;
+
+/** Why the check failed: a place deleted meanwhile is said in words, never by its id. */
+function checkFailureReason(err: unknown): string {
+  const code = daemonErrorCode(err);
+  return code === 'NO_PROJECT' || code === 'NO_TEAM'
+    ? 'That place no longer exists. Pick another one.'
+    : describeDaemonError(err);
+}
 
 /**
  * Whether Save may send the move the fields ask for: the preview it was
@@ -141,7 +149,7 @@ function MovePreviewField({
               to,
               handle: named,
               phase: 'failed',
-              reason: describeDaemonError(err),
+              reason: checkFailureReason(err),
             });
           }
         });

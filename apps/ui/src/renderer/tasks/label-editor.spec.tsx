@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { Dialog } from '../components/ui/dialog';
 import { LabelEditor } from './label-editor';
 
@@ -19,6 +20,7 @@ const openRoot = mountRoots();
 function editor(
   labels: string[],
   suggestions: readonly string[] = [],
+  alwaysAdding = false,
 ): {
   el: HTMLDivElement;
   onChange: ReturnType<typeof vi.fn>;
@@ -31,6 +33,7 @@ function editor(
         labels={labels}
         suggestions={suggestions}
         onChange={onChange}
+        alwaysAdding={alwaysAdding}
       />,
     );
   });
@@ -173,6 +176,78 @@ describe('LabelEditor', () => {
     const { el } = editor(Array.from({ length: 20 }, (_, i) => `label-${i}`));
 
     expect(addButton(el)).toBeUndefined();
+  });
+
+  describe('as a menu opened to pick', () => {
+    const offered = (el: HTMLElement): string[] =>
+      [...el.querySelectorAll('[aria-label^="Add label "]')].map((node) =>
+        node.getAttribute('aria-label')!.slice('Add label '.length),
+      );
+
+    it('has the field and the existing labels there at once, without + Label', () => {
+      const { el } = editor(['design'], ['bug', 'design'], true);
+
+      expect(document.activeElement).toBe(field(el));
+      expect(offered(el)).toEqual(['bug']);
+      expect(addButton(el)).toBeUndefined();
+    });
+
+    it('keeps the field after a typed label is added', () => {
+      const { el, onChange } = editor([], [], true);
+      act(() => {
+        type(field(el), 'infra');
+      });
+
+      act(() => {
+        field(el).dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
+
+      expect(onChange).toHaveBeenCalledWith(['infra']);
+      expect(field(el).value).toBe('');
+    });
+
+    it.each([
+      ['clears a typed draft and keeps the Escape', 'oops', true],
+      ['leaves the Escape to the menu with nothing typed', '', false],
+    ])('%s', (_case, typed, taken) => {
+      const { el } = editor([], [], true);
+      act(() => {
+        type(field(el), typed);
+      });
+      const escape = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        field(el).dispatchEvent(escape);
+      });
+
+      expect(escape.defaultPrevented).toBe(taken);
+      expect(field(el).value).toBe('');
+    });
+
+    it('offers nothing past the daemon’s cap', () => {
+      const { el } = editor(
+        Array.from({ length: 20 }, (_, i) => `label-${i}`),
+        ['bug'],
+        true,
+      );
+
+      expect(field(el)).toBeNull();
+      expect(offered(el)).toEqual([]);
+    });
+
+    it('does not raise the keyboard over the list on a phone', () => {
+      stubPhoneViewport();
+      const { el } = editor([], ['bug'], true);
+
+      expect(document.activeElement).not.toBe(field(el));
+      expect(offered(el)).toEqual(['bug']);
+    });
   });
 
   describe('the labels this board already uses', () => {

@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { LiveInput } from '../components/live-text-fields';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { TaskLabel, TaskLabelRemove } from './task-chip';
 import { labelDotClass } from './task-labels';
 
@@ -35,6 +36,7 @@ export function LabelEditor({
   labels,
   suggestions = [],
   onChange,
+  alwaysAdding = false,
 }: {
   labels: string[];
   /**
@@ -47,9 +49,21 @@ export function LabelEditor({
    */
   suggestions?: readonly string[];
   onChange: (next: string[]) => void;
+  /** A menu that is opened to pick: the field and the existing labels are there at once, not behind "+ Label". */
+  alwaysAdding?: boolean;
 }): React.JSX.Element {
-  const [adding, setAdding] = useState(false);
+  const [pressed, setAdding] = useState(false);
+  const adding = alwaysAdding || pressed;
+  const phone = useNarrowViewport();
   const draft = useOwnLiveValue('');
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // A popover is shown after its content mounts, so `autoFocus` would miss.
+    // A phone's keyboard would cover the list it opened to show.
+    if (alwaysAdding && !phone) {
+      field.current?.focus();
+    }
+  }, []);
 
   const add = (value: string): void => {
     // Silently ignoring a duplicate rather than refusing it: the label is
@@ -94,8 +108,9 @@ export function LabelEditor({
 
       {labels.length >= LABELS_MAX ? null : adding ? (
         <LiveInput
+          ref={field}
           text={draft}
-          autoFocus
+          autoFocus={!alwaysAdding}
           maxLength={LABEL_MAX}
           aria-label="New label"
           className="w-32 text-xs"
@@ -106,6 +121,9 @@ export function LabelEditor({
               commit();
             }
             if (event.key === 'Escape') {
+              if (alwaysAdding && draft.get() === '') {
+                return;
+              }
               // Escape ABANDONS rather than commits — the blur that follows
               // would otherwise add the very label the user just backed out of.
               //
@@ -139,7 +157,7 @@ export function LabelEditor({
           `w-full` puts them on their own line: the parent wraps, so without it
           they trail the input and the group reads as more of the card's own
           labels rather than as a set to choose from. */}
-      {adding ? (
+      {adding && labels.length < LABELS_MAX ? (
         <LabelSuggestions
           labels={labels}
           suggestions={suggestions}

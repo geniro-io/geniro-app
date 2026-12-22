@@ -116,6 +116,7 @@ export function TaskPropertyChips({
         name="Labels"
         icon={<Tag className="size-3.5" aria-hidden />}>
         <LabelEditor
+          alwaysAdding
           labels={value.labels}
           suggestions={knownLabels}
           onChange={(labels) => {

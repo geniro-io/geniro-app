@@ -458,12 +458,6 @@ describe('the properties a draft carries', () => {
     typeTitle('Half a thought');
 
     openChip('Labels');
-    const addLabel = [...document.body.querySelectorAll('button')].find(
-      (node) => node.textContent?.trim() === 'Label',
-    ) as HTMLButtonElement;
-    act(() => {
-      addLabel.click();
-    });
     const field = document.body.querySelector(
       'input[aria-label="New label"]',
     ) as HTMLInputElement;
@@ -481,6 +475,18 @@ describe('the properties a draft carries', () => {
     expect(
       document.body.querySelector('input[aria-label="New label"]'),
     ).toBeNull();
+  });
+
+  it('offers the board’s labels as soon as the Labels menu opens', () => {
+    open({ knownLabels: ['bug', 'backend'] });
+
+    openChip('Labels');
+
+    expect(
+      [...document.body.querySelectorAll('[aria-label^="Add label "]')].map(
+        (node) => node.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Add label bug', 'Add label backend']);
   });
 });
 

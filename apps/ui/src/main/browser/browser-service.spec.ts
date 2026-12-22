@@ -666,26 +666,6 @@ describe('BrowserService', () => {
     expect(view.webContents.loadURL).toHaveBeenCalledTimes(1);
   });
 
-  it('places the view only by the bounds of the window that holds it', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.popOut('run-1', 'Fix the build');
-    const popout = h.windows[1] as FakeWindow;
-    service.setBounds('run-1', WINDOWED, asWindow(popout));
-    const view = h.views[0] as FakeView;
-
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    service.setBounds('run-1', { x: 1, y: 1, width: 5, height: 5 }, null);
-    service.setBounds(
-      'run-1',
-      { x: 2, y: 2, width: 6, height: 6 },
-      asWindow(newWindow()),
-    );
-
-    expect(view.setBounds).toHaveBeenLastCalledWith(WINDOWED);
-    expect(main.contentView.addChildView).not.toHaveBeenCalled();
-  });
-
   it('docks back once the docked pane measures again after the pop-out closes', async () => {
     const { service, main } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });

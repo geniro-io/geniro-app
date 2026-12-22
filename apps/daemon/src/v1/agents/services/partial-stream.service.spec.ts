@@ -1260,4 +1260,14 @@ describe('PartialStreamService — a tool call being WRITTEN', () => {
     service.append(RUN, OWNER, null, 'Here it is.');
     expect(last().composingTool).toBeNull();
   });
+
+  it('is cleared when the turn ends', () => {
+    // A composition left standing would keep a skeleton on screen under a
+    // settled chat, exactly as an open reasoning stretch once kept a ticking
+    // "Thinking…" row there.
+    open();
+    published.length = 0;
+    service.clearRun(RUN);
+    expect(last().composingTool).toBeNull();
+  });
 });

@@ -6,7 +6,9 @@ import {
   type StartTimeProbe,
 } from '../../../utils/process-identity';
 import {
+  type ChildJournal,
   clearChildJournal,
+  currentChildJournal,
   type JournaledChild,
   type JournaledCommandGroups,
   readChildJournal,
@@ -16,7 +18,8 @@ import type { RecordedGroup } from '../utils/process-descendants';
 
 /**
  * Stops the groups a dead CLI's commands ran in, under the live rules
- * (`RunProcessReaper.stopLeftGroups`). Never throws.
+ * (`RunProcessReaper.stopLeftGroups`). Never throws; resolves null when it
+ * could not act, so the record is kept for the next launch.
  */
 export type LeftGroupStop = (
   runId: string,
@@ -28,6 +31,7 @@ export interface StrandedChildReaperOptions {
   startTimes?: StartTimeProbe;
   killGroup?: (pid: number, signal: NodeJS.Signals) => void;
   logger?: { log(msg: string): void; warn(msg: string): void };
+  journal?: () => ChildJournal | null;
 }
 
 /**
@@ -56,6 +60,7 @@ export class StrandedChildReaper {
   private readonly logger: NonNullable<StrandedChildReaperOptions['logger']>;
   private readonly startTimes: StartTimeProbe;
   private readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
+  private readonly journal: () => ChildJournal | null;
 
   constructor(
     private readonly journalPath: string,
@@ -68,10 +73,12 @@ export class StrandedChildReaper {
       options.killGroup ??
       ((pid, signal) =>
         killProcessGroup(pid, signal, () => process.kill(pid, signal)));
+    this.journal = options.journal ?? currentChildJournal;
   }
 
   /**
-   * Reap, and clear the journal. Returns the groups actually signalled, so the
+   * Reap, and clear the journal of all but the command groups whose stop has
+   * not run yet. Returns the groups actually signalled, so the
    * boot log can say what it did rather than that it ran.
    */
   reap(): JournaledChild[] {
@@ -103,7 +110,6 @@ export class StrandedChildReaper {
     const left = journal.commandGroups ?? [];
     if (journal.children.length === 0) {
       this.stopLeftCommands(left);
-      clearChildJournal(this.journalPath);
       return [];
     }
 
@@ -130,7 +136,6 @@ export class StrandedChildReaper {
       );
     }
     this.stopLeftCommands(left);
-    clearChildJournal(this.journalPath);
     return stranded;
   }
 
@@ -141,12 +146,21 @@ export class StrandedChildReaper {
    * the process table, and the boot must not wait on either.
    */
   private stopLeftCommands(left: readonly JournaledCommandGroups[]): void {
+    const journal = left.length === 0 ? null : this.journal();
+    if (journal === null) {
+      clearChildJournal(this.journalPath);
+    }
     for (const entry of left) {
       const runId = entry.runId ?? 'untagged';
+      const release = journal?.carryCommandGroups(entry);
       this.logger.log(
         `stopping what ${entry.groups.length} command group(s) of run ${runId}'s agent (pid ${entry.cliPid}) left running at a previous daemon launch`,
       );
-      void this.stopLeftGroups(runId, entry.groups);
+      void this.stopLeftGroups(runId, entry.groups).then((stopped) => {
+        if (stopped !== null) {
+          release?.();
+        }
+      });
     }
   }
 }

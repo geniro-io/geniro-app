@@ -21,7 +21,7 @@ export interface ThreadIdentity extends ThreadLabelsView {
   title: string;
   face: ThreadFaceLook;
   pullRequest: ThreadPullRequest | null;
-  /** Where its board card's run works (`RunDto.workplace`), for a head with the thread's chat under it. */
+  /** Where its board card's run works (`RunDto.workplace`). */
   workplace: TaskRunPlace | null;
 }
 

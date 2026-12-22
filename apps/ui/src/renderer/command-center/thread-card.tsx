@@ -85,7 +85,7 @@ export interface ThreadCardProps {
   /** The thread's latest message, as the thread list previews it. */
   lastMessage: string | null;
   boardCard: ThreadCardBoardCard | null;
-  /** Where its board card's run works, which only the head over its opened chat says. */
+  /** Where its board card's run works. */
   workplace?: TaskRunPlace | null;
   /** Whole days nobody has touched it, once it counts as idle; else null. */
   idleDays: number | null;
@@ -399,8 +399,9 @@ function ThreadTitle({
  * lines, then an ellipsis, unless `wrapTitle` is off), and one chip line —
  * the state, the agent or team, the pull request and the board card. The
  * project is not a chip: the block it stands in names it. A head that never
- * wraps its title keeps one chip line too, and leaves out whole the chips that
- * do not fit. `aside` is drawn at the end of the head.
+ * wraps its title keeps one chip line too, as does one that says a workplace
+ * on a phone, and leaves out whole the chips that do not fit. `aside` is drawn
+ * at the end of the head.
  */
 export function ThreadCardHead({
   slot,
@@ -448,6 +449,8 @@ export function ThreadCardHead({
         className={cn(
           'flex min-w-0 flex-wrap items-center gap-[5px]',
           !wrapTitle && 'h-[18px] overflow-hidden',
+          identity.workplace !== null &&
+            'max-sm:h-[18px] max-sm:overflow-hidden',
         )}>
         {status === null ? null : (
           <ThreadStatusChip
@@ -522,6 +525,7 @@ export function ThreadCard({
   note,
   lastMessage,
   boardCard,
+  workplace = null,
   idleDays,
   lastAt,
   now,
@@ -547,6 +551,7 @@ export function ThreadCard({
     agentLabel,
     isTeam,
     boardCard,
+    workplace,
     project,
     projectColor,
   });

@@ -16,13 +16,10 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { listenerPids, slotPorts } from '../lib.mjs';
-
 const BOOT = fileURLToPath(new URL('../boot.mjs', import.meta.url));
 
 const APP = `
-const { createServer } = require('node:http');
-createServer((_request, response) => response.writeHead(503).end()).listen(Number(process.env.GENIRO_PORT), '127.0.0.1');
+require('node:fs').writeFileSync(process.env.APP_PID, String(process.pid));
 setTimeout(() => process.exit(0), 120000);
 `;
 
@@ -36,17 +33,30 @@ if [ -e "$PS_DIES" ]; then rm "$PS_DIES"; kill -INT $$; fi
 exec /bin/ps "$@"
 `;
 
-const freeSlot = () => {
-  for (let slot = 9; slot >= 0; slot--) {
-    const { daemon, cdp } = slotPorts(slot);
-    if (listenerPids(daemon).length === 0 && listenerPids(cdp).length === 0) {
-      return slot;
-    }
+/**
+ * `lsof` whose every port listener is the fake app, so no real port is taken:
+ * the test holds on a Mac whose stands fill all ten slots.
+ */
+const LSOF = `#!/bin/sh
+case "$*" in
+  *-iTCP:*)
+    pid=$(cat "$APP_PID" 2>/dev/null)
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && echo "$pid" && exit 0
+    ;;
+esac
+exit 1
+`;
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
-  throw new Error('every stand port slot is taken');
 };
 
-/** A linked git worktree holding just what boot.mjs checks, with an "app" that only listens on the daemon port. */
+/** A linked git worktree holding just what boot.mjs checks, with an "app" that only stays up. */
 function fakeWorktree(temp) {
   const main = join(temp, 'repo');
   const worktree = join(temp, 'wt');
@@ -109,24 +119,23 @@ const until = async (what, probe) => {
 describe('a boot that is interrupted', () => {
   let temp;
   let worktree;
+  let appPidFile;
   const boots = [];
   const appPids = new Set();
 
   before(() => {
     temp = realpathSync(mkdtempSync(join(tmpdir(), 'boot-interrupt-')));
     worktree = fakeWorktree(temp);
+    appPidFile = join(temp, 'app.pid');
     mkdirSync(join(temp, 'bin'));
     writeFileSync(join(temp, 'bin', 'ps'), PS, { mode: 0o755 });
+    writeFileSync(join(temp, 'bin', 'lsof'), LSOF, { mode: 0o755 });
   });
 
   after(() => {
     for (const boot of boots) boot.kill('SIGKILL');
     for (const pid of appPids) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+      if (alive(pid)) process.kill(pid, 'SIGKILL');
     }
     rmSync(temp, { recursive: true, force: true });
   });
@@ -136,17 +145,18 @@ describe('a boot that is interrupted', () => {
     ['SIGTERM', 'SIGTERM', false],
   ]) {
     it(`stops the app it started and records the launch as failed on ${name}`, async () => {
-      const slot = freeSlot();
-      const port = slotPorts(slot).daemon;
       const psFlag = join(temp, 'ps-dies');
+      rmSync(appPidFile, { force: true });
+      rmSync(psFlag, { force: true });
       const boot = spawn(
         process.execPath,
-        [BOOT, worktree, '--slot', String(slot), '--no-build'],
+        [BOOT, worktree, '--slot', '9', '--no-build'],
         {
           env: {
             ...process.env,
             TMPDIR: temp,
             PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
+            APP_PID: appPidFile,
             PS_DIES: psFlag,
           },
           stdio: ['ignore', 'pipe', 'inherit'],
@@ -159,15 +169,16 @@ describe('a boot that is interrupted', () => {
         boot.on('exit', (code, sig) => done({ code, sig })),
       );
       await until(
-        `the app on port ${port}`,
-        () => listenerPids(port).length > 0,
+        'the app',
+        () => existsSync(appPidFile) && readFileSync(appPidFile, 'utf8') !== '',
       );
-      for (const pid of listenerPids(port)) appPids.add(pid);
+      const app = Number(readFileSync(appPidFile, 'utf8'));
+      appPids.add(app);
       if (psDies) writeFileSync(psFlag, '');
       boot.kill(signal);
 
       assert.deepEqual(await exited, { code: 1, sig: null });
-      assert.deepEqual(listenerPids(port), []);
+      assert.equal(alive(app), false);
       assert.equal(existsSync(psFlag), false);
       const printed = JSON.parse(out.trim().split('\n').at(-1));
       assert.equal(printed.error, `interrupted by ${signal}`);

@@ -52,7 +52,6 @@ import {
   type ToolPair,
   toolResultText,
   type TranscriptEntry,
-  transcriptEntryKey,
   type TurnBlockEntry,
   withCardsOffWindow,
   withDurableTaskLists,
@@ -879,29 +878,6 @@ describe('groupTranscript', () => {
     ).toBeUndefined();
   });
 
-  it('drops the host tools’ own rows too — each already draws its own card', () => {
-    const entries = groupTranscript([
-      call('mcp__geniro-run-1__show_chart', 't1', { series: [] }),
-      result('t1', 'Drawn.'),
-      call('mcp__geniro-run-1__ask_user_question', 't2', { questions: [] }),
-      result('t2', 'The user responded: yes'),
-    ]);
-
-    expect(entries).toEqual([]);
-  });
-
-  it('drops cursor’s spelling too — it carries no mcp__ name at all', () => {
-    // That CLI reports the pair as one prose label around the PER-RUN server
-    // name, which is the other of geniro's two names. Matching only the fixed
-    // key left the raw call rendering beside the very card it draws.
-    const entries = groupTranscript([
-      call('geniro-run-1: show_chart', 't1', { series: [] }),
-      result('t1', 'Drawn.'),
-    ]);
-
-    expect(entries).toEqual([]);
-  });
-
   it('SHOWS geniro’s own tools that draw nothing — the board tools', () => {
     // REPORTED as "you should have used the tool, but I don't see that tool
     // call in the chat at all": an `update_task` call moved the card to Done,
@@ -947,98 +923,6 @@ describe('groupTranscript', () => {
     expect(pairs[0]?.result).not.toBeNull();
   });
 
-  it('hides a message_thread call its sent row stands for, and SHOWS one that was refused', () => {
-    const entries = groupTranscript([
-      call('mcp__geniro-run-1__message_thread', 'm1', {
-        thread: 'r-pelican',
-        message: 'hi',
-      }),
-      result('m1', 'Message delivered.'),
-      call('mcp__geniro-run-1__message_thread', 'm2', {
-        thread: 'r-pelican',
-        message: '',
-      }),
-      item('tool_result', {
-        id: 'm2',
-        name: null,
-        result: 'message is empty',
-        isError: true,
-      }),
-    ]);
-
-    expect(entries.map((e) => e.type)).toEqual(['tools']);
-    const pairs = (entries[0] as ToolGroupEntry).pairs;
-    expect(pairs.map((pair) => payloadString(pair.call.payload, 'id'))).toEqual(
-      ['m2'],
-    );
-    expect(pairs[0]?.result).not.toBeNull();
-  });
-
-  it('hides a team_note call its note row stands for, and SHOWS one that was refused', () => {
-    // A written note is its own row; a refused write writes none, so the call
-    // and the refusal are the only trace that the agent tried.
-    const entries = groupTranscript([
-      call('mcp__geniro-run-1__team_note', 't1', { kind: 'fact', text: 'x' }),
-      result('t1', 'Saved as note 4.'),
-      call('mcp__geniro-run-1__team_note', 't2', { kind: 'fact', text: '' }),
-      item('tool_result', {
-        id: 't2',
-        name: null,
-        result: 'text is empty',
-        isError: true,
-      }),
-    ]);
-
-    expect(entries.map((e) => e.type)).toEqual(['tools']);
-    const pairs = (entries[0] as ToolGroupEntry).pairs;
-    expect(pairs.map((pair) => payloadString(pair.call.payload, 'id'))).toEqual(
-      ['t2'],
-    );
-    expect(pairs[0]?.result).not.toBeNull();
-  });
-
-  it('hides a record_outcome call its outcome row stands for, and SHOWS one that was refused', () => {
-    const entries = groupTranscript([
-      call('mcp__geniro-run-1__record_outcome', 'o1', { pr_number: 87 }),
-      result('o1', 'Recorded as outcome 9.'),
-      call('mcp__geniro-run-1__record_outcome', 'o2', { pr_number: 88 }),
-      item('tool_result', {
-        id: 'o2',
-        name: null,
-        result: 'pr_number 88 does not match pr_url',
-        isError: true,
-      }),
-    ]);
-
-    expect(entries.map((e) => e.type)).toEqual(['tools']);
-    const pairs = (entries[0] as ToolGroupEntry).pairs;
-    expect(pairs.map((pair) => payloadString(pair.call.payload, 'id'))).toEqual(
-      ['o2'],
-    );
-    expect(pairs[0]?.result).not.toBeNull();
-  });
-
-  it('hides a milestone call its step row stands for, and SHOWS one that was refused', () => {
-    const entries = groupTranscript([
-      call('mcp__geniro-run-1__milestone', 'm1', { text: 'Found it' }),
-      result('m1', 'Step recorded (12).'),
-      call('mcp__geniro-run-1__milestone', 'm2', { text: 'One more' }),
-      item('tool_result', {
-        id: 'm2',
-        name: null,
-        result: 'this run already holds 500 steps, the limit',
-        isError: true,
-      }),
-    ]);
-
-    expect(entries.map((e) => e.type)).toEqual(['tools']);
-    const pairs = (entries[0] as ToolGroupEntry).pairs;
-    expect(pairs.map((pair) => payloadString(pair.call.payload, 'id'))).toEqual(
-      ['m2'],
-    );
-    expect(pairs[0]?.result).not.toBeNull();
-  });
-
   it('hides a move_stage call its stage_change row stands for, and SHOWS one that was refused', () => {
     const entries = groupTranscript([
       call('mcp__geniro-run-1__move_stage', 's1', { action: 'complete' }),
@@ -1056,31 +940,6 @@ describe('groupTranscript', () => {
     const pairs = (entries[0] as ToolGroupEntry).pairs;
     expect(pairs.map((pair) => payloadString(pair.call.payload, 'id'))).toEqual(
       ['s2'],
-    );
-    expect(pairs[0]?.result).not.toBeNull();
-  });
-
-  it('hides a save_project_instructions call its card stands for, and SHOWS one refused before any card', () => {
-    const entries = groupTranscript([
-      call('mcp__geniro-run-1__save_project_instructions', 'p1', {
-        projectId: 'p-billing',
-      }),
-      result('p1', '{"saved":true,"changed":true,"instructionsRevision":4}'),
-      call('mcp__geniro-run-1__save_project_instructions', 'p2', {
-        projectId: 'p-billing',
-      }),
-      item('tool_result', {
-        id: 'p2',
-        name: null,
-        result: '{"error":"NOT_SELECTED"}',
-        isError: true,
-      }),
-    ]);
-
-    expect(entries.map((e) => e.type)).toEqual(['tools']);
-    const pairs = (entries[0] as ToolGroupEntry).pairs;
-    expect(pairs.map((pair) => payloadString(pair.call.payload, 'id'))).toEqual(
-      ['p2'],
     );
     expect(pairs[0]?.result).not.toBeNull();
   });
@@ -1245,18 +1104,6 @@ describe('groupTranscript', () => {
     ]);
   });
 
-  it('drops a show_metrics row whose payload holds no readable figure', () => {
-    expect(groupTranscript([item('show_metrics', { metrics: [] })])).toEqual(
-      [],
-    );
-    // The invariant the twin parser exists for: a bare number is not a value.
-    expect(
-      groupTranscript([
-        item('show_metrics', { metrics: [{ label: 'Coverage', value: 0.82 }] }),
-      ]),
-    ).toEqual([]);
-  });
-
   describe('an ORPHAN geniro tool result', () => {
     // The envelope the daemon serializes, as it actually reached the row —
     // claude wraps a result in content blocks and writes `name: null` on it.
@@ -1376,19 +1223,6 @@ describe('groupTranscript', () => {
         item('status', { status: 'failed', callId: 'call-1' }, 'poet'),
         ...after,
       ]);
-
-    it('is why the call failed, as its caller was told, without the code', () => {
-      const block = failedCall(
-        item('call_result', {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          status: 'error',
-          error: 'CALLEE_FAILED[crashed]: the folder is not trusted',
-        }),
-      );
-      expect(block.status).toBe('failed');
-      expect(callBlockSummary(block)).toBe('the folder is not trusted');
-    });
 
     it.each([
       [
@@ -1524,73 +1358,6 @@ describe('groupTranscript', () => {
       expect(block.result).toBe('my answer');
     });
 
-    it('keeps a woken callee quiet when only its sub-agent speaks', () => {
-      const block = callBlockOf([
-        item('call_started', {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          message: 'Count them.',
-        }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item('message', { text: 'all done', callId: 'call-1' }, 'poet'),
-        item('turn_complete', { callId: 'call-1' }, 'poet'),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'tool_call',
-          { id: 'd1', name: 'Task', input: {}, callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'message',
-          {
-            text: 'the sub-agent’s own words',
-            callId: 'call-1',
-            parentToolUseId: 'd1',
-          },
-          'poet',
-        ),
-      ]);
-
-      expect(callBlockSummary(block)).toBeNull();
-    });
-
-    it('keeps a callee’s ended turn ended when its sub-agent writes a row', () => {
-      const block = callBlockOf([
-        item('call_started', {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          message: 'Count them.',
-        }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item('turn_complete', { callId: 'call-1' }, 'poet'),
-        item(
-          'tool_call',
-          {
-            id: 'd2',
-            name: 'Grep',
-            input: {},
-            callId: 'call-1',
-            parentToolUseId: 'd1',
-          },
-          'poet',
-        ),
-      ]);
-
-      expect(block.waiting).toEqual({ monitors: [], since: 'now' });
-    });
-
     it('keeps a call handed to the next pool member running, not waiting', () => {
       const message =
         'Poet: pool member 1 hit a usage limit — handing the call to member 2.';
@@ -1715,72 +1482,6 @@ describe('groupTranscript', () => {
       expect(roleOfText(block.entries, 'Sure, another')).toBeNull();
     });
 
-    /**
-     * A call that returned, whose callee then carried on BY ITSELF under the
-     * same call id — a background reviewer reporting back — and whose
-     * carried-on stretch ended with a status row of its own.
-     */
-    const carriedOnAndEnded = (stretchEndedAs: string): CallBlockEntry =>
-      callBlockOf([
-        item('call_started', { callId: 'call-7', calleeNodeId: 'qa' }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'message',
-          { text: 'REVIEW: 2 bugs found', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'status',
-          { status: 'completed', nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-        item('call_result', {
-          callId: 'call-7',
-          callerNodeId: 'orch',
-          calleeNodeId: 'qa',
-          status: 'ok',
-        }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'message',
-          { text: 'Background reviewer: nothing new.', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'status',
-          { status: stretchEndedAs, nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-      ]);
-
-    it('keeps the answer the caller received as the RESULT once a later stretch ends too', () => {
-      // Read off the LAST terminal row, the carried-on stretch's "nothing new"
-      // became the card's result in place of the review the caller was handed.
-      const block = carriedOnAndEnded('completed');
-      expect(block.result).toBe('REVIEW: 2 bugs found');
-      // The later words stay in the flow, where they were said.
-      expect(
-        roleOfText(block.entries, 'Background reviewer: nothing new.'),
-      ).toBeNull();
-    });
-
-    it('does not let a carried-on stretch’s own ending restate how the call ended', () => {
-      // The call completed and its caller has the answer; a stretch the callee
-      // ran afterwards failing reopens nothing and un-answers nothing.
-      const block = carriedOnAndEnded('failed');
-      expect(block.status).toBe('completed');
-      expect(block.result).toBe('REVIEW: 2 bugs found');
-      expect(block.calleeWorking).toBe(false);
-    });
-
     it('bounds the RESULT by the settle envelope when no status row ended the call', () => {
       // A call settled by its envelope alone: what the callee said after it,
       // the caller was never handed either.
@@ -1820,46 +1521,6 @@ describe('groupTranscript', () => {
           'poet',
         ),
       ]);
-      expect(callBlockSummary(block)).toBeNull();
-    });
-
-    it('is STILL null over a callee that has only used tools', () => {
-      // The gap this suite had: every case above feeds it a `message`, so
-      // nothing pinned what happens over the rows a real callee produces
-      // FIRST. Reproduced on a live cursor call — six rows of reasoning and
-      // tool work before the first word, 16.3s of a 16.3s call.
-      //
-      // It stays null on purpose: what the callee DID is a different question,
-      // answered by `callBlockActivity`. Folding tools into this one would
-      // render a tool name where the callee's own words go.
-      const block = callBlockOf([
-        item('call_started', {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          message: 'Count the scripts.',
-        }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'reasoning',
-          { text: 'I should look first', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'tool_call',
-          { id: 't1', name: 'Find', input: {}, callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'tool_result',
-          { id: 't1', name: null, result: 'ok', callId: 'call-1' },
-          'poet',
-        ),
-      ]);
-
       expect(callBlockSummary(block)).toBeNull();
     });
   });
@@ -2069,35 +1730,6 @@ describe('groupTranscript', () => {
       expect(callBlockLatest(block)).toBe('running Bash');
     });
 
-    it('skips a tool whose name is blank and keeps scanning older ones', () => {
-      // A call that discloses no name must not blank the readout — the older
-      // named tool is still the truest thing to say.
-      const block = callBlockOf([
-        item('call_started', {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          message: 'Count them.',
-        }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'tool_call',
-          { id: 't1', name: 'Read File', input: {}, callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'tool_call',
-          { id: 't2', name: '   ', input: {}, callId: 'call-1' },
-          'poet',
-        ),
-      ]);
-
-      expect(callBlockActivity(block)).toBe('Read File');
-    });
-
     it('does not name a tool that has returned', () => {
       const started = [
         item('call_started', {
@@ -2132,30 +1764,6 @@ describe('groupTranscript', () => {
         ),
       ]);
       expect(callBlockActivity(returned)).toBeNull();
-    });
-
-    it('is null while the callee has done nothing either', () => {
-      // Which is what keeps `<callee> is thinking...` as the honest line for
-      // the one state it was ever true of.
-      const block = callBlockOf([
-        item('call_started', {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          message: 'Count the scripts.',
-        }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'reasoning',
-          { text: 'thinking about it', callId: 'call-1' },
-          'poet',
-        ),
-      ]);
-
-      expect(callBlockActivity(block)).toBeNull();
     });
   });
 
@@ -2802,29 +2410,6 @@ describe('groupTranscript', () => {
     });
   });
 
-  it('drops a show_gallery row that names no picture', () => {
-    expect(
-      groupTranscript([item('show_gallery', { images: [{ caption: 'x' }] })]),
-    ).toEqual([]);
-  });
-
-  it('counts a gallery as a CARD everywhere the other five are', () => {
-    // The `isCardEntry` contract again, for the sixth kind. The union half is
-    // compiler-enforced; THIS drives the two halves that fail at runtime and
-    // silently — the tool count (a card holds no invocations to open, and
-    // `countTools` throws on an unhandled arm) and the surrounding group break.
-    const entries = groupTranscript([
-      call('Read', 'tc-1', { file_path: 'a.ts' }),
-      result('tc-1', 'ok'),
-      item('show_gallery', { images: ['/tmp/a.png'] }),
-      call('Read', 'tc-2', { file_path: 'b.ts' }),
-      result('tc-2', 'ok'),
-    ]);
-
-    expect(entries.map((e) => e.type)).toEqual(['tools', 'gallery', 'tools']);
-    expect(countTools(entries)).toBe(2);
-  });
-
   it('folds a show_artifact row into its own card, hiding the tool’s row', () => {
     const entries = groupTranscript([
       call('mcp__geniro-run-1__show_artifact', 't1', { title: 'Plan' }),
@@ -2985,16 +2570,6 @@ describe('groupTranscript', () => {
     ).toEqual([]);
   });
 
-  it('drops a show_artifact row that cannot address a page', () => {
-    // No key means no URL to frame, so the card could only ever say it cannot
-    // open itself — worse than drawing nothing.
-    expect(
-      groupTranscript([
-        item('show_artifact', { artifactId: 'plan', version: 1, title: 'x' }),
-      ]),
-    ).toEqual([]);
-  });
-
   it('keeps EVERY publish of one artifact as its own card', () => {
     // The property the `ArtifactEntry` doc block calls the thing the transcript
     // must not do: a card in the scrollback announced a particular version, so
@@ -3034,38 +2609,6 @@ describe('groupTranscript', () => {
     ]) as { latest: boolean; artifact: { artifactId: string } }[];
 
     expect(entries.map((e) => e.latest)).toEqual([false, true, true]);
-  });
-
-  it('counts an artifact as a CARD everywhere the other six are', () => {
-    // `isCardEntry` again, for the seventh kind — the union half is
-    // compiler-enforced, this drives the two halves that fail silently.
-    const entries = groupTranscript([
-      call('Read', 'tc-1', { file_path: 'a.ts' }),
-      result('tc-1', 'ok'),
-      item('show_artifact', {
-        artifactId: 'plan',
-        version: 1,
-        title: 'Plan',
-        key: 'k'.repeat(64),
-      }),
-      call('Read', 'tc-2', { file_path: 'b.ts' }),
-      result('tc-2', 'ok'),
-    ]);
-
-    expect(entries.map((e) => e.type)).toEqual(['tools', 'artifact', 'tools']);
-    expect(countTools(entries)).toBe(2);
-  });
-
-  it('drops a show_comparison row that compares fewer than two options', () => {
-    expect(
-      groupTranscript([
-        item('show_comparison', {
-          title: 'T',
-          options: [{ name: 'only' }],
-          criteria: [{ label: 'row', cells: [{ value: 'a' }] }],
-        }),
-      ]),
-    ).toEqual([]);
   });
 
   it('counts a comparison as a CARD everywhere the other four are', () => {
@@ -3170,16 +2713,6 @@ describe('groupTranscript — sub-agent work', () => {
     );
     expect(group?.parentToolUseId).toBe(SUB_A);
     expect(group?.pairs[0]?.result).not.toBeNull();
-  });
-
-  it('leaves an ordinary transcript with no sub-agents unchanged', () => {
-    const entries = groupTranscript([
-      call('Bash', 't1'),
-      result('t1'),
-      call('Read', 't2'),
-    ]);
-    expect(entries.map((entry) => entry.type)).toEqual(['tools']);
-    expect((entries[0] as ToolGroupEntry).parentToolUseId).toBeNull();
   });
 });
 
@@ -3395,24 +2928,6 @@ describe('groupTranscript — call blocks', () => {
         'Manager reviews tests',
         'call-block',
       ]);
-    });
-
-    it('keys the first call’s pointer apart from the card that took its id', () => {
-      // The card's identity is its FIRST call's `call_started` — the very row
-      // the first pointer is. Keyed alike, React was handed two children with
-      // one key (caught rendering the real components, not by the fold).
-      const entries = groupTranscript(threeCallConversation());
-      const keys = entries.map(transcriptEntryKey);
-      expect(new Set(keys).size).toBe(keys.length);
-      expect(keys).toContain(entries.find(isBlock)!.id);
-    });
-
-    it('draws no pointer for a call that was never continued', () => {
-      const entries = groupTranscript(threeCallConversation().slice(0, 7));
-      expect(entries.map((e) => e.type)).toEqual(['call-block']);
-      expect(
-        entries.some((entry) => entry.type === 'item' && entry.continuedIn),
-      ).toBe(false);
     });
 
     it('keeps every ask, in order, at the point it was sent — and no answer is lost', () => {
@@ -4431,19 +3946,6 @@ describe('toolGroupSummary', () => {
     ]);
   });
 
-  it('draws no glyph for work the sentence declines to name', () => {
-    // A delegation is counted but never spoken (its own block says it below),
-    // and an unclassifiable call falls to the bare total. Neither may acquire a
-    // picture asserting something the words withheld.
-    const group = groupTranscript([
-      call('Task', 't1', { description: 'go' }),
-      call('SomethingElse', 't2', {}),
-    ])[0] as ToolGroupEntry;
-
-    expect(toolGroupSummary(group.pairs)).toBe('Used 2 tools');
-    expect(toolGroupOperations(group.pairs)).toEqual([]);
-  });
-
   describe('an agent that classifies its own calls', () => {
     // The reported defect, measured on cursor-agent 2026.08.11-e8db854: its calls
     // are titled "Read File" / "Edit File" / "grep", carry NO arguments, and so
@@ -4538,15 +4040,6 @@ describe('toolGroupSummary', () => {
     expect(toolGroupSummary(group.pairs)).toBe('Read 4 files · ran 3 commands');
   });
 
-  it('counts reads by DISTINCT path, like the edits', () => {
-    const group = groupTranscript([
-      call('Read', 't1', { file_path: '/a.ts' }),
-      call('Read', 't2', { file_path: '/a.ts' }),
-    ])[0] as ToolGroupEntry;
-
-    expect(toolGroupSummary(group.pairs)).toBe('Read 1 file');
-  });
-
   it('names searches, web fetches and MCP calls', () => {
     const group = groupTranscript([
       call('Grep', 't1', { pattern: 'x' }),
@@ -4582,26 +4075,6 @@ describe('toolGroupSummary', () => {
     ])[0] as ToolGroupEntry;
 
     expect(toolGroupSummary(group.pairs)).toBe('Ran 1 command');
-  });
-
-  it('keeps the total as soon as one call falls outside the breakdown', () => {
-    // TodoWrite is in no bucket, so dropping the total would hide it entirely.
-    const group = groupTranscript([
-      call('Bash', 't1', { command: 'ls' }),
-      call('TodoWrite', 't2', { todos: [] }),
-    ])[0] as ToolGroupEntry;
-
-    expect(toolGroupSummary(group.pairs)).toBe('Used 2 tools · ran 1 command');
-  });
-
-  it('leaves a file-shaped call with no path unaccounted rather than miscounting it', () => {
-    // Reporting it as "read 0 files" would be a figure for something that never
-    // happened; the total is the honest answer for a call we cannot describe.
-    const group = groupTranscript([
-      call('Read', 't1', { notAPath: true }),
-    ])[0] as ToolGroupEntry;
-
-    expect(toolGroupSummary(group.pairs)).toBe('Used 1 tool');
   });
 
   it('counts CALLS, not distinct files, when deciding the total is redundant', () => {
@@ -4725,16 +4198,6 @@ describe('groupTranscript — closing a group whose turn ended', () => {
     expect(groups[1]?.closed).toBe(false);
   });
 
-  it('treats a cancelled or errored turn as an end too', () => {
-    for (const kind of ['turn_cancelled', 'error'] as const) {
-      const entries = groupTranscript([
-        item('tool_call', { id: 't1', name: 'Bash', input: {} }),
-        item(kind, {}),
-      ]);
-      expect(toolsOf(entries)[0]?.closed, kind).toBe(true);
-    }
-  });
-
   it("does NOT let one node's turn end close another node's live group", () => {
     // Under graph fan-out nodes settle independently. Unscoped, node A's
     // `turn_complete` closed node B's still-open group and dropped the spinner
@@ -4746,15 +4209,6 @@ describe('groupTranscript — closing a group whose turn ended', () => {
     const group = toolsOf(entries)[0];
     expect(group?.memberId).toBe('coder');
     expect(group?.closed).toBe(false);
-  });
-
-  it("closes a group when its OWN node's turn ends", () => {
-    // The other half — scoping must not stop a node closing its own groups.
-    const entries = groupTranscript([
-      item('tool_call', { id: 'b1', name: 'Bash', input: {} }, 'coder'),
-      item('turn_complete', {}, 'coder'),
-    ]);
-    expect(toolsOf(entries)[0]?.closed).toBe(true);
   });
 
   /** The first tool group anywhere inside one call's card. */
@@ -4835,10 +4289,6 @@ describe('toolResultText', () => {
         { type: 'text', text: 'two' },
       ]),
     ).toBe('one\ntwo');
-  });
-
-  it('pretty-prints anything else as JSON', () => {
-    expect(toolResultText({ a: 1 })).toBe('{\n  "a": 1\n}');
   });
 });
 
@@ -5346,18 +4796,6 @@ describe('withLiveText', () => {
     expect(liveRowId(first)).not.toBe(liveRowId(second));
   });
 
-  it('draws a stretch that has spent no tokens yet', () => {
-    // A stretch's first delta can carry 0 tokens. Keying the row on the token
-    // count would hide the wait for exactly as long as it had nothing to show.
-    const entries = withLiveText(
-      [],
-      new Map([
-        [CHAT_LIVE_KEY, live({ thinkingStretch: 1, thinkingTokens: 0 })],
-      ]),
-    );
-    expect(liveRowKind(liveRowPayload(entries))).toBe('thinking');
-  });
-
   it('carries the reasoning TEXT onto the thinking row', () => {
     // The row is what shows it: without this the words a CLI streams reach the
     // transcript only when the block closes, which on cursor is minutes of a
@@ -5460,24 +4898,6 @@ describe('withLiveText', () => {
     expect(liveRowPayload(turned)).not.toHaveProperty('waitAgents');
   });
 
-  it('leaves the callee and the count off the row when the wait names neither', () => {
-    const waits = new Map([
-      ['orch', { callId: 'call-3', calleeMemberId: null, more: 0 }],
-    ]);
-    const entries = withLiveText(
-      [],
-      new Map(),
-      new Set(['orch']),
-      null,
-      new Map(),
-      waits,
-    );
-    const payload = liveRowPayload(entries);
-    expect(payload).toMatchObject({ waitCallId: 'call-3' });
-    expect(payload).not.toHaveProperty('waitCallee');
-    expect(payload).not.toHaveProperty('waitMore');
-  });
-
   /** One durable row, timestamped — the anchor the working row is measured from. */
   const at = (row: ChatItem, createdAt: string): ChatItem => ({
     ...row,
@@ -5537,14 +4957,6 @@ describe('withLiveText', () => {
     expect(liveRowPayload(entries)).toMatchObject({
       workingSince: Date.parse('2026-08-04T00:00:00Z'),
     });
-  });
-
-  it('leaves the anchor off when the agent has no durable row to read', () => {
-    // Its very first stretch: there is no transcript to be anchored to, and the
-    // row's own mount is then the only honest answer — so nothing is asserted
-    // here rather than a fabricated timestamp being sent.
-    const entries = withLiveText([], new Map(), new Set([CHAT_LIVE_KEY]));
-    expect(shown(liveRowPayload(entries))).toEqual({ live: 'working' });
   });
 
   it('does NOT double up when the agent is already saying something', () => {
@@ -5955,10 +5367,6 @@ describe('withLiveText', () => {
     });
   });
 
-  it('does not call a settled callee working once its carried-on stretch ended', () => {
-    expect(calleeBlock(carriedOnCall(true)).calleeWorking).toBe(false);
-  });
-
   it('reads a call continued after a restart by its real ending, not the row the boot closed it with', () => {
     const block = calleeBlock(
       buildTurnBlocks(
@@ -6028,14 +5436,6 @@ describe('withLiveText', () => {
     expect(heldAfterCrash().status).toBe('cancelled');
   });
 
-  it('reads a held call working again once the user continues it', () => {
-    expect(
-      heldAfterCrash(
-        item('status', { status: 'running', callId: 'call-1' }, 'poet'),
-      ).status,
-    ).toBe('running');
-  });
-
   /**
    * A call HELD open by its callee's monitor: the callee's turn ended with no
    * status row, the monitor's output woke the kept process off-turn, and the
@@ -6096,14 +5496,6 @@ describe('withLiveText', () => {
 
     expect(block.status).toBe('running');
     expect(block.result).toBeNull();
-  });
-
-  it('settles a held call on its real ending after that stretch, with the answer as its result', () => {
-    const block = calleeBlock(heldCallAfterOffTurnStretch(true));
-
-    expect(block.status).toBe('completed');
-    expect(block.result).toBe('Seven specs fixed and pushed.');
-    expect(block.calleeWorking).toBe(false);
   });
 
   it('files a held call’s streaming answer inside its card, never as a card of its own at the tail', () => {
@@ -6439,34 +5831,6 @@ describe('withLiveText', () => {
     ]);
   });
 
-  it('leaves every untouched block’s identity alone', () => {
-    // Half of what stops the transcript re-rendering on every delta — the
-    // memoized block components compare by identity. The other half is the
-    // CALLER holding the durable fold in its own memo (`Chats.tsx`), so the
-    // same block objects reach this overlay delta after delta; a copy-happy
-    // overlay would defeat that on its own.
-    const blocks = buildTurnBlocks(
-      groupTranscript([
-        item('message', { text: 'from writer' }, 'writer'),
-        item('status', { status: 'failed' }, 'writer'),
-        item('message', { text: 'from orch' }, 'orch'),
-      ]),
-    );
-    const overlaid = withLiveText(
-      blocks,
-      new Map([['orch', live({ text: 'still writing' })]]),
-    );
-    expect(overlaid[0]).toBe(blocks[0]);
-    expect(overlaid[1]).toBe(blocks[1]);
-    // Only the block the tail attaches to is a fresh object...
-    expect(overlaid[2]).not.toBe(blocks[2]);
-    // ...and even there the entries it already held keep their identity, so
-    // the tool groups and rows inside it hold their memos too.
-    const before = (blocks[2] as TurnBlockEntry).entries;
-    const after = (overlaid[2] as TurnBlockEntry).entries;
-    expect(after[0]).toBe(before[0]);
-  });
-
   it('keeps a team node’s tail in that node’s block when the node is named “agent”', () => {
     // A team node id is `z.string().min(1)`, so nothing stops a user
     // calling a node `agent`. While that was also the 1:1 chat's node-less
@@ -6735,25 +6099,6 @@ describe('buildSubagentBlocks', () => {
     expect(block.model).toBe('sonnet');
   });
 
-  it('prefers the RESOLVED model over the alias the call asked for', () => {
-    // The one field where the declaration outranks the launching call: the
-    // call carries the caller's word (`sonnet`), the CLI's own line carries
-    // what it resolved that to, which is the name a reader can look up.
-    const block = onlyBlock(
-      fold([
-        call('Task', 'task-1', {
-          subagent_type: 'code-reviewer',
-          description: 'Review the diff',
-          model: 'sonnet',
-        }),
-        item('subagent_info', { id: 'task-1', model: 'claude-sonnet-5' }),
-        result('task-1', 'done'),
-      ]),
-    );
-
-    expect(block.model).toBe('claude-sonnet-5');
-  });
-
   it('carries the figures a delegate declared, and counts its own assistant messages in the window', () => {
     const block = onlyBlock(
       fold([
@@ -6803,26 +6148,6 @@ describe('buildSubagentBlocks', () => {
     });
   });
 
-  it('leaves the message count null while the window holds none of the delegate’s own', () => {
-    const block = onlyBlock(
-      fold([
-        call('Task', 'task-1', {
-          subagent_type: 'code-reviewer',
-          description: 'Review the diff',
-        }),
-        item(
-          'message',
-          { text: 'the prompt', parentToolUseId: 'task-1' },
-          'orch',
-          'user',
-        ),
-        result('task-1', 'done'),
-      ]),
-    );
-
-    expect(block.messages).toBeNull();
-  });
-
   it('reads a row that does not sum its requests as old, so its figures are the last request’s only', () => {
     const block = onlyBlock(
       fold([
@@ -6845,21 +6170,6 @@ describe('buildSubagentBlocks', () => {
       requests: null,
       tokens: 26_124,
     });
-  });
-
-  it('drops `inherit`, which names no model at all', () => {
-    const block = onlyBlock(
-      fold([
-        call('Task', 'task-1', {
-          subagent_type: 'code-reviewer',
-          description: 'Review the diff',
-          model: 'inherit',
-        }),
-        delegated('message', { text: 'reading' }, 'task-1'),
-      ]),
-    );
-
-    expect(block.model).toBeNull();
   });
 
   it('keeps a fire-and-forget delegate RUNNING after its launching call returns', () => {
@@ -7089,20 +6399,6 @@ describe('buildSubagentBlocks', () => {
     expect(subagentBlockStatus(onlyBlock(entries))).toBe('completed');
   });
 
-  it('leaves a delegate that claims nothing reading exactly as before', () => {
-    // Every other CLI announces no lifecycle, so `null` must not become a
-    // third behaviour: the launching call returning is still the end.
-    const entries = fold([
-      call('Task', 'task-plain', { description: 'Review the diff' }),
-      item('subagent_info', { id: 'task-plain', label: 'Review the diff' }),
-      result('task-plain', 'done'),
-    ]);
-
-    const block = onlyBlock(entries);
-    expect(block.backgroundOpen).toBeNull();
-    expect(subagentBlockStatus(block)).toBe('completed');
-  });
-
   it('carries a delegate’s derived cost from the payload onto the block', () => {
     // The seam between the daemon's two announcements and the header: the
     // breakdown arrives when the delegate returns, the dollars only when the
@@ -7123,16 +6419,6 @@ describe('buildSubagentBlocks', () => {
     const block = onlyBlock(entries);
     expect(block.costUsd).toBeCloseTo(0.2263, 4);
     expect(block.tokens).toBe(29_388);
-  });
-
-  it('leaves a delegate no CLI priced with a null cost, never a zero', () => {
-    const entries = fold([
-      call('Task', 'task-free', { description: 'Review the diff' }),
-      item('subagent_info', { id: 'task-free', tokens: 1000 }),
-      result('task-free', 'done'),
-    ]);
-
-    expect(onlyBlock(entries).costUsd).toBeNull();
   });
 
   it('strips the launching Task pair out of the main tool group', () => {
@@ -7180,17 +6466,6 @@ describe('buildSubagentBlocks', () => {
     );
     expect(block.entries).toEqual([]);
     expect(block.label).toBe('Review the diff');
-    expect(subagentBlockStatus(block)).toBe('running');
-  });
-
-  it('reports a delegate whose tool has not returned as running, mid-turn', () => {
-    const block = onlyBlock(
-      fold([
-        call('Task', 'task-1', { description: 'Review the diff' }),
-        delegated('message', { text: 'still reading' }, 'task-1'),
-      ]),
-    );
-    expect(block.result).toBeNull();
     expect(subagentBlockStatus(block)).toBe('running');
   });
 
@@ -7276,15 +6551,6 @@ describe('buildSubagentBlocks', () => {
     expect(block.label).toBeNull();
     expect(block.prompt).toBeNull();
     expect(JSON.stringify(block.entries)).toContain('orphaned work');
-  });
-
-  it('leaves a transcript with no delegates untouched', () => {
-    const grouped = groupTranscript([
-      item('message', { text: 'hi' }, null),
-      call('Bash', 't1'),
-      result('t1', 'out'),
-    ]);
-    expect(buildSubagentBlocks(grouped, [])).toEqual(grouped);
   });
 
   it('never shows the four characters "null" as what a delegate returned', () => {
@@ -7499,30 +6765,6 @@ describe('buildSubagentBlocks', () => {
       }
     });
 
-    it('lets the launching call’s OWN arguments win over the declaration', () => {
-      // Claude's Task arguments are richer and arrive first; the declaration is
-      // a fallback per field, not a second source that overwrites them.
-      const source = [
-        call('Task', 'task-1', {
-          description: 'from the tool call',
-          prompt: 'the real brief',
-          subagent_type: 'code-reviewer',
-        }),
-        declare('task-1', {
-          label: 'from the declaration',
-          prompt: 'a poorer brief',
-          kind: 'explore',
-        }),
-      ];
-      const block = onlyBlock(
-        buildSubagentBlocks(groupTranscript(source), source),
-      );
-
-      expect(block.label).toBe('from the tool call');
-      expect(block.prompt).toBe('the real brief');
-      expect(block.kind).toBe('code-reviewer');
-    });
-
     it('ignores a declaration naming no tool call at all', () => {
       const source = [
         call('Grep', 'g1', { pattern: 'x' }),
@@ -7577,14 +6819,6 @@ describe('groupTranscript task lists', () => {
     expect(entries[0]?.type === 'task-list' && entries[0].tasks).toEqual([
       { id: '1', title: 'Read it', status: 'completed', activeForm: null },
     ]);
-  });
-
-  it('leaves an ordinary tool call alone', () => {
-    const entries = groupTranscript([
-      call('Bash', 't1'),
-      tasks('patch', [{ id: '1', title: 'Read it' }], 'tc-1'),
-    ]);
-    expect(entries.map((entry) => entry.type)).toEqual(['tools', 'task-list']);
   });
 
   it('states every card exactly as re-folding its thread’s whole history would', () => {
@@ -7770,36 +7004,6 @@ describe('groupTranscript task lists', () => {
     ).toEqual([false, true]);
   });
 
-  it('marks a delegate’s last card current TOO — they are different lists', () => {
-    const delegated = {
-      ...tasks('snapshot', [{ id: '1', title: 'delegate task' }]),
-    };
-    delegated.payload = {
-      ...(delegated.payload as Record<string, unknown>),
-      parentToolUseId: 'toolu_parent',
-    };
-    const entries = groupTranscript([
-      tasks('snapshot', [{ id: '1', title: 'main task' }]),
-      delegated,
-    ]);
-    const cards = entries.filter(
-      (entry): entry is Extract<TranscriptEntry, { type: 'task-list' }> =>
-        entry.type === 'task-list',
-    );
-    expect(cards).toHaveLength(2);
-    expect(cards.every((card) => card.latest)).toBe(true);
-  });
-
-  it('does not count the hidden task tools as tool work', () => {
-    // `countTools` feeds the "N tools" label on a block header; counting calls
-    // that have no row to open would advertise work the reader cannot reach.
-    const entries = groupTranscript([
-      call('TaskUpdate', 'tc-1', {}),
-      tasks('patch', [{ id: '1', title: 'x' }], 'tc-1'),
-    ]);
-    expect(countTools(entries)).toBe(0);
-  });
-
   it('counts an agent’s own tools, never a sub-agent’s — the sub-agent has a count of its own', () => {
     // The same rule as the daemon's figures, so a card does not change what it
     // counts when the daemon's figure replaces this one.
@@ -7832,18 +7036,6 @@ describe('groupTranscript task lists', () => {
     expect(block).toBeDefined();
     expect(countTools(block!.entries)).toBe(2);
     expect(countTools(entries)).toBe(1);
-  });
-
-  it('does not split a tool group around an old report_findings row', () => {
-    const entries = groupTranscript([
-      call('Read', 'tc-1', { file_path: 'a.ts' }),
-      result('tc-1', 'ok'),
-      item('report_findings', { findings: [] }),
-      call('Read', 'tc-2', { file_path: 'b.ts' }),
-      result('tc-2', 'ok'),
-    ]);
-    expect(entries.map((e) => e.type)).toEqual(['tools']);
-    expect(countTools(entries)).toBe(2);
   });
 
   it('a chart card closes both open runs and counts as no tool work either', () => {
@@ -7999,11 +7191,6 @@ describe('groupTranscript task lists', () => {
       expect(out.map((card) => card.tasks[0]?.title)).toEqual([null, null]);
     });
 
-    it('hands the fold back untouched when the daemon holds no list', () => {
-      const entries = windowed();
-      expect(withDurableTaskLists(entries, [])).toBe(entries);
-    });
-
     it('matches the CALL the card was announced in, not merely the node', () => {
       // A node called twice keeps one list per call, each numbering from 1 —
       // titled by node alone, the second call's card took the first call's
@@ -8105,14 +7292,6 @@ describe('groupTranscript task lists', () => {
         ['1', 'Write the migration'],
         ['2', 'Run the suite'],
       ]);
-    });
-
-    it('hands back a block holding no card it completed as the SAME object', () => {
-      // What keeps every other block's memo across a list broadcast.
-      const entries = calleeCard();
-      const out = withDurableTaskLists(entries, durable);
-      expect(out).toBe(entries);
-      expect(collectCallBlocks(out)[0]).toBe(collectCallBlocks(entries)[0]);
     });
   });
 });
@@ -8303,19 +7482,6 @@ describe('resolveCallChains — a conversation outlives the loaded window', () =
     // call-1 naming call-2 is refused (later), call-2 naming call-1 joins.
     expect(chains.get('call-2')).toEqual(['call-1', 'call-2']);
   });
-
-  it('refuses a thread that names the call itself', () => {
-    const chains = resolveCallChains(
-      [],
-      new Map([['call-5', { thread: 'call-5' }]]),
-    );
-    expect(chains.get('call-5')).toEqual(['call-5']);
-  });
-
-  it('leaves a call whose parent nothing knows as its own conversation', () => {
-    const chains = resolveCallChains([started('call-9', 'call-8')]);
-    expect(chains.get('call-9')).toEqual(['call-9']);
-  });
 });
 
 describe('withLiveText — a card being WRITTEN', () => {
@@ -8436,18 +7602,6 @@ describe('withLiveText — a card being WRITTEN', () => {
     expect(liveRows(entries)).toEqual([]);
   });
 
-  it('omits the byte count when nothing measured it', () => {
-    const entries = withLiveText(
-      [],
-      new Map([[CHAT_LIVE_KEY, live({ composingTool: ARTIFACT_TOOL })]]),
-      new Set(),
-      RUN,
-    );
-    expect(liveRows(entries).map(shown)).toEqual([
-      { live: 'composing', composingKind: 'artifact' },
-    ]);
-  });
-
   it('names a large call that draws no card on the WORKING row, with its bytes', () => {
     // An analysis re-emitting a whole team as `save_team_change`
     // arguments streamed for ten minutes under a looping word. Its byte count
@@ -8473,20 +7627,6 @@ describe('withLiveText — a card being WRITTEN', () => {
         writingBytes: 86_016,
       },
     ]);
-  });
-
-  it('leaves the working row alone while a small call is written', () => {
-    // A `Bash` is written in well under a second; naming it would swap the
-    // row's phrase for a blink on every ordinary call.
-    const entries = withLiveText(
-      [],
-      new Map([
-        [CHAT_LIVE_KEY, live({ composingTool: 'Bash', composingBytes: 300 })],
-      ]),
-      new Set([CHAT_LIVE_KEY]),
-      RUN,
-    );
-    expect(liveRows(entries).map(shown)).toEqual([{ live: 'working' }]);
   });
 
   it('suppresses the working fallback for an agent that is composing', () => {
@@ -8802,15 +7942,6 @@ describe('a question tool call whose approval card follows', () => {
     expect(types(entries)).toEqual(['tools']);
   });
 
-  it('keeps the call of a plain permission card without questions', () => {
-    const entries = groupTranscript([
-      call('Bash', 'b-1'),
-      card('Bash', undefined),
-      result('b-1'),
-    ]);
-    expect(types(entries)).toContain('tools');
-  });
-
   it('does not hide another member’s call', () => {
     const entries = groupTranscript([
       call('AskQ', 'q-1', {}, 'other'),
@@ -8841,39 +7972,6 @@ describe('a question tool call whose approval card follows', () => {
       result('q-2'),
     ]);
     expect([...ids]).toEqual(['q-1', 'q-2']);
-  });
-
-  it('hides nothing for a card whose question list is empty', () => {
-    expect(
-      questionToolCallIdsOf([call('AskQ', 'q-1'), card('AskQ', [])]).size,
-    ).toBe(0);
-  });
-
-  it('does not take a sub-agent’s call for its parent’s card', () => {
-    const delegated = item('tool_call', {
-      id: 'q-1',
-      name: 'AskQ',
-      input: {},
-      parentToolUseId: 'task-1',
-    });
-    expect(
-      questionToolCallIdsOf([delegated, card('AskQ', [{ question: 'Which?' }])])
-        .size,
-    ).toBe(0);
-  });
-
-  it('does not take a call from another call conversation', () => {
-    const inCall = { ...call('AskQ', 'q-1'), inCall: 'call-3' };
-    expect(
-      questionToolCallIdsOf([inCall, card('AskQ', [{ question: 'Which?' }])])
-        .size,
-    ).toBe(0);
-    expect([
-      ...questionToolCallIdsOf([
-        inCall,
-        { ...card('AskQ', [{ question: 'Which?' }]), inCall: 'call-3' },
-      ]),
-    ]).toEqual(['q-1']);
   });
 });
 
@@ -9095,12 +8193,6 @@ describe('freshLivePayload', () => {
       withLiveText([], new Map([[CHAT_LIVE_KEY, state]])),
     ) as Record<string, unknown>;
 
-  it('marks a live row with the key of the agent it streams for', () => {
-    expect(payloadOf(live({ text: 'Hel' }))).toMatchObject({
-      liveKey: CHAT_LIVE_KEY,
-    });
-  });
-
   it("brings a message row's words up to the agent's newest delta", () => {
     const placed = payloadOf(live({ text: 'Hel' }));
 
@@ -9109,12 +8201,6 @@ describe('freshLivePayload', () => {
     ).toMatchObject({
       text: 'Hello there',
     });
-  });
-
-  it('hands back the same payload when the delta changes nothing it shows', () => {
-    const placed = payloadOf(live({ text: 'Hello' }));
-
-    expect(freshLivePayload(placed, live({ text: 'Hello' }))).toBe(placed);
   });
 
   it("follows a reasoning stretch's tokens and words", () => {

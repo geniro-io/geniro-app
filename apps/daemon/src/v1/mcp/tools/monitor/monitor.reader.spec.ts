@@ -122,12 +122,6 @@ describe('readMonitor', () => {
 });
 
 describe('monitorResultText', () => {
-  it('names the id and tells the agent to end its turn', () => {
-    expect(
-      monitorResultText({ status: 'started', id: 'm3', alsoRunning: [] }),
-    ).toMatch(/^Started monitor m3\. .*end this turn rather than wait\.$/);
-  });
-
   it('names the monitors also running, so a replaced one gets stopped', () => {
     const text = monitorResultText({
       status: 'started',

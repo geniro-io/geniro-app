@@ -87,12 +87,12 @@ export class ReadTeamsTool extends BaseMcpTool {
     }
     try {
       if (slug === undefined) {
-        return this.text(teamListText(await this.store.list()));
+        return this.noteThenJson(teamListText(await this.store.list()));
       }
       const wire = await this.store.get(slug);
       switch (teamRead.kind) {
         case 'team':
-          return this.text(teamOrOutlineText(wire));
+          return this.noteThenJson(teamOrOutlineText(wire));
         case 'overlays':
           return this.text(
             teamOverlaysText(

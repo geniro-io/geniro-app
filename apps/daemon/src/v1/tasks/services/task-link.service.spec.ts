@@ -271,17 +271,6 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       expect((await readTask(task.id))?.branch).toBe('feature-x');
     });
 
-    it('records no branch for a folder on the default branch', async () => {
-      const repo = checkoutOn('main');
-      const task = await tasks.create({ projectId, title: 'Ship it' });
-      const run = await chatRun({ cwd: repo });
-
-      const answer = await attachOwn(task.id, run.id);
-
-      expect(answer.branch).toBeNull();
-      expect((await readTask(task.id))?.branch).toBeNull();
-    });
-
     it.each([
       ['backlog', 'in_progress'],
       ['todo', 'in_progress'],

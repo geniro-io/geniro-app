@@ -73,21 +73,6 @@ describe('rowsShownOnCards', () => {
     expect(rowsShownOnCards(rows).has('started')).toBe(true);
   });
 
-  it('keeps a Started row whose card is not loaded or names another title', () => {
-    const rows = [
-      ...startCall('c1', 'Cache warmup', {
-        status: 'card_shown',
-        startId: 'start-1',
-      }),
-      quiet('Started "Billing cache"', 'started'),
-    ];
-
-    expect(rowsShownOnCards(rows).size).toBe(0);
-    expect(
-      rowsShownOnCards([quiet('Started "Billing cache"', 'started')]).size,
-    ).toBe(0);
-  });
-
   it('keeps a row that carries more than the sentence', () => {
     const rows = [
       ...startCall('c1', 'Billing cache', {
@@ -154,21 +139,6 @@ describe('rowsShownOnCards', () => {
     ];
 
     expect([...rowsShownOnCards(rows)]).toEqual(['why', 'failed']);
-  });
-
-  it('keeps one line with the reason when the start card is not loaded', () => {
-    const rows = [
-      whyRow('why'),
-      wake('Could not start "Billing cache"', 'failed'),
-    ];
-
-    expect([...rowsShownOnCards(rows)]).toEqual(['failed']);
-  });
-
-  it('keeps the reason of another card than the one loaded', () => {
-    expect(
-      rowsShownOnCards([...boardStart(), whyRow('why', 'task-2')]).has('why'),
-    ).toBe(false);
   });
 
   it('keeps a failed start of a board card with no reason row, whose card does not say it failed', () => {

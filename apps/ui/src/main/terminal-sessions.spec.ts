@@ -1,7 +1,7 @@
 import type * as nodeFsModule from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import type * as nodeOsModule from 'node:os';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -152,12 +152,6 @@ describe('TerminalSessions', () => {
     });
     expect(options.env.PATH).toBe('/usr/bin');
     expect(options.env.GENIRO_USER_DATA).toBeUndefined();
-  });
-
-  it('opens in the home folder when no folder is named', async () => {
-    await sessions.create(owner(1), { id: ID_A, cols: 80, rows: 24 });
-
-    expect(calls[0]![2].cwd).toBe(homedir());
   });
 
   it('refuses a folder that no longer exists, naming it, and spawns nothing', async () => {

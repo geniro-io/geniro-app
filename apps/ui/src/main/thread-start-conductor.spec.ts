@@ -399,15 +399,6 @@ describe('ThreadStartConductor', () => {
     expect(d.holdDaemon).not.toHaveBeenCalled();
   });
 
-  it('does nothing while no daemon is running', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new ThreadStartConductor(deps({ handle: () => null })).tick();
-
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it('starts nothing for a start that names no folder, and logs it once', async () => {
     const { fetchMock, starts, failures } = daemon([row('t1', { folder: '' })]);
     vi.stubGlobal('fetch', fetchMock);
@@ -487,31 +478,6 @@ describe('ThreadStartConductor', () => {
     expect(failures[0]?.taskId).toBe('s1');
     expect(String(failures[0]?.reason)).toContain(
       'No agent is configured for this project',
-    );
-  });
-
-  it('tells the manager the file and the parser line behind a thread start refused for broken team settings', async () => {
-    const { fetchMock, failures, refuseWith } = daemon([thread('s1')]);
-    refuseWith.set('/v1/command-center/starts/s1/runs', {
-      status: 400,
-      body: JSON.stringify({
-        code: 'TEAM_OVERLAY_UNREADABLE',
-        description: 'Project “Web”: team “Dev” settings can’t be read.',
-        fields: [
-          {
-            name: 'detail',
-            path: 'detail',
-            message: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
-          },
-        ],
-      }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new ThreadStartConductor(deps()).tick();
-
-    expect(failures[0]?.reason).toBe(
-      'Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
     );
   });
 

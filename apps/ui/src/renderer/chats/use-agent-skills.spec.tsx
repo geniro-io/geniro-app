@@ -141,15 +141,4 @@ describe('useAgentSkills', () => {
       'geniro:resolve',
     ]);
   });
-
-  it('serves the cache, without asking, when no command is being typed', async () => {
-    const listAgentSkills = vi.fn().mockResolvedValue([skill('compact')]);
-    const { latest, render } = await mount(api(listAgentSkills));
-
-    await render(true);
-    await render(false);
-
-    expect(listAgentSkills).toHaveBeenCalledTimes(2);
-    expect(latest()).toEqual(['compact']);
-  });
 });

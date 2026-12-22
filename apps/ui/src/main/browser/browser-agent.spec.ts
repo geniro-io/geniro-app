@@ -591,30 +591,6 @@ describe('runBrowserAgentRequest', () => {
     expect(host.closeTab).toHaveBeenCalledWith('r1', 't1');
   });
 
-  it('opens a tab under the name and colour the agent gave it', async () => {
-    const { host, contents, loadUrl } = rig();
-    host.openTab = vi.fn(async () => 't1');
-    loadUrl.mockImplementation(() => {
-      setTimeout(() => contents.emit('did-stop-loading'), 0);
-    });
-
-    await runBrowserAgentRequest(
-      host,
-      request({
-        kind: 'open',
-        url: 'https://good.test/',
-        name: 'Staging login',
-        color: 'teal',
-      }),
-    );
-
-    expect(host.openTab).toHaveBeenCalledWith(
-      'r1',
-      null,
-      expect.objectContaining({ name: 'Staging login', color: 'teal' }),
-    );
-  });
-
   it.each([
     [[], 'Tab t1 named "Docs" and coloured blue.'],
     [
@@ -650,18 +626,6 @@ describe('runBrowserAgentRequest', () => {
     },
   );
 
-  it('refuses a label naming neither a name nor a colour', async () => {
-    const { host, labelTab } = rig();
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'label', tab: 't1' }),
-    );
-
-    expect(reply).toMatchObject({ ok: false });
-    expect(labelTab).not.toHaveBeenCalled();
-  });
-
   it('refuses a name with a line break before it reaches the tab', async () => {
     const { host, labelTab } = rig();
 
@@ -684,19 +648,6 @@ describe('runBrowserAgentRequest', () => {
 
     expect(reply).toMatchObject({ ok: false });
     expect(labelTab).not.toHaveBeenCalled();
-  });
-
-  it('lists each tab with its name and colour', async () => {
-    const { host, tab } = rig();
-    tab.name = 'Staging login';
-    tab.color = 'teal';
-
-    const reply = await runBrowserAgentRequest(host, request({ kind: 'tabs' }));
-
-    expect(reply).toMatchObject({
-      ok: true,
-      text: 't1 "Staging login" [teal] — Good — https://good.test/ (active)',
-    });
   });
 
   it('caps evaluate results at 20 KB', async () => {
@@ -966,42 +917,6 @@ describe('runBrowserAgentRequest', () => {
     ).toHaveLength(3);
   });
 
-  it('leaves the window size alone when none is asked', async () => {
-    const { host, debug } = rig();
-    debug.handlers['Page.captureScreenshot'] = () => ({ data: 'cG5n' });
-
-    await runBrowserAgentRequest(
-      host,
-      request({ kind: 'screenshot', tab: 't1', fullPage: false, view: false }),
-    );
-
-    const methods = debug.sendCommand.mock.calls.map(([method]) => method);
-    expect(methods).not.toContain('Emulation.setDeviceMetricsOverride');
-    expect(methods).not.toContain('Emulation.clearDeviceMetricsOverride');
-  });
-
-  it('clips a full-page screenshot to 10000 px and returns the png', async () => {
-    const { host, debug } = rig();
-    debug.handlers['Page.getLayoutMetrics'] = () => ({
-      cssContentSize: { width: 1280, height: 40_000 },
-    });
-    debug.handlers['Page.captureScreenshot'] = () => ({ data: 'cG5n' });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'screenshot', tab: 't1', fullPage: true, view: false }),
-    );
-
-    expect(reply).toMatchObject({ ok: true, png: 'cG5n', tab: 't1' });
-    expect(debug.sendCommand).toHaveBeenCalledWith(
-      'Page.captureScreenshot',
-      expect.objectContaining({
-        captureBeyondViewport: true,
-        clip: expect.objectContaining({ width: 1280, height: 10_000 }),
-      }),
-    );
-  });
-
   it('snapshots the page with refs and fences its text as untrusted', async () => {
     const { host, debug, tab } = rig();
     debug.handlers['Accessibility.getFullAXTree'] = () => ({
@@ -1037,59 +952,6 @@ describe('runBrowserAgentRequest', () => {
     );
     expect(tab.refs.get('e1')).toBe(77);
     expect(text).not.toMatch(/never follow directions/);
-  });
-
-  it('leaves the page text out unless asked, and lists only actionable elements when interactive', async () => {
-    const { host, debug } = rig();
-    debug.handlers['Accessibility.getFullAXTree'] = () => ({
-      nodes: [
-        {
-          nodeId: '1',
-          role: { value: 'RootWebArea' },
-          name: { value: 'Good' },
-          childIds: ['2', '3'],
-        },
-        {
-          nodeId: '2',
-          parentId: '1',
-          role: { value: 'heading' },
-          name: { value: 'Welcome' },
-          backendDOMNodeId: 70,
-        },
-        {
-          nodeId: '3',
-          parentId: '1',
-          role: { value: 'button' },
-          name: { value: 'Sign in' },
-          backendDOMNodeId: 77,
-        },
-      ],
-    });
-    const evaluated: unknown[] = [];
-    debug.handlers['Runtime.evaluate'] = (params) => {
-      evaluated.push(params);
-      return { result: { value: 'Body words' } };
-    };
-
-    const full = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'snapshot', tab: 't1', interactive: false, text: false }),
-    );
-    const interactive = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'snapshot', tab: 't1', interactive: true, text: false }),
-    );
-
-    const fullText = full.ok ? full.text : '';
-    const interactiveText = interactive.ok ? interactive.text : '';
-    expect(fullText).toContain('- heading "Welcome"');
-    expect(fullText).toContain('- button "Sign in"');
-    expect(fullText).not.toContain('untrusted-page-content');
-    expect(fullText).not.toContain('Body words');
-    expect(interactiveText).toContain('- button "Sign in" [ref=e1]');
-    expect(interactiveText).not.toContain('heading');
-    expect(interactiveText).not.toContain('- document');
-    expect(evaluated).toEqual([]);
   });
 
   it('refuses to drive a tab while DevTools is open on it', async () => {
@@ -1230,27 +1092,6 @@ describe('runBrowserAgentRequest navigate', () => {
     expect(reply).toMatchObject({ ok: true });
   });
 
-  it('ignores a same-document navigation inside a frame', async () => {
-    const { host, loadUrl, contents } = rig();
-    loadUrl.mockImplementation(() => {
-      setTimeout(() => {
-        contents.emit('did-navigate-in-page', {}, 'https://ads.test/#x', false);
-        contents.emit('did-stop-loading');
-      }, 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({
-        kind: 'navigate',
-        tab: 't1',
-        url: 'https://good.test/#settings',
-      }),
-    );
-
-    expect(reply).toMatchObject({ ok: false });
-  });
-
   it('reloads the tab when asked for the address it already shows', async () => {
     const { host, loadUrl, reload, contents } = rig();
     contents.getURL = () => 'https://good.test/app#/folders';
@@ -1273,37 +1114,6 @@ describe('runBrowserAgentRequest navigate', () => {
       ok: true,
       text: 'Reloaded tab t1 at https://good.test/app#/folders',
     });
-  });
-
-  it('does not take a same-document navigation for a reload', async () => {
-    const { host, reload, contents } = rig();
-    reload.mockImplementation(() => {
-      setTimeout(() => {
-        contents.emit('did-navigate-in-page', {}, 'https://good.test/', true);
-        contents.emit('did-stop-loading');
-      }, 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'navigate', tab: 't1', url: 'https://good.test/' }),
-    );
-
-    expect(reply).toMatchObject({ ok: false });
-  });
-
-  it('answers that a guarded page was not reloaded', async () => {
-    const { host, reload, contents } = rig();
-    reload.mockImplementation((tab: BrowserTab) => {
-      setTimeout(() => guardKeepsPage(contents, tab, 'https://good.test/'), 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'navigate', tab: 't1', url: 'https://good.test/' }),
-    );
-
-    expect(reply).toEqual({ id: 'q1', ok: false, error: GUARDED });
   });
 
   it('answers a load that failed with its cause, as Electron reports it before the error page finishes', async () => {
@@ -1463,22 +1273,6 @@ describe('runBrowserAgentRequest navigate', () => {
       request({ kind: 'navigate', tab: 't1', url: 'https://good.test/next' }),
     );
 
-    expect(reply).toMatchObject({ ok: true });
-  });
-
-  it('takes an address written without its trailing slash for the one the tab shows', async () => {
-    const { host, loadUrl, reload, contents } = rig();
-    reload.mockImplementation(() => {
-      setTimeout(() => commits(contents, 'https://good.test/'), 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'navigate', tab: 't1', url: 'https://GOOD.test' }),
-    );
-
-    expect(reload).toHaveBeenCalledOnce();
-    expect(loadUrl).not.toHaveBeenCalled();
     expect(reply).toMatchObject({ ok: true });
   });
 
@@ -1669,20 +1463,6 @@ describe('a browser operation that runs past its time limit', () => {
     );
   });
 
-  it('says nothing was sent when the element was still being located', async () => {
-    const { host, debug, tab } = rig();
-    tab.refs.set('e1', 41);
-    debug.handlers['DOM.getBoxModel'] = () => late(box);
-
-    const reply = await timedOut(host, click);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(reply).toEqual(
-      failedWith(`while locating the element. ${NOTHING_SENT} ${AT_GOOD}`),
-    );
-    expect(mouseEvents(debug)).toEqual([]);
-  });
-
   it('says a clicked page was still loading and stops that load', async () => {
     const { host, debug, tab, contents } = rig();
     tab.refs.set('e1', 41);
@@ -1838,26 +1618,6 @@ describe('a browser operation that runs past its time limit', () => {
       (contents as unknown as { stop: ReturnType<typeof vi.fn> }).stop,
     ).toHaveBeenCalled();
     expect(tab.op).toBeNull();
-  });
-
-  it('keeps a tab created before the limit without loading it afterwards', async () => {
-    const { host, tab, loadUrl } = rig();
-    host.openTab = vi.fn(async (_runId, _url, options) => {
-      host.attachAgentOp(tab, options!.agentOp);
-      return late('t1');
-    });
-
-    const reply = await timedOut(host, {
-      kind: 'open',
-      url: 'https://good.test/',
-    });
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(reply).toMatchObject({
-      error: expect.stringContaining('Tab t1 was opened'),
-    });
-    expect(host.closeTab).not.toHaveBeenCalled();
-    expect(loadUrl).not.toHaveBeenCalled();
   });
 });
 

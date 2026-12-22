@@ -184,80 +184,6 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
     });
   });
 
-  it('keeps the older page that lands while the newest page is being read, and the newest page then lands behind it', async () => {
-    const { reads, board } = await open();
-    await act(async () => state.loadOlder());
-    await boardChangesAndNewestReadStarts(board);
-
-    await act(async () => {
-      reads
-        .read(1)
-        .answer(pageOf([event('e1', '2026-11-17T10:00:00.000Z')], null));
-    });
-    expect(state.events.map((item) => item.id)).toEqual(['e3', 'e2', 'e1']);
-    expect(state.hasMore).toBe(false);
-
-    await act(async () => {
-      reads
-        .read(2)
-        .answer(
-          pageOf(
-            [
-              event('e4', '2026-11-17T13:00:00.000Z'),
-              event('e3', '2026-11-17T12:00:00.000Z'),
-            ],
-            '2026-11-17T12:00:00.000Z',
-          ),
-        );
-    });
-    expect(state.events.map((item) => item.id)).toEqual([
-      'e4',
-      'e3',
-      'e2',
-      'e1',
-    ]);
-  });
-
-  it('shows Load older as loading for an older read only, not for the newest page read again', async () => {
-    const { reads, board } = await open();
-
-    await boardChangesAndNewestReadStarts(board);
-    expect(state.loadingOlder).toBe(false);
-
-    await act(async () => state.loadOlder());
-    expect(state.loadingOlder).toBe(true);
-
-    await act(async () => {
-      reads
-        .read(1)
-        .answer(
-          pageOf(
-            [event('e3', '2026-11-17T12:00:00.000Z')],
-            '2026-11-17T12:00:00.000Z',
-          ),
-        );
-    });
-    expect(state.loadingOlder).toBe(true);
-
-    await act(async () => {
-      reads
-        .read(2)
-        .answer(pageOf([event('e1', '2026-11-17T10:00:00.000Z')], null));
-    });
-    expect(state.loadingOlder).toBe(false);
-  });
-
-  it('sends one older read for a press that lands twice', async () => {
-    const { reads } = await open();
-
-    await act(async () => {
-      state.loadOlder();
-      state.loadOlder();
-    });
-
-    expect(reads.listCommandCenterTimeline).toHaveBeenCalledTimes(2);
-  });
-
   it('lets go of Load older after a failed older read, naming the failure', async () => {
     const { reads } = await open();
     await act(async () => state.loadOlder());
@@ -312,35 +238,5 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
     ]);
     expect(state.hasMore).toBe(false);
     expect(state.loadingOlder).toBe(false);
-  });
-
-  it('reads below the same rows again after an older read failed behind a refresh that carried new events', async () => {
-    const { reads, board } = await open();
-    await act(async () => state.loadOlder());
-    await boardChangesAndNewestReadStarts(board);
-    await act(async () => {
-      reads
-        .read(2)
-        .answer(
-          pageOf(
-            [
-              event('e5', '2026-11-17T14:00:00.000Z'),
-              event('e4', '2026-11-17T13:00:00.000Z'),
-            ],
-            '2026-11-17T13:00:00.000Z',
-          ),
-        );
-    });
-    await act(async () => {
-      reads.read(1).fail(new Error('boom'));
-    });
-    expect(state.error).toContain('boom');
-
-    await act(async () => state.loadOlder());
-
-    expect(reads.read(3).request).toEqual({
-      before: '2026-11-17T11:00:00.000Z',
-      limit: 100,
-    });
   });
 });

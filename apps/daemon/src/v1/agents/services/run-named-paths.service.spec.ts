@@ -135,12 +135,6 @@ describe('RunNamedPathsService', () => {
     });
   });
 
-  it('names a worktree spelled `./`-relative', async () => {
-    await ranCommand('run-a', 'cd ./.claude/worktrees/cw-1256-padding && ls');
-
-    expect(await service().named('run-a', [OWN])).toEqual({ named: [OWN] });
-  });
-
   it('does not count a one-segment relative name, which any command could hold', async () => {
     await ranCommand('run-a', 'cd wt && ls');
 

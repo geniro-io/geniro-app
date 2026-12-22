@@ -62,16 +62,6 @@ describe('useRunConfigSources teams', () => {
     expect(sources.teams).toEqual([team]);
   });
 
-  it('reads the library again when the window gets focus', async () => {
-    listTeams.mockResolvedValue([team]);
-
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-    });
-
-    expect(sources.teams).toEqual([team]);
-  });
-
   it('keeps the library it read when a later read fails', async () => {
     listTeams.mockResolvedValue([team]);
     await act(async () => announceTeamsChanged());

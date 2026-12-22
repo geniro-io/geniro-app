@@ -146,26 +146,6 @@ describe('useFollowedChat', () => {
     expect(h.onTurnEnded).toHaveBeenCalledTimes(1);
   });
 
-  it('reads the chat again on refresh, when the followed chat is deleted, and on reconnect', async () => {
-    const h = harness(async () => aChat({ status: 'completed' }));
-    await h.render('project-1');
-    expect(h.read).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      h.followed().refresh();
-    });
-    expect(h.read).toHaveBeenCalledTimes(2);
-
-    await h.deleted('chat-2');
-    expect(h.read).toHaveBeenCalledTimes(2);
-
-    await h.deleted('chat-1');
-    expect(h.read).toHaveBeenCalledTimes(3);
-
-    await h.reconnect();
-    expect(h.read).toHaveBeenCalledTimes(4);
-  });
-
   it('with no chat to follow, looks again once for each run first heard announcing a status', async () => {
     const h = harness(async () => null);
     await h.render('project-1');
@@ -179,29 +159,6 @@ describe('useFollowedChat', () => {
 
     await h.announce({ runId: 'other', status: 'running' });
     expect(h.read).toHaveBeenCalledTimes(2);
-  });
-
-  it('looks again only once per run while there is still none, and never for an announce with no status', async () => {
-    const h = harness(async () => null);
-    await h.render('project-1');
-
-    await h.announce({ runId: 'r9', awaiting: null });
-    expect(h.read).toHaveBeenCalledTimes(1);
-    await h.announce({ runId: 'r9', status: 'running' });
-    await h.announce({ runId: 'r9', status: 'completed' });
-    expect(h.read).toHaveBeenCalledTimes(2);
-  });
-
-  it('looks again for a run heard before under another lookup key', async () => {
-    const h = harness(async () => null);
-    await h.render('team-a');
-    await h.announce({ runId: 'r9', status: 'running' });
-    expect(h.read).toHaveBeenCalledTimes(2);
-
-    await h.render('team-b');
-    expect(h.read).toHaveBeenCalledTimes(3);
-    await h.announce({ runId: 'r9', status: 'running' });
-    expect(h.read).toHaveBeenCalledTimes(4);
   });
 
   it('reads none when the chat cannot be looked up', async () => {

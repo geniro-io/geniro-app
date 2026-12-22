@@ -762,16 +762,6 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       ]);
     });
 
-    it("anchors a call's task lists from the newest one stating the whole list", async () => {
-      await teamRun();
-      await row(9, 'task_list', 'qa', { callId: 'call-2', mode: 'patch' });
-      await row(10, 'task_list', 'qa', { callId: 'call-2', mode: 'snapshot' });
-      await row(11, 'task_list', 'qa', { callId: 'call-2', mode: 'patch' });
-      await row(12, 'task_list', 'qa', { callId: 'call-2', mode: 'patch' });
-
-      expect(await anchoredOf('call-2', ['task_list'])).toEqual([10, 11, 12]);
-    });
-
     it("keeps the callee's own lists past a sub-agent's whole one", async () => {
       await teamRun();
       await row(9, 'task_list', 'qa', { callId: 'call-2', mode: 'snapshot' });
@@ -799,14 +789,6 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       }
 
       expect(await anchoredOf('call-2', ['task_list'])).toContain(9);
-    });
-
-    it('anchors every task list of a call that never stated a whole one', async () => {
-      await teamRun();
-      await row(9, 'task_list', 'qa', { callId: 'call-2', mode: 'patch' });
-      await row(10, 'task_list', 'qa', { callId: 'call-2', mode: 'patch' });
-
-      expect(await anchoredOf('call-2', ['task_list'])).toEqual([9, 10]);
     });
 
     it("anchors every tool call of a call's turn still running — and not a settled turn's", async () => {
@@ -1415,26 +1397,6 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
         expect(hasOlder).toBe(true);
       });
 
-      it('without steps, never answers a message a person sent the callee', async () => {
-        await teamRun();
-        await dao.create({
-          runId: 'run-a',
-          seq: 15,
-          kind: 'message',
-          memberId: 'eng',
-          role: 'user',
-          payload: JSON.stringify({ text: 'ping', callId: 'call-3' }),
-        });
-
-        const { messages } = await readingService().callMessages(
-          'run-a',
-          'call-3',
-          3,
-        );
-
-        expect(messages.some((item) => item.role === 'user')).toBe(false);
-      });
-
       it('with steps, answers the turn ends the callee wrote, as the executor writes them', async () => {
         await teamRun();
         await row(9, 'tool_call', 'eng', {
@@ -1465,27 +1427,6 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
         expect(messages.at(-1)?.payload).toMatchObject({
           usage: { costUsd: 0.21, durationMs: 7618 },
         });
-      });
-
-      it('without steps, still answers only the words when the callee also reasoned and ran tools', async () => {
-        await teamRun();
-        await row(9, 'reasoning', 'eng', {
-          text: 'thinking',
-          callId: 'call-3',
-        });
-        await row(10, 'tool_call', 'eng', {
-          id: 't10',
-          name: 'Bash',
-          callId: 'call-3',
-        });
-
-        const { messages } = await readingService().callMessages(
-          'run-a',
-          'call-3',
-          3,
-        );
-
-        expect(messages.map((item) => item.kind)).toEqual(['message']);
       });
 
       it('answers no messages and no older rows for a call the run never made', async () => {

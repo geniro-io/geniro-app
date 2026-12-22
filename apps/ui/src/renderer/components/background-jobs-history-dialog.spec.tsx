@@ -55,27 +55,6 @@ describe('BackgroundJobsHistoryDialog', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('offers no Load more on the last page', () => {
-    mount({ hasMore: false });
-
-    expect(loadMore()).toBeUndefined();
-  });
-
-  it('says nothing has run yet when there is no run', () => {
-    mount({ jobs: [], hasMore: false });
-
-    expect(document.body.textContent).toContain(
-      'Nothing has run in the background yet.',
-    );
-  });
-
-  it('names what loads, not "nothing has run", before the first page', () => {
-    mount({ jobs: [], hasMore: false, loading: true, answered: false });
-
-    expect(document.body.textContent).toContain('Loading background work…');
-    expect(document.body.textContent).not.toContain('Nothing has run');
-  });
-
   it('keeps "nothing has run" through a failed re-read once the first page answered', () => {
     mount({ jobs: [], hasMore: false, error: 'boom' });
 

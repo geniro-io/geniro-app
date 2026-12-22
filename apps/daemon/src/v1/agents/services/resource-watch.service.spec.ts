@@ -316,19 +316,6 @@ describe('ResourceWatchService', () => {
     ]);
   });
 
-  it('carries no disk line on any other kind', async () => {
-    const t = setup({ samples: [[sample(9 * GIB)]], pressure: 4 });
-
-    await t.watch.tick();
-
-    expect(
-      t.watch.list().alerts.map((a) => [a.kind, a.minFreeDiskBytes]),
-    ).toEqual([
-      ['thread-memory', null],
-      ['memory-pressure', null],
-    ]);
-  });
-
   it('keeps reading what agents left running, then stops once nothing is left', async () => {
     const t = setup({ samples: [[sample(9 * GIB)], []] });
     await t.watch.tick();

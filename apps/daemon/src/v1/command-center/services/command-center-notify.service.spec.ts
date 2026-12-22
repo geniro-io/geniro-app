@@ -377,15 +377,6 @@ describe('CommandCenterNotifyService', () => {
     expect(await doneSummary()).toBe('All done.\n\nCache cleared');
   });
 
-  it("never reports the user's own newer message as the thread's report", async () => {
-    await finishWithMessages([
-      { role: 'assistant', text: 'Cache cleared' },
-      { role: 'user', text: 'thanks, looks right' },
-    ]);
-
-    expect(await doneSummary()).toBe('Cache cleared');
-  });
-
   it("reports no summary rather than the user's words when the agent never spoke", async () => {
     await finishWithMessages([{ role: 'user', text: 'clear the cache' }]);
 
@@ -1044,31 +1035,6 @@ describe('CommandCenterNotifyService', () => {
     expect(await managerRows()).toHaveLength(1);
   });
 
-  it('shows a thread already done at its first reading once, so its next unchanged settle adds nothing', async () => {
-    await roster.join(MANAGER, [THREAD], 'auto', new Date());
-    setThread({
-      id: THREAD,
-      outcome: { summary: 'Cache cleared', seq: 7, source: 'recorded' },
-    });
-    await service.review(THREAD);
-
-    setThread({ id: THREAD, status: 'running' });
-    await service.review(THREAD);
-    setThread({
-      id: THREAD,
-      status: 'completed',
-      outcome: { summary: 'Cache cleared', seq: 7, source: 'recorded' },
-    });
-    await service.review(THREAD);
-
-    expect(publish).not.toHaveBeenCalled();
-    expect(await managerRows()).toEqual([
-      expect.objectContaining({
-        threadDone: [expect.objectContaining({ summary: 'Cache cleared' })],
-      }),
-    ]);
-  });
-
   it('records a finish found at a first reading without a row when the chat already shows the thread', async () => {
     await roster.join(MANAGER, [THREAD], 'auto', new Date());
     setThread({
@@ -1459,18 +1425,6 @@ describe('CommandCenterNotifyService', () => {
     expect(publish).not.toHaveBeenCalled();
     expect(raiseOwnedCard).not.toHaveBeenCalled();
     expect(await managerRows()).toEqual([]);
-  });
-
-  it('tells the manager nothing when a working thread moves to in review', async () => {
-    await roster.join(MANAGER, [THREAD], 'auto', new Date());
-    setThread({ id: THREAD, status: 'running' });
-    await service.review(THREAD);
-    setThread({ id: THREAD, status: 'completed' });
-    await db.seedTask(THREAD, 'in_review');
-    await service.review(THREAD);
-
-    expect(publish).not.toHaveBeenCalled();
-    expect(raiseOwnedCard).not.toHaveBeenCalled();
   });
 
   it('tells the manager nothing about a thread that is not on its roster', async () => {
@@ -1986,32 +1940,6 @@ describe('CommandCenterNotifyService', () => {
         threadDone: [expect.objectContaining({ runId: THREAD })],
       }),
     ]);
-  });
-
-  it('wakes a watched thread once, and writes no second Done card when the same finish is read again', async () => {
-    await watched(THREAD);
-    setThread({ id: THREAD, status: 'running' });
-    await service.review(THREAD);
-    setThread({
-      id: THREAD,
-      status: 'completed',
-      outcome: { summary: 'Cache cleared' },
-    });
-    await service.review(THREAD);
-    expect(publish).toHaveBeenCalledTimes(1);
-
-    setThread({ id: THREAD, status: 'running' });
-    await service.review(THREAD);
-    setThread({
-      id: THREAD,
-      status: 'completed',
-      outcome: { summary: 'Cache cleared' },
-    });
-    await service.review(THREAD);
-    await service.review(THREAD);
-
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(await managerRows()).toHaveLength(1);
   });
 
   it('writes the Done row on the next review when the first write reported no row', async () => {

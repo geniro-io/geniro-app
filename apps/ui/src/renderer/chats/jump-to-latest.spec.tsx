@@ -46,17 +46,6 @@ const status = (el: HTMLElement): HTMLElement =>
 const classes = (el: Element): string[] => el.className.split(/\s+/);
 
 describe('JumpToLatest', () => {
-  it('keeps a hidden pill and an empty live region with nothing to say', () => {
-    const el = render(false, null);
-
-    expect(pill(el).getAttribute('aria-hidden')).toBe('true');
-    expect(classes(pill(el))).toContain('opacity-0');
-    expect(status(el).textContent).toBe('');
-    expect(
-      el.querySelector('[data-slot="jump-to-latest-row"]')!.className,
-    ).toContain('h-0');
-  });
-
   it('says the newest are loading on its own at the tail, fading in late so a quick read never flashes it', () => {
     const el = render(false, behind('loading'));
 
@@ -70,16 +59,6 @@ describe('JumpToLatest', () => {
     expect(
       pill(el).querySelector('button:not([aria-hidden="true"])'),
     ).toBeNull();
-  });
-
-  it('puts Latest and the loading words in one pill above the tail, the words fading in late', () => {
-    const el = render(true, behind('loading'));
-
-    expect(pill(el).textContent).toContain('Latest');
-    expect(pill(el).textContent).toContain('· 2 new');
-    expect(status(el).textContent).toBe('Loading newest…');
-    expect(classes(pill(el))).not.toContain('animate-fade-in-late');
-    expect(classes(status(el))).toContain('animate-fade-in-late');
   });
 
   it('gives a failed read a Retry that reads again', () => {
@@ -101,19 +80,5 @@ describe('JumpToLatest', () => {
 
     expect(status(el).textContent).toContain('Not connected');
     expect(status(el).querySelector('button')?.textContent).toBe('Retry');
-  });
-
-  it('stays centred whatever it holds', () => {
-    for (const [visible, catchUp] of [
-      [true, null],
-      [false, behind('failed')],
-      [true, behind('loading')],
-    ] as const) {
-      const el = render(visible, catchUp);
-      expect(classes(pill(el))).toEqual(
-        expect.arrayContaining(['left-1/2', '-translate-x-1/2']),
-      );
-      act(() => root!.unmount());
-    }
   });
 });

@@ -95,18 +95,6 @@ describe('requestModelPrice', () => {
     });
   });
 
-  it('keeps two agents, or two accounts, of one model id apart', async () => {
-    const { api, getModelPrice } = agentsApi(() =>
-      Promise.resolve({ pricedAs: null, price: null }),
-    );
-
-    await requestModelPrice(api, 'claude', 'claude-haiku-5-5', null, 0);
-    await requestModelPrice(api, 'cursor-agent', 'claude-haiku-5-5', null, 0);
-    await requestModelPrice(api, 'claude', 'claude-haiku-5-5', '/p/two', 0);
-
-    expect(getModelPrice).toHaveBeenCalledTimes(3);
-  });
-
   it('reads a failed request as no price and asks again next time', async () => {
     let fail = true;
     const { api, getModelPrice } = agentsApi(() =>

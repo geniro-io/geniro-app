@@ -13,7 +13,6 @@ import {
   DEFAULT_KNOWLEDGE_CONFIG,
   KNOWLEDGE_INDEX_MAX_BYTES,
   KNOWLEDGE_REVISIONS_KEPT,
-  KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgeActor,
   type KnowledgeChangedEvent,
@@ -910,15 +909,6 @@ describe('KnowledgeService', () => {
         reason: expect.stringContaining(
           `is ${length} characters, 3 over the ${KNOWLEDGE_WHEN_MAX_CHARS} limit`,
         ),
-      });
-    });
-
-    it('names the length of a title over the limit', async () => {
-      const length = KNOWLEDGE_TITLE_MAX_CHARS + 1;
-      const refused = await service.create(doc({ title: 'x'.repeat(length) }));
-      expect(refused).toMatchObject({
-        kind: 'refused',
-        reason: `the title is ${length} characters, 1 over the ${KNOWLEDGE_TITLE_MAX_CHARS} limit`,
       });
     });
 

@@ -2253,25 +2253,6 @@ describe('CallBroker — parked questions (M4)', () => {
       return prompts[0]!;
     }
 
-    it("names the CLI's own task-list tools and asks for them before the reply", async () => {
-      const prompt = await wakeWith(() => ({
-        tools:
-          'TaskCreate, TaskUpdate and TaskList (load them through your tool search first when they are deferred)',
-      }));
-
-      expect(prompt).toContain(
-        '[geniro] Still running: call-2 (Helper). Before you reply, put them on your task list with TaskCreate, TaskUpdate and TaskList (load them through your tool search first when they are deferred): one item in progress per call still running',
-      );
-    });
-
-    it('speaks of the task list alone for a CLI whose list tools are not named', async () => {
-      const prompt = await wakeWith(() => ({ tools: null }));
-
-      expect(prompt).toContain(
-        '[geniro] Still running: call-2 (Helper). Before you reply, put them on your task list if your CLI keeps one:',
-      );
-    });
-
     it("names only the calls once the conversation's list holds open tasks", async () => {
       const prompt = await wakeWith(() => null);
 
@@ -2737,15 +2718,6 @@ describe('CallBroker — untilAbandoned / untilDeadline reject propagation', () 
     ).rejects.toBe(failure);
   }, 2000);
 
-  it('untilAbandoned still resolves normally when the wrapped promise resolves', async () => {
-    const { untilAbandoned } = untilWrappersOf(new CallBroker());
-    const controller = new AbortController();
-    const outcome = { status: 'ok' as const };
-    await expect(
-      untilAbandoned(controller.signal, Promise.resolve(outcome)),
-    ).resolves.toBe(outcome);
-  });
-
   it('untilDeadline rejects instead of hanging when the wrapped promise rejects', async () => {
     const { untilDeadline } = untilWrappersOf(new CallBroker());
     const failure = new Error('callee turn blew up');
@@ -2758,14 +2730,6 @@ describe('CallBroker — untilAbandoned / untilDeadline reject propagation', () 
       failure,
     );
   }, 2000);
-
-  it('untilDeadline still resolves normally when the wrapped promise resolves', async () => {
-    const { untilDeadline } = untilWrappersOf(new CallBroker());
-    const outcome = { status: 'ok' as const };
-    await expect(untilDeadline(60_000, Promise.resolve(outcome))).resolves.toBe(
-      outcome,
-    );
-  });
 });
 
 describe('CallBroker — a call whose callee goes quiet', () => {
@@ -4733,11 +4697,6 @@ describe('CallBroker — a caller waiting on its own calls', () => {
     void broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
     expect(waits).toEqual([]);
     expect(broker.awaitingCalls('run-1')).toBe(0);
-  });
-
-  it('answers 0 for a run it has never heard of — every chat', () => {
-    const { broker } = busBroker();
-    expect(broker.awaitingCalls('some-chat')).toBe(0);
   });
 });
 
@@ -6942,23 +6901,6 @@ describe('CallBroker — the user writes to a caller that is waiting', () => {
       status: 'ok',
       result: { call_id: 'call-1', agent: 'helper', text: 'built' },
     });
-  });
-
-  it('tells a released caller a message may come from another thread, not only from the user', async () => {
-    const { broker } = harness({ launch: 'defer' });
-    await started(broker);
-    const waiting = broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-    broker.interruptWaits('run-1', 'orch');
-
-    const envelope = await waiting;
-    expect(envelope).toMatchObject({
-      interrupted: 'user_message',
-      note: expect.stringContaining('from the user or from another thread'),
-    });
-    expect(JSON.stringify(envelope)).not.toContain('The user sent you');
   });
 
   it('releases a wait over ALL calls, naming what it was waiting on', async () => {

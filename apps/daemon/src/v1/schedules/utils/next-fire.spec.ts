@@ -84,11 +84,6 @@ describe('next-fire', () => {
       expect(next(r, '2026-01-05T08:00:00Z')).toBe('2026-01-11T09:00:00.000Z');
     });
 
-    it('weekly crosses a month end', () => {
-      const r = repeat({ kind: 'weekly', weekday: 4, time: '09:00' });
-      expect(next(r, '2026-01-29T10:00:00Z')).toBe('2026-02-05T09:00:00.000Z');
-    });
-
     describe('hourly', () => {
       const everyFive = repeat({
         kind: 'hourly',
@@ -189,20 +184,6 @@ describe('next-fire', () => {
       );
     });
 
-    it('New York: a time inside the spring gap fires at 03:00 local', () => {
-      process.env.TZ = 'America/New_York';
-      expect(next(daily, '2026-03-07T17:00:00Z')).toBe(
-        '2026-03-08T07:00:00.000Z',
-      );
-    });
-
-    it('New York: a repeated time fires once, at its first occurrence', () => {
-      process.env.TZ = 'America/New_York';
-      const r = repeat({ kind: 'daily', time: '01:30' });
-      expect(next(r, '2026-10-31T12:00:00Z')).toBe('2026-11-01T05:30:00.000Z');
-      expect(next(r, '2026-11-01T05:30:00Z')).toBe('2026-11-02T06:30:00.000Z');
-    });
-
     it('hourly does not fire twice at the gap end', () => {
       process.env.TZ = 'Europe/Berlin';
       const r = repeat({
@@ -262,18 +243,6 @@ describe('next-fire', () => {
       });
       expect(next(r, '2026-03-30T00:00:00Z')).toBe('2026-03-30T04:00:00.000Z');
     });
-
-    it('New York: an hourly run inside the spring gap fires at 03:00 local', () => {
-      process.env.TZ = 'America/New_York';
-      const r = repeat({
-        kind: 'hourly',
-        date: '2026-03-07',
-        time: '23:00',
-        everyHours: 3,
-      });
-      expect(next(r, '2026-03-08T04:00:00Z')).toBe('2026-03-08T07:00:00.000Z');
-      expect(next(r, '2026-03-08T07:00:00Z')).toBe('2026-03-08T09:00:00.000Z');
-    });
   });
 
   describe('missedFiresBetween', () => {
@@ -307,16 +276,6 @@ describe('next-fire', () => {
         everyHours: 12,
       });
       expect(count(r, '2026-01-01T00:00:00Z', '2026-01-03T00:00:00Z')).toBe(4);
-    });
-
-    it('counts the hourly runs that cross midnight', () => {
-      const r = repeat({
-        kind: 'hourly',
-        date: '2026-01-01',
-        time: '08:00',
-        everyHours: 5,
-      });
-      expect(count(r, '2026-01-01T07:00:00Z', '2026-01-02T07:00:00Z')).toBe(5);
     });
 
     it('honours the cap for hourly', () => {

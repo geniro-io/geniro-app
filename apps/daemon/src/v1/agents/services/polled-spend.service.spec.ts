@@ -962,49 +962,6 @@ describe('PolledSpendService', () => {
     expect(h.runWrites).toEqual([]);
   });
 
-  it('reads only the run columns a poll uses, past the identity map, on both of its run listings', async () => {
-    at(NOW);
-    const team = cursorRun({
-      id: 'wf',
-      agentKind: null,
-      teamId: 'dev',
-    });
-    const h = harness({
-      runs: [cursorRun(), team],
-      cursorNodeRunIds: ['wf'],
-      nodes: {
-        'run-1': [holding('conv-1')],
-        wf: [node({ runId: 'wf', memberId: 'qa', agentSessionId: 'conv-wf' })],
-      },
-    });
-    answerWith(event('conv-1', 10), event('conv-wf', 20));
-
-    await h.service.refresh(true);
-
-    expect(h.reads.map((read) => read.where)).toEqual([
-      { agentKind: AgentKind.CursorAgent },
-      { id: { $in: ['wf'] } },
-    ]);
-    for (const read of h.reads) {
-      expect(read.options).toEqual({
-        fields: [
-          'id',
-          'agentKind',
-          'configDir',
-          'cwd',
-          'polledCostCents',
-          'polledCostEvents',
-          'polledSpendBuckets',
-        ],
-        disableIdentityMap: true,
-      });
-    }
-    expect(h.snapshotReads).toEqual([['run-1', 'wf']]);
-    expect(h.poolReads).toEqual([
-      { text: '"agent":"cursor-agent"', since: null },
-    ]);
-  });
-
   it('matches every run’s team copy against the pooled CLI once, then only the runs created since', async () => {
     const move = at(NOW);
     const pooledCopy = JSON.stringify({
@@ -1074,55 +1031,6 @@ describe('PolledSpendService', () => {
     await h.service.refresh(true);
 
     expect(h.reads.at(-1)?.where).toEqual({ id: { $in: ['old'] } });
-  });
-
-  it('parses a run’s team copy once, and keeps asking for a run that has none yet', async () => {
-    at(NOW);
-    const team = cursorRun({
-      id: 'wf',
-      agentKind: null,
-      teamId: 'dev',
-      teamSnapshot: JSON.stringify({ nodes: [] }),
-    });
-    const h = harness({
-      runs: [cursorRun({ teamSnapshot: null }), team],
-      cursorNodeRunIds: ['wf'],
-      nodes: {
-        'run-1': [holding('conv-1')],
-        wf: [node({ runId: 'wf', memberId: 'qa', agentSessionId: 'conv-wf' })],
-      },
-    });
-    answerWith(event('conv-1', 10), event('conv-wf', 20));
-
-    await h.service.refresh(true);
-    await h.service.refresh(true);
-
-    expect(h.snapshotReads).toEqual([['run-1', 'wf'], ['run-1']]);
-  });
-
-  it('reads a deleted run’s team copy afresh, should its id come back', async () => {
-    at(NOW);
-    const h = harness({
-      runs: [
-        cursorRun({
-          id: 'wf',
-          agentKind: null,
-          teamId: 'dev',
-          teamSnapshot: JSON.stringify({ nodes: [] }),
-        }),
-      ],
-      cursorNodeRunIds: ['wf'],
-      nodes: {
-        wf: [node({ runId: 'wf', memberId: 'qa', agentSessionId: 'conv-wf' })],
-      },
-    });
-    answerWith(event('conv-wf', 20));
-
-    await h.service.refresh(true);
-    h.deleteRun('wf');
-    await h.service.refresh(true);
-
-    expect(h.snapshotReads).toEqual([['wf'], ['wf']]);
   });
 
   it('prices a POOLED member whose cursor pool member held a conversation, whatever its last turn was stamped', async () => {

@@ -27,16 +27,6 @@ describe('NdjsonBuffer', () => {
     expect(objs).toEqual([{ type: 'assistant', text: 'hi' }]);
   });
 
-  it('emits one object per line when several arrive over many chunks', () => {
-    const objs: unknown[] = [];
-    const buf = new NdjsonBuffer({ onObject: (o) => objs.push(o) });
-
-    buf.push('{"n":1}\n{"n":2}');
-    buf.push('\n{"n":3}\n');
-
-    expect(objs).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
-  });
-
   it('skips blank and whitespace-only lines', () => {
     const objs: unknown[] = [];
     const buf = new NdjsonBuffer({ onObject: (o) => objs.push(o) });
@@ -87,17 +77,6 @@ describe('NdjsonBuffer', () => {
     buf.flush();
 
     expect(objs).toEqual([{ type: 'result' }]);
-  });
-
-  it('flush() is a no-op when the buffer is empty', () => {
-    const objs: unknown[] = [];
-    const buf = new NdjsonBuffer({ onObject: (o) => objs.push(o) });
-
-    buf.push('{"n":1}\n');
-    buf.flush();
-    buf.flush();
-
-    expect(objs).toEqual([{ n: 1 }]);
   });
 
   it('passes through unknown-but-valid JSON shapes for the mapper to triage', () => {

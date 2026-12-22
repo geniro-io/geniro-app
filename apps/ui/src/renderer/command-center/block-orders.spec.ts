@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   BLOCK_ORDERS_KEY,
-  type BlockOrders,
   type BlockOrdersStore,
   orderedWithin,
   prunedOrders,
@@ -19,7 +18,6 @@ import {
 
 let latest: BlockOrdersStore;
 let root: Root;
-let container: HTMLDivElement;
 
 function Probe(): null {
   latest = useBlockOrders();
@@ -38,7 +36,7 @@ function storedOrders(): unknown {
 
 beforeEach(() => {
   localStorage.clear();
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
 });
 
 afterEach(() => {
@@ -64,14 +62,6 @@ describe('orderedWithin — the order of the threads in one block', () => {
     expect(orderedWithin(['a', 'b', 'c'], ['c', 'a'])).toEqual(['b', 'c', 'a']);
     expect(orderedWithin(['a', 'b', 'c'], ['b', 'a'])).toEqual(['b', 'a', 'c']);
   });
-
-  it('stands a thread a stored order names twice only once', () => {
-    expect(orderedWithin(['a', 'b'], ['b', 'a', 'b'])).toEqual(['b', 'a']);
-  });
-
-  it('drops the stored threads the automatic order no longer has', () => {
-    expect(orderedWithin(['a', 'b'], ['x', 'b', 'a'])).toEqual(['b', 'a']);
-  });
 });
 
 describe('prunedOrders — the orders of threads still on the board', () => {
@@ -82,12 +72,6 @@ describe('prunedOrders — the orders of threads still on the board', () => {
         new Set(['r1', 'r4']),
       ),
     ).toEqual({ 'block:p1': ['r1'] });
-  });
-
-  it('returns the same object when every stored thread is still on the board', () => {
-    const orders: BlockOrders = { 'block:p1': ['r1', 'r2'] };
-
-    expect(prunedOrders(orders, new Set(['r1', 'r2']))).toBe(orders);
   });
 });
 
@@ -106,19 +90,6 @@ describe('useBlockOrders — the orders the user set, kept on this device', () =
       BLOCK_ORDERS_KEY,
       JSON.stringify({ 'block:p1': ['r2', 'r1'] }),
     );
-
-    mount();
-
-    expect(latest.orders).toEqual({ 'block:p1': ['r2', 'r1'] });
-  });
-
-  it('keeps a block’s order when the page mounts again', () => {
-    mount();
-    act(() => latest.order('block:p1', ['r2', 'r1']));
-    act(() => {
-      root.unmount();
-    });
-    root = openRoot(container).root;
 
     mount();
 

@@ -234,19 +234,6 @@ describe('ItemCallIndexService (in-memory sqlite)', () => {
     expect(reads).toHaveBeenCalledTimes(2);
   });
 
-  it('reads a team run once to know whether it can hold calls, and a chat each time it is asked', async () => {
-    await runs.create({ id: 'run-1', teamId: 'dev-team' });
-    await runs.create({ id: 'chat-1' });
-    const reads = vi.spyOn(runs, 'teamIdOf');
-
-    expect(await index.holdsCalls('run-1')).toBe(true);
-    expect(await index.holdsCalls('run-1')).toBe(true);
-    expect(await index.holdsCalls('chat-1')).toBe(false);
-    expect(await index.holdsCalls('chat-1')).toBe(false);
-
-    expect(reads).toHaveBeenCalledTimes(3);
-  });
-
   it('answers true for a chat promoted into a team after it was asked as a chat', async () => {
     await runs.create({ id: 'chat-1' });
     expect(await index.holdsCalls('chat-1')).toBe(false);

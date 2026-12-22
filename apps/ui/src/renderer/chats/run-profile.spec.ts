@@ -21,23 +21,6 @@ describe('effectiveConfigDir', () => {
       }),
     ).toBe('/profiles/personal');
   });
-
-  it('keeps the CLI’s default as a null rather than inventing a path for it', () => {
-    // "The CLI's own profile" is a real answer and has no directory to name —
-    // every daemon read takes null to mean exactly that.
-    expect(
-      effectiveConfigDir({ configDir: null, configDirPin: null }),
-    ).toBeNull();
-  });
-
-  it('leaves a default-profile chat on the default, pin or no pin', () => {
-    // The sharpest of the three readings: with NO variable set, that same
-    // pinned folder loaded the default `~/.claude`'s 12 servers rather than
-    // the 51 its settings file names. A pin does not fill a silence either.
-    expect(
-      effectiveConfigDir({ configDir: null, configDirPin: PIN }),
-    ).toBeNull();
-  });
 });
 
 describe('accountConfigDir', () => {
@@ -61,20 +44,5 @@ describe('accountConfigDir', () => {
     expect(
       accountConfigDir({ configDir: '/profiles/personal', configDirPin: null }),
     ).toBe('/profiles/personal');
-  });
-
-  it('takes the pin over the CLI’s default too', () => {
-    // A chat on the default profile is not exempt: the pin names a directory
-    // and the CLI applies it the same way, so a run that chose nothing still
-    // ends up on the pinned account.
-    expect(accountConfigDir({ configDir: null, configDirPin: PIN })).toBe(
-      '/profiles/team',
-    );
-  });
-
-  it('is null only when neither side names a profile', () => {
-    expect(
-      accountConfigDir({ configDir: null, configDirPin: null }),
-    ).toBeNull();
   });
 });

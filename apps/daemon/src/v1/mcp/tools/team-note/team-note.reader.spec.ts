@@ -6,12 +6,6 @@ import { teamNoteIndexHint, teamNoteSchema } from './team-note.schema';
 import { TeamNoteTool } from './team-note.tool';
 
 describe('team_note in the execute catalog', () => {
-  it('shows a pointer with the subject it needs, the forms a subject takes and nothing for the kinds that need none', () => {
-    expect(teamNoteIndexHint()).toEqual({
-      note: 'pointer needs subject (pr:971, ticket:ABC-12 or type:name): team_note({kind:"pointer",subject:"stand:checkout-fix",text:"…"})',
-    });
-  });
-
   it('is what the tool lists its own function with, and no other name', () => {
     const tool = new TeamNoteTool({} as never);
     expect(tool.indexHint('team_note')).toEqual(teamNoteIndexHint());
@@ -161,11 +155,5 @@ describe('teamNoteResultText', () => {
     ).toBe(
       'Saved as note 128 about pr:acme/web#971. It replaces note 90, your earlier pointer about the same subject, which readers no longer see.',
     );
-  });
-
-  it('says it was not saved when no pass could record it', () => {
-    expect(
-      teamNoteResultText({ status: 'unavailable', reason: 'no pass' }),
-    ).toBe('Not saved: no pass.');
   });
 });

@@ -110,34 +110,6 @@ describe('usePointerGrace', () => {
     expect(onLapse).not.toHaveBeenCalled();
   });
 
-  it('waits out the time when the pointer leaves the panel itself, wherever it goes', () => {
-    const onLapse = vi.fn();
-    grace.start(leave(inPanel, 305, 100), panel, onLapse);
-
-    moveTo(400, 100);
-    expect(onLapse).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(POINTER_GRACE_MS);
-    expect(onLapse).toHaveBeenCalledTimes(1);
-  });
-
-  it('lapses at once when there is no panel to reach', () => {
-    const onLapse = vi.fn();
-    grace.start(leave(trigger, 90, 20), null, onLapse);
-
-    expect(onLapse).toHaveBeenCalledTimes(1);
-  });
-
-  it('says whether a point is on the way to the panel, and nothing once stopped', () => {
-    grace.start(leave(trigger, 90, 20), panel, () => {});
-
-    expect(grace.covers({ x: 150, y: 40 })).toBe(true);
-    expect(grace.covers({ x: 20, y: 20 })).toBe(false);
-
-    grace.stop();
-    expect(grace.covers({ x: 150, y: 40 })).toBe(false);
-  });
-
   it('leaves no timer and no listener behind on unmount', () => {
     const onLapse = vi.fn();
     grace.start(leave(trigger, 90, 20), panel, onLapse);

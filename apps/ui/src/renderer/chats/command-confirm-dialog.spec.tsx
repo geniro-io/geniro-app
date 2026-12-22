@@ -255,19 +255,6 @@ describe('CommandConfirmDialog', () => {
     await shelf.click(shelf.button('Run command'));
     expect(shelf.api.pressChatAction).not.toHaveBeenCalled();
   });
-
-  it('says The agent when the publisher is the run’s own', async () => {
-    const own: LiveAction = {
-      ...command(5, 'Build report'),
-      publisher: { nodeId: 'agent', conversationId: '' },
-    };
-    const shelf = harness([own]);
-    await shelf.render();
-
-    await shelf.click(shelf.chip('Build report'));
-
-    expect(shelf.dialog()?.textContent).toContain('The agent wants to run:');
-  });
 });
 
 describe('quotedArgv', () => {

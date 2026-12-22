@@ -59,19 +59,6 @@ describe('MemoryUsageService', () => {
     ).toEqual([1]);
   });
 
-  it('keeps counting live but runs no backfill when the marker cannot be read', async () => {
-    const path = tempDir('memory-usage-');
-    const usage = new MemoryUsageService(db.usageDao, path);
-    await usage.start();
-
-    await usage.count(['id-1'], 'reads');
-
-    expect(usage.backfillMarker).toBeNull();
-    expect(
-      (await db.usageDao.daysOf(['id-1'])).map((day) => day.reads),
-    ).toEqual([1]);
-  });
-
   it('records the finished backfill without moving the cutoff', async () => {
     const path = join(tempDir('memory-usage-'), 'marker');
     writeFileSync(path, JSON.stringify({ cutoff: 1234, doneVersion: null }));

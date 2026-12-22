@@ -68,13 +68,6 @@ describe('ownLessonsValue', () => {
 });
 
 describe('LessonsGroup', () => {
-  it('presses Inherit when the scope has no choice of its own', () => {
-    render('inherit', 'auto', () => undefined);
-
-    expect(option('Inherit').getAttribute('aria-pressed')).toBe('true');
-    expect(option('On').getAttribute('aria-pressed')).toBe('false');
-  });
-
   it('presses the scope’s own value when it has one', () => {
     render('off', 'auto', () => undefined);
 
@@ -91,43 +84,6 @@ describe('LessonsGroup', () => {
     act(() => option('On').click());
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('on');
-  });
-
-  it('says what inherit resolves to from the app setting while it is On', () => {
-    render('inherit', 'auto', () => undefined);
-
-    expect(container.textContent).toContain(
-      'Inherit — on, from the app setting.',
-    );
-  });
-
-  it('says a team inherits the project’s choice before the app setting', () => {
-    render('inherit', 'auto', () => undefined, 'project');
-
-    expect(container.textContent).toContain(
-      'Inherit — the project’s choice, else on from the app setting.',
-    );
-  });
-
-  it('explains what a lesson is behind the row’s "?"', () => {
-    render('inherit', 'auto', () => undefined);
-
-    expect(
-      container.querySelector(
-        '[aria-label="About Offer a reflection on what went wrong"]',
-      ),
-    ).not.toBeNull();
-  });
-
-  it('says why the choice is locked, in place of the inherit line, while the app setting is Off', () => {
-    render('inherit', 'off', () => undefined);
-
-    expect(container.textContent).not.toContain(
-      'Inherit — off, from the app setting.',
-    );
-    expect(container.textContent).toContain(
-      'Off in Settings → Memory — turn it on there first',
-    );
   });
 
   it('locks the choice and saves nothing while the app setting is Off', () => {

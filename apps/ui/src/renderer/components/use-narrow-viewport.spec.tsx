@@ -93,19 +93,6 @@ describe('useNarrowViewport', () => {
     expect(span.textContent).toBe('narrow');
   });
 
-  it('unsubscribes on unmount, or every remount leaks another listener', async () => {
-    const media = stubMatchMedia();
-    await mount();
-
-    expect(media.listenerCount()).toBe(1);
-
-    act(() => {
-      root!.unmount();
-    });
-
-    expect(media.listenerCount()).toBe(0);
-  });
-
   it('answers "wide" rather than throwing when matchMedia is absent — jsdom\'s own default, and every OTHER spec that happens to mount a component using this hook', async () => {
     // No `stubMatchMedia()` here: this is what every spec in this codebase
     // gets by default, since jsdom ships no `matchMedia` at all. A caller

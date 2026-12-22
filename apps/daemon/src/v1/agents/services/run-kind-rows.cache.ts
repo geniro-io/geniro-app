@@ -1,5 +1,3 @@
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 
@@ -7,6 +5,7 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import type { KindRowsView } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { AgentEventBus } from './agent-events.bus';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
@@ -21,8 +20,8 @@ const MAX_HELD_PAYLOAD_CHARS = 32 * 1024 * 1024;
 
 /**
  * Seqs read per statement: a run first read cold (a long run's `subagent_info`
- * is a megabyte of payload) is read in windows with the event loop turning
- * between them.
+ * is a megabyte of payload) is read in windows, the event loop turning once
+ * they have held it for a slice.
  */
 const READ_WINDOW_SEQS = 2_000;
 
@@ -157,6 +156,7 @@ export class RunKindRowsCache implements OnModuleInit {
       await this.itemDao.maxSeq(runId, em),
     );
     const added: Item[] = [];
+    const slice = eventLoopSlicer();
     for (let from = held.through; from < through;) {
       const to = Math.min(from + READ_WINDOW_SEQS, through);
       const read = await this.itemDao.rowsOfKindsBetween(
@@ -168,9 +168,7 @@ export class RunKindRowsCache implements OnModuleInit {
       );
       added.push(...(view.keep === undefined ? read : read.filter(view.keep)));
       from = to;
-      if (from < through) {
-        await yieldToEventLoop();
-      }
+      await slice();
     }
     if (through > held.through) {
       held.rows = [...held.rows, ...added];

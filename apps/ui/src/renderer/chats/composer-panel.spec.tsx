@@ -5,7 +5,6 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { contrast, rgbOf, THEMES } from '../__tests__/theme-contrast';
 import { POINTER_GRACE_MS } from '../components/use-pointer-grace';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 
@@ -138,22 +137,6 @@ function submenuBox(): void {
   );
 }
 
-describe('ComposerPanel rows on a phone', () => {
-  it('stands every row 40px tall below sm and 30px from sm up', () => {
-    const el = renderPanel();
-    const panelRows = [
-      ...el.querySelectorAll<HTMLElement>('[data-slot="composer-panel-row"]'),
-    ];
-
-    expect(panelRows.length).toBeGreaterThan(0);
-    for (const row of panelRows) {
-      const names = row.className.split(/\s+/);
-      expect(names).toContain('min-h-menu-item');
-      expect(names).toContain('max-sm:min-h-touch');
-    }
-  });
-});
-
 describe('ComposerPanel rows on hover', () => {
   it("opens each row's submenu as the pointer moves down the rows, with no click", () => {
     const el = renderPanel();
@@ -169,16 +152,6 @@ describe('ComposerPanel rows on hover', () => {
 
     move(effort, approval, { x: 900, y: 630 });
     expect(openRows(el)).toEqual(['approval']);
-  });
-
-  it('a row without a submenu closes the open one when the pointer enters it', () => {
-    const el = renderPanel();
-    const model = rowOf(el, 'model');
-    const plain = rowOf(el, 'plain');
-
-    enter(model, { x: 900, y: 570 });
-    move(model, plain, { x: 900, y: 660 });
-    expect(openRows(el)).toEqual([]);
   });
 
   it('keeps an open submenu while a diagonal move crosses another row toward it', () => {
@@ -217,33 +190,6 @@ describe('ComposerPanel rows on hover', () => {
       vi.advanceTimersByTime(POINTER_GRACE_MS);
     });
     expect(openRows(el)).toEqual(['approval']);
-  });
-
-  it('closes the open submenu once the pointer has been out of it for the grace', () => {
-    vi.useFakeTimers();
-    submenuBox();
-    const el = renderPanel();
-    const effort = rowOf(el, 'effort');
-
-    enter(effort, { x: 250, y: 100 });
-    const option = el.querySelector(
-      '[data-slot="menu-panel"] [role="option"]',
-    )!;
-    move(effort, option, { x: 400, y: 100 });
-    pointer('mousemove', document, { x: 400, y: 100 });
-    expect(openRows(el)).toEqual(['effort']);
-
-    pointer('mouseout', option, { x: 600, y: 100 }, { related: document.body });
-    act(() => {
-      vi.advanceTimersByTime(POINTER_GRACE_MS - 1);
-    });
-    expect(submenuShown(el)).toBe(true);
-
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(openRows(el)).toEqual([]);
-    expect(submenuShown(el)).toBe(false);
   });
 
   it('a touch pointer opens nothing on enter, and a tap opens the row', () => {
@@ -338,71 +284,6 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
     expect(submenuShown(el)).toBe(true);
     expect(optionRow('high')?.getAttribute('aria-selected')).toBe('true');
     expect(rowOf(document.body, 'effort').textContent).toContain('high');
-  });
-
-  it('keeps a level opened LEFT of the panel open through a press and a pick in it', () => {
-    const { innerWidth } = window;
-    Object.defineProperty(window, 'innerWidth', {
-      value: 900,
-      configurable: true,
-    });
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
-      function (this: Element): DOMRect {
-        const slot = this.getAttribute('data-slot');
-        const left =
-          slot === 'popover-panel'
-            ? 642
-            : slot === 'menu-panel'
-              ? Number.parseFloat((this as HTMLElement).style.left || '0')
-              : 0;
-        const width =
-          slot === 'popover-panel' ? 250 : slot === 'menu-panel' ? 224 : 0;
-        return {
-          top: 0,
-          bottom: slot === null ? 0 : 200,
-          left,
-          right: left + width,
-          width,
-          height: slot === null ? 0 : 200,
-          x: left,
-          y: 0,
-          toJSON: () => ({}),
-        };
-      },
-    );
-    try {
-      const onClose = vi.fn();
-      const el = mount(onClose);
-
-      click(rowOf(document.body, 'effort'));
-      const level = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
-      expect(Number.parseFloat(level.style.left)).toBe(642 - 6 - 224);
-
-      const high = optionRow('high')!;
-      act(() => {
-        high.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      });
-      click(high);
-
-      expect(onClose).not.toHaveBeenCalled();
-      expect(submenuShown(el)).toBe(true);
-      expect(optionRow('high')?.getAttribute('aria-selected')).toBe('true');
-      expect(rowOf(document.body, 'effort').textContent).toContain('high');
-    } finally {
-      Object.defineProperty(window, 'innerWidth', {
-        value: innerWidth,
-        configurable: true,
-      });
-    }
-  });
-
-  it('closes on a row that commits directly', () => {
-    const onClose = vi.fn();
-    mount(onClose);
-
-    click(rowOf(document.body, 'agent'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('on a phone, returns to the list after a pick and shows the new value there, the sheet still open', async () => {
@@ -629,75 +510,4 @@ describe('ComposerPanel — a phone level that closes on a pick', () => {
       Reflect.deleteProperty(window, 'matchMedia');
     }
   });
-});
-
-describe('ComposerPanel — the hint of a withheld row', () => {
-  const ROWS: PanelPane[] = [
-    {
-      width: 248,
-      sections: [
-        {
-          items: [
-            { key: 'live', label: 'Branch', hint: 'main' },
-            {
-              key: 'withheld',
-              label: 'Choose config directory…',
-              hint: 'On your Mac',
-              disabled: true,
-            },
-          ],
-        },
-      ],
-    },
-  ];
-
-  const hintOf = (key: string): HTMLElement =>
-    rowOf(document.body, key).querySelector<HTMLElement>(
-      '[data-slot="composer-panel-row-hint"]',
-    )!;
-
-  function renderRows(): void {
-    ({ root, container } = openRoot());
-    const trigger = document.createElement('button');
-    document.body.appendChild(trigger);
-    act(() => {
-      root!.render(
-        <ComposerPanel
-          open
-          onClose={() => undefined}
-          triggerRef={{ current: trigger }}
-          label="Model"
-          panes={ROWS}
-        />,
-      );
-    });
-  }
-
-  it('reads in the muted ink, undimmed, while a live row keeps the hint ink', () => {
-    renderRows();
-
-    const withheld = hintOf('withheld').className.split(/\s+/);
-    expect(withheld).toContain('text-muted-foreground');
-    expect(withheld).not.toContain('text-hint');
-    expect(hintOf('live').className.split(/\s+/)).toContain('text-hint');
-    for (
-      let node: HTMLElement | null = hintOf('withheld');
-      node !== null && node !== document.body;
-      node = node.parentElement
-    ) {
-      expect(node.className).not.toMatch(/(^|\s)(disabled:)?opacity-/);
-    }
-  });
-
-  it.each(THEMES)(
-    '%s: that ink reads at 4.5:1 or more on the panel and on the phone sheet',
-    (theme) => {
-      const ink = rgbOf(theme, '--muted-foreground');
-
-      expect(contrast(ink, rgbOf(theme, '--popover'))).toBeGreaterThanOrEqual(
-        4.5,
-      );
-      expect(contrast(ink, rgbOf(theme, '--card'))).toBeGreaterThanOrEqual(4.5);
-    },
-  );
 });

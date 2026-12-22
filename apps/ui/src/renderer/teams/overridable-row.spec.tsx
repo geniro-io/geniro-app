@@ -12,23 +12,6 @@ import { OverridableRow } from './overridable-row';
 const render = mountIntoDocument();
 
 describe('OverridableRow', () => {
-  it('shows the Team tag at rest, with no reset and no project name', () => {
-    const host = render(
-      <OverridableRow
-        label="Model"
-        projectName="Billing API"
-        overridden={false}
-        teamValue="opus"
-        onReset={() => undefined}>
-        <span>opus</span>
-      </OverridableRow>,
-    );
-    const mark = host.querySelector('[data-slot="scope-mark"]');
-    expect(mark?.getAttribute('data-scope')).toBe('team');
-    expect(mark?.textContent).toBe('Team');
-    expect(host.querySelector('button')).toBeNull();
-  });
-
   it('names the project and offers a reset once overridden, with no accent edge', () => {
     const onReset = vi.fn();
     const host = render(

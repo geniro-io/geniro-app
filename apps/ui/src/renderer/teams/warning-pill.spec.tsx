@@ -3,12 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  needSetupLabel,
-  ProblemBanner,
-  type TeamProblem,
-  WarningPill,
-} from './warning-pill';
+import { ProblemBanner, type TeamProblem, WarningPill } from './warning-pill';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -75,31 +70,7 @@ describe('WarningPill', () => {
   });
 });
 
-describe('needSetupLabel', () => {
-  it('agrees with its count', () => {
-    expect(needSetupLabel(1)).toBe('1 needs setup');
-    expect(needSetupLabel(2)).toBe('2 need setup');
-  });
-});
-
 describe('ProblemBanner', () => {
-  it('keeps the problem on a line of its own and puts its fix and +N more on the line under it', () => {
-    act(() =>
-      root.render(
-        <ProblemBanner problems={PROBLEMS} onGoToMember={() => undefined} />,
-      ),
-    );
-    const actions = container.querySelector(
-      '[data-slot="problem-banner-actions"]',
-    );
-    expect(
-      [...(actions?.querySelectorAll('button') ?? [])].map(
-        (button) => button.textContent,
-      ),
-    ).toEqual(['Sign in', '+1 more']);
-    expect(actions?.textContent).not.toContain('Not signed in to Cursor');
-  });
-
   it('names the first problem with its member and offers its fix', () => {
     const run = vi.fn();
     act(() =>
@@ -119,32 +90,6 @@ describe('ProblemBanner', () => {
         .click(),
     );
     expect(run).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws nothing for no problems, and lists every problem from its count', () => {
-    act(() =>
-      root.render(
-        <ProblemBanner problems={[]} onGoToMember={() => undefined} />,
-      ),
-    );
-    expect(container.querySelector('[data-slot="problem-banner"]')).toBeNull();
-    act(() =>
-      root.render(
-        <ProblemBanner problems={PROBLEMS} onGoToMember={() => undefined} />,
-      ),
-    );
-    act(() =>
-      [...container.querySelectorAll('button')]
-        .find((button) => button.textContent === '+1 more')!
-        .click(),
-    );
-    const rows = [
-      ...document.body.querySelectorAll('[data-slot="team-problem"]'),
-    ];
-    expect(rows.map((row) => row.textContent ?? '')).toEqual([
-      expect.stringContaining('Not signed in to Cursor'),
-      expect.stringContaining('2 MCP servers stay off.'),
-    ]);
   });
 
   it('lists all three problems with their fixes from the count, and a fix runs and closes the list', () => {

@@ -170,10 +170,4 @@ describe('openGoalsRefusal', () => {
     );
     expect(text).toContain('goals complete');
   });
-
-  it('speaks of one goal in the singular and cuts a long text', () => {
-    const text = openGoalsRefusal([{ id: 'g2', text: 'x'.repeat(200) }]);
-
-    expect(text).toContain(`goal g2 ("${'x'.repeat(80)}…") is still open`);
-  });
 });

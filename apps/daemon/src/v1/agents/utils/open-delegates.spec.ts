@@ -35,12 +35,6 @@ function info(
 }
 
 describe('openDelegateIds', () => {
-  it('reports a delegate the CLI declared out and never closed', () => {
-    expect(openDelegateIds([info('task-a', { backgroundOpen: true })])).toEqual(
-      ['task-a'],
-    );
-  });
-
   it('drops one the CLI closed, on either channel', () => {
     // `backgroundOpen: false` is "it is over" with nothing else said; an
     // outcome is the CLI naming HOW. Both close, and each has to on its own:

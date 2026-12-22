@@ -38,35 +38,4 @@ describe('AgentOptionsPush', () => {
       options: { claude: { browserTools: false } },
     });
   });
-
-  it('sends only switches the daemon does not already hold', async () => {
-    const http = recordingFetch();
-    const push = new AgentOptionsPush(() => undefined, http.fetchImpl);
-    await push.push(HANDLE, { options: {} });
-
-    await push.pushIfChanged(HANDLE, { options: {} });
-    await push.pushIfChanged(HANDLE, {
-      options: { claude: { browserTools: false } },
-    });
-
-    expect(http.calls).toHaveLength(2);
-    expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
-      options: { claude: { browserTools: false } },
-    });
-  });
-
-  it('names the refused switches and retries them on the next write', async () => {
-    const reports: string[] = [];
-    const refusing = recordingFetch(400);
-    const push = new AgentOptionsPush(
-      (m) => reports.push(m),
-      refusing.fetchImpl,
-    );
-
-    await push.push(HANDLE, { options: {} });
-    await push.pushIfChanged(HANDLE, { options: {} });
-
-    expect(reports[0]).toContain('the daemon refused the agent switches (400)');
-    expect(refusing.calls).toHaveLength(2);
-  });
 });

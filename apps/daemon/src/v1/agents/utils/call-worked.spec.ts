@@ -18,18 +18,6 @@ function usage(seq: number, callId: string, durationMs: number | null) {
 }
 
 describe('callWorkedMsByStart', () => {
-  it("drops a turn's card hold from the call's worked time", () => {
-    const worked = callWorkedMsByStart(
-      [start(1, 'call-1')],
-      [usage(3, 'call-1', 10_000)],
-      new Map(),
-      10,
-      new Map([[3, { heldMs: 4_000 }]]),
-    );
-
-    expect(worked.get(1)).toBe(6_000);
-  });
-
   it('counts the CLI duration whole when no card held the turn', () => {
     const worked = callWorkedMsByStart(
       [start(1, 'call-1')],

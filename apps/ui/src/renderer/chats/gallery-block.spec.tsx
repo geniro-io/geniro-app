@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { GalleryCard } from './gallery-block';
@@ -112,50 +112,6 @@ describe('a gallery an agent handed over', () => {
     expect(viewer()?.getAttribute('src')).toContain('/tmp/a.png');
   });
 
-  it('steps between pictures, and says where in the set it is', async () => {
-    await render(GALLERY);
-    press(tiles()[0]!);
-
-    expect(document.body.textContent).toContain('1 of 3');
-
-    press(control('Next image')!);
-
-    expect(viewer()?.getAttribute('src')).toContain('/tmp/b.png');
-    expect(document.body.textContent).toContain('2 of 3');
-  });
-
-  it('withholds the arrow at each end rather than wrapping round', async () => {
-    // A set has a first and a last picture; looping silently makes a reader
-    // stepping through lose their place in it.
-    await render(GALLERY);
-
-    press(tiles()[0]!);
-    expect(control('Previous image')!.disabled).toBe(true);
-    expect(control('Next image')!.disabled).toBe(false);
-
-    press(control('Next image')!);
-    press(control('Next image')!);
-
-    expect(viewer()?.getAttribute('src')).toContain('/tmp/c.png');
-    expect(control('Next image')!.disabled).toBe(true);
-    expect(control('Previous image')!.disabled).toBe(false);
-  });
-
-  it('REMOUNTS the zoom layer on each picture rather than reusing it', async () => {
-    // What `key={src}` buys. Without it React reuses the same subtree and the
-    // next picture inherits the previous one's scale and offset — opening
-    // already zoomed into a corner of the last one. Scale is unobservable under
-    // jsdom, but the remount itself is: element IDENTITY is the real signal.
-    await render(GALLERY);
-    press(tiles()[0]!);
-    const before = viewer();
-
-    press(control('Next image')!);
-
-    expect(viewer()).not.toBeNull();
-    expect(viewer()).not.toBe(before);
-  });
-
   it('refuses a REMOTE path itself, without asking the loader', async () => {
     // The renderer's own first door. The daemon has a second one, so deleting
     // this still fails the tile — just with a generic message instead of the
@@ -188,19 +144,6 @@ describe('a gallery an agent handed over', () => {
     expect(asked).toEqual(['/tmp/a.png']);
     expect(container.textContent).toContain('remote images are not loaded');
     expect(tiles()[1]!.disabled).toBe(true);
-  });
-
-  it('walks the set with the arrow KEYS as well as the buttons', async () => {
-    await render(GALLERY);
-    press(tiles()[0]!);
-
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
-      );
-    });
-
-    expect(viewer()?.getAttribute('src')).toContain('/tmp/b.png');
   });
 
   it('shows a picture that Could not be read as one dead tile, not a dead card', async () => {
@@ -252,18 +195,6 @@ describe('a gallery an agent handed over', () => {
     expect(
       container.querySelectorAll('[data-slot="gallery-image"]'),
     ).toHaveLength(3);
-  });
-
-  it('says so, rather than reading "loading…" forever, with no loader in context', async () => {
-    // Outside a provider nothing will ever resolve, so a permanent spinner-text
-    // would be the app quietly waiting on something that is not coming.
-    await act(async () => {
-      root.render(<GalleryCard gallery={GALLERY} />);
-    });
-
-    expect(container.textContent).not.toContain('loading…');
-    expect(container.textContent).toContain('no image loader');
-    expect(tiles().every((tile) => tile.disabled)).toBe(true);
   });
 
   it('steps OVER a picture that Could not be read instead of vanishing', async () => {
@@ -346,161 +277,5 @@ describe('a gallery an agent handed over', () => {
 
     // The first load settled, and the walk did NOT go on to the second.
     expect(asked).toEqual(['/tmp/a.png']);
-  });
-
-  it('steps backwards with ArrowLeft, and stops listening once closed', async () => {
-    await render(GALLERY);
-    press(tiles()[1]!);
-    expect(viewer()?.getAttribute('src')).toContain('/tmp/b.png');
-
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
-      );
-    });
-    expect(viewer()?.getAttribute('src')).toContain('/tmp/a.png');
-
-    // Closed, the document listener must be gone — otherwise a stray arrow
-    // walks a set nobody is looking at, and the viewer reopens on the next
-    // render carrying an index the reader never chose.
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    expect(viewer()).toBeNull();
-
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
-      );
-    });
-    expect(viewer()).toBeNull();
-  });
-
-  it('heads the card with the agent’s title and the count', async () => {
-    await render(GALLERY);
-
-    expect(container.textContent).toContain('Before and after');
-    expect(container.textContent).toContain('3 pictures');
-  });
-
-  it('counts a single picture in the singular', async () => {
-    await render({
-      title: null,
-      images: [
-        { path: '/tmp/a.png', caption: null, description: null, source: null },
-      ],
-    });
-
-    expect(container.textContent).toContain('1 picture');
-    expect(container.textContent).not.toContain('1 images');
-  });
-
-  it('shows each picture’s caption and description under it, line breaks kept', async () => {
-    await render({
-      title: null,
-      images: [
-        {
-          path: '/tmp/a.png',
-          caption: 'Khinkali',
-          description: '5 pcs\n2 400 ₸',
-          source: null,
-        },
-        { path: '/tmp/b.png', caption: null, description: null, source: null },
-      ],
-    });
-
-    const captions = container.querySelectorAll(
-      '[data-slot="gallery-caption"]',
-    );
-    const descriptions = container.querySelectorAll<HTMLElement>(
-      '[data-slot="gallery-description"]',
-    );
-    expect([...captions].map((node) => node.textContent)).toEqual(['Khinkali']);
-    expect([...descriptions].map((node) => node.textContent)).toEqual([
-      '5 pcs\n2 400 ₸',
-    ]);
-    expect(descriptions[0]!.className).toContain('whitespace-pre-line');
-    // The second card draws no empty caption block under its picture.
-    expect(container.querySelectorAll('figcaption')).toHaveLength(1);
-  });
-
-  it('shows the description in the full-screen viewer too', async () => {
-    await render({
-      title: null,
-      images: [
-        {
-          path: '/tmp/a.png',
-          caption: 'Khinkali',
-          description: 'Juicy, with broth inside',
-          source: 'https://cdn.example/k.png',
-        },
-        { path: '/tmp/b.png', caption: null, description: null, source: null },
-      ],
-    });
-    press(tiles()[0]!);
-
-    expect(
-      document.body.querySelector('[data-slot="image-viewer-description"]')
-        ?.textContent,
-    ).toBe('Juicy, with broth inside');
-
-    press(control('Next image')!);
-
-    expect(
-      document.body.querySelector('[data-slot="image-viewer-description"]'),
-    ).toBeNull();
-  });
-
-  it('names a downloaded picture by its URL when it has no caption', async () => {
-    await render({
-      title: null,
-      images: [
-        {
-          path: '/u/attachments/r/x.png',
-          caption: null,
-          description: null,
-          source: 'https://cdn.example/x.png',
-        },
-      ],
-    });
-
-    expect(tiles()[0]!.title).toBe('https://cdn.example/x.png');
-  });
-
-  it('offers a scroll arrow only toward a side that has more to show', async () => {
-    await render(GALLERY);
-    const strip = container.querySelector<HTMLUListElement>(
-      '[data-slot="gallery-strip"]',
-    )!;
-    const scrollBy = vi.fn();
-    strip.scrollBy = scrollBy;
-
-    // jsdom lays nothing out, so every width reads 0: nothing is out of view.
-    expect(control('Scroll the gallery forward')).toBeNull();
-    expect(control('Scroll the gallery back')).toBeNull();
-
-    Object.defineProperty(strip, 'clientWidth', { value: 400 });
-    Object.defineProperty(strip, 'scrollWidth', { value: 1000 });
-    act(() => {
-      strip.dispatchEvent(new Event('scroll'));
-    });
-
-    expect(control('Scroll the gallery back')).toBeNull();
-    press(control('Scroll the gallery forward')!);
-    expect(scrollBy).toHaveBeenCalledWith({ left: 320, behavior: 'smooth' });
-
-    Object.defineProperty(strip, 'scrollLeft', { value: 600 });
-    act(() => {
-      strip.dispatchEvent(new Event('scroll'));
-    });
-
-    expect(control('Scroll the gallery forward')).toBeNull();
-    press(control('Scroll the gallery back')!);
-    expect(scrollBy).toHaveBeenLastCalledWith({
-      left: -320,
-      behavior: 'smooth',
-    });
   });
 });

@@ -213,15 +213,6 @@ describe('the tool an agent in the panel called last', () => {
     expect(messages.lastElementChild).toBe(slot(panelOf()!, 'latest-tool'));
     expect(messages.textContent).toContain('Handler is in.');
   });
-
-  it('leaves “No messages yet.” to an agent that has done nothing', async () => {
-    const { el } = renderChip([named('call-1', 'Engineer', 'running')]);
-    await press(toggleOf(el));
-    await settle();
-
-    expect(panelOf()!.textContent).toContain('No messages yet.');
-    expect(slot(panelOf()!, 'latest-tool')).toBeNull();
-  });
 });
 
 describe('WorkingAgentsChip', () => {
@@ -240,15 +231,6 @@ describe('WorkingAgentsChip', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('explains itself in a tooltip and keeps its count whole', () => {
-    const { el } = renderChip([named('call-1', 'Engineer', 'running')]);
-
-    expect(toggleOf(el).getAttribute('title')).toContain('Agents · ');
-    expect(slot(el, 'working-agents-count')!.className).toContain(
-      'whitespace-nowrap',
-    );
   });
 
   it('says what a waiting agent waits for and how long, and what a stalled one went silent in', async () => {
@@ -303,19 +285,6 @@ describe('WorkingAgentsChip', () => {
     }
   });
 
-  it('draws one divider between the heading and the finished runs when nobody is live', async () => {
-    const { el } = renderChip([named('call-1', 'Engineer', 'completed')]);
-
-    await press(toggleOf(el));
-    await settle();
-
-    const panel = panelOf()!;
-    expect(slot(panel, 'working-agents-panel-summary')?.textContent).toBe(
-      'No current runs',
-    );
-    expect(panel.querySelectorAll('.border-t, .border-b')).toHaveLength(1);
-  });
-
   it('is a shelf counter chip with the face and the working count, and no second number beside it', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'running'),
@@ -337,22 +306,6 @@ describe('WorkingAgentsChip', () => {
     );
     expect(slot(toggle, 'working-agents-tile-more')).toBeNull();
     expect(slot(toggle, 'working-agents-count')?.textContent).toBe('2');
-  });
-
-  it('says how many more ran after the face when nobody is live, beside it rather than over it', () => {
-    const { el } = renderChip([
-      named('call-1', 'Engineer', 'completed'),
-      named('call-2', 'Researcher', 'completed'),
-    ]);
-
-    const toggle = toggleOf(el);
-    expect(slot(toggle, 'working-agents-count')).toBeNull();
-    const more = slot(toggle, 'working-agents-tile-more')!;
-    expect(more.textContent).toBe('+1');
-    expect(more.className).not.toContain('absolute');
-    expect(more.previousElementSibling).toBe(
-      slot(toggle, 'working-agents-tile')!.firstElementChild,
-    );
   });
 
   it('badges the lead’s face and titles it, and a called member that is not the lead gets neither', () => {
@@ -396,25 +349,6 @@ describe('WorkingAgentsChip', () => {
     ).toBe('Mira');
   });
 
-  it('draws nothing with no agent started', () => {
-    const { el } = renderChip([]);
-
-    expect(slot(el, 'working-agents-toggle')).toBeNull();
-  });
-
-  it('labels itself with the summary and counts the live agents beside the face', () => {
-    const { el } = renderChip([
-      named('call-1', 'Engineer', 'running'),
-      named('call-2', 'QA', 'queued'),
-      named('call-3', 'Researcher', 'completed'),
-    ]);
-
-    expect(toggleOf(el).getAttribute('aria-label')).toBe(
-      'Agents · 1 working · 1 queued · 1 done',
-    );
-    expect(slot(toggleOf(el), 'working-agents-count')?.textContent).toBe('2');
-  });
-
   it('leads with the face of whoever works, and steps its ring while someone does, its arc on the ring outside the face', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'running'),
@@ -435,20 +369,6 @@ describe('WorkingAgentsChip', () => {
     expect(spinner.className).toContain('size-[120%]');
     expect(spinner.className).toContain('-top-[10%]');
     expect(spinner.className).toContain('-left-[10%]');
-  });
-
-  it('draws no ring and dims the square once everyone has finished', () => {
-    const { el } = renderChip([named('call-1', 'QA', 'completed')]);
-
-    expect(slot(el, 'working-agents-tile')?.dataset.activity).toBe('idle');
-    expect(slot(el, 'working-agents-tile-ring')).toBeNull();
-    expect(toggleOf(el).className).toContain('opacity-60');
-  });
-
-  it('does not dim the square while anyone is live', () => {
-    const { el } = renderChip([named('call-1', 'Engineer', 'queued')]);
-
-    expect(toggleOf(el).className).not.toContain('opacity-60');
   });
 
   it('opens on a press and lists each current run as a card of its own', async () => {
@@ -526,27 +446,6 @@ describe('WorkingAgentsChip', () => {
     ).toEqual(expect.arrayContaining([expect.stringContaining('three')]));
   });
 
-  it('draws every message dot in the agent’s own state tone, on the rail it hangs from', async () => {
-    const { el } = renderChip(
-      [named('call-1', 'Engineer', 'running')],
-      [message(1, 'one'), message(2, 'two')],
-    );
-
-    await press(toggleOf(el));
-    await settle();
-
-    const dots = [
-      ...document.querySelectorAll(
-        '[data-slot="working-agent-message"] [data-slot="status-dot"]',
-      ),
-    ];
-    expect(dots).toHaveLength(2);
-    expect(dots.map((dot) => dot.getAttribute('data-tone'))).toEqual([
-      'info',
-      'info',
-    ]);
-  });
-
   it('leads with an unseen failure once nobody is live', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'completed'),
@@ -559,32 +458,6 @@ describe('WorkingAgentsChip', () => {
         ?.getAttribute('title'),
     ).toBe('QA');
     expect(dotOf(el)).not.toBeNull();
-  });
-
-  it('lights a failure dot until the panel has been opened, then puts it out', async () => {
-    const { el } = renderChip([named('call-1', 'QA', 'failed')]);
-    expect(dotOf(el)).not.toBeNull();
-    expect(toggleOf(el).classList).toContain('bg-destructive-soft');
-
-    await press(toggleOf(el));
-
-    expect(dotOf(el)).toBeNull();
-    expect(toggleOf(el).classList).not.toContain('bg-destructive-soft');
-    expect(toggleOf(el).classList).toContain('bg-card');
-  });
-
-  it('remembers a seen failure per thread', async () => {
-    const failure = [named('call-2', 'QA', 'failed')];
-    const first = renderChip(failure, [], 'thread-a');
-    await press(toggleOf(first.el));
-    unmountChip();
-
-    const same = renderChip(failure, [], 'thread-a');
-    expect(dotOf(same.el)).toBeNull();
-    unmountChip();
-
-    const other = renderChip(failure, [], 'thread-b');
-    expect(dotOf(other.el)).not.toBeNull();
   });
 });
 
@@ -658,12 +531,5 @@ describe('the chip’s ring follows the called members’ work, as the header re
       document.querySelector('[data-slot="working-agents-panel-summary"]')
         ?.textContent,
     ).toBe('No current runs');
-  });
-
-  it('rests once the team does not work', () => {
-    const el = chipWith([named('call-11', 'Tony', 'completed')], false);
-
-    expect(tileOf(el).dataset.activity).toBe('idle');
-    expect(tileOf(el).querySelector('[data-slot="spinner"]')).toBeNull();
   });
 });

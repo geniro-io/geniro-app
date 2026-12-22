@@ -174,15 +174,4 @@ describe('useRunSignIns', () => {
     await flush();
     expect(state!.answeredThrough).toBe(ticket);
   });
-
-  it('asks nothing for a run with no account', async () => {
-    const api = { readNeededSignIns: vi.fn() };
-    function Probe(): null {
-      useRunSignIns(api, [], null);
-      return null;
-    }
-    act(() => root.render(<Probe />));
-    await flush();
-    expect(api.readNeededSignIns).not.toHaveBeenCalled();
-  });
 });

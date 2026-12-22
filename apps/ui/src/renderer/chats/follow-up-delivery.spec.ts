@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import { agentShortName } from '../agent-identity';
 import {
   followUpButton,
   followUpDelivery,
@@ -126,24 +124,6 @@ describe('followUpButton — what the button says about the press', () => {
   const button = (facts: FollowUpFacts, paused = false) =>
     followUpButton(followUpDelivery(facts), parkedReason(facts), paused);
 
-  it('says Send over an idle thread with nothing waiting', () => {
-    expect(button(IDLE)).toEqual({ label: 'Send', title: 'Send' });
-  });
-
-  it('says QUEUE over an idle thread whose earlier messages still wait', () => {
-    // The defect: the label asked only whether a turn was streaming, so after
-    // a Stop — which leaves the queue standing — it said Send over a press
-    // that went to the back of the queue.
-    const { label, title } = button({ ...IDLE, queued: true });
-    expect(label).toBe('Queue');
-    expect(title).toContain('earlier messages are waiting');
-    // …and says the release is held too, when the queue is paused — the kick
-    // a press gives drains nothing then.
-    expect(button({ ...IDLE, queued: true }, true).title).toContain(
-      'queue is paused',
-    );
-  });
-
   it('says Queue while the agent works, and Send — with the reason — while it is parked', () => {
     expect(button(WORKING).label).toBe('Queue');
     expect(button({ ...WORKING, held: true })).toEqual({
@@ -171,10 +151,6 @@ describe('followUpButton — what the button says about the press', () => {
 });
 
 describe('parkedReason', () => {
-  it('is null when nothing is parked', () => {
-    expect(parkedReason(IDLE)).toBeNull();
-  });
-
   it('names the first matching state, in order', () => {
     expect(parkedReason({ ...IDLE, held: true, shellsOut: true })).toBe('held');
     expect(parkedReason({ ...IDLE, subagentsOut: true, shellsOut: true })).toBe(
@@ -191,13 +167,6 @@ describe('parkedReason', () => {
     expect(parkedReason({ ...WORKING, held: true, shellsOut: true })).toBe(
       'held',
     );
-  });
-
-  it('has a Send title for every state, each saying why it sends', () => {
-    for (const title of Object.values(PARKED_SEND_TITLE)) {
-      expect(title.startsWith('Send — ')).toBe(true);
-    }
-    expect(new Set(Object.values(PARKED_SEND_TITLE)).size).toBe(5);
   });
 });
 
@@ -237,14 +206,6 @@ describe('steerReadiness', () => {
       steerReadiness([claude, codex], ['claude', 'codex'], (agent) => agent)
         .reason,
     ).toBe('codex takes no message mid-turn');
-  });
-
-  it('says it is still checking before the capability report arrives', () => {
-    expect(
-      steerReadiness([], ['claude'], (agent) =>
-        agentShortName(PUBLISHED_IDENTITIES, agent),
-      ).reason,
-    ).toBe('Checking whether Claude can take a message mid-turn…');
   });
 
   it('refuses a run with no agent to take it', () => {

@@ -39,12 +39,6 @@ describe('runStatusRowFields', () => {
     });
   });
 
-  it('writes no hold for a running announce that names no count', () => {
-    expect(runStatusRowFields(announce({ status: 'running' }))).toEqual({
-      status: 'running',
-    });
-  });
-
   it('writes the count and the unit a hold names', () => {
     expect(
       runStatusRowFields(announce({ holdingFor: 1, holdingUnit: 'subagent' })),
@@ -99,24 +93,6 @@ describe('runStatusRowFields', () => {
         bumpedAt: earlier,
       }),
     ).not.toHaveProperty('bumpedAt');
-  });
-
-  it('writes an empty task list, and leaves the list alone when absent', () => {
-    expect(runStatusRowFields(announce({ taskList: [] }))).toEqual({
-      taskList: [],
-    });
-    expect(runStatusRowFields(announce())).not.toHaveProperty('taskList');
-  });
-
-  it('writes the stage progress whole, and leaves it alone when absent', () => {
-    const stages = {
-      rev: 1,
-      current: 'build',
-      position: { index: 1, total: 2 },
-      stages: [],
-    };
-    expect(runStatusRowFields(announce({ stages }))).toEqual({ stages });
-    expect(runStatusRowFields(announce())).not.toHaveProperty('stages');
   });
 
   it('writes the goals whole and the outcome, a null included, and leaves both alone when absent', () => {

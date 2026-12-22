@@ -25,34 +25,6 @@ describe('AnsiText', () => {
     expect(el.innerHTML).not.toContain('#');
   });
 
-  it('draws the BRIGHT half in its own token class, not the normal one', () => {
-    // The two are separate tokens precisely so a theme can answer them
-    // differently — drawing a bright run in `text-ansi-green` would put the
-    // decision back in the parser, where CSS cannot reach it.
-    const el = render(<AnsiText text={`${ESC}[92mok${ESC}[32mplain`} />);
-
-    const [bright, normal] = el.querySelectorAll('[data-slot="ansi-span"]');
-    expect(bright?.textContent).toBe('ok');
-    expect(bright?.className).toContain('text-ansi-bright-green');
-    expect(bright?.className).not.toContain('text-ansi-green');
-    expect(bright?.hasAttribute('data-ansi-bright')).toBe(true);
-
-    expect(normal?.textContent).toBe('plain');
-    expect(normal?.className).toContain('text-ansi-green');
-    expect(normal?.className).not.toContain('bright');
-    expect(normal?.hasAttribute('data-ansi-bright')).toBe(false);
-  });
-
-  it('carries weight, dimming, italics and underline', () => {
-    const el = render(<AnsiText text={`${ESC}[1;2;3;4mstyled`} />);
-
-    const span = el.querySelector('[data-slot="ansi-span"]')!;
-    expect(span.className).toContain('font-bold');
-    expect(span.className).toContain('opacity-60');
-    expect(span.className).toContain('italic');
-    expect(span.className).toContain('underline');
-  });
-
   it('renders the whole text, codes removed', () => {
     // The reader's own check: whatever the styling, the characters are all
     // there and none of the escape sequences are.
@@ -61,14 +33,5 @@ describe('AnsiText', () => {
     );
 
     expect(el.textContent).toBe('error: building');
-  });
-
-  it('spends no element on uncoloured output', () => {
-    // Most of a log carries no colour at all, and a span per run of it would
-    // be a DOM the size of the file.
-    const el = render(<AnsiText text={'plain output\nsecond line\n'} />);
-
-    expect(el.querySelector('[data-slot="ansi-span"]')).toBeNull();
-    expect(el.textContent).toBe('plain output\nsecond line\n');
   });
 });

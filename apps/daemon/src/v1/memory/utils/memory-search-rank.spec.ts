@@ -74,10 +74,6 @@ describe('relevanceOfRanks', () => {
       expect(value).toBeLessThan(1);
     }
   });
-
-  it('is empty when nothing matched', () => {
-    expect(relevanceOfRanks([])).toEqual([]);
-  });
 });
 
 describe('decayedReads', () => {

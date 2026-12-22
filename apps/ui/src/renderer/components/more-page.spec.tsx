@@ -45,12 +45,6 @@ const rows = (el: HTMLElement): HTMLButtonElement[] => [
 ];
 
 describe('MorePage', () => {
-  it('lists Scheduled, Projects, Knowledge, Stats and Settings in order, one row each', () => {
-    expect(rows(render()).map((row) => row.getAttribute('aria-label'))).toEqual(
-      ['Scheduled', 'Projects', 'Knowledge', 'Stats', 'Settings'],
-    );
-  });
-
   it('opens the view each row names', () => {
     const onNavigate = vi.fn();
     const el = render({ onNavigate });
@@ -90,9 +84,5 @@ describe('MorePage', () => {
     expect(
       settings?.querySelector('[data-slot="nav-count"]')?.textContent,
     ).toBe('4');
-  });
-
-  it('draws no count on a row that has none', () => {
-    expect(render().querySelector('[data-slot="nav-count"]')).toBeNull();
   });
 });

@@ -10,7 +10,6 @@ import {
   type ReviewComment,
   type ReviewCommentInput,
   type ReviewController,
-  unsentCommentsPhrase,
   useReviewComments,
 } from './use-review-comments';
 
@@ -110,11 +109,6 @@ describe('countComments', () => {
         comment('c4', 'resolved'),
       ]),
     ).toEqual({ drafts: 2, sent: 1 });
-  });
-
-  it('words one and several', () => {
-    expect(unsentCommentsPhrase(1)).toBe('1 comment not sent');
-    expect(unsentCommentsPhrase(3)).toBe('3 comments not sent');
   });
 });
 

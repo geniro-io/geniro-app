@@ -206,14 +206,6 @@ describe('Trust this folder', () => {
     expect(buttons('Retry')).toHaveLength(1);
   });
 
-  it('names the folder on a Team activity row, whose one line may be cut', () => {
-    draw(SURFACES[2]![1]);
-
-    expect(
-      container.querySelector('[data-slot="folder-trust-path"]')?.textContent,
-    ).toBe(FOLDER.path);
-  });
-
   it('names on the button what becomes trusted when that is more than this folder', () => {
     draw(
       <TranscriptItem

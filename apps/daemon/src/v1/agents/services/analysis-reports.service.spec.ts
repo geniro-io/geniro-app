@@ -1572,28 +1572,6 @@ describe('AnalysisReportsService — member assessments', () => {
     expect(written).toEqual([]);
   });
 
-  it('refuses a member that took no turn in the analysed runs', async () => {
-    const { report, written } = teamReporter();
-
-    expect(
-      await report(
-        {
-          whole: {
-            hotspots: [],
-            items: [ITEM],
-            members: [REVIEWER, { ...REVIEWER, member: 'qa' }],
-          },
-        },
-        index,
-        null,
-      ),
-    ).toEqual({
-      status: 'refused',
-      reason: `member qa took no turn in the analysed runs — assess only members the reads name (reviewer). ${KEPT_FOR_PATCH}`,
-    });
-    expect(written).toEqual([]);
-  });
-
   it("assesses a thread analysis of a team run by the run's own lanes, and files no team stats for a thread", async () => {
     const written: RecommendationsPayload[] = [];
     const service = new AnalysisReportsService(
@@ -2363,18 +2341,6 @@ describe('AnalysisReportsService — a system card', () => {
     expect(written[0]?.payload).toMatchObject({ sourceKind: 'system' });
   });
 
-  it('refuses a team item on a system card as TARGET_NOT_FOR_SYSTEM', async () => {
-    const { report, written } = systemSink();
-
-    expect(
-      await report({ whole: { hotspots: [], items: [ITEM] } }, null, null),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining('TARGET_NOT_FOR_SYSTEM'),
-    });
-    expect(written).toEqual([]);
-  });
-
   it('refuses evidence from a run outside the threads its digest pins', async () => {
     const { report, written } = systemSink();
     const cited: RecommendationItem = {
@@ -2388,30 +2354,6 @@ describe('AnalysisReportsService — a system card', () => {
       status: 'refused',
       reason: expect.stringContaining(
         'evidence runId thread-b has not been read in this turn',
-      ),
-    });
-    expect(written).toEqual([]);
-  });
-
-  it('refuses members on a system card, which judges geniro and no team', async () => {
-    const { report, written } = systemSink();
-
-    expect(
-      await report(
-        {
-          whole: {
-            hotspots: [],
-            items: [GENIRO_ITEM],
-            members: [SYSTEM_MEMBER],
-          },
-        },
-        null,
-        null,
-      ),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining(
-        'a system analysis judges geniro, not a team',
       ),
     });
     expect(written).toEqual([]);

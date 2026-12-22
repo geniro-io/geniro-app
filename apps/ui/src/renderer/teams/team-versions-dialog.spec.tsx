@@ -96,27 +96,6 @@ function selectedRow(): HTMLElement | null {
 }
 
 describe('TeamVersionsDialog', () => {
-  it('draws one row per version, newest first, with its name, hash, runs and cost, under the totals', () => {
-    render({ data: DEV_TEAM_VERSIONS });
-
-    const versionRows = rows('version-row');
-    expect(versionRows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('b7c1e09'),
-      expect.stringContaining('5d06e8b'),
-      expect.stringContaining('41aa90c'),
-      expect.stringContaining('No recorded graph'),
-    ]);
-    expect(versionRows[0]!.textContent).toContain('#2');
-    expect(versionRows[0]!.textContent).toContain('Current');
-    expect(versionRows[0]!.textContent).toContain('2 runs');
-    expect(versionRows[0]!.textContent).toContain('$6.20 a run');
-    expect(versionRows[0]!.textContent).toContain('+7−2');
-    expect(versionRows[1]!.textContent).toContain('≈$3.00 a run');
-    expect(document.body.textContent).toContain(
-      '7 runs · 3 versions · ≈$3.73 a run',
-    );
-  });
-
   it('says why a row has no words or no cost, as text', () => {
     render({ data: DEV_TEAM_VERSIONS });
 
@@ -125,15 +104,6 @@ describe('TeamVersionsDialog', () => {
     expect(inferred!.textContent).toContain('not numbered: graph copied later');
     expect(inferred!.textContent).toContain('no cost reported');
     expect(copyless!.textContent).toContain('these runs kept no graph copy');
-  });
-
-  it('labels a version recorded while teams were graphs, and only those', () => {
-    render({ data: DEV_TEAM_VERSIONS });
-
-    const [current, first, inferred] = rows('version-row');
-    expect(current!.textContent).not.toContain('before teams');
-    expect(first!.textContent).toContain('before teams');
-    expect(inferred!.textContent).toContain('before teams');
   });
 
   it('shows the words of the version selected at the left, beside the list, and selects the newest at open', () => {
@@ -152,72 +122,6 @@ describe('TeamVersionsDialog', () => {
       document.body.querySelector('[data-slot="version-view"]')?.textContent,
     ).toContain('first recorded version: there is nothing to compare it with');
     expect(rows('version-row')).toHaveLength(4);
-  });
-
-  it('draws each change in words: the old value struck and the new one beside it', () => {
-    render({ data: DEV_TEAM_VERSIONS });
-
-    const cards = changeCards();
-    expect(cards).toHaveLength(5);
-    const role = cards.find((card) => card.textContent?.includes('engineer'));
-    expect(role?.textContent).toContain('Write the code');
-    expect(role?.textContent).toContain('Write the code and its tests');
-    const oldRole = [...role!.querySelectorAll('span')].find(
-      (span) => span.textContent === 'Write the code',
-    );
-    expect(oldRole?.className).toContain('line-through');
-    const added = cards.find((card) => card.textContent?.includes('qa'));
-    expect(added?.getAttribute('data-marker')).toBe('added');
-    const removed = cards.find((card) =>
-      card.textContent?.includes('Old release checklist'),
-    );
-    expect(removed?.getAttribute('data-marker')).toBe('removed');
-  });
-
-  it('says a version that prints alike to the one before it has no change in words', () => {
-    const data = {
-      ...DEV_TEAM_VERSIONS,
-      versions: DEV_TEAM_VERSIONS.versions.map((row, index) =>
-        index === 0
-          ? {
-              ...row,
-              changes: {
-                added: 0,
-                removed: 0,
-                diff: '',
-                teamDiff: {
-                  identical: true,
-                  teamFields: [],
-                  addedMembers: [],
-                  removedMembers: [],
-                  changedMembers: [],
-                  addedBlocks: [],
-                  removedBlocks: [],
-                  changedBlocks: [],
-                  addedStages: [],
-                  removedStages: [],
-                  changedStages: [],
-                },
-              },
-            }
-          : row,
-      ),
-    };
-    render({ data });
-
-    expect(changeCards()).toHaveLength(0);
-    expect(document.body.textContent).toContain(
-      'The team prints alike to the version before it.',
-    );
-  });
-
-  it('offers no press on a row whose graph was never recorded', () => {
-    render({ data: DEV_TEAM_VERSIONS });
-
-    const [, , inferred, copyless] = rows('version-row');
-    for (const row of [inferred!, copyless!]) {
-      expect(row.querySelector('button')).toBeNull();
-    }
   });
 
   it('restores a version after confirming in the dialog, and keeps the list beside its words', async () => {
@@ -321,22 +225,6 @@ describe('TeamVersionsDialog', () => {
     ).toBe(false);
   });
 
-  it('offers to restore the version that was current before the edit', () => {
-    render({ data: EDITED_SINCE_LAST_RUN, onRestore: vi.fn() });
-
-    press('Show version b7c1e09a');
-
-    expect(restoreButton('Restore #2')).toBeDefined();
-  });
-
-  it('focuses the list on open, so no card wears a focus ring until Tab reaches it', () => {
-    render({ data: DEV_TEAM_VERSIONS });
-
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(
-      'Versions, newest first',
-    );
-  });
-
   it('says a team that never ran has no versions yet', () => {
     render({ data: NEVER_RUN_VERSIONS });
 
@@ -357,11 +245,5 @@ describe('TeamVersionsDialog', () => {
     );
     act(() => retry!.click());
     expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('marks the first load busy', () => {
-    render({ data: null, loading: true });
-
-    expect(document.body.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 });

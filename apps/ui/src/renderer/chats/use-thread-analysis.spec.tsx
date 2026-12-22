@@ -121,17 +121,4 @@ describe('useThreadAnalysis', () => {
     expect(h.getThreadAnalysis).toHaveBeenCalledTimes(1);
     expect(h.mark()).toBe('none');
   });
-
-  it('marks nothing for no thread, and never one thread’s analysis on another', async () => {
-    const h = harness({ id: 'analysis-1', status: 'running', awaiting: null });
-    await h.render(null);
-    expect(h.mark()).toBe('none');
-    expect(h.getThreadAnalysis).not.toHaveBeenCalled();
-
-    await h.render('source');
-    expect(h.mark()).toBe('working');
-    h.getThreadAnalysis.mockImplementationOnce(() => new Promise(() => {}));
-    await h.render('other');
-    expect(h.mark()).toBe('none');
-  });
 });

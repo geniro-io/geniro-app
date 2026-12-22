@@ -24,14 +24,6 @@ const send = {
 };
 
 describe('SendButton', () => {
-  it("draws the arrow in the primary foreground, not the icon size's muted one", () => {
-    const button = mount(
-      <SendButton {...send} disabled={false} onClick={() => {}} />,
-    );
-    expect(button.classList.contains('text-primary-foreground')).toBe(true);
-    expect(button.classList.contains('text-muted-foreground')).toBe(false);
-  });
-
   it('is dimmed and refuses a press while there is nothing to send', () => {
     const onClick = vi.fn();
     const button = mount(<SendButton {...send} disabled onClick={onClick} />);

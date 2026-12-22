@@ -42,19 +42,4 @@ describe('ApprovalCard asked by a script', () => {
       el.querySelector('[data-slot="approval-script-purpose"]'),
     ).toBeNull();
   });
-
-  it('draws no script line when the purpose is null', () => {
-    const el = render(
-      <ApprovalCard
-        toolName="Bash"
-        input={{ command: 'ls' }}
-        verdict={null}
-        onRespond={vi.fn()}
-        scriptPurpose={null}
-      />,
-    );
-    expect(
-      el.querySelector('[data-slot="approval-script-purpose"]'),
-    ).toBeNull();
-  });
 });

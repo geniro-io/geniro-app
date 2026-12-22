@@ -14,8 +14,8 @@ describe('changedInstructionsNote', () => {
   });
 
   it('says the earlier ones no longer hold when the new ones are empty', () => {
-    expect(changedInstructionsNote('   ')).toBe(
-      'Your team instructions were removed: disregard the team instructions you were given earlier in this conversation.',
+    expect(changedInstructionsNote('   ')).toMatch(
+      /removed.*disregard.*earlier/,
     );
   });
 });

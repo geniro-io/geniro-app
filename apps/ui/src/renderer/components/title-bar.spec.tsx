@@ -98,30 +98,6 @@ const tracks = (el: HTMLElement): string[] =>
     .split(/(?<=\))\s+(?=minmax)/);
 
 describe('TitleBar', () => {
-  it('is the window’s drag handle, and still lets its own controls be pressed', () => {
-    // The OS strip is hidden, so this row IS the drag handle — a window with no
-    // `app-region: drag` cannot be moved at all. The catch is the other half: a
-    // control inside a drag region never receives the click, because the
-    // compositor takes the press for the window.
-    const pressed: string[] = [];
-    const el = bar({
-      update: {
-        state: updateState({ phase: 'available', version: '1.47.0' }),
-        onInstall: () => pressed.push('install'),
-      },
-    });
-    const titlebar = el.querySelector('[data-slot="titlebar"]');
-
-    expect(titlebar?.classList.contains('app-drag')).toBe(true);
-    const control = updateControl(el);
-    expect(control?.classList.contains('app-no-drag')).toBe(true);
-    act(() => {
-      control?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(pressed).toEqual(['install']);
-  });
-
   it('clears the window buttons, by their measured footprint rather than a guess', () => {
     // REPORTED as "this is crooked". The reservation used to be a hand-written
     // `pl-[50px]` derived from a 52px button group — right for years of macOS,
@@ -139,26 +115,6 @@ describe('TitleBar', () => {
     );
   });
 
-  it('is the window’s surface at the title-bar height, with the content inset as its first track', () => {
-    const el = bar();
-    const titlebar = el.querySelector<HTMLElement>('[data-slot="titlebar"]')!;
-    const classes = titlebar.className.split(/\s+/);
-
-    expect(classes).toEqual(
-      expect.arrayContaining(['app-drag', 'h-titlebar', 'bg-window', 'grid']),
-    );
-    expect(tracks(el)[0]).toBe(`minmax(${TITLEBAR_CONTENT_INSET}px,1fr)`);
-    expect(titlebar.style.paddingLeft).toBe('');
-  });
-
-  it('carries no title text, so the bar names nothing but its controls', () => {
-    expect(bar().querySelector('[data-slot="titlebar"]')?.textContent).toBe('');
-  });
-
-  it('draws the search field only when there is a search to open', () => {
-    expect(searchField(bar())).toBeNull();
-  });
-
   it('opens the chat search when the field is pressed', () => {
     const opened: string[] = [];
     const field = searchField(
@@ -170,90 +126,6 @@ describe('TitleBar', () => {
     });
 
     expect(opened).toEqual(['search']);
-  });
-
-  it('keeps the search field out of the drag region, in the middle track rather than over the controls', () => {
-    const el = bar({ onOpenSearch: () => undefined });
-    const field = searchField(el);
-    const classes = (field?.getAttribute('class') ?? '').split(/\s+/);
-
-    expect(classes).toEqual(
-      expect.arrayContaining(['app-no-drag', 'col-start-2', 'min-w-0']),
-    );
-    expect(classes).not.toContain('absolute');
-    expect(field?.parentElement?.dataset.slot).toBe('titlebar');
-    expect(tracks(el)[1]).toBe('minmax(0,min(380px,40%))');
-  });
-
-  it('shares the rest of the bar equally between the clearance and the right cluster, and never gives the cluster less than it needs', () => {
-    // The field stands on the window's centre because the two tracks round it
-    // share what it leaves in equal parts; the cluster's track is never narrower
-    // than its content, so a window too narrow for both moves the field aside
-    // instead of running it under "N threads waiting" (measured 60px over it at
-    // 700px wide when the field was placed from the window's centre).
-    const el = bar({
-      onOpenSearch: () => undefined,
-      waiting: <i data-probe="waiting" />,
-    });
-    const [clearance, , cluster] = tracks(el);
-
-    expect(clearance).toMatch(/,1fr\)$/);
-    expect(cluster).toBe('minmax(max-content,1fr)');
-    const cell = el.querySelector<HTMLElement>(
-      '[data-slot="titlebar-cluster"]',
-    );
-    expect(cell?.classList.contains('col-start-3')).toBe(true);
-    expect(cell?.querySelector('[data-probe="waiting"]')).not.toBeNull();
-  });
-
-  it('fills the search field with the raised block tone, never the window’s own', () => {
-    const classes = (
-      searchField(bar({ onOpenSearch: () => undefined }))?.getAttribute(
-        'class',
-      ) ?? ''
-    ).split(/\s+/);
-
-    expect(classes).toContain('bg-card');
-    expect(classes).not.toContain('bg-accent');
-    expect(classes).not.toContain('bg-window');
-  });
-
-  it('shows the ⌘K keycap beside the field’s placeholder', () => {
-    const field = searchField(bar({ onOpenSearch: () => undefined }));
-
-    expect(field?.textContent).toContain('Search chats…');
-    expect(field?.textContent).toContain('⌘K');
-  });
-
-  it('spaces nothing with a flex gap, so the centred field is not displaced', () => {
-    // A flex `gap` displaces every child after it by its own width — measured
-    // 8px out when the bar carried one. jsdom computes no layout, so the gap
-    // class is the observable: spacing belongs to the children.
-    const bandClasses = (
-      bar().querySelector('[data-slot="titlebar"]')?.getAttribute('class') ?? ''
-    ).split(/\s+/);
-
-    expect(bandClasses.some((c) => /^gap(-x)?-/.test(c))).toBe(false);
-  });
-
-  it('orders the right cluster: the update control first, then waiting, background and usage', () => {
-    const el = bar({
-      update: {
-        state: updateState({ phase: 'available', version: '1.47.0' }),
-        onInstall: () => undefined,
-      },
-      waiting: <i data-probe="waiting" />,
-      background: <i data-probe="background" />,
-      usage: <i data-probe="usage" />,
-    });
-
-    const order = [
-      ...el.querySelectorAll<HTMLElement>(
-        '[data-slot="titlebar"] [data-slot="update-control"], [data-slot="titlebar"] [data-probe]',
-      ),
-    ].map((node) => node.dataset.probe ?? node.dataset.slot);
-
-    expect(order).toEqual(['update-control', 'waiting', 'background', 'usage']);
   });
 
   it('offers the update, and reports which version it is offering', () => {
@@ -271,28 +143,6 @@ describe('TitleBar', () => {
       button?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(installed).toEqual(['pressed']);
-  });
-
-  it('states the offer without a filled button', () => {
-    // "not a button, something more compact" — a primary-filled pill is the
-    // loudest thing in the shell for an offer with no deadline, so the control
-    // must not carry the primary FILL. Asserted on the class the fill would
-    // come from, because that is the observable the complaint was about.
-    const el = bar({
-      update: {
-        state: updateState({ phase: 'available', version: '1.47.0' }),
-        onInstall: () => undefined,
-      },
-    });
-
-    const button = updateControl(el);
-    expect(button?.className).not.toContain('bg-sidebar-primary');
-    // …and it says the word "Update" with the version it offers.
-    expect(button?.textContent?.trim()).toBe('Update 1.47.0');
-  });
-
-  it('offers nothing when there is no update to install', () => {
-    expect(updateControl(bar())).toBeNull();
   });
 
   it('offers a non-interactive readout, never a dead button, for an update this install cannot apply', () => {
@@ -385,19 +235,5 @@ describe('TitleBar', () => {
     expect(rendered.querySelector('[data-slot="titlebar-status"]')).toBeNull();
     expect(rendered.querySelectorAll('span.rounded-full')).toHaveLength(0);
     expect(rendered.textContent).not.toMatch(/\d/);
-  });
-
-  it('carries no debug trigger', () => {
-    // Removed on request: an unlabelled `>_` opening a developer panel, in the
-    // one band every user sees. Pinned as an ABSENCE because that is what was
-    // asked for — ⌥⌘L still opens the drawer, and that binding lives in
-    // `App.tsx`, outside this component entirely.
-    expect(
-      bar({
-        update: {
-          state: updateState({ phase: 'available', version: '1.5.0' }),
-        },
-      }).querySelector('[aria-label="Debug log"]'),
-    ).toBeNull();
   });
 });

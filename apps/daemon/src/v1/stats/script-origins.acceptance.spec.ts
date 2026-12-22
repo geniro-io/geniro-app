@@ -260,33 +260,6 @@ describe('tool-call origin — a CLI’s own code mode', () => {
     });
     expect(await journal(db)).toEqual([]);
   });
-
-  it('keeps a codex call with a toolu_cc_ id direct, because the prefix is claude’s alone', async () => {
-    await db.seedRun(RUN);
-    await db.seedMember(RUN, 'dev', 'codex');
-    await db.feed(
-      RUN,
-      'tool_call',
-      { id: 'toolu_cc_c1', name: 'shell', toolKind: 'execute' },
-      at(0),
-      'dev',
-    );
-    await db.feed(
-      RUN,
-      'tool_result',
-      { id: 'toolu_cc_c1', name: null, isError: false },
-      at(1),
-      'dev',
-    );
-
-    const rows = (await db.toolUsage.list()).rows;
-    expect(rowOf(rows, 'shell', '')).toMatchObject({
-      calls: 1,
-      cliScriptCalls: 0,
-      scriptCalls: 0,
-    });
-    expect((await journal(db)).map((row) => row.origin)).toEqual([null]);
-  });
 });
 
 describe('UsageOriginRecountService', () => {

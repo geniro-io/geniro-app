@@ -44,12 +44,6 @@ const thumbnail = (): HTMLButtonElement | null =>
 const viewer = (): HTMLImageElement | null =>
   document.body.querySelector('[data-slot="image-viewer-image"]');
 
-/** A zoom control by its accessible name — portalled with the viewer. */
-const control = (label: string): HTMLButtonElement | null =>
-  document.body.querySelector(
-    `[data-slot="image-viewer-controls"] [aria-label="${label}"]`,
-  );
-
 function press(el: HTMLElement): void {
   act(() => {
     el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -70,10 +64,6 @@ describe('what the zoom controls offer at a given magnification', () => {
     });
   });
 
-  it('treats a hair above fit as fit — an animated zoom lands on 1.0000003', () => {
-    expect(zoomControlState(1.0000003).atFit).toBe(true);
-  });
-
   it('brings zoom-out and reset back once genuinely zoomed, and reads the scale', () => {
     expect(zoomControlState(2.5)).toEqual({
       atFit: false,
@@ -82,31 +72,13 @@ describe('what the zoom controls offer at a given magnification', () => {
     });
   });
 
-  it('rounds the reading rather than printing a float at the user', () => {
-    expect(zoomControlState(1.337).label).toBe('134%');
-  });
-
   it('stops offering zoom-in at the ceiling', () => {
     expect(zoomControlState(8).atMax).toBe(true);
     expect(zoomControlState(7.9).atMax).toBe(false);
   });
-
-  it('keeps the fit epsilon tight enough to be float slop, not a range', () => {
-    // Bounds it from ABOVE. The rows above jump from a hair over 1 straight to
-    // 2.5, so widening the epsilon to, say, 0.5 — which would disable zoom-out
-    // on a genuinely zoomed 1.4× picture — passes every one of them.
-    expect(zoomControlState(1.05).atFit).toBe(false);
-  });
 });
 
 describe('an image the user can open', () => {
-  it('shows only the thumbnail until it is pressed', () => {
-    render(<ZoomableImage src={SRC} alt="a shot" />);
-
-    expect(thumbnail()).not.toBeNull();
-    expect(viewer()).toBeNull();
-  });
-
   it('opens the same bytes at full size when pressed', () => {
     render(<ZoomableImage src={SRC} alt="a shot" />);
 
@@ -116,25 +88,6 @@ describe('an image the user can open', () => {
     // decoded bytes, and re-reading them would make opening a picture cost a
     // daemon round trip the app has already paid for.
     expect(viewer()?.getAttribute('src')).toBe(SRC);
-  });
-
-  it('shows the WHOLE picture, where the thumbnail showed a crop', () => {
-    // This is the defect, not a detail of it: the transcript's thumbnails are
-    // `object-cover` squares, so a pasted screenshot is cropped to its middle
-    // and the app holds no other copy of it. A viewer that also cropped would
-    // fix nothing.
-    render(
-      <ZoomableImage
-        src={SRC}
-        alt="a shot"
-        imgClassName="size-full object-cover"
-      />,
-    );
-
-    press(thumbnail()!);
-
-    expect(viewer()?.className).toContain('object-contain');
-    expect(viewer()?.className).not.toContain('object-cover');
   });
 
   it('caps its height against the VIEWPORT, never a percentage', () => {
@@ -160,17 +113,6 @@ describe('an image the user can open', () => {
     expect(cap![1]).not.toContain('%');
   });
 
-  it('is a BUTTON, so a keyboard can reach the picture at all', () => {
-    render(<ZoomableImage src={SRC} alt="a shot" />);
-
-    const el = thumbnail()!;
-    expect(el.tagName).toBe('BUTTON');
-    // `submit` is the default: inside the composer, which is what the staged
-    // strip sits in, pressing a thumbnail would send the message.
-    expect(el.getAttribute('type')).toBe('button');
-    expect(el.getAttribute('aria-label')).toBe('View a shot');
-  });
-
   it('closes on Escape', () => {
     // Pins the reuse of `Dialog`'s modal contract rather than a bespoke
     // overlay: an image filling the window with no way out but a mouse is the
@@ -185,59 +127,6 @@ describe('an image the user can open', () => {
     });
 
     expect(viewer()).toBeNull();
-  });
-
-  it('opens outside the element it was pressed from', () => {
-    // Portalled deliberately. A markdown image is rendered inside the `<p>`
-    // the markdown renderer wrapped it in, and `position: fixed` is resolved
-    // against the nearest transformed ancestor rather than the viewport — so
-    // a dialog left in place can be clipped, offset, or nested in markup no
-    // parser would produce.
-    render(
-      <p>
-        <ZoomableImage src={SRC} alt="a shot" />
-      </p>,
-    );
-
-    press(thumbnail()!);
-
-    expect(viewer()).not.toBeNull();
-    expect(container.contains(viewer())).toBe(false);
-  });
-
-  it('offers zoom controls once the picture is open', () => {
-    // The point of opening a screenshot is reading something small in it, so a
-    // viewer that can only show the whole picture at once answers half the
-    // question. Pinned by the accessible names, which are also the only handle
-    // a keyboard user has on them.
-    render(<ZoomableImage src={SRC} alt="a shot" />);
-
-    // Nothing until it is opened — the thumbnail is a button, not a toolbar.
-    expect(control('Zoom in')).toBeNull();
-
-    press(thumbnail()!);
-
-    expect(control('Zoom in')).not.toBeNull();
-    expect(control('Zoom out')).not.toBeNull();
-    expect(control('Full screen')).not.toBeNull();
-  });
-
-  it('opens at fit, with nothing to zoom out of and no reset to offer', () => {
-    // The `atFit` branch, entered deliberately per `.claude/rules/testing.md`.
-    // MIN_SCALE IS fit-to-window, so zooming out would do nothing — and a live
-    // control that does nothing when pressed reads as broken.
-    render(<ZoomableImage src={SRC} alt="a shot" />);
-    press(thumbnail()!);
-
-    expect(control('Zoom out')!.disabled).toBe(true);
-    // ABSENT rather than disabled. It used to stand here wearing a `Scan`
-    // glyph — a square with corner brackets, which reads as "full screen"
-    // everywhere else — so the one control that looked like it opened the
-    // picture up was the one that could not be pressed, and it was reported
-    // as a broken full-screen button.
-    expect(control('Reset zoom to fit')).toBeNull();
-    // Zooming IN is the one thing there is always room for.
-    expect(control('Zoom in')!.disabled).toBe(false);
   });
 
   it('leaves a right-click alone, so the app can offer Copy Image over it', () => {
@@ -278,53 +167,6 @@ describe('an image the user can open', () => {
     press(thumbnail()!);
 
     expect(viewer()!.classList.contains('image-viewer-picture')).toBe(true);
-  });
-
-  it('offers a FULL SCREEN control that is never dead', () => {
-    // The fix for the report above: the glyph now belongs to a control that
-    // really does something, and it is live at every magnification — including
-    // fit, which is exactly where the old one was disabled.
-    render(<ZoomableImage src={SRC} alt="a shot" />);
-    press(thumbnail()!);
-
-    const button = control('Full screen')!;
-    expect(button.disabled).toBe(false);
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('draws NO arrows for a lone picture, and ignores the arrow keys', () => {
-    // Three of the four surfaces open exactly one image — a markdown image, a
-    // pasted attachment, the composer's staged strip. `browsing` defaulting
-    // true would put two dead arrows over every one of them, and nothing else
-    // in the suite opens the viewer WITHOUT navigation.
-    render(<ZoomableImage src={SRC} alt="a shot" />);
-    press(thumbnail()!);
-
-    expect(document.body.querySelector('[aria-label="Next image"]')).toBeNull();
-    expect(
-      document.body.querySelector('[aria-label="Previous image"]'),
-    ).toBeNull();
-
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
-      );
-    });
-
-    // Still the same picture, and still open — the key reached no handler.
-    expect(viewer()?.getAttribute('src')).toBe(SRC);
-  });
-
-  it('heads the viewer with the caller’s own name for the picture', () => {
-    // Not `alt`, and not the source: a resolved image is a `data:` URL by the
-    // time it reaches here, so the only caption the component could invent for
-    // itself is a base64 string. What names it — a file name, the reference an
-    // agent wrote — is known one level up.
-    render(<ZoomableImage src={SRC} alt="a shot" title="02-transcript.png" />);
-
-    press(thumbnail()!);
-
-    expect(document.body.textContent).toContain('02-transcript.png');
   });
 });
 

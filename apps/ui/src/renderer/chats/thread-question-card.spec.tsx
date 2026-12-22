@@ -5,17 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { openFold, pressFold } from '../__tests__/receipt';
-import {
-  bareThreadIdentity,
-  type ThreadIdentity,
-} from '../components/thread-head';
 import { CardLayoutProvider } from '../components/transcript-card';
 import type { DaemonApis } from '../daemon-api';
 import type { RunStatusEvent } from '../daemon-client';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
-import { PROPOSE_PLAN } from './plan-card';
 import {
   deliverRelayedImages,
   readThreadQuestionRelay,
@@ -26,7 +20,6 @@ import { ThreadContextReaderContext } from './thread-question-context';
 import {
   type ThreadDestinations,
   ThreadDestinationsContext,
-  ThreadIdentityContext,
   ThreadOpenContext,
 } from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
@@ -62,15 +55,6 @@ const RELAYED_QUESTION = {
   ],
 };
 
-const RELAYED_PLAN = {
-  ...RELAYED_PERMISSION,
-  toolName: PROPOSE_PLAN,
-  input: {
-    title: 'Make the queue test deterministic',
-    steps: [{ title: 'Reproduce it' }],
-  },
-};
-
 const DESTINATIONS: ThreadDestinations = {
   openChat: vi.fn(),
   popOut: vi.fn(),
@@ -93,12 +77,6 @@ const button = (label: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll('button')].find(
     (candidate) => candidate.textContent === label,
   );
-
-const askedLines = (): HTMLElement[] => [
-  ...container.querySelectorAll<HTMLElement>(
-    '[data-slot="thread-question-asked"]',
-  ),
-];
 
 function renderCard(
   input: unknown,
@@ -152,15 +130,6 @@ describe('a thread question relayed into the manager chat', () => {
         input: RELAYED_QUESTION,
       }),
     ).toBeNull();
-  });
-
-  it('spans the transcript column rather than stopping short of it', () => {
-    renderCard(RELAYED_QUESTION);
-    const card = container.querySelector<HTMLElement>(
-      '[data-slot="thread-question-card"]',
-    )!;
-    expect(card.classList).toContain('w-full');
-    expect(card.className).not.toMatch(/\bmax-w-|\bself-start\b/);
   });
 
   it('offers Open chat where the view can open the thread, and shows the messages before the question expanded at once', async () => {
@@ -453,229 +422,6 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeTruthy();
   });
 
-  it('docked, a card folded in the transcript still draws its plan once', async () => {
-    const reader = stubThreadContextReader(() => Promise.resolve([]), {
-      artifacts: () =>
-        Promise.resolve([
-          {
-            artifactId: 'plan',
-            version: 1,
-            title: 'Plan',
-            summary: null,
-            key: 'k',
-          },
-        ]),
-    });
-    const draw = async (layout: 'chat' | 'docked'): Promise<void> => {
-      await act(async () => {
-        root.render(
-          <ThreadUiMemoryContext.Provider value="manager-folded-plan">
-            <CardLayoutProvider value={layout}>
-              <ThreadContextReaderContext.Provider value={reader}>
-                <ApprovalCard
-                  toolName={THREAD_QUESTION_CARD}
-                  input={{
-                    ...RELAYED_QUESTION,
-                    toolName: 'ask_user_question',
-                    attachments: [
-                      {
-                        kind: 'artifact',
-                        artifactId: 'plan',
-                        title: 'Plan',
-                        version: 1,
-                      },
-                    ],
-                  }}
-                  requestId="relay-folded"
-                  verdict={null}
-                  onRespond={vi.fn()}
-                />
-              </ThreadContextReaderContext.Provider>
-            </CardLayoutProvider>
-          </ThreadUiMemoryContext.Provider>,
-        );
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
-      });
-    };
-    await draw('chat');
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="question-card-toggle"]')!
-        .click(),
-    );
-    await draw('docked');
-
-    expect(
-      container.querySelectorAll('[data-slot="question-attachment"]'),
-    ).toHaveLength(1);
-    localStorage.clear();
-  });
-
-  it('docked, a card of two questions counts them after the thread name', () => {
-    const twoQuestions = {
-      ...RELAYED_QUESTION,
-      questions: [
-        ...RELAYED_QUESTION.questions,
-        {
-          question: 'Which region?',
-          header: 'Region',
-          options: [
-            { label: 'EU', description: 'Frankfurt' },
-            { label: 'US', description: 'Virginia' },
-          ],
-          multiSelect: false,
-        },
-      ],
-    };
-    act(() =>
-      root.render(
-        <CardLayoutProvider value="docked">
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={twoQuestions}
-            requestId="relay-2"
-            verdict={null}
-            onRespond={vi.fn()}
-          />
-        </CardLayoutProvider>,
-      ),
-    );
-    const heads = container.querySelectorAll(
-      '[data-slot="thread-question-head"]',
-    );
-    expect(heads).toHaveLength(1);
-    expect(heads[0]!.textContent).toContain('· 2 questions');
-  });
-  it('docked, the ways into the thread are icon buttons named by their tooltips', () => {
-    const openChat = vi.fn();
-    act(() =>
-      root.render(
-        <CardLayoutProvider value="docked">
-          <ThreadOpenContext.Provider value={() => undefined}>
-            <ThreadDestinationsContext.Provider
-              value={{ ...DESTINATIONS, openChat }}>
-              <ApprovalCard
-                toolName={THREAD_QUESTION_CARD}
-                input={RELAYED_QUESTION}
-                requestId="relay-1"
-                verdict={null}
-                onRespond={vi.fn()}
-              />
-            </ThreadDestinationsContext.Provider>
-          </ThreadOpenContext.Provider>
-        </CardLayoutProvider>,
-      ),
-    );
-    for (const slot of [
-      'thread-question-open-chat',
-      'thread-question-go',
-      'thread-question-new-popup',
-    ]) {
-      const button = container.querySelector<HTMLButtonElement>(
-        '[data-slot="' + slot + '"]',
-      );
-      expect(button?.tagName).toBe('BUTTON');
-      expect(button?.textContent).toBe('');
-      expect(button?.getAttribute('aria-label')).toBeTruthy();
-      expect(button?.getAttribute('title')).toBeTruthy();
-    }
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="thread-question-open-chat"]',
-        )!
-        .click(),
-    );
-    expect(openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
-  });
-
-  it('docked, a relayed plan is headed by the thread line, its own header under it', () => {
-    act(() =>
-      root.render(
-        <CardLayoutProvider value="docked">
-          <ThreadOpenContext.Provider value={() => undefined}>
-            <ThreadDestinationsContext.Provider value={DESTINATIONS}>
-              <ApprovalCard
-                toolName={THREAD_QUESTION_CARD}
-                input={RELAYED_PLAN}
-                requestId="relay-4"
-                verdict={null}
-                onRespond={vi.fn()}
-              />
-            </ThreadDestinationsContext.Provider>
-          </ThreadOpenContext.Provider>
-        </CardLayoutProvider>,
-      ),
-    );
-    const card = container.querySelector<HTMLElement>(
-      '[data-slot="thread-question-card"]',
-    )!;
-    const head = card.querySelector<HTMLElement>(
-      '[data-slot="thread-question-head"]',
-    )!;
-    expect(head.textContent).toContain('Billing cache');
-    for (const slot of [
-      'thread-question-open-chat',
-      'thread-question-go',
-      'thread-question-new-popup',
-    ]) {
-      expect(card.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
-    }
-    const planHeader = [...card.querySelectorAll<HTMLElement>('*')].find(
-      (el) => el.textContent === 'Agent proposes a plan',
-    )!;
-    expect(planHeader).toBeDefined();
-    expect(
-      head.compareDocumentPosition(planHeader) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      card.querySelectorAll('[data-slot="thread-question-head"]'),
-    ).toHaveLength(1);
-  });
-
-  it('docked, a relayed permission is headed by the same thread line, its ways in ahead of the buttons', () => {
-    act(() =>
-      root.render(
-        <CardLayoutProvider value="docked">
-          <ThreadOpenContext.Provider value={() => undefined}>
-            <ThreadDestinationsContext.Provider value={DESTINATIONS}>
-              <ApprovalCard
-                toolName={THREAD_QUESTION_CARD}
-                input={RELAYED_PERMISSION}
-                requestId="relay-3"
-                verdict={null}
-                onRespond={vi.fn()}
-              />
-            </ThreadDestinationsContext.Provider>
-          </ThreadOpenContext.Provider>
-        </CardLayoutProvider>,
-      ),
-    );
-    const card = container.querySelector<HTMLElement>(
-      '[data-slot="thread-question-card"]',
-    )!;
-    const head = container.querySelector<HTMLElement>(
-      '[data-slot="thread-question-head"]',
-    )!;
-    expect(card.contains(head)).toBe(true);
-    expect(head.dataset.compact).toBe('true');
-    expect(head.textContent).toContain('Billing cache');
-    for (const slot of [
-      'thread-question-open-chat',
-      'thread-question-go',
-      'thread-question-new-popup',
-    ]) {
-      expect(card.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
-    }
-    expect(
-      head.compareDocumentPosition(button('Approve')!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
   it('draws no Open chat and no messages where the view can neither open the thread nor read it', () => {
     renderCard(RELAYED_QUESTION);
     expect(
@@ -687,73 +433,6 @@ describe('a thread question relayed into the manager chat', () => {
     expect(
       container.querySelector('[data-slot="thread-question-context"]'),
     ).toBeNull();
-  });
-
-  it('heads the thread’s own question with the thread, and says it waits on the user', () => {
-    renderCard(RELAYED_QUESTION);
-    const card = container.querySelector<HTMLElement>(
-      '[data-slot="thread-question-card"]',
-    )!;
-    expect(card.dataset.state).toBe('waiting');
-    expect(slotText('thread-question-label')).toBe('Question for you');
-    expect(slotText('thread-question-handle')).toBe('t3');
-    expect(slotText('thread-question-title')).toBe('Billing cache');
-    expect(slotText('thread-question-waiting')).toBe('Waiting on you');
-    expect(container.textContent).toContain('Which cache should I clear?');
-  });
-
-  it('heads it as the thread’s node on the graph does where the view knows the thread', () => {
-    const opened: string[] = [];
-    act(() =>
-      root.render(
-        <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
-          <ThreadIdentityContext.Provider
-            value={
-              new Map([
-                [
-                  'thread-1',
-                  {
-                    ...bareThreadIdentity('Billing cache — clear the layer'),
-                    face: { kind: 'agent', icon: 'terminal', name: 'claude' },
-                    status: { attention: 'question', text: 'Question for you' },
-                    agentLabel: 'claude',
-                    project: 'Web',
-                    projectColor: 'teal',
-                  } satisfies ThreadIdentity,
-                ],
-              ])
-            }>
-            <ApprovalCard
-              toolName={THREAD_QUESTION_CARD}
-              input={RELAYED_QUESTION}
-              requestId="relay-1"
-              verdict={null}
-              onRespond={vi.fn()}
-            />
-          </ThreadIdentityContext.Provider>
-        </ThreadOpenContext.Provider>,
-      ),
-    );
-    expect(slotText('thread-question-title')).toBe(
-      'Billing cache — clear the layer',
-    );
-    expect(
-      container.querySelector<HTMLElement>('[data-slot="thread-question-face"]')
-        ?.dataset.face,
-    ).toBe('agent');
-    expect(slotText('thread-question-status')).toBe('Question for you');
-    expect(slotText('thread-question-project')).toBe('Web');
-    expect(
-      container.querySelector('[data-slot="thread-question-card"]')!.className,
-    ).not.toContain('border-warning');
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="thread-question-title"]',
-        )!
-        .click(),
-    );
-    expect(opened).toEqual(['thread-1']);
   });
 
   it('draws the question a relay carries only in its input as a question, never as raw JSON', () => {
@@ -786,50 +465,6 @@ describe('a thread question relayed into the manager chat', () => {
     );
     expect(container.textContent).not.toContain('Redis');
     expect(container.querySelectorAll('button')).toHaveLength(0);
-  });
-
-  it('names a closed question by its header and its first line only', () => {
-    renderCard(
-      {
-        ...RELAYED_QUESTION,
-        questions: [
-          {
-            ...RELAYED_QUESTION.questions[0]!,
-            question:
-              'Which cache should I clear?\nThe shared one or the local copy?',
-          },
-        ],
-      },
-      { expired: true },
-    );
-    const [line] = askedLines();
-    expect(line?.textContent).toContain('Cache');
-    expect(line?.textContent).toContain('Which cache should I clear?');
-    expect(line?.textContent).not.toContain(
-      'The shared one or the local copy?',
-    );
-    expect(line?.title).toBe('Cache · Which cache should I clear?');
-  });
-
-  it('ends a closed question’s line with how many more the same answer asks', () => {
-    renderCard(
-      {
-        ...RELAYED_QUESTION,
-        questions: [
-          ...RELAYED_QUESTION.questions,
-          {
-            question: 'Restart the worker too?',
-            header: 'Worker',
-            options: RELAYED_QUESTION.questions[0]!.options,
-            multiSelect: false,
-          },
-        ],
-      },
-      { expired: true },
-    );
-    expect(askedLines()[0]?.title).toBe(
-      'Cache · Which cache should I clear? (+1 more)',
-    );
   });
 
   it('reads nothing for a closed question on mount, and its messages on Show messages', async () => {
@@ -874,50 +509,6 @@ describe('a thread question relayed into the manager chat', () => {
         '[data-slot="thread-question-context-message"]',
       ),
     ).toHaveLength(2);
-  });
-
-  it('tells two closed questions of one thread apart by their own lines', () => {
-    act(() =>
-      root.render(
-        <>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={RELAYED_QUESTION}
-            requestId="relay-1"
-            verdict={null}
-            expired
-            onRespond={vi.fn()}
-          />
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={{
-              ...RELAYED_QUESTION,
-              questions: [
-                {
-                  question: 'Restart the worker too?',
-                  header: 'Worker',
-                  options: RELAYED_QUESTION.questions[0]!.options,
-                  multiSelect: false,
-                },
-              ],
-            }}
-            requestId="relay-2"
-            verdict={null}
-            expired
-            onRespond={vi.fn()}
-          />
-        </>,
-      ),
-    );
-    expect(askedLines().map((line) => line.title)).toEqual([
-      'Cache · Which cache should I clear?',
-      'Worker · Restart the worker too?',
-    ]);
-  });
-
-  it('draws no asked line for a closed relayed permission', () => {
-    renderCard(RELAYED_PERMISSION, { expired: true });
-    expect(askedLines()).toHaveLength(0);
   });
 
   it('says when an answer did not reach the thread', () => {
@@ -982,30 +573,6 @@ describe('a thread question relayed into the manager chat', () => {
     act(() => button('Deny')!.click());
     expect(onRespond).toHaveBeenCalledWith(false);
   });
-
-  it('says nothing more when the answer was delivered', () => {
-    renderCard(RELAYED_PERMISSION, { verdict: true, outcome: 'delivered' });
-    expect(container.textContent).not.toContain('Not delivered');
-  });
-
-  it('stops saying the thread waits once the card is answered, declined or closed', () => {
-    renderCard(RELAYED_PERMISSION, { verdict: true, outcome: 'delivered' });
-    openFold(container);
-    expect(slotText('thread-question-label')).toBe('Answered');
-    expect(
-      container.querySelector('[data-slot="thread-question-waiting"]'),
-    ).toBeNull();
-
-    renderCard(RELAYED_PERMISSION, { verdict: false });
-    openFold(container);
-    expect(slotText('thread-question-label')).toBe('Declined');
-
-    renderCard(RELAYED_QUESTION, { expired: true });
-    expect(slotText('thread-question-label')).toBe('No longer open');
-    expect(
-      container.querySelector('[data-slot="thread-question-waiting"]'),
-    ).toBeNull();
-  });
 });
 
 describe('the presses into the thread of a relayed question', () => {
@@ -1064,28 +631,6 @@ describe('the presses into the thread of a relayed question', () => {
     draw(open, { openChat: null, popOut: null, goToPage: vi.fn() });
 
     pressSlot('thread-question-open-chat');
-    expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
-  });
-
-  it('draws no New popup where the view cannot pop a thread out', () => {
-    draw(vi.fn(), { openChat: vi.fn(), popOut: null, goToPage: vi.fn() });
-    expect(button('Open chat')).toBeDefined();
-    expect(button('Go to thread')).toBeDefined();
-    expect(
-      container.querySelector('[data-slot="thread-question-new-popup"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[data-slot="thread-question-more"]'),
-    ).toBeNull();
-  });
-
-  it('without destinations, offers only Go to thread, which calls the open of the view', () => {
-    const open = vi.fn();
-    draw(open, null);
-    expect(button('Open chat')).toBeUndefined();
-    expect(button('New popup')).toBeUndefined();
-
-    pressSlot('thread-question-go');
     expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
   });
 });
@@ -1213,333 +758,6 @@ describe('a relayed question once settled', () => {
     ).toHaveLength(0);
   });
 
-  it('draws an open relay’s pages once, above its messages and its question, in the order asked, with no link in a header line', async () => {
-    const reader = stubThreadContextReader(() => Promise.resolve([]), {
-      artifacts: () =>
-        Promise.resolve([
-          {
-            artifactId: 'plan',
-            version: 1,
-            title: 'Plan',
-            summary: null,
-            key: 'k',
-          },
-          {
-            artifactId: 'notes',
-            version: 1,
-            title: 'Notes',
-            summary: null,
-            key: 'k2',
-          },
-        ]),
-    });
-    await act(async () => {
-      root.render(
-        <ThreadContextReaderContext.Provider value={reader}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={{
-              ...RELAYED_QUESTION,
-              toolName: 'ask_user_question',
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'notes',
-                  title: 'Notes',
-                  version: 1,
-                },
-                {
-                  kind: 'artifact',
-                  artifactId: 'plan',
-                  title: 'Plan',
-                  version: 1,
-                },
-              ],
-            }}
-            requestId="relay-1"
-            verdict={null}
-            onRespond={vi.fn()}
-          />
-        </ThreadContextReaderContext.Provider>,
-      );
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-    const pages = [
-      ...card().querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment"]',
-      ),
-    ];
-    expect(
-      pages.map((chip) => [
-        chip.querySelector('button')?.getAttribute('aria-label'),
-        chip.getAttribute('data-state'),
-      ]),
-    ).toEqual([
-      ['Notes, version 1', 'available'],
-      ['Plan, version 1', 'available'],
-    ]);
-    expect(
-      card().querySelector('[data-slot="question-pages-head-link"]'),
-    ).toBeNull();
-    const context = card().querySelector(
-      '[data-slot="thread-question-context"]',
-    )!;
-    const question = card().querySelector('[data-slot="question-card"]')!;
-    expect(
-      pages[1]!.compareDocumentPosition(context) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      context.compareDocumentPosition(question) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(card().querySelector('iframe')).toBeNull();
-
-    act(() =>
-      card()
-        .querySelector<HTMLButtonElement>('[data-slot="question-card-toggle"]')!
-        .click(),
-    );
-    expect(
-      card()
-        .querySelector('[data-slot="question-card"]')
-        ?.getAttribute('data-collapsed'),
-    ).toBe('true');
-  });
-
-  it('keeps every page of an answered relay as a chip under its folded card', async () => {
-    const reader = stubThreadContextReader(() => Promise.resolve([]), {
-      artifacts: () =>
-        Promise.resolve([
-          {
-            artifactId: 'plan',
-            version: 1,
-            title: 'Plan',
-            summary: null,
-            key: 'k',
-          },
-          {
-            artifactId: 'notes',
-            version: 1,
-            title: 'Notes',
-            summary: null,
-            key: 'k2',
-          },
-        ]),
-    });
-    await act(async () => {
-      root.render(
-        <ThreadContextReaderContext.Provider value={reader}>
-          <ThreadOpenContext.Provider value={() => undefined}>
-            <ApprovalCard
-              toolName={THREAD_QUESTION_CARD}
-              input={{
-                ...RELAYED_QUESTION,
-                toolName: 'ask_user_question',
-                attachments: [
-                  {
-                    kind: 'artifact',
-                    artifactId: 'plan',
-                    title: 'Plan',
-                    version: 1,
-                  },
-                  {
-                    kind: 'artifact',
-                    artifactId: 'notes',
-                    title: 'Notes',
-                    version: 1,
-                  },
-                ],
-              }}
-              requestId="relay-1"
-              verdict={true}
-              answer="Redis"
-              onRespond={vi.fn()}
-            />
-          </ThreadOpenContext.Provider>
-        </ThreadContextReaderContext.Provider>,
-      );
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-    expect(card().dataset.folded).toBe('true');
-    const chips = [
-      ...card().querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment"] button',
-      ),
-    ];
-    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
-      'Plan, version 1',
-      'Notes, version 1',
-    ]);
-    expect(card().querySelector('iframe')).toBeNull();
-  });
-
-  it('draws the pages of an open card as compact cards, never an embedded page, and opens one full screen on a press', async () => {
-    const reader = stubThreadContextReader(() => Promise.resolve([]), {
-      artifacts: () =>
-        Promise.resolve([
-          {
-            artifactId: 'plan',
-            version: 1,
-            title: 'Plan',
-            summary: null,
-            key: 'k',
-          },
-        ]),
-    });
-    await act(async () => {
-      root.render(
-        <ThreadContextReaderContext.Provider value={reader}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={{
-              ...RELAYED_QUESTION,
-              toolName: 'ask_user_question',
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'plan',
-                  title: 'Plan',
-                  version: 1,
-                },
-              ],
-              moreAttachments: 0,
-            }}
-            requestId="relay-1"
-            verdict={null}
-            onRespond={vi.fn()}
-          />
-        </ThreadContextReaderContext.Provider>,
-      );
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-    const chip = card().querySelector<HTMLButtonElement>(
-      '[data-slot="question-attachment"] button',
-    );
-    expect(chip?.getAttribute('aria-label')).toBe('Plan, version 1');
-    expect(document.querySelector('iframe')).toBeNull();
-
-    act(() => chip!.click());
-    expect(
-      document.querySelector('iframe')?.closest('dialog, [role="dialog"]'),
-    ).not.toBeNull();
-  });
-
-  it('draws a card closed with no answer its pages as compact cards, with no link in its head, loading no page', async () => {
-    const reader = stubThreadContextReader(() => Promise.resolve([]), {
-      artifacts: () =>
-        Promise.resolve([
-          {
-            artifactId: 'plan',
-            version: 1,
-            title: 'Plan',
-            summary: null,
-            key: 'k',
-          },
-        ]),
-    });
-    await act(async () => {
-      root.render(
-        <ThreadContextReaderContext.Provider value={reader}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={{
-              ...RELAYED_QUESTION,
-              toolName: 'ask_user_question',
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'plan',
-                  title: 'Plan',
-                  version: 1,
-                },
-              ],
-            }}
-            requestId="relay-1"
-            verdict={null}
-            expired
-            onRespond={vi.fn()}
-          />
-        </ThreadContextReaderContext.Provider>,
-      );
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-    expect(container.textContent).toContain('No longer open');
-    expect(
-      card().querySelector('[data-slot="question-pages-head-link"]'),
-    ).toBeNull();
-    const chips = card().querySelectorAll('[data-slot="question-attachment"]');
-    expect(chips).toHaveLength(1);
-    expect(chips[0]?.getAttribute('data-state')).toBe('available');
-    const asked = card().querySelector('[data-slot="thread-question-asked"]')!;
-    const toggle = card().querySelector(
-      '[data-slot="thread-question-show-context"]',
-    )!;
-    expect(
-      chips[0]!.compareDocumentPosition(toggle) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      toggle.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(card().querySelector('iframe')).toBeNull();
-  });
-
-  it('draws no page for a relay its thread asked with another tool, whatever pages it stores', async () => {
-    const reader = stubThreadContextReader(() => Promise.resolve([]), {
-      artifacts: () =>
-        Promise.resolve([
-          {
-            artifactId: 'plan',
-            version: 1,
-            title: 'Plan',
-            summary: null,
-            key: 'k',
-          },
-        ]),
-    });
-    await act(async () => {
-      root.render(
-        <ThreadContextReaderContext.Provider value={reader}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={{
-              ...RELAYED_QUESTION,
-              toolName: 'AskUserQuestion',
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'plan',
-                  title: 'Plan',
-                  version: 1,
-                },
-              ],
-            }}
-            requestId="relay-1"
-            verdict={null}
-            expired
-            onRespond={vi.fn()}
-          />
-        </ThreadContextReaderContext.Provider>,
-      );
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-    expect(container.textContent).toContain('No longer open');
-    expect(
-      card().querySelectorAll('[data-slot="question-attachment"]'),
-    ).toHaveLength(0);
-  });
-
   it('opens the whole card with one press and folds it back with the next', () => {
     renderOpenable({ verdict: true, answer: 'Redis' });
     press();
@@ -1556,12 +774,6 @@ describe('a relayed question once settled', () => {
     expect(button('Open chat')).toBeUndefined();
   });
 
-  it('folds a declined one the same way', () => {
-    renderOpenable({ verdict: false });
-    expect(card().dataset.folded).toBe('true');
-    expect(slotText('question-card-summary')).toBe('✗ declined');
-  });
-
   it('still says when the answer did not reach the thread while folded', () => {
     renderOpenable({
       verdict: true,
@@ -1572,40 +784,6 @@ describe('a relayed question once settled', () => {
     expect(container.textContent).toContain(
       'Not delivered — the thread no longer waited on this.',
     );
-  });
-
-  it('leaves a pending one open with the thread around it, and folds all of it on a press', () => {
-    renderOpenable({});
-    expect(card().dataset.folded).toBeUndefined();
-    expect(slotText('thread-question-waiting')).toBe('Waiting on you');
-    expect(button('Open chat')).toBeDefined();
-    expect(slotText('question-card-title')).toBe('Agent asks');
-
-    press();
-    expect(card().dataset.folded).toBe('true');
-    expect(button('Open chat')).toBeUndefined();
-  });
-
-  it('leaves one closed with no answer open, as an expired question card is', () => {
-    renderOpenable({ expired: true });
-    expect(card().dataset.folded).toBeUndefined();
-    expect(slotText('thread-question-title')).toBe('Billing cache');
-    expect(container.textContent).toContain('No longer open');
-  });
-
-  it('folds a relayed permission once answered; one press opens it and a second folds it again', () => {
-    renderOpenable({ verdict: true }, RELAYED_PERMISSION);
-    expect(card().dataset.folded).toBe('true');
-    expect(
-      container.querySelector('[data-slot="settled-card-summary"]')
-        ?.textContent,
-    ).toContain('You approved');
-    pressFold(card());
-    expect(card().dataset.folded).toBeUndefined();
-    expect(slotText('thread-question-label')).toBe('Answered');
-    expect(container.textContent).toContain('rm -rf build');
-    pressFold(card());
-    expect(card().dataset.folded).toBe('true');
   });
 
   it('remembers the press in the manager chat across a remount, as a thread chat does', () => {

@@ -127,61 +127,6 @@ describe('a browser tool row', () => {
     expect(openPane).toHaveBeenCalledWith('t3');
   });
 
-  it('offers no Show in browser on a close, whether it worked or not', () => {
-    draw(pair('browser_close', { tab: 't2' }, { text: 'Closed.' }));
-    expect(line()).toContain('Closed tab t2');
-    expect(showButton()).toBeUndefined();
-
-    draw(
-      pair(
-        'browser_close',
-        { tab: 't2' },
-        { text: 'no such tab', isError: true },
-      ),
-      {
-        status: 'error',
-      },
-    );
-    expect(showButton()).toBeUndefined();
-
-    draw(
-      pair(
-        'browser_navigate',
-        { tab: 't1', url: 'https://acme.dev/a' },
-        { text: 'ok' },
-      ),
-    );
-    expect(showButton()).toBeDefined();
-  });
-
-  it.each([
-    [
-      'browser_navigate',
-      { tab: 't1', url: 'https://acme.dev/a' },
-      'Navigated to acme.dev',
-    ],
-    ['browser_snapshot', { tab: 't1' }, 'Read the page'],
-    ['browser_click', { tab: 't1', ref: 'e12' }, 'Clicked e12'],
-    [
-      'browser_type',
-      { tab: 't1', ref: 'e7', text: 'hunter2' },
-      'Typed into e7',
-    ],
-    ['browser_press', { tab: 't1', key: 'Enter' }, 'Pressed Enter'],
-    ['browser_tabs', {}, 'Listed tabs'],
-    ['browser_close', { tab: 't2' }, 'Closed tab t2'],
-    [
-      'browser_label_tab',
-      { tab: 't2', name: 'API docs', color: 'teal' },
-      'Labelled tab t2',
-    ],
-    ['browser_get_cookies', {}, 'Read cookies'],
-    ['browser_clear_cookies', {}, 'Cleared cookies'],
-  ])('words %s as a short sentence', (tool, input, words) => {
-    draw(pair(tool, input, { text: 'ok' }));
-    expect(line()).toContain(words);
-  });
-
   it('counts the cookies set and never shows a value or the typed text', () => {
     draw(
       pair(

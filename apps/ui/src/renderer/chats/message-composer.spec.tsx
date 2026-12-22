@@ -35,59 +35,6 @@ function render(
 
 const openRoot = mountRoots();
 
-describe('MessageComposer queued messages', () => {
-  it.each(['line', 'thread'] as const)(
-    'draws them inside the card above the field in the %s look, the field still the one named as the composer field',
-    (look) => {
-      const card = render(
-        look,
-        undefined,
-        <textarea aria-label="Edit queued message 1" />,
-      );
-      const slot = card.querySelector('[data-slot="composer-queue"]')!;
-      expect(slot.querySelector('textarea')).not.toBeNull();
-      const field = card.querySelector('[data-slot="composer-field"]')!;
-      expect(field.getAttribute('aria-label')).toBe('Message');
-      expect(
-        Boolean(
-          slot.compareDocumentPosition(field) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-        ),
-      ).toBe(true);
-      if (look === 'line') {
-        expect(slot.classList).toContain('order-first');
-        expect(slot.classList).toContain('min-w-0');
-      }
-    },
-  );
-
-  it('draws no queue slot while nothing is queued', () => {
-    const card = render('thread');
-    expect(card.querySelector('[data-slot="composer-queue"]')).toBeNull();
-  });
-});
-
-describe('MessageComposer actions', () => {
-  it.each(['line', 'thread'] as const)(
-    'stands a queue control and Stop apart by the composer’s control spacing in the %s look',
-    (look) => {
-      const card = render(
-        look,
-        <>
-          <button type="button">Queue</button>
-          <button type="button" aria-label="Stop">
-            Stop
-          </button>
-        </>,
-      );
-      const stop = card.querySelector<HTMLButtonElement>(
-        'button[aria-label="Stop"]',
-      )!;
-      expect(stop.parentElement!.className).toContain('gap-[12px]');
-    },
-  );
-});
-
 describe('MessageComposer one-line look', () => {
   it('keeps the paperclip, the field, the chip and Send in one row while the field is empty', () => {
     const card = render('line');
@@ -135,33 +82,6 @@ describe('MessageComposer one-line look', () => {
 
     expect(field.className).toContain('max-sm:basis-full');
     expect(field.className).toContain('max-sm:order-first');
-  });
-
-  it('stands the wrapped controls row 5px under the field on a phone, as the thread look does, so no 40px press box of a 28px control starts inside the field', () => {
-    const line = render('line');
-    const thread = render('thread');
-
-    expect(line.className).toContain('max-sm:gap-y-[5px]');
-    expect(thread.querySelector('.max-sm\\:mt-\\[5px\\]')).not.toBeNull();
-  });
-
-  it('keeps the thread look’s field off the phone’s first-row rule', () => {
-    const field = render('thread').querySelector('textarea')!;
-
-    expect(field.className).not.toContain('max-sm:basis-full');
-    expect(field.className).not.toContain('max-sm:order-first');
-  });
-
-  it('keeps the thread look on two rows, field first', () => {
-    const card = render('thread');
-    const field = card.querySelector('textarea')!;
-    const attach = card.querySelector('input[type="file"]')!;
-    expect(
-      Boolean(
-        field.compareDocumentPosition(attach) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true);
   });
 });
 

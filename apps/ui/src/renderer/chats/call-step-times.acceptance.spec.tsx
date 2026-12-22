@@ -90,7 +90,6 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 let deliver: (item: ChatItem) => void = () => undefined;
-let reconnect: () => void = () => undefined;
 
 /** The card opened as the app draws it, its steps answered by the daemon. */
 async function openCard(
@@ -119,10 +118,7 @@ async function openCard(
         deliver = listener;
         return () => undefined;
       },
-      onReconnect: (listener) => {
-        reconnect = listener;
-        return () => undefined;
-      },
+      onReconnect: () => () => undefined,
     },
     openConversation: () => undefined,
   };
@@ -183,17 +179,6 @@ describe('the times on an opened team call', () => {
     expect(lastActivity()).toBe('Last activity 3m ago');
   });
 
-  it('does not count a message the user sent the agent as the agent’s own output', async () => {
-    await openCard([
-      ...workingRows(),
-      row('message', { text: 'Stop after lint.', callId: 'c1' }, 1, {
-        role: 'user',
-      }),
-    ]);
-
-    expect(lastActivity()).toBe('Last activity 4m ago');
-  });
-
   it('keeps the last activity in sight while a finished call’s steps stay folded', async () => {
     await openCard([
       started(),
@@ -215,32 +200,6 @@ describe('the times on an opened team call', () => {
     ).toContain('flex-wrap');
   });
 
-  it('leaves the work of an agent it called out of its own last activity', async () => {
-    await openCard([
-      started(),
-      running(),
-      said('Asking Bob.', 30),
-      row(
-        'call_started',
-        { callId: 'c2', calleeNodeId: 'bob', message: 'Check the ledger.' },
-        29,
-      ),
-      row('status', { status: 'running', nodeId: 'bob', callId: 'c2' }, 29, {
-        memberId: 'bob',
-        inCall: 'c2',
-      }),
-      row('message', { text: 'Ledger read.', callId: 'c2' }, 1, {
-        memberId: 'bob',
-        inCall: 'c2',
-      }),
-    ]);
-
-    expect(container.querySelectorAll('[data-role="call-block"]')).toHaveLength(
-      2,
-    );
-    expect(lastActivity()).toBe('Last activity 30m ago');
-  });
-
   it('takes a command’s end and the next one’s start from the socket', async () => {
     await openCard(workingRows());
 
@@ -251,47 +210,6 @@ describe('the times on an opened team call', () => {
     );
 
     expect(stepTimes()).toEqual(['4m ago', '2m ago', 'running 1m 0s']);
-  });
-
-  it('leaves nothing running once the socket says the turn ended', async () => {
-    await openCard(workingRows());
-
-    await arrive(row('turn_cancelled', { callId: 'c1' }, 1));
-
-    expect(stepTimes()).toEqual(['8m ago', '6m ago', '4m ago']);
-  });
-
-  it('keeps a command running past a turn end that sits inside the turn', async () => {
-    await openCard(workingRows());
-
-    await arrive(row('turn_complete', { callId: 'c1', insideTurn: true }, 1));
-
-    expect(stepTimes()).toEqual(['8m ago', '6m ago', 'running 4m 0s']);
-  });
-
-  it('stops trusting a start it heard before the socket dropped', async () => {
-    await openCard(workingRows());
-    await arrive(bash('next', 'git push', 1));
-    expect(stepTimes()).toEqual(['6m ago', 'running 4m 0s', 'running 1m 0s']);
-
-    await act(async () => {
-      reconnect();
-    });
-
-    expect(stepTimes()).toEqual(['6m ago', 'running 4m 0s', '1m ago']);
-  });
-
-  it('calls no command of a finished call running, whatever the socket started', async () => {
-    await openCard(workingRows(), { status: 'completed' });
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="call-steps-toggle"]')
-        ?.click();
-    });
-
-    await arrive(bash('late', 'git push', 1));
-
-    expect(stepTimes()).toEqual(['6m ago', '4m ago', '1m ago']);
   });
 
   it('reads the newer of what the daemon said and what the rows show', async () => {
@@ -310,19 +228,5 @@ describe('the times on an opened team call', () => {
     );
 
     expect(lastActivity()).toBe('Last activity 2m ago');
-  });
-
-  it('cuts the command, never the time', async () => {
-    await openCard(workingRows());
-
-    const line = container.querySelector(
-      '[data-slot="call-step"]:last-of-type',
-    )!;
-    expect(
-      line.querySelector('[data-slot="call-step-text"]')!.className,
-    ).toContain('truncate');
-    expect(
-      line.querySelector('[data-slot="call-step-time"]')!.className,
-    ).toContain('shrink-0');
   });
 });

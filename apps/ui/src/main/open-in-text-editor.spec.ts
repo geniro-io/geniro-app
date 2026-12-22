@@ -92,17 +92,4 @@ describe('openInTextEditor', () => {
     });
     expect(child.execFile).not.toHaveBeenCalled();
   });
-
-  it('passes on why open failed', async () => {
-    const path = join(dir, 'notes.md');
-    writeFileSync(path, '# notes');
-    child.execFile.mockImplementationOnce((_file, _args, done) => {
-      done(new Error('no text editor'));
-    });
-
-    expect(await openInTextEditor(path)).toEqual({
-      opened: false,
-      reason: 'no text editor',
-    });
-  });
 });

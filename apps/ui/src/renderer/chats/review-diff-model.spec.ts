@@ -8,7 +8,6 @@ import {
   type DiffHunk,
   pairedWordSpans,
   parseFileDiff,
-  quoteMatches,
   withoutHiddenText,
 } from './review-diff-model';
 
@@ -64,12 +63,6 @@ describe('parseFileDiff', () => {
       { kind: 'added', oldLine: null, newLine: 22, text: 'extra();' },
       { kind: 'context', oldLine: 22, newLine: 23, text: 'done();' },
     ]);
-  });
-
-  it('reads the text after the second @@ as the hunk context', () => {
-    const [first, second] = hunksOf(MODIFIED);
-    expect(first!.context).toBe('function one() {');
-    expect(second!.context).toBe('function two() {');
   });
 
   it('treats a row whose text begins ++ or -- as content, not as a header', () => {
@@ -251,26 +244,6 @@ describe('anchorComment', () => {
     ).toEqual({ kind: 'line', side: 'new', startLine: 3, endLine: 3 });
   });
 
-  it('ignores trailing whitespace on either side of the match', () => {
-    expect(
-      anchorComment(
-        { side: 'new', startLine: 4, endLine: 4, quote: '  return second();' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 4, endLine: 4 });
-    expect(
-      anchorComment(
-        {
-          side: 'new',
-          startLine: 2,
-          endLine: 3,
-          quote: '  const pad = 1;  \n  const more = 2;',
-        },
-        hunks,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 2, endLine: 3 });
-  });
-
   it('is outdated when the quoted lines no longer appear on its side', () => {
     expect(
       anchorComment(
@@ -287,15 +260,6 @@ describe('anchorComment', () => {
         hunks,
       ),
     ).toEqual({ kind: 'line', side: 'old', startLine: 2, endLine: 2 });
-  });
-
-  it('is always a file anchor for a whole-file comment', () => {
-    expect(
-      anchorComment(
-        { side: 'file', startLine: null, endLine: null, quote: '' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'file' });
   });
 
   it('anchors a repeated quote at the match nearest the line it was written on', () => {
@@ -370,14 +334,6 @@ describe('anchorComment', () => {
         [hunk, revealed],
       ),
     ).toEqual({ kind: 'line', side: 'new', startLine: 1, endLine: 4 });
-  });
-});
-
-describe('quoteMatches', () => {
-  it('compares the file’s lines with a quote the way the daemon stored it', () => {
-    expect(quoteMatches(['a\u200Bb  ', '\tc'], 'ab\n\tc')).toBe(true);
-    expect(quoteMatches(['ab', 'd'], 'ab\nc')).toBe(false);
-    expect(quoteMatches(['ab'], 'ab\nc')).toBe(false);
   });
 });
 

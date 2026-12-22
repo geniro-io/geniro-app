@@ -1,5 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { Client, ProtocolError } from '@modelcontextprotocol/client';
 import { GetPromptResultSchema } from '@modelcontextprotocol/core';
@@ -630,4 +632,124 @@ describe('McpClientPool — a connect a press took over', () => {
       }
     },
   );
+});
+
+describe('McpClientPool — an npx server while the npm registry does not answer', () => {
+  /** A command that serves only when npm is told to use its cache, and is silent otherwise. */
+  function silentUnlessCached(name: string): {
+    clients: McpClientPool;
+    started: () => ChildProcess[];
+    launch: McpServerLaunch;
+  } {
+    const folder = tempDir('mcp-pool-npx-');
+    const command = join(folder, name);
+    writeFileSync(
+      command,
+      '#!/bin/sh\n[ "$npm_config_prefer_offline" = true ] && exec "$RUNNER" "$1"\nexec sleep 600\n',
+      { mode: 0o755 },
+    );
+    const processes = new McpServerProcesses();
+    const start = vi.spyOn(processes, 'start');
+    const clients = new McpClientPool(
+      processes,
+      { idleMinutes: 60 } as AgentSessionRegistry,
+      { version: 'test' } as RuntimeInfo,
+    );
+    clients.npxCacheAfterMs = 100;
+    pools.push(clients);
+    return {
+      clients,
+      started: () =>
+        start.mock.results.map((result) => result.value as ChildProcess),
+      launch: {
+        id: ID,
+        revision: 'rev-1',
+        definition: 'file-1',
+        key: name,
+        command: {
+          id: ID,
+          command,
+          args: [writeStdioServerScript(folder)],
+          env: { ...STDIO_SERVER_ENV, RUNNER: process.execPath },
+          folder,
+        },
+      },
+    };
+  }
+
+  it('is reached from npm’s cache, and the silent start is stopped', async () => {
+    const { clients, started, launch } = silentUnlessCached('npx');
+
+    const tools = await clients.use(launch, async (client) =>
+      (await client.listTools()).tools.map((tool) => tool.name),
+    );
+
+    expect(tools).toContain('ping');
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
+    const [silent, cached] = started();
+    await vi.waitFor(() => expect(silent?.signalCode).not.toBeNull());
+    expect(cached?.exitCode).toBeNull();
+    expect(cached?.signalCode).toBeNull();
+  });
+
+  it('never starts a second copy of a silent command npm does not resolve', async () => {
+    const { clients, started, launch } = silentUnlessCached('docker');
+    clients.connectTimeoutMs = 500;
+
+    await expect(
+      clients.use(launch, (client) => client.listTools()),
+    ).rejects.toThrow('No answer in 0.5 s');
+
+    expect(started()).toHaveLength(1);
+  });
+
+  it('stops both copies when neither answers', async () => {
+    const { clients, started, launch } = silentUnlessCached('npx');
+    clients.connectTimeoutMs = 500;
+    launch.command = {
+      ...launch.command!,
+      env: { npm_config_prefer_offline: 'false' },
+    };
+
+    await expect(
+      clients.use(launch, (client) => client.listTools()),
+    ).rejects.toThrow('No answer in 0.5 s');
+
+    expect(started()).toHaveLength(2);
+    await vi.waitFor(() => {
+      for (const child of started()) {
+        expect(child.signalCode).not.toBeNull();
+      }
+    });
+  });
+});
+
+describe('McpClientPool.networkLooksDown', () => {
+  const fail = async (
+    clients: McpClientPool,
+    id: string,
+    url: string,
+  ): Promise<void> => {
+    await clients
+      .use({ ...launchAt(url), id, key: id }, (client) => client.listTools())
+      .catch(() => undefined);
+  };
+
+  it('is true once a second host gives no answer too, and false again once one answers', async () => {
+    const [one, two] = [await startSilentServer(), await startSilentServer()];
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+    clients.connectTimeoutMs = 200;
+
+    await fail(clients, 'global/one', one.url);
+    expect(clients.networkLooksDown('global/one')).toBe(false);
+
+    await fail(clients, 'global/two', two.url);
+    expect(clients.networkLooksDown('global/one')).toBe(true);
+
+    clients.connectTimeoutMs = 5_000;
+    await clients.use(launchAt(live.url), (client) => client.listTools());
+    expect(clients.networkLooksDown('global/one')).toBe(false);
+    await Promise.all([one.close(), two.close()]);
+  });
 });

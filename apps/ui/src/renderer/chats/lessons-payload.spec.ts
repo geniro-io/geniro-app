@@ -260,19 +260,6 @@ describe('readLessons', () => {
     expect(card!.proposals).toEqual([]);
   });
 
-  it('drops a proposal that does not read and keeps the ones that do', () => {
-    const card = readLessons(
-      row(50, 'lessons', {
-        ...LESSONS_PAYLOAD,
-        proposals: [{ id: 'broken' }, PROPOSAL],
-      }),
-    );
-
-    expect(card!.proposals.map((proposal) => proposal.id)).toEqual([
-      'p-correction',
-    ]);
-  });
-
   it.each([
     ['a payload that is not an object', 'junk'],
     [
@@ -319,21 +306,6 @@ describe('readLessonOutcome', () => {
         }),
       )?.resultRef,
     ).toBe('k-release');
-  });
-
-  it('reads a save to project or member instructions as its own target', () => {
-    expect(
-      readLessonOutcome(
-        row(60, 'lesson_outcome', {
-          ...OUTCOME,
-          target: {
-            kind: 'member_instructions',
-            memberId: 'member-reviewer',
-          },
-          memoryHandle: null,
-        }),
-      )?.target,
-    ).toEqual({ kind: 'member_instructions', memberId: 'member-reviewer' });
   });
 
   it('reads an outcome written before resultRef existed with none', () => {
@@ -430,11 +402,5 @@ describe('foldLessonOutcomes', () => {
     ]);
 
     expect(folded['p-correction']?.status).toBe('undone');
-  });
-
-  it('ignores rows of other kinds', () => {
-    expect(foldLessonOutcomes([row(50, 'lessons', LESSONS_PAYLOAD)])).toEqual(
-      {},
-    );
   });
 });

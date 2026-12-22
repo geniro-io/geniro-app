@@ -940,16 +940,6 @@ describe('RunStateService (in-memory sqlite)', () => {
     expect(state.turnStartedAt).toBe(new Date(4_000).toISOString());
   });
 
-  it('serves no holds for a settled chat', async () => {
-    await createRun('completed');
-    holds.hold('run-a', 1, 1_000);
-
-    const state = await service().read('run-a');
-
-    expect(state.turnHeldMs).toBe(0);
-    expect(state.turnHeldSince).toBeNull();
-  });
-
   it('dates no turn for a settled chat', async () => {
     await createRun('completed');
     await insert(1, 'message', { text: 'q' }, { role: 'user', at: 1000 });

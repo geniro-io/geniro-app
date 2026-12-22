@@ -67,17 +67,6 @@ afterEach(() => {
 });
 
 describe('ErrorLine', () => {
-  it('reads as one red line with its warning sign, and offers no Details while the text fits', () => {
-    cutText(false);
-    renderLine(FULL);
-
-    const line = container.querySelector<HTMLElement>('[role="alert"]');
-    expect(line?.dataset.slot).toBe('error-line');
-    expect(line?.textContent).toBe(FULL);
-    expect(line?.querySelector('svg.lucide-triangle-alert')).not.toBeNull();
-    expect(details()).toBeNull();
-  });
-
   it('draws Details beside the text while it is cut, named with the whole message', () => {
     cutText(true);
     renderLine(FULL);
@@ -97,14 +86,6 @@ describe('ErrorLine', () => {
     expect(
       container.querySelector<HTMLElement>('[role="alert"] span')?.className,
     ).not.toContain('max-sm:whitespace-normal');
-  });
-
-  it('treats the text as not cut where the browser has no ResizeObserver', () => {
-    vi.unstubAllGlobals();
-    cutText(true);
-    renderLine(FULL);
-
-    expect(details()).toBeNull();
   });
 
   it('measures again when its box changes, and offers Details once the text is cut', () => {

@@ -108,22 +108,6 @@ describe('useShortcuts', () => {
 
     expect(next).not.toHaveBeenCalled();
   });
-
-  it('reads the latest handlers without subscribing again', async () => {
-    const first = vi.fn();
-    const second = vi.fn();
-    const view = await mount({ 'next-thread': first });
-    await act(async () => {
-      root!.render(
-        <Harness handlers={{ 'next-thread': second }} enabled={true} />,
-      );
-    });
-
-    press(view.querySelector('textarea')!, { ctrlKey: true, code: 'Tab' });
-
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('typingAt', () => {

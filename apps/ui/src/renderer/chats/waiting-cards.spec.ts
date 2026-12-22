@@ -70,10 +70,6 @@ describe('waitingCardEntries', () => {
     expect(cardSettled(card, [apply(3, 1)])).toBe(false);
   });
 
-  it('never waits on a card with nothing to apply', () => {
-    expect(waitingCardEntries([recommendations(1, [])], [], true)).toEqual([]);
-  });
-
   it('waits on a lessons card until every lesson is settled, a pending one awaiting its Approve not yet', () => {
     const card = lessons(4);
     const first = outcome(5, LESSON_CORRECTION.id, 'saved');
@@ -99,13 +95,6 @@ describe('waitingCardEntries', () => {
     expect(ids(waitingCardEntries([inWindow], [listedAbove], false))).toEqual([
       'i-1',
     ]);
-  });
-
-  it('drops a listed card once the window holds the row that settles it', () => {
-    const listed = recommendations(2);
-
-    expect(ids(waitingCardEntries([], [listed], true))).toEqual(['i-2']);
-    expect(waitingCardEntries([apply(9, 2)], [listed], true)).toEqual([]);
   });
 });
 

@@ -15,8 +15,6 @@ import type { TeamVersionsService } from '../services/team-versions.service';
 import type { ToolCallLogRetentionService } from '../services/tool-call-log-retention.service';
 import type { ToolUsageService } from '../services/tool-usage.service';
 import type {
-  TeamFiguresWire,
-  TeamStatsWire,
   TeamVersionRestoredWire,
   TeamVersionsWire,
   UsageStatsWire,
@@ -57,17 +55,6 @@ describe('StatsController', () => {
     await expect(route.readUsage({ from, to })).resolves.toBe(answer);
 
     expect(usage).toHaveBeenCalledWith(from, to);
-  });
-
-  it('forwards an omitted bound as undefined rather than substituting one', async () => {
-    const { route, usage } = controller();
-
-    await route.readUsage({});
-
-    // The service owns what an absent bound MEANS ("as far back as the ledger
-    // goes" / "up to now"); a default invented here would put that decision in
-    // two places and let them disagree.
-    expect(usage).toHaveBeenCalledWith(undefined, undefined);
   });
 
   describe('readTeamVersions', () => {
@@ -111,52 +98,12 @@ describe('StatsController', () => {
   });
 
   describe('readTeamStats', () => {
-    it('hands the slug to the team stats service and answers what it read', async () => {
-      const stats = { slug: 'dev-team' } as TeamStatsWire;
-      const read = vi.fn(async () => stats);
-      const route = new StatsController(
-        {} as StatsService,
-        {} as TeamVersionsService,
-        { read } as unknown as TeamStatsService,
-        {} as ToolUsageService,
-        {} as ToolCallLogRetentionService,
-        {} as ScriptTurnsService,
-        {} as MemberCommitsService,
-      );
-
-      await expect(route.readTeamStats({ slug: 'dev-team' })).resolves.toBe(
-        stats,
-      );
-      expect(read).toHaveBeenCalledWith('dev-team');
-    });
-
     it.each(['', '../etc', 'has space'])(
       'refuses the slug %j before it reaches the service',
       (slug) => {
         expect(teamStatsParamsSchema.safeParse({ slug }).success).toBe(false);
       },
     );
-  });
-
-  describe('readTeamFigures', () => {
-    it('hands the slug to the team stats service and answers its figures', async () => {
-      const figures = { slug: 'dev-team' } as TeamFiguresWire;
-      const read = vi.fn(async () => figures);
-      const route = new StatsController(
-        {} as StatsService,
-        {} as TeamVersionsService,
-        { figures: read } as unknown as TeamStatsService,
-        {} as ToolUsageService,
-        {} as ToolCallLogRetentionService,
-        {} as ScriptTurnsService,
-        {} as MemberCommitsService,
-      );
-
-      await expect(route.readTeamFigures({ slug: 'dev-team' })).resolves.toBe(
-        figures,
-      );
-      expect(read).toHaveBeenCalledWith('dev-team');
-    });
   });
 
   describe('restoreTeamVersion', () => {

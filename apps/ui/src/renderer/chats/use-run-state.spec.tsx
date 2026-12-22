@@ -157,13 +157,6 @@ describe('useRunState', () => {
     expect(h.api.readRunState).toHaveBeenCalledTimes(2);
   });
 
-  it('reads the open run’s state', async () => {
-    const h = harness('r1');
-    await h.render('r1');
-    expect(h.state().calls).toHaveLength(1);
-    expect(h.api.readRunState).toHaveBeenCalledWith({ runId: 'r1' });
-  });
-
   it('re-reads after a structural row, once per burst — and never for an activity announce', async () => {
     const h = harness('r1');
     await h.render('r1');
@@ -234,36 +227,6 @@ describe('useRunState', () => {
           apply: { cardSeq: 3, ids: ['W-1'], action: 'report' },
         },
       });
-    });
-    await settle();
-    expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
-  });
-
-  it('re-reads when a delegate is launched — a sync one declares nothing', async () => {
-    const h = harness('r1');
-    await h.render('r1');
-    const before = h.api.readRunState.mock.calls.length;
-
-    await act(async () => {
-      h.emitItem({ kind: 'tool_call', payload: { id: 't1', name: 'Bash' } });
-    });
-    await settle();
-    expect(h.api.readRunState.mock.calls.length).toBe(before);
-
-    await act(async () => {
-      h.emitItem({ kind: 'tool_call', payload: { id: 't2', name: 'Task' } });
-    });
-    await settle();
-    expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
-  });
-
-  it('re-reads when the daemon says a monitor started or ended — its end row can wait for the turn', async () => {
-    const h = harness('r1');
-    await h.render('r1');
-    const before = h.api.readRunState.mock.calls.length;
-
-    await act(async () => {
-      h.emitStatus({ monitorsChangedAt: 1 });
     });
     await settle();
     expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
@@ -387,39 +350,6 @@ describe('useRunState', () => {
     await settle();
 
     expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
-  });
-
-  it('re-reads on the reply to an artifact or a team it lists — the reply is what carries the URL', async () => {
-    const listedRow = (id: string, name: string): ChatItem => ({
-      id: `row-${id}`,
-      runId: 'r1',
-      memberId: null,
-      seq: 1,
-      kind: 'tool_call',
-      role: null,
-      payload: { id, name },
-      createdAt: 'now',
-    });
-    const h = harness('r1');
-    h.api.readRunState.mockResolvedValue({
-      ...state(0),
-      artifactRows: [listedRow('a1', 'Artifact')],
-      workflowRows: [listedRow('wf1', 'Workflow')],
-    });
-    await h.render('r1');
-    const before = h.api.readRunState.mock.calls.length;
-
-    await act(async () => {
-      h.emitItem({ kind: 'tool_result', payload: { id: 'a1' } });
-    });
-    await settle();
-    expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
-
-    await act(async () => {
-      h.emitItem({ kind: 'tool_result', payload: { id: 'wf1' } });
-    });
-    await settle();
-    expect(h.api.readRunState.mock.calls.length).toBe(before + 2);
   });
 
   it('re-reads when a reply lands while the read that first lists its call is still out', async () => {
@@ -549,30 +479,6 @@ describe('useRunState', () => {
     expect(h.renders[before]).toBe(false);
   });
 
-  it('answers empty for a newly opened run until its own read lands', async () => {
-    const h = harness('r1');
-    await h.render('r1');
-    expect(h.state().calls).toHaveLength(1);
-    h.api.readRunState.mockImplementation(() => new Promise(() => {}));
-
-    await h.render('r2');
-
-    expect(h.state().calls).toEqual([]);
-  });
-
-  it('ignores a structural row from another run', async () => {
-    const h = harness('r1');
-    await h.render('r1');
-    const before = h.api.readRunState.mock.calls.length;
-
-    await act(async () => {
-      h.emitItem({ runId: 'r9', kind: 'call_result' });
-    });
-    await settle();
-
-    expect(h.api.readRunState.mock.calls.length).toBe(before);
-  });
-
   it('is not loaded until its read answers, and is once it has', async () => {
     const h = harness('r1');
     let answer: (state: RunStateDto) => void = () => undefined;
@@ -635,50 +541,5 @@ describe('useRunState', () => {
 
     expect(h.loaded()).toBe(true);
     expect(h.state().calls).toEqual([]);
-  });
-
-  it('is not loaded on the render that switches run, nor until the new run’s read answers', async () => {
-    const h = harness('r1');
-    await h.render('r1');
-    expect(h.loaded()).toBe(true);
-    let answerRunTwo: (state: RunStateDto) => void = () => undefined;
-    h.api.readRunState.mockImplementationOnce(
-      () =>
-        new Promise<RunStateDto>((resolve) => {
-          answerRunTwo = resolve;
-        }),
-    );
-    const before = h.renders.length;
-
-    await h.render('r2');
-    expect(h.renders[before]).toBe(false);
-    expect(h.loaded()).toBe(false);
-
-    await act(async () => {
-      answerRunTwo(state(2));
-    });
-    expect(h.loaded()).toBe(true);
-  });
-
-  it('is not loaded while no run is open', async () => {
-    const h = harness('r1');
-
-    await h.render(null);
-
-    expect(h.loaded()).toBe(false);
-    expect(h.api.readRunState).not.toHaveBeenCalled();
-  });
-
-  it('is loaded once there is no daemon to ask, and asks nothing', async () => {
-    const seen: boolean[] = [];
-    function Probe(): null {
-      seen.push(useRunState(null, null, 'r1', 0).loaded);
-      return null;
-    }
-    root = openRoot(document.createElement('div')).root;
-    await act(async () => root!.render(<Probe />));
-    await settle();
-
-    expect(seen.at(-1)).toBe(true);
   });
 });

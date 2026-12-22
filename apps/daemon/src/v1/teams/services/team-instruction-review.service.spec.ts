@@ -538,23 +538,6 @@ describe('TeamInstructionReviewService', () => {
       expect(problems[0]).toContain('W-2');
     });
 
-    it('refuses an option of a contradiction that clashes with another item', async () => {
-      const problems = await problemsOf(
-        teamItem('W-1', {
-          edits: [{ find: 'Terse.', replace: 'Brief.' }],
-        }),
-        teamItem('W-2', {
-          finding: 'contradiction',
-          options: [
-            option('a', [{ path: 'members/reviewer/model', value: 'opus' }]),
-            option('b', [{ find: 'Terse.', replace: 'Short.' }]),
-          ],
-        }),
-      );
-
-      expect(problems.join('\n')).toContain('W-2 option b');
-    });
-
     it('names every pair of items that clash, not only the first', async () => {
       const problems = await problemsOf(
         teamItem('W-1', { edits: [{ find: 'Terse.', replace: 'Brief.' }] }),

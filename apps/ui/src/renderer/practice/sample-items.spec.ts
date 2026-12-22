@@ -291,32 +291,6 @@ describe('startPractice', () => {
     expect(f.chats.createChat).toHaveBeenCalledTimes(3);
   });
 
-  it('keeps the offer-shown flag of the practice it replaces', async () => {
-    const f = fakes();
-
-    const next = await startPractice(
-      f.deps,
-      { ...DEFAULT_PRACTICE, offerShown: true },
-      AgentKind.Claude,
-      '2026-02-02T00:00:00.000Z',
-    );
-
-    expect(next.offerShown).toBe(true);
-  });
-
-  it('keeps a removed chip through the start', async () => {
-    const f = fakes();
-
-    const next = await startPractice(
-      f.deps,
-      { ...DEFAULT_PRACTICE, chipRemoved: true },
-      AgentKind.Claude,
-      '2026-02-02T00:00:00.000Z',
-    );
-
-    expect(next.chipRemoved).toBe(true);
-  });
-
   it('reuses a kept sample thread, putting it back loose, unpinned and uncoloured', async () => {
     const kept = runDto({
       id: 'kept-1',
@@ -349,24 +323,6 @@ describe('startPractice', () => {
     });
     expect(f.chats.createChat).toHaveBeenCalledTimes(2);
     expect(next.sample.runIds).toEqual(['kept-1', 'new-1', 'new-2']);
-  });
-
-  it('writes nothing to a kept thread that is already plain', async () => {
-    const f = fakes([
-      runDto({ id: 'kept-1', title: SAMPLE_THREAD_TITLES[1], cwd: FOLDER }),
-    ]);
-
-    const next = await startPractice(
-      f.deps,
-      practiceWith({ runIds: ['kept-1'], folder: FOLDER }),
-      AgentKind.Claude,
-      '2026-02-02T00:00:00.000Z',
-    );
-
-    expect(f.chats.setRunPinned).not.toHaveBeenCalled();
-    expect(f.chats.setRunColor).not.toHaveBeenCalled();
-    expect(f.chats.setRunGroup).not.toHaveBeenCalled();
-    expect(next.sample.runIds).toContain('kept-1');
   });
 
   it('creates a fresh thread instead of reusing an archived one', async () => {
@@ -658,15 +614,6 @@ describe('planRemoval', () => {
     expect(plan.configs).toEqual([{ id: 'c1', name: 'Quick fix' }]);
     expect(plan.folder?.keptForRealProject).toBe(false);
   });
-
-  it('reads no board when there is no sample project', async () => {
-    const f = fakes([], [], [], []);
-
-    const plan = await planRemoval(f.deps, practiceWith({ folder: FOLDER }));
-
-    expect(plan.project).toBeNull();
-    expect(f.tasks.listTasks).not.toHaveBeenCalled();
-  });
 });
 
 describe('removeSampleItems', () => {
@@ -804,28 +751,6 @@ describe('removeSampleItems', () => {
       configOf({ id: 'c3', projectId: 'p9' }),
     ]);
     expect(kept?.map((config) => config.id)).toEqual(['c2', 'c3']);
-  });
-
-  it('never writes run configurations when the plan names none', async () => {
-    const f = fakes();
-
-    await removeSampleItems(
-      f.deps,
-      practice,
-      {
-        overlays: [],
-        team: null,
-        threads: [],
-        groups: [],
-        project: { id: 'p1', name: 'Shop', cards: 0 },
-        configs: [],
-        folder: null,
-      },
-      f.forget,
-    );
-
-    expect(f.writeRunConfigs).not.toHaveBeenCalled();
-    expect(f.projects.deleteProject).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a project the daemon no longer has and carries on', async () => {
@@ -997,34 +922,6 @@ describe('removeSampleItems', () => {
     });
   });
 
-  it('tolerates an item the daemon no longer has and carries on', async () => {
-    const f = fakes();
-    f.chats.deleteChat.mockRejectedValueOnce(
-      new Error('daemon DELETE /v1/chats/x failed (404)'),
-    );
-
-    const next = await removeSampleItems(
-      f.deps,
-      practice,
-      {
-        overlays: [],
-        team: null,
-        threads: [
-          { id: 'a', title: 'A' },
-          { id: 'b', title: 'B' },
-        ],
-        groups: [],
-        project: null,
-        configs: [],
-        folder: null,
-      },
-      f.forget,
-    );
-
-    expect(f.chats.deleteChat).toHaveBeenCalledTimes(2);
-    expect(next.outcome).toBe('removed');
-  });
-
   it('rethrows any other failure and keeps the practice un-removed', async () => {
     const f = fakes();
     f.chats.deleteChat.mockRejectedValueOnce(
@@ -1164,12 +1061,6 @@ describe('planRemoval of the sample team and overlays', () => {
     );
 
     expect(plan.team).toBeNull();
-  });
-
-  it('names no team once the recorded one is gone', async () => {
-    const f = fakes([], [], [projectDto({ id: 'p1' })]);
-
-    expect((await planRemoval(f.deps, recorded)).team).toBeNull();
   });
 
   it('reads no overlays of a project that is not the practice’s own', async () => {

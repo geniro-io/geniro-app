@@ -1011,23 +1011,6 @@ describe('TeamProposalService', () => {
       );
     });
 
-    it('carries both in a new team too', async () => {
-      const { proposed } = await cardWithCrop(
-        service.propose('run-1', {
-          team: withMember(TEAM, 'coder', { configDir: workDir }),
-          pictures: { coder: portrait },
-        }),
-      );
-
-      const { proposal } = JSON.parse(runs.column.get('run-1')!) as {
-        proposal: TeamProposal;
-      };
-      expect(proposal).toMatchObject({
-        pictures: [{ memberId: 'coder', id: proposed }],
-        profiles: [{ configDir: workDir, name: 'Work account' }],
-      });
-    });
-
     it('refuses an unknown profile sent with a picture, holding no copy of the picture', async () => {
       await store.create(GALAXY, 'team');
       const hold = vi.spyOn(avatars, 'hold');

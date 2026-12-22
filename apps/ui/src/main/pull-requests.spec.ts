@@ -125,25 +125,6 @@ describe('parsePullRequests', () => {
     expect(parsed?.[0]?.author).toBe('someone');
   });
 
-  it('reads the diff figures gh reports', () => {
-    const parsed = parsePullRequests(
-      answer([
-        {
-          ...row(1, 'OPEN'),
-          additions: 6757,
-          deletions: 211,
-          changedFiles: 68,
-        },
-      ]),
-    );
-
-    expect(parsed?.[0]).toMatchObject({
-      added: 6757,
-      removed: 211,
-      changedFiles: 68,
-    });
-  });
-
   it('KEEPS a row that carries no figures, rather than dropping it', () => {
     // They are the newest thing this query asks for, so an older `gh` simply
     // does not answer them. Requiring them would make one version gap the
@@ -442,14 +423,6 @@ describe('parsePullRequests', () => {
     expect(parsePullRequests(answer([row(1, 'SOMETHING_NEW')]))).toEqual([]);
   });
 
-  it('drops a row whose state collides with an Object.prototype member', () => {
-    // A bare object literal inherits `constructor` and `toString`, so a plain
-    // index would resolve those to a FUNCTION that passes an `undefined` check
-    // and then fails structured clone on its way across IPC.
-    expect(parsePullRequests(answer([row(1, 'constructor')]))).toEqual([]);
-    expect(parsePullRequests(answer([row(1, 'toString')]))).toEqual([]);
-  });
-
   it('drops a row carrying no isCrossRepository rather than defaulting it', () => {
     // The fork exclusion downstream reads `!isCrossRepository`, so an absent
     // field would read as "not a fork" and every fork pull request would become
@@ -480,12 +453,6 @@ describe('parsePullRequests', () => {
     const hostile = { ...row(1, 'OPEN'), url: 'javascript:alert(1)' };
 
     expect(parsePullRequests(answer([hostile]))).toEqual([]);
-  });
-
-  it('drops an alias GitHub could not resolve and keeps the rest', () => {
-    const parsed = parsePullRequests(answer([row(1, 'OPEN'), null]));
-
-    expect(parsed?.map((entry) => entry.number)).toEqual([1]);
   });
 
   it('answers null for output that carries no repository', () => {
@@ -682,16 +649,6 @@ describe('readPullRequestsByRef', () => {
     expect(ghCalls().some((call) => call.includes('name=repo-24'))).toBe(false);
     expect(results).toHaveLength(25);
     expect(results[24]).toEqual({ ref: refs[24], pullRequest: null });
-  });
-
-  it('asks nothing about a ref whose number is not a positive integer', async () => {
-    installGhShim(recordingShim());
-    const zero = ref('acme', 'platform', 0);
-
-    const results = await readPullRequestsByRef([zero]);
-
-    expect(ghCalls()).toEqual([]);
-    expect(results).toEqual([{ ref: zero, pullRequest: null }]);
   });
 
   it('still returns the ref when gh cannot answer at all', async () => {

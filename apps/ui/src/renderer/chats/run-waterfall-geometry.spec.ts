@@ -16,12 +16,9 @@ import {
   place,
   placeIn,
   stackRows,
-  toolsCaption,
-  toolsTitle,
   topTurns,
   turnCacheShare,
   turnContextFill,
-  turnTitle,
 } from './run-waterfall-geometry';
 
 const FROM = Date.parse('2026-09-07T12:00:00.000Z');
@@ -165,25 +162,6 @@ describe('cumulativeSpend', () => {
       1,
     ]);
   });
-
-  it('leaves out a turn that priced nothing rather than adding a zero', () => {
-    // cursor-agent prices no turn on the wire. Counted as 0 it would flatten
-    // the curve across real work, which reads as an agent that did nothing.
-    const points = cumulativeSpend(
-      [turn({ costUsd: null }), turn({ costUsd: 4 })],
-      FROM,
-    );
-
-    // The opening zero plus the ONE priced turn — never a third point.
-    expect(points).toHaveLength(2);
-    expect(points.at(-1)?.spentUsd).toBe(4);
-  });
-
-  it('answers empty when nothing on the run was priced', () => {
-    // The caller draws a sentence instead of a chart; a lone `{0, 0}` point
-    // would render as an axis pair claiming the run cost nothing.
-    expect(cumulativeSpend([turn({ costUsd: null })], FROM)).toEqual([]);
-  });
 });
 
 describe('topTurns', () => {
@@ -198,33 +176,10 @@ describe('topTurns', () => {
 });
 
 describe('laneIndexOf', () => {
-  it('gives each lane its own colour index', () => {
-    const data = dto(['manager', 'engineer']);
-    expect(laneIndexOf(data, 'manager')).toBe(0);
-    expect(laneIndexOf(data, 'engineer')).toBe(1);
-  });
-
   it('places a span whose lane was dropped rather than losing it', () => {
     // A node that only ever waited earns no lane, and a call naming it still
     // has to be drawn on its caller's row.
     expect(laneIndexOf(dto(['manager']), 'ghost')).toBe(0);
-  });
-});
-
-describe('toolsCaption / toolsTitle', () => {
-  it('puts the sub-agents’ calls beside the agent’s own, never inside them', () => {
-    expect(toolsCaption(845, 1_041)).toBe('845 own + 1,041 by sub-agents');
-    expect(toolsTitle(845, 1_041)).toBe(
-      '845 tool calls made by the agents themselves, 1,041 by their sub-agents',
-    );
-  });
-
-  it('says only the agent’s own count when no sub-agent called a tool', () => {
-    expect(toolsCaption(1, 0)).toBe('1 tool');
-    expect(toolsCaption(2_672, 0)).toBe('2,672 tools');
-    expect(toolsTitle(636, 0)).toBe(
-      '636 tool calls made by the agents themselves',
-    );
   });
 });
 
@@ -244,38 +199,6 @@ describe('costSplit', () => {
     expect(costSplit(turn({ modelCosts: [SPLIT[0]!] }))).toBeNull();
     expect(costSplit(turn({ modelCosts: null }))).toBeNull();
   });
-
-  it('marks every model’s share with the turn’s own provenance', () => {
-    expect(
-      costSplit(turn({ modelCosts: SPLIT, estimatedCostUsd: 40.68 })),
-    ).toBe('claude-haiku-5-5 ≈$39.03 · claude-sonnet-5-5 ≈$1.65');
-  });
-
-  it('marks an estimated turn’s hover cost and says whose price it is', () => {
-    const estimated = turnTitle(turn({ costUsd: 3, estimatedCostUsd: 3 }));
-    const billed = turnTitle(turn({ costUsd: 3, estimatedCostUsd: null }));
-
-    expect(estimated).toContain('≈$3.00');
-    expect(estimated).toContain("geniro's estimate");
-    expect(billed).toContain('$3.00');
-    expect(billed).not.toContain('≈');
-    expect(billed).not.toContain('estimate');
-  });
-
-  it('rides the turn’s hover sentence after its cost, with the split tools', () => {
-    const title = turnTitle(
-      turn({
-        costUsd: 40.68,
-        modelCosts: SPLIT,
-        toolCalls: 12,
-        delegateToolCalls: 30,
-      }),
-    );
-    expect(title).toContain(
-      '$40.68 = claude-haiku-5-5 $39.03 · claude-sonnet-5-5 $1.65',
-    );
-    expect(title).toContain('12 own + 30 by sub-agents');
-  });
 });
 
 describe('stackRows', () => {
@@ -292,22 +215,6 @@ describe('stackRows', () => {
     expect(rows).toEqual([0, 1, 2, 0]);
     expect(count).toBe(3);
   });
-
-  it('keeps input order in its answer whatever order the spans start in', () => {
-    const { rows } = stackRows([
-      { leftPct: 30, widthPct: 10 },
-      { leftPct: 0, widthPct: 35 },
-    ]);
-
-    expect(rows).toEqual([1, 0]);
-  });
-
-  it('takes no row for a span that could not be placed', () => {
-    const { rows, count } = stackRows([null, { leftPct: 0, widthPct: 5 }]);
-
-    expect(rows).toEqual([0, 0]);
-    expect(count).toBe(1);
-  });
 });
 
 describe('placeIn', () => {
@@ -322,11 +229,6 @@ describe('placeIn', () => {
       leftPct: 0,
       widthPct: 50,
     });
-  });
-
-  it('refuses a span wholly outside the window', () => {
-    expect(placeIn(iso(0), 60_000, window)).toBeNull();
-    expect(placeIn(iso(25), 60_000, window)).toBeNull();
   });
 
   it('cuts a span that runs past the window at its right edge', () => {

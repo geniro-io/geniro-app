@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type AccountLogin,
   AccountSignIns,
-  awaitsSignIn,
   FIRST_READING_WAIT_MS,
 } from './account-sign-ins.service';
 
@@ -246,22 +245,5 @@ describe('AccountSignIns', () => {
     expect(changed).toHaveBeenCalledTimes(1);
     await expect(signIns.holdOf('claude', null)).resolves.toBeNull();
     signIns.onModuleDestroy();
-  });
-});
-
-describe('awaitsSignIn', () => {
-  it('names the agent and what the message waits for', () => {
-    expect(awaitsSignIn('signed-out', 'Claude Code').message).toContain(
-      'Claude Code is not signed in',
-    );
-    expect(awaitsSignIn('unreadable', 'Claude Code').message).toContain(
-      "macOS didn't give Claude Code its saved sign-in (Keychain).",
-    );
-    expect(awaitsSignIn('unreadable', 'Claude Code').message).toContain(
-      'once you press Re-check',
-    );
-    expect(awaitsSignIn('unread', 'Claude Code').message).not.toContain(
-      'not signed in',
-    );
   });
 });

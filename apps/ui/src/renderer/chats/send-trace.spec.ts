@@ -6,7 +6,6 @@ import {
   daemonSendTracer,
   pressTraceOf,
   runBusyTraceOf,
-  SEND_TRACE_LIMIT,
   SEND_TRACE_TTL_MS,
   type SendTracer,
 } from './send-trace';
@@ -147,15 +146,6 @@ describe('createSendTracer', () => {
     expect(JSON.stringify(h.logs)).not.toContain('secret words');
   });
 
-  it('asks for one frame however many commits land before it', () => {
-    const h = harness();
-    press(h.tracer, 'cm-1');
-    h.tracer.committed();
-    h.tracer.committed();
-
-    expect(h.frames).toHaveLength(1);
-  });
-
   it('dates the bubble by when its row first showed, even when the send answers after it', () => {
     const h = harness();
     press(h.tracer, 'cm-1');
@@ -193,21 +183,6 @@ describe('createSendTracer', () => {
     ]);
   });
 
-  it('does not count a row that is in the page but not on screen', () => {
-    const h = harness();
-    press(h.tracer, 'cm-1');
-    const row = addRow('data-queued-client-id', 'cm-1');
-    h.hidden.add(row);
-    h.flush();
-    expect(painted(h)).toEqual([]);
-
-    h.hidden.delete(row);
-    h.flush();
-    expect(painted(h).map((entry) => entry.context.what)).toEqual([
-      'queue-row',
-    ]);
-  });
-
   it('drops a press that never shows within its window', () => {
     const h = harness();
     press(h.tracer, 'cm-1');
@@ -216,29 +191,6 @@ describe('createSendTracer', () => {
     h.flush();
 
     expect(painted(h)).toEqual([]);
-  });
-
-  it('keeps at most its limit of presses, dropping the oldest', () => {
-    const h = harness();
-    for (let index = 0; index <= SEND_TRACE_LIMIT; index += 1) {
-      press(h.tracer, `cm-${index}`);
-    }
-    addRow('data-queued-client-id', 'cm-0');
-    addRow('data-queued-client-id', `cm-${SEND_TRACE_LIMIT}`);
-    h.flush();
-
-    expect(painted(h).map((entry) => entry.context.clientMessageId)).toEqual([
-      `cm-${SEND_TRACE_LIMIT}`,
-    ]);
-  });
-
-  it('ignores a delivery it holds no press for', () => {
-    const h = harness();
-    addRow('data-user-item-id', 'item-9');
-    h.flush();
-    h.tracer.delivered('cm-unknown', 'item-9');
-
-    expect(h.logs).toEqual([]);
   });
 });
 

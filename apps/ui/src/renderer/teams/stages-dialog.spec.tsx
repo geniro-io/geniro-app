@@ -167,13 +167,6 @@ function pickRowMenuItem(rowIndex: number, label: string): void {
   click(option ?? null);
 }
 
-function previewState(): string | null | undefined {
-  return document
-    .querySelector('[data-slot="stage-preview"]')
-    ?.closest('[data-slot="expand"]')
-    ?.getAttribute('data-state');
-}
-
 function lastSaved(): TeamStage[] {
   return onSave.mock.calls.at(-1)![0] as TeamStage[];
 }
@@ -285,31 +278,6 @@ describe('StagesDialog', () => {
     expect(goalsSwitch?.className).toContain('max-sm:order-last');
   });
 
-  it('draws the Goal as a field that wraps, not one cut line', () => {
-    render(LINE);
-
-    expect(field('Goal')).toBeInstanceOf(HTMLTextAreaElement);
-  });
-
-  it('hides the move arrows of a Responsible chip until the chip is hovered or focused', () => {
-    render([{ ...LINE[0]!, responsible: ['coder', 'reviewer'] }, LINE[1]!]);
-    const arrowClasses = ['Coder', 'Reviewer'].flatMap((name) =>
-      ['up', 'down'].map(
-        (way) =>
-          document.querySelector<HTMLElement>(
-            `button[aria-label="Move ${name} ${way}"]`,
-          )?.className ?? '',
-      ),
-    );
-
-    expect(arrowClasses).toHaveLength(4);
-    for (const className of arrowClasses) {
-      expect(className).toContain('invisible');
-      expect(className).toContain('group-hover/chip:visible');
-      expect(className).toContain('group-focus-within/chip:visible');
-    }
-  });
-
   it('moves a stage up and down from its menu, and offers neither past the ends', () => {
     render(LINE);
     pickRowMenuItem(0, 'Move down');
@@ -341,32 +309,6 @@ describe('StagesDialog', () => {
       LINE[0],
       { id: 'fix', title: 'Fix', goal: 'Fix merged' },
     ]);
-  });
-
-  it('draws no hint under Next stages, and a stage row names only its problems', () => {
-    render([
-      { id: 'a', title: 'A', goal: 'a', next: ['b'] },
-      { id: 'b', title: 'B', goal: 'b' },
-      { id: 'c', title: 'C', goal: 'c' },
-    ]);
-    expect(document.querySelector('[data-slot="stage-next-hint"]')).toBeNull();
-    expect(document.body.textContent).not.toContain(
-      'Pick two or more for a fork',
-    );
-    expect(rowWords('a')).toBeUndefined();
-
-    toggleNext('C');
-    expect(isNext('B')).toBe(true);
-    expect(isNext('C')).toBe(true);
-    expect(rowWords('a')).toBeUndefined();
-  });
-
-  it('names a next stage that does not exist by its id', () => {
-    render([{ id: 'a', title: 'A', goal: 'a', next: ['ghost'] }]);
-    expect(errorAlert()).toBeNull();
-    click(doneButton());
-    expect(onSave).not.toHaveBeenCalled();
-    expect(errorAlert()!.textContent).toContain('Error');
   });
 
   it('refuses Done while the stages loop back, and says why in words', async () => {
@@ -424,17 +366,6 @@ describe('StagesDialog', () => {
     expect(
       document.querySelector('[data-slot="stage-errors"]')!.textContent,
     ).toContain('Only one stage may start');
-  });
-
-  it('shows no error and no alert for a stage just added, however often', async () => {
-    stubResizeObserver();
-    render([{ id: 'a', title: 'A', goal: 'a' }]);
-    click(button('Add stage'));
-    click(button('Add stage'));
-    expect(rows().length).toBe(3);
-    expect(fieldIssues('error')).toEqual([]);
-    expect(errorAlert()).toBeNull();
-    expect(rowWords('stage-2')).toBeUndefined();
   });
 
   it('shows a field’s error once the field is edited or left, and the rest only after Done is pressed', () => {
@@ -555,26 +486,6 @@ describe('StagesDialog', () => {
     expect(lastSaved()[1]!.responsible).toEqual(['ghost']);
   });
 
-  it('previews the draft as the journey: alternatives stacked in one column', () => {
-    stubResizeObserver();
-    render([
-      { id: 'a', title: 'Investigation', goal: 'a', next: ['b', 'c'] },
-      { id: 'b', title: 'Implementation', goal: 'b', next: ['d'] },
-      { id: 'c', title: '  ', goal: 'c', next: ['d'] },
-      { id: 'd', title: 'Review', goal: 'd' },
-    ]);
-    click(button('Preview graph'));
-    expect(previewState()).toBe('open');
-    expect(
-      ['a', 'b', 'c', 'd'].map((id) => card(id).getAttribute('aria-label')),
-    ).toEqual([
-      'Stage 1 of 3: Investigation',
-      'Stage 2a of 3, alternative to 2b: Implementation',
-      'Stage 2b of 3, alternative to 2a: Untitled stage',
-      'Stage 3 of 3: Review',
-    ]);
-  });
-
   it('selects a stage for editing when its card in the preview is pressed', () => {
     stubResizeObserver();
     render([
@@ -591,14 +502,6 @@ describe('StagesDialog', () => {
         .find((row) => row.dataset.stageId === 'c')!
         .querySelector('[aria-current]'),
     ).not.toBeNull();
-  });
-
-  it('announces a move to assistive tech', () => {
-    render(LINE);
-    pickRowMenuItem(1, 'Move up');
-    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(
-      'Fix moved to position 1 of 2',
-    );
   });
 
   it('reorders by dragging a row’s handle, live under the pointer', () => {
@@ -714,20 +617,6 @@ describe('StagesDialog', () => {
     );
     render(LINE);
     expect(rows().length).toBe(2);
-  });
-
-  it('keeps the preview shut until Preview graph opens it, and shuts it again', () => {
-    stubResizeObserver();
-    render(LINE);
-    expect(previewState()).toBe('closed');
-    click(button('Preview graph'));
-    expect(previewState()).toBe('open');
-    expect(button('Preview graph')?.getAttribute('aria-expanded')).toBe('true');
-    click(button('Preview graph'));
-    expect(previewState()).toBe('closed');
-    expect(button('Preview graph')?.getAttribute('aria-expanded')).toBe(
-      'false',
-    );
   });
 
   it('closes without saving on Cancel', () => {

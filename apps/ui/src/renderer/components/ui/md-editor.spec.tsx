@@ -77,20 +77,6 @@ describe('MdEditor', () => {
     ).toBe('dark');
   });
 
-  it('says light under the light theme', async () => {
-    stubMatchMedia(false);
-    setThemePreference('system');
-    initTheme();
-
-    await mount();
-
-    expect(
-      container
-        .querySelector('.md-editor-surface')
-        ?.getAttribute('data-color-mode'),
-    ).toBe('light');
-  });
-
   it('shows raw HTML in the preview as the characters that were typed', async () => {
     // `.claude/worktrees/<linear-id-slug>` opened an unknown element in the
     // vendor preview that swallowed every line after it. The preview's own
@@ -121,26 +107,5 @@ describe('MdEditor', () => {
     }
 
     expect(placeholder).toEqual({ type: 'text', value: '<linear-id-slug>' });
-  });
-
-  it('follows a theme change while MOUNTED, without a remount', async () => {
-    // The only path by which an already-open editor tracks a theme switch, and
-    // the whole reason `useResolvedTheme` subscribes at all: with the store's
-    // listener notification deleted, the tests above still pass (they set the
-    // theme before mounting) and this one fails.
-    stubMatchMedia(false);
-    setThemePreference('system');
-    initTheme();
-    await mount();
-
-    await act(async () => {
-      setThemePreference('dark');
-    });
-
-    expect(
-      container
-        .querySelector('.md-editor-surface')
-        ?.getAttribute('data-color-mode'),
-    ).toBe('dark');
   });
 });

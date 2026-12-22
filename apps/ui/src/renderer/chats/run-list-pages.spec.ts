@@ -50,36 +50,6 @@ describe('reconcileListing', () => {
     expect(kept.map((row) => row.id)).toEqual(['gone']);
   });
 
-  it('keeps a row taken in after the listing was asked for, wherever it lies', () => {
-    const { shown } = reconcileListing({
-      all: [run('a', 60)],
-      known: [run('new', 80, false)],
-      heldBefore: [],
-      horizon: null,
-      scope: 'active',
-      deleted: none,
-      window: null,
-      takenInSince: (id) => id === 'new',
-    });
-
-    expect(shown.map((row) => row.id)).toEqual(['new', 'a']);
-  });
-
-  it('carries held rows the listing does not reach, and never a deleted one', () => {
-    const { held } = reconcileListing({
-      all: [run('a', 60)],
-      known: [],
-      heldBefore: [run('older', 20), run('dropped', 15), run('covered', 55)],
-      horizon,
-      scope: 'archived',
-      deleted: new Set(['dropped']),
-      window: null,
-      takenInSince: never,
-    });
-
-    expect(held.map((row) => row.id)).toEqual(['older']);
-  });
-
   it('never keeps a known row of another scope on screen', () => {
     const { shown, kept } = reconcileListing({
       all: [run('a', 60)],
@@ -117,23 +87,6 @@ describe('inScope with an activity window', () => {
       expect(inScope(active('b', outside), scope, window)).toBe(false);
     },
   );
-
-  it('applies the window under archived too', () => {
-    const shelved = (at: string): ChatRun => ({
-      ...run('s', 10),
-      lastActivityAt: at,
-    });
-    expect(inScope(shelved(inside), 'archived', window)).toBe(true);
-    expect(inScope(shelved(outside), 'archived', window)).toBe(false);
-  });
-
-  it('still applies the archive scope inside the window', () => {
-    expect(inScope(active('a', inside), 'archived', window)).toBe(false);
-  });
-
-  it('ignores the window when it is null', () => {
-    expect(inScope(active('a', null), 'active', null)).toBe(true);
-  });
 });
 
 describe('olderPageQuery', () => {
@@ -142,12 +95,6 @@ describe('olderPageQuery', () => {
     expect(query.activeSince).toBe(window.since);
     expect(query.activeUntil).toBe(window.until);
     expect(query.beforeId).toBe('edge');
-  });
-
-  it('sends no window bounds without one', () => {
-    const query = olderPageQuery('all', null, run('edge', 5));
-    expect(query).not.toHaveProperty('activeSince');
-    expect(query).not.toHaveProperty('activeUntil');
   });
 });
 

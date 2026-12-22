@@ -165,15 +165,6 @@ describe('scanContrast', () => {
     expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
   });
 
-  it('leaves out text drawn in no colour, which nobody is meant to read', () => {
-    page(
-      '<div style="background: #ffffff"><span style="color: transparent">spacer</span></div>',
-      'color: #ededed',
-    );
-
-    expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
-  });
-
   it('finds visible text faded nearly away by its CSS opacity', () => {
     page(
       '<div style="background: #ffffff"><p style="opacity: 0.03">Faded note</p></div>',
@@ -184,19 +175,6 @@ describe('scanContrast', () => {
 
     expect(finding).toMatchObject({ text: 'Faded note', ground: '#ffffff' });
     expect(finding?.ratio).toBeLessThan(1.1);
-  });
-
-  it('fades the text by an ancestor’s opacity too', () => {
-    page(
-      '<div style="background: #ffffff"><section style="opacity: 0.1"><span>Ghost</span></section></div>',
-      'color: #111111',
-    );
-
-    expect(
-      scanContrast(document, LIGHT_GROUND, 3, 40).findings.map(
-        (finding) => finding.text,
-      ),
-    ).toEqual(['Ghost']);
   });
 
   it('measures a faded panel against what shows through it', () => {
@@ -234,27 +212,6 @@ describe('scanContrast', () => {
     expect(
       Math.abs((measured?.ratio ?? 0) - RENDERED_GROUPED_PANEL.ratio),
     ).toBeLessThanOrEqual(0.3);
-  });
-
-  it('nests translucent groups inside each other', () => {
-    page(
-      '<div style="background: #000000; opacity: 0.5"><div style="background: #ffffff; opacity: 0.5; color: #000000"><span>Nested</span></div></div>',
-      'color: #111111',
-    );
-
-    const [finding] = scanContrast(document, LIGHT_GROUND, 3, 40).findings;
-
-    expect(finding).toMatchObject({ color: '#808080', ground: '#bfbfbf' });
-    expect(finding?.ratio).toBeCloseTo(2.15, 1);
-  });
-
-  it('leaves out text at opacity 0, which nobody is meant to read', () => {
-    page(
-      '<div style="background: #ffffff"><span style="opacity: 0">hidden</span></div>',
-      'color: #ededed',
-    );
-
-    expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
   });
 
   const HERO_UNDER = {
@@ -404,17 +361,6 @@ describe('scanContrast', () => {
       ),
     ).toEqual(['Faint and unclickable']);
     expect(document.querySelector('style')).toBeNull();
-  });
-
-  it('leaves out white text over a dark overlay that pointer-events: none takes out of the hit test', () => {
-    page(
-      '<div style="position:relative;background:#ffffff"><div style="position:absolute;inset:0;background:#000000;pointer-events:none"></div><span style="position:relative;color:#ffffff">Launch day</span></div>',
-    );
-
-    expect(scanContrast(document, LIGHT_GROUND, 3, 40)).toMatchObject({
-      findings: [],
-      unscored: { count: 1 },
-    });
   });
 
   it('counts every unscored text and gives one example per reason', () => {

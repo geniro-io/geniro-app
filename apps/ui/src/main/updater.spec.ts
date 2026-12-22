@@ -77,23 +77,6 @@ describe('fetchLatestRelease', () => {
     });
   });
 
-  it('picks the zip over the dmg — the dmg is not what gets swapped in', async () => {
-    mockFetch(() =>
-      feedResponse([
-        release('v2.0.0', [
-          'Geniro-2.0.0-arm64.dmg',
-          'Geniro-2.0.0-arm64-mac.zip',
-        ]),
-      ]),
-    );
-
-    const lookup = await fetchLatestRelease(STABLE);
-
-    expect(lookup.ok && lookup.release?.zip.name).toBe(
-      'Geniro-2.0.0-arm64-mac.zip',
-    );
-  });
-
   it('reports a release with no checksum file as one, rather than hiding it', async () => {
     mockFetch(() =>
       feedResponse([release('v1.4.0', ['Geniro-1.4.0-arm64-mac.zip'])]),

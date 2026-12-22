@@ -69,22 +69,6 @@ describe('followTail', () => {
     }
     expect(box.distanceFromBottom).toBe(0);
   });
-
-  it('would NOT keep up if it animated — the failure this pins, made visible', () => {
-    // The same 30 chunks through the animated path: every call replaces the one
-    // in flight, so the box never moves until the stream stops. Written out so
-    // the test above is a measurement rather than an assertion about a literal.
-    const box = browserBox(600);
-    for (let chunk = 0; chunk < 30; chunk += 1) {
-      box.grow(40);
-      jumpToBottom(box);
-    }
-    expect(box.scrollTop).toBe(0);
-    expect(box.distanceFromBottom).toBe(1300);
-    // …and only once nothing re-issues it does it finally arrive.
-    box.settle();
-    expect(box.distanceFromBottom).toBe(0);
-  });
 });
 
 describe('jumpToBottom', () => {

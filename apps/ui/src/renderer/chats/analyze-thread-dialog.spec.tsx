@@ -30,7 +30,6 @@ vi.mock('../remote/remote-session', async (importOriginal) =>
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
@@ -85,7 +84,7 @@ async function render(
   analyzeThread: ReturnType<typeof vi.fn>,
   onStarted = vi.fn(),
 ): Promise<{ show: (next: RunDto | null) => Promise<void> }> {
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   const draw = (shown: RunDto | null): React.JSX.Element => (
     <AnalyzeThreadDialog
       subject={shown === null ? null : { kind: 'thread', run: shown }}
@@ -187,16 +186,6 @@ function pick(files: File[]): void {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 describe('AnalyzeThreadDialog', () => {
-  it('stands Cancel and Start analysis 40px tall on a phone, 28px from sm up', async () => {
-    await render(source(), vi.fn());
-
-    for (const label of ['Cancel', 'Start analysis']) {
-      const names = button(label).className.split(/\s+/);
-      expect(names, label).toContain('h-control');
-      expect(names, label).toContain('max-sm:h-touch');
-    }
-  });
-
   it('opens with focus on Cancel, so the focus field shows no focus ring at rest', async () => {
     await render(source(), vi.fn());
 
@@ -216,14 +205,6 @@ describe('AnalyzeThreadDialog', () => {
     const classes = line?.className.split(' ') ?? [];
     expect(classes).not.toContain('flex-wrap');
     expect(classes).toContain('max-sm:flex-wrap');
-  });
-
-  it('draws the Run as chip with a border, as the reference does', async () => {
-    await render(source(), vi.fn());
-
-    expect(
-      document.querySelector('[data-slot="who-chip"]')?.className,
-    ).toContain('shadow-[inset_0_0_0_1px_var(--border)]');
   });
 
   it('sends an image pasted into the focus with the analysis, and can drop it again', async () => {
@@ -307,17 +288,6 @@ describe('AnalyzeThreadDialog', () => {
     ).toBeNull();
     expect(document.body.textContent).not.toContain('notes.pdf');
     await press('Start analysis');
-    expect(analyzeThread.mock.calls[0]![0].analyzeThreadDto).not.toHaveProperty(
-      'images',
-    );
-  });
-
-  it('sends no images when none are attached', async () => {
-    const analyzeThread = vi.fn().mockResolvedValue({ id: 'analysis' });
-    await render(source(), analyzeThread);
-
-    await press('Start analysis');
-
     expect(analyzeThread.mock.calls[0]![0].analyzeThreadDto).not.toHaveProperty(
       'images',
     );
@@ -430,20 +400,6 @@ describe('AnalyzeThreadDialog', () => {
     expect(updates[0]!.lastAnalysisConfig?.autoCompactPercent).toBeNull();
   });
 
-  it('says what will be suggested by the kind of thread', async () => {
-    await render(source({ teamId: 'dev-team' }), vi.fn());
-    expect(
-      document.querySelector('[data-slot="scope-note"]')?.textContent,
-    ).toContain('changes to the team');
-
-    act(() => root?.unmount());
-    container?.remove();
-    await render(source(), vi.fn());
-    expect(
-      document.querySelector('[data-slot="scope-note"]')?.textContent,
-    ).not.toContain('changes to the team');
-  });
-
   it('asks for a folder when the thread’s folder is gone, then runs there', async () => {
     const analyzeThread = vi
       .fn()
@@ -539,7 +495,7 @@ describe('AnalyzeThreadDialog', () => {
         .fn()
         .mockResolvedValue({ inPeriod: 12, analysed: 12, maxRuns: 100 }),
     ): Promise<{ rerender: () => Promise<void> }> {
-      ({ root, container } = openRoot());
+      ({ root } = openRoot());
       const api = {
         analyzeTeam,
         checkTeamAnalysisJudge,

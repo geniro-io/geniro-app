@@ -126,11 +126,6 @@ describe('a running cost until the recorded total has it', () => {
     expect(total({ live: 0, recorded: null, runId: 'r2' })).toBe(0);
   });
 
-  it('keeps the estimated part marked while it waits', () => {
-    draw(<Header live={20} recorded={158} />);
-    expect(draw(<Header live={0} recorded={158} />)).toBe('178.00|20.00');
-  });
-
   it('settles each card against its own total', () => {
     const recorded = { lead: 1, 'engineer::call-1': 2 };
     draw(

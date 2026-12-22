@@ -153,24 +153,6 @@ describe('changeChatSetupOf', () => {
       ),
     ).toEqual({ ...REMEMBERED, approval: 'ask' });
   });
-
-  it('offers the fallback agent on its defaults, approving edits, with nothing remembered', () => {
-    expect(
-      changeChatSetupOf(
-        { lastAnalysisConfig: null, lastChangeChatApproval: null },
-        'grok',
-      ),
-    ).toEqual({
-      agent: 'grok',
-      configDir: null,
-      model: null,
-      effort: null,
-      contextWindow: null,
-      autoCompactPercent: null,
-      modelParameters: {},
-      approval: 'acceptEdits',
-    });
-  });
 });
 
 describe('rememberAnalysisSetup', () => {

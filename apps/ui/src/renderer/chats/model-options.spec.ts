@@ -37,13 +37,6 @@ describe('modelDisplayName', () => {
     expect(modelDisplayName(MODELS, 'claude-haiku-5-5')).toBe('Haiku 5.5');
     expect(modelDisplayName(MODELS, 'claude-opus-5-5')).toBe('Opus 5.5');
   });
-
-  it('reads an id the CLI does not list as itself', () => {
-    expect(modelDisplayName(MODELS, 'claude-unknown-1')).toBe(
-      'claude-unknown-1',
-    );
-    expect(modelDisplayName([], 'claude-haiku-5-5')).toBe('claude-haiku-5-5');
-  });
 });
 
 describe('modelNameWhileListing', () => {

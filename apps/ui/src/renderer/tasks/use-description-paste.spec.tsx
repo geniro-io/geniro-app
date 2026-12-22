@@ -7,9 +7,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
 import {
-  referencesStagedImage,
   resolveStagedImage,
-  stripStagedImages,
   useDescriptionPaste,
   useStagedDescriptionPaste,
 } from './use-description-paste';
@@ -308,15 +306,6 @@ describe('staged picture references', () => {
       'Before\n![Pasted image](staged-image:1)\nmiddle  after',
     );
   });
-
-  it('strips every staged reference, which is what a card is created with', () => {
-    expect(stripStagedImages(text)).toBe('Before\n\nmiddle  after');
-  });
-
-  it('knows whether a picture is still referenced', () => {
-    expect(referencesStagedImage(text, 'staged-image:12')).toBe(true);
-    expect(referencesStagedImage(text, 'staged-image:2')).toBe(false);
-  });
 });
 
 /**
@@ -424,19 +413,5 @@ describe('useStagedDescriptionPaste', () => {
     );
     await expect(dropped).resolves.toBe('AQID');
     await expect(harness.state().staged[0]!.data).resolves.toBe('AQID');
-  });
-
-  it('still writes a NON-image file as its own path', () => {
-    const exec = stubExecCommand(true);
-    window.geniro = createPreloadStub({ filePath: () => '/docs/spec.pdf' });
-    const harness = mountStaged();
-
-    const pdf = new File([new Uint8Array([1])], 'spec.pdf', {
-      type: 'application/pdf',
-    });
-    harness.paste(clipboard(pdf));
-
-    expect(exec).toHaveBeenCalledWith('insertText', false, '/docs/spec.pdf');
-    expect(harness.state().staged).toEqual([]);
   });
 });

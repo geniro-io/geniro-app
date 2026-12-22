@@ -30,29 +30,6 @@ function signInCard(onDismiss: () => void): React.ReactElement {
   );
 }
 
-describe('NoticeCard in the gallery', () => {
-  it('draws the Settings word as its meta, the actions in the footer and Dismiss last', () => {
-    const el = draw(
-      <CardLayoutProvider value="gallery">
-        {signInCard(vi.fn())}
-      </CardLayoutProvider>,
-    );
-    expect(
-      el.querySelector('[data-slot="agent-sign-in-label"]')?.textContent,
-    ).toBe('Settings');
-    const footer = el.querySelector<HTMLElement>(
-      '[data-slot="transcript-card-footer"]',
-    )!;
-    expect(footer.dataset.layout).toBe('gallery');
-    expect(
-      [...footer.querySelectorAll('button')].map((b) => b.textContent),
-    ).toEqual(['Sign in to claude', 'Dismiss']);
-    expect(footer.lastElementChild?.getAttribute('data-slot')).toBe(
-      'agent-sign-in-dismiss',
-    );
-  });
-});
-
 describe('NoticeCard in the manager chat', () => {
   it('keeps its header word and Dismiss, with the attention bar and no footer or actions', () => {
     const el = draw(

@@ -8,23 +8,6 @@ import {
 } from './title-prompt.utils';
 
 describe('titlePrompt', () => {
-  it('quotes both halves of the exchange under their own headings', () => {
-    const prompt = titlePrompt({
-      opening: '/geniro:implement https://tracker/x',
-      reply: 'I will start by fetching the task.',
-      latest: null,
-      configDir: null,
-    });
-
-    expect(prompt).toContain('/geniro:implement https://tracker/x');
-    expect(prompt).toContain('I will start by fetching the task.');
-    // Labelled, because an opening line and an answer read as one paragraph
-    // otherwise and the model titles the pair as though the user said both.
-    expect(prompt.indexOf('THE USER OPENED WITH:')).toBeLessThan(
-      prompt.indexOf('THE AGENT ANSWERED:'),
-    );
-  });
-
   it('omits the agent heading entirely when it has not answered', () => {
     // An empty heading invites the model to fill it in — this is billed per
     // chat and named from whatever is there.

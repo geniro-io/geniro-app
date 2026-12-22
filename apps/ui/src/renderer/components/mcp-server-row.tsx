@@ -142,7 +142,10 @@ export function McpServerRow({
           <span
             data-slot="mcp-server-line"
             title={lineLead === null ? shownLine : `${lineLead} · ${shownLine}`}
-            className="truncate text-[12px] text-muted-foreground max-sm:hidden">
+            className={cn(
+              'text-[12px] text-muted-foreground max-sm:hidden',
+              lineBad ? 'line-clamp-2 break-words' : 'truncate',
+            )}>
             {lineText(shownLine)}
           </span>
         )}

@@ -134,6 +134,7 @@ export function WhoChip({
   oneLine = false,
   trigger,
   note,
+  failure = null,
 }: {
   /** The agent or team a new run goes to; omitted in a thread. */
   target?: string;
@@ -165,6 +166,8 @@ export function WhoChip({
   trigger?: { icon: React.ReactNode; label: string; className?: string };
   /** One line under the settings, e.g. what changes at the agent's next turn; never wraps, so the panel keeps its height when it changes. */
   note?: string;
+  /** Why the last pick was refused, said in the panel itself. */
+  failure?: string | null;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
@@ -537,6 +540,7 @@ export function WhoChip({
         triggerRef={triggerRef}
         label="Who answers and the model settings"
         panes={panes}
+        failure={failure}
       />
     </span>
   );

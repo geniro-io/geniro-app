@@ -99,8 +99,14 @@ describe('the member a run’s picker shows', () => {
     model: 'opus',
     effort: 'medium',
     configDir: '/profiles/work',
+    autoCompactPercent: 50,
     pool: [
-      { agent: 'claude', model: 'opus', configDir: '/profiles/personal' },
+      {
+        agent: 'claude',
+        model: 'opus',
+        configDir: '/profiles/personal',
+        autoCompactPercent: 70,
+      },
       { agent: 'codex', model: 'gpt-6.2-sol', effort: 'high' },
     ],
   } as unknown as TeamMember;
@@ -117,6 +123,7 @@ describe('the member a run’s picker shows', () => {
         configDir: '/profiles/personal',
       },
       profileName: 'Personal',
+      autoCompactPercent: 70,
       next: null,
       slot: { member: 2, size: 3 },
     });
@@ -136,6 +143,9 @@ describe('the member a run’s picker shows', () => {
       configDir: '/profiles/work',
     };
     expect(runMemberTargetOf(manager, 1, null, names).settings).toEqual(own);
+    expect(runMemberTargetOf(manager, 1, null, names).autoCompactPercent).toBe(
+      50,
+    );
     expect(runMemberTargetOf(manager, null, null, names)).toMatchObject({
       settings: own,
       profileName: 'Work',

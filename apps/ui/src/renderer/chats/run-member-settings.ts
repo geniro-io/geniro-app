@@ -37,6 +37,8 @@ export interface RunMemberSettingsTarget {
   settings: MemberCliSettings;
   /** What the daemon calls its profile folder (`profileNames` of the run's copy); null for none. */
   profileName: string | null;
+  /** The running pool slot's auto-compact threshold; null = never. */
+  autoCompactPercent: number | null;
   /** The pool member its conversation moves to when its next turn starts; null when it stays. */
   next: { settings: MemberCliSettings; profileName: string | null } | null;
   /** Which pool member it runs on, of how many; null for a member with no pool. */
@@ -54,9 +56,10 @@ export function runMemberTargetOf(
   next: number | null,
   profileNames: Readonly<Record<string, string>> | undefined,
 ): RunMemberSettingsTarget {
+  const runsOn = (at: number | null) =>
+    (at !== null && at > 1 ? member.pool?.[at - 2] : undefined) ?? member;
   const slotOf = (at: number | null) => {
-    const runs =
-      (at !== null && at > 1 ? member.pool?.[at - 2] : undefined) ?? member;
+    const runs = runsOn(at);
     const configDir = runs.configDir ?? null;
     return {
       settings: {
@@ -74,17 +77,31 @@ export function runMemberTargetOf(
     id: member.id,
     name: member.name ?? member.id,
     ...slotOf(slot),
+    autoCompactPercent: runsOn(slot).autoCompactPercent ?? null,
     next: next === null || next === (slot ?? 1) ? null : slotOf(next),
     slot: size > 1 ? { member: slot ?? 1, size } : null,
   };
 }
 
+/** The screen error's source for a refused change of this member's settings. */
+export function memberSettingsSource(runId: string, memberId: string): string {
+  return `member-settings:${runId}:${memberId}`;
+}
+
 /** The change of one member's CLI settings, in a live team run. Null elsewhere. */
 export interface MemberSettingsOffer {
+  runId: string;
   /** The member as the run's copy holds it; null for one the run no longer has. */
   targetOf: (memberId: string) => RunMemberSettingsTarget | null;
   /** Runs the member on `settings` from its next turn; false when the daemon refused. */
   apply: (memberId: string, settings: MemberCliSettings) => Promise<boolean>;
+  /** Sets the member's threshold on every pool slot from its next turn; false when the daemon refused. */
+  applyAutoCompact: (
+    memberId: string,
+    percent: number | null,
+  ) => Promise<boolean>;
+  /** Why the member's last change was refused, while the screen still says so; null for none. */
+  failureOf: (memberId: string) => string | null;
   agentsApi: DaemonApis['agents'];
   cliDetections: readonly CliDetection[] | null;
   configDirReasonFor: (agent: CliKind) => string | null;

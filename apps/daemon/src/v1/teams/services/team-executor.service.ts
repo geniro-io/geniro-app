@@ -3442,6 +3442,7 @@ export class TeamExecutorService
   > {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    this.profiles?.assertOwns(run);
     const before = readTeamSnapshot(run.teamSnapshot);
     if (run.archivedAt !== null) {
       return { status: 'refused', reason: 'the run is archived' };
@@ -5607,6 +5608,7 @@ export class TeamExecutorService
   ): Promise<SetPoolMemberResult> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    this.profiles?.assertOwns(run);
     if (run.archivedAt !== null) {
       throw new ConflictException(
         'RUN_ARCHIVED',

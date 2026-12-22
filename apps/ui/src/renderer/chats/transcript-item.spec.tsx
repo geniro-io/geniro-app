@@ -114,7 +114,10 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
   };
   const offer = (over: Partial<MemberSettingsOffer>): MemberSettingsOffer => ({
     targetOf: () => null,
+    runId: 'w1',
     apply: vi.fn(async () => true),
+    applyAutoCompact: vi.fn(async () => true),
+    failureOf: () => null,
     agentsApi: null as unknown as DaemonApis['agents'],
     cliDetections: null,
     configDirReasonFor: () => null,
@@ -190,6 +193,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
                     configDir: null,
                   },
                   profileName: null,
+                  autoCompactPercent: null,
                   next: null,
                   slot: null,
                 }

@@ -53,6 +53,8 @@ import type {
   SendMessageDto,
   SendReviewDto,
   SetPoolMemberResultDto,
+  SetRunMemberAutoCompactDto,
+  SetRunMemberAutoCompactResultDto,
   SetRunMemberSettingsDto,
   SetRunMemberSettingsResultDto,
   SetTeamRunPoolMemberDto,
@@ -285,6 +287,12 @@ export interface TeamsApiSendTeamReviewRequest {
 export interface TeamsApiSendTeamRunMessageRequest {
     runId: string;
     sendMessageDto: SendMessageDto;
+}
+
+export interface TeamsApiSetTeamRunMemberAutoCompactRequest {
+    runId: string;
+    memberId: string;
+    setRunMemberAutoCompactDto: SetRunMemberAutoCompactDto;
 }
 
 export interface TeamsApiSetTeamRunMemberSettingsRequest {
@@ -2602,6 +2610,69 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async sendTeamRunMessage(requestParameters: TeamsApiSendTeamRunMessageRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ItemDto> {
         const response = await this.sendTeamRunMessageRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberAutoCompactRaw(requestParameters: TeamsApiSetTeamRunMemberAutoCompactRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SetRunMemberAutoCompactResultDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling setTeamRunMemberAutoCompact().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling setTeamRunMemberAutoCompact().'
+            );
+        }
+
+        if (requestParameters['setRunMemberAutoCompactDto'] == null) {
+            throw new runtime.RequiredError(
+                'setRunMemberAutoCompactDto',
+                'Required parameter "setRunMemberAutoCompactDto" was null or undefined when calling setTeamRunMemberAutoCompact().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/members/{memberId}/auto-compact`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['setRunMemberAutoCompactDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberAutoCompact(requestParameters: TeamsApiSetTeamRunMemberAutoCompactRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SetRunMemberAutoCompactResultDto> {
+        const response = await this.setTeamRunMemberAutoCompactRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

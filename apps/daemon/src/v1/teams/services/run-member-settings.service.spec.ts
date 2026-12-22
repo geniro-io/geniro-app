@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { Run } from '../../runs/entity/run.entity';
 import type { Team } from '../teams.types';
 import { runTeamHashOf } from '../utils/team-snapshot';
@@ -37,7 +39,16 @@ const team: Team = {
   trigger: { memberId: 'lead' },
 } as unknown as Team;
 
-function build(run: Partial<Run> = {}, ofTeam: Team = team, onMember = 1) {
+const everyRunOwned = {
+  assertOwns: () => undefined,
+} as unknown as ProfileIdentityService;
+
+function build(
+  run: Partial<Run> = {},
+  ofTeam: Team = team,
+  onMember = 1,
+  profiles = everyRunOwned,
+) {
   const stored = {
     id: 'run-1',
     teamId: 'builders',
@@ -79,6 +90,7 @@ function build(run: Partial<Run> = {}, ofTeam: Team = team, onMember = 1) {
         getConfig: () => ({ configDir: { unavailableReason: profileReason } }),
       }),
     } as unknown as AgentAdapterRegistry,
+    profiles,
   );
   return {
     service,
@@ -178,6 +190,26 @@ describe('RunMemberSettingsService', () => {
       }),
     ).rejects.toMatchObject({ code: 'NODE_NOT_FOUND' });
     expect(t.changeRunTeam).not.toHaveBeenCalled();
+  });
+
+  it('refuses a run copied in from another profile even when the request would change nothing', async () => {
+    const profiles = profileOwning('own-profile');
+    await profiles.ownId();
+    const t = build({ profileId: 'another-profile' }, team, 1, profiles);
+
+    await expect(
+      t.service.change('run-1', 'lead', {
+        agent: 'claude',
+        model: 'opus',
+        effort: null,
+        configDir: null,
+      }),
+    ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
+    await expect(
+      t.service.changeAutoCompact('run-1', 'lead', {
+        autoCompactPercent: null,
+      }),
+    ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
   });
 
   it('refuses a profile for a CLI that cannot take one', async () => {
@@ -298,5 +330,55 @@ describe('RunMemberSettingsService on a pooled member', () => {
 
     expect(result).toEqual({ changed: true, session: 'fresh', reaches: 'now' });
     expect(t.changeRunTeam).toHaveBeenCalledOnce();
+  });
+});
+
+describe('RunMemberSettingsService auto-compact', () => {
+  const storedLead = (t: ReturnType<typeof build>) =>
+    (t.changeRunTeam.mock.calls[0] as unknown as [string, Team])[1].members[0]!;
+
+  it('writes the threshold onto every slot of the member’s pool, moving no conversation', async () => {
+    const t = build({}, pooled, 2);
+
+    const result = await t.service.changeAutoCompact('run-1', 'lead', {
+      autoCompactPercent: 80,
+    });
+
+    expect(result).toEqual({ changed: true, reaches: 'now' });
+    expect(storedLead(t)).toEqual({
+      ...pooled.members[0]!,
+      autoCompactPercent: 80,
+      pool: [{ ...pooled.members[0]!.pool![0]!, autoCompactPercent: 80 }],
+    });
+    expect(t.setOwnPoolMember).not.toHaveBeenCalled();
+  });
+
+  it('turns it off on every slot, and writes nothing when each already holds the pick', async () => {
+    const compacting = {
+      ...pooled,
+      members: [
+        {
+          ...pooled.members[0]!,
+          autoCompactPercent: 70,
+          pool: [{ ...pooled.members[0]!.pool![0]!, autoCompactPercent: 90 }],
+        },
+        pooled.members[1]!,
+      ],
+    };
+    const off = build({}, compacting);
+
+    await off.service.changeAutoCompact('run-1', 'lead', {
+      autoCompactPercent: null,
+    });
+
+    expect(storedLead(off)).toEqual(pooled.members[0]);
+
+    const same = build({}, pooled);
+    await expect(
+      same.service.changeAutoCompact('run-1', 'lead', {
+        autoCompactPercent: null,
+      }),
+    ).resolves.toEqual({ changed: false, reaches: 'now' });
+    expect(same.changeRunTeam).not.toHaveBeenCalled();
   });
 });

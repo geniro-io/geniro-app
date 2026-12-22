@@ -550,6 +550,43 @@ describe('AgentsTab', () => {
     expect(onSetPoolMember).toHaveBeenCalledWith(agents[1]!.id, 1);
   });
 
+  it('leaves a refused slot move behind when another thread with the same agent opens', async () => {
+    const { root, container: el } = openRoot();
+    const show = (runId: string): void =>
+      act(() => {
+        root.render(
+          <AgentsTab
+            terminalReasons={TERMINALS}
+            agents={[
+              {
+                ...agents[1]!,
+                pool: [
+                  { agent: 'codex', model: 'gpt-6.1-sol', configDir: null },
+                ],
+                ownPool: { member: 2, pinned: false, next: null },
+              },
+            ]}
+            onOpenThread={vi.fn()}
+            onSetPoolMember={() => Promise.reject(new Error('refused'))}
+            metricsRunId={runId}
+          />,
+        );
+      });
+    show('w1');
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="pool-slot"] [data-menu-trigger]',
+      )!.click();
+    });
+    await act(async () => {
+      document.querySelector<HTMLElement>('[role="option"]')!.click();
+    });
+    expect(el.querySelector('[data-slot="pool-slot-error"]')).not.toBeNull();
+
+    show('w2');
+    expect(el.querySelector('[data-slot="pool-slot-error"]')).toBeNull();
+  });
+
   it('opens the composer’s who-answers popover for an agent from its card, the lead’s included, never a departed one’s', () => {
     const preload = window.geniro;
     window.geniro = createPreloadStub();
@@ -567,10 +604,14 @@ describe('AgentsTab', () => {
           configDir: null,
         },
         profileName: null,
+        autoCompactPercent: null,
         next: null,
         slot: null,
       }),
+      runId: 'w1',
       apply: vi.fn(async () => true),
+      applyAutoCompact: vi.fn(async () => true),
+      failureOf: () => null,
       agentsApi: null as unknown as DaemonApis['agents'],
       cliDetections: null,
       configDirReasonFor: () => null,

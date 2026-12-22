@@ -207,7 +207,13 @@ describe('ComposerPanel rows on hover', () => {
 });
 
 describe('ComposerPanel — settings that stay open on a pick', () => {
-  function Harness({ onClose }: { onClose: () => void }): React.JSX.Element {
+  function Harness({
+    onClose,
+    failure = null,
+  }: {
+    onClose: () => void;
+    failure?: string | null;
+  }): React.JSX.Element {
     const [effort, setEffort] = React.useState('low');
     const trigger = React.useRef<HTMLButtonElement | null>(null);
     const panes: PanelPane[] = [
@@ -249,6 +255,7 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
           triggerRef={trigger}
           label="Composer"
           panes={panes}
+          failure={failure}
         />
       </>
     );
@@ -284,6 +291,24 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
     expect(submenuShown(el)).toBe(true);
     expect(optionRow('high')?.getAttribute('aria-selected')).toBe('true');
     expect(rowOf(document.body, 'effort').textContent).toContain('high');
+  });
+
+  it('says inside the open panel why a pick was refused, closing the level whose row it moves', () => {
+    const el = mount(vi.fn());
+    click(rowOf(document.body, 'effort'));
+    click(optionRow('high'));
+    expect(submenuShown(el)).toBe(true);
+
+    act(() => {
+      root!.render(<Harness onClose={vi.fn()} failure="Couldn't save it" />);
+    });
+
+    expect(submenuShown(el)).toBe(false);
+    expect(
+      rowOf(document.body, 'effort')
+        .closest('[data-slot="composer-panel-pane"]')
+        ?.querySelector('[role="alert"]')?.textContent,
+    ).toBe("Couldn't save it");
   });
 
   it('on a phone, returns to the list after a pick and shows the new value there, the sheet still open', async () => {

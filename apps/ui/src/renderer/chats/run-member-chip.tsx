@@ -27,8 +27,8 @@ function configOf(settings: MemberCliSettings): AnalysisConfig {
 
 /**
  * One member of a running team as the composer's who-answers chip: its CLI,
- * model, effort and profile in the same popover a chat's own chip opens, each
- * pick applied for this run only, from the member's next turn. The saved team
+ * model, effort, profile and auto-compact in the same popover a chat's own chip
+ * opens, each pick applied for this run only, from the member's next turn. The saved team
  * is not touched. With `trigger`, the popover opens from an icon button.
  */
 export function RunMemberChip({
@@ -68,12 +68,28 @@ export function RunMemberChip({
           ...target.settings,
           configDir: knownDir ?? target.settings.configDir,
         };
+  const currentPercent = target?.autoCompactPercent ?? null;
   const currentKey =
-    current === null ? null : JSON.stringify([current, target?.next ?? null]);
+    current === null
+      ? null
+      : JSON.stringify([
+          offer?.runId,
+          memberId,
+          current,
+          currentPercent,
+          target?.next ?? null,
+        ]);
   const [picked, setPicked] = useState<MemberCliSettings | null>(null);
+  const [pickedPercent, setPickedPercent] = useState<{
+    percent: number | null;
+    saving: boolean;
+  } | null>(null);
   useEffect(() => {
     setPicked(null);
+    setPickedPercent(null);
   }, [currentKey]);
+  const shownPercent =
+    pickedPercent === null ? currentPercent : pickedPercent.percent;
   const shown = configOf(
     picked ??
       current ?? {
@@ -101,8 +117,24 @@ export function RunMemberChip({
     setPicked(settings);
     void offer.apply(memberId, settings).then((ok) => {
       if (!ok) {
-        setPicked(null);
+        setPicked((held) => (held === settings ? null : held));
       }
+    });
+  };
+  const applyPercent = (percent: number | null): void => {
+    // A threshold already shown is still sent: another pool slot may hold a different one.
+    if (
+      offer === null ||
+      (pickedPercent?.saving === true && pickedPercent.percent === percent)
+    ) {
+      return;
+    }
+    const pick = { percent, saving: true };
+    setPickedPercent(pick);
+    void offer.applyAutoCompact(memberId, percent).then((ok) => {
+      setPickedPercent((held) =>
+        held !== pick ? held : ok ? { percent, saving: false } : null,
+      );
     });
   };
   const { settings } = useSetupModelSettings({
@@ -167,11 +199,13 @@ export function RunMemberChip({
         approvalCapability: undefined,
         windows: [],
         parameters: [],
-        onAutoCompactChange: undefined,
+        autoCompactPercent: shownPercent,
+        onAutoCompactChange: applyPercent,
       }}
       look={look}
       oneLine={oneLine}
       {...(note === undefined ? {} : { note })}
+      failure={offer.failureOf(memberId)}
       openRequest={openRequest}
       {...(trigger === undefined ? {} : { trigger })}
       className={className}

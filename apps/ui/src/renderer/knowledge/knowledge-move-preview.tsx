@@ -116,7 +116,8 @@ function Line({
  * The box a changed place or handle is checked in, above the text: one head
  * line and a fixed number of lines under it, the same height while the check
  * runs, once it answered and when it failed, so the text below never moves on
- * its own. What does not fit is read whole in a window, on Show all.
+ * its own. A line that does not fit whole wraps out of sight, never cut
+ * mid-sentence, and is read in a window, on Show all.
  */
 function MoveCheckBox({
   slot,
@@ -170,7 +171,7 @@ function MoveCheckBox({
       <div
         ref={bodyRef}
         data-slot="knowledge-move-lines"
-        className="h-[40px] overflow-hidden max-sm:h-[80px]">
+        className="flex h-[40px] flex-col flex-wrap content-start overflow-hidden *:w-full max-sm:h-[80px]">
         {children}
       </div>
       <Dialog

@@ -1716,7 +1716,8 @@ describe('Knowledge — moving a document from its form', () => {
   });
 
   it('checks and answers in one box of a fixed height, so the text field below never moves by itself', async () => {
-    const LINES = 'h-[40px] overflow-hidden max-sm:h-[80px]';
+    const LINES =
+      'flex h-[40px] flex-col flex-wrap content-start overflow-hidden *:w-full max-sm:h-[80px]';
     const box = (el: HTMLElement) => {
       const lines = pane(el).querySelector<HTMLElement>(
         '[data-slot="knowledge-move-lines"]',

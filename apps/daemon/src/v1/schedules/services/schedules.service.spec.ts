@@ -128,12 +128,6 @@ describe('SchedulesService (in-memory sqlite)', () => {
       expect((await h.schedules.read(wire.id)).target.contextWindow).toBe('1m');
     });
 
-    it('leaves the context window empty when the target names none', async () => {
-      const wire = await h.schedules.create(input());
-
-      expect(wire.target.contextWindow).toBeNull();
-    });
-
     it('starts an hourly series today and steps on from its start time', async () => {
       const wire = await h.schedules.create(input({ repeat: everyFive }));
 

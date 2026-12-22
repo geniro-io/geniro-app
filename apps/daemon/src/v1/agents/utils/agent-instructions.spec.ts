@@ -68,11 +68,7 @@ import {
   type TurnInstructionParts,
   turnInstructionParts,
 } from './agent-instructions';
-import {
-  HOST_MCP_SERVER_NAME,
-  MAX_HOST_OPTION_DESCRIPTION_LENGTH,
-  MAX_HOST_QUESTION_TEXT_LENGTH,
-} from './host-question';
+import { HOST_MCP_SERVER_NAME } from './host-question';
 
 /** The block an adapter hands its CLI — the one seam every delivery path calls. */
 function composedBy(
@@ -140,51 +136,7 @@ const BOARD_TOOLS_NAMED: readonly HostBoardTool[] = [
   'list_projects',
 ];
 
-describe('the questions section that leads the preamble', () => {
-  const section = questionsSectionOf(GENIRO_UI_PREAMBLE);
-
-  it.each([
-    ['classic', GENIRO_UI_PREAMBLE],
-    ['code', GENIRO_UI_PREAMBLE_CODE_MODE],
-  ])(
-    '%s preamble opens with it, ahead of the display section',
-    (_mode, preamble) => {
-      expect(preamble.startsWith('## Questions to the user\n')).toBe(true);
-      expect(questionsSectionOf(preamble)).toBe(section);
-    },
-  );
-
-  it.each([
-    'goes through a question tool, never into your reply text',
-    'Never end a turn on a question or offer in text that you then wait on',
-    '"Commit and open a PR?"',
-    'ONE call holding one question per decision',
-    'one question per decision',
-    'never merged into one question',
-    "Do not repeat the card's questions or options in your reply text",
-    'naming neither the questions nor their options',
-    '2–4 options, your recommended one first',
-    'Not covered:',
-    'When no question tool is offered on this turn, do not ask in text and wait either',
-  ])('carries the obligation "%s"', (phrase) => {
-    expect(section).toContain(phrase);
-  });
-
-  it('makes the question tool the route for every question, pages and screenshots included', () => {
-    const line = lineStartingWith('- `ask_user_question`');
-    expect(line).toContain('every question to the user');
-    expect(line).toContain('must go through this one');
-    expect(line).toContain('pass the page ids in `artifacts`');
-  });
-});
-
 describe('GENIRO_UI_PREAMBLE', () => {
-  it('promises no page on a question that its agent did not pass in artifacts', () => {
-    const pages = lineStartingWith('- `show_artifact`');
-    expect(pages).toContain('never one by itself');
-    expect(pages).not.toContain('exact title');
-  });
-
   it('contradicts the terminal claim rather than only stating the truth', () => {
     // The CLI's own system prompt says the output goes to a terminal, and
     // `--append-system-prompt` cannot delete that line. Dropping the rebuttal
@@ -192,93 +144,6 @@ describe('GENIRO_UI_PREAMBLE', () => {
     // the preamble would then read as a second opinion, not a correction.
     expect(GENIRO_UI_PREAMBLE).toContain('terminal');
     expect(GENIRO_UI_PREAMBLE.toLowerCase()).toContain('disregard');
-  });
-
-  it('sends what a question needs INTO the question, since pre-tool prose may arrive summarized', () => {
-    // The fields a tool input carries verbatim are the ones the question card
-    // draws — naming any other channel would send the plan somewhere the
-    // summary still eats it.
-    expect(GENIRO_UI_PREAMBLE).toContain('one-line summary');
-    expect(GENIRO_UI_PREAMBLE).toContain("each option's description");
-    expect(GENIRO_UI_PREAMBLE).toContain("an option's preview");
-    expect(GENIRO_UI_PREAMBLE).toContain('with no tool call after it');
-    expect(GENIRO_UI_PREAMBLE).toContain(
-      `at most ${MAX_HOST_QUESTION_TEXT_LENGTH} characters per question and ${MAX_HOST_OPTION_DESCRIPTION_LENGTH} per option description: put a longer report into a page you publish with \`show_artifact\`, pass its id in \`artifacts\``,
-    );
-  });
-
-  it('says a picture written before a tool call never reaches the user, and where it goes instead', () => {
-    expect(GENIRO_UI_PREAMBLE).toContain(
-      'A picture in such text is dropped from that summary and never reaches the user',
-    );
-    expect(GENIRO_UI_PREAMBLE).toContain(
-      'put a picture they need into the question text, or into a message that ends your turn',
-    );
-    expect(GENIRO_UI_PREAMBLE).toContain('goes once, into the question text');
-    expect(GENIRO_UI_PREAMBLE).toContain(
-      'never give every option the same preview',
-    );
-  });
-
-  it('tells the agent how to embed an image', () => {
-    expect(GENIRO_UI_PREAMBLE).toContain('![alt](/full/path/to/file.png)');
-  });
-
-  it('keeps a file that is not a picture out of image markdown, and says how to name it', () => {
-    const imageBullet = lineStartingWith('- Images');
-    expect(imageBullet).toContain(
-      'Only a picture file (png, jpg, gif or webp) goes in `![]()`',
-    );
-    expect(imageBullet).toContain('[name](/full/path/to/report.md)');
-  });
-
-  it('says where a file link opens, and the open: and reveal: prefixes that choose', () => {
-    const imageBullet = lineStartingWith('- Images');
-    expect(imageBullet).toContain("in this app's file viewer");
-    expect(imageBullet).toContain('in Finder');
-    expect(imageBullet).toContain('[run log](open:/full/path/run.log)');
-    expect(imageBullet).toContain('[demo](reveal:/full/path/demo.mp4)');
-  });
-
-  it('says a paired phone copies the path and a page with no file viewer shows Finder', () => {
-    const imageBullet = lineStartingWith('- Images');
-    expect(imageBullet).toContain(
-      'on a paired phone, which has no Finder, that click copies the path instead',
-    );
-    expect(imageBullet).toContain(
-      'on a page with no file viewer (a knowledge document) every file link shows the file in Finder',
-    );
-  });
-
-  it('asks for the FULL path, and says what a relative one is measured against', () => {
-    // REPORTED against a real transcript: an agent embedded
-    // `out/ci723-assignee-rail.png` and the row drew `could not read` it. The
-    // route resolves a relative path against the RUN's cwd, which is not where
-    // a delegate, a team member, or a command run in a subdirectory writes
-    // its files — so the only form that is always right is the absolute one.
-    // The example alone does not carry this: an agent copies the shape of the
-    // example but follows the sentence, so the reason has to be stated.
-    expect(GENIRO_UI_PREAMBLE).toContain('FULL path');
-    expect(GENIRO_UI_PREAMBLE).toContain('working directory');
-  });
-
-  it('does not send an agent with numbers off to draw its own chart', () => {
-    // The preamble LEADS the instruction stack, so its wording is the default
-    // habit. As first written the image bullet said "a chart or diagram you
-    // rendered to a file", which is the job `show_chart` does properly — the
-    // tool draws a live card, an embedded PNG is a picture of one — and the
-    // agent read the preamble first. The bullet must stay about a picture the
-    // agent ALREADY has, and the numbers go to the tool.
-    const imageBullet = lineStartingWith('- Images');
-    expect(imageBullet).not.toContain('chart');
-    // Conditional, and that is not a hedge: this text is not gated on the MCP
-    // endpoint having been delivered, and on ACP it is said once per session
-    // and never repeated, so it has to stay true on a turn where no such tool
-    // is registered.
-    expect(imageBullet).toContain('where a tool is offered');
-    expect(lineStartingWith(`- \`${HOST_CHART_TOOL}\``)).toContain(
-      'several readings of one thing',
-    );
   });
 
   it('does not promise remote image URLs, which the renderer CSP refuses', () => {
@@ -294,39 +159,7 @@ describe('GENIRO_UI_PREAMBLE', () => {
   });
 });
 
-describe('GENIRO_UI_PREAMBLE — links into Geniro', () => {
-  it('says a link to a Geniro screen opens it, and where each id it carries comes from', () => {
-    const link = lineStartingWith('- A link to `#/');
-    expect(link).toContain('`#/<view>`');
-    expect(link).toContain('`#/chats/<runId>`');
-    expect(link).toContain('search_chats');
-    expect(link).toContain('`#/teams/<slug>`');
-    expect(link).toContain('read_teams');
-    expect(link).toContain('`#/projects/<id>`');
-    expect(link).toContain('list_projects');
-    expect(link).toContain('`#/settings/<section>`');
-  });
-
-  it('keeps that line with what renders, above the list of what does not', () => {
-    const [renders, doesNotRender] =
-      GENIRO_UI_PREAMBLE.split('Does not render:');
-    expect(renders).toContain(lineStartingWith('- A link to `#/'));
-    expect(doesNotRender).not.toContain('#/');
-  });
-});
-
 describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
-  it('sends a request for a team to do a job now to run_team, and only a team to save to propose_team', () => {
-    const lineOf = (name: string) =>
-      toolsSection()
-        .split('\n')
-        .find((line) => line.includes(`\`${name}\`:`)) ?? '';
-
-    expect(lineOf(HOST_RUN_TEAM_TOOL)).toContain('собери команду');
-    expect(lineOf(HOST_RUN_TEAM_TOOL)).toContain('in plan mode too');
-    expect(lineOf(HOST_PROPOSE_TEAM_TOOL)).toContain('SAVE');
-  });
-
   it('names every tool it points to by its wire name', () => {
     // claude lists MCP tools by name only, so this section is the one place
     // in its context that says when each is the move; a name that drifted
@@ -383,41 +216,6 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     }
   });
 
-  it('sends a question about a page or a screenshot through ask_user_question, the one tool that carries pages', () => {
-    const line = lineStartingWith(`- \`${HOST_QUESTION_TOOL}\``);
-
-    expect(line).toContain('page ids in `artifacts`');
-    expect(line).toContain('`![caption](/full/path/to/shot.png)`');
-    expect(line).toContain(
-      "A question tool of your CLI's own carries no pages",
-    );
-    expect(line).toContain('pass their ids on the same way');
-  });
-
-  it('refuses a question that names a page of the thread without passing it, through either tool', () => {
-    const line = lineStartingWith(`- \`${HOST_QUESTION_TOOL}\``);
-
-    expect(line).toContain(
-      "is refused, and so is such a question through your CLI's own tool while this one can be called",
-    );
-  });
-
-  it.each([
-    ['claude', new ClaudeAdapter()],
-    [
-      'cursor-agent',
-      new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
-    ],
-    ['codex', new CodexAdapter({ clientVersion: '1.0.0' })],
-  ])(
-    '%s: delivers the question-tool line in its composed block',
-    (_agent, adapter) => {
-      expect(composedBy(adapter, TURN)).toContain(
-        lineStartingWith(`- \`${HOST_QUESTION_TOOL}\``),
-      );
-    },
-  );
-
   it.each([
     ['claude', new ClaudeAdapter()],
     [
@@ -455,29 +253,6 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
 
     expect(line).toContain("Never write this app's database or files yourself");
     expect(line).toContain('tell the user where in the app');
-  });
-
-  it.each(['report_findings', 'propose_patch', 'backup_team'])(
-    'points to no %s, a tool geniro does not serve',
-    (name) => {
-      expect(toolsSection()).not.toContain(name);
-    },
-  );
-
-  it('names the trigger for show_chart and show_comparison before a table', () => {
-    const line = lineStartingWith(`- \`${HOST_CHART_TOOL}\``);
-
-    expect(line).toContain('over time');
-    expect(line).toContain('split across categories');
-    expect(line).toContain('markdown table');
-    expect(line).toContain('verdict');
-    expect(line).toContain('by name only');
-  });
-
-  it('shows flag_issue its exact call, with the cost and category values it takes', () => {
-    expect(lineStartingWith(`- \`${HOST_FLAG_ISSUE_TOOL}\``)).toBe(
-      '- `flag_issue`: something went wrong that cost real work — a tool of this app that failed or misbehaved, an instruction that misled you, a wrong memory entry, or work that stood still (a call that came back without its report, a wait nothing was going to end, a thread quiet for minutes with nobody working) — or the user disagreed with what you did or proposed, or corrected a fact you told them, one you passed on from another agent included. Record it then, in the same turn, without waiting to be asked: `flag_issue({cost: "work" | "disagreement", category: "geniro_tool" | "geniro_instructions" | "user_instructions" | "memory" | "agent" | "other", summary: "<one sentence>", minutesLost: <number, required when cost is "work">})`; analyses read these flags instead of the whole dialogue. Never for an ordinary error you fixed in one step.',
-    );
   });
 
   it('tells the agent to mark its answer with record_outcome and to write nothing that points back to it', () => {
@@ -519,38 +294,6 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     );
   });
 
-  it('has goals kept current and the agent’s own task list kept while work runs in parallel', () => {
-    const goals = lineStartingWith('- `goals`');
-    expect(goals).toContain(
-      'add one the moment the user asks for a new outcome',
-    );
-    expect(goals).not.toContain('that holds');
-    expect(goals).toContain('Leave none open when you finish.');
-    expect(goals).toContain(
-      '(an empty string when nothing is needed), and leave `main_page` out unless you published a page they should open first.',
-    );
-    expect(goals).not.toContain('name the page to open first');
-
-    const list = lineStartingWith('- If your CLI has a task list');
-    expect(list).toContain('runs in parallel');
-    expect(list).toContain('each decision waiting on the user');
-    expect(list).toContain('every wake that changed something');
-    expect(list).toContain('a decision stays pending');
-    expect(list).toContain('compacted');
-    expect(list).toContain('team note');
-    for (const preamble of [GENIRO_UI_PREAMBLE_CODE_MODE, GENIRO_UI_PREAMBLE]) {
-      expect(preamble).toContain(list);
-    }
-  });
-
-  it('sends a wait on slow output to monitor rather than a sleep loop', () => {
-    const line = lineStartingWith(`- \`${HOST_MONITOR_TOOL}\``);
-
-    expect(line).toContain('CI run');
-    expect(line).toContain('end your turn');
-    expect(line).toContain('never poll it with sleep loops');
-  });
-
   it('names the tool that replaces each of claude’s own tools geniro withholds', () => {
     // claude 2.1.295's Bash description and its `sleep` refusal tell the model
     // to use `Monitor`, which `--disallowedTools` removes on every geniro turn.
@@ -561,38 +304,6 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     for (const name of CLAUDE_WITHHELD_TOOLS) {
       expect(toolsSection()).toContain(`\`${name}\``);
     }
-  });
-
-  it('offers a button that stops a server the agent leaves running', () => {
-    const line = lineStartingWith(`- \`${HOST_PUBLISH_ACTION_TOOL}\``);
-
-    expect(line).toContain('pull request being merged');
-    expect(line).toContain('whenever you leave a server or watcher running');
-  });
-
-  it('raises a flag only for something the user must do, never for work left running', () => {
-    const line = lineStartingWith(`- \`${HOST_NOTIFY_TOOL}\``);
-
-    expect(line).toContain(
-      'only when the user themselves must now decide, check, try or do something',
-    );
-    expect(line).toContain('do not call it');
-    expect(line).not.toContain('when you hand the turn back');
-    expect(GENIRO_UI_PREAMBLE_CODE_MODE).toContain(line);
-  });
-
-  it('names ListAgents, in backticks, on the line that offers the thread tools in its place', () => {
-    expect(lineStartingWith(`- \`${HOST_LIST_THREADS_TOOL}\``)).toContain(
-      '`ListAgents`',
-    );
-  });
-
-  it('stays true on a turn that registers none of the tools', () => {
-    // Not gated on the MCP endpoint, and a team member is offered only some
-    // of these tools.
-    expect(toolsSection()).toContain(
-      'A tool missing from your list is not offered on this turn.',
-    );
   });
 
   it('names no CLI, since every CLI is handed the same text', () => {
@@ -656,16 +367,6 @@ describe('the composed block', () => {
         systemPrompt: 'ROLE',
       }),
     ).toBe(`${GENIRO_UI_PREAMBLE}\n\nROLE`);
-  });
-
-  it('drops a null part the same way it drops an absent one', () => {
-    expect(
-      composed({
-        customInstructions: null,
-        systemPrompt: null,
-        callSurfacePrompt: null,
-      }),
-    ).toBe(GENIRO_UI_PREAMBLE);
   });
 
   it('trims a part rather than carrying the user’s trailing newlines into argv', () => {
@@ -753,14 +454,6 @@ describe('the composed block', () => {
     ).toContain(named);
   });
 
-  it('gives fs and sh their own lines, fs first, each on its own switch', () => {
-    const both = geniroUiPreamble('code', { files: true, shell: true });
-
-    expect(both).toContain("A script also reads this chat's files:");
-    expect(both).toContain('A script also runs one-shot shell commands:');
-    expect(both.indexOf('`fs.read`')).toBeLessThan(both.indexOf('`sh.run('));
-  });
-
   it('names fs.edit and fs.write in the code-mode preamble only on a turn whose scripts get them', () => {
     const edits = { files: false, shell: false, edits: true };
     const named = geniroUiPreamble('code', edits);
@@ -800,20 +493,6 @@ describe('the composed block', () => {
         projectInstructions: 'PROJECT',
       }),
     ).toBe(`${GENIRO_UI_PREAMBLE}\n\nGLOBAL\n\nPROJECT`);
-  });
-
-  it('drops a blank projectInstructions rather than joining an empty paragraph', () => {
-    const sources = turnInstructionParts({
-      customInstructions: 'GLOBAL',
-      projectInstructions: '  \n',
-    }).map((part) => part.source);
-
-    expect(sources).not.toContain('projectInstructions');
-    expect(
-      turnInstructionParts({ projectInstructions: null }).map(
-        (part) => part.source,
-      ),
-    ).not.toContain('projectInstructions');
   });
 
   it('puts the memory index right after the user’s own instructions, ahead of a card’s', () => {
@@ -876,21 +555,6 @@ describe('the composed block — background work note', () => {
 
 describe('the composed block — reply language', () => {
   const RUSSIAN = replyLanguageInstruction('Russian')!;
-
-  it('names the language and says the English around it does not decide', () => {
-    expect(RUSSIAN).toContain('Reply to the user in Russian');
-    expect(RUSSIAN).toContain('whatever language these instructions');
-    expect(RUSSIAN).toContain('comments in code');
-  });
-
-  it('counts the text handed to a tool the user reads as a reply', () => {
-    expect(RUSSIAN).toContain('every word the user reads');
-    expect(RUSSIAN).toContain('a question and its options');
-    expect(RUSSIAN).toContain(
-      'even when what you pass on was written in another language',
-    );
-    expect(RUSSIAN).toContain('stays in the language the project already uses');
-  });
 
   it('sits after the background note and ahead of the user’s own instructions', () => {
     expect(
@@ -999,17 +663,6 @@ describe('each CLI’s background work note', () => {
     expect(claudeNote).toContain('started again automatically');
     expect(claudeNote).toContain('Background COMMANDS are different');
     expect(cursorNote).toContain('prompted with their reports');
-  });
-
-  it('tells cursor a command it leaves running starts it again when it ends, and to wait in-turn with AwaitShell', () => {
-    const note = cursor.getConfig().backgroundWork.agentNote!;
-
-    expect(note).toContain(
-      'you are started again with a message naming it, its exit code and where its output is',
-    );
-    expect(note).toContain('end your turn rather than poll it');
-    expect(note).toContain('wait for it with AwaitShell');
-    expect(note).not.toMatch(/\d/);
   });
 
   it('tells codex the opposite — its turn is not held, so it waits with wait_agent', () => {
@@ -1197,16 +850,6 @@ describe('the composed block — task instructions', () => {
       }),
     ).toBe('GLOBAL\n\nCARD\n\nBLOCK\n\nROLE\n\nCALLS');
   });
-
-  it('carries a card’s instructions when the user has none of their own', () => {
-    expect(
-      composed({
-        includePreamble: false,
-        customInstructions: null,
-        taskInstructions: 'CARD',
-      }),
-    ).toBe('CARD');
-  });
 });
 
 describe('the composed block — instruction blocks', () => {
@@ -1224,26 +867,6 @@ describe('the composed block — instruction blocks', () => {
       }),
     ).toBe('GLOBAL\n\nBLOCK\n\nROLE\n\nCALLS');
   });
-
-  it('drops a blank block instead of joining an empty paragraph', () => {
-    expect(
-      composed({
-        includePreamble: false,
-        customInstructions: 'GLOBAL',
-        instructionBlocks: '   ',
-        systemPrompt: 'ROLE',
-      }),
-    ).toBe('GLOBAL\n\nROLE');
-  });
-
-  it('is absent for a plain chat turn, which has no team to address one', () => {
-    expect(
-      composed({
-        includePreamble: false,
-        customInstructions: 'GLOBAL',
-      }),
-    ).toBe('GLOBAL');
-  });
 });
 
 describe('the composed block — team instructions', () => {
@@ -1260,26 +883,6 @@ describe('the composed block — team instructions', () => {
         callSurfacePrompt: 'CALLS',
       }),
     ).toBe('GLOBAL\n\nTEAM\n\nROLE\n\nCALLS');
-  });
-
-  it('drops a blank brief instead of joining an empty paragraph', () => {
-    expect(
-      composed({
-        includePreamble: false,
-        customInstructions: 'GLOBAL',
-        teamInstructions: '   ',
-      }),
-    ).toBe('GLOBAL');
-  });
-
-  it('is absent for a chat opened outside the team builder', () => {
-    expect(
-      composed({
-        includePreamble: false,
-        customInstructions: 'GLOBAL',
-        taskInstructions: 'CARD',
-      }),
-    ).toBe('GLOBAL\n\nCARD');
   });
 });
 

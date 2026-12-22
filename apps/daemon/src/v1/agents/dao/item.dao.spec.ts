@@ -2551,6 +2551,20 @@ describe('ItemDao (in-memory sqlite)', () => {
       ]);
     });
 
+    it('reads the call results of a seq range through the (run, kind, seq) index', async () => {
+      const { sent, stop } = await recordSentStatements(orm);
+      await dao.callResultSessions('run-a', 0, 2_000);
+      stop();
+
+      const { sql, params } = sent[0]!;
+      const plan = await orm.em
+        .getConnection()
+        .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+      expect(plan.map((step) => step.detail).join(' | ')).toMatch(
+        /^SEARCH items USING INDEX items_run_id_kind_seq_index /,
+      );
+    });
+
     it('answers a single kind without repeating a row', async () => {
       await insert('run-a', 0, 'subagent_info', '{"id":"d1"}');
       await insert('run-a', 1, 'message');

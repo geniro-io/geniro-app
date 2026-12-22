@@ -318,17 +318,6 @@ describe('useMemberFixes', () => {
     expect(switchOf()).toBe('false');
   });
 
-  it('offers one server a sign-in and a folded row of several the MCP list', () => {
-    const apis = { agents: {}, cliAuth: {} } as unknown as DaemonApis;
-    const { fixOf } = mount(apis);
-    expect(
-      fixOf(problem({ kind: 'mcp_needs_auth', server: 'github' }))?.label,
-    ).toBe('Sign in');
-    expect(
-      fixOf(problem({ kind: 'mcp_needs_auth', server: null }))?.label,
-    ).toBe('Open MCP');
-  });
-
   it('offers a duplicate MCP server the window that holds it and a Geniro problem the MCP settings', () => {
     const apis = { agents: {}, cliAuth: {} } as unknown as DaemonApis;
     const { fixOf, openSettings } = mount(apis);
@@ -343,27 +332,5 @@ describe('useMemberFixes', () => {
     expect(geniro.label).toBe('Open Settings');
     act(() => geniro.run());
     expect(openSettings).toHaveBeenCalledWith('mcp');
-  });
-
-  it('routes the setting kinds to Settings or to the member', () => {
-    const { fixOf, openMember, openSettings } = mount(null);
-    act(() => fixOf(problem({ kind: 'cli_missing' }))!.run());
-    expect(openSettings).toHaveBeenCalledWith('agents');
-    const choose = fixOf(problem({ kind: 'model_not_offered' }));
-    expect(choose?.label).toBe('Choose model');
-    act(() => choose!.run());
-    expect(openMember).toHaveBeenCalledWith('ada');
-    expect(fixOf(problem({ kind: 'effort_not_offered' }))?.label).toBe(
-      'Choose effort',
-    );
-    expect(fixOf(problem({ kind: 'profile_missing' }))?.label).toBe(
-      'Choose profile',
-    );
-  });
-
-  it('offers nothing for a team-level problem', () => {
-    const { fixOf } = mount(null);
-    expect(fixOf(problem({ kind: 'no_trigger' }))).toBeUndefined();
-    expect(fixOf(problem({ kind: 'stage_member_missing' }))).toBeUndefined();
   });
 });

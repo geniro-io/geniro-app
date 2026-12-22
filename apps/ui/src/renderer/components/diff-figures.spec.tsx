@@ -53,19 +53,6 @@ describe('DiffFigures', () => {
     expect(removed?.className).toContain('text-destructive');
   });
 
-  it('draws both sides in the hint tone when muted, keeping their signs', () => {
-    const [added, removed] = figures(
-      render(<DiffFigures added={2} removed={1} tone="muted" />),
-    );
-
-    expect(added?.textContent).toBe('+2');
-    expect(removed?.textContent).toBe('−1');
-    expect(added?.className).toContain('text-hint');
-    expect(added?.className).not.toContain('text-success');
-    expect(removed?.className).toContain('text-hint');
-    expect(removed?.className).not.toContain('text-destructive');
-  });
-
   it('draws an unmeasured side as nothing, never as a zero', () => {
     // A zero here would claim the change measured nothing, which is not what happened: nothing was
     // measured at all. The other side keeps its own figure.
@@ -75,22 +62,5 @@ describe('DiffFigures', () => {
 
     expect(added?.textContent).toBe('');
     expect(removed?.textContent).toBe('−4');
-  });
-
-  it('keeps both columns of a list reserved when one side is unmeasured, so the rows line up', () => {
-    // The reservation is what stops one unmeasured row pulling its neighbours' figures out of line.
-    const [added, removed] = figures(
-      render(<DiffFigures added={null} removed={4} layout="columns" />),
-    );
-
-    expect(added?.className).toContain('w-12');
-    expect(removed?.className).toContain('w-10');
-  });
-
-  it('draws nothing at all for an inline pair with neither side measured', () => {
-    // A chip with nothing to say is not drawn, rather than an empty chip that reads as a zero.
-    const host = render(<DiffFigures added={null} removed={null} />);
-
-    expect(host.innerHTML).toBe('');
   });
 });

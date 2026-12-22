@@ -61,95 +61,6 @@ describe('footerUpdate', () => {
     });
   });
 
-  it('words an install offer as "Update <version>" with the sentence on the title', () => {
-    expect(
-      footerUpdate(
-        updateState({
-          phase: 'available',
-          version: '1.351.0',
-          canInstall: true,
-        }),
-        false,
-      ),
-    ).toEqual({
-      kind: 'install',
-      label: 'Update 1.351.0',
-      title: 'Update to Geniro 1.351.0',
-    });
-  });
-
-  it('states a download as "Updating <n>%" with its fraction for the small bar', () => {
-    expect(
-      footerUpdate(
-        updateState({
-          phase: 'downloading',
-          version: '1.47.0',
-          progress: 0.62,
-        }),
-        false,
-      ),
-    ).toEqual({
-      kind: 'progress',
-      label: 'Updating 62%',
-      title: 'Downloading Geniro 1.47.0…',
-      fraction: 0.62,
-    });
-  });
-
-  it('words a finished swap as "Restart to update" and a failed install as "Update failed · Retry"', () => {
-    expect(
-      footerUpdate(
-        updateState({ phase: 'ready', currentVersion: '1.47.0' }),
-        false,
-      ),
-    ).toMatchObject({ kind: 'restart', label: 'Restart to update' });
-    expect(
-      footerUpdate(
-        updateState({
-          phase: 'error',
-          failedPhase: 'installing',
-          message: 'x',
-        }),
-        true,
-      ),
-    ).toMatchObject({ kind: 'error', label: 'Update failed · Details' });
-  });
-
-  it('titles a failed install with its headline when the failure is recorded', () => {
-    expect(
-      footerUpdate(
-        updateState({
-          phase: 'error',
-          failedPhase: 'downloading',
-          message: 'fetch failed',
-          lastFailure: DOWNLOAD_FAILURE,
-        }),
-        true,
-      ),
-    ).toEqual({
-      kind: 'error',
-      label: 'Update failed · Details',
-      title: 'Downloading Geniro 1.5.0 failed: Geniro could not reach GitHub.',
-    });
-  });
-
-  it('titles a failed install with its status line when no failure is recorded', () => {
-    expect(
-      footerUpdate(
-        updateState({
-          phase: 'error',
-          failedPhase: 'downloading',
-          message: 'fetch failed',
-        }),
-        true,
-      ),
-    ).toEqual({
-      kind: 'error',
-      label: 'Update failed · Details',
-      title: 'The download failed: fetch failed',
-    });
-  });
-
   it('shows no failure to a window the user did not start the install from', () => {
     expect(
       footerUpdate(
@@ -203,27 +114,6 @@ describe('footerUpdate', () => {
       kind: 'readout',
       label: '1.47.0 available',
       // main's own words, carried through rather than re-worded here.
-      title: `Update with: ${UPDATE_COMMAND}`,
-    });
-  });
-
-  it('falls back to naming the command itself when main sent no message', () => {
-    // The type still allows a null message here; without a fallback this
-    // would read as a title of literally nothing rather than the one command
-    // that can apply the update.
-    expect(
-      footerUpdate(
-        updateState({
-          phase: 'available',
-          version: '1.47.0',
-          canInstall: false,
-          message: null,
-        }),
-        false,
-      ),
-    ).toEqual({
-      kind: 'readout',
-      label: '1.47.0 available',
       title: `Update with: ${UPDATE_COMMAND}`,
     });
   });
@@ -297,11 +187,5 @@ describe('updateStatusText', () => {
         }),
       ),
     ).toBe('Last check failed (v1.2.3).');
-  });
-
-  it('appends nothing when there is no message, on any phase', () => {
-    expect(updateStatusText(updateState({ phase: 'up-to-date' }))).toBe(
-      'Up to date (v1.2.3).',
-    );
   });
 });

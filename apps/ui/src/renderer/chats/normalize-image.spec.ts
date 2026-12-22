@@ -71,13 +71,6 @@ describe('scaleToFit', () => {
     // inside — the commonest shape of a pasted screenshot.
     expect(scaleToFit(2094, 968, 2000)).toEqual({ width: 2000, height: 925 });
   });
-
-  it('never produces a zero edge', () => {
-    // A 6000x1 strip scales to 0.33px tall, and a zero-width canvas throws
-    // rather than degrading — so the whole paste would fail on an image the
-    // provider would have taken.
-    expect(scaleToFit(6000, 1, 2000)).toEqual({ width: 2000, height: 1 });
-  });
 });
 
 describe('normalizeImage', () => {

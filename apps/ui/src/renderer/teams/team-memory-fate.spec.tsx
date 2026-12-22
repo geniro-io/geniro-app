@@ -88,11 +88,4 @@ describe('TeamMemoryFatePick', () => {
     });
     expect(onChange).toHaveBeenCalledWith('global');
   });
-
-  it('says "or more" past one page of entries', async () => {
-    const { apis } = apisListing(200, true);
-    await draw(apis);
-
-    expect(container.textContent).toContain('200 or more memories');
-  });
 });

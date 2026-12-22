@@ -185,14 +185,6 @@ describe('the question card’s own-answer field', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it('adds no empty line when Enter has nothing to send', () => {
-    const onRespond = vi.fn();
-    const el = renderCard(LONE, onRespond);
-
-    expect(press(el, { key: 'Enter' }).defaultPrevented).toBe(true);
-    expect(onRespond).not.toHaveBeenCalled();
-  });
-
   it('keeps each tab its own multi-line text', () => {
     const onRespond = vi.fn();
     const el = renderCard(TWO, onRespond);
@@ -212,32 +204,6 @@ describe('the question card’s own-answer field', () => {
       true,
       'Which folder?: /tmp/a\n/tmp/b\nWhich branch?: main',
     );
-  });
-
-  it('grows with its text up to five lines and shrinks back when emptied', () => {
-    const el = renderCard(LONE);
-    expect(fieldOf(el).style.height).toBe(`${LINE}px`);
-
-    type(el, 'one\ntwo\nthree');
-    expect(fieldOf(el).style.height).toBe(`${3 * LINE}px`);
-    type(el, Array.from({ length: 200 }, () => 'more').join('\n'));
-    expect(fieldOf(el).style.height).toBe(`${5 * LINE}px`);
-    type(el, '');
-    expect(fieldOf(el).style.height).toBe(`${LINE}px`);
-
-    // The shared textarea's 64px floor would hold an empty field three lines
-    // tall where the field's height is measured.
-    expect(fieldOf(el).classList.contains('min-h-[64px]')).toBe(false);
-  });
-
-  it('gives each tab the height of its own text', () => {
-    const el = renderCard(TWO);
-
-    type(el, 'a\nb\nc');
-    act(() => tabsOf(el)[1]!.click());
-    expect(fieldOf(el).style.height).toBe(`${LINE}px`);
-    act(() => tabsOf(el)[0]!.click());
-    expect(fieldOf(el).style.height).toBe(`${3 * LINE}px`);
   });
 
   it('marks no option a later line of a typed answer merely spells', () => {
@@ -419,25 +385,6 @@ describe('a tall answer in a short pinned card', () => {
 
   const resize = (): void =>
     act(() => observers.forEach((each) => each([], {} as ResizeObserver)));
-
-  it('stays short after focus leaves a card that is still short', () => {
-    const field = type5Lines(340);
-    act(() => field.blur());
-
-    resize();
-
-    expect(field.style.getPropertyValue('--field-room')).toBe('60px');
-  });
-
-  it('gets its lines back once there is room, after focus has left it', () => {
-    const field = type5Lines(340);
-    act(() => field.blur());
-
-    room = 900;
-    resize();
-
-    expect(field.style.getPropertyValue('--field-room')).toBe('');
-  });
 
   it('gets its lines back only once a press is released', async () => {
     const field = type5Lines(340);

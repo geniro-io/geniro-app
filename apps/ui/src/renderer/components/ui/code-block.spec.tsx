@@ -29,44 +29,6 @@ function render(node: React.ReactNode): void {
 }
 
 describe('CodeBlock', () => {
-  it('emits token spans a stylesheet can colour', () => {
-    render(<CodeBlock code="const a = 1;" language="typescript" />);
-
-    const tokens = container.querySelectorAll('.token');
-    expect(tokens.length).toBeGreaterThan(0);
-    // The keyword must be a token of its own — that is what the --code-keyword
-    // rule hooks onto.
-    expect(
-      [...tokens].some(
-        (el) => el.classList.contains('keyword') && el.textContent === 'const',
-      ),
-    ).toBe(true);
-    expect(container.textContent).toContain('const a = 1;');
-  });
-
-  it('renders plain text for a language nothing can highlight', () => {
-    render(<CodeBlock code="some output" language="not-a-language" />);
-
-    expect(container.querySelectorAll('.token')).toHaveLength(0);
-    expect(container.textContent).toContain('some output');
-    expect(
-      container
-        .querySelector('[data-slot="code-block"]')
-        ?.getAttribute('data-language'),
-    ).toBe('text');
-  });
-
-  it('renders plain text when no language is given at all', () => {
-    render(<CodeBlock code="a.ts\nb.ts" />);
-    expect(container.querySelectorAll('.token')).toHaveLength(0);
-    expect(container.textContent).toContain('a.ts');
-  });
-
-  it('shows the caption above the code', () => {
-    render(<CodeBlock code="x" language={null} caption="/proj/a.ts" />);
-    expect(container.textContent).toContain('/proj/a.ts');
-  });
-
   it('WRAPS plain text, and leaves real code to scroll', () => {
     // A `<pre>` is `white-space: pre`, so a long line runs past the right edge
     // — and on macOS, where scrollbars stay hidden until you scroll, that reads

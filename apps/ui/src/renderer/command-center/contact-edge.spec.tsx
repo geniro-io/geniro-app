@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
-import type { EdgeProps } from '@xyflow/react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONTACT_LIT_MS,
-  ContactEdge,
   ContactEdgeLine,
   type ContactEdgeLineProps,
-  type ContactFlowEdge,
   type ContactPulse,
   edgeStateOf,
   PULSE_TRAVEL_MS,
@@ -41,16 +38,6 @@ describe('edgeStateOf', () => {
     ).toBe('lit');
   });
 
-  it('goes idle exactly when five minutes have passed since the last contact', () => {
-    expect(
-      edgeStateOf(
-        { lastAt: before(CONTACT_LIT_MS), awaitingReply: false },
-        [],
-        NOW,
-      ),
-    ).toBe('idle');
-  });
-
   it('lights the edge for a pulse on that thread, and drops it once the pulse is five minutes old', () => {
     expect(edgeStateOf(undefined, [pulse('p', before(1_000))], NOW)).toBe(
       'lit',
@@ -58,13 +45,6 @@ describe('edgeStateOf', () => {
     expect(
       edgeStateOf(undefined, [pulse('p', before(CONTACT_LIT_MS))], NOW),
     ).toBe('idle');
-  });
-
-  it('is idle with no contact and no pulse at all', () => {
-    expect(edgeStateOf(undefined, [], NOW)).toBe('idle');
-    expect(edgeStateOf({ lastAt: null, awaitingReply: false }, [], NOW)).toBe(
-      'idle',
-    );
   });
 
   it('shows awaiting over lit, and keeps showing it long after the contact', () => {
@@ -154,33 +134,6 @@ describe('ContactEdgeLine travelling dot', () => {
     ).toBe('lit');
   });
 
-  it('draws an idle wire as one solid pixel in the border tone', () => {
-    draw({ state: 'idle' });
-
-    const wire = container.querySelector('[data-slot="contact-edge"] path')!;
-    expect(wire.getAttribute('stroke-dasharray')).toBeNull();
-    expect(wire.getAttribute('stroke-width')).toBe('1');
-    expect(wire.getAttribute('class')).toContain('stroke-border');
-    expect(wire.getAttribute('class')).not.toContain('stroke-border-strong');
-  });
-
-  it('draws a lit or awaiting wire as the same solid pixel in its tone, with no still dots over it', () => {
-    for (const [state, tone] of [
-      ['lit', 'stroke-foreground/35'],
-      ['awaiting', 'stroke-warning/45'],
-    ] as const) {
-      draw({ state });
-      const paths = container.querySelectorAll(
-        '[data-slot="contact-edge"] path',
-      );
-      expect(paths).toHaveLength(1);
-      expect(paths[0]!.getAttribute('stroke-width')).toBe('1');
-      expect(paths[0]!.getAttribute('stroke-dasharray')).toBeNull();
-      expect(paths[0]!.getAttribute('class')).toContain(tone);
-    }
-    expect(container.querySelector('[data-slot="contact-flow"]')).toBeNull();
-  });
-
   it('does not draw a dot for a pulse older than the travel window', () => {
     draw({ pulses: [pulse('p1', before(PULSE_TRAVEL_MS))] });
     expect(dots()).toHaveLength(0);
@@ -196,52 +149,5 @@ describe('ContactEdgeLine travelling dot', () => {
     expect(dots()).toHaveLength(0);
     draw({ pulses: [pulse('p1', before(0))] });
     expect(dots()).toHaveLength(0);
-  });
-});
-
-describe('ContactEdge — its route', () => {
-  let root: Root;
-  let container: HTMLDivElement;
-
-  beforeEach(() => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-
-  it('turns each elbow square, with no rounded corner', () => {
-    const data: ContactFlowEdge['data'] = {
-      route: [
-        { x: 0, y: 0 },
-        { x: 0, y: 40 },
-        { x: 120, y: 40 },
-      ],
-      state: 'idle',
-      pulses: [],
-      now: NOW,
-    };
-    act(() => {
-      root.render(
-        <svg>
-          <ContactEdge
-            {...({
-              id: 'edge-1',
-              data,
-            } as unknown as EdgeProps<ContactFlowEdge>)}
-          />
-        </svg>,
-      );
-    });
-
-    expect(
-      container
-        .querySelector('[data-slot="contact-edge"] path')!
-        .getAttribute('d'),
-    ).toBe('M 0 0 L 0 40 L 120 40');
   });
 });

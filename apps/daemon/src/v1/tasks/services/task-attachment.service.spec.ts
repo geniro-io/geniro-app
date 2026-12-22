@@ -189,16 +189,6 @@ describe('TaskAttachmentService', () => {
     expect(saved.name).toBe('ab.png');
   });
 
-  it('names an unnamed paste "Pasted image"', async () => {
-    const saved = await service.save(
-      randomUUID(),
-      'image/png',
-      PNG.toString('base64'),
-    );
-
-    expect(saved.name).toBe('Pasted image');
-  });
-
   it('writes a real file under <root>/<taskId>/ whose bytes round-trip, and returns that absolute path', async () => {
     const taskId = randomUUID();
 

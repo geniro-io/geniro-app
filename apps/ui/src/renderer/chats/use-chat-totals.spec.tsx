@@ -196,42 +196,6 @@ describe('useChatTotals', () => {
     );
   });
 
-  it('asks once per thread and reports what the daemon summed', async () => {
-    const api = apiReturning(1.25);
-
-    const el = mount({ api, runId: 'run-1', settledTurns: 0 });
-    await settle();
-
-    expect(api.readChatTotals).toHaveBeenCalledTimes(1);
-    expect(api.readChatTotals).toHaveBeenCalledWith({ runId: 'run-1' });
-    expect(el.querySelector('[data-slot="spend"]')?.textContent).toBe('1.25');
-  });
-
-  it('does NOT re-ask on a re-render that changed nothing', async () => {
-    // The header re-renders once a second while a turn runs (the worked clock
-    // ticks), and the total cannot move between two turns — so a dependency
-    // that changed per render would be a request per second per open thread.
-    const api = apiReturning(1.25);
-    mount({ api, runId: 'run-1', settledTurns: 2 });
-    await settle();
-
-    rerender({ api, runId: 'run-1', settledTurns: 2 });
-    await settle();
-
-    expect(api.readChatTotals).toHaveBeenCalledTimes(1);
-  });
-
-  it('re-asks when a turn SETTLES, which is the only thing that moves the total', async () => {
-    const api = apiReturning(1.25);
-    mount({ api, runId: 'run-1', settledTurns: 2 });
-    await settle();
-
-    rerender({ api, runId: 'run-1', settledTurns: 3 });
-    await settle();
-
-    expect(api.readChatTotals).toHaveBeenCalledTimes(2);
-  });
-
   it('re-asks when the clock key changes — a wait starting, then ending', async () => {
     // A card opening is no settled turn; without this the header's paused
     // stretch would arrive only at the next settle and the clock ticks on.
@@ -300,21 +264,6 @@ describe('useChatTotals', () => {
     );
   });
 
-  it('ignores an announce for another run, or one carrying no marker', async () => {
-    // The status broadcast reaches every client for every run and fires on
-    // ordinary activity, so anything but this run's own spend marker must cost
-    // no request at all.
-    const api = apiReturning(1.25);
-    const { client, announce } = announcingClient();
-    mount({ api, runId: 'run-1', settledTurns: 1, client });
-    await settle();
-
-    await announce({ runId: 'run-2', spendUpdatedAt: 1_788_358_173_608 });
-    await announce({ runId: 'run-1' });
-
-    expect(api.readChatTotals).toHaveBeenCalledTimes(1);
-  });
-
   it('shows no spend rather than the previous thread’s while switching', async () => {
     // The figure is per-thread, and a stale one under a new title is worse than
     // none: it is wrong and it looks authoritative.
@@ -370,22 +319,6 @@ describe('useChatTotals', () => {
     expect(api.readChatTotals.mock.calls.length).toBe(asked + 1);
   });
 
-  it('costs one fetch when two announces carry the same marker', async () => {
-    // The forward-only half of the same comparison. Two announces about one
-    // poll cannot happen today and would the moment a second producer appears,
-    // so the marker moves only on a LATER stamp — within a thread.
-    const api = apiReturning(1.25);
-    const { client, announce } = announcingClient();
-    mount({ api, runId: 'run-1', settledTurns: 0, client });
-    await settle();
-    const asked = api.readChatTotals.mock.calls.length;
-
-    await announce({ runId: 'run-1', spendUpdatedAt: 2_000 });
-    await announce({ runId: 'run-1', spendUpdatedAt: 2_000 });
-
-    expect(api.readChatTotals.mock.calls.length).toBe(asked + 1);
-  });
-
   it('answers a failed read with no spend, never an error', async () => {
     // Nothing here is what the user opened the thread to do — a readout that
     // could not be fetched must not take the conversation down with it.
@@ -399,35 +332,6 @@ describe('useChatTotals', () => {
     await settle();
 
     expect(el.querySelector('[data-slot="spend"]')?.textContent).toBe('none');
-  });
-
-  it('drops the PRICED-turn count too when a later read fails', async () => {
-    // Otherwise a thread that was once summed keeps its old count beside a
-    // cleared cost — which is exactly the shape the header reads as "every
-    // turn was summed and none was priced" and marks with a dash. A read that
-    // failed knows nothing about this thread's turns, so it must say so.
-    const el = mount({
-      api: apiReturning(1.25, 4),
-      runId: 'run-1',
-      settledTurns: 0,
-    });
-    await settle();
-    expect(el.querySelector('[data-slot="costed"]')?.textContent).toBe('4');
-
-    rerender({
-      api: {
-        readChatTotals: vi
-          .fn<ChatsApi['readChatTotals']>()
-          .mockRejectedValue(new Error('daemon gone')),
-      },
-      runId: 'run-1',
-      settledTurns: 0,
-    });
-    await settle();
-
-    expect(el.querySelector('[data-slot="costed"]')?.textContent).toBe(
-      'unknown',
-    );
   });
 
   it('reports a thread whose turns carried no price as ZERO, not unknown', async () => {

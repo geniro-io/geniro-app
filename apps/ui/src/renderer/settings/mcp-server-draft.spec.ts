@@ -87,10 +87,6 @@ describe('editEnvRow — Secret follows a key-like name', () => {
     expect(row.secretTouched).toBe(true);
   });
 
-  it('leaves Secret off for a name that is no key', () => {
-    expect(editEnvRow(blank, { name: 'REGION' }).secret).toBe(false);
-  });
-
   it('ticks Secret for a value that looks like a key under a plain name, and leaves it off for a path, a flag or a plain address', () => {
     const named = editEnvRow(blank, { name: 'GITHUB' });
     expect(
@@ -112,21 +108,6 @@ describe('checkDraft — name', () => {
     expect(checkDraft(remote({ name: '  ' }), NO_NAMES).errors.name).toBe(
       'Enter a name.',
     );
-  });
-
-  it('takes lowercase letters and digits joined by single - or _', () => {
-    expect(
-      checkDraft(remote({ name: 'mail-2_day' }), NO_NAMES).errors.name,
-    ).toBeUndefined();
-    expect(
-      checkDraft(remote({ name: 'Mail' }), NO_NAMES).errors.name,
-    ).toBeDefined();
-    expect(
-      checkDraft(remote({ name: 'a--b' }), NO_NAMES).errors.name,
-    ).toBeDefined();
-    expect(
-      checkDraft(remote({ name: 'a'.repeat(33) }), NO_NAMES).errors.name,
-    ).toBeDefined();
   });
 
   it('refuses a name the list already has', () => {

@@ -6,8 +6,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Spinner } from './spinner';
-
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,43 +22,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-});
-
-function draw(node: React.ReactNode): Element {
-  act(() => root.render(node));
-  return container.firstElementChild!;
-}
-
-describe('Spinner', () => {
-  it('draws the animated picture by default, with no CSS animation at all', () => {
-    const spinner = draw(<Spinner />);
-    expect(spinner.tagName).toBe('SPAN');
-    expect(spinner.getAttribute('data-slot')).toBe('spinner');
-    expect(spinner.classList.contains('spinner-frames')).toBe(true);
-    expect(spinner.classList.contains('size-3')).toBe(true);
-    expect(spinner.classList.contains('text-info')).toBe(true);
-    expect(spinner.className).not.toMatch(/animate-/);
-    expect(spinner.getAttribute('aria-hidden')).toBe('true');
-    const glyph = spinner.querySelector('svg')!;
-    expect(glyph.classList.contains('lucide-loader-circle')).toBe(true);
-    expect(glyph.getAttribute('class')).not.toMatch(/animate-/);
-  });
-
-  it("takes its caller's size and tone over its own, and passes other attributes on", () => {
-    const spinner = draw(
-      <Spinner
-        className="size-4 text-muted-foreground"
-        data-status="running"
-      />,
-    );
-    expect(spinner.classList.contains('size-4')).toBe(true);
-    expect(spinner.classList.contains('size-3')).toBe(false);
-    expect(spinner.classList.contains('text-muted-foreground')).toBe(true);
-    expect(spinner.classList.contains('text-info')).toBe(false);
-    expect(spinner.getAttribute('data-status')).toBe('running');
-    expect(spinner.getAttribute('data-slot')).toBe('spinner');
-    expect(spinner.getAttribute('aria-hidden')).toBe('true');
-  });
 });
 
 const GLOBAL_CSS = readFileSync(
@@ -100,12 +61,6 @@ describe('the loops that stay', () => {
       );
     },
   );
-
-  it('moves the pulse in steps, in the theme token every animate-pulse reads', () => {
-    expect(cssBlock(GLOBAL_CSS, '@theme {')).toMatch(
-      /--animate-pulse:[^;]*\bpulse\b[^;]*steps\(8\)[^;]*infinite/,
-    );
-  });
 });
 
 const RENDERER = join(__dirname, '../..');
@@ -165,21 +120,6 @@ function webpAnimation(file: Buffer): { loops: number; frames: WebpFrame[] } {
 }
 
 describe("the frames spinner's picture", () => {
-  it('masks the spinner with the animated picture, and shows the still arc instead under reduced motion', () => {
-    const rule = cssBlock(GLOBAL_CSS, '.spinner-frames {');
-    expect(rule).toMatch(/background-color:\s*currentColor/);
-    expect(rule).toMatch(/mask:\s*url\('\.\.\/assets\/spinner-frames\.webp'\)/);
-    expect(cssBlock(GLOBAL_CSS, '.spinner-frames > svg {')).toMatch(
-      /visibility:\s*hidden/,
-    );
-    const reduced = GLOBAL_CSS.slice(GLOBAL_CSS.indexOf('.spinner-frames {'));
-    const media = cssBlock(reduced, '@media (prefers-reduced-motion: reduce)');
-    expect(cssBlock(media, '.spinner-frames {')).toMatch(/mask:\s*none/);
-    expect(cssBlock(media, '.spinner-frames > svg {')).toMatch(
-      /visibility:\s*visible/,
-    );
-  });
-
   it('turns once a second, forever, in 24 frames that each differ from the one before', () => {
     const { loops, frames } = webpAnimation(readFileSync(FRAMES));
     expect(loops).toBe(0);

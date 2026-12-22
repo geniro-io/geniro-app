@@ -3262,10 +3262,12 @@ export class ItemDao extends BaseDao<Item> {
         payloadField(eb, '$.sessionId').as('session_id'),
       ])
       .where('run_id', '=', runId)
-      .where('kind', '=', 'call_result')
+      .where('kind', 'in', kindList(['call_result']))
       .where('deleted_at', 'is', null)
       .where('seq', '>', afterSeq)
       .where('seq', '<=', throughSeq)
+      .orderBy('run_id', 'asc')
+      .orderBy('kind', 'asc')
       .orderBy('seq', 'asc')
       .execute();
     return rows.map((row) => ({

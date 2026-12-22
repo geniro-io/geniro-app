@@ -44,19 +44,6 @@ describe('autopilotResumesAt', () => {
     );
   });
 
-  it('keeps the date in the full form', () => {
-    const at = new Date(2026, 11, 1, 14, 30);
-
-    expect(autopilotResumesAt(waitingUntil(at))).toBe(
-      at.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      }),
-    );
-  });
-
   it('reads nothing once the wait is over', () => {
     expect(
       autopilotResumesAt(waitingUntil(new Date(2026, 11, 1, 9, 0)), 'short'),

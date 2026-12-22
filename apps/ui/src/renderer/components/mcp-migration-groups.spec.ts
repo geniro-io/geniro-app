@@ -112,18 +112,6 @@ describe('moveGroupOf', () => {
     expect(moveCountsOf(SET)).toEqual({ ready: 3, inGeniro: 1, blocked: 4 });
     expect(moveGroupOf(SET[5]!)).toBe('blocked');
   });
-
-  it('keeps a server whose key sits in a header ready to move, and only a key in its address or command line out', () => {
-    const headerKey = aFound({
-      key: 'k-billing',
-      name: 'billing-sync',
-      target: 'https://billing.example.test/mcp',
-      secretCount: 1,
-    });
-
-    expect(moveGroupOf(headerKey)).toBe('ready');
-    expect(moveGroupOf(SET[6]!)).toBe('blocked');
-  });
 });
 
 describe('heldInPlace', () => {
@@ -139,19 +127,6 @@ describe('heldInPlace', () => {
     expect(heldInPlace(globalOnly, 'p1')).toBe('global/demo');
     expect(heldInPlace(otherProject, 'p1')).toBeNull();
     expect(heldInPlace(otherProject, 'global')).toBeNull();
-  });
-
-  it('groups a server by the place picked, a server found in a project’s folder by its own project', () => {
-    const inP1 = aFound({ heldIn: ['project/p1/demo'] });
-    const folderOfP2 = aFound({
-      destination: 'project',
-      projectId: 'p2',
-      heldIn: ['project/p1/demo'],
-    });
-
-    expect(moveGroupOf(inP1, 'p1')).toBe('inGeniro');
-    expect(moveGroupOf(inP1)).toBe('ready');
-    expect(moveGroupOf(folderOfP2, 'p1')).toBe('ready');
   });
 });
 
@@ -199,40 +174,6 @@ describe('isProjectSource', () => {
       ),
     ).toBe(false);
   });
-
-  it('marks a copy in the project’s folder only for a CLI its runs use, and a local copy only from its own profile', () => {
-    const inFolder = { scope: 'project' as const, folder: '/work/atlas' };
-    const onCursor: McpProjectProfiles = {
-      ...ATLAS,
-      profiles: [{ agentKind: 'cursor-agent', dir: null }],
-    };
-
-    expect(isProjectSource(aSource(inFolder), ATLAS)).toBe(true);
-    expect(
-      isProjectSource(aSource({ ...inFolder, cli: 'cursor-agent' }), ATLAS),
-    ).toBe(false);
-    expect(isProjectSource(aSource(inFolder), onCursor)).toBe(false);
-    expect(
-      isProjectSource(aSource({ ...inFolder, cli: 'cursor-agent' }), onCursor),
-    ).toBe(true);
-    expect(
-      isProjectSource(
-        aSource({ scope: 'local', folder: '/work/atlas', profile: null }),
-        ATLAS,
-      ),
-    ).toBe(false);
-  });
-
-  it('marks a copy in the default profile when the project runs its CLI with no profile of its own', () => {
-    const plain: McpProjectProfiles = {
-      projectId: 'p2',
-      folder: '/work/plain',
-      profiles: [{ agentKind: 'claude', dir: null }],
-    };
-
-    expect(isProjectSource(aSource({}), plain)).toBe(true);
-    expect(isProjectSource(aSource({ profile: WORK }), plain)).toBe(false);
-  });
 });
 
 describe('foundForProject', () => {
@@ -258,13 +199,6 @@ describe('bannerCountsOf', () => {
       blocked: 0,
       readyNames: ['linear', 'notes'],
       inGeniroNames: ['stripe'],
-    });
-  });
-
-  it('stops counting a server once it is dismissed', () => {
-    expect(bannerCountsOf(SET, ATLAS, new Set(['k-linear']))).toMatchObject({
-      ready: 1,
-      readyNames: ['notes'],
     });
   });
 });

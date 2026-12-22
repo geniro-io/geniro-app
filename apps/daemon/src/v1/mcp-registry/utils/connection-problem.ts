@@ -242,6 +242,16 @@ export function gotNoAnswer(reason: string | null): boolean {
   );
 }
 
+/** Whether a worded reason is one a Mac with no working network gives for every server. */
+export function mayBeNetwork(reason: string | null): boolean {
+  return (
+    gotNoAnswer(reason) ||
+    /^(Address not found|Host unreachable|Network unreachable)/.test(
+      reason ?? '',
+    )
+  );
+}
+
 /**
  * Whether a reason is one of the worded ones above, optionally with the place
  * it names, and so carries no text a server or a command wrote.

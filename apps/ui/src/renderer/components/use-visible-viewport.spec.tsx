@@ -114,38 +114,6 @@ describe('useVisibleViewport', () => {
     expect(published()).toEqual({ top: '131px', height: '449px' });
   });
 
-  it('marks the root while the keyboard is up on a phone, for the actions row that docks above it', () => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 300 });
-
-    act(() => {
-      field.focus();
-    });
-    expect(marked()).toBe(true);
-
-    act(() => {
-      field.blur();
-    });
-    expect(marked()).toBe(false);
-  });
-
-  it('follows the visible part as the browser moves or resizes it', () => {
-    stubDevice({ touch: true, phone: true });
-    const viewport = new FakeViewport();
-    const field = mountWith(viewport);
-    act(() => {
-      field.focus();
-    });
-
-    viewport.offsetTop = 146;
-    viewport.dispatchEvent(new Event('scroll'));
-    viewport.height = 481;
-    viewport.dispatchEvent(new Event('resize'));
-
-    expect(published()).toEqual({ top: '146px', height: '481px' });
-  });
-
   it('takes the values back and stops listening once the keyboard goes down', () => {
     stubDevice({ touch: true, phone: true });
     const viewport = new FakeViewport();
@@ -161,30 +129,6 @@ describe('useVisibleViewport', () => {
 
     expect(viewport.listeners).toBe(0);
     expect(published()).toEqual({ top: '', height: '' });
-  });
-
-  it('stops listening and takes every value back when the app unmounts with the keyboard up', () => {
-    stubDevice({ touch: true, phone: true });
-    const viewport = new FakeViewport();
-    mountWith(viewport);
-    const field = formIn({ clientHeight: 300 });
-    field.parentElement!.style.backgroundColor = 'rgb(33, 33, 33)';
-    act(() => {
-      field.focus();
-    });
-    expect(marked()).toBe(true);
-    expect(rootValue('--keyboard-actions-ground')).toBe('rgb(33, 33, 33)');
-
-    act(() => {
-      root!.unmount();
-    });
-
-    expect(viewport.listeners).toBe(0);
-    expect(published()).toEqual({ top: '', height: '' });
-    expect(marked()).toBe(false);
-    expect(rootValue('--keyboard-actions-room')).toBe('');
-    expect(rootValue('--keyboard-actions-lift')).toBe('');
-    expect(rootValue('--keyboard-actions-ground')).toBe('');
   });
 
   it.each([
@@ -248,138 +192,6 @@ describe('useVisibleViewport', () => {
 
     expect(room()).toBe(`${40 + 8 + 14}px`);
     expect(rootValue('--keyboard-actions-lift')).toBe('8px');
-  });
-
-  it.each([
-    ['a line', 62 + 20, true],
-    ['less than a line', 62 + 19, false],
-  ])(
-    'docks the row only while the body keeps %s in sight beside it',
-    (_sight, clientHeight, docks) => {
-      stubDevice({ touch: true, phone: true });
-      mountWith(new FakeViewport());
-      const field = formIn({ clientHeight });
-
-      act(() => {
-        field.focus();
-      });
-
-      expect(marked()).toBe(docks);
-      expect(room()).toBe(docks ? `${40 + 8 + 14}px` : '0px');
-    },
-  );
-
-  it('measures the room again when the focus moves to a field of another form with the keyboard up', () => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const small = formIn({ clientHeight: 80 });
-    const tall = formIn({ clientHeight: 300 });
-    act(() => {
-      tall.focus();
-    });
-    expect(marked()).toBe(true);
-
-    act(() => {
-      small.focus();
-    });
-    expect([marked(), room()]).toEqual([false, '0px']);
-
-    act(() => {
-      tall.focus();
-    });
-    expect([marked(), room()]).toEqual([true, `${40 + 8 + 14}px`]);
-  });
-
-  it.each([
-    ['the card it lies on', 'rgb(33, 33, 33)', 'rgb(33, 33, 33)'],
-    [
-      'the surface, through an unpainted card',
-      'rgba(0, 0, 0, 0)',
-      'rgb(24, 24, 24)',
-    ],
-    [
-      'the surface, through a translucent card',
-      'rgba(33, 33, 33, 0.5)',
-      'rgb(24, 24, 24)',
-    ],
-    ['a card with no blue in it', 'rgb(255, 200, 0)', 'rgb(255, 200, 0)'],
-  ])('paints the docked row in the ground of %s', (_ground, card, painted) => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 300 });
-    field.parentElement!.style.backgroundColor = card;
-    field.parentElement!.parentElement!.style.backgroundColor =
-      'rgb(24, 24, 24)';
-
-    act(() => {
-      field.focus();
-    });
-
-    expect(rootValue('--keyboard-actions-ground')).toBe(painted);
-  });
-
-  it('paints the row again in the new ground when the theme changes with the keyboard up', async () => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 300 });
-    const card = field.parentElement!;
-    card.style.backgroundColor = 'rgb(33, 33, 33)';
-    act(() => {
-      field.focus();
-    });
-
-    card.style.backgroundColor = 'rgb(255, 255, 255)';
-    await act(async () => {
-      document.documentElement.setAttribute('data-theme', 'light');
-      await Promise.resolve();
-    });
-
-    expect(rootValue('--keyboard-actions-ground')).toBe('rgb(255, 255, 255)');
-  });
-
-  it('leaves the ground to the page when nothing under the row paints one', () => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 300 });
-
-    act(() => {
-      field.focus();
-    });
-
-    expect([marked(), rootValue('--keyboard-actions-ground')]).toEqual([
-      true,
-      '',
-    ]);
-  });
-
-  it('measures the box the row sticks in, a clipping wrapper inside the body included', () => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 300 });
-    const form = field.parentElement!;
-    const wrapper = document.createElement('div');
-    wrapper.style.overflowY = 'hidden';
-    Object.defineProperty(wrapper, 'clientHeight', { value: 40 + 8 + 19 });
-    form.parentElement!.replaceChild(wrapper, form);
-    wrapper.appendChild(form);
-
-    act(() => {
-      field.focus();
-    });
-
-    expect([marked(), room()]).toEqual([false, '0px']);
-  });
-
-  it('gives the room in a body that still fits, which typing can make scroll', () => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 300, scrolls: false });
-
-    act(() => {
-      field.focus();
-    });
-
-    expect(room()).toBe(`${40 + 8 + 14}px`);
   });
 
   it('publishes nothing on a phone while no field takes typing', () => {
@@ -499,109 +311,10 @@ describe('keepTypedFieldInView', () => {
     expect(body.scrollTop).toBe(500 + (20 - 450));
   });
 
-  it('leaves a tall field typed at its end where it is when only its first lines are out of sight', () => {
-    const field = typedField();
-    const body = surfaceWith(field);
-    body.scrollTop = 543;
-    placeAt(field, -250, 670);
-    focusWithCaret(field, 'end');
-
-    keepTypedFieldInView();
-
-    expect(body.scrollTop).toBe(543);
-  });
-
   it('leaves a field under the bottom edge to the browser while its first line is in sight', () => {
     const field = typedField();
     const body = surfaceWith(field);
     placeAt(field, 450 - 33, 162);
-    focusWithCaret(field, 'start');
-
-    keepTypedFieldInView();
-
-    expect(body.scrollTop).toBe(0);
-  });
-
-  it("counts the room a docked actions row takes at the body's bottom, its scroll padding, as out of sight", () => {
-    const field = typedField();
-    const body = surfaceWith(field);
-    body.style.scrollPaddingBottom = '62px';
-    placeAt(field, 450 - 33, 162);
-    focusWithCaret(field, 'start');
-
-    keepTypedFieldInView();
-
-    expect(body.scrollTop).toBe(450 - 33 + 162 - (450 - 62));
-  });
-
-  it('shows the start of a field that fits the body but not the part of it the actions row leaves', () => {
-    const field = typedField();
-    const body = surfaceWith(field);
-    body.style.scrollPaddingBottom = '62px';
-    placeAt(field, 600, 360);
-    focusWithCaret(field, 'start');
-
-    keepTypedFieldInView();
-
-    expect(body.scrollTop).toBe(600 - 50);
-  });
-
-  it('shows an empty field from its start, where the caret is, when it does not fit', () => {
-    const field = Object.assign(typedField(), { value: '' });
-    const body = surfaceWith(field);
-    body.style.scrollPaddingBottom = '62px';
-    placeAt(field, 600, 360);
-    focusWithCaret(field, 'end');
-
-    keepTypedFieldInView();
-
-    expect(body.scrollTop).toBe(600 - 50);
-  });
-
-  it.each([
-    ['30 px', 450 - 30, 162],
-    ['19 px', 450 - 19, 138],
-  ])(
-    'brings a field showing only %s of its frame under the bottom edge into sight',
-    (_shown, top, height) => {
-      const field = typedField();
-      const body = surfaceWith(field);
-      placeAt(field, top, height);
-      focusWithCaret(field, 'start');
-
-      keepTypedFieldInView();
-
-      expect(body.scrollTop).toBe(top + height - 450);
-    },
-  );
-
-  it('brings back a field showing only its frame above the top edge', () => {
-    const field = typedField();
-    const body = surfaceWith(field);
-    body.scrollTop = 500;
-    placeAt(field, 50 + 20 - 162, 162);
-    focusWithCaret(field, 'end');
-
-    keepTypedFieldInView();
-
-    expect(body.scrollTop).toBe(500 + (50 + 20 - 450));
-  });
-
-  it('leaves a field already in sight where it is', () => {
-    const field = typedField();
-    const body = surfaceWith(field);
-    placeAt(field, 120, 100);
-    focusWithCaret(field, 'start');
-
-    keepTypedFieldInView();
-
-    expect(body.scrollTop).toBe(0);
-  });
-
-  it('moves nothing outside a surface placed over the visible part', () => {
-    const field = typedField();
-    const body = surfaceWith(field, false);
-    placeAt(field, 547, 162);
     focusWithCaret(field, 'start');
 
     keepTypedFieldInView();

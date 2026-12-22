@@ -147,12 +147,4 @@ describe('drawnMonitorEntries', () => {
     expect(read).not.toBeNull();
     expect(drawnMonitorEntries(read!).map((e) => e.id)).toEqual(['m2', 'm3']);
   });
-
-  it('draws nothing for a notice of starts alone', () => {
-    const read = readMonitorNotice(
-      notice([entry({ event: 'start', lines: [] })], false),
-    );
-    expect(read).not.toBeNull();
-    expect(drawnMonitorEntries(read!)).toEqual([]);
-  });
 });

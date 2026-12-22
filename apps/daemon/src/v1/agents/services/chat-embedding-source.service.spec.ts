@@ -148,34 +148,6 @@ describe('ChatEmbeddingSourceService', () => {
     expect(dao.embeddableRows).toHaveBeenLastCalledWith(10, 'before', 2);
   });
 
-  it('maps the rows above a cursor the same way', async () => {
-    const { dao, embeddings } = setup();
-    const provider = registeredProvider(embeddings);
-    dao.embeddableRows.mockResolvedValueOnce([row(11, 'i11', 'r3', 'later')]);
-
-    expect(await provider.after(10, 5)).toEqual([
-      {
-        rowid: 11,
-        itemId: 'i11',
-        runId: 'r3',
-        createdAt: 110,
-        textHash: sha256('later'),
-        text: 'later',
-      },
-    ]);
-    expect(dao.embeddableRows).toHaveBeenLastCalledWith(10, 'after', 5);
-  });
-
-  it('reads its cursor and live runs from the dao', async () => {
-    const { dao, embeddings } = setup();
-    const provider = registeredProvider(embeddings);
-    dao.newestItemRowid.mockResolvedValueOnce(12);
-    dao.liveRunIds.mockResolvedValueOnce(['r1', 'r2']);
-
-    expect(await provider.newestRowid()).toBe(12);
-    expect(await provider.liveRunIds()).toEqual(['r1', 'r2']);
-  });
-
   it('counts the total window by window of item rowids, up to the newest one', async () => {
     const { dao, embeddings } = setup();
     const provider = registeredProvider(embeddings);

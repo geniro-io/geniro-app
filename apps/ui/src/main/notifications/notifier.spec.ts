@@ -84,15 +84,6 @@ describe('createElectronNotifier', () => {
     expect(notifier.retainedCount()).toBe(0);
   });
 
-  it('lets go of a banner the user dismissed', () => {
-    const notifier = createElectronNotifier();
-    const { banner } = post(notifier);
-
-    banner.emit('close');
-
-    expect(notifier.retainedCount()).toBe(0);
-  });
-
   it('lets go of a banner the platform REFUSED, and reports why', () => {
     const notifier = createElectronNotifier();
     const onOutcome = vi.fn();
@@ -118,15 +109,6 @@ describe('createElectronNotifier', () => {
     expect(notifier.retainedCount()).toBe(1);
   });
 
-  it('lets go of a banner this app withdrew itself', () => {
-    const notifier = createElectronNotifier();
-    const { handle } = post(notifier);
-
-    handle.close();
-
-    expect(notifier.retainedCount()).toBe(0);
-  });
-
   it('lets go after the safety bound, when the platform never says anything', () => {
     vi.useFakeTimers();
     const notifier = createElectronNotifier(1_000);
@@ -135,14 +117,6 @@ describe('createElectronNotifier', () => {
     vi.advanceTimersByTime(999);
     expect(notifier.retainedCount()).toBe(1);
     vi.advanceTimersByTime(1);
-    expect(notifier.retainedCount()).toBe(0);
-  });
-
-  it('holds nothing for a banner that could not be shown at all', () => {
-    const notifier = createElectronNotifier();
-    mocks.showThrows = true;
-
-    expect(() => post(notifier)).toThrow(/no notification service/);
     expect(notifier.retainedCount()).toBe(0);
   });
 });

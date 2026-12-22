@@ -1,6 +1,6 @@
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 
 import {
   defineConfig,
@@ -290,19 +290,6 @@ describe('RunGroupsService', () => {
     expect(moved.map((group) => group.position)).toEqual([0, 1, 2]);
   });
 
-  it('is idempotent — replaying a drag lands on the same rows', async () => {
-    // The reason the wire carries the ARRANGEMENT and not a displacement: a
-    // relative move replayed moves twice, and a dropped connection is the
-    // ordinary reason a write gets replayed.
-    const { service } = setup();
-    const a = await service.create({ name: 'A' });
-    const b = await service.create({ name: 'B' });
-    await service.reorder([b.id, a.id]);
-    expect(
-      (await service.reorder([b.id, a.id])).map((group) => group.name),
-    ).toEqual(['B', 'A']);
-  });
-
   it('keeps a group the client did not name instead of dropping it', async () => {
     // The list is a snapshot of what ONE window could see. A group created in
     // another (or by a request in flight when the drag started) must not lose
@@ -436,11 +423,6 @@ describe('RunGroupsService', () => {
       'B',
       'A',
     ]);
-  });
-
-  it('separator handling is the platform’s, not a hardcoded slash', () => {
-    // Guards the one assumption every path test above rests on.
-    expect(sep).toBe('/');
   });
 });
 

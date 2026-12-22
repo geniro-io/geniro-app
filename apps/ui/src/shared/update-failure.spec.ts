@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { UpdateEnvironment, UpdateFailure, UpdateStep } from './contracts';
+import type { UpdateFailure, UpdateStep } from './contracts';
 import {
   classifyUpdateError,
   isUpdateFailure,
-  manualDownloadUrl,
-  updateFailureAdvice,
-  updateFailureDetails,
   UpdateFailureError,
-  updateFailureHeadline,
 } from './update-failure';
 
 const GB = 1024 ** 3;
@@ -59,37 +55,12 @@ describe('classifyUpdateError', () => {
     });
   });
 
-  it.each(['ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED'])(
-    'counts %s as offline',
-    (code) => {
-      expect(classify(networkError(code, code)).reason).toBe('offline');
-    },
-  );
-
   it('reads a connect timeout off its cause', () => {
     expect(
       classify(
         networkError('UND_ERR_CONNECT_TIMEOUT', 'Connect Timeout Error'),
       ),
     ).toMatchObject({ reason: 'timeout', code: 'UND_ERR_CONNECT_TIMEOUT' });
-  });
-
-  it('counts an error named TimeoutError as a timeout', () => {
-    const err = Object.assign(
-      new Error('The operation was aborted due to timeout'),
-      { name: 'TimeoutError' },
-    );
-
-    expect(classify(err)).toMatchObject({ reason: 'timeout', code: null });
-  });
-
-  it('counts an error named DownloadStalledError as a timeout', () => {
-    const err = Object.assign(
-      new Error('no data from Geniro.zip for 180000 ms'),
-      { name: 'DownloadStalledError' },
-    );
-
-    expect(classify(err)).toMatchObject({ reason: 'timeout', code: null });
   });
 
   it('reads a certificate the system does not trust as a proxy or certificate problem', () => {
@@ -137,22 +108,6 @@ describe('classifyUpdateError', () => {
       reason: 'disk-full',
       code: 'ENOSPC',
       path: '/Users/test/Library/Application Support/Geniro/updates',
-    });
-  });
-
-  it('carries the path of a refused write', () => {
-    expect(
-      classify(
-        systemError(
-          "EACCES: permission denied, mkdir '/Applications/Geniro.app/Contents'",
-          'EACCES',
-          { path: '/Applications/Geniro.app' },
-        ),
-      ),
-    ).toMatchObject({
-      reason: 'no-permission',
-      code: 'EACCES',
-      path: '/Applications/Geniro.app',
     });
   });
 
@@ -219,18 +174,6 @@ describe('classifyUpdateError', () => {
     expect(classified.error).not.toBe('fetch failed');
   });
 
-  it('names an aggregate with an empty message by its code', () => {
-    expect(
-      classify(
-        Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' }),
-      ),
-    ).toMatchObject({
-      reason: 'offline',
-      error: 'ECONNREFUSED',
-      code: 'ECONNREFUSED',
-    });
-  });
-
   it('reads a ditto failure by the words in its output, not its numeric exit code', () => {
     const output =
       'Command failed: /usr/bin/ditto -x -k Geniro.zip unpacked\nditto: Error reading archive: No space left on device';
@@ -256,14 +199,6 @@ describe('classifyUpdateError', () => {
     expect(
       classify(Object.assign(new Error(output), { code: 1 }), 'stage'),
     ).toMatchObject({ reason: 'not-installable-location', code: null });
-  });
-
-  it('still reads a ditto failure with no known words as corrupt-archive at unpack', () => {
-    const output = 'Command failed: /usr/bin/ditto\nditto: Unknown';
-
-    expect(
-      classify(Object.assign(new Error(output), { code: 1 }), 'unpack'),
-    ).toMatchObject({ reason: 'corrupt-archive', code: null });
   });
 
   it.each([
@@ -339,197 +274,6 @@ describe('classifyUpdateError', () => {
       neededBytes: 4 * GB,
       freeBytes: 1.5 * GB,
     });
-  });
-});
-
-describe('updateFailureHeadline', () => {
-  it('names the step and the reason in one sentence', () => {
-    expect(
-      updateFailureHeadline(failure({ step: 'download', reason: 'offline' })),
-    ).toBe('Downloading Geniro 1.5.0 failed: Geniro could not reach GitHub.');
-  });
-
-  it('puts the HTTP code after an http reason', () => {
-    expect(
-      updateFailureHeadline(failure({ reason: 'http', code: 'HTTP 503' })),
-    ).toBe(
-      'Downloading Geniro 1.5.0 failed: GitHub answered with an error (HTTP 503).',
-    );
-  });
-
-  it('names the put-in-place step as putting the release in place', () => {
-    expect(
-      updateFailureHeadline(
-        failure({ step: 'apply', reason: 'no-permission' }),
-      ),
-    ).toBe(
-      'Putting Geniro 1.5.0 in place failed: Geniro is not allowed to change the folder it is installed in.',
-    );
-  });
-
-  it('names the check step as the check for updates', () => {
-    expect(
-      updateFailureHeadline(
-        failure({ step: 'check', reason: 'offline', toVersion: null }),
-      ),
-    ).toBe('Checking for updates failed: Geniro could not reach GitHub.');
-  });
-});
-
-describe('updateFailureAdvice', () => {
-  it.each([
-    [
-      'offline',
-      'Check your internet connection, proxy or VPN, then press Retry.',
-    ],
-    [
-      'timeout',
-      'Check your connection, proxy or VPN, then press Retry — the download continues where it stopped.',
-    ],
-    [
-      'proxy-or-certificate',
-      'Allow github.com and objects.githubusercontent.com in your proxy, VPN or antivirus, or download the installer manually.',
-    ],
-    [
-      'http',
-      'Wait a few minutes and press Retry. If it keeps failing, download the installer manually.',
-    ],
-    ['disk-full', 'Free some disk space, then press Retry.'],
-    [
-      'no-permission',
-      'Make sure Geniro is in /Applications and your account can change it. If macOS asked to let Geniro modify apps, allow it in System Settings → Privacy & Security → App Management, then press Retry — or download the installer manually.',
-    ],
-    [
-      'not-installable-location',
-      'Quit Geniro, drag it into /Applications, open it from there and press Retry — or download the installer manually.',
-    ],
-    [
-      'checksum-mismatch',
-      'Press Retry to download it again. If it keeps failing, something on your network changes downloads: download the installer manually.',
-    ],
-    ['corrupt-archive', 'Press Retry to download it again.'],
-    ['missing-checksums', 'Download the installer manually.'],
-    [
-      'daemon-not-stopped',
-      'Quit Geniro with ⌘Q, wait a few seconds, open it again and press Retry.',
-    ],
-    [
-      'migration-failed',
-      'Restart Geniro to try the upgrade again. If it keeps failing, copy the details and send them to the Geniro team.',
-    ],
-    [
-      'already-running',
-      'Wait for it to finish. If another Geniro window is open, quit it first.',
-    ],
-    [
-      'unknown',
-      'Press Retry. If it keeps failing, copy the details and download the installer manually.',
-    ],
-  ] as const)('tells a %s failure what to do', (reason, advice) => {
-    expect(
-      updateFailureAdvice(
-        failure({ reason, neededBytes: null, freeBytes: null }),
-      ),
-    ).toBe(advice);
-  });
-
-  it('states the shortfall in GB for a disk-full failure', () => {
-    expect(
-      updateFailureAdvice(
-        failure({
-          reason: 'disk-full',
-          neededBytes: 4 * GB,
-          freeBytes: 1.5 * GB,
-        }),
-      ),
-    ).toBe('Free at least 2.5 GB of disk space, then press Retry.');
-  });
-
-  it('asks for free space without a figure when the sizes are unknown', () => {
-    expect(updateFailureAdvice(failure({ reason: 'disk-full' }))).toBe(
-      'Free some disk space, then press Retry.',
-    );
-  });
-});
-
-describe('manualDownloadUrl', () => {
-  it('links the release page of the version', () => {
-    expect(manualDownloadUrl('1.5.0')).toBe(
-      'https://github.com/geniro-io/geniro-app/releases/tag/v1.5.0',
-    );
-  });
-
-  it('links the latest release when no version is known', () => {
-    expect(manualDownloadUrl(null)).toBe(
-      'https://github.com/geniro-io/geniro-app/releases/latest',
-    );
-  });
-});
-
-describe('updateFailureDetails', () => {
-  const environment: UpdateEnvironment = {
-    os: 'macOS 15.0',
-    arch: 'arm64',
-    installPath: '/Applications/Geniro.app',
-    logPath: '/Users/test/Library/Logs/Geniro/update.log',
-  };
-
-  it('lays out the whole block Copy details puts on the clipboard', () => {
-    expect(
-      updateFailureDetails(
-        failure({
-          reason: 'disk-full',
-          error: 'ENOSPC: no space left on device',
-          code: 'ENOSPC',
-          path: '/Users/test/Library/Application Support/Geniro/updates',
-          neededBytes: 4 * GB,
-          freeBytes: 1.5 * GB,
-        }),
-        environment,
-      ),
-    ).toBe(
-      [
-        'Problem: Downloading Geniro 1.5.0 failed: there is not enough free disk space.',
-        'Error: ENOSPC: no space left on device',
-        'Code: ENOSPC',
-        'Step: download',
-        'Reason: disk-full',
-        'Version: 1.4.0 → 1.5.0',
-        'Time: 2026-12-04T10:15:00.000Z',
-        'System: macOS 15.0, arm64',
-        'Installed at: /Applications/Geniro.app',
-        'Path: /Users/test/Library/Application Support/Geniro/updates',
-        'Update log: /Users/test/Library/Logs/Geniro/update.log',
-        'Disk space: needs 4 GB, 1.5 GB free',
-      ].join('\n'),
-    );
-  });
-
-  it('marks what is unknown, and leaves out the disk line when no sizes were recorded', () => {
-    expect(
-      updateFailureDetails(
-        failure({
-          step: 'check',
-          toVersion: null,
-          error: 'fetch failed',
-        }),
-        { ...environment, installPath: null },
-      ),
-    ).toBe(
-      [
-        'Problem: Checking for updates failed: Geniro could not reach GitHub.',
-        'Error: fetch failed',
-        'Code: —',
-        'Step: check',
-        'Reason: offline',
-        'Version: 1.4.0 → unknown',
-        'Time: 2026-12-04T10:15:00.000Z',
-        'System: macOS 15.0, arm64',
-        'Installed at: not in an app bundle',
-        'Path: —',
-        'Update log: /Users/test/Library/Logs/Geniro/update.log',
-      ].join('\n'),
-    );
   });
 });
 

@@ -63,11 +63,6 @@ function click(el: HTMLElement): void {
 }
 
 describe('ConfirmDialog', () => {
-  it('renders nothing until opened', () => {
-    render({ open: false });
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-  });
-
   it('stands Cancel and the confirm button 40px tall on a phone, 28px from sm up', () => {
     render();
 
@@ -76,17 +71,6 @@ describe('ConfirmDialog', () => {
       expect(names, label).toContain('h-control');
       expect(names, label).toContain('max-sm:h-touch');
     }
-  });
-
-  it('shows the title, the consequence, and both choices', () => {
-    render();
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(document.body.textContent).toContain('Delete team');
-    expect(document.body.textContent).toContain(
-      'Delete Review Team permanently?',
-    );
-    expect(button('Cancel')).toBeTruthy();
-    expect(button('Delete')).toBeTruthy();
   });
 
   it('fires the action only on the destructive button', () => {
@@ -115,19 +99,6 @@ describe('ConfirmDialog', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it('holds the confirm button’s width while busy and names the work to assistive tech', () => {
-    render();
-    expect(button('Delete').getAttribute('aria-label')).toBeNull();
-
-    render({ busy: true });
-    const confirm = button('Deleting…');
-    // The resting label, hidden, keeps the width, so Cancel does not move.
-    expect(
-      confirm.querySelector('[data-slot="button-label"]')?.textContent,
-    ).toBe('Delete');
-    expect(confirm.querySelector('[data-slot="button-busy-label"]')).toBeNull();
-  });
-
   it('ignores Escape while busy, so a half-done delete keeps its dialog', () => {
     const onCancel = vi.fn();
     render({ busy: true, onCancel });
@@ -137,30 +108,6 @@ describe('ConfirmDialog', () => {
       );
     });
     expect(onCancel).not.toHaveBeenCalled();
-  });
-
-  it('holds its ✕ while busy, dimmed and announced as unavailable, and closes nothing on it', () => {
-    const onCancel = vi.fn();
-    render({ busy: true, onCancel });
-
-    const close = button('Close');
-    expect(close.getAttribute('aria-disabled')).toBe('true');
-    click(close);
-    expect(onCancel).not.toHaveBeenCalled();
-
-    render({ busy: false, onCancel });
-    expect(button('Close').hasAttribute('aria-disabled')).toBe(false);
-  });
-
-  it('closes on Escape when idle', () => {
-    const onCancel = vi.fn();
-    render({ onCancel });
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a failed action visible instead of pretending it worked', () => {

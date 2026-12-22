@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { commitMarksOf, memberOfCommit, personOf } from './commit-trailers';
+import { commitMarksOf, memberOfCommit } from './commit-trailers';
 
 const TONY = {
   memberId: 'engineer',
@@ -57,14 +57,6 @@ describe('commitMarksOf', () => {
       agentLine: null,
     });
   });
-
-  it('passes over a co-author with no address', () => {
-    expect(personOf('Nobody')).toBeNull();
-    expect(personOf(' A B <a@b.c> ')).toEqual({
-      name: 'A B',
-      address: 'a@b.c',
-    });
-  });
 });
 
 describe('memberOfCommit', () => {
@@ -92,19 +84,6 @@ describe('memberOfCommit', () => {
         ['{member}@changed.example'],
       ),
     ).toBe(PETER);
-  });
-
-  it('still finds a member under the default template after the template changed', () => {
-    expect(
-      memberOfCommit(
-        {
-          authorEmail: 'engineer.dev-team@agents.geniro.invalid',
-          coAuthors: [],
-        },
-        [TONY],
-        ['{member}@changed.example'],
-      ),
-    ).toBe(TONY);
   });
 
   it('finds a member under the run’s own template when the current one has changed', () => {

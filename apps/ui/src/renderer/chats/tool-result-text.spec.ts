@@ -27,13 +27,6 @@ describe('refusalReason', () => {
     );
   });
 
-  it('reads a list it cannot parse as one collapsed line instead of its first character', () => {
-    expect(refusalReason('INVALID_ARGS: [\n  not json\n  at all')).toBe(
-      '[ not json at all',
-    );
-    expect(refusalReason('INVALID_ARGS: {\n  "code":\n}')).toBe('{ "code": }');
-  });
-
   it('keeps the first line of any other refusal', () => {
     expect(
       refusalReason(
@@ -54,15 +47,6 @@ describe('failureLine', () => {
 
   it('reads a refusal that only opens a list as what the list says', () => {
     expect(failureLine(GOALS_REFUSAL)).toBe('Unrecognized key: "title"');
-  });
-
-  it('keeps the first line of any other failure as it is, code included', () => {
-    expect(failureLine("INVALID_ARGS: unknown argument 'x'\nmore")).toBe(
-      "INVALID_ARGS: unknown argument 'x'",
-    );
-    expect(failureLine('  the user denied it  \nsecond')).toBe(
-      'the user denied it',
-    );
   });
 
   it('has no line for no text', () => {

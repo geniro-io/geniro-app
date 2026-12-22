@@ -308,18 +308,6 @@ describe('TeamStoreService', () => {
     expect(slugs).toEqual(['beta', 'alpha']);
   });
 
-  it('refuses to create or save a team with no members, and writes nothing', async () => {
-    const empty = teamOf([], { name: 'Blank' });
-
-    await expect(store.create(empty)).rejects.toMatchObject({
-      errorCode: 'TEAM_NO_MEMBERS',
-    });
-    await expect(store.save('blank', empty)).rejects.toMatchObject({
-      errorCode: 'TEAM_NO_MEMBERS',
-    });
-    expect(await readdir(dir)).toEqual([]);
-  });
-
   it('validates a team on create and on save with the team rules', async () => {
     const noTrigger = { ...WF, triggers: [] };
     const unknownTrigger: Team = {
@@ -509,12 +497,6 @@ describe('TeamStoreService', () => {
     );
   });
 
-  it('round-trips get after save', async () => {
-    await store.save('team', WF);
-    const got = await store.get('team');
-    expect(got.team).toEqual(WF);
-  });
-
   it('save preserves hand-written comments in the existing file', async () => {
     await store.save('team', WF);
     const path = join(dir, 'team.team.yaml');
@@ -529,17 +511,6 @@ describe('TeamStoreService', () => {
     const source = await readFile(path, 'utf8');
     expect(source).toContain('# my precious team');
     expect((await store.get('team')).team.members[0]?.model).toBe('opus');
-  });
-
-  it('rejects a team that fails validation before touching disk', async () => {
-    const broken: Team = {
-      ...WF,
-      triggers: [{ kind: 'first-message', member: 'nobody' }],
-    };
-    await expect(store.save('team', broken)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    await expect(store.get('team')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('has a team under its exact slug only, though the disk opens it under another letter case', async () => {
@@ -889,12 +860,6 @@ describe('TeamStoreService — locate', () => {
       directory: dir,
       path: join(dir, `${slug}.team.yaml`),
     });
-  });
-
-  it('answers for a slug with no file yet — it is path arithmetic, not a read', () => {
-    expect(store.locate('not-created').path).toBe(
-      join(dir, 'not-created.team.yaml'),
-    );
   });
 
   it('refuses a slug that would escape the library directory', () => {

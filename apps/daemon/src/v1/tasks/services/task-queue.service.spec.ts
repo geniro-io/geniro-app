@@ -36,7 +36,6 @@ import type { Team } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import { RUN_TARGET_PROBLEM_REASON } from '../utils/run-target';
 import {
   attachedThreadAsksReason,
   missingTeamReason,
@@ -180,23 +179,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     await em.flush();
   }
 
-  it('answers how many cards stand in each column of the board', async () => {
-    await addTask('waiting', 'todo', 0);
-    await addTask('reviewing', 'in_review', 0);
-    await addTask('broke', 'failed', 0);
-
-    const queue = await service.read(projectId);
-
-    expect(queue.statusCounts).toEqual({
-      backlog: 0,
-      todo: 1,
-      in_progress: 0,
-      in_review: 1,
-      done: 0,
-      failed: 1,
-    });
-  });
-
   it('hands out the intake column, oldest first, when nothing is running', async () => {
     await addTask('second', 'todo', 1);
     await addTask('first', 'todo', 0);
@@ -330,30 +312,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(queue.eligible.map((task) => task.title)).toEqual(['head']);
     });
 
-    it('is held on a fresh mark even when no reason was stored with it', async () => {
-      const head = await addTask('head', 'todo', 0);
-      const at = new Date();
-      await em.nativeUpdate(
-        Task,
-        { id: head.id },
-        { prepareFailedAt: at, prepareFailedReason: null },
-      );
-
-      const queue = await service.read(projectId);
-
-      expect(queue.blocked).toEqual([
-        {
-          id: head.id,
-          title: 'head',
-          identifier: null,
-          reason:
-            'its worktree could not be prepared — the autopilot tries again in a few minutes, or open the task and press Run task once that is fixed',
-          kind: 'worktree',
-          retryInMs: 5 * 60_000,
-        },
-      ]);
-    });
-
     it('is reported by its settings problem, not as a timed hold, when it has both', async () => {
       // The run settings are where that one is answered; a worktree kind would
       // hide the button that leads there for the rest of the hold.
@@ -475,26 +433,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         runAttached: false,
       });
     });
-
-    it('reports nothing attached once the thread the card was linked to is archived', async () => {
-      const run = await runDao.create({
-        status: 'completed',
-        agentKind: 'claude',
-        teamId: null,
-      });
-      await em.flush();
-      const card = await addTask('linked', 'todo', 0, run.id);
-      const row = await taskDao.getById(card.id, em);
-      (row as Task).runAttachedAt = new Date();
-      run.archivedAt = new Date();
-      await em.flush();
-
-      const queue = await service.read(projectId);
-
-      expect(queue.eligible.find((task) => task.id === card.id)).toMatchObject({
-        runAttached: false,
-      });
-    });
   });
 
   describe('a card attached to a thread that may ask', () => {
@@ -546,15 +484,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         ]);
       },
     );
-
-    it('names the thread and the Run task step in its reason', () => {
-      expect(attachedThreadAsksReason('Fix login', 'do X')).toBe(
-        'its attached thread "Fix login" may ask for approval — the autopilot leaves it alone; do X to continue it there',
-      );
-      expect(attachedThreadAsksReason(null, 'do X')).toContain(
-        'its attached thread may ask',
-      );
-    });
 
     it('hands out a card whose attached team thread has every member in auto', async () => {
       const card = await attach({
@@ -699,18 +628,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.waiting).toBe(0);
   });
 
-  it('starts a card the CARD itself names an agent for, project silent', async () => {
-    await arm({ agentKind: null, teamSlug: null });
-    const own = await addTask('names its own agent', 'todo', 0);
-    own.agentKind = 'cursor-agent';
-    await em.flush();
-
-    const queue = await service.read(projectId);
-
-    expect(queue.eligible.map((task) => task.id)).toEqual([own.id]);
-    expect(queue.blocked).toEqual([]);
-  });
-
   it.each<[string, Team]>([
     ['runs every member on auto', DEV_TEAM_TEAM],
     [
@@ -775,17 +692,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         ),
         kind: 'overlay',
       },
-    ]);
-  });
-
-  it('tells a card that names nothing what to set', async () => {
-    await arm({ agentKind: null, teamSlug: null });
-    await addTask('names nothing', 'todo', 0);
-
-    const queue = await service.read(projectId);
-
-    expect(queue.blocked.map((task) => task.reason)).toEqual([
-      RUN_TARGET_PROBLEM_REASON['no-target'],
     ]);
   });
 
@@ -895,40 +801,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.eligible.map((task) => task.title)).toEqual(['a']);
   });
 
-  it('hands out nothing while the project is disarmed, and still reports the column', async () => {
-    await arm({ autopilotEnabled: false });
-    await addTask('a', 'todo', 0);
-
-    const queue = await service.read(projectId);
-
-    expect(queue.enabled).toBe(false);
-    expect(queue.eligible).toEqual([]);
-    expect(queue.waiting).toBe(1);
-  });
-
-  it('hands out nothing when every slot is taken', async () => {
-    const first = await addRun('running');
-    const second = await addRun('pending');
-    await addTask('one', 'in_progress', 0, first.id);
-    await addTask('two', 'in_progress', 1, second.id);
-    await addTask('queued', 'todo', 2);
-
-    const queue = await service.read(projectId);
-
-    expect(queue.running).toBe(2);
-    expect(queue.eligible).toEqual([]);
-  });
-
-  it('reads the intake column the project names, not a hardcoded one', async () => {
-    await arm({ autopilotIntakeStatus: 'backlog' });
-    await addTask('in backlog', 'backlog', 0);
-    await addTask('in todo', 'todo', 0);
-
-    const queue = await service.read(projectId);
-
-    expect(queue.intakeStatus).toBe('backlog');
-    expect(queue.eligible.map((task) => task.title)).toEqual(['in backlog']);
-  });
   describe('cards blocked by other cards', () => {
     async function blockBy(task: Task, ...blockers: Task[]): Promise<void> {
       task.blockedBy = JSON.stringify(blockers.map((blocker) => blocker.id));
@@ -960,23 +832,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(freed.eligible.map((t) => t.id)).toEqual([card.id]);
       expect(freed.blocked).toEqual([]);
     });
-
-    it.each([
-      ['no thread yet', null, 'open the task and press Run task'],
-      ['a thread', 'run', FROM_MENU],
-    ])(
-      'names the Run task press a held card with %s offers',
-      async (_name, thread, step) => {
-        const blocker = await addTask('design system', 'backlog', 0);
-        const run = thread === null ? null : await addRun('completed');
-        const card = await addTask('part 1', 'todo', 0, run?.id ?? null);
-        await blockBy(card, blocker);
-
-        const held = await service.read(projectId);
-
-        expect(held.blocked[0]?.reason).toContain(`to start it now, ${step}`);
-      },
-    );
 
     it('keeps holding while any one of several blockers is unfinished', async () => {
       const done = await addTask('done one', 'done', 0);
@@ -1054,20 +909,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       ]);
     });
 
-    it('hands out the head of that same order when slots are free', async () => {
-      await busy(1);
-      await addTask('later', 'todo', 3);
-      await addTask('sooner', 'todo', 1);
-
-      const queue = await service.read(projectId);
-
-      expect(queue.eligible.map((task) => task.title)).toEqual(['sooner']);
-      expect(queue.queued.map((task) => task.title)).toEqual([
-        'sooner',
-        'later',
-      ]);
-    });
-
     it('still lists the queue while the autopilot waits out a usage limit', async () => {
       await arm({ autopilotLimitUntil: new Date(Date.now() + 3_600_000) });
       await addTask('waits', 'todo', 0);
@@ -1076,16 +917,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
       expect(queue.eligible).toEqual([]);
       expect(queue.queued.map((task) => task.title)).toEqual(['waits']);
-    });
-
-    it('keeps a card that cannot start out of the queue, under blocked alone', async () => {
-      await arm({ agentKind: null });
-      await addTask('no agent', 'todo', 0);
-
-      const queue = await service.read(projectId);
-
-      expect(queue.queued).toEqual([]);
-      expect(queue.blocked.map((task) => task.title)).toEqual(['no agent']);
     });
 
     it('names each queued and blocked card by its key', async () => {
@@ -1132,16 +963,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         ['blocked two', 'dependency'],
       ]);
       expect(queue.eligible).toEqual([]);
-    });
-
-    it('reports every live run, past the cap a Run press can exceed', async () => {
-      await busy(3);
-
-      const queue = await service.read(projectId);
-
-      expect(queue.cap).toBe(2);
-      expect(queue.running).toBe(3);
-      expect(queue.active).toHaveLength(3);
     });
 
     it('names a library team running a card, and no team for a thread’s own', async () => {

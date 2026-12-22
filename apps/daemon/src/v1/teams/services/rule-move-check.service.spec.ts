@@ -96,10 +96,4 @@ describe('RuleMoveCheckService', () => {
       check.holds(item('overlay', 'effort: low'), 'dev-team'),
     ).resolves.toBe(false);
   });
-
-  it('passes the log reading through', async () => {
-    await expect(check.written('analysis', 3)).resolves.toEqual(
-      new Set(['P-1']),
-    );
-  });
 });

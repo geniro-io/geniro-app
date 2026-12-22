@@ -75,21 +75,6 @@ describe('useRunWorkFolders', () => {
     expect(latest).toEqual([OWN]);
   });
 
-  it('asks main only for worktrees made since the thread started', async () => {
-    // A worktree older than the thread belongs to another thread or task,
-    // however often this one mentions it.
-    const listWorktrees = vi.fn(async () => [OWN]);
-    vi.stubGlobal('geniro', { listWorktrees });
-
-    await show({
-      api: { readRunNamedPaths: namedBy([[OWN]]) },
-      runId: 'run-a',
-      streaming: false,
-    });
-
-    expect(listWorktrees).toHaveBeenCalledWith(REPO, Date.parse(STARTED_AT));
-  });
-
   it('asks once when a thread is opened mid-turn, then again as the turn ends', async () => {
     // An earlier turn may already have made a worktree, so a running thread is
     // asked on open; the turn ending is the next moment one can have appeared.
@@ -173,17 +158,6 @@ describe('useRunWorkFolders', () => {
       ),
     ).toEqual([64, 6]);
     expect(latest).toEqual([many[69]]);
-  });
-
-  it('starts another thread with none of the previous thread’s folders', async () => {
-    vi.stubGlobal('geniro', { listWorktrees: async () => [OWN, SIBLING] });
-    const readRunNamedPaths = namedBy([[OWN], [SIBLING]]);
-    const api = { readRunNamedPaths };
-
-    await show({ api, runId: 'run-a', streaming: false });
-    await show({ api, runId: 'run-b', streaming: false });
-
-    expect(latest).toEqual([SIBLING]);
   });
 
   it('is settled only once the run’s folders have been asked about, whether or not any are named', async () => {

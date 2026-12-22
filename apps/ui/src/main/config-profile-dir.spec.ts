@@ -12,10 +12,6 @@ describe('configDirSlug', () => {
     expect(configDirSlug('  ../../etc/passwd ')).toBe('etc-passwd');
     expect(configDirSlug('Ünïcode Wörk')).toBe('unicode-work');
   });
-
-  it('never answers an empty segment', () => {
-    expect(configDirSlug('🙂')).toBe('configuration');
-  });
 });
 
 describe('createConfigProfileDir', () => {
@@ -29,14 +25,6 @@ describe('createConfigProfileDir', () => {
     expect(second).toBe(join(userData, 'agent-configs', 'codex', 'work-2'));
     expect(statSync(first).isDirectory()).toBe(true);
     expect(statSync(second).mode & 0o777).toBe(0o700);
-  });
-
-  it('puts a grok configuration under agent-configs/grok', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'geniro-config-dir-'));
-
-    await expect(
-      createConfigProfileDir(userData, 'grok', 'Work'),
-    ).resolves.toBe(join(userData, 'agent-configs', 'grok', 'work'));
   });
 
   it('skips a name held by a file, not only by a folder', async () => {

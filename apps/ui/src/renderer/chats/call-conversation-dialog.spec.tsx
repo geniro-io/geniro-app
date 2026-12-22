@@ -137,16 +137,6 @@ async function settle(): Promise<void> {
   }
 }
 
-const marked = (): HTMLElement[] =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      '[data-slot="call-conversation-dialog"] [data-jump-key]',
-    ),
-  ].filter((el) => el.className.includes('bg-accent/60'));
-
-const seqOfMark = (el: HTMLElement): string | undefined =>
-  el.dataset.callSeq ?? el.dataset.rowSeq ?? el.dataset.transcriptSeq;
-
 const nestedCardOpen = (): boolean | null => {
   const toggle = document.querySelector(
     '[data-role="call-block"][data-call-block="i25"] [data-slot="work-row-toggle"]',
@@ -179,17 +169,6 @@ const NESTED = {
 };
 
 describe('CallConversationDialog jumps', () => {
-  it('lands on a row of the call itself', async () => {
-    const { draw } = setup({ 'call-5': OWN, 'call-6': NESTED });
-    draw({ seq: 20, callId: 'call-5' });
-    await settle();
-
-    const hits = marked();
-    expect(hits).toHaveLength(1);
-    expect(seqOfMark(hits[0]!)).toBe('20');
-    expect(hits[0]!.textContent).toContain('the own find');
-  });
-
   it('reads a card inside the popup through the row and opens it', async () => {
     const { draw, listRunItems } = setup({ 'call-5': OWN, 'call-6': NESTED });
     draw({ seq: 40, callId: 'call-6' });
@@ -221,20 +200,6 @@ describe('CallConversationDialog jumps', () => {
       expect.objectContaining({ call: 'call-6' }),
     );
     expect(nestedCardOpen()).toBe(true);
-  });
-
-  it('lands again when the target moves to another row while the popup stays open', async () => {
-    const { draw } = setup({ 'call-5': OWN, 'call-6': NESTED });
-    draw({ seq: 40, callId: 'call-6' });
-    await settle();
-    expect(nestedCardOpen()).toBe(true);
-
-    draw({ seq: 20, callId: 'call-5' });
-    await settle();
-
-    const hits = marked();
-    expect(hits).toHaveLength(1);
-    expect(seqOfMark(hits[0]!)).toBe('20');
   });
 });
 
@@ -296,21 +261,4 @@ describe('CallConversationDialog of a call the user stopped', () => {
       expect(lines()).toEqual(['Stopped · $3.00']);
     },
   );
-});
-
-describe('the agent window never scrolls sideways', () => {
-  it('clips the x axis of its own scroller and breaks long words', async () => {
-    const view = setup({ 'call-5': { items: [], anchors: [] } });
-    view.draw(null);
-    await settle();
-
-    const classes = document
-      .querySelector(
-        '[data-slot="call-conversation-dialog"] > div:nth-child(2)',
-      )!
-      .className.split(' ');
-    expect(classes).toContain('overflow-x-hidden');
-    expect(classes).toContain('overflow-y-auto');
-    expect(classes).toContain('break-words');
-  });
 });

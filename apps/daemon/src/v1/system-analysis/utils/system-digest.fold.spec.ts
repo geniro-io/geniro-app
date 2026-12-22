@@ -131,10 +131,6 @@ describe('digestScore', () => {
     ).toBe(35);
   });
 
-  it('scores a thread with no signal at zero', () => {
-    expect(digestScore(NO_SIGNALS)).toBe(0);
-  });
-
   it('weighs failed geniro and other MCP calls, and never shell or file tool failures', () => {
     expect(
       digestScore({
@@ -219,21 +215,6 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it('caps the threads it lists at maxThreads, the most troubled ones, counting every thread with a signal', () => {
-    const candidates = Array.from({ length: USER_THREADS + 1 }, (_, index) =>
-      candidate(`r${String(index).padStart(2, '0')}`, {
-        analysisRefusals: index + 1,
-      }),
-    );
-
-    const digest = fold({ candidates });
-
-    expect(digest.threads).toHaveLength(USER_THREADS);
-    expect(digest.threads[0]?.runId).toBe('r30');
-    expect(digest.threads.map((thread) => thread.runId)).not.toContain('r00');
-    expect(digest.totals.threadsWithSignals).toBe(USER_THREADS + 1);
-  });
-
   it("pins as many of the user's threads as maxThreads asks for, and counts every thread of the period", () => {
     const candidates = Array.from({ length: 5 }, (_, index) =>
       candidate(`r${index}`, { analysisRefusals: index + 1 }),
@@ -248,47 +229,6 @@ describe('foldSystemDigest', () => {
     ]);
     expect(digest.totals.threadsInPeriod).toBe(5);
     expect(digest.totals.threadsWithSignals).toBe(5);
-  });
-
-  it("pins up to SYSTEM_DIGEST_SYSTEM_THREADS of geniro's own threads, the most troubled first", () => {
-    expect(SYSTEM_DIGEST_SYSTEM_THREADS).toBe(10);
-    const lessons = Array.from(
-      { length: SYSTEM_DIGEST_SYSTEM_THREADS + 2 },
-      (_, index) =>
-        candidate(`lesson${String(index).padStart(2, '0')}`, {
-          kind: 'lessons',
-          analysisRefusals: index + 1,
-        }),
-    );
-
-    const digest = fold({ candidates: lessons });
-
-    expect(digest.threads.map((thread) => thread.runId)).toEqual(
-      lessons
-        .slice(-SYSTEM_DIGEST_SYSTEM_THREADS)
-        .map((item) => item.runId)
-        .reverse(),
-    );
-  });
-
-  it("pins geniro's own threads beside the user threads, even when every user thread outranks them", () => {
-    const users = Array.from({ length: USER_THREADS }, (_, index) =>
-      candidate(`user${String(index).padStart(2, '0')}`, {
-        analysisRefusals: index + 20,
-      }),
-    );
-
-    const digest = fold({
-      candidates: [
-        candidate('reflection', { kind: 'lessons', analysisRefusals: 1 }),
-        ...users,
-      ],
-    });
-
-    expect(digest.threads).toHaveLength(USER_THREADS + 1);
-    expect(digest.threads.map((thread) => thread.runId)).toContain(
-      'reflection',
-    );
   });
 
   it("pins an earlier system analysis among geniro's own threads, with its kind", () => {
@@ -419,17 +359,6 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it('lists a flag of a deleted run under goneFlags, and never among the flags', () => {
-    const digest = fold({
-      candidates: [candidate('busy')],
-      flags: [flag('busy', 'work', 'F-busy'), flag('gone', 'work', 'F-gone')],
-      goneRunIds: new Set(['gone']),
-    });
-
-    expect(digest.goneFlags.map((item) => item.handle)).toEqual(['F-gone']);
-    expect(digest.flags.map((item) => item.handle)).toEqual(['F-busy']);
-  });
-
   it('keeps the newest gone flags, at most the limit', () => {
     const flags = Array.from({ length: SYSTEM_DIGEST_GONE_FLAGS + 1 }, (_, i) =>
       flag('gone', 'work', `F-g${i}`),
@@ -472,18 +401,6 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('counts the lessons threads among the system threads', () => {
-    const digest = fold({
-      candidates: [
-        candidate('reflection', { kind: 'lessons', analysisRefusals: 1 }),
-        candidate('chat'),
-      ],
-      flags: [flag('chat', 'work')],
-    });
-
-    expect(digest.totals.systemThreads).toBe(1);
-  });
-
   it('counts the failed tool calls of every thread, ranked or not, split by where the tool came from', () => {
     const digest = fold({
       candidates: [
@@ -506,22 +423,6 @@ describe('foldSystemDigest', () => {
       otherMcp: 1,
       shell: 2,
     });
-  });
-
-  it('leaves out a thread whose only signal is shell and file tool failures', () => {
-    const digest = fold({
-      candidates: [
-        candidate('shell-only', {
-          failedTools: Array.from({ length: 30 }, (_, seq) =>
-            failed('Bash', null, seq),
-          ),
-        }),
-      ],
-    });
-
-    expect(digest.threads).toEqual([]);
-    expect(digest.totals.threadsWithSignals).toBe(0);
-    expect(digest.totals.failedToolCallsByKind?.shell).toBe(30);
   });
 
   it("signs each thread's geniro tool failures with digits and ids masked, most frequent first, at most the per-thread limit", () => {

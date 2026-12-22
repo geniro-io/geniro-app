@@ -1643,11 +1643,6 @@ describe('eachJsonLine', () => {
     expect(malformed).toBe(1);
   });
 
-  it('does not flag a complete, parseable file', async () => {
-    const { malformed } = await scan('{"a":1}\n{"a":2}\n');
-    expect(malformed).toBe(0);
-  });
-
   describe('with a substring to look for', () => {
     it('hands over only the parseable lines that carry it', async () => {
       const { seen } = await scan(

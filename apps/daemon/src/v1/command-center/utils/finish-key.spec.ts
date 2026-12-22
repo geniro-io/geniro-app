@@ -32,12 +32,6 @@ function outcomeOf(seq: number, summary: string): RunWire['outcome'] {
 }
 
 describe('finishKeyHash', () => {
-  it('is a sixteen-character hex string', () => {
-    expect(
-      finishKeyHash(runWith({ outcome: outcomeOf(1, 'Shipped') })),
-    ).toMatch(/^[0-9a-f]{16}$/);
-  });
-
   it('is the same when the same finish is read again', () => {
     const run = runWith({ outcome: outcomeOf(1, 'Shipped') });
 

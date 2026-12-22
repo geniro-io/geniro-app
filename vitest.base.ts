@@ -16,6 +16,12 @@ import swc from 'unplugin-swc';
  */
 export const SUITE_TIMEZONE = 'America/Los_Angeles';
 
+/** `__GENIRO_COMMIT_TRAILERS` empty: inside a Geniro agent shell a spec's own commits would get that agent as co-author. */
+export const SUITE_ENV = {
+  TZ: SUITE_TIMEZONE,
+  __GENIRO_COMMIT_TRAILERS: '',
+};
+
 /** See `vitest.tmpdir.ts`: no suite leaves anything in the system temp directory. */
 export const SUITE_GLOBAL_SETUP = [
   resolve(import.meta.dirname, 'vitest.tmpdir.ts'),
@@ -23,7 +29,7 @@ export const SUITE_GLOBAL_SETUP = [
 
 export const defineBaseConfig = () => ({
   test: {
-    env: { TZ: SUITE_TIMEZONE },
+    env: SUITE_ENV,
     globalSetup: SUITE_GLOBAL_SETUP,
   },
   plugins: [

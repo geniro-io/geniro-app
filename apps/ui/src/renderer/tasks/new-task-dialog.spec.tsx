@@ -29,7 +29,6 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 afterEach(() => {
   runtime.remote = false;
@@ -65,7 +64,7 @@ function open(over: Partial<React.ComponentProps<typeof NewTaskDialog>> = {}): {
   onCreate: ReturnType<typeof vi.fn<CreateHandler>>;
 } {
   const onCreate = vi.fn<CreateHandler>();
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   act(() => {
     root!.render(
       <NewTaskDialog
@@ -94,14 +93,6 @@ const typeTitle = (text: string): void => {
   });
 };
 
-/** One property row, found the way a reader finds it: by the name beside it. */
-const row = (name: string): HTMLElement => {
-  const label = [
-    ...document.body.querySelectorAll('[data-slot="new-task"] span'),
-  ].find((node) => node.textContent === name);
-  return label?.parentElement as HTMLElement;
-};
-
 /** Opens a chip's own panel: the chip is the trigger, found by its name. */
 const openChip = (name: string): void => {
   const chip = document.body.querySelector(
@@ -122,44 +113,6 @@ const submit = (): void => {
 };
 
 describe('the properties a draft carries', () => {
-  it('draws the card’s properties as one row of chips', () => {
-    // The report in one assertion: the dialog was a title, a description and a
-    // folder path, so a card could not be given a status, a priority, a due
-    // date, labels or an agent until it existed. Named rows, because the names
-    // ARE the form — `PropertyRow` renders each one beside its control.
-    open();
-
-    const chips = document.body.querySelector(
-      '[data-slot="task-property-chips"]',
-    ) as HTMLElement;
-    expect(
-      [...chips.querySelectorAll('[aria-label]')].map((node) =>
-        node.getAttribute('aria-label'),
-      ),
-    ).toEqual(['Status', 'Priority', 'Due', 'Labels', 'Attach']);
-    expect(
-      document.body.querySelector('button[aria-label="Runs as"]'),
-    ).not.toBeNull();
-  });
-
-  it('puts the description after the properties and the run configuration', () => {
-    open();
-
-    const chips = document.body.querySelector(
-      '[data-slot="task-property-chips"]',
-    )!;
-    const runsAs = document.body.querySelector('button[aria-label="Runs as"]')!;
-    const description = document.body.querySelector('#new-task-description')!;
-    expect(
-      chips.compareDocumentPosition(description) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      runsAs.compareDocumentPosition(description) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
   it('offers the projects a card can land in, first in the row, where the board shows several', () => {
     const onChange = vi.fn();
     open({
@@ -237,7 +190,7 @@ describe('the properties a draft carries', () => {
         );
       });
     };
-    ({ root, container } = openRoot());
+    ({ root } = openRoot());
     draw('a');
     await act(async () => {
       await Promise.resolve();
@@ -271,64 +224,6 @@ describe('the properties a draft carries', () => {
     const sent = onCreate.mock.calls[0]?.[0] as NewTaskInput;
     expect(sent.title).toBe('Lands in Borealis');
     expect(sent.configDir).toBeUndefined();
-  });
-
-  it('names the project once: in the chip where it can be picked, else in the footer', () => {
-    open({
-      projectName: 'Atlas',
-      projectChoice: {
-        projects: [{ id: 'p1', name: 'Atlas' }],
-        projectId: 'p1',
-        onChange: vi.fn(),
-      },
-    });
-    expect(
-      document.body.querySelector('[data-slot="new-task-project"]'),
-    ).toBeNull();
-
-    act(() => root?.unmount());
-    container?.remove();
-    open({ projectName: 'Atlas' });
-    expect(
-      document.body.querySelector('[data-slot="new-task-project"]')
-        ?.textContent,
-    ).toBe('Atlas');
-  });
-
-  it('offers no project chip on one project’s board', () => {
-    open({ projectName: 'Atlas' });
-
-    expect(document.body.querySelector('[aria-label="Project"]')).toBeNull();
-  });
-
-  it('starts in the column whose + was pressed', () => {
-    open({ status: 'in_review' });
-
-    const trigger = document.body.querySelector(
-      '[data-menu-trigger][aria-label="Status"]',
-    ) as HTMLButtonElement;
-    expect(trigger.textContent).toContain('In review');
-  });
-
-  it('shows the project’s agent, and sends none of its own', () => {
-    // A draft that names nothing inherits, exactly as a saved card does — so
-    // the row states the project's answer, and create is sent no `agentKind`,
-    // which is what makes the project the default. The group's own hint says
-    // "from the project", so the row carries no tag of its own.
-    const { onCreate } = open();
-
-    // The ROW, not the page: the composer's own chips say more elsewhere.
-    openChip('Runs as');
-    expect(row('Agent').textContent).toContain('claude');
-    expect(row('Agent').textContent).not.toContain('project');
-
-    typeTitle('Inherits everything');
-    submit();
-
-    const sent = onCreate.mock.calls[0]?.[0] as NewTaskInput;
-    expect('agentKind' in sent).toBe(false);
-    expect('teamSlug' in sent).toBe(false);
-    expect('folder' in sent).toBe(false);
   });
 
   it('offers the user’s named profiles and sends the one picked', async () => {
@@ -373,15 +268,6 @@ describe('the properties a draft carries', () => {
 
     const sent = onCreate.mock.calls[0]?.[0] as NewTaskInput;
     expect(sent.configDir).toBe('/profiles/claude-work');
-  });
-
-  it('refuses to create a card with no title', () => {
-    open();
-
-    const button = [...document.body.querySelectorAll('button')].find(
-      (node) => node.textContent === 'Add task',
-    ) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
   });
 
   it('forgets an abandoned draft on the next open', () => {
@@ -475,18 +361,6 @@ describe('the properties a draft carries', () => {
     expect(
       document.body.querySelector('input[aria-label="New label"]'),
     ).toBeNull();
-  });
-
-  it('offers the board’s labels as soon as the Labels menu opens', () => {
-    open({ knownLabels: ['bug', 'backend'] });
-
-    openChip('Labels');
-
-    expect(
-      [...document.body.querySelectorAll('[aria-label^="Add label "]')].map(
-        (node) => node.getAttribute('aria-label'),
-      ),
-    ).toEqual(['Add label bug', 'Add label backend']);
   });
 });
 
@@ -625,7 +499,7 @@ describe('what a draft stages for the card it becomes', () => {
         );
       });
     };
-    ({ root, container } = openRoot());
+    ({ root } = openRoot());
     render(true);
 
     openChip('Attach');

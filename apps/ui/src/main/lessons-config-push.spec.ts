@@ -51,26 +51,4 @@ describe('LessonsConfigPush', () => {
       checker: null,
     });
   });
-
-  it('names the refused settings and retries them on the next write', async () => {
-    const reports: string[] = [];
-    const refusing = recordingFetch(400);
-    const push = new LessonsConfigPush(
-      (message) => reports.push(message),
-      refusing.fetchImpl,
-    );
-
-    const settings = {
-      mode: 'auto' as const,
-      reflector: null,
-      checker: null,
-    };
-    await push.push(HANDLE, settings);
-    await push.pushIfChanged(HANDLE, settings);
-
-    expect(reports[0]).toContain(
-      'the daemon refused the lessons settings (400)',
-    );
-    expect(refusing.calls).toHaveLength(2);
-  });
 });

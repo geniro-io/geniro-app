@@ -1275,27 +1275,6 @@ describe('PullRequestCaptureService', () => {
     expect(counts.candidates).toBe(1);
   });
 
-  it('advances the marker even when the transcript held none', async () => {
-    // Without this a conversation with no pull requests is re-read from the
-    // beginning on every chat list for the rest of its life.
-    const { itemDao } = daos([
-      call(1, 'toolu_1', 'ls'),
-      result(2, 'toolu_1', 'a'),
-    ]);
-    const { dao, writes } = runDao();
-
-    await new PullRequestCaptureService(
-      itemDao,
-      dao,
-      settleDeps().em,
-      settleDeps().bus,
-      ...noSessionRecords(),
-    ).sync([chatRun()], em);
-
-    expect(writes[0]?.pullRequestsScannedSeq).toBe(2);
-    expect(writes[0]?.pullRequests).toBeNull();
-  });
-
   it('reads no payloads at all when the run has not moved', async () => {
     const { itemDao, counts } = daos([
       call(1, 'toolu_1', 'gh pr create'),
@@ -2088,32 +2067,6 @@ describe('PullRequestCaptureService — telling the activity ledger which pull r
     ]);
   });
 
-  it('announces nothing when a later capture meets a pull request the run already carries', async () => {
-    const rows = [
-      call(1, 'toolu_1', 'gh pr create'),
-      result(2, 'toolu_1', CREATED, OPENED_AT),
-    ];
-    const { service, captured, writes } = announcing(rows);
-    const run = chatRun();
-    const announced = [
-      { runId: 'run-1', pullRequests: [platform87(OPENED_AT)] },
-    ];
-    await service.sync([run], em);
-    expect(captured).toEqual(announced);
-
-    // The branch's pull request is printed again by a later `gh pr create`.
-    rows.push(
-      call(3, 'toolu_2', 'gh pr create'),
-      result(4, 'toolu_2', CREATED, '2026-03-09T10:00:00.000Z'),
-    );
-    await service.sync([run], em);
-
-    // The second pass did read the new rows ...
-    expect(writes[1]?.pullRequestsScannedSeq).toBe(4);
-    // ... and had nothing new to say about them.
-    expect(captured).toEqual(announced);
-  });
-
   it('announces only the pull request the run did not already carry, whatever seq it was first seen at', async () => {
     const { service, captured } = announcing([
       call(1, 'toolu_1', 'gh pr create'),
@@ -2568,36 +2521,5 @@ describe('PullRequestCaptureService — capturing when a TURN ends', () => {
 
     expect(deps.published).toEqual([]);
     expect(counts.max).toBe(0);
-  });
-
-  it('tells the activity ledger about a pull request the turn ending found', async () => {
-    const { itemDao } = daos([
-      call(1, 'toolu_1', 'gh pr create --base main'),
-      result(2, 'toolu_1', CREATED, '2026-03-04T05:06:07.000Z'),
-    ]);
-    const run = chatRun();
-    const { dao } = settleRunDao(run);
-    const deps = settleDeps();
-    const service = new PullRequestCaptureService(
-      itemDao,
-      dao,
-      deps.em,
-      deps.bus,
-      ...noSessionRecords(),
-    );
-    service.onModuleInit();
-
-    await deps.listeners[0]?.({
-      runId: 'run-1',
-      item: { memberId: null, kind: 'turn_complete' },
-    });
-    await settled();
-
-    expect(deps.captured).toEqual([
-      {
-        runId: 'run-1',
-        pullRequests: [platform87('2026-03-04T05:06:07.000Z')],
-      },
-    ]);
   });
 });

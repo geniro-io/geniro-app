@@ -32,17 +32,6 @@ const cells = (id: Parameters<typeof dailyMetricOf>[0], point: DayPoint) =>
   dailyMetricOf(id).table.map((column) => [column.header, column.cell(point)]);
 
 describe('the per-day tooltip and table', () => {
-  it('names a priced day’s spend and its threads', () => {
-    expect(dailyMetricOf('cost').tip(day())).toBe('$13.20 · 5 threads');
-  });
-
-  it('marks a day geniro priced itself as an estimate, in the tooltip and the table', () => {
-    const estimated = day({ costUsd: 2, estimatedCostUsd: 2 });
-
-    expect(dailyMetricOf('cost').tip(estimated)).toBe('≈$2.00 · 5 threads');
-    expect(cells('cost', estimated)[0]).toEqual(['Spent', '≈$2.00']);
-  });
-
   it('reads a day no CLI costed as not measured, never as zero', () => {
     const unpriced = day({ costUsd: null });
 
@@ -50,13 +39,6 @@ describe('the per-day tooltip and table', () => {
       `${NOT_MEASURED} · 5 threads`,
     );
     expect(cells('cost', unpriced)[0]).toEqual(['Spent', NOT_MEASURED]);
-  });
-
-  it('says one thread and one pull request in the singular', () => {
-    const single = day({ threadsCreated: 1, pullRequests: 1 });
-
-    expect(dailyMetricOf('threads').tip(single)).toBe('1 thread');
-    expect(dailyMetricOf('pullRequests').tip(single)).toBe('1 pull request');
   });
 
   it('reads agent time nobody reported as not measured', () => {

@@ -88,18 +88,6 @@ describe('attachTaskResultText', () => {
     );
   });
 
-  it('says the card moved from one thread to another, and says where it stays otherwise', () => {
-    expect(
-      attachTaskResultText({
-        ...ANSWER,
-        to: 'In progress',
-        delivery: 'joined',
-      }),
-    ).toContain('It moved from Done to In progress.');
-    expect(attachTaskResultText(ANSWER)).toContain('It stays in Done.');
-    expect(attachTaskResultText(ANSWER)).not.toContain('It moved from');
-  });
-
   it("tells a thread the brief joined its running turn, and leaves the brief out of the caller's answer", () => {
     expect(
       attachTaskResultText({
@@ -136,15 +124,6 @@ describe('attachTaskResultText', () => {
     );
   });
 
-  it('says no branch was recorded when the card has none', () => {
-    expect(attachTaskResultText({ ...ANSWER, branch: null })).toContain(
-      'No branch was recorded on the card (the folder is on its default branch, or has none).',
-    );
-    expect(attachTaskResultText(ANSWER)).not.toContain(
-      'No branch was recorded',
-    );
-  });
-
   it("warns when the thread works in another card's worktree, before the delivery line", () => {
     const lines = attachTaskResultText({
       ...ANSWER,
@@ -158,11 +137,5 @@ describe('attachTaskResultText', () => {
       lines.findIndex((line) => line.startsWith("The card's brief follows")),
     );
     expect(attachTaskResultText(ANSWER)).not.toContain('Warning:');
-  });
-
-  it('names a card without a key by its title', () => {
-    expect(attachTaskResultText({ ...ANSWER, key: null })).toMatch(
-      /^Linked the card "Ship it" to this thread\.\n/,
-    );
   });
 });

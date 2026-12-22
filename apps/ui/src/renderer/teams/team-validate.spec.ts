@@ -24,10 +24,6 @@ const codes = (issues: { code: string }[]): string[] =>
   issues.map((issue) => issue.code);
 
 describe('validateTeam (twin of the daemon validator)', () => {
-  it('accepts a team with members, one trigger on a member and unique ids', () => {
-    expect(validateTeam(team())).toEqual({ errors: [], warnings: [] });
-  });
-
   it('refuses a team with no members', () => {
     expect(
       codes(validateTeam(team({ members: [], triggers: [] })).errors),

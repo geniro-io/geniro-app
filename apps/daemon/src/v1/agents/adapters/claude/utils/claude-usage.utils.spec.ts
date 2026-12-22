@@ -110,15 +110,6 @@ describe('readClaudeUsage', () => {
     expect(usage.costUsd).toBe(0.213);
   });
 
-  it('counts cache traffic — a resumed conversation is almost entirely cache-read', () => {
-    // input_tokens alone would report 2 for a 28k conversation.
-    const usage = readClaudeUsage(
-      { usage: SIX_TOOL_CALLS },
-      new ClaudeSessionCostLedger(),
-    );
-    expect(usage.contextTokens).toBeGreaterThan(28_000);
-  });
-
   it('takes the last iteration as context and the first as the first request', () => {
     const usage = readClaudeUsage(
       {

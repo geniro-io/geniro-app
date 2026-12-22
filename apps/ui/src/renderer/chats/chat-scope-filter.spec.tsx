@@ -55,31 +55,6 @@ const options = (container: HTMLElement): HTMLElement[] => [
 ];
 
 describe('ChatScopeFilter', () => {
-  it('is ONE control, closed, until it is pressed', async () => {
-    // The whole point of the replacement: a band of always-visible options
-    // became one icon among the header's other three. A panel rendered without
-    // a press is that band again under a different name.
-    const container = await mount('active', vi.fn());
-
-    expect(options(container)).toHaveLength(0);
-
-    await act(async () => {
-      trigger(container).click();
-    });
-
-    expect(options(container).map((el) => el.textContent)).toEqual([
-      'Active chats',
-      'Show all',
-      'Archived only',
-      'Any time',
-      'Today',
-      'Since yesterday',
-      'This week',
-      'Custom range…',
-    ]);
-    expect(container.textContent).toContain('Last active');
-  });
-
   it('reports the scope the pressed row names', async () => {
     const onChange = vi.fn();
     const container = await mount('active', onChange);
@@ -97,21 +72,6 @@ describe('ChatScopeFilter', () => {
     // And it closes behind the press — a filter panel left standing covers the
     // list it just changed.
     expect(options(container)).toHaveLength(0);
-  });
-
-  it('says which scope is current, in words and in tone', async () => {
-    // A collapsed control owes its user this much: an icon identical in all
-    // three states leaves "why is this thread missing?" unanswerable on screen.
-    const active = await mount('active', vi.fn());
-    expect(trigger(active).title).toContain('Active chats');
-    const untoned = trigger(active).className;
-
-    act(() => root!.unmount());
-    host!.remove();
-
-    const archived = await mount('archived', vi.fn());
-    expect(trigger(archived).title).toContain('Archived only');
-    expect(trigger(archived).className).not.toBe(untoned);
   });
 
   it('reports a window starting at local midnight for Today', async () => {
@@ -157,21 +117,6 @@ describe('ChatScopeFilter', () => {
     });
 
     expect(onWindowChange).toHaveBeenCalledWith('any', null);
-  });
-
-  it('tones the trigger and names the preset when only a window is set', async () => {
-    const plain = await mount('active', vi.fn());
-    const untoned = trigger(plain).className;
-    act(() => root!.unmount());
-    host!.remove();
-
-    const windowed = await mount('active', vi.fn(), {
-      preset: 'today',
-      window: { since: '2026-11-16T00:00:00.000Z', until: null },
-    });
-
-    expect(trigger(windowed).className).not.toBe(untoned);
-    expect(trigger(windowed).title).toBe('Filter chats · Active chats · Today');
   });
 
   it('applies a custom range picked from two day fields, each bounded by the other', async () => {

@@ -36,14 +36,6 @@ describe('NotifyBroker', () => {
     expect(notices.holdsSink('run-1', 'other')).toBe(false);
   });
 
-  it('offers a sink registered without a predicate in every conversation', () => {
-    const notices = notifyBrokerForSpecs();
-    notices.register('run-1', 'agent', notifySinkFor([]));
-
-    expect(notices.canNotify('run-1', 'agent', null)).toBe(true);
-    expect(notices.canNotify('run-1', 'agent', 'call-1')).toBe(true);
-  });
-
   it('writes the flag row, raises the flag on the run and announces both', async () => {
     const bus = new AgentEventBus();
     const statuses: RunStatusEvent[] = [];

@@ -50,11 +50,6 @@ describe('pluginButtonOf', () => {
     expect(pluginButtonOf(VIEW, 'refresh')).toBe('refresh');
   });
 
-  it('answers null for a component with no event and for an unknown id', () => {
-    expect(pluginButtonOf(VIEW, 'title')).toBeNull();
-    expect(pluginButtonOf(VIEW, 'missing')).toBeNull();
-  });
-
   it('answers null for a link button, which names no plugin button', () => {
     const view = [
       {

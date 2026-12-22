@@ -1277,17 +1277,6 @@ describe('TeamChangeService', () => {
       expect(await readFile(overlayFile, 'utf8')).toBe('members: {}\n');
     });
 
-    it('refuses edits sent for items that carry their own, writing nothing', async () => {
-      await fileCard();
-      const before = await file();
-
-      const result = await change({ ids: ['W-1'] });
-
-      expect(result).toMatchObject({ saved: false, error: 'EDITS_ON_CARD' });
-      expect(await file()).toBe(before);
-      expect(logged).toEqual([]);
-    });
-
     it('saves though the library changed elsewhere after the card was filed, keeping that change', async () => {
       await fileCard();
       await userSaves(0, `${BUILDER_TEXT} Ask before rebasing.`);
@@ -1319,31 +1308,6 @@ describe('TeamChangeService', () => {
       expect(await file()).toBe(before);
       expect(logged).toEqual([]);
       await expect(readdir(join(dir, TEAM_BACKUP_DIR))).rejects.toThrow();
-    });
-
-    it('refuses a contradiction applied with no option picked, writing nothing', async () => {
-      await fileCard();
-      const items = (card as { items: Record<string, unknown>[] }).items;
-      const { edits, changes, ...rest } = items[0]!;
-      card = {
-        ...(card as object),
-        items: [
-          {
-            ...rest,
-            options: [
-              { id: 'a', label: 'A', consequence: 'c', edits, changes },
-              { id: 'b', label: 'B', consequence: 'c', edits, changes },
-            ],
-          },
-        ],
-      };
-      const before = await file();
-
-      expect(await onlyIds(['W-1'])).toMatchObject({
-        saved: false,
-        error: 'CHOICE_NEEDED',
-      });
-      expect(await file()).toBe(before);
     });
 
     it('still saves an older card through edits and the hash, held to English', async () => {

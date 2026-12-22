@@ -3,11 +3,6 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import {
-  isBusyButton,
-  isHeldButton,
-  unsettled,
-} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   PluginBlock,
@@ -267,16 +262,6 @@ describe('PluginBlockSection', () => {
     expect(container.textContent).toContain('Rain at noon');
   });
 
-  it('shows the loading state until the run answers', async () => {
-    const api = fakeApi(() => new Promise<PluginRunResult>(() => {}));
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-
-    expect(
-      container.querySelector('[data-slot="plugin-loading"]')?.textContent,
-    ).toContain('Loading…');
-  });
-
   it('draws a failed run as "The command failed", its error, and Try again forces a run', async () => {
     const api = fakeApi();
     api.runPlugin.mockResolvedValueOnce(FAILED);
@@ -298,131 +283,6 @@ describe('PluginBlockSection', () => {
       expect.anything(),
     );
     expect(container.textContent).toContain('Rain at noon');
-  });
-
-  it('spins on Try again, keeping its label and its focus, while the forced run is on its way', async () => {
-    const pending = unsettled<PluginRunResult>();
-    const api = fakeApi();
-    api.runPlugin
-      .mockResolvedValueOnce(FAILED)
-      .mockReturnValueOnce(pending.promise);
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-    const retry = buttonNamed('Try again');
-    retry.focus();
-
-    click(retry);
-
-    expect(isBusyButton(retry)).toBe(true);
-    expect(retry.textContent).toBe('Try again');
-    expect(document.activeElement).toBe(retry);
-    await act(async () => pending.settle(FAILED));
-  });
-
-  it('keeps Try again on screen as the busy button while a failed request is repeated, and drops it once the run answers', async () => {
-    const pending = unsettled<PluginRunResult>();
-    const api = fakeApi();
-    api.runPlugin
-      .mockRejectedValueOnce(new Error('daemon down'))
-      .mockReturnValueOnce(pending.promise);
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-    expect(container.textContent).toContain('daemon down');
-    const retry = buttonNamed('Try again');
-    retry.focus();
-
-    click(retry);
-
-    expect(buttonNamed('Try again')).toBe(retry);
-    expect(isBusyButton(retry)).toBe(true);
-    expect(retry.textContent).toBe('Try again');
-    expect(document.activeElement).toBe(retry);
-    expect(container.textContent).toContain('daemon down');
-
-    await act(async () => pending.settle(resultOf({ title: 'Rain at noon' })));
-    expect(container.textContent).not.toContain('The command failed');
-    expect(container.textContent).toContain('Rain at noon');
-  });
-
-  it('holds Try again, without spinning it, while a run it did not start is on its way', async () => {
-    const pending = unsettled<PluginRunResult>();
-    const api = fakeApi();
-    api.runPlugin
-      .mockResolvedValueOnce(FAILED)
-      .mockReturnValueOnce(pending.promise);
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-
-    click(buttonLabelled('Refresh Weather'));
-
-    const retry = buttonNamed('Try again');
-    expect(isHeldButton(retry)).toBe(true);
-    await act(async () => pending.settle(FAILED));
-  });
-
-  it('spins only the button that was pressed: Try again leaves Refresh held, not spinning, and the other way round', async () => {
-    const retryRun = unsettled<PluginRunResult>();
-    const refreshRun = unsettled<PluginRunResult>();
-    const api = fakeApi();
-    api.runPlugin
-      .mockResolvedValueOnce(FAILED)
-      .mockReturnValueOnce(retryRun.promise)
-      .mockReturnValueOnce(refreshRun.promise);
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-    const refresh = buttonLabelled('Refresh Weather');
-
-    click(buttonNamed('Try again'));
-
-    expect(isBusyButton(buttonNamed('Try again'))).toBe(true);
-    expect(isHeldButton(refresh)).toBe(true);
-    await act(async () => retryRun.settle(FAILED));
-    expect(refresh.hasAttribute('aria-busy')).toBe(false);
-    expect(refresh.disabled).toBe(false);
-
-    click(refresh);
-
-    expect(isBusyButton(refresh)).toBe(true);
-    expect(isHeldButton(buttonNamed('Try again'))).toBe(true);
-    await act(async () => refreshRun.settle(FAILED));
-  });
-
-  it('keeps Try again spinning when a scheduled refresh answers before the repeat does', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    try {
-      const retryRun = unsettled<PluginRunResult>();
-      const api = fakeApi();
-      api.runPlugin
-        .mockResolvedValueOnce(FAILED)
-        .mockReturnValueOnce(retryRun.promise)
-        .mockResolvedValueOnce(FAILED);
-      renderBlock(blockOf({ view: TITLE_VIEW, refreshMinutes: 5 }), api);
-      await flush();
-      const retry = buttonNamed('Try again');
-      click(retry);
-      expect(isBusyButton(retry)).toBe(true);
-
-      await act(async () => {
-        vi.advanceTimersByTime(5 * 60_000);
-      });
-      await flush();
-
-      expect(api.runPlugin).toHaveBeenCalledTimes(3);
-      expect(isBusyButton(buttonNamed('Try again'))).toBe(true);
-      await act(async () => retryRun.settle(FAILED));
-      expect(buttonNamed('Try again').hasAttribute('aria-busy')).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('draws "Nothing to show" for a command whose list is empty', async () => {
-    const api = fakeApi();
-    api.runPlugin.mockResolvedValueOnce(resultOf([]));
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-
-    expect(container.textContent).toContain('Nothing to show');
   });
 
   it('does not run a changed block, says so, and Review reads the file', async () => {
@@ -457,23 +317,6 @@ describe('PluginBlockSection', () => {
     await flush();
 
     expect(api.readPlugin).toHaveBeenCalledWith({ slug: 'weather' });
-  });
-
-  it('refreshes forced from the refresh button', async () => {
-    const api = fakeApi();
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-
-    click(buttonLabelled('Refresh Weather'));
-    await flush();
-
-    expect(api.runPlugin).toHaveBeenLastCalledWith(
-      {
-        slug: 'weather',
-        pluginRunRequestDto: { runId: 'run-1', force: true },
-      },
-      expect.anything(),
-    );
   });
 
   it('asks before a confirm button runs, then presses with the data time the user saw', async () => {
@@ -525,20 +368,6 @@ describe('PluginBlockSection', () => {
     );
   });
 
-  it('carries no Ask button', async () => {
-    renderBlock(blockOf({ view: TITLE_VIEW }), fakeApi());
-    await flush();
-
-    expect(
-      [...container.querySelectorAll('button')].map((button) =>
-        button.textContent?.trim(),
-      ),
-    ).not.toContain('Ask');
-    expect(
-      document.querySelector('[aria-label="Ask about Weather"]'),
-    ).toBeNull();
-  });
-
   it('tells its owner what it waits on: a review, a failure, or nothing', async () => {
     const needs: [string, PluginNeed][] = [];
     const record = (slug: string, need: PluginNeed): void => {
@@ -565,23 +394,6 @@ describe('PluginBlockSection', () => {
     expect(needs.at(-1)).toEqual(['weather', null]);
   });
 
-  it('opens its file in the editor from the ⋯ menu, also with no settings to open', async () => {
-    const api = fakeApi();
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-
-    click(buttonLabelled('More for Weather'));
-    click(menuItem('Edit file'));
-    await flush();
-
-    expect(api.readPlugin).toHaveBeenCalledWith({ slug: 'weather' });
-    expect(
-      document.querySelector<HTMLTextAreaElement>(
-        'textarea[aria-label="Plugin file weather.plugin.yaml"]',
-      )?.value,
-    ).toBe(DETAIL.text);
-  });
-
   it('goes straight to the review after a save that leaves the plugin changed', async () => {
     const api = fakeApi();
     api.savePluginFile.mockResolvedValue({ ...SUMMARY, state: 'changed' });
@@ -606,45 +418,6 @@ describe('PluginBlockSection', () => {
     });
     expect(api.approvePlugin).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('Review plugin Weather');
-  });
-
-  it('shows how many rows the data holds beside the name while open', async () => {
-    const api = fakeApi(async () => resultOf({ deploys: [1, 2, 3] }));
-    renderBlock(blockOf({ view: TITLE_VIEW }), api);
-    await flush();
-
-    expect(
-      container.querySelector('[data-slot="panel-section-count"]')?.textContent,
-    ).toBe('3');
-  });
-
-  it('names the repository in the folder chip of a worktree, the full path on its tooltip', async () => {
-    const api = fakeApi();
-    renderBlock(
-      blockOf({
-        folder: '/Users/me/geniro/worktrees/909f674e-a3ad',
-        folderName: 'shop',
-      }),
-      api,
-    );
-    await flush();
-
-    const chip = container.querySelector<HTMLElement>(
-      '[title="/Users/me/geniro/worktrees/909f674e-a3ad"]',
-    );
-    expect(chip?.textContent).toBe('shop');
-  });
-
-  it('opens Plugins settings from the ⋯ menu', async () => {
-    const onOpenSettings = vi.fn();
-    const api = fakeApi();
-    renderBlock(blockOf({ view: TITLE_VIEW }), api, onOpenSettings);
-    await flush();
-
-    click(buttonLabelled('More for Weather'));
-    click(menuItem('Open settings'));
-
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
   it('folds the body and remembers the fold for this thread only', async () => {

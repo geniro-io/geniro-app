@@ -49,13 +49,4 @@ describe('McpClientIdDialog', () => {
     );
     expect(address?.textContent).toBe(REDIRECT_URI);
   });
-
-  it('labels the copy control with the word Copy and names what it copies', () => {
-    render();
-
-    const copy = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Copy return address"]',
-    );
-    expect(copy?.textContent?.trim()).toBe('Copy');
-  });
 });

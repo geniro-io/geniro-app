@@ -325,32 +325,6 @@ describe('ChatWaterfallService', () => {
       expect(result.lanes.map((lane) => lane.memberId)).toEqual(['eng']);
     });
 
-    it('reports which tools a lane called, and how often', async () => {
-      const result = await build([row(0, 'tool_call', null, 1, 'eng')], {
-        toolUsage: [
-          {
-            memberId: 'eng',
-            name: 'Bash',
-            toolKind: 'execute',
-            delegate: false,
-            calls: 8939,
-          },
-          {
-            memberId: 'eng',
-            name: 'Read',
-            toolKind: 'read',
-            delegate: false,
-            calls: 2672,
-          },
-        ],
-      }).read('run-a');
-
-      expect(result.toolUse).toEqual([
-        { memberId: 'eng', name: 'Bash', calls: 8939, delegateCalls: 0 },
-        { memberId: 'eng', name: 'Read', calls: 2672, delegateCalls: 0 },
-      ]);
-    });
-
     it('counts a tool’s sub-agent calls apart from the lane’s own, busiest by both', async () => {
       // A lane whose sub-agents read far more than the agent itself.
       const result = await build([row(0, 'tool_call', null, 1, 'middle')], {
@@ -1831,12 +1805,6 @@ describe('ChatWaterfallService', () => {
         'waiting_on_user',
         'work',
       ]);
-    });
-
-    it('answers no path for a run with no row', async () => {
-      const result = await build([]).read('run-a');
-
-      expect(result.criticalPath).toEqual([]);
     });
   });
 

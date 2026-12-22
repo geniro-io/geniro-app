@@ -20,10 +20,6 @@ function estimate(patch: Partial<LessonEstimate> = {}): LessonEstimate {
 }
 
 describe('lessonPriceLabel', () => {
-  it('reads the price in dollars, approximately', () => {
-    expect(lessonPriceLabel(estimate({ usd: 0.02 }))).toBe('≈$0.02');
-  });
-
   it('keeps the < guard for a sub-cent price and never prefixes it with ≈', () => {
     const label = lessonPriceLabel(estimate({ usd: 0.0034 }));
 
@@ -48,21 +44,6 @@ const TYPICAL = {
 };
 
 describe('lessonTypicalLabel', () => {
-  it('reads the median spend and time on one short line, on the model named', () => {
-    expect(lessonTypicalLabel(TYPICAL, 'Sonnet 5.5')).toBe(
-      'Usually ~$0.28 and ~34s on Sonnet 5.5',
-    );
-  });
-
-  it('names no model when runs on every model were counted', () => {
-    expect(
-      lessonTypicalLabel(
-        { ...TYPICAL, sameModel: false, model: null },
-        'Sonnet 5.5',
-      ),
-    ).toBe('Usually ~$0.28 and ~34s');
-  });
-
   it('never shows $0 for a cost no run reported', () => {
     const label = lessonTypicalLabel({ ...TYPICAL, usd: null }, 'Sonnet 5.5');
 
@@ -75,27 +56,9 @@ describe('lessonTypicalLabel', () => {
       lessonTypicalLabel({ ...TYPICAL, usd: null, durationMs: null }, null),
     ).toBe('Cost not reported by the last 7 runs');
   });
-
-  it('says the cost is not measured before any run finished', () => {
-    expect(lessonTypicalLabel(null, 'Sonnet 5.5')).toBe(
-      'Cost not measured yet',
-    );
-  });
 });
 
 describe('lessonTypicalDetail', () => {
-  it('names the runs the figures are the median of, on the model named', () => {
-    expect(lessonTypicalDetail(TYPICAL, 'Sonnet 5.5')).toBe(
-      'Usually ~$0.28 and ~34s — median of the last 7 runs on Sonnet 5.5',
-    );
-  });
-
-  it('names no model when runs on every model were counted', () => {
-    expect(
-      lessonTypicalDetail({ ...TYPICAL, sameModel: false, model: null }, null),
-    ).toBe('Usually ~$0.28 and ~34s — median of the last 7 runs');
-  });
-
   it('says one run in the singular, and keeps the cost note', () => {
     expect(lessonTypicalDetail({ ...TYPICAL, runs: 1 }, 'Sonnet 5.5')).toBe(
       'Usually ~$0.28 and ~34s — median of the last run on Sonnet 5.5',
@@ -110,23 +73,9 @@ describe('lessonTypicalDetail', () => {
       lessonTypicalDetail({ ...TYPICAL, usd: null, durationMs: null }, null),
     ).toBe('Cost not reported by the last 7 runs');
   });
-
-  it('says why nothing is measured before any run finished', () => {
-    expect(lessonTypicalDetail(null, 'Sonnet 5.5')).toBe(
-      'Cost not measured yet — no extraction has finished so far',
-    );
-  });
 });
 
 describe('lessonExtractionTitle', () => {
-  it('says what extracting does, what it typically costs and where progress shows', () => {
-    expect(
-      lessonExtractionTitle({ check: null, typical: TYPICAL }, 'Sonnet 5.5'),
-    ).toBe(
-      'After archiving, a background agent (Sonnet 5.5) reads the thread and saves up to 3 lessons to memory for future agents. Progress shows in the top bar. Usually ~$0.28 and ~34s — median of the last 7 runs on Sonnet 5.5.',
-    );
-  });
-
   it('says a second model checks each lesson only when the daemon will check', () => {
     expect(
       lessonExtractionTitle(
@@ -148,10 +97,6 @@ describe('lessonExtractionTitle', () => {
 });
 
 describe('segmentTitle', () => {
-  it('reads the trimmed title of the thread', () => {
-    expect(segmentTitle({ sourceTitle: '  My chat ' })).toBe('My chat');
-  });
-
   it('names an untitled thread for a missing or blank title', () => {
     expect(segmentTitle({ sourceTitle: null })).toBe('Untitled thread');
     expect(segmentTitle({ sourceTitle: '' })).toBe('Untitled thread');

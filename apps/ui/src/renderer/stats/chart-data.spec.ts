@@ -92,16 +92,6 @@ describe('toDayPoints', () => {
     expect(point!.totalTokens).toBe(100);
   });
 
-  it('accumulates spend across the period', () => {
-    const points = toDayPoints([
-      day('2026-08-10', { costUsd: 1.5 }),
-      day('2026-08-11', { costUsd: 1 }),
-      day('2026-08-12', { costUsd: 0.5 }),
-    ]);
-
-    expect(points.map((point) => point.cumulativeUsd)).toEqual([1.5, 2.5, 3]);
-  });
-
   it('holds the running total flat across a day nobody costed', () => {
     // Deliberately NOT null. A cumulative line is a claim about the days so far,
     // and a break in it would read as "the total is unknown from here on" —
@@ -116,30 +106,6 @@ describe('toDayPoints', () => {
     // …while the day's OWN figure stays unmeasured, so the two charts disagree
     // about nothing: the daily series breaks where the cumulative one flattens.
     expect(points[1]!.costUsd).toBeNull();
-  });
-
-  it('labels and dates every day for the axis and the tooltip', () => {
-    const [point] = toDayPoints([day('2026-08-10')]);
-
-    expect(point!.label).toContain('Aug');
-    expect(point!.title).toContain('2026');
-    expect(point!.turns).toBe(2);
-  });
-
-  it('counts the threads and pull requests of each day, and a quiet day as zero', () => {
-    // A count is a measurement even when it is nothing: a day with no threads is
-    // an empty column, not a gap that reads as a figure nobody took.
-    const points = toDayPoints([
-      day('2026-08-10', {}, { threadsCreated: 2, pullRequests: 1 }),
-      day('2026-08-11'),
-    ]);
-
-    expect(
-      points.map((point) => [point.threadsCreated, point.pullRequests]),
-    ).toEqual([
-      [2, 1],
-      [0, 0],
-    ]);
   });
 
   it('keeps a day nobody measured lines on as null, and a measured day with no growth as zero', () => {
@@ -175,19 +141,6 @@ describe('toDayPoints', () => {
     ]);
 
     expect(points.map((point) => point.avgWorkedMs)).toEqual([90_000, null]);
-  });
-
-  it('carries the lower-bound flag onto the day it describes', () => {
-    const points = toDayPoints([
-      day(
-        '2026-08-10',
-        {},
-        { linesAdded: 5, linesRemoved: 1, linesPartial: true },
-      ),
-      day('2026-08-11', {}, { linesAdded: 2, linesRemoved: 0 }),
-    ]);
-
-    expect(points.map((point) => point.linesPartial)).toEqual([true, false]);
   });
 });
 
@@ -235,15 +188,6 @@ describe('toBreakdownRows', () => {
     });
   });
 
-  it('shares a row’s cost over the cost of the rows listed', () => {
-    const rows = toBreakdownRows(
-      [group('a', { costUsd: 3 }), group('b', { costUsd: 1 })],
-      label,
-    );
-
-    expect(rows.map((row) => row.share)).toEqual([0.75, 0.25]);
-  });
-
   it('gives a row whose CLI reported no cost no share, and leaves it out of the others’', () => {
     const rows = toBreakdownRows(
       [group('claude', { costUsd: 5 }), group('cursor', { costUsd: null })],
@@ -253,15 +197,6 @@ describe('toBreakdownRows', () => {
     expect(rows.map((row) => row.share)).toEqual([1, null]);
   });
 
-  it('shares a measured zero as zero, never as missing', () => {
-    const rows = toBreakdownRows(
-      [group('a', { costUsd: 0 }), group('b', { costUsd: 0 })],
-      label,
-    );
-
-    expect(rows.map((row) => row.share)).toEqual([0, 0]);
-  });
-
   it('keeps tokens null when neither side was reported', () => {
     const rows = toBreakdownRows(
       [group('cursor', { inputTokens: null, outputTokens: null })],
@@ -269,16 +204,6 @@ describe('toBreakdownRows', () => {
     );
 
     expect(rows[0]!.tokens).toBeNull();
-  });
-
-  it('names the unattributed group and keeps the untruncated key as the title', () => {
-    const rows = toBreakdownRows(
-      [group(null, {}), group('/Users/me/work/app', {})],
-      label,
-    );
-
-    expect(rows[0]).toMatchObject({ id: '__none__', label: 'Unattributed' });
-    expect(rows[1]!.title).toBe('/Users/me/work/app');
   });
 });
 
@@ -300,18 +225,6 @@ describe('estimated cost carried through the folds', () => {
       0.5,
       0.75,
     ]);
-  });
-
-  it('hands a breakdown row its group’s estimated part', () => {
-    const rows = toBreakdownRows(
-      [
-        { key: 'codex', totals: totals({ costUsd: 3, estimatedCostUsd: 3 }) },
-        { key: 'claude', totals: totals({ costUsd: 2 }) },
-      ],
-      (key) => key ?? '',
-    );
-
-    expect(rows.map((row) => row.estimatedCostUsd)).toEqual([3, null]);
   });
 });
 

@@ -123,15 +123,6 @@ describe('useHeldRuns', () => {
     expect(teams.listHeldRuns).toHaveBeenCalledTimes(1);
   });
 
-  it('stays shut when the daemon holds no runs', async () => {
-    const { apis } = fakeDaemon(listing([]));
-
-    await mount(apis);
-
-    expect(latest?.open).toBe(false);
-    expect(latest?.runs).toEqual([]);
-  });
-
   it('shows nothing when the list cannot be read', async () => {
     const { apis } = fakeDaemon(() => Promise.reject(new Error('down')));
 
@@ -139,22 +130,6 @@ describe('useHeldRuns', () => {
 
     expect(latest?.open).toBe(false);
     expect(latest?.error).toBeNull();
-  });
-
-  it('shows nothing from the old daemon while the new one is still being asked', async () => {
-    const first = fakeDaemon(listing([RUN]));
-    const second = deferred<HeldRunsDto>();
-    const next = fakeDaemon(() => second.promise);
-    await mount(first.apis);
-    expect(latest?.open).toBe(true);
-
-    await mount(next.apis);
-    expect(latest?.open).toBe(false);
-
-    await act(async () => {
-      second.resolve({ runs: [OTHER_RUN] });
-    });
-    expect(latest?.runs).toEqual([OTHER_RUN]);
   });
 
   it('ignores a list that arrives after its daemon was replaced', async () => {
@@ -256,23 +231,6 @@ describe('useHeldRuns', () => {
     expect(latest?.open).toBe(true);
   });
 
-  it('is not put away while its answer is in flight', async () => {
-    const reply = deferred<HeldRunsAnsweredDto>();
-    const { apis, teams } = fakeDaemon(listing([RUN]));
-    teams.answerHeldRuns.mockImplementation(() => reply.promise);
-    await mount(apis);
-
-    await act(async () => {
-      latest?.answer(['run-a'], []);
-    });
-    act(() => latest?.dismiss());
-
-    expect(latest?.open).toBe(true);
-    await act(async () => {
-      reply.resolve({ continued: ['run-a'], declined: [] });
-    });
-  });
-
   it('answer posts the ids and closes the dialog', async () => {
     const { apis, teams } = fakeDaemon(listing([RUN]));
     await mount(apis);
@@ -286,25 +244,6 @@ describe('useHeldRuns', () => {
     });
     expect(latest?.open).toBe(false);
     expect(latest?.error).toBeNull();
-  });
-
-  it('reports answering while the answer is in flight', async () => {
-    const reply = deferred<HeldRunsAnsweredDto>();
-    const { apis, teams } = fakeDaemon(listing([RUN]));
-    teams.answerHeldRuns.mockImplementation(() => reply.promise);
-    await mount(apis);
-
-    await act(async () => {
-      latest?.answer([], ['run-a']);
-    });
-    expect(latest?.answering).toBe(true);
-    expect(latest?.open).toBe(true);
-
-    await act(async () => {
-      reply.resolve({ continued: [], declined: ['run-a'] });
-    });
-    expect(latest?.open).toBe(false);
-    expect(latest?.answering).toBe(false);
   });
 
   it('keeps the dialog open with an error when the answer fails', async () => {

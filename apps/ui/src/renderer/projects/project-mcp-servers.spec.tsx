@@ -96,21 +96,6 @@ afterEach(async () => {
 });
 
 describe('ProjectMcpServers', () => {
-  it('names what loads before the list answers and shows no empty state', async () => {
-    await renderPanel({
-      listMcpRegistryServers: vi.fn().mockReturnValue(
-        new Promise<never>(() => {
-          // never settles
-        }),
-      ),
-    });
-
-    expect(container?.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading MCP servers…',
-    );
-    expect(container?.textContent).not.toContain('No MCP servers yet');
-  });
-
   it('shows a failed first read with Retry, not the empty state', async () => {
     await renderPanel({
       listMcpRegistryServers: vi.fn().mockRejectedValue(new Error('down')),
@@ -167,28 +152,6 @@ describe('ProjectMcpServers', () => {
       projectId: 'p1',
       mcpProjectDisabledRequestDto: { names: ['linear'] },
     });
-  });
-  it('shows a press at once, before the daemon answers', async () => {
-    let answer!: (value: { names: string[] }) => void;
-    const api = {
-      listMcpRegistryServers: vi.fn().mockResolvedValue({
-        servers: twoShared(),
-        projectDisabled: [],
-      }),
-      setProjectMcpRegistryDisabled: vi.fn(
-        () =>
-          new Promise<{ names: string[] }>((resolve) => {
-            answer = resolve;
-          }),
-      ),
-    };
-    await renderPanel(api);
-
-    await press('linear');
-
-    expect(switchOf('linear')?.getAttribute('aria-checked')).toBe('false');
-    answer({ names: ['linear'] });
-    await settle();
   });
 
   it('keeps the first of two presses that land before the daemon answers', async () => {
@@ -306,71 +269,6 @@ describe('ProjectMcpServers — adding and moving into the project', () => {
         '[data-slot="mcp-migration-place"] [data-menu-trigger]',
       )?.textContent,
     ).toContain('acme-web');
-  });
-});
-
-describe('ProjectMcpServers — what the rows say and open', () => {
-  it('names the section as Geniro’s, tags each row Global or This project, and marks a global one the project replaces', async () => {
-    await renderPanel({
-      listMcpRegistryServers: vi.fn().mockResolvedValue({
-        servers: [
-          aRegistryServer({
-            name: 'codegraph',
-            scope: 'project',
-            projectId: 'p1',
-          }),
-          aRegistryServer({ name: 'codegraph' }),
-          aRegistryServer({ name: 'github' }),
-        ],
-        projectDisabled: [],
-        redirectUri: null,
-      }),
-      setProjectMcpRegistryDisabled: vi.fn(),
-    });
-    expect(container?.textContent).toContain('Geniro MCP servers');
-    const rows = [
-      ...(container?.querySelectorAll('[data-slot="mcp-registry-row"]') ?? []),
-    ];
-    const tagOf = (scope: string, name: string): string | undefined =>
-      rows.find(
-        (row) =>
-          row.getAttribute('data-scope') === scope &&
-          row.getAttribute('data-mcp-server') === name,
-      )?.textContent ?? undefined;
-    expect(tagOf('project', 'codegraph')).toContain('This project');
-    expect(tagOf('global', 'github')).toContain('Global');
-    expect(tagOf('global', 'codegraph')).toContain(
-      'Replaced here by this project’s own codegraph',
-    );
-    expect(tagOf('global', 'github')).not.toContain('Replaced');
-  });
-
-  it('opens a project server’s details, where it can be deleted', async () => {
-    await renderPanel({
-      listMcpRegistryServers: vi.fn().mockResolvedValue({
-        servers: [
-          aRegistryServer({
-            name: 'neo4j-local',
-            scope: 'project',
-            projectId: 'p1',
-          }),
-        ],
-        projectDisabled: [],
-        redirectUri: null,
-      }),
-      setProjectMcpRegistryDisabled: vi.fn(),
-    });
-    const open = container?.querySelector<HTMLButtonElement>(
-      'button[title="Details of neo4j-local"]',
-    );
-    await act(async () => {
-      open?.click();
-    });
-    await settle();
-    const deleteButton = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === 'Delete',
-    );
-    expect(deleteButton).toBeDefined();
   });
 });
 

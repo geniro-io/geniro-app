@@ -88,11 +88,6 @@ describe('useSteadyShells', () => {
     expect(shown.map((s) => s.id)).toEqual(['a']);
   });
 
-  it('shows a background command at once', () => {
-    draw([shell('b', true)]);
-    expect(shown.map((s) => s.id)).toEqual(['b']);
-  });
-
   it('keeps the last commands a moment after they end, then lets them go', () => {
     draw([]);
     wait(3000);

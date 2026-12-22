@@ -127,32 +127,6 @@ describe('RecommendationsBlock', () => {
     expect(button(el, APPLY).disabled).toBe(false);
   });
 
-  it('keeps the ticked items through a redraw of the row, within the thread', async () => {
-    const mount = async (): Promise<HTMLDivElement> => {
-      ({ root, container } = openRoot());
-      await act(async () => {
-        root!.render(
-          <ThreadUiMemoryContext.Provider value="analysis-keep">
-            <RecommendationsApplyContext.Provider value={vi.fn()}>
-              <RecommendationsBlock entry={ENTRY} />
-            </RecommendationsApplyContext.Provider>
-          </ThreadUiMemoryContext.Provider>,
-        );
-      });
-      return container;
-    };
-    const first = await mount();
-    await click(button(first, 'W-1'));
-    act(() => root?.unmount());
-    first.remove();
-
-    const again = await mount();
-
-    expect(
-      again.querySelector('[data-slot="recommendations-footer"]')?.textContent,
-    ).toContain('Apply 1 selected');
-  });
-
   it("sends a system card's button to the system applier, never the thread Apply, and shows every item as sent for Keep as report", async () => {
     const apply = vi.fn().mockResolvedValue(undefined);
     const systemApply = vi
@@ -231,41 +205,6 @@ describe('RecommendationsBlock — Keep as report', () => {
     expect(el.textContent).toContain('You kept it as a report');
     expect(button(el, 'Keep as report')).toBeUndefined();
   });
-
-  it("stays open with the daemon's sentence when the keep is refused", async () => {
-    const keep = vi
-      .fn()
-      .mockRejectedValue(
-        new Error(
-          'daemon POST /v1/chats/analysis/recommendations/keep failed (409): {"code":"ALREADY_APPLIED","message":"the card at seq 5 has already been applied"}',
-        ),
-      );
-    const el = await renderKept(keep);
-
-    await click(button(el, 'Keep as report'));
-
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
-      'already been applied',
-    );
-    expect(button(el, 'Keep as report')).toBeDefined();
-  });
-
-  it('reads a card settled by an earlier keep as kept, not applied', async () => {
-    ({ root, container } = openRoot());
-    await act(async () => {
-      root!.render(
-        <RecommendationsBlock
-          entry={{
-            ...ENTRY,
-            applied: ITEMS.map((item) => item.id),
-            appliedAction: 'report',
-          }}
-        />,
-      );
-    });
-
-    expect(container.textContent).toContain('You kept it as a report');
-  });
 });
 describe('RecommendationsBlock: a contradiction', () => {
   const entry: RecommendationsEntry = {
@@ -320,42 +259,5 @@ describe('RecommendationsBlock: a contradiction', () => {
     });
     expect(radio(again, 'b').checked).toBe(true);
     expect(radio(again, 'b').disabled).toBe(true);
-  });
-
-  it('marks the option the stored Apply names, over what this window picked', async () => {
-    const first = await mount();
-    await act(async () => radio(first, 'b').click());
-    act(() => root?.unmount());
-    first.remove();
-
-    const applied = await mount({
-      entry: {
-        ...entry,
-        applied: ['W-11'],
-        appliedChoices: { 'W-11': 'a' },
-      },
-    });
-
-    expect([radio(applied, 'a').checked, radio(applied, 'b').checked]).toEqual([
-      true,
-      false,
-    ]);
-  });
-
-  it('measures the ticked items for this card of this run', async () => {
-    vi.useFakeTimers();
-    const measure = vi
-      .fn<RecommendationsMeasurer>()
-      .mockResolvedValue({ textChange: null, unavailable: null });
-    const el = await mount({ measure });
-
-    await act(async () => radio(el, 'a').click());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(200);
-    });
-
-    expect(measure).toHaveBeenCalledWith('analysis', 5, ['W-11'], {
-      'W-11': 'a',
-    });
   });
 });

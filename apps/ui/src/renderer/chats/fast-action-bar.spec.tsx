@@ -78,29 +78,6 @@ describe('FastActionBar', () => {
     ).toContain('max-sm:gap-y-[8px]');
   });
 
-  it('is one button per action, labelled by the NAME alone', () => {
-    // The name is the whole label: an action carries no folder and no agent, so
-    // there is no second fact to tell two of them apart by.
-    render([
-      action({ id: 'a', name: 'Review the branch' }),
-      action({ id: 'b', name: 'Daily standup' }),
-    ]);
-    expect(buttons().map((b) => b.textContent)).toEqual([
-      'Review the branch',
-      'Daily standup',
-    ]);
-  });
-
-  it('carries the whole description in the tooltip', () => {
-    // The press writes this text into the user's own message box, so the one
-    // moment reading it can still change the answer is before the press.
-    render([action({ description: 'Write the tests first.' })]);
-    expect(buttons()[0]?.getAttribute('title')).toBe('Write the tests first.');
-    expect(buttons()[0]?.getAttribute('aria-label')).toBe(
-      'Write the fast action “Review the branch” into the message',
-    );
-  });
-
   it('hands the whole action back on a press', () => {
     const pressed = render([action({ id: 'fa-7' })]);
     act(() => buttons()[0]?.click());

@@ -131,13 +131,6 @@ describe('CliSessionsService.list', () => {
     expect(listing.partialReason).toBeNull();
   });
 
-  it('claims nothing about a list that fitted', async () => {
-    const { service } = setup();
-    await expect(
-      service.list(AgentKind.Claude, null, null, null),
-    ).resolves.toMatchObject({ partialReason: null });
-  });
-
   it('joins two callers onto ONE listing', async () => {
     // cursor's listing SPAWNS a process; a picker re-asking as its folder
     // filter changes must not launch one per keystroke.

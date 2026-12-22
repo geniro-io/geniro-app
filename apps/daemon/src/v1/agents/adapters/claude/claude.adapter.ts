@@ -304,6 +304,7 @@ import {
   type ClaudeAllowedMcpServer,
   claudeSettingsArgs,
 } from './utils/claude-settings.utils';
+import { ClaudeCodeModeNotice } from './utils/claude-start-refusal.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
 import {
   sweepStaleTurnSystemPrompts,
@@ -3213,7 +3214,8 @@ export class ClaudeAdapter extends AgentAdapter {
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
     if (input.promptCacheWarmup !== true) {
-      return (obj) => this.mapMessage(obj);
+      const codeModeNotice = new ClaudeCodeModeNotice();
+      return (obj) => codeModeNotice.onMessage(obj, this.mapMessage(obj));
     }
     const prices = this.costLedger.prices;
     const ledger = new ClaudeSessionCostLedger(prices);

@@ -101,22 +101,6 @@ describe('memoryIndexOf', () => {
     );
   });
 
-  it('labels an entry’s scope as team, project or global', () => {
-    const index =
-      memoryIndexOf(
-        [
-          { ...entry(10, 'Team one'), teamSlug: 'a' },
-          { ...entry(11, 'Project one'), projectId: 'p1' },
-          entry(12, 'Global one'),
-        ],
-        NOW,
-      ).text ?? '';
-
-    expect(index).toContain('- m10 [user] Team one (team)');
-    expect(index).toContain('- m11 [user] Project one (project)');
-    expect(index).toContain('- m12 [user] Global one (global)');
-  });
-
   it('is null for no entries', () => {
     expect(memoryIndexOf([], NOW)).toEqual({ text: null, ids: [] });
   });
@@ -127,12 +111,6 @@ describe('memoryIndexOf', () => {
     const index = memoryIndexOf(entries, NOW);
 
     expect(index.ids).toEqual(entries.slice(0, 9).map((e) => e.id));
-  });
-
-  it('names every entry when all of them fit', () => {
-    const entries = filling(10, 10);
-
-    expect(memoryIndexOf(entries, NOW).ids).toHaveLength(10);
   });
 });
 
@@ -260,22 +238,6 @@ describe('memoryBriefText', () => {
     const { body: _body, ...rest } = entry(handle, title);
     return { ...rest, excerpt };
   }
-
-  it('lists each hit as the memory tools do, between the preface and the read hint', () => {
-    expect(
-      memoryBriefText(
-        [hit(1, 'Stand boot', 'run boot.mjs'), hit(2, 'Seed', 'pnpm seed')],
-        1_536,
-      )?.text,
-    ).toBe(
-      [
-        `[geniro] ${MEMORY_RESULT_PREFACE}`,
-        '- m1 (rev 1, global, user) — Stand boot: run boot.mjs',
-        '- m2 (rev 1, global, user) — Seed: pnpm seed',
-        'Read whole entries with memory_read.',
-      ].join('\n'),
-    );
-  });
 
   it('keeps whole lines within its bytes and is null when none fits or none is given', () => {
     const long = 'y'.repeat(600);

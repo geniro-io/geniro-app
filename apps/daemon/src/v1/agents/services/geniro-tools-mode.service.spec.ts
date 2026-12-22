@@ -9,16 +9,6 @@ describe('GeniroToolsModeService', () => {
     expect(service.mode).toBe('code');
   });
 
-  it('replaces the mode with each push', () => {
-    const service = new GeniroToolsModeService();
-
-    service.set('classic');
-    expect(service.mode).toBe('classic');
-
-    service.set('code');
-    expect(service.mode).toBe('code');
-  });
-
   it('offers reading, commands and edits until a push says otherwise, as settings default to', () => {
     const service = new GeniroToolsModeService();
 

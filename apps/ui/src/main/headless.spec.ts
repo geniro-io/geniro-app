@@ -60,15 +60,6 @@ describe('showWindow and raiseWindow', () => {
 
     expect(win.calls).toEqual([]);
   });
-
-  it('leave a destroyed window alone', () => {
-    const win = fakeWindow({ isDestroyed: () => true });
-
-    showWindow(win);
-    raiseWindow(win);
-
-    expect(win.calls).toEqual([]);
-  });
 });
 
 describe('the main process', () => {

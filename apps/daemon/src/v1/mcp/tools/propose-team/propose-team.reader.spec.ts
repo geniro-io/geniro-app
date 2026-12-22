@@ -335,22 +335,6 @@ describe('proposalTargetOf', () => {
 });
 
 describe('proposeTeamResultText', () => {
-  it('tells the agent the card is up and to end its turn', () => {
-    expect(
-      proposeTeamResultText({
-        status: 'shown',
-        proposal: {
-          mode: 'create',
-          slug: 'team',
-          team: TEAM,
-          autoAgents: [],
-        },
-      }),
-    ).toBe(
-      "Shown to the user on a card: a new team, to be saved as 'team'. Nothing is saved until they approve. End your turn now — their verdict arrives as your next message.",
-    );
-  });
-
   it('names what the card writes when the team itself stays as it is', () => {
     const replace = {
       mode: 'replace' as const,

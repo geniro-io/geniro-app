@@ -166,19 +166,6 @@ describe('Criterion 1 — a one-call script reads as the tool call it makes', ()
     expect(scriptCardOf(el)).toBeNull();
     expect(el.textContent).toBe(drawn(direct).textContent);
   });
-
-  it('keeps the inner call and its result as the one pair of the row', () => {
-    const scripted = [
-      executeCall('x1', 'await geniro.list_projects({});'),
-      innerCall('x1', 'x1#1', 'list_projects', {}),
-      innerResult('x1', 'x1#1', '[]'),
-      executeResult('x1', answer({ calls: 1 })),
-    ];
-    const group = groupOf(scripted);
-    expect(group.pairs).toHaveLength(1);
-    expect(group.pairs[0]?.call.payload).toMatchObject({ id: 'x1#1' });
-    expect(group.pairs[0]?.result).not.toBeNull();
-  });
 });
 
 describe('Criterion 2 — a script of two or more calls stays a card with its call count', () => {

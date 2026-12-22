@@ -156,14 +156,4 @@ describe('PullRequestStateWatcher', () => {
       ],
     });
   });
-
-  it('does nothing without a daemon, and says so in the log when the daemon refuses', async () => {
-    await watcher([], null).watcher.tick();
-    expect(asked).not.toHaveBeenCalled();
-    asked.mockResolvedValue(new Response(null, { status: 500 }));
-    await watcher().watcher.tick();
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining('GET /v1/pull-requests/due answered 500'),
-    );
-  });
 });

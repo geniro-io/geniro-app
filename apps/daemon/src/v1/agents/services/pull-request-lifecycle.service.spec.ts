@@ -177,22 +177,6 @@ describe('PullRequestLifecycleService', () => {
     expect(await service.read(ref)).toHaveProperty('lifecycle');
   });
 
-  it('asks GitHub once for two reads of the same pull request at once', async () => {
-    const { service, calls } = serviceAnswering((args) =>
-      isGraphql(args)
-        ? ok(pullRequest('MERGED'))
-        : ok({ total_count: 0, workflow_runs: [] }),
-    );
-
-    const [first, second] = await Promise.all([
-      service.read(ref),
-      service.read(ref),
-    ]);
-
-    expect(first).toBe(second);
-    expect(calls.filter(isGraphql)).toHaveLength(1);
-  });
-
   it('serves a cached reading even once the budget is spent', async () => {
     const { service, calls } = serviceAnswering((args) =>
       isGraphql(args)

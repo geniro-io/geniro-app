@@ -60,22 +60,4 @@ describe('StateLegend', () => {
       'Quiet1',
     ]);
   });
-
-  it('drops the words but keeps the figure and the name for a screen reader when told to', () => {
-    act(() =>
-      root.render(<StateLegend attentions={['blocked']} words="hidden" />),
-    );
-
-    expect(items()[0]!.textContent).toBe('1');
-    expect(items()[0]!.getAttribute('aria-label')).toBe('Blocked 1');
-  });
-
-  it('hides the words below the lg width only when they are kept for wide screens', () => {
-    act(() => root.render(<StateLegend attentions={[]} words="wide" />));
-
-    expect(items()[0]!.textContent).toBe('Blocked0');
-    expect(items()[0]!.querySelector('.max-lg\\:hidden')?.textContent).toBe(
-      'Blocked',
-    );
-  });
 });

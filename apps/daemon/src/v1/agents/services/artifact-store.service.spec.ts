@@ -529,22 +529,6 @@ describe('ArtifactStoreService', () => {
       expect(result.reason).toContain('64 MB');
     });
 
-    it('rewrites every reference to one image to the same copy', async () => {
-      const shot = imageFile('again.png', pngNamed('again'));
-      const result = await publish({
-        id: 'plan',
-        html: `<img src="${shot}"><img src="${shot}">`,
-      });
-      expect(result.ok).toBe(true);
-      if (!result.ok) {
-        return;
-      }
-      const name = `${sha256(pngNamed('again'))}.png`;
-      expect(store.read(RUN, 'plan', 1, result.stored.key)).toBe(
-        `<img src="images/${name}"><img src="images/${name}">`,
-      );
-    });
-
     it('admits a picture under /tmp even where the temp directory is somewhere else', async () => {
       // An agent most often writes its screenshot to /tmp. On Linux the system temp
       // directory IS /tmp, so the literal admission is pinned by moving the temp

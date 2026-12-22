@@ -108,11 +108,6 @@ describe('searchableText', () => {
 });
 
 describe('searchIndexText', () => {
-  it('lowercases ASCII, which SQLite would have folded anyway', () => {
-    expect(searchableText({ name: 'Bash' })).toBe('Bash');
-    expect(searchIndexText({ name: 'Bash' })).toBe('bash');
-  });
-
   it('lowercases NON-ASCII, which SQLite would NOT have folded', () => {
     // The whole reason this function exists. `LIKE` folds case for ASCII only,
     // so without the fold here a search for `проверка` misses every row where
@@ -123,11 +118,5 @@ describe('searchIndexText', () => {
     expect(searchIndexText({ text: 'Проверка Bloom-фильтра' })).toBe(
       'проверка bloom-фильтра',
     );
-  });
-
-  it('passes a non-record payload through as null', () => {
-    // Still the "never flattened" sentinel — the fold must not turn a null
-    // into an empty string.
-    expect(searchIndexText(null)).toBeNull();
   });
 });

@@ -59,7 +59,7 @@ The root `AGENTS.md` → _Constraints_ states the rule; this file holds each all
 
 10. **An MCP server the user added to Geniro** (`apps/daemon/src/v1/mcp-registry/`; user decisions): a server in Geniro's own registry, added in Settings or moved from a CLI's config, at whatever address the user gave it — loopback and private addresses included.
 
-- Reached only for an agent's call in a turn (the gateway, `geniro_<name>`, or `mcp.<name>` in a script) or the user's press (Check, and the check a Move, a Copy key or a new key typed in its panel starts), never on a timer.
+- Reached only for an agent's call in a turn (the gateway, `geniro_<name>`, or `mcp.<name>` in a script) or the user's press (Check, and the check a Move, a Copy key or a new key typed in its panel starts), never on a timer. One exception (user decision 2026-12-22): a remote server whose last connection got no answer is tried again by itself at most five times, with growing pauses over about nine minutes and only while its last outcome stays no answer (`utils/silent-server-retries.ts`, `.claude/rules/mcp-registry.md`).
 - Only a server whose file equals its approved copy connects; a changed file connects nothing until reviewed.
 - Each request carries that server's own values from its Keychain item (`geniro.mcp`) to that server's own URL, never across a redirect to another origin (`redirectPolicy: 'same-origin'` on both transports).
 - A command server is a process on this Mac, started from its approved command in the thread's folder with the file's env and its Keychain values (`McpServerProcesses`).

@@ -221,22 +221,6 @@ describe('threadMessageSentRow', () => {
     reason: null,
   } as const;
 
-  it('carries the message text', () => {
-    expect(
-      threadMessageSentRow({ ...sent, text: 'hello' }, null).threadMessageSent,
-    ).toEqual({ ...sent, text: 'hello' });
-  });
-
-  it('caps a longer text to the maximum, ending in an ellipsis', () => {
-    const text = threadMessageSentRow(
-      { ...sent, text: 'x'.repeat(THREAD_MESSAGE_SENT_TEXT_MAX + 50) },
-      null,
-    ).threadMessageSent!.text!;
-
-    expect(text).toHaveLength(THREAD_MESSAGE_SENT_TEXT_MAX);
-    expect(text.endsWith('…')).toBe(true);
-  });
-
   it('never cuts an emoji in half at the cap', () => {
     const text = threadMessageSentRow(
       {

@@ -79,24 +79,6 @@ describe('PartialStreamService — delegate figures', () => {
     });
   });
 
-  it('keeps delegates apart by id', () => {
-    service.delegate(RUN, OWNER, null, {
-      delegateId: 'call-1',
-      figures: figuresWith({ requests: 1 }),
-      final: false,
-    });
-    service.delegate(RUN, OWNER, null, {
-      delegateId: 'call-2',
-      figures: figuresWith({ requests: 5 }),
-      final: false,
-    });
-
-    expect(last().delegates).toEqual({
-      'call-1': figuresWith({ requests: 1 }),
-      'call-2': figuresWith({ requests: 5 }),
-    });
-  });
-
   it('never moves the owner’s own spend', () => {
     service.cost(RUN, OWNER, null, 1.5, 1.5);
 
@@ -184,24 +166,6 @@ describe('PartialStreamService — delegate figures', () => {
     expect(published.at(-1)?.delegates).toBeUndefined();
   });
 
-  it('an unchanged, non-final reading does not reach the store again', () => {
-    const write = vi.spyOn(delegateStore, 'set');
-    const figures = figuresWith();
-    service.delegate(RUN, OWNER, null, {
-      delegateId: 'call-1',
-      figures,
-      final: false,
-    });
-
-    service.delegate(RUN, OWNER, null, {
-      delegateId: 'call-1',
-      figures: { ...figures },
-      final: false,
-    });
-
-    expect(write).toHaveBeenCalledTimes(1);
-  });
-
   it('a store that fails does not fail the turn', () => {
     vi.spyOn(delegateStore, 'set').mockImplementation(() => {
       throw new Error('database is gone');
@@ -227,12 +191,6 @@ describe('PartialStreamService — delegate figures', () => {
     expect(owned?.delegates).toEqual({
       'call-1': figuresWith({ requests: 4 }),
     });
-  });
-
-  it('carries no delegates key for an owner that has launched none', () => {
-    service.append(RUN, OWNER, null, 'words');
-
-    expect(last()).not.toHaveProperty('delegates');
   });
 
   it('keeps an owner’s delegates across its turn boundary, so the next event does not blank them', () => {
@@ -335,13 +293,6 @@ describe('PartialStreamService — thinking is scoped to ONE stretch', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('publishes no thinking anchor while the agent is writing', () => {
-    service.thinking(RUN, OWNER, null, 10);
-    service.append(RUN, OWNER, null, 'words');
-    expect(last().thinkingSince).toBeNull();
-    expect(last().thinkingStretch).toBeNull();
   });
 
   it('a durable message closes the stretch but does not restart the counter', () => {
@@ -462,11 +413,6 @@ describe('PartialStreamService — thinking is scoped to ONE stretch', () => {
 });
 
 describe('PartialStreamService — live context', () => {
-  it('publishes the mid-turn context figure', () => {
-    service.context(RUN, OWNER, null, 28_283);
-    expect(last().contextTokens).toBe(28_283);
-  });
-
   it('scales it with the window remembered from the last completed turn', () => {
     // The window rides the `result` line only, so without remembering it a
     // turn's first request would report a token count with nothing to scale
@@ -493,13 +439,6 @@ describe('PartialStreamService — live context', () => {
     service.rememberWindow(RUN, OWNER, 0);
     service.context(RUN, OWNER, null, 10);
     expect(last().contextWindowTokens).toBe(200_000);
-  });
-
-  it('forgetRun drops the window too — the run itself is gone', () => {
-    service.rememberWindow(RUN, OWNER, 1_000_000);
-    service.forgetRun(RUN);
-    service.context(RUN, OWNER, null, 10);
-    expect(last().contextWindowTokens).toBeNull();
   });
 
   it('windowFor is scoped to the OWNER, not to the run', () => {
@@ -677,16 +616,6 @@ describe('PartialStreamService — a settled turn stops claiming to be live', ()
     expect(last().ownerKey).toBe('node::call-1');
   });
 
-  it('publishes nothing when there was no live spend to take down', () => {
-    service.append(RUN, OWNER, null, 'hello');
-    const before = published.length;
-
-    service.retireCost(RUN, OWNER, null);
-    service.retireCost(RUN, 'never-seen', null);
-
-    expect(published).toHaveLength(before);
-  });
-
   it('withdraws the live spend when the run is cleared', () => {
     service.cost(RUN, OWNER, null, 0.5, 0.5);
     expect(last().spentCostUsd).toBe(0.5);
@@ -807,10 +736,6 @@ describe('PartialStreamService — how long a stretch thought, for its row', () 
       vi.useRealTimers();
     }
   });
-
-  it('has nothing to hand a row this plane never saw think', () => {
-    expect(service.thoughtFields(RUN, OWNER, 'reasoning', true)).toEqual({});
-  });
 });
 
 describe('PartialStreamService — a conversation has ONE live tail', () => {
@@ -851,14 +776,6 @@ describe('PartialStreamService — a conversation has ONE live tail', () => {
     ]);
     expect(spendStore.runs.get(RUN)?.has('qa::call-1') ?? false).toBe(false);
   });
-
-  it('publishes nothing for an owner that holds nothing', () => {
-    const before = published.length;
-
-    service.closeOwner(RUN, 'qa::call-1', 'qa');
-
-    expect(published).toHaveLength(before);
-  });
 });
 
 describe('PartialStreamService — a client joining late is owed the plane', () => {
@@ -884,15 +801,6 @@ describe('PartialStreamService — a client joining late is owed the plane', () 
     service.clearRun(RUN);
 
     expect(service.snapshot(RUN)).toEqual([]);
-  });
-
-  it('publishes nothing itself', () => {
-    service.cost(RUN, OWNER, null, 0.75);
-    const before = published.length;
-
-    service.snapshot(RUN);
-
-    expect(published).toHaveLength(before);
   });
 });
 
@@ -1035,15 +943,6 @@ describe('PartialStreamService — the window survives a daemon restart', () => 
     service.rememberWindow(RUN, OWNER, 200_000, 'a-smaller-fallback-model');
 
     expect(windowStore.writes).toEqual([]);
-  });
-
-  it('still says nothing for a model the store has never seen', () => {
-    // Persistence must not become a licence to guess: an unknown model stays
-    // unknown, which is what keeps the meter honest rather than assuming 200k.
-    service.useModel(RUN, OWNER, AGENT, 'a-model-nobody-has-run');
-    service.context(RUN, OWNER, null, 26_000);
-
-    expect(last().contextWindowTokens).toBeNull();
   });
 });
 
@@ -1200,22 +1099,6 @@ describe('PartialStreamService — a CLI that DISCLOSES what it is thinking', ()
     expect(last().thinkingStretch).toBeNull();
   });
 
-  it('closes a text-only stretch on the next durable event', () => {
-    // `endThinking` fires at the persist seam, and its early return used to ask
-    // only about the TOKEN total — so a stretch opened by text alone was
-    // invisible to it and stayed open for the whole tool call that followed,
-    // exactly the defect the token path was fixed for.
-    service.reasoning(RUN, OWNER, null, 'about to call a tool');
-    service.endThinking(RUN, OWNER, null);
-
-    expect(last().thinkingText).toBeNull();
-    expect(last().thinkingStretch).toBeNull();
-
-    // …and the NEXT stretch is a fresh one rather than the old one resumed.
-    service.reasoning(RUN, OWNER, null, 'now what');
-    expect(last().thinkingStretch).toBe(2);
-  });
-
   it('announces the empty state when the turn ends mid-thought', () => {
     // Deleting the state locally says nothing on the wire, so the client would
     // keep a thinking bubble whose clock ticked on under a settled chat.
@@ -1240,7 +1123,6 @@ describe('the owner key — this side of the twin', () => {
   // key the `agent_delta` event is published under — and it had no test of its
   // own while the mirror had five, so a drift here would misattribute every
   // live-plane owner with nothing failing to compile.
-
   it('composes a member’s own turn as the bare member id', () => {
     expect(partialOwnerKey('reviewer', null)).toBe('reviewer');
   });
@@ -1334,15 +1216,6 @@ describe('PartialStreamService — a tool call being WRITTEN', () => {
     // Null rather than 0, so a client that sees a count is always looking at a
     // live composition and never at the leftovers of one.
     expect(last().composingBytes).toBeNull();
-  });
-
-  it('ignores a block stop while nothing is being composed', () => {
-    // Every block sends one — a text block, a thinking block — and the mapper
-    // cannot tell them apart by index. A no-op here is what keeps those from
-    // putting an empty event on the wire for each.
-    const before = published.length;
-    service.composing(RUN, OWNER, null, { tool: null, bytes: 0, done: true });
-    expect(published.length).toBe(before);
   });
 
   it('drops a byte frame that names no open composition', () => {

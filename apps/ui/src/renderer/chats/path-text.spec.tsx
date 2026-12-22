@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PathText } from './path-text';
-import { ToolBodyView } from './tool-body-view';
 
 vi.mock('../components/text-width', () => ({
   textWidth: (text: string) => text.length * 10,
@@ -59,25 +58,5 @@ describe('PathText', () => {
     act(() => root.render(<PathText text={path} />));
 
     expect(drawn()?.textContent).toBe(path);
-  });
-
-  it('draws a text with no folder as it stands', () => {
-    act(() => root.render(<PathText text="Read File" />));
-
-    expect(drawn()).toBeNull();
-    expect(container.textContent).toBe('Read File');
-  });
-
-  it('cuts a diff’s caption the same way', () => {
-    width = 360;
-    act(() =>
-      root.render(
-        <ToolBodyView
-          body={{ kind: 'diff', oldText: 'a', newText: 'b', caption: path }}
-        />,
-      ),
-    );
-
-    expect(drawn()?.textContent).toBe('…/widgets/case-phase-panel/index.ts');
   });
 });

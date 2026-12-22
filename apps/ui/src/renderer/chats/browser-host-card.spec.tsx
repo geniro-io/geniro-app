@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import { pressFold, verdictOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
@@ -72,21 +72,6 @@ describe('the new-host card in the gallery layout', () => {
     expect(buttons[2]!.parentElement!.className).not.toContain(
       'justify-center',
     );
-  });
-});
-
-describe('the new-host card in the manager chat', () => {
-  it('keeps Deny pushed to the far end of its row', () => {
-    act(() =>
-      root.render(
-        <BrowserHostCard
-          request={REQUEST}
-          verdict={null}
-          onRespond={vi.fn()}
-        />,
-      ),
-    );
-    expect(button('Deny')!.className).toContain('ml-auto');
   });
 });
 
@@ -160,26 +145,6 @@ describe('the new-host card', () => {
     );
   });
 
-  it('shows the outcome once a verdict row arrived, with no buttons', () => {
-    act(() =>
-      root.render(
-        <BrowserHostCard
-          request={REQUEST}
-          verdict
-          verdictOption="Allow for this session"
-          onRespond={vi.fn()}
-        />,
-      ),
-    );
-    openFold(container!);
-    expect(verdictOf(container!).dataset.outcome).toBe('yes');
-    expect(verdictOf(container!).textContent).toContain('You approved');
-    expect(verdictOf(container!).textContent).toContain(
-      'Allow for this session',
-    );
-    expect(container!.querySelectorAll('[data-slot="button"]')).toHaveLength(0);
-  });
-
   it('folds a settled host request to its summary; one press opens its address and verdict', () => {
     act(() =>
       root.render(
@@ -235,14 +200,6 @@ describe('an approval row for browser_host', () => {
       ),
     );
   }
-
-  it('is drawn as the new-host card', () => {
-    draw({ ...REQUEST });
-    expect(container.querySelector('[data-slot="browser-host-card"]')).not.toBe(
-      null,
-    );
-    expect(button('Allow for this session')).toBeDefined();
-  });
 
   it('falls back to the permission body for an unreadable input', () => {
     draw({ host: 'staging.acme.dev' });

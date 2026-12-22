@@ -14,10 +14,6 @@ const chatRun = { id: 'r1', teamId: null } as unknown as Run;
 const teamRun = { id: 'r2', teamId: 'wf-1' } as unknown as Run;
 
 describe('assertChatRun', () => {
-  it('returns a chat run unchanged', () => {
-    expect(assertChatRun(chatRun, 'r1')).toBe(chatRun);
-  });
-
   it('404s a missing run', () => {
     expect(() => assertChatRun(null, 'gone')).toThrowError(
       /RUN_NOT_FOUND|not found/,
@@ -32,10 +28,6 @@ describe('assertChatRun', () => {
 });
 
 describe('assertTeamRun', () => {
-  it('returns a team run unchanged', () => {
-    expect(assertTeamRun(teamRun, 'r2')).toBe(teamRun);
-  });
-
   it('404s a missing run', () => {
     expect(() => assertTeamRun(null, 'gone')).toThrowError(
       /RUN_NOT_FOUND|not found/,

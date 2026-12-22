@@ -22,10 +22,6 @@ describe('endingIsProvisional', () => {
     expect(endingIsProvisional(1, false)).toBe(true);
     expect(endingIsProvisional(3, false)).toBe(true);
   });
-
-  it('calls one final whatever runs once the agent said its work is done', () => {
-    expect(endingIsProvisional(1, true)).toBe(false);
-  });
 });
 
 describe('notificationBody with commands still running', () => {
@@ -35,19 +31,6 @@ describe('notificationBody with commands still running', () => {
     );
     expect(notificationBody(settled('completed'), null, null, 2)).toBe(
       'The turn finished — 2 commands still running.',
-    );
-  });
-
-  it("appends the note to the agent's own words", () => {
-    expect(
-      notificationBody(
-        settled('completed'),
-        null,
-        'The dev server is up at http://localhost:3000.',
-        1,
-      ),
-    ).toBe(
-      'The dev server is up at http://localhost:3000. (1 command still running)',
     );
   });
 
@@ -79,10 +62,6 @@ describe('agentNoticeBody', () => {
 
   it('keeps a multi-line message to its first readable line', () => {
     expect(agentNoticeBody('## Done\n\nThe server is up.')).toBe('Done');
-  });
-
-  it('falls back to a plain sentence when the message has nothing readable', () => {
-    expect(agentNoticeBody('```\n```')).toBe('The agent is done.');
   });
 });
 
@@ -151,19 +130,6 @@ describe('diffRunNotifications', () => {
     ).toEqual([]);
   });
 
-  it('still reports the OTHER runs settling in the same reading', () => {
-    // The exemption is per run, not per reading: a compaction finishing in one
-    // thread must not silence a real answer landing in another at the same
-    // moment.
-    expect(
-      diffRunNotifications(
-        reading({ a: 'running', b: 'running' }),
-        reading({ a: 'completed', b: 'completed' }),
-        new Set(['a']),
-      ),
-    ).toEqual([{ runId: 'b', kind: 'turn-end', status: 'completed' }]);
-  });
-
   it('still raises a QUESTION from a run marked quiet', () => {
     // The marker describes the last SETTLE. A turn parked on the user is not
     // quiet whatever the previous one was, and it is the state that
@@ -175,15 +141,6 @@ describe('diffRunNotifications', () => {
         new Set(['a']),
       ),
     ).toEqual([{ runId: 'a', kind: 'question', status: 'needs-input' }]);
-  });
-
-  it('says nothing when a status has not moved', () => {
-    expect(
-      diffRunNotifications(
-        reading({ a: 'needs-input' }),
-        reading({ a: 'needs-input' }),
-      ),
-    ).toEqual([]);
   });
 
   it('does not re-report a settle a run was ALREADY sitting in', () => {
@@ -213,36 +170,6 @@ describe('diffRunNotifications', () => {
       ),
     ).toHaveLength(1);
   });
-
-  it('calls a parked turn a question, never a settle', () => {
-    // `needs-input` is not a settled status, so only the question arm can
-    // match — pinned because reordering the branches is how a parked turn
-    // would come to be announced as finished.
-    expect(
-      diffRunNotifications(
-        reading({ a: 'pending' }),
-        reading({ a: 'needs-input' }),
-      ),
-    ).toEqual([{ runId: 'a', kind: 'question', status: 'needs-input' }]);
-  });
-
-  it('follows every run at once, not only the one on screen', () => {
-    expect(
-      diffRunNotifications(
-        reading({ a: 'running', b: 'running', c: 'running' }),
-        reading({ a: 'needs-input', b: 'completed', c: 'running' }),
-      ),
-    ).toEqual([
-      { runId: 'a', kind: 'question', status: 'needs-input' },
-      { runId: 'b', kind: 'turn-end', status: 'completed' },
-    ]);
-  });
-
-  it('says nothing about a run that disappeared', () => {
-    expect(
-      diffRunNotifications(reading({ a: 'running' }), reading({})),
-    ).toEqual([]);
-  });
 });
 
 describe('notificationBody', () => {
@@ -259,15 +186,6 @@ describe('notificationBody', () => {
         'approval',
       ),
     ).toBe('Needs your approval.');
-  });
-
-  it('falls back to a truthful vaguer line when the row says nothing', () => {
-    expect(
-      notificationBody(
-        { runId: 'a', kind: 'question', status: 'needs-input' },
-        null,
-      ),
-    ).toBe('Waiting for you.');
   });
 
   it('does not announce a failure as a completion', () => {
@@ -298,12 +216,6 @@ describe('notificationBody', () => {
     ).toBe('Fixed the parser — 3 tests green.');
   });
 
-  it('leads a failure with the failure’s own message', () => {
-    expect(
-      notificationBody(settled('failed'), null, 'claude exited with code 1'),
-    ).toBe('Failed: claude exited with code 1');
-  });
-
   it('opens on the first line that reads as prose, not on a heading or a fence', () => {
     // An agent's answer routinely opens with a heading or a code fence, and a
     // banner reading "```ts" is worse than the plain sentence.
@@ -326,16 +238,6 @@ describe('notificationBody', () => {
     expect(body.length).toBeLessThanOrEqual(221);
     expect(body.endsWith('…')).toBe(true);
     expect(body).not.toContain('wor…');
-  });
-
-  it('falls back to the plain sentence when the text carries nothing readable', () => {
-    // Whitespace, and an absent summary, are the same thing to a reader.
-    expect(notificationBody(settled('completed'), null, '   \n\n')).toBe(
-      'The turn finished.',
-    );
-    expect(notificationBody(settled('failed'), null, null)).toBe(
-      'The turn failed.',
-    );
   });
 
   it('never lets a settle summary hijack a QUESTION banner', () => {

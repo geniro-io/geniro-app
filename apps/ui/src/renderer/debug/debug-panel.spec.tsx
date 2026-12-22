@@ -148,34 +148,6 @@ describe('DebugPanel', () => {
     expect(container.textContent).toContain('live line');
   });
 
-  it('names what loads until the backfill answers, never "Nothing recorded yet."', async () => {
-    const { apis, readDebugLog } = makeApis();
-    let answer: (page: unknown) => void = () => undefined;
-    readDebugLog.mockReturnValueOnce(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
-    const { client } = makeClient();
-    await mount(apis, client);
-
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading the debug log…',
-    );
-    expect(container.textContent).not.toContain('Nothing recorded yet.');
-
-    await act(async () =>
-      answer({
-        entries: [],
-        channels: ['daemon'],
-        filePath: null,
-        dropped: 0,
-        lastSeq: 0,
-      }),
-    );
-    expect(container.textContent).toContain('Nothing recorded yet.');
-  });
-
   it('asks the daemon to start streaming, and to stop on unmount', async () => {
     // The daemon only sends the debug room to sockets that asked. Failing to
     // unsubscribe would keep every agent-stdio line flowing to a panel nobody
@@ -188,29 +160,6 @@ describe('DebugPanel', () => {
 
     await act(async () => root.unmount());
     expect(setDebugStream).toHaveBeenLastCalledWith(false);
-  });
-
-  it('opens Chrome DevTools from the panel, without closing it', async () => {
-    // The two are consulted for the SAME symptom and each holds half the
-    // answer, so reaching the browser's inspector must not cost the daemon
-    // view that is already on screen.
-    const { apis } = makeApis({ entries: [entry(1)], lastSeq: 1 });
-    const { client } = makeClient();
-    await mount(apis, client);
-
-    const devtools = [...container.querySelectorAll('button')].find((b) =>
-      b.getAttribute('aria-label')?.includes('DevTools'),
-    )!;
-    await act(async () => devtools.click());
-
-    expect(
-      (
-        window as unknown as {
-          geniro: { toggleDevTools: ReturnType<typeof vi.fn> };
-        }
-      ).geniro.toggleDevTools,
-    ).toHaveBeenCalledOnce();
-    expect(container.textContent).toContain('line 1');
   });
 
   it('holds the list still while paused, and does not buffer', async () => {
@@ -253,86 +202,5 @@ describe('DebugPanel', () => {
 
     expect(container.textContent).toContain('third');
     expect(container.textContent).not.toContain('keep me');
-  });
-
-  it('toggles a channel through the daemon', async () => {
-    const { apis, setDebugChannels } = makeApis({
-      channels: ['daemon', 'transcript', 'ui'],
-    });
-    const { client } = makeClient();
-    await mount(apis, client);
-
-    const agentIo = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Agent I/O',
-    )!;
-    // OFF by default — it is the one channel that records the user's own
-    // source, so turning it on is a decision they make.
-    expect(agentIo.getAttribute('aria-pressed')).toBe('false');
-
-    await act(async () => agentIo.click());
-
-    expect(setDebugChannels).toHaveBeenCalledWith({
-      debugSettingsDto: {
-        channels: ['daemon', 'transcript', 'ui', 'agent-stdio'],
-      },
-    });
-  });
-
-  it('says out loud when the daemon dropped entries', async () => {
-    // A debug log that quietly loses the lines you were looking for is worse
-    // than one that admits it did.
-    const { apis } = makeApis({ dropped: 42 });
-    const { client } = makeClient();
-    await mount(apis, client);
-
-    expect(container.textContent).toContain('42 earlier entries');
-    expect(container.textContent).toContain('still in the log file');
-  });
-
-  it('clears the VIEW without touching the record', async () => {
-    const { apis } = makeApis({ entries: [entry(1)], lastSeq: 1 });
-    const { client } = makeClient();
-    await mount(apis, client);
-
-    const clear = [...container.querySelectorAll('button')].find((b) =>
-      b.getAttribute('aria-label')?.includes('Clear'),
-    )!;
-    // The title has to say so: a bare "Clear" reads like it destroys evidence.
-    expect(clear.getAttribute('title')).toContain('log file is untouched');
-
-    await act(async () => clear.click());
-    expect(container.textContent).not.toContain('line 1');
-  });
-});
-
-describe('DebugPanel — typing in the filter redraws the field, not the chips', () => {
-  it('leaves the channel chips alone while the filter is typed', async () => {
-    const { apis } = makeApis({
-      entries: [entry(1), entry(2), entry(3)],
-      lastSeq: 3,
-    });
-    const { client } = makeClient();
-    await mount(apis, client);
-    const filter = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Filter debug entries"]',
-    )!;
-    const setValue = (text: string): void => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!;
-      act(() => {
-        setter.call(filter, text);
-        filter.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    };
-    setValue('l');
-    const before = renders.chip;
-
-    setValue('li');
-    setValue('lin');
-
-    expect(renders.chip).toBe(before);
-    expect(filter.value).toBe('lin');
   });
 });

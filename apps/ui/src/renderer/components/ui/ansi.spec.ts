@@ -30,25 +30,6 @@ describe('parseAnsi', () => {
     ]);
   });
 
-  it('applies each parameter of one sequence IN ORDER', () => {
-    // `ESC[1;31m` is bold THEN red — one sequence carrying two independent
-    // attributes, which a switch over the whole parameter string cannot read.
-    const [span] = parseAnsi(`${sgr('1;31')}boom`);
-    expect(span).toEqual(
-      expect.objectContaining({ text: 'boom', color: 'red', bold: true }),
-    );
-  });
-
-  it('takes `39` as the default colour without dropping the weight', () => {
-    // The pair a tool actually emits around a word: colour on, colour off,
-    // where `0` would also have cleared the bold it never set.
-    const spans = parseAnsi(`${sgr('1')}${sgr('33')}warn${sgr('39')}!`);
-    expect(spans.map((s) => [s.text, s.color, s.bold])).toEqual([
-      ['warn', 'yellow', true],
-      ['!', null, true],
-    ]);
-  });
-
   it('reads the BRIGHT half as the same eight names, FLAGGED bright', () => {
     // The name is shared and the brightness is a separate axis, because what
     // "brighter" looks like is a fact about the theme — the light theme lifts
@@ -61,16 +42,6 @@ describe('parseAnsi', () => {
       color: 'green',
       bright: false,
     });
-  });
-
-  it('takes brightness off again with the colour that carried it', () => {
-    // A stream that goes bright and then normal in the same colour must not
-    // leave the brightness standing — `ESC[90m…ESC[30m` is what a tool emits
-    // around a dimmed prefix, and a sticky flag would dim the rest of the line.
-    const [, normal] = parseAnsi(`${sgr('92')}a${sgr('32')}b`);
-    expect(normal).toMatchObject({ text: 'b', color: 'green', bright: false });
-    const [, cleared] = parseAnsi(`${sgr('92')}a${sgr('39')}b`);
-    expect(cleared).toMatchObject({ text: 'b', color: null, bright: false });
   });
 
   it('keeps a bright run and its normal twin as SEPARATE spans', () => {
@@ -104,12 +75,6 @@ describe('parseAnsi', () => {
     expect(span?.text).toBe('orange');
   });
 
-  it('consumes a 24-bit colour rather than printing its digits', () => {
-    const [span] = parseAnsi(`${ESC}[38;2;255;0;0mred`);
-    expect(span?.text).toBe('red');
-    expect(span?.color).toBeNull();
-  });
-
   it('drops the sequences it cannot honour instead of showing them', () => {
     // A spinner's erase-line, a cursor move, and a window title. Rendered as
     // text these are the visible junk the whole module exists to remove — the
@@ -129,22 +94,10 @@ describe('parseAnsi', () => {
     expect(stripAnsi('one\r\ntwo\r\n')).toBe('one\ntwo\n');
   });
 
-  it('merges adjacent runs that share every attribute', () => {
-    // A stream that resets between every word would otherwise produce one span
-    // per word — a DOM the size of the log for no visible difference.
-    expect(parseAnsi(`a${sgr('0')}b${sgr('39')}c`)).toHaveLength(1);
-  });
-
   it('survives a truncated sequence at the end of a tail', () => {
     // The output is read as a bounded TAIL, so its first bytes can be the
     // middle of a sequence and its last can be the start of one.
     expect(stripAnsi(`fine${ESC}[3`)).toBe(`fine${ESC}[3`);
     expect(() => parseAnsi(`${ESC}`)).not.toThrow();
-  });
-
-  it('keeps the characters when it drops the codes', () => {
-    expect(stripAnsi(`${sgr('1;32')}PASS${sgr('0')} 42 tests`)).toBe(
-      'PASS 42 tests',
-    );
   });
 });

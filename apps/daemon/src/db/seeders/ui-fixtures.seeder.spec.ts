@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +12,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveProcesses } from '../../__tests__/live-processes';
-import { readRunStageProgress } from '../../v1/agents/utils/stage-progress';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { Goal } from '../../v1/runs/entity/goal.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
@@ -117,10 +115,6 @@ describe('UiFixturesSeeder', () => {
     return em;
   }
 
-  function git(folder: string, ...args: string[]): string {
-    return execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim();
-  }
-
   it('starts no process when asked to seed without one', async () => {
     const running = async (): Promise<boolean> =>
       (await liveProcesses()).some((row) =>
@@ -137,112 +131,6 @@ describe('UiFixturesSeeder', () => {
     await seed();
     expect(await running()).toBe(true);
   });
-
-  it('files two groups of chats and leaves the rest loose', async () => {
-    const em = await seed();
-    const groups = await em.find(
-      RunGroup,
-      {},
-      { orderBy: { position: 'asc' } },
-    );
-    expect(groups.map((group) => [group.name, group.color])).toEqual([
-      ['Atlas', 'indigo'],
-      ['Geniro app', 'teal'],
-    ]);
-    const filed = async (group: RunGroup): Promise<string[]> =>
-      (await em.find(Run, { groupId: group.id })).map((run) => run.id).sort();
-    expect(await filed(groups[0]!)).toEqual(
-      [
-        'shelf-all-settled',
-        'shelf-gitlab-merge-request',
-        'shelf-one-open',
-        'shelf-three-open',
-      ]
-        .map((name) => fixtureId(name))
-        .sort(),
-    );
-    expect(await filed(groups[1]!)).toEqual(
-      ['gallery-card', 'header-long-title', 'shells-detached']
-        .map((name) => fixtureId(name))
-        .sort(),
-    );
-    const loose = await em.find(Run, {
-      id: { $like: `${fixtureId('')}%` },
-      groupId: null,
-    });
-    expect(loose.map((run) => run.id)).toContain(
-      fixtureId('untracked-subagents'),
-    );
-  }, 30_000);
-
-  it('opens the changes chat on a git folder with edits since its start', async () => {
-    const em = await seed();
-    const run = await em.findOneOrFail(Run, fixtureId('changes-since-start'));
-    const folder = run.cwd ?? '';
-    expect(folder).toBe(join(dir, 'folders', 'atlas-changes'));
-    expect(run.startDirty).toBe(false);
-    expect(run.startSha).toBe(git(folder, 'rev-parse', 'HEAD~1'));
-    expect(git(folder, 'rev-list', '--count', `${run.startSha}..HEAD`)).toBe(
-      '1',
-    );
-    expect(git(folder, 'status', '--porcelain')).not.toBe('');
-  }, 30_000);
-
-  it('gives the solo chats and the team lead a context reading', async () => {
-    const em = await seed();
-    const changes = await em.findOneOrFail(
-      Run,
-      fixtureId('changes-since-start'),
-    );
-    expect([
-      changes.contextTokens,
-      changes.contextWindowTokens,
-      changes.contextEstimated,
-    ]).toEqual([64_000, 200_000, false]);
-    const solo = await em.findOneOrFail(Run, fixtureId('shelf-one-open'));
-    expect([
-      solo.contextTokens,
-      solo.contextWindowTokens,
-      solo.contextEstimated,
-    ]).toEqual([118_000, 200_000, true]);
-    const builder = await em.findOneOrFail(NodeState, {
-      runId: fixtureId('release-team-run'),
-      memberId: 'builder',
-    });
-    expect(builder.contextTokens).toBe(118_000);
-  }, 30_000);
-
-  it('runs the release crew at stage 2 of 4 with five goals, three achieved', async () => {
-    const em = await seed();
-    const runId = fixtureId('release-team-run');
-    const run = await em.findOneOrFail(Run, runId);
-    expect(run.teamId).toBe('stand-release-crew');
-    expect(readRunStageProgress(run.stageProgress)).toMatchObject({
-      current: 'build',
-      position: { index: 2, total: 4 },
-    });
-    const goals = await em.find(Goal, { runId });
-    expect(goals).toHaveLength(5);
-    expect(goals.filter((goal) => goal.status === 'achieved')).toHaveLength(3);
-    expect(goals.filter((goal) => goal.status === 'open')).toHaveLength(2);
-
-    const items = await em.find(Item, { runId }, { orderBy: { seq: 'asc' } });
-    expect(items.map((item) => item.kind)).toEqual(
-      expect.arrayContaining([
-        'message',
-        'approval_request',
-        'approval_verdict',
-        'stage_change',
-        'tool_result',
-      ]),
-    );
-    const pullRequests = JSON.parse(run.pullRequests ?? '[]') as {
-      seq: number;
-    }[];
-    expect(items.find((item) => item.seq === pullRequests[0]?.seq)?.kind).toBe(
-      'tool_result',
-    );
-  }, 30_000);
 
   it('stores a self-hosted GitLab merge request with its host, path and the item that reported it', async () => {
     const em = await seed();

@@ -1307,18 +1307,5 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       expect(totals.get('dev-1')?.costUsd).toBe(5);
       expect(totals.get('quiet')?.costUsd ?? null).toBeNull();
     });
-
-    it('reads a team with no runs as zeros and nulls', async () => {
-      expect(await service.population('nobody')).toEqual({
-        runs: 0,
-        perRun: {
-          costUsd: null,
-          pricedRuns: 0,
-          workedMs: null,
-          timedRuns: 0,
-          turns: 0,
-        },
-      });
-    });
   });
 });

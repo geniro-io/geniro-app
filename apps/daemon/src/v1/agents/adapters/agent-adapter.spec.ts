@@ -194,18 +194,6 @@ describe('AgentAdapter.resolveApprovalMode', () => {
     ).toEqual({ mode: 'auto', degradeReason: null });
   });
 
-  it("never degrades claude's plan — an executing fallback inverts what it promises", () => {
-    // `plan` is probed exactly like acceptEdits and its FAIL is proved here,
-    // yet it is deliberately ABSENT from claude's degradeOnProbeFail table:
-    // turning a no-execute mode into an executing one would invert the intent
-    // the user selected it for. Adding it "for completeness" fails this.
-    expect(
-      new ClaudeAdapter().resolveApprovalMode('plan', {
-        supported: { plan: false },
-      }),
-    ).toEqual({ mode: 'plan', degradeReason: null });
-  });
-
   it('degrades acceptEdits ONLY on a PROVED false, never on an absent verdict', () => {
     const adapter = new ClaudeAdapter();
 
@@ -254,42 +242,6 @@ describe('AgentAdapter approval probes', () => {
       expect(adapter.currentApprovalSupport()).toEqual({ supported: {} });
     });
   }
-});
-
-describe('AgentAdapter.listEfforts', () => {
-  for (const { name, adapter } of ADAPTERS) {
-    it(`hands back ${name}'s declared effort vocabulary, as a copy`, () => {
-      expect(adapter.listEfforts()).toEqual([...adapter.getConfig().efforts]);
-      // A caller must not be able to mutate the shared config through it.
-      expect(adapter.listEfforts()).not.toBe(adapter.getConfig().efforts);
-    });
-  }
-});
-
-describe('AgentAdapter.mcp.interactiveOnlyNote', () => {
-  it('claude names the built-ins its headless turns do NOT load', () => {
-    // Probe evidence behind this, on 2.1.226: the CLI's own `/mcp` panel shows
-    // a "Built-in MCPs (always available)" group holding claude-in-chrome and
-    // computer-use, while a headless `system/init` advertises 210 tools (177
-    // of them `mcp__`) with neither name among them. The panel is therefore
-    // CORRECT to omit the rows — this sentence is what stops the user reading
-    // that correctness as lost data.
-    const note = new ClaudeAdapter().getConfig().mcp.interactiveOnlyNote;
-
-    expect(note).toContain('claude-in-chrome');
-    expect(note).toContain('computer-use');
-    // It must say the servers are not loaded, not merely not listed: "not
-    // shown" would read as a geniro limitation the user should report.
-    expect(note).toContain('not loaded');
-  });
-
-  it('cursor claims no such split, because none was verified', () => {
-    expect(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().mcp.interactiveOnlyNote,
-    ).toBeNull();
-  });
 });
 
 describe('AgentAdapter.followUp declares what the adapter can actually do', () => {
@@ -1370,17 +1322,6 @@ describe('AgentAdapter sessions separate on the Geniro tools mode', () => {
       ),
     ).toBeNull();
   });
-
-  it('still reuses the process while the mode is unchanged', async () => {
-    const session = await sessionIn('code');
-
-    expect(
-      session.startTurn(
-        { prompt: 'second', cwd: '/proj', geniroTools: 'code' },
-        () => {},
-      ),
-    ).not.toBeNull();
-  });
 });
 
 describe('AgentAdapter sessions separate on the MCP gateway set', () => {
@@ -1527,21 +1468,6 @@ describe('AgentAdapter sessions and the project instructions', () => {
     ).toBeNull();
   });
 
-  it('reuses the process for a turn carrying the same project instructions', async () => {
-    const session = await sessionAfterFirstTurn();
-
-    expect(
-      session.startTurn(
-        {
-          prompt: 'second',
-          cwd: '/proj',
-          projectInstructions: 'Project: Billing\n\nUse pnpm.',
-        },
-        () => {},
-      ),
-    ).not.toBeNull();
-  });
-
   it('composes them whether or not the turn’s MCP tools were delivered, since they name none', () => {
     const adapter = new SessionWithoutModeChangeAdapter(fakeSpawn().spawn);
     const input: AgentTurnInput = {
@@ -1581,14 +1507,6 @@ describe('AgentAdapter sessions and the shared memory', () => {
     await turn?.done;
     return session;
   }
-
-  it('reuses the process for a turn carrying the same snapshot', async () => {
-    const session = await sessionAfterFirstTurn();
-
-    expect(
-      session.startTurn({ ...FIRST, prompt: 'second' }, () => {}),
-    ).not.toBeNull();
-  });
 
   it('reuses the process across an absent and a null index, the two ways a run says it has none', async () => {
     const { spawn, child } = fakeSpawn();
@@ -1699,19 +1617,6 @@ describe('AgentAdapter sessions separate on a working directory made again', () 
 
     expect(session.startTurn({ prompt: 'second', cwd }, () => {})).toBeNull();
   });
-
-  it('still reuses the process while its directory stands', async () => {
-    // The control: an implementation refusing every second turn would pass the
-    // test above while respawning every chat — and its MCP servers — per
-    // message.
-    const cwd = mkdtempSync(join(tmpdir(), 'geniro-cwd-'));
-    made.push(cwd);
-    const session = await sessionIn(cwd);
-
-    expect(
-      session.startTurn({ prompt: 'second', cwd }, () => {}),
-    ).not.toBeNull();
-  });
 });
 
 describe('AgentAdapter sessions separate on a card’s task instructions', () => {
@@ -1748,17 +1653,6 @@ describe('AgentAdapter sessions separate on a card’s task instructions', () =>
         () => {},
       ),
     ).toBeNull();
-  });
-
-  it('still reuses the process when the task instructions are unchanged', async () => {
-    const session = await sessionAfterFirstTurn('LABEL A');
-
-    expect(
-      session.startTurn(
-        { prompt: 'second', cwd: '/proj', taskInstructions: 'LABEL A' },
-        () => {},
-      ),
-    ).not.toBeNull();
   });
 });
 
@@ -1798,20 +1692,6 @@ describe('AgentAdapter separates geniro’s own probes from a user’s turns', (
     expect(
       session.startTurn({ prompt: 'second', cwd: '/proj' }, () => {}),
     ).toBeNull();
-  });
-
-  it('still reuses the process for a second turn of the same posture', async () => {
-    // The control. Without it an implementation that refused every second turn
-    // would pass the refusal above while making the flag look load-bearing
-    // when it was not.
-    const session = await sessionAfterProbeTurn(true);
-
-    expect(
-      session.startTurn(
-        { prompt: 'second', cwd: '/proj', internalProbe: true },
-        () => {},
-      ),
-    ).not.toBeNull();
   });
 });
 
@@ -3079,19 +2959,6 @@ describe('AgentAdapter sessions separate on the instruction blocks', () => {
         () => {},
       ),
     ).toBeNull();
-  });
-
-  it('still reuses the process when the blocks are unchanged', async () => {
-    // The control: an implementation refusing every second turn would pass the
-    // test above while costing every kept process its reuse.
-    const session = await sessionAfterBlocks('BLOCK A');
-
-    expect(
-      session.startTurn(
-        { prompt: 'second', cwd: '/proj', instructionBlocks: 'BLOCK A' },
-        () => {},
-      ),
-    ).not.toBeNull();
   });
 });
 

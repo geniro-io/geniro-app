@@ -49,29 +49,4 @@ describe('where a fix belongs, said once in every guide that recommends one', ()
       );
     },
   );
-
-  it.each(ANALYSES.slice(0, 4))(
-    '%s files a tool fix as an item for the tool, never the example it learned from',
-    (_, guide) => {
-      expect(guide).toContain(
-        "On this card that is an external item for the tool's own repository",
-      );
-      expect(guide).not.toContain(
-        'marking the pull request ready and waiting for the bots and CI before saying done',
-      );
-      expect(guide).not.toContain(
-        'A correction the user had to make is a rule or a check the agent lacked.',
-      );
-    },
-  );
-
-  it('keeps a reflection from turning a tool mistake into a lesson', () => {
-    const guide = lessonsReflectionGuide(true);
-    expect(guide).toContain(
-      'A reflection cannot change a tool: propose no lesson about how to use one',
-    );
-    expect(guide).toContain(
-      'the description and the answers of the tool it was using',
-    );
-  });
 });

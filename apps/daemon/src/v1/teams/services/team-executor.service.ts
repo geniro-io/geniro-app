@@ -759,6 +759,8 @@ interface NodeTurnResult {
   error: string | null;
   /** The folder that failure says the CLI refused until the user trusts it. */
   untrustedFolder: UntrustedFolder | null;
+  /** Whether that failure was the CLI refusing to start the turn for a cause that passes. */
+  startRefused: boolean;
   /** Whether the turn called any tool of its own — whether it did any work. */
   madeToolCalls: boolean;
   /**
@@ -8080,6 +8082,7 @@ export class TeamExecutorService
        */
       let lastError: string | null = null;
       let refusedFolder: UntrustedFolder | null = null;
+      let startRefused = false;
       /**
        * The cards THIS turn raised that nobody has answered yet (card id → the
        * blocker it holds on the broker) — what `retireCards` closes when the
@@ -9154,6 +9157,7 @@ export class TeamExecutorService
           if (event.type === 'error') {
             lastError = event.message;
             refusedFolder = event.detail?.untrustedFolder ?? null;
+            startRefused = event.startRefused !== undefined;
           }
           const terminal = terminalStatus(event);
           if (
@@ -9991,6 +9995,10 @@ export class TeamExecutorService
           onEvent,
           onBetweenTurnApproval,
           onOffTurnEvent,
+          undefined,
+          (session) => {
+            turnSession = session;
+          },
         );
         turnSession = this.sessions.peek(sessionKey);
         if (
@@ -10252,6 +10260,7 @@ export class TeamExecutorService
           sessionKey,
           error: lastError,
           untrustedFolder: refusedFolder,
+          startRefused,
           madeToolCalls,
           promptCacheTtlMs,
         };
@@ -10740,6 +10749,7 @@ export class TeamExecutorService
         ...readCalleeFailure(turn.error, (message) =>
           this.adapterFor(attempts[index]!.node.agent).failureFrom(message),
         ),
+        ...(turn.startRefused ? { startRefused: true } : {}),
       });
       /**
        * Move the member's conversation to member `to`: its session belongs to
@@ -11518,6 +11528,7 @@ export class TeamExecutorService
                 sessionId,
                 error,
                 untrustedFolder,
+                startRefused,
                 reading,
               } = finish();
               const status =
@@ -11541,6 +11552,9 @@ export class TeamExecutorService
                   : { error: null, failureClass: null, resetsAt: null }),
                 ...(status === 'failed' && untrustedFolder !== null
                   ? { untrustedFolder }
+                  : {}),
+                ...(status === 'failed' && startRefused
+                  ? { startRefused: true }
                   : {}),
                 sessionId,
                 ...(delegatesStillOut > 0 ? { delegatesStillOut } : {}),

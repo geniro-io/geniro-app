@@ -4,7 +4,6 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { Dialog } from '../components/ui/dialog';
 import { LabelEditor } from './label-editor';
 
@@ -187,7 +186,7 @@ describe('LabelEditor', () => {
     it('has the field and the existing labels there at once, without + Label', () => {
       const { el } = editor(['design'], ['bug', 'design'], true);
 
-      expect(document.activeElement).toBe(field(el));
+      expect(field(el).placeholder).toBe('Add a label');
       expect(offered(el)).toEqual(['bug']);
       expect(addButton(el)).toBeUndefined();
     });
@@ -241,12 +240,125 @@ describe('LabelEditor', () => {
       expect(offered(el)).toEqual([]);
     });
 
-    it('does not raise the keyboard over the list on a phone', () => {
-      stubPhoneViewport();
+    it('takes no focus of its own: the menu it opens in decides that', () => {
       const { el } = editor([], ['bug'], true);
 
       expect(document.activeElement).not.toBe(field(el));
-      expect(offered(el)).toEqual(['bug']);
+    });
+
+    it('moves no focus into the field on a press', () => {
+      const { el } = editor([], ['bug'], true);
+
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[aria-label="Add label bug"]',
+        )!.click();
+      });
+
+      expect(document.activeElement).not.toBe(field(el));
+    });
+  });
+
+  describe.each([
+    ['in the Labels menu', true],
+    ['behind + Label', false],
+  ])('the keyboard %s', (_mode, alwaysAdding) => {
+    const typed = (): ReturnType<typeof editor> & {
+      option: () => HTMLButtonElement;
+      outside: () => void;
+    } => {
+      const drawn = editor([], ['bug', 'ui polish'], alwaysAdding);
+      if (!alwaysAdding) {
+        act(() => {
+          addButton(drawn.el).click();
+        });
+      }
+      act(() => {
+        field(drawn.el).focus();
+        type(field(drawn.el), 'pol');
+      });
+      const elsewhere = document.body.appendChild(
+        document.createElement('button'),
+      );
+      return {
+        ...drawn,
+        option: () =>
+          drawn.el.querySelector<HTMLButtonElement>(
+            '[aria-label="Add label ui polish"]',
+          )!,
+        outside: () => {
+          act(() => {
+            elsewhere.focus();
+          });
+          elsewhere.remove();
+        },
+      };
+    };
+    const tabToOption = (option: HTMLButtonElement): void => {
+      act(() => {
+        option.focus();
+      });
+    };
+
+    it('adds nothing as Tab reaches a suggestion, and keeps the filter', () => {
+      const { el, onChange, option } = typed();
+
+      tabToOption(option());
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(field(el).value).toBe('pol');
+    });
+
+    it('adds only the suggestion pressed there, and returns to the field', () => {
+      const { el, onChange, option } = typed();
+      tabToOption(option());
+
+      act(() => {
+        option().click();
+      });
+
+      expect(onChange.mock.calls).toEqual([[['ui polish']]]);
+      expect(document.activeElement).toBe(field(el));
+    });
+
+    it('clears the filter on Escape from a suggestion, and keeps the Escape', () => {
+      const { el, onChange, option } = typed();
+      tabToOption(option());
+      const escape = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        option().dispatchEvent(escape);
+      });
+
+      expect(escape.defaultPrevented).toBe(true);
+      expect(onChange).not.toHaveBeenCalled();
+      if (!alwaysAdding) {
+        act(() => {
+          addButton(el).click();
+        });
+      }
+      expect(field(el).value).toBe('');
+    });
+
+    it('adds the text when focus leaves the editor from the field', () => {
+      const { onChange, outside } = typed();
+
+      outside();
+
+      expect(onChange.mock.calls).toEqual([[['pol']]]);
+    });
+
+    it('adds nothing when focus leaves the editor from a suggestion', () => {
+      const { onChange, option, outside } = typed();
+      tabToOption(option());
+
+      outside();
+
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 

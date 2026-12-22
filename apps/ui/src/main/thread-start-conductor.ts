@@ -3,6 +3,7 @@ import {
   daemonPost,
   daemonRead,
   DaemonRefusal,
+  isCheckoutNotFree,
   mayGiveBack,
   messageOf,
   prepareRunWorktree,
@@ -10,6 +11,8 @@ import {
   reportFailure,
   runSnapshotOf,
   type RunStartDeps,
+  type RunStarter,
+  startRunIn,
   startRunOn,
   workPlaceOf,
 } from './task-run-start';
@@ -39,6 +42,8 @@ interface ApprovedCardStart {
    * project's folder, as the autopilot's queue handout is. Read as given.
    */
   folder: string;
+  /** The card gets no worktree and works in `folder`'s current checkout. */
+  checkout?: boolean;
   /** Who the run is started for, as the daemon recorded the request. */
   startedBy: 'manager' | 'user';
 }
@@ -51,6 +56,10 @@ interface ApprovedThreadStart {
   title: string;
   folder: string;
   startedBy: 'manager';
+}
+
+function starterOf(start: ApprovedCardStart): RunStarter {
+  return { startedBy: start.startedBy === 'user' ? 'user' : 'manager' };
 }
 
 function startIdOf(start: ApprovedStart): string {
@@ -178,6 +187,10 @@ export class ThreadStartConductor {
       await this.startThread(handle, start);
       return;
     }
+    if (start.checkout === true) {
+      await this.startInCheckout(handle, start);
+      return;
+    }
 
     const prepared = await prepareRunWorktree(this.deps, start);
     if (!prepared.ok) {
@@ -190,9 +203,7 @@ export class ThreadStartConductor {
     const worktree = prepared.worktree;
 
     try {
-      await startRunOn(this.deps, handle, start, worktree, {
-        startedBy: start.startedBy === 'user' ? 'user' : 'manager',
-      });
+      await startRunOn(this.deps, handle, start, worktree, starterOf(start));
       this.deps.log(
         `thread start began "${start.title}" ${workPlaceOf(worktree)}`,
       );
@@ -219,6 +230,40 @@ export class ThreadStartConductor {
             `thread start could not release the worktree for "${start.title}": ${messageOf(cleanupError)}`,
           );
         });
+    }
+  }
+
+  /**
+   * Start a card in its folder's current checkout. One that is not free is
+   * reported rather than tried again: only a person's Run press may start there
+   * anyway, and nobody is asked here.
+   */
+  private async startInCheckout(
+    handle: DaemonHandle,
+    start: ApprovedCardStart,
+  ): Promise<void> {
+    try {
+      await startRunIn(
+        this.deps,
+        handle,
+        start,
+        {
+          stampDir: start.folder,
+          branch: null,
+          checkout: { confirmed: false },
+        },
+        starterOf(start),
+      );
+      this.deps.log(
+        `thread start began "${start.title}" in the current checkout of ${start.folder}`,
+      );
+    } catch (error) {
+      this.deps.log(
+        `thread start did not begin "${start.title}": ${messageOf(error)}`,
+      );
+      if (isRefusedForGood(error) || isCheckoutNotFree(error)) {
+        await this.reportFailed(handle, start, refusalTextOf(error));
+      }
     }
   }
 

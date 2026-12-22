@@ -81,17 +81,18 @@ export class TurnFolderService {
   }
 
   /**
-   * Put a run its folder's deletion moved back into `worktree` — the one a
-   * card's Run press just cut — with the chip's start commit that press
-   * measured. A run already there is left alone; a move racing it is read
+   * Put a run where its card's Run press starts it — the worktree that press
+   * cut, or the checkout the card works in — with the chip's start commit the
+   * press measured. A run already there is left alone; a move racing it is read
    * again and undone once more.
    */
   async returnTo(
     runId: string,
-    worktree: string,
+    folder: string,
     start: { startSha: string | null; startDirty: boolean | null },
+    kind: 'worktree' | 'checkout' = 'worktree',
   ): Promise<void> {
-    const target = existingDirectory(worktree);
+    const target = existingDirectory(folder);
     if (target === null) {
       return;
     }
@@ -105,8 +106,11 @@ export class TurnFolderService {
         await this.announceMove(
           runId,
           {
-            transcript: `This thread works in its card's worktree ${target} again.`,
-            prompt: `You work in ${JSON.stringify(target)} again, the card's worktree; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
+            transcript:
+              kind === 'worktree'
+                ? `This thread now works in its card's worktree ${target}.`
+                : `This thread now works in the current checkout of ${target}.`,
+            prompt: `You now work in ${JSON.stringify(target)}, ${kind === 'worktree' ? "the card's worktree" : "the user's own checkout"}; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
           },
           em,
         );

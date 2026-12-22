@@ -28,6 +28,7 @@ import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import { TasksService } from '../../tasks/services/tasks.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
 import { isUnattendedApproval } from '../../teams/utils/unattended';
@@ -103,6 +104,7 @@ export class CommandCenterStartsService
     private readonly events: CommandCenterEventBus,
     private readonly board: CommandCenterService,
     private readonly notices: RunNoticeWriter,
+    private readonly workplaces: TaskWorkplaceService,
   ) {}
 
   private deletions: Subscription | null = null;
@@ -267,6 +269,7 @@ export class CommandCenterStartsService
                 title: task.title,
                 status: task.status,
                 folder: task.folder ?? project.folder,
+                checkout: this.workplaces.usesCheckout(task, project),
                 startedBy:
                   task.startRequestKind === 'analysis' ? 'user' : 'manager',
               },

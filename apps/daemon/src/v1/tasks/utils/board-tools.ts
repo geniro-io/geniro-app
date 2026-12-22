@@ -261,7 +261,7 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
       type: type('string'),
       description:
         "An absolute path to an EXISTING directory the card's agent works in (a git repository; the agent works " +
-        `in a fresh worktree cut from it).${inherit('folder')}`,
+        `in a fresh worktree cut from it, unless createWorktree is false).${inherit('folder')}`,
     },
     agentKind: {
       type: type('string'),
@@ -304,6 +304,15 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
         'listed by board_vocabulary. The card decides over the project: whichever of the two is more specific and ' +
         'names an agent or a team is what runs, and on one level a team wins over an agent.' +
         inherit('team'),
+    },
+    createWorktree: {
+      type: type('boolean'),
+      description:
+        "Whether the card's agent gets a git worktree and branch of its own. false: it works straight in the " +
+        "folder's current checkout, on the branch that is out there, beside whatever the user has open — set it only " +
+        'when the user asks for that. The autopilot then waits while another thread works in that folder or it holds ' +
+        'uncommitted changes. A card whose worktree already stands keeps working in it.' +
+        inherit('worktree setting'),
     },
   };
 }
@@ -415,7 +424,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not done, so an ' +
       'armed autopilot will not start it), its own run ' +
       'configuration (null fields inherit the project’s, listed beside them), the agent’s report, its branch, ' +
-      'worktree and run, attached files (name, path and size of every one) and pull requests. Use it when you need a card’s current state — the user ' +
+      'worktree and run, `workplace` (whether that run works in a worktree of its own or in the folder’s current checkout), attached files (name, path and size of every one) and pull requests. Use it when you need a card’s current state — the user ' +
       'can move a card at any time — or its full brief. When this conversation is WORKING a card, omit `task` to ' +
       'read that card. Do not use it to re-read a brief you were given at the start of the conversation.',
     inputSchema: withSynonymProperties(
@@ -530,7 +539,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'go. The chats that worked it stay (no longer tied to a card), its branch and commits stay, and its ' +
       'worktree is removed only when it holds no unsaved work. A conversation not running in `auto` approval ' +
       'is asked by the user to approve each call. The card this conversation is working cannot be deleted ' +
-      'here — its run works in that worktree. Do NOT use it to finish or park a card — move it with ' +
+      'here — its run works for that card. Do NOT use it to finish or park a card — move it with ' +
       'update_task (`done`, `failed` or `backlog`) — nor to undo a card you just created unless the user ' +
       'wants it gone. ' +
       NOT_A_CHECKLIST +

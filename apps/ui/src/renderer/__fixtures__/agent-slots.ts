@@ -81,6 +81,7 @@ export function queuedCard(key: string, title: string): QueuedTask {
     position: Number(key.split('-')[1] ?? 0),
     folder: '/work',
     runAttached: false,
+    checkout: false,
   };
 }
 

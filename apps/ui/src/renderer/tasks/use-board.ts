@@ -250,7 +250,7 @@ export interface BoardApi {
    */
   deleteTask: (taskId: string) => Promise<boolean>;
   /**
-   * Work a card: main makes the worktree, the daemon runs the agent inside it.
+   * Work a card: main starts its agent in the card's worktree or in its folder's checkout.
    *
    * `prompt` is what the user added to this one press. A card that has already
    * been worked is CONTINUED in the thread it already has, so a second press
@@ -268,7 +268,12 @@ export interface BoardApi {
    * follow-up box can keep what the user typed instead of clearing it into a
    * run that never began.
    */
-  runTask: (taskId: string, prompt?: string) => Promise<boolean>;
+  runTask: (
+    taskId: string,
+    prompt?: string,
+    /** The presser was shown that the checkout is not free, and starts anyway. */
+    confirmed?: boolean,
+  ) => Promise<boolean>;
   /** The card whose run is being started right now, or null. */
   startingTaskId: string | null;
   dismissError: () => void;
@@ -1101,15 +1106,20 @@ export function useBoard(
   );
 
   /**
-   * Press Run: main makes the card's worktree and starts its agent there
-   * (`GeniroApi.startTaskRun`), then the card is read back to show its run.
+   * Press Run: main starts the card's agent in its worktree or its folder's
+   * checkout (`GeniroApi.startTaskRun`; `confirmed` when the presser was shown
+   * that the checkout is not free), then the card is read back to show its run.
    *
    * The card moves to In progress the moment Run is pressed, as a drag moves
    * it, and goes back if the start is refused while it still stands there —
    * making the worktree takes seconds.
    */
   const runTask = useLatestCallback(
-    async (taskId: string, prompt = ''): Promise<boolean> => {
+    async (
+      taskId: string,
+      prompt = '',
+      confirmed = false,
+    ): Promise<boolean> => {
       const task = tasks.find((row) => row.id === taskId);
       if (!apis || task === undefined) {
         return false;
@@ -1134,6 +1144,7 @@ export function useBoard(
           taskId,
           from: task.status,
           ...(prompt.trim() === '' ? {} : { prompt: prompt.trim() }),
+          ...(confirmed ? { confirmed } : {}),
         });
         if (!result.ok) {
           takeBack();

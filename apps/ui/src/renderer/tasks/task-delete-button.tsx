@@ -12,12 +12,15 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 export function TaskDeleteConfirm({
   open,
   working = false,
+  inCheckout = false,
   onCancel,
   onConfirm,
 }: {
   open: boolean;
   /** An agent is working the card: confirming stops it first, then deletes. */
   working?: boolean;
+  /** Its agent worked in the project folder's checkout, so no worktree goes with the card. */
+  inCheckout?: boolean;
   onCancel: () => void;
   onConfirm: () => void | Promise<void>;
 }): React.JSX.Element {
@@ -52,7 +55,9 @@ export function TaskDeleteConfirm({
         void confirm();
       }}>
       {working
-        ? 'An agent is working this task. Deleting it stops the agent first, since the card’s worktree goes with the card. The thread stays in Chats.'
+        ? inCheckout
+          ? 'An agent is working this task. Deleting it stops the agent first. The project folder and every change in it stay, and so does the thread in Chats.'
+          : 'An agent is working this task. Deleting it stops the agent first, since the card’s worktree goes with the card. The thread stays in Chats.'
         : 'The card and its files’ links go. A thread it was worked in stays in Chats.'}
     </ConfirmDialog>
   );

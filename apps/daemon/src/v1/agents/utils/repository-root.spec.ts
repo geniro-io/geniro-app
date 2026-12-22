@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   checkedOutBranchOf,
+  checkoutStateOf,
   mainRepositoryOfWorktree,
 } from './repository-root';
 
@@ -158,5 +159,42 @@ describe('checkedOutBranchOf', () => {
     await expect(
       checkedOutBranchOf(join(root, 'never-created')),
     ).resolves.toBeNull();
+  });
+});
+
+describe('checkoutStateOf', () => {
+  it.each<[string, string | undefined, boolean]>([
+    ['feature/login', undefined, false],
+    ['main', undefined, true],
+    ['develop', undefined, true],
+    ['trunk', 'trunk', true],
+    ['main', 'develop', true],
+  ])(
+    'on %s with origin/HEAD at %s, a main branch: %s',
+    async (branch, defaultBranch, mainBranch) => {
+      const path = checkout('repo', branch, defaultBranch);
+
+      await expect(
+        checkoutStateOf(dir('repo', 'packages', 'app')),
+      ).resolves.toEqual({ root: path, repository: true, branch, mainBranch });
+    },
+  );
+
+  it('has no branch on a detached HEAD, and is its own root outside a repository', async () => {
+    const path = dir('repo');
+    writeFileSync(join(dir('repo', '.git'), 'HEAD'), '9fceb02d0ae598e95d\n');
+    const plain = dir('plain');
+
+    await expect(checkoutStateOf(path)).resolves.toMatchObject({
+      root: path,
+      repository: true,
+      branch: null,
+    });
+    await expect(checkoutStateOf(plain)).resolves.toEqual({
+      root: plain,
+      repository: false,
+      branch: null,
+      mainBranch: false,
+    });
   });
 });

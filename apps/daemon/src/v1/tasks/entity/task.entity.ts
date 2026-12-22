@@ -13,6 +13,7 @@ import type { InterruptCause } from '../../../utils/stop-cause';
 import type { ChatApprovalMode } from '../../agents/chat.types';
 import type { AgentKind, RunStatus } from '../../runs/runs.types';
 import type {
+  TaskPrepareCause,
   TaskPriority,
   TaskSource,
   TaskStartRequestKind,
@@ -156,6 +157,10 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
 
+  /** Whether this card gets a worktree of its own; null inherits `Project.createWorktree`. */
+  @Property({ type: 'boolean', nullable: true })
+  createWorktree: boolean | null = null;
+
   /** The branch an agent works this task on — null until one runs. */
   @Property({ type: 'string', nullable: true })
   branch: string | null = null;
@@ -256,6 +261,10 @@ export class Task extends TimestampsEntity {
   /** git's own line for the failure at {@link prepareFailedAt}. */
   @Property({ type: 'text', nullable: true })
   prepareFailedReason: string | null = null;
+
+  /** What the failure at {@link prepareFailedAt} was about; null is the card's worktree. */
+  @Property({ type: 'string', nullable: true })
+  prepareFailedCause: TaskPrepareCause | null = null;
 
   /**
    * When this card last ENTERED Done — null for a card that never has.

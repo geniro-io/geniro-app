@@ -34,6 +34,7 @@ import {
   TaskDeletedDto,
   TaskDto,
   TaskImageQueryDto,
+  TaskWorkplaceDto,
   UpdateTaskDto,
   UploadTaskFileDto,
 } from '../dto/task.dto';
@@ -49,11 +50,13 @@ import { TaskImageService } from '../services/task-image.service';
 import { TaskMergeService } from '../services/task-merge.service';
 import { TaskRunsService } from '../services/task-runs.service';
 import { TaskSettleService } from '../services/task-settle.service';
+import { TaskWorkplaceService } from '../services/task-workplace.service';
 import { TasksService } from '../services/tasks.service';
 import type {
   TaskAttachmentWire,
   TaskAwaitingMergeWire,
   TaskWire,
+  TaskWorkplaceWire,
 } from '../tasks.types';
 
 /**
@@ -73,6 +76,7 @@ export class TasksController {
     private readonly settle: TaskSettleService,
     private readonly merges: TaskMergeService,
     private readonly localFiles: LocalFileService,
+    private readonly workplaces: TaskWorkplaceService,
   ) {}
 
   /**
@@ -209,7 +213,15 @@ export class TasksController {
     @Param('taskId') taskId: string,
     @Body() dto: ReportPrepareFailureDto,
   ): Promise<TaskWire> {
-    return this.tasks.recordPrepareFailure(taskId, dto.reason);
+    return this.tasks.recordPrepareFailure(taskId, dto.reason, dto.cause);
+  }
+
+  /** Where this card's next run works, and the threads at work there now. */
+  @Get(':taskId/workplace')
+  @ApiOperation({ operationId: 'readTaskWorkplace' })
+  @ZodResponse({ status: 200, type: TaskWorkplaceDto })
+  workplace(@Param('taskId') taskId: string): Promise<TaskWorkplaceWire> {
+    return this.workplaces.read(taskId);
   }
 
   @Delete(':taskId')

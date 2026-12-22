@@ -1,6 +1,8 @@
 import type { DaemonHandle } from '../shared/contracts';
 import {
+  changedFilesLine,
   daemonRead,
+  isCheckoutNotClean,
   mayGiveBack,
   messageOf,
   prepareRunWorktree,
@@ -67,6 +69,11 @@ interface QueuedTask {
    * branch and makes no worktree.
    */
   runAttached?: boolean;
+  /**
+   * The card gets no worktree and works in `folder`'s current checkout, as the
+   * daemon resolved its option against the project's.
+   */
+  checkout?: boolean;
 }
 
 interface ProjectQueue {
@@ -242,10 +249,11 @@ export class AutopilotConductor {
       // on the same card used the one it names.
       folder: task.folder,
       attached: task.runAttached === true,
+      checkout: task.checkout === true,
       worktreePath: null,
     };
-    if (run.attached) {
-      await this.startAttached(handle, run);
+    if (run.attached || run.checkout) {
+      await this.startInFolder(handle, run);
       return;
     }
     const prepared = await prepareRunWorktree(this.deps, run);
@@ -253,7 +261,7 @@ export class AutopilotConductor {
       this.deps.log(
         `autopilot could not prepare a worktree for "${task.title}": ${prepared.gitLine}`,
       );
-      await this.reportPrepareFailure(handle, task, prepared.gitLine);
+      await this.reportPrepareFailure(handle, run, prepared.gitLine);
       return;
     }
     const worktree = prepared.worktree;
@@ -295,10 +303,12 @@ export class AutopilotConductor {
   }
 
   /**
-   * An attached card continues its thread in that thread's own folder: no
-   * worktree and no branch, so a refusal has nothing to give back.
+   * An attached card continues its thread in that thread's own folder, and a
+   * card with no worktree works in its folder's checkout: neither names a
+   * branch, so a refusal has nothing to give back. One over uncommitted changes
+   * is reported, since only git can tell the board about them.
    */
-  private async startAttached(
+  private async startInFolder(
     handle: DaemonHandle,
     run: RunTask,
   ): Promise<void> {
@@ -307,21 +317,39 @@ export class AutopilotConductor {
         this.deps,
         handle,
         run,
-        { stampDir: run.folder, branch: null },
+        {
+          stampDir: run.folder,
+          branch: null,
+          ...(run.checkout ? { checkout: { confirmed: false } } : {}),
+        },
         { startedBy: 'autopilot', approval: AUTOPILOT_APPROVAL },
       );
       this.deps.log(
-        `autopilot continued "${run.title}" in its attached thread`,
+        run.checkout
+          ? `autopilot started "${run.title}" in the current checkout of ${run.folder}`
+          : `autopilot continued "${run.title}" in its attached thread`,
       );
     } catch (error) {
       this.deps.log(
         `autopilot did not start "${run.title}": ${messageOf(error)}`,
       );
+      if (isCheckoutNotClean(error)) {
+        const changed = await this.deps
+          .changedFiles(run.folder)
+          .catch(() => null);
+        await this.reportPrepareFailure(
+          handle,
+          run,
+          changedFilesLine(changed),
+          'checkout',
+        );
+      }
     }
   }
 
   /**
-   * Tell the daemon this card's worktree could not be made — it cannot see
+   * Tell the daemon this card's worktree could not be made, or that its checkout
+   * holds uncommitted changes — it cannot see
    * that otherwise, since no run was started — so it holds the card in
    * `blocked` instead of handing it out on every tick, and decides the retry
    * itself (`Task.prepareFailedAt`). A report that fails is logged, never
@@ -329,19 +357,21 @@ export class AutopilotConductor {
    */
   private async reportPrepareFailure(
     handle: DaemonHandle,
-    task: QueuedTask,
-    gitLine: string,
+    task: Pick<RunTask, 'taskId' | 'title'>,
+    line: string,
+    cause?: 'checkout',
   ): Promise<void> {
     try {
       await reportFailure(
         this.deps,
         handle,
-        `/v1/tasks/${encodeURIComponent(task.id)}/prepare-failed`,
-        gitLine,
+        `/v1/tasks/${encodeURIComponent(task.taskId)}/prepare-failed`,
+        line,
+        cause,
       );
     } catch (error) {
       this.deps.log(
-        `autopilot could not report the worktree failure for "${task.title}": ${messageOf(error)}`,
+        `autopilot could not report why it did not start "${task.title}": ${messageOf(error)}`,
       );
     }
   }

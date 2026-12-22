@@ -154,7 +154,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     }
     if (held.runAttachedAt === null) {
       throw new TaskLinkRefusal(
-        `${this.label(held, project)} was started from the board and works in its own worktree, so it cannot be detached — only a card attached with attach_task can.`,
+        `${this.label(held, project)} was started from the board, so its thread cannot be detached from it — only a card attached with attach_task can.`,
       );
     }
     if (project !== null) {
@@ -258,6 +258,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       card.interruptedBy = null;
       card.prepareFailedAt = null;
       card.prepareFailedReason = null;
+      card.prepareFailedCause = null;
       thread.taskId = card.id;
       thread.taskIdentifier = identifier;
     });

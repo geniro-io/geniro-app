@@ -949,6 +949,29 @@ export class RunDao extends BaseDao<Run> {
     return rows;
   }
 
+  /** The runs not archived whose folder is `root` or below it, by path alone. */
+  async placedUnder(
+    root: string,
+    txEm?: EntityManager,
+  ): Promise<PlacedRunFacts[]> {
+    const forms = [
+      ...new Set([root, root.normalize('NFC'), root.normalize('NFD')]),
+    ];
+    const rows = await this.getRepo(txEm).find(
+      {
+        archivedAt: null,
+        $or: forms.flatMap((form) => [
+          { cwd: form },
+          { cwd: { $like: `${form}/%` } },
+        ]),
+      },
+      { fields: [...PLACED_RUN_FIELDS], disableIdentityMap: true },
+    );
+    return rows.filter((run) =>
+      forms.some((form) => run.cwd === form || run.cwd?.startsWith(`${form}/`)),
+    );
+  }
+
   /** The titles of these runs that still exist, by id. */
   async titlesOf(
     runIds: readonly string[],
@@ -2354,6 +2377,17 @@ const QUEUE_RUN_FIELDS = [
   'teamId',
   'createdAt',
 ] as const;
+
+const PLACED_RUN_FIELDS = [
+  'id',
+  'status',
+  'cwd',
+  'title',
+  'taskIdentifier',
+] as const;
+
+/** What {@link RunDao.placedUnder} reads of a run. */
+export type PlacedRunFacts = Pick<Run, (typeof PLACED_RUN_FIELDS)[number]>;
 
 /** What {@link RunDao.queueFactsOf} reads of a run. */
 export type QueueRunFacts = Pick<Run, (typeof QUEUE_RUN_FIELDS)[number]>;

@@ -297,7 +297,7 @@ describe('typing redraws the field, not the editor around it', () => {
     act(() => {
       buttonWithText('Run task').click();
     });
-    expect(onRun).toHaveBeenCalledWith('abcd');
+    expect(onRun).toHaveBeenCalledWith('abcd', false);
   });
 
   it('leaves the run settings alone while the name is typed, and creates the project with it', () => {

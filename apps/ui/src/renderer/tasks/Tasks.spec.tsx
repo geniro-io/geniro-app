@@ -1291,6 +1291,40 @@ describe('the column surface', () => {
     expect(mocks.readTask).toHaveBeenCalledWith({ taskId: 't1' });
   });
 
+  it('starts in a checkout that is not free only after the warning, and says the presser saw it', async () => {
+    window.geniro.getTaskStartPlace = vi.fn(async () => ({
+      ok: true as const,
+      place: {
+        place: 'checkout' as const,
+        folder: '/w',
+        repository: true,
+        branch: 'feature/x',
+        mainBranch: false,
+        workingThreads: [],
+        changedFiles: 2,
+      },
+    }));
+    const el = await board();
+    await openDetail(el);
+    await act(async () => {
+      runButton(el).click();
+    });
+
+    await act(async () => {
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="run-task"] button',
+        ),
+      ]
+        .find((node) => node.textContent?.trim() === 'Run anyway')!
+        .click();
+    });
+
+    expect(window.geniro.startTaskRun).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: 't1', confirmed: true }),
+    );
+  });
+
   it('asks what to add before it starts anything', async () => {
     // ASKED FOR as "it should always ask for additional prompt optional". A
     // press that ran the agent on the spot left nowhere to say the one thing

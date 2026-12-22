@@ -32,6 +32,7 @@ import type {
   TaskAwaitingMergeDto,
   TaskDeletedDto,
   TaskDto,
+  TaskWorkplaceDto,
   UpdateTaskDto,
   UploadTaskFileDto,
 } from '../models/index';
@@ -86,6 +87,10 @@ export interface TasksApiReadTaskFileRequest {
 export interface TasksApiReadTaskImageRequest {
     taskId: string;
     path: string;
+}
+
+export interface TasksApiReadTaskWorkplaceRequest {
+    taskId: string;
 }
 
 export interface TasksApiReconcileTasksRequest {
@@ -730,6 +735,51 @@ export class TasksApi extends runtime.BaseAPI {
      */
     async readTaskImage(requestParameters: TasksApiReadTaskImageRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LocalImageDto> {
         const response = await this.readTaskImageRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readTaskWorkplaceRaw(requestParameters: TasksApiReadTaskWorkplaceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TaskWorkplaceDto>> {
+        if (requestParameters['taskId'] == null) {
+            throw new runtime.RequiredError(
+                'taskId',
+                'Required parameter "taskId" was null or undefined when calling readTaskWorkplace().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/tasks/{taskId}/workplace`;
+        urlPath = urlPath.replace(`{${"taskId"}}`, encodeURIComponent(String(requestParameters['taskId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readTaskWorkplace(requestParameters: TasksApiReadTaskWorkplaceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TaskWorkplaceDto> {
+        const response = await this.readTaskWorkplaceRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

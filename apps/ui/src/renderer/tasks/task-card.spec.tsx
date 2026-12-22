@@ -56,6 +56,25 @@ const card = (
 };
 
 describe('TaskCard', () => {
+  it('shows in full what a card waits for, on a phone too, when its folder is not free', () => {
+    const reason = '"Fix login" works in its folder — the autopilot waits';
+    const el = card({}, { cannotStart: reason, waitsForFolder: true });
+
+    expect(el.querySelector('[data-slot="task-card-waits"]')?.textContent).toBe(
+      reason,
+    );
+    expect(el.textContent).not.toContain("Can't start");
+  });
+
+  it('says where the agent works', () => {
+    expect(card({}, { workplace: 'checkout' }).textContent).toContain(
+      'In the current checkout',
+    );
+    expect(card({}, { workplace: 'worktree' }).textContent).toContain(
+      'In a worktree',
+    );
+  });
+
   it('announces its column and the keyboard move on the accessible name', () => {
     // On aria-label and not title: an aria-label wins the accessible-name
     // computation, so an affordance stated only in a tooltip is silent to the

@@ -77,6 +77,7 @@ const noProject: TaskFieldsContext['project'] = {
   target: null,
   runConfig: null,
   folder: null,
+  createWorktree: true,
 };
 
 function agentsApi(
@@ -287,6 +288,7 @@ describe('TaskRunConfigRows', () => {
         approval: null,
       },
       folder: null,
+      createWorktree: true,
     });
     const onCard = (over: Partial<TaskDto> = {}) => ({
       value: aTask(over),
@@ -362,6 +364,7 @@ describe('TaskRunConfigRows', () => {
             approval: null,
           },
           folder: null,
+          createWorktree: true,
         },
         agentsApi: agentsApi(GPT_MODELS, [
           { id: 'low', label: 'low' },
@@ -396,6 +399,7 @@ describe('TaskRunConfigRows', () => {
             approval: 'acceptEdits' as const,
           },
           folder: '/work/project',
+          createWorktree: true,
         },
         agentsApi: agentsApi(),
         capabilitiesApi: capabilitiesApi(),
@@ -422,14 +426,14 @@ describe('TaskRunConfigRows', () => {
       renderRunConfig(onClaudeProject({ approval: 'auto' }));
       await flush();
 
-      expect(taggedRows()).toEqual(['Agent', 'Model', 'Folder']);
+      expect(taggedRows()).toEqual(['Agent', 'Model', 'Folder', 'Worktree']);
     });
 
     it('leaves the Model row untagged once the card names its own model', async () => {
       renderRunConfig(onClaudeProject({ model: 'sonnet' }));
       await flush();
 
-      expect(taggedRows()).toEqual(['Agent', 'Approval', 'Folder']);
+      expect(taggedRows()).toEqual(['Agent', 'Approval', 'Folder', 'Worktree']);
     });
   });
 
@@ -542,6 +546,55 @@ describe('TaskRunConfigRows', () => {
     openModelChip();
 
     expect(findSettingRow('Profile')).toBeNull();
+  });
+});
+
+describe('the Worktree row', () => {
+  const inProject = (createWorktree: boolean) => ({
+    project: { ...noProject, createWorktree },
+    agentsApi: null,
+    capabilitiesApi: null,
+  });
+  const trigger = (): HTMLButtonElement =>
+    document.querySelector<HTMLButtonElement>(
+      '[aria-label="Worktree for this task"]',
+    )!;
+
+  it.each<[boolean | null, boolean, string]>([
+    [null, true, 'Create'],
+    [null, false, 'current checkout'],
+    [false, true, 'current checkout'],
+    [true, false, 'Create'],
+  ])(
+    'with the card at %s and the project at %s reads %s',
+    (createWorktree, project, words) => {
+      renderRunConfig({
+        value: aTask({ createWorktree }),
+        context: inProject(project),
+      });
+
+      expect(trigger().textContent).toContain(words);
+    },
+  );
+
+  it.each<[string, boolean | null]>([
+    ['Project default', null],
+    ['Create', true],
+    ['Don’t create', false],
+  ])('saves %s as %s', (label, saved) => {
+    const { onChange } = renderRunConfig({
+      value: aTask({ createWorktree: saved === null ? true : null }),
+      context: inProject(true),
+    });
+
+    press(trigger());
+    press(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (option) => option.textContent?.startsWith(label),
+      )!,
+    );
+
+    expect(onChange).toHaveBeenCalledWith({ createWorktree: saved });
   });
 });
 

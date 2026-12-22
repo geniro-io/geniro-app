@@ -89,11 +89,12 @@ pnpm build              # turbo: swc → dist/ (packages, daemon); electron-vite
 pnpm check-types        # tsc --noEmit per workspace (swc does not type-check)
                         # `@packages/*` resolve to TypeScript source via the root tsconfig paths, so packages ship no `.d.ts`; this is the only type-check
 pnpm lint               # oxlint, then eslint; no fixes
-pnpm lint:fix           # eslint + prettier, then oxlint auto-fix
+pnpm lint:fix           # oxlint auto-fix, eslint + prettier auto-fix, then oxlint again to check
 ```
 
 - Two linters, no rule in both. oxlint (`.oxlintrc.json`) runs the rules that need types on TypeScript's Go port, without a Node heap; ESLint (`eslint.config.mjs`) runs everything else and Prettier, and never builds a program. A new type-aware rule goes to `.oxlintrc.json`: in ESLint it fails for want of type information, and turning `projectService` back on costs about 4 GB on the daemon.
 - Silence an oxlint rule with `// oxlint-disable-next-line typescript/<rule> -- <why>` and an ESLint rule with `eslint-disable-next-line`; each linter ignores the other's comments and warns about its own unused ones.
+- `oxlint` runs with `--no-ignore=vcs`: by default it skips what `.gitignore` names, and ESLint does not.
 - `oxlint` and `oxlint-tsgolint` are exact pins, moved together; `oxlint`'s peer range names the oldest `oxlint-tsgolint` it takes.
 
 ### Testing

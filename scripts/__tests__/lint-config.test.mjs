@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { ESLint } from 'eslint';
@@ -110,6 +119,138 @@ describe('the type-aware rules oxlint runs', () => {
     );
   });
 });
+
+const lintScripts = () => {
+  const scripts = new Map();
+  for (const parent of ['apps', 'packages']) {
+    for (const name of readdirSync(join(REPO, parent))) {
+      const manifest = join(REPO, parent, name, 'package.json');
+      const { lint, 'lint:fix': fix } = JSON.parse(
+        readFileSync(manifest, 'utf8'),
+      ).scripts;
+      const [check, repair] = [lint, fix].map((script) =>
+        script.replaceAll('pnpm ', ''),
+      );
+      scripts.set(`${check}\n${repair}`, { check, repair });
+    }
+  }
+  return [...scripts.values()];
+};
+
+for (const { check, repair } of lintScripts()) {
+  describe(`a workspace that lints with "${check}"`, () => {
+    let dir;
+    const sample = () => join(dir, 'src', 'sample.ts');
+
+    before(() => {
+      dir = mkdtempSync(join(tmpdir(), 'geniro-lint-'));
+      for (const folder of ['src/out', '.storybook']) {
+        mkdirSync(join(dir, folder), { recursive: true });
+      }
+      symlinkSync(join(REPO, 'node_modules'), join(dir, 'node_modules'));
+      for (const name of ['.oxlintrc.json', '.gitignore', '.prettierrc']) {
+        copyFileSync(join(REPO, name), join(dir, name));
+      }
+      writeFileSync(
+        join(dir, 'eslint.config.mjs'),
+        `export { default } from ${JSON.stringify(join(REPO, 'eslint.config.mjs'))};\n`,
+      );
+      writeFileSync(
+        join(dir, 'tsconfig.json'),
+        JSON.stringify({
+          compilerOptions: { strict: true, noEmit: true, types: [] },
+          include: ['src/**/*', '.storybook/**/*'],
+        }),
+      );
+      writeFileSync(
+        join(dir, '.storybook', 'main.ts'),
+        'export const main = 1;\n',
+      );
+      spawnSync('git', ['init', '-q'], { cwd: dir });
+    });
+    after(() => rmSync(dir, { recursive: true, force: true }));
+
+    const run = (script) =>
+      spawnSync('sh', ['-c', script], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${join(REPO, 'node_modules', '.bin')}${delimiter}${process.env.PATH}`,
+        },
+      });
+
+    it('formats what an oxlint fix leaves, in one run of lint:fix', () => {
+      writeFileSync(
+        sample(),
+        `declare const text: string;
+export const nameThatMakesTheEntireAssignmentAlmostReachThePrintWidth =
+  text as string;
+`,
+      );
+      const fixed = run(repair);
+
+      assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
+      assert.equal(
+        readFileSync(sample(), 'utf8'),
+        `declare const text: string;
+export const nameThatMakesTheEntireAssignmentAlmostReachThePrintWidth = text;
+`,
+      );
+      const checked = run(check);
+      assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    });
+
+    it('fixes what each linter can and fails when either has something left', () => {
+      const remaining = {
+        eslint: "export const kept: unknown = eval('0');",
+        oxlint: 'Promise.resolve(1);',
+      };
+      for (const [linter, line] of Object.entries(remaining)) {
+        writeFileSync(
+          sample(),
+          `declare const text: string;\nexport const same = text as string\n${line}\n`,
+        );
+
+        assert.notEqual(run(repair).status, 0, linter);
+        assert.equal(
+          readFileSync(sample(), 'utf8'),
+          `declare const text: string;\nexport const same = text;\n${line}\n`,
+          linter,
+        );
+      }
+    });
+
+    it('fails when an eslint fix leaves something for oxlint', () => {
+      writeFileSync(
+        sample(),
+        "let mode = 'on';\nexport const kept = mode as 'on';\n",
+      );
+      const fixed = run(repair);
+
+      assert.match(readFileSync(sample(), 'utf8'), /^const mode/);
+      assert.notEqual(fixed.status, 0);
+      assert.match(fixed.stdout, /no-unnecessary-type-assertion/);
+    });
+
+    it('checks a file git ignores, and skips a generated one', () => {
+      writeFileSync(sample(), 'export const clean = 1;\n');
+      writeFileSync(
+        join(dir, 'src', 'made.gen.ts'),
+        'Promise.resolve(1);\nexport {};\n',
+      );
+      const clean = run(check);
+      assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+
+      const ignored = join(dir, 'src', 'out', 'ignored.ts');
+      writeFileSync(ignored, 'Promise.resolve(1);\nexport {};\n');
+      const checked = run(check);
+      rmSync(ignored);
+      assert.notEqual(checked.status, 0);
+      assert.match(checked.stdout, /no-floating-promises/);
+    });
+  });
+}
 
 describe('consistent-type-imports without a TypeScript program', () => {
   const eslint = new ESLint({ cwd: REPO });

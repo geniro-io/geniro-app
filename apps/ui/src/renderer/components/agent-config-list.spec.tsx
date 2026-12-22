@@ -1792,6 +1792,67 @@ describe('AgentConfigList — a signed-out configuration shows on its agent row'
     expect(group.querySelector('[data-slot="attention-bar"]')).toBeNull();
   });
 
+  const known = {
+    available: true,
+    latestVersion: '2.1.255',
+    checkUnavailableReason: null,
+  };
+  const failed = {
+    claude: {
+      kind: 'claude' as const,
+      ok: false,
+      previousVersion: '1.2.3',
+      version: '1.2.3',
+      output: null,
+      reason: null,
+    },
+  };
+
+  it.each([
+    ['a failed update', 'Update failed', {}, { updateResults: failed }],
+    [
+      'an update on its way',
+      'Updating…',
+      { update: known },
+      { updating: new Set(['claude'] as const) },
+    ],
+    [
+      'a check on its way',
+      'Checking…',
+      {},
+      { updating: new Set(['claude'] as const) },
+    ],
+  ])(
+    'says %s instead of the count, barred and with the version kept',
+    (_case, word, detected, updates) => {
+      const group = render(
+        <AgentConfigList
+          clis={[
+            det('claude', {
+              loggedIn: true,
+              profileLogins: { [configDir]: false },
+              ...detected,
+            }),
+          ]}
+          open={{}}
+          onToggle={vi.fn()}
+          binaryPaths={createLiveValue({})}
+          onBinaryPathChange={vi.fn()}
+          onBrowse={vi.fn()}
+          agentConfigurations={{ claude: null }}
+          onUpdate={vi.fn()}
+          {...updates}
+        />,
+      ).querySelector<HTMLElement>('[data-slot="agent-row-group"]')!;
+
+      expect(state(group).textContent).toBe(word);
+      expect(group.querySelector('[data-slot="attention-bar"]')).not.toBeNull();
+      expect(group.querySelector('[title="1.2.3"]')!.className).not.toContain(
+        'max-sm:hidden',
+      );
+    },
+  );
+
   it('says nothing of configurations where none are drawn (onboarding)', () => {
     const el = render(
       <AgentConfigList

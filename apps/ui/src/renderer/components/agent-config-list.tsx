@@ -593,24 +593,28 @@ function AgentRowGroup({
       : updateOnRow
         ? updateButton('outline')
         : null;
+  const signInsMark = configurationsWait
+    ? { tone: 'warn' as const, label: signInsNeededText(signIns) }
+    : null;
+  // One state at a time: the attention bar still flags a sign-in count hidden here.
   const mark = !found
     ? isInstalling
       ? { tone: 'unknown' as const, label: 'Installing…' }
       : { tone: 'bad' as const, label: 'Not installed' }
-    : configurationsWait
-      ? { tone: 'warn' as const, label: signInsNeededText(signIns) }
-      : signedOut || unreadable
-        ? { tone: status.tone, label: status.label }
-        : isUpdating
-          ? {
-              tone: 'unknown' as const,
-              label: updateRow?.press === 'check' ? 'Checking…' : 'Updating…',
-            }
-          : updateRow?.tone === 'bad'
-            ? { tone: 'bad' as const, label: 'Update failed' }
-            : updateOnRow && updateRow?.tone === 'news'
+    : signedOut || unreadable
+      ? (signInsMark ?? { tone: status.tone, label: status.label })
+      : isUpdating
+        ? {
+            tone: 'unknown' as const,
+            label: updateRow?.press === 'check' ? 'Checking…' : 'Updating…',
+          }
+        : updateRow?.tone === 'bad'
+          ? { tone: 'bad' as const, label: 'Update failed' }
+          : (signInsMark ??
+            (updateOnRow && updateRow?.tone === 'news'
               ? { tone: 'unknown' as const, label: updateRow.text }
-              : { tone: status.tone, label: status.label };
+              : { tone: status.tone, label: status.label }));
+  const countShown = mark === signInsMark;
 
   const defaultName =
     profileScopedKinds?.has(kind) === true ? 'Default profile' : name;
@@ -766,7 +770,7 @@ function AgentRowGroup({
                 // A phone has no room for it beside the sign-in count.
                 className={cn(
                   'type-mono text-hint',
-                  configurationsWait && 'max-sm:hidden',
+                  countShown && 'max-sm:hidden',
                 )}
                 title={status.version}>
                 <span className="max-sm:hidden">{status.version}</span>

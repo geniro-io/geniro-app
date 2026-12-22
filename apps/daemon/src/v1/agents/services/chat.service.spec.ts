@@ -32,10 +32,12 @@ import { BrowserHostApprovals } from '../../browser/services/browser-host-approv
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import {
   knowledgeWorld,
+  PROJECT_B,
   SHARED_TEAM,
 } from '../../knowledge/__tests__/knowledge-world';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../memory/services/memory.service';
+import { Project } from '../../projects/entity/project.entity';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Item } from '../../runs/entity/item.entity';
 import type { NodeState } from '../../runs/entity/node-state.entity';
@@ -5579,7 +5581,10 @@ describe('ChatService', () => {
         afterEach(() => world.close());
 
         /** A chat with a document in Global and the card that would move it to the crew. */
-        async function moving(agentKind: 'claude' | 'cursor-agent') {
+        async function moving(
+          agentKind: 'claude' | 'cursor-agent',
+          to = `team:${SHARED_TEAM}`,
+        ) {
           const resourceCards = new ResourceCardBroker();
           const resourceWrites = new ResourceCardService();
           new KnowledgeManageCard(
@@ -5604,7 +5609,7 @@ describe('ChatService', () => {
             {
               action: 'move',
               documents: [{ handle: 'release-guide' }],
-              to: `team:${SHARED_TEAM}`,
+              to,
               scope: { projectId: null, teamSlug: null },
             },
             { runId: run.id, memberId: SINGLE_AGENT_NODE },
@@ -5699,6 +5704,43 @@ describe('ChatService', () => {
             });
 
             expect(await placeNow()).toBe(place);
+          },
+        );
+
+        it.each([
+          ['a press', true],
+          ['a refusal', false],
+        ] as const)(
+          'wakes the agent after %s with no name of a place its chat cannot see',
+          async (_, allow) => {
+            const secret = 'Skunkworks acquisition';
+            await world.orm.em
+              .fork()
+              .nativeUpdate(Project, { id: PROJECT_B }, { name: secret });
+            const { ctx, run, raise, card } = await moving(
+              'cursor-agent',
+              `project:${PROJECT_B}`,
+            );
+            expect(card.input.summary).toContain(secret);
+            await postedOrPending(ctx.itemDao, raise());
+            await settle(ctx.cursor);
+            const requestId = ctx.approvals.listByRun(run.id)[0]!.requestId;
+            ctx.approvals.sweepDeferred(run.id);
+            await ctx.service.rehydrateDeferredQuestions();
+            const sent = vi
+              .spyOn(ctx.service, 'sendMessage')
+              .mockResolvedValueOnce(undefined as never);
+
+            ctx.approvals.resolve(run.id, requestId, allow);
+            await vi.waitFor(() => {
+              expect(sent).toHaveBeenCalledTimes(1);
+            });
+
+            const woken = JSON.stringify(sent.mock.calls);
+            expect(woken).toContain(
+              `Move release-guide to project:${PROJECT_B}`,
+            );
+            expect(woken).not.toContain(secret);
           },
         );
       });

@@ -14,39 +14,63 @@ import {
 } from './knowledge-text';
 
 /**
- * Who gains and who loses a document moved from `from` to `to`, as places:
- * the runs reading `place`, less those that already read `except`. A run of
- * team T in project P reads both, so a move between the two keeps it.
+ * Who gains and who loses a document, judged chat by chat: the kinds of chat
+ * that read it only after the change, and only before it.
  */
 export function audienceChange(
-  from: string,
-  to: string,
+  contexts: readonly RunPlace[],
+  readsBefore: (context: RunPlace) => boolean,
+  readsAfter: (context: RunPlace) => boolean,
 ): { gains: KnowledgeAudience[]; loses: KnowledgeAudience[] } {
-  if (from === to) {
-    return { gains: [], loses: [] };
-  }
-  const gained = to === GLOBAL_PLACE_KEY || from !== GLOBAL_PLACE_KEY;
-  const lost = from === GLOBAL_PLACE_KEY || to !== GLOBAL_PLACE_KEY;
   return {
-    gains: gained ? [{ place: to, except: overlapOf(to, from) }] : [],
-    loses: lost ? [{ place: from, except: overlapOf(from, to) }] : [],
+    gains: audiencesOf(
+      contexts,
+      (context) => readsAfter(context) && !readsBefore(context),
+    ),
+    loses: audiencesOf(
+      contexts,
+      (context) => readsBefore(context) && !readsAfter(context),
+    ),
   };
 }
 
-/** The readers of `place` who also read `other`, named by `other`, or null when there are none. */
-function overlapOf(place: string, other: string): string | null {
-  if (other === GLOBAL_PLACE_KEY) {
-    return null;
+/**
+ * The kinds of chat `holds` picks out of `contexts` (every project with every
+ * team, as {@link readerContexts} lists them), named by the places they stand
+ * in, widest first: together exactly those chats, in as few names as it takes.
+ */
+export function audiencesOf(
+  contexts: readonly RunPlace[],
+  holds: (context: RunPlace) => boolean,
+): KnowledgeAudience[] {
+  const left = new Set(contexts.filter(holds));
+  const width = ({ projectId, teamSlug }: RunPlace) =>
+    Number(projectId === null) + Number(teamSlug === null);
+  const audiences: KnowledgeAudience[] = [];
+  for (const base of contexts.toSorted((a, b) => width(b) - width(a))) {
+    if (!left.has(base)) {
+      continue;
+    }
+    const except = new Set<string>();
+    const within = contexts
+      .filter((context) => context !== base && readsText(context, base))
+      .toSorted((a, b) => width(b) - width(a));
+    for (const context of within) {
+      const apart = conditionsOf(context).filter(
+        (key) => !conditionsOf(base).includes(key),
+      );
+      if (!holds(context) && !apart.some((key) => except.has(key))) {
+        except.add(apart[0] as string);
+      }
+    }
+    for (const context of [base, ...within]) {
+      if (!conditionsOf(context).some((key) => except.has(key))) {
+        left.delete(context);
+      }
+    }
+    audiences.push({ places: conditionsOf(base), except: [...except] });
   }
-  if (place === GLOBAL_PLACE_KEY) {
-    return other;
-  }
-  const a = placeOfKey(place);
-  const b = placeOfKey(other);
-  if (a === null || b === null) {
-    return null;
-  }
-  return (a.projectId === null) !== (b.projectId === null) ? other : null;
+  return audiences;
 }
 
 /**

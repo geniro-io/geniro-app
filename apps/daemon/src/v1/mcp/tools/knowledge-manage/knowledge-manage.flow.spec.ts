@@ -12,10 +12,12 @@ import { ResourceCardService } from '../../../agents/services/resource-card.serv
 import {
   knowledgeWorld,
   PROJECT_A,
+  PROJECT_B,
   SHARED_TEAM,
   WORLD_RUNS,
 } from '../../../knowledge/__tests__/knowledge-world';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
+import { Project } from '../../../projects/entity/project.entity';
 import {
   buildExecuteServer,
   executeAnswerOf,
@@ -146,6 +148,55 @@ describe('knowledge_manage through the card the user presses', () => {
     );
     expect(await knowledge.get(made.id)).toMatchObject({ place: TEAM, rev: 1 });
   });
+
+  it.each([
+    ['posted', 'posted'],
+    ['declined', 'deny'],
+    ['taken', 'allow'],
+  ] as const)(
+    'names a project the chat cannot see by its key alone in the whole answer to a %s card, while the user’s card names it',
+    async (_, press) => {
+      const secret = 'Skunkworks acquisition';
+      await world.orm.em
+        .fork()
+        .nativeUpdate(Project, { id: PROJECT_B }, { name: secret });
+      await create('sent-away', 'global');
+      const cards = new ResourceCardBroker();
+      cards.register(CALL.runId, CALL.memberId, async (card) => {
+        parked.push(card);
+        if (press === 'allow') {
+          return resources.write(card, {
+            runId: CALL.runId,
+            requestId: 'card-1',
+          });
+        }
+        return { status: press === 'deny' ? 'declined' : 'posted' };
+      });
+      const chat = new KnowledgeManageTool(
+        cards,
+        resources,
+        knowledge,
+        ownPlacesOnly(),
+      );
+
+      const answer = await chat.call(
+        HOST_KNOWLEDGE_MANAGE_TOOL,
+        {
+          action: 'move',
+          documents: [{ handle: 'sent-away' }],
+          to: `project:${PROJECT_B}`,
+        },
+        CALL,
+      );
+
+      expect(parked[0]?.input.summary).toBe(
+        `Move sent-away to project ${secret}`,
+      );
+      const whole = JSON.stringify(answer);
+      expect(whole).toContain(`Move sent-away to project:${PROJECT_B}`);
+      expect(whole).not.toContain(secret);
+    },
+  );
 
   it('is described to a script as its listing describes it, and a script’s call raises the very card a direct call does', async () => {
     await create('scripted', 'global');

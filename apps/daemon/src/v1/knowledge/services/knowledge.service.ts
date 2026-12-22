@@ -851,6 +851,7 @@ export class KnowledgeService implements OnModuleInit {
         if (bad) {
           return bad;
         }
+        await this.leaveAddress(row, em);
         row.handle = handle;
       }
       return this.applyToRow(row, USER, patch, null, em);
@@ -984,21 +985,31 @@ export class KnowledgeService implements OnModuleInit {
           gone,
         };
       }
+      const planned = rows.map(headOf);
+      const targets = [
+        ...new Set(changing.flatMap(({ change }) => change.placeKey ?? [])),
+      ];
       if (input.action === 'delete') {
         const deletedHeads = await this.toHeads(
           changing.map(({ row }) => headOf(row)),
           em,
         );
         const ids = changing.map(({ row }) => row.id);
-        await em.transactional(async (tx) => {
+        const outdated = await em.transactional(async (tx) => {
+          const drift = await this.driftSince(planned, targets, tx);
+          if (drift !== null) {
+            return drift;
+          }
           await this.revisionRows.deleteForDocuments(ids, tx);
-          await tx.nativeDelete(KnowledgeAddress, {
-            documentId: { $in: [...ids] },
-          });
+          await this.dropAddresses(planned, tx);
           for (const id of ids) {
             await this.documents.hardDeleteById(id, tx);
           }
+          return null;
         });
+        if (outdated !== null) {
+          return outdated;
+        }
         for (const { row } of changing) {
           this.publish(row, 'deleted');
         }
@@ -1029,6 +1040,10 @@ export class KnowledgeService implements OnModuleInit {
           .map(({ row }) => row),
       ]);
       const heads = await em.transactional(async (tx) => {
+        const drift = await this.driftSince(planned, targets, tx);
+        if (drift !== null) {
+          return drift;
+        }
         for (const { row, change } of changing) {
           await this.applyStep(row, change, tx);
         }
@@ -1046,6 +1061,9 @@ export class KnowledgeService implements OnModuleInit {
           tx,
         );
       });
+      if ('code' in heads) {
+        return heads;
+      }
       for (const { row, change } of changing) {
         this.publish(row, change.event);
       }
@@ -1235,7 +1253,8 @@ export class KnowledgeService implements OnModuleInit {
    * What moving documents together changes, each judged against the places all
    * of them end in: a text that moves in the same step is read from where it
    * lands. An archived document is read by nobody, so it hides nothing, and
-   * whom it `gains` reads it only once it is restored.
+   * whom it `gains` reads it only once it is restored. A move whose handle is
+   * taken cannot be made as it stands, so it changes nothing yet.
    */
   private async previewsOf(
     moves: readonly KnowledgePlannedMove[],
@@ -1243,7 +1262,7 @@ export class KnowledgeService implements OnModuleInit {
   ): Promise<KnowledgeMovePreview[]> {
     const moving = new Map(
       moves
-        .filter((move) => !move.unchanged)
+        .filter((move) => !move.unchanged && move.conflict === null)
         .map((move) => [move.head.id, move]),
     );
     const handles = [
@@ -1294,7 +1313,9 @@ export class KnowledgeService implements OnModuleInit {
     em: EntityManager,
   ): Promise<KnowledgeMovePreview> {
     const own = [...new Set([head.handle, handle])];
-    const naming = unchanged
+    const stays = unchanged || conflict !== null;
+    const active = head.status === 'active';
+    const naming = stays
       ? []
       : sources.filter(
           (source) => own.includes(source.handle) && source.id !== head.id,
@@ -1327,7 +1348,7 @@ export class KnowledgeService implements OnModuleInit {
     );
     const shadowedBy = new Set<string>();
     const hides = new Set<string>();
-    if (!unchanged && head.status === 'active') {
+    if (!stays && active) {
       for (const context of contexts) {
         if (!placeKeysOf(context).includes(to)) {
           continue;
@@ -1341,13 +1362,23 @@ export class KnowledgeService implements OnModuleInit {
         }
       }
     }
+    const restored = active
+      ? after
+      : [...after, { ...head, placeKey: to, handle }];
+    const readers = stays
+      ? { gains: [], loses: [] }
+      : audienceChange(
+          contexts,
+          (context) => resolvedIn(before, head.handle, context)?.id === head.id,
+          (context) => resolvedIn(restored, handle, context)?.id === head.id,
+        );
     const shown = {
       from: head.placeKey,
       to,
       handle,
       unchanged,
       conflict,
-      ...audienceChange(head.placeKey, to),
+      ...readers,
       shadowedBy: [...shadowedBy],
       hides: [...hides],
       references,
@@ -1550,6 +1581,42 @@ export class KnowledgeService implements OnModuleInit {
     };
   }
 
+  /**
+   * Why a planned step may no longer be written: a place it files into is
+   * gone, or one of its documents is not as it was planned. Asked inside the
+   * write's own transaction, since a project is deleted, with its documents
+   * settled, outside this store's queue.
+   */
+  private async driftSince(
+    planned: readonly KnowledgeHead[],
+    targets: readonly string[],
+    tx: EntityManager,
+  ): Promise<KnowledgeRefusal | null> {
+    for (const target of targets) {
+      const place = placeOfKey(target);
+      const gone = place && (await this.refuseUnknownPlace(place, tx));
+      if (gone) {
+        return gone;
+      }
+    }
+    for (const head of planned) {
+      const now = await this.documents.headById(head.id, tx);
+      if (
+        now === null ||
+        now.rev !== head.rev ||
+        now.placeKey !== head.placeKey ||
+        now.handle !== head.handle ||
+        now.status !== head.status
+      ) {
+        return refused(
+          'KNOWLEDGE_CHANGED',
+          `${head.handle} changed while this was being written; nothing was written — check it again`,
+        );
+      }
+    }
+    return null;
+  }
+
   /** What each document of a step would become, or why the step is refused. */
   private async stepsOf(
     input: KnowledgeManageInput,
@@ -1706,11 +1773,7 @@ export class KnowledgeService implements OnModuleInit {
       }
     }
     if (change.placeKey !== undefined && change.handle !== undefined) {
-      const left = new KnowledgeAddress();
-      left.documentId = row.id;
-      left.placeKey = row.placeKey;
-      left.handle = row.handle;
-      em.persist(left);
+      await this.leaveAddress(row, em);
       await this.revisionRows.keepPendingPlace([row.id], row.placeKey, em);
       const place = placeOfKey(change.placeKey) ?? {
         projectId: null,
@@ -1731,6 +1794,24 @@ export class KnowledgeService implements OnModuleInit {
         current.approvedAt = row.approvedAt;
       }
     }
+  }
+
+  /**
+   * Stages `row` as the last document to leave the address it stands under,
+   * in the stead of an earlier one: an address has one last owner.
+   */
+  private async leaveAddress(
+    row: KnowledgeDocument,
+    em: EntityManager,
+  ): Promise<void> {
+    const { placeKey, handle } = row;
+    const left =
+      (await em.findOne(KnowledgeAddress, { placeKey, handle })) ??
+      new KnowledgeAddress();
+    left.documentId = row.id;
+    left.placeKey = placeKey;
+    left.handle = handle;
+    em.persist(left);
   }
 
   /** Newest first, without bodies. */
@@ -1969,9 +2050,10 @@ export class KnowledgeService implements OnModuleInit {
     if (fate === 'delete') {
       const ids = rows.map((row) => row.id);
       await this.revisionRows.deleteForDocuments(ids, tx);
-      await tx.nativeDelete(KnowledgeAddress, {
-        documentId: { $in: [...ids] },
-      });
+      await this.dropAddresses(
+        rows.map((row) => ({ ...row, placeKey })),
+        tx,
+      );
       await this.documents.deleteIds(ids, tx);
       await this.embeddings?.deleteDocuments('knowledge', ids);
       return { moved: 0, deleted: rows.length, renamed: [] };
@@ -2328,11 +2410,10 @@ export class KnowledgeService implements OnModuleInit {
   ): Promise<KnowledgeHead | null> {
     const em = this.em.fork();
     const placeKeys = placeKeysOf(place);
-    const left = await em.find(
-      KnowledgeAddress,
-      { handle: handle.trim(), placeKey: { $in: placeKeys } },
-      { orderBy: { createdAt: 'desc', id: 'desc' } },
-    );
+    const left = await em.find(KnowledgeAddress, {
+      handle: handle.trim(),
+      placeKey: { $in: placeKeys },
+    });
     const last = placeKeys
       .map((key) => left.find((address) => address.placeKey === key))
       .find((address) => address !== undefined);
@@ -2531,6 +2612,22 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   /**
+   * Forgets the addresses deleted documents left, and whoever left the
+   * address each stood under before it: that address's last owner is gone, and
+   * an earlier one no longer speaks for it.
+   */
+  private async dropAddresses(
+    documents: readonly Pick<KnowledgeHead, 'id' | 'placeKey' | 'handle'>[],
+    tx: EntityManager,
+  ): Promise<void> {
+    for (const { id, placeKey, handle } of documents) {
+      await tx.nativeDelete(KnowledgeAddress, {
+        $or: [{ documentId: id }, { placeKey, handle }],
+      });
+    }
+  }
+
+  /**
    * Drops deleted documents' vectors after the delete has committed: the
    * index queues what it cannot drop now, and a failure there is logged,
    * never reported as the delete failing.
@@ -2639,7 +2736,7 @@ export class KnowledgeService implements OnModuleInit {
   ): Promise<KnowledgeRefusal | null> {
     if (
       place.projectId !== null &&
-      !(await this.projects.getById(place.projectId, em))
+      !(await this.projects.isLive(place.projectId, em))
     ) {
       return refused('NO_PROJECT', `no project ${place.projectId}`);
     }

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { KnowledgeHead } from '../knowledge.types';
 import {
   audienceChange,
+  audiencesOf,
+  conditionsOf,
   consentToken,
   mentionsHandle,
   readerContexts,
@@ -16,30 +18,88 @@ const PROJECT = { projectId: 'p1', teamSlug: null };
 const TEAM_IN_PROJECT = { projectId: 'p1', teamSlug: 'crew' };
 
 describe('audienceChange', () => {
+  const change = (from: string, to: string, others: KnowledgeHead[] = []) => {
+    const moved = 'moved';
+    const now = to === from ? 'guide-now' : 'guide';
+    const before = [head(moved, from), ...others];
+    const after = [head(moved, to, now), ...others];
+    return audienceChange(
+      readerContexts([from, to, ...others.map((other) => other.placeKey)]),
+      (context) => resolvedIn(before, 'guide', context)?.id === moved,
+      (context) => resolvedIn(after, now, context)?.id === moved,
+    );
+  };
+
   it('names who loses a document leaving Global and who gains it going there, apart from the runs that read both', () => {
-    expect(audienceChange('global', 'team:crew')).toEqual({
+    expect(change('global', 'team:crew')).toEqual({
       gains: [],
-      loses: [{ place: 'global', except: 'team:crew' }],
+      loses: [{ places: [], except: ['team:crew'] }],
     });
-    expect(audienceChange('team:crew', 'global')).toEqual({
-      gains: [{ place: 'global', except: 'team:crew' }],
+    expect(change('team:crew', 'global')).toEqual({
+      gains: [{ places: [], except: ['team:crew'] }],
       loses: [],
     });
   });
 
   it('keeps the runs of a team in a project out of both sides of a move between that team and project, and none between two projects', () => {
-    expect(audienceChange('team:crew', 'project:p1')).toEqual({
-      gains: [{ place: 'project:p1', except: 'team:crew' }],
-      loses: [{ place: 'team:crew', except: 'project:p1' }],
+    expect(change('team:crew', 'project:p1')).toEqual({
+      gains: [{ places: ['project:p1'], except: ['team:crew'] }],
+      loses: [{ places: ['team:crew'], except: ['project:p1'] }],
     });
-    expect(audienceChange('project:p1', 'project:p2')).toEqual({
-      gains: [{ place: 'project:p2', except: null }],
-      loses: [{ place: 'project:p1', except: null }],
+    expect(change('project:p1', 'project:p2')).toEqual({
+      gains: [{ places: ['project:p2'], except: [] }],
+      loses: [{ places: ['project:p1'], except: [] }],
     });
-    expect(audienceChange('global', 'global')).toEqual({
-      gains: [],
+  });
+
+  it('counts no reader in a place whose own document of the handle answers it', () => {
+    expect(change('team:crew', 'global', [head('own', 'project:p1')])).toEqual({
+      gains: [{ places: [], except: ['team:crew', 'project:p1'] }],
       loses: [],
     });
+  });
+
+  it('gives a document its hidden readers when a new handle takes it out of the shade of another, down to a team in one project', () => {
+    expect(
+      change('global', 'global', [
+        head('own', 'project:p1'),
+        head('crew-own', 'team:crew'),
+      ]),
+    ).toEqual({
+      gains: [
+        { places: ['team:crew'], except: [] },
+        { places: ['project:p1'], except: [] },
+      ],
+      loses: [],
+    });
+    expect(
+      change('team:crew', 'team:crew', [head('own', 'project:p1')]),
+    ).toEqual({
+      gains: [{ places: ['project:p1', 'team:crew'], except: [] }],
+      loses: [],
+    });
+  });
+});
+
+describe('audiencesOf', () => {
+  it('names exactly the chats it is given, whichever they are', () => {
+    const contexts = readerContexts(['project:p1', 'project:p2', 'team:crew']);
+    const names = (context: (typeof contexts)[number], keys: string[]) =>
+      keys.filter((key) => conditionsOf(context).includes(key)).length;
+    for (let picked = 0; picked < 2 ** contexts.length; picked += 1) {
+      const holds = (context: (typeof contexts)[number]) =>
+        Boolean(picked & (1 << contexts.indexOf(context)));
+      const audiences = audiencesOf(contexts, holds);
+      for (const context of contexts) {
+        expect(
+          audiences.some(
+            ({ places, except }) =>
+              names(context, places) === places.length &&
+              names(context, except) === 0,
+          ),
+        ).toBe(holds(context));
+      }
+    }
   });
 });
 

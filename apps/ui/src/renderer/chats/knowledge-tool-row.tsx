@@ -118,6 +118,8 @@ export interface KnowledgeDocLine {
   level: KnowledgePlaceLevel | null;
   /** Null where the call does not say, as a save's result does not. */
   reviewed: boolean | null;
+  /** The call does not say which document it named, and another may hold the handle now: words only, never looked up or opened. */
+  wordsOnly?: true;
 }
 
 type SaveOutcome =
@@ -240,6 +242,15 @@ export function knowledgeToolDocsOf(text: string | null): KnowledgeDocLine[] {
   });
 }
 
+/** The lines of a history, a version or an archived search: one that does not mark its document is words only. */
+function markedOrWords(
+  documents: readonly KnowledgeDocLine[],
+): KnowledgeDocLine[] {
+  return documents.map((doc) =>
+    doc.mark === undefined ? { ...doc, wordsOnly: true } : doc,
+  );
+}
+
 function revOf(text: string | null): number | null {
   const rev = READ_REV.exec(text ?? '')?.[1];
   return rev === undefined ? null : Number(rev);
@@ -273,7 +284,8 @@ function searchEntry(
       archived,
     };
   }
-  const documents = knowledgeToolDocsOf(text);
+  const lines = knowledgeToolDocsOf(text);
+  const documents = archived ? markedOrWords(lines) : lines;
   return {
     tool: 'knowledge_search',
     query,
@@ -314,9 +326,9 @@ function readEntry(
       tool: 'knowledge_read',
       handle,
       rev: version,
-      documents: knowledgeToolDocsOf(
-        history ? text : headerOf(text ?? ''),
-      ).slice(0, 1),
+      documents: markedOrWords(
+        knowledgeToolDocsOf(history ? text : headerOf(text ?? '')).slice(0, 1),
+      ),
       changed: false,
       failure: null,
       history,
@@ -850,7 +862,7 @@ function KnowledgePeekPanel({
               <p className="m-0 px-2 text-xs text-muted-foreground">
                 This run does not see this document now.
               </p>
-            ) : openKnowledge === null ? null : (
+            ) : openKnowledge === null || doc.wordsOnly ? null : (
               <Button
                 type="button"
                 variant="link"
@@ -922,7 +934,13 @@ export function KnowledgeToolRow({
           .then(
             (heads) => {
               setFresh(new Map(heads.map((head) => [head.handle, head])));
-              setFound(heads.map(lineOfHead));
+              setFound(
+                heads.map((head) =>
+                  entry.archived
+                    ? { ...lineOfHead(head), wordsOnly: true }
+                    : lineOfHead(head),
+                ),
+              );
               setOwnSearch('done');
             },
             () => setOwnSearch('failed'),
@@ -933,6 +951,9 @@ export function KnowledgeToolRow({
         return;
       }
       for (const doc of entry.documents) {
+        if (doc.wordsOnly) {
+          continue;
+        }
         loadKnowledge({ handle: doc.handle, ...elsewhere }).then(
           (heads) =>
             setFresh((current) =>

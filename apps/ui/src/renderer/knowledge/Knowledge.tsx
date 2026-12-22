@@ -367,10 +367,13 @@ export function Knowledge({
       });
     } else if (code === 'KNOWLEDGE_STALE') {
       setStale(true);
-    } else if (code === 'KNOWLEDGE_CHANGED') {
+    } else if (
+      code === 'KNOWLEDGE_CHANGED' ||
+      code === 'NO_PROJECT' ||
+      code === 'NO_TEAM'
+    ) {
       setFormErrors({
-        handle:
-          'What this move changes is different now: look at the new check, then save again.',
+        handle: 'This changed meanwhile: look again, then save.',
       });
       recheck.set(recheck.get() + 1);
     } else {

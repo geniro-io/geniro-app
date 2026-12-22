@@ -500,11 +500,11 @@ export type KnowledgeReferenceEffect =
   (typeof KNOWLEDGE_REFERENCE_EFFECTS)[number];
 
 /**
- * Readers named by a place: every run that reads `place` (Global: every run),
- * less the runs that also read `except`.
+ * A kind of chat named by where it stands: in every one of `places` (none:
+ * every chat), and in none of `except`.
  */
 export const KnowledgeAudienceSchema = z
-  .object({ place: z.string(), except: z.string().nullable() })
+  .object({ places: z.array(z.string()), except: z.array(z.string()) })
   .meta({ id: 'KnowledgeAudience' });
 export type KnowledgeAudience = z.infer<typeof KnowledgeAudienceSchema>;
 
@@ -582,7 +582,12 @@ export const KnowledgeMovePreviewSchema = z.object({
   unchanged: z.boolean(),
   /** The handle is taken there; `suggested` is free. Nothing is overwritten. */
   conflict: z.object({ handle: z.string(), suggested: z.string() }).nullable(),
+  /**
+   * The chats that find the document only after the move, by any handle; for an
+   * archived one, those that would once it is restored.
+   */
   gains: z.array(KnowledgeAudienceSchema),
+  /** The chats that find it now and would not after the move. */
   loses: z.array(KnowledgeAudienceSchema),
   /** Other places holding the same handle, whose readers read their own instead. */
   shadowedBy: z.array(z.string()),

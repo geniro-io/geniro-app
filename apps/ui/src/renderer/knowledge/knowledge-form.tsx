@@ -9,14 +9,17 @@ import {
   useLiveValue,
   useLiveValueFact,
 } from '../components/live-value';
-import { TEXT_ACTION_CLASS } from '../components/read-only-text';
 import { FieldError } from '../components/ui/input';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { formatBytes } from '../format-bytes';
-import { KnowledgeMovePreview } from './knowledge-move-preview';
+import {
+  KnowledgeMoveChecking,
+  KnowledgeMoveFailed,
+  KnowledgeMovePreview,
+} from './knowledge-move-preview';
 import {
   handleFromTitle,
   KNOWLEDGE_BODY_MAX_BYTES,
@@ -152,40 +155,26 @@ function MovePreviewField({
   if (shown === null) {
     return null;
   }
-  if (shown.phase === 'checking') {
-    return (
-      <p
-        data-slot="knowledge-move-checking"
-        className="mb-[12px] type-description text-muted-foreground">
-        Checking what this change does…
-      </p>
-    );
+  switch (shown.phase) {
+    case 'checking':
+      return <KnowledgeMoveChecking />;
+    case 'failed':
+      return (
+        <KnowledgeMoveFailed
+          reason={shown.reason}
+          onCheckAgain={() => recheck.set(recheck.get() + 1)}
+        />
+      );
+    case 'ready':
+      return (
+        <KnowledgeMovePreview
+          preview={shown.preview}
+          places={places}
+          rewrites={rewrites}
+          onUseHandle={(free) => handle.set(free)}
+        />
+      );
   }
-  if (shown.phase === 'failed') {
-    return (
-      <p
-        data-slot="knowledge-move-failed"
-        className="mb-[12px] type-description text-muted-foreground">
-        Couldn’t check what this change does: {shown.reason}{' '}
-        <button
-          type="button"
-          className={TEXT_ACTION_CLASS}
-          onClick={() => recheck.set(recheck.get() + 1)}>
-          Check again
-        </button>
-      </p>
-    );
-  }
-  return shown.preview.unchanged ? null : (
-    <div className="mb-[12px]">
-      <KnowledgeMovePreview
-        preview={shown.preview}
-        places={places}
-        rewrites={rewrites}
-        onUseHandle={(free) => handle.set(free)}
-      />
-    </div>
-  );
 }
 
 export interface KnowledgeFormValue {

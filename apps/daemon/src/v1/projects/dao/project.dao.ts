@@ -129,6 +129,18 @@ export class ProjectDao extends BaseDao<Project> {
       .execute();
   }
 
+  /** Whether this project is there now, read past the entities `txEm` already holds. */
+  async isLive(id: string, txEm?: EntityManager): Promise<boolean> {
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<ProjectRefTable>({ convertValues: false })
+      .selectFrom('projects')
+      .select('id')
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
   /** Every live project of {@link listRefs}, with its description. */
   async listLocal(txEm?: EntityManager): Promise<LocalProjectRow[]> {
     return (txEm ?? this.em.fork())

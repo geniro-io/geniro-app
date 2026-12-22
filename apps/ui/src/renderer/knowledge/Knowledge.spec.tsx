@@ -3,7 +3,15 @@ process.env.TZ = 'UTC';
 
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import {
@@ -1497,7 +1505,7 @@ const movePreview = (over = {}) => ({
   handle: 'release-checklist',
   unchanged: false,
   conflict: null,
-  gains: [{ place: 'global', except: 'project:p1' }],
+  gains: [{ places: [], except: ['project:p1'] }],
   loses: [],
   shadowedBy: [],
   hides: [],
@@ -1707,6 +1715,125 @@ describe('Knowledge — moving a document from its form', () => {
     expect(headSave(el).disabled).toBe(false);
   });
 
+  it('checks and answers in one box of a fixed height, so the text field below never moves by itself', async () => {
+    const LINES = 'h-[40px] overflow-hidden max-sm:h-[80px]';
+    const box = (el: HTMLElement) => {
+      const lines = pane(el).querySelector<HTMLElement>(
+        '[data-slot="knowledge-move-lines"]',
+      )!;
+      return {
+        slot: lines.parentElement!.dataset.slot,
+        look: lines.parentElement!.className,
+        head: lines.previousElementSibling!.className,
+        lines: lines.className,
+      };
+    };
+    let settleCheck: (over: object | Error) => void = () => undefined;
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          settleCheck = (over) =>
+            over instanceof Error ? reject(over) : resolve(movePreview(over));
+        }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    const checking = box(el);
+    expect(checking).toMatchObject({
+      slot: 'knowledge-move-checking',
+      lines: LINES,
+      head: expect.stringContaining('h-[20px]'),
+    });
+
+    const answers: [object | Error, string][] = [
+      [new Error('daemon GET failed (500): {}'), 'knowledge-move-failed'],
+      [
+        {
+          earlierVersions: 3,
+          references: Array.from({ length: 9 }, (_, index) => ({
+            kind: 'document',
+            label: `Guide ${index}`,
+            id: `d${index}`,
+            readers: [],
+            effect: 'loses',
+            reach: 'all',
+          })),
+        },
+        'knowledge-move-preview',
+      ],
+      [
+        { conflict: { handle: 'release-checklist', suggested: 'r-2' } },
+        'knowledge-move-preview',
+      ],
+      [{ unchanged: true }, 'knowledge-move-preview'],
+    ];
+    for (const [answer, slot] of answers) {
+      await act(async () => settleCheck(answer));
+      await settle();
+      expect(box(el)).toEqual({ ...checking, slot });
+      const handle = pane(el).querySelector<HTMLInputElement>(
+        'input[id$="-handle"]',
+      )!;
+      await type(handle, `${handle.value}x`);
+      await restForCheck();
+      expect(box(el)).toEqual(checking);
+    }
+  });
+
+  it('opens the whole of a preview its box cuts in a window, and takes the free handle from there', async () => {
+    const heights = vi
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(200);
+    onTestFinished(() => heights.mockRestore());
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({
+        conflict: { handle: 'release-checklist', suggested: 'list-2' },
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    await press(pane(el), 'Show all 2');
+    const window = document.querySelector(
+      '[data-slot="knowledge-move-whole"]',
+    )!;
+    expect(window.textContent).toContain('Moves from Atlas to Global');
+    expect(window.textContent).toContain('Gains access: every chat');
+
+    await press(window, 'Use list-2');
+    expect(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
+    ).toBe('list-2');
+    expect(
+      document.querySelector('[data-slot="knowledge-move-whole"]'),
+    ).toBeNull();
+  });
+
+  it('checks again when the project it was going to is gone', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/knowledge/d1/move failed (400): {"code":"NO_PROJECT","message":"no project p2"}',
+      ),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    await press(pane(el), 'Save');
+    await restForCheck();
+
+    expect(pane(el).textContent).toContain(
+      'This changed meanwhile: look again, then save.',
+    );
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+  });
+
   it('checks again when the daemon says what the move changes is different now', async () => {
     knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
     knowledgeApi.moveKnowledge.mockRejectedValue(
@@ -1721,7 +1848,7 @@ describe('Knowledge — moving a document from its form', () => {
     await press(pane(el), 'Save');
 
     expect(pane(el).textContent).toContain(
-      'What this move changes is different now',
+      'This changed meanwhile: look again, then save.',
     );
     await restForCheck();
     expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
@@ -1773,6 +1900,7 @@ describe('Knowledge — moving a document from its form', () => {
     knowledgeApi.previewKnowledgeMove.mockResolvedValue(
       movePreview({
         document: aKnowledgeHead({ status: 'archived' }),
+        gains: [{ places: [], except: [] }],
         earlierVersions: 2,
       }),
     );

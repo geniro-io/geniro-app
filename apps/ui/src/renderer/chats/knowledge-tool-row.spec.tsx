@@ -1127,7 +1127,7 @@ describe('the documents a panel reads as they stand now', () => {
     const loader = vi.fn<KnowledgeLoader>(async () => [
       aKnowledgeHead({ title: 'Archived one', status: 'archived' }),
     ]);
-    drawBare({ query: 'release', status: 'archived' }, loader);
+    drawBare({ query: 'release', status: 'archived' }, loader, vi.fn());
     await press();
     await settle();
 
@@ -1136,6 +1136,7 @@ describe('the documents a panel reads as they stand now', () => {
       archived: true,
     });
     expect(container.textContent).toContain('Archived one');
+    expect(linksToKnowledge()).toHaveLength(0);
   });
 
   it('searches the place its call named, and asks nothing of the run’s own', async () => {
@@ -1453,6 +1454,43 @@ describe('the documents a panel reads as they stand now', () => {
         expect(linksToKnowledge()).toHaveLength(0);
       },
     );
+
+    it.each(calls.slice(0, 3))(
+      'names %s of a stored row that marks no document in words alone, though another document of its place holds the handle now',
+      async (_, source) => {
+        const loader = vi.fn<KnowledgeLoader>(async () => [twin]);
+        const result = source.result!;
+        const unmarked = JSON.parse(
+          JSON.stringify(result).replaceAll(', #5c6d7e8f', ''),
+        ) as typeof result;
+        drawRead({ ...source, result: unmarked }, loader, vi.fn());
+        await press();
+        await settle();
+
+        expect(docOf('release-checklist')).toContain('Release checklist');
+        expect(container.textContent).not.toContain('Another document');
+        expect(linksToKnowledge()).toHaveLength(0);
+        expect(loader).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still opens an ordinary read of a stored row by its handle and level', async () => {
+      const open = vi.fn();
+      drawRead(
+        pair(
+          'knowledge_read',
+          { handle: 'release-checklist' },
+          { text: `${LINE.replace(', #5c6d7e8f', '')}\n\nBody.` },
+        ),
+        async () => [twin],
+        open,
+      );
+      await press();
+      await settle();
+
+      linksToKnowledge()[0]?.click();
+      expect(open).toHaveBeenCalledExactlyOnceWith({ documentId: 'other' });
+    });
 
     it('opens nothing by the handle alone while the document is still being read', async () => {
       const open = vi.fn();

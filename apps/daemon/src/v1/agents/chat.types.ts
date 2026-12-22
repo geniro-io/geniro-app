@@ -3638,6 +3638,11 @@ export interface HostResourceCard {
   toolName: HostResourceCardTool;
   plan: Record<string, unknown>;
   input: ResourceCardInput;
+  /**
+   * What the agent is told the card does, in place of `input.summary`: set
+   * when the card's own words name something the calling chat may not see.
+   */
+  told?: string;
 }
 
 /**

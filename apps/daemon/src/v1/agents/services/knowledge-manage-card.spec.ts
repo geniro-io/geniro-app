@@ -127,6 +127,44 @@ describe('KnowledgeManageCard', () => {
     ]);
   });
 
+  it('warns that a team gains a Global document, and its earlier versions, when a free handle takes it out of the shade of the team’s own', async () => {
+    const wide = await create('playbook', 'global');
+    await create('playbook', TEAM, 'The crew has its own.');
+    await knowledge.edit(wide.id, {
+      rev: 1,
+      title: wide.title,
+      whenToRead: wide.whenToRead,
+      body: 'Revised.',
+    });
+
+    const shown = await prepared({
+      documents: [{ handle: 'playbook' }],
+      to: TEAM,
+      handle: 'playbook-2',
+      scope: { projectId: PROJECT_A, teamSlug: null },
+    });
+
+    expect(shown.input.notices).toEqual([
+      'Widens access: playbook will be read by chats of team Crew.',
+      "Its history moves with it: chats of team Crew will also be able to read playbook's 1 earlier version.",
+    ]);
+  });
+
+  it('counts the places whose own document keeps answering without naming those the chat cannot see', async () => {
+    await create('shared-notes', TEAM);
+    await create('shared-notes', IN_B, 'Beta has its own.');
+
+    const shown = await prepared({
+      documents: [{ handle: 'shared-notes' }],
+      to: 'global',
+    });
+
+    expect(shown.input.notices).toEqual([
+      'Widens access: shared-notes will be read by every chat, apart from those of team Crew and places this chat cannot see.',
+    ]);
+    expect(shownText(shown)).not.toContain(PROJECT_B);
+  });
+
   it('refuses a document the call cannot see, a stale rev, and a step already taken, before any card', async () => {
     await create('in-b', IN_B);
     const here = await create('here', 'global');

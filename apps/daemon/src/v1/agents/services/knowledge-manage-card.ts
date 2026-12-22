@@ -14,10 +14,8 @@ import {
   type KnowledgeReference,
 } from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
-import {
-  GLOBAL_PLACE_KEY,
-  placeKeysOf,
-} from '../../knowledge/utils/knowledge-text';
+import { conditionsOf } from '../../knowledge/utils/knowledge-audience';
+import { placeKeysOf, placeOfKey } from '../../knowledge/utils/knowledge-text';
 import {
   HOST_KNOWLEDGE_MANAGE_TOOL,
   HOST_KNOWLEDGE_SEARCH_TOOL,
@@ -83,6 +81,13 @@ interface KnowledgeCardPress {
 
 function plural(count: number, noun: string): string {
   return count === 1 ? `1 ${noun}` : `${count} ${noun}s`;
+}
+
+/** How a card's own line names the documents it acts on. */
+function documentsWords(heads: readonly KnowledgeHead[]): string {
+  return heads.length === 1
+    ? (heads[0] as KnowledgeHead).handle
+    : plural(heads.length, 'document');
 }
 
 function notSaved(reason: string): HostResourceOutcome {
@@ -170,6 +175,11 @@ export class KnowledgeManageCard
       card: {
         toolName: HOST_KNOWLEDGE_MANAGE_TOOL,
         plan: { ...step, documents: pins, reach },
+        ...(step.to === undefined || seen.has(step.to)
+          ? {}
+          : {
+              told: `${PRIMARY.move} ${documentsWords(acting.map(({ head }) => head))} to ${step.to}`,
+            }),
         input: await this.cardOf(
           args,
           acting.map(({ head }) => head),
@@ -215,7 +225,7 @@ export class KnowledgeManageCard
     const label: Label = (key) => this.knowledge.placeLabel(key);
     const first = heads[0] as KnowledgeHead;
     const single = heads.length === 1;
-    const name = single ? first.handle : plural(heads.length, 'document');
+    const name = documentsWords(heads);
     const changes: ResourceCardChange[] = [];
     const consequences: ResourceCardConsequence[] = [];
     const notices: string[] = [];
@@ -244,6 +254,10 @@ export class KnowledgeManageCard
         const to =
           args.action === 'move' ? (args.to as string) : first.placeKey;
         const toLabel = await label(to);
+        const readerLabel = async (key: string) =>
+          seen.has(key) || key === to ? label(key) : null;
+        const readersWords = (audience: KnowledgeAudience) =>
+          audienceWords(audience, readerLabel);
         summary =
           args.action === 'move'
             ? `Move ${name} to ${toLabel}`
@@ -266,12 +280,12 @@ export class KnowledgeManageCard
             add({
               kind: 'none',
               label: `${owner}Nobody reads it now`,
-              detail: `— it is archived; once restored it is read by ${await audienceWords({ place: preview.to, except: null }, label)}${history}`,
+              detail: `— it is archived; once restored it is read by ${(await Promise.all(preview.gains.map(readersWords))).join('; ')}${history}`,
             });
             continue;
           }
           for (const audience of preview.gains) {
-            const who = await audienceWords(audience, label);
+            const who = await readersWords(audience);
             add({
               kind: 'affected',
               label: `${owner}Gains access`,
@@ -285,7 +299,7 @@ export class KnowledgeManageCard
             add({
               kind: 'affected',
               label: `${owner}Loses access`,
-              detail: await audienceWords(audience, label),
+              detail: await readersWords(audience),
             });
           }
           for (const other of preview.shadowedBy) {
@@ -326,9 +340,7 @@ export class KnowledgeManageCard
           }
           if (preview.gains.length > 0 && preview.earlierVersions > 0) {
             const who = (
-              await Promise.all(
-                preview.gains.map((audience) => audienceWords(audience, label)),
-              )
+              await Promise.all(preview.gains.map(readersWords))
             ).join('; ');
             notices.push(
               `Its history moves with it: ${who} will also be able to read ${head.handle}'s ${plural(preview.earlierVersions, 'earlier version')}.`,
@@ -367,7 +379,10 @@ export class KnowledgeManageCard
         summary = `Restore ${name} in ${where}`;
         for (const head of heads) {
           const who = await audienceWords(
-            { place: head.placeKey, except: null },
+            {
+              places: conditionsOf(placeOfKey(head.placeKey)),
+              except: [],
+            },
             label,
           );
           add({
@@ -547,17 +562,31 @@ function readableBy(
   return reference.readers.every((key) => seen.has(key));
 }
 
+/** An audience in words; a place `label` gives no name for is one the chat cannot see. */
 async function audienceWords(
   audience: KnowledgeAudience,
-  label: Label,
+  label: (key: string) => Promise<string | null>,
 ): Promise<string> {
+  const where = await Promise.all(audience.places.toReversed().map(label));
   const who =
-    audience.place === GLOBAL_PLACE_KEY
+    where.length === 0
       ? 'every chat'
-      : `chats of ${await label(audience.place)}`;
-  return audience.except === null
+      : `chats of ${where.map((name) => name ?? 'a place this chat cannot see').join(' in ')}`;
+  const names = await Promise.all(audience.except.map(label));
+  const apart = names.filter((name) => name !== null);
+  if (apart.length < names.length) {
+    apart.push('places this chat cannot see');
+  }
+  return apart.length === 0
     ? who
-    : `${who}, apart from those of ${await label(audience.except)}`;
+    : `${who}, apart from those of ${listed(apart)}`;
+}
+
+/** "A", "A and B", "A, B and C". */
+function listed(names: readonly string[]): string {
+  return names.length < 2
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
 function referenceWords(reference: KnowledgeReference): string {

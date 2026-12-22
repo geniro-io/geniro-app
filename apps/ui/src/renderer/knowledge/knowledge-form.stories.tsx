@@ -75,7 +75,7 @@ const MOVING_PREVIEW = {
   handle: 'release-checklist',
   unchanged: false,
   conflict: { handle: 'release-checklist', suggested: 'release-checklist-2' },
-  gains: [{ place: 'global', except: 'project:p1' }],
+  gains: [{ places: [], except: ['project:p1'] }],
   loses: [],
   shadowedBy: [],
   hides: [],

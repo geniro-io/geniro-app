@@ -9560,16 +9560,16 @@ export interface KeptThread {
 export interface KnowledgeAudience {
     /**
      * 
-     * @type {string}
+     * @type {Array<string>}
      * @memberof KnowledgeAudience
      */
-    place: string;
+    places: Array<string>;
     /**
      * 
-     * @type {string}
+     * @type {Array<string>}
      * @memberof KnowledgeAudience
      */
-    except: string | null;
+    except: Array<string>;
 }
 /**
  * 

@@ -1939,13 +1939,14 @@ describe('AgentAdapter.runCommand process groups (real children)', () => {
     const script =
       'process.stderr.write("e".repeat(512 * 1024)); process.stdout.write("done");';
 
+    // Past the test's own limit, which is what ends a read that hangs.
     const out = await adapter.run(['-e', script], {
       processGroup: true,
-      timeoutMs: 3_000,
+      timeoutMs: 60_000,
     });
 
     expect(out).toBe('done');
-  }, 15_000);
+  });
 
   it('closes stdin for a command that reads it to EOF, and only when asked', async () => {
     // `codex exec` waits on an open stdin even with its prompt in argv; this

@@ -759,14 +759,14 @@ describe('ActionPressService (in-memory sqlite)', () => {
       expect(sendMessage).not.toHaveBeenCalled();
     });
 
-    it('runs with the run tag, and keeps the last 64 KB of both streams in order, secrets masked', async () => {
+    it('runs with the run tag, and keeps both streams, the last 64 KB of them, secrets masked', async () => {
       const secret = 'sk-test-command-action-secret-0001';
       registerSecret(secret, 'test');
       const { outcome } = await pressCommand({
         argv: [
           '/bin/sh',
           '-c',
-          `printf '%s|%s\\n' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; sleep 0.1; echo err1 >&2; sleep 0.1; head -c 70000 /dev/zero | tr '\\0' a; echo; sleep 0.1; echo ${secret} >&2`,
+          `printf '%s|%s\\n' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; head -c 70000 /dev/zero | tr '\\0' a; echo; echo ${secret}`,
         ],
       });
       expect(outcome.state).toBe('running');
@@ -798,7 +798,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
           argv: [
             '/bin/sh',
             '-c',
-            `printf '%s|%s' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; sleep 0.1; echo; echo err >&2; sleep 0.1; echo out`,
+            `printf '%s|%s\\n' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; echo ${secret} >&2; echo out`,
           ],
           cwd: folder,
           timeoutMs: 10_000,
@@ -806,8 +806,9 @@ describe('ActionPressService (in-memory sqlite)', () => {
         },
         new AbortController().signal,
       );
-      expect(short.result.outputTail).toBe(
-        `run-c|${currentRunOwner()}\nerr\nout\n`,
+      // Two pipes: which one is read first is the kernel's choice.
+      expect(short.result.outputTail?.trimEnd().split('\n').sort()).toEqual(
+        [`run-c|${currentRunOwner()}`, 'out', '‹test redacted›'].sort(),
       );
     });
 

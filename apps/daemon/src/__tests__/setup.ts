@@ -1,5 +1,6 @@
 import { afterAll, afterEach, vi } from 'vitest';
 
+import { limitTestsByHeartbeat } from '../../../../vitest.test-limit';
 import { installHostSignalGuard } from './host-signal-guard';
 import { watchProcessState } from './process-state-guard';
 
@@ -11,6 +12,7 @@ const { sleepWatch } = await import('../utils/sleep-watch');
 
 installHostSignalGuard();
 const stateLeftBehind = watchProcessState();
+limitTestsByHeartbeat();
 
 afterEach(() => {
   sleepWatch.reset();

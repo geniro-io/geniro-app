@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { KILL_CAP, hasArgument, readProcessTable } from '../lib.mjs';
+import { waitUntil } from './wait-until.mjs';
 
 const PHONE = fileURLToPath(new URL('../phone.mjs', import.meta.url));
 
@@ -52,14 +53,10 @@ describe('phone.mjs stop, end to end', () => {
     child.unref();
     sleepers.push(child.pid);
     const wanted = args[args.length - 1];
-    for (let tries = 0; tries < 100; tries++) {
+    return waitUntil('its arguments', child.pid, () => {
       const proc = readProcessTable().get(child.pid);
-      if (proc?.command.includes(wanted)) {
-        return proc;
-      }
-      await new Promise((done) => setTimeout(done, 50));
-    }
-    throw new Error(`pid ${child.pid} never showed its arguments`);
+      return proc?.command.includes(wanted) && proc;
+    });
   }
 
   const phoneArgs = () => [
@@ -134,9 +131,7 @@ describe('phone.mjs stop, end to end', () => {
     const leftover = await sleeper(phoneArgs());
     record(gone);
     process.kill(gone.pid, 'SIGKILL');
-    for (let tries = 0; tries < 100 && alive(gone.pid); tries++) {
-      await new Promise((done) => setTimeout(done, 50));
-    }
+    while (alive(gone.pid)) await new Promise((done) => setTimeout(done, 25));
     const result = await new Promise((done) => {
       const child = spawn(process.execPath, [PHONE, 'stop', String(gone.pid)], {
         env: { ...process.env, TMPDIR: temp },

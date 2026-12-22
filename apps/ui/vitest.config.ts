@@ -16,6 +16,9 @@ export default mergeConfig(
       name: pkg.name,
       environment: 'node',
       include: ['src/**/*.spec.{ts,tsx}', 'scripts/**/*.spec.ts'],
+      setupFiles: ['src/__tests__/setup.ts'],
+      // The setup file's own limit, which counts the worker's heartbeats.
+      testTimeout: 0,
     },
   }),
 );

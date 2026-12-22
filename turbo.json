@@ -55,7 +55,8 @@
       "cache": false
     },
     // `vitest.base.ts` pins the timezone and the transform every suite runs
-    // under, and `vitest.tmpdir.ts` its temp directory; `resolve.tsconfigPaths`
+    // under, `vitest.tmpdir.ts` its temp directory, and `vitest.test-limit.ts`
+    // the time limit of the app suites' tests; `resolve.tsconfigPaths`
     // makes the workspace's tsconfig an input too.
     "test": {
       "dependsOn": ["^build"],
@@ -64,6 +65,7 @@
         "tsconfig*.json",
         "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.test-limit.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
     },
@@ -74,6 +76,7 @@
         "tsconfig*.json",
         "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.test-limit.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
     },
@@ -84,6 +87,7 @@
         "tsconfig*.json",
         "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.test-limit.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
     },

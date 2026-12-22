@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { liveProcesses } from '../../../__tests__/live-processes';
 import type { AgentEvent } from '../adapters/adapter.types';
@@ -23,6 +23,11 @@ import {
   RunProcessReaper,
 } from './run-process-reaper.service';
 import { StrandedChildReaper } from './stranded-child-reaper.service';
+
+vi.mock('../utils/run-ps', async (importOriginal) => {
+  const { patientPs } = await import('../../../__tests__/patient-ps');
+  return patientPs(await importOriginal());
+});
 
 /**
  * Fixed width, so no other run's mark is a prefix of this one and the table
@@ -104,14 +109,12 @@ async function killLeftovers(
   }
 }
 
-async function waitFor(
-  condition: () => boolean | Promise<boolean>,
-  ms: number,
-): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await condition()) && Date.now() < deadline) {
-    await sleep(50);
-  }
+function waitFor(condition: () => boolean | Promise<boolean>): Promise<void> {
+  return vi.waitFor(async () => {
+    if (!(await condition())) {
+      throw new Error(`still waiting for ${condition.toString()}`);
+    }
+  });
 }
 
 const noop = (_event: AgentEvent): void => {};
@@ -146,12 +149,11 @@ describe('a CLI that dies without stopping its background commands', () => {
         async () =>
           (await commandRows()).length === 2 &&
           (await running(MCP_MARK)).length >= 1,
-        10_000,
       );
       expect(await commandRows()).toHaveLength(2);
       // A command is in hand once the session has recorded where it runs; a
       // CLI dying before that is outside what this guards.
-      await waitFor(() => readTheCommand, 5_000);
+      await waitFor(() => readTheCommand);
       // The session files a reading just after it returns.
       await sleep(50);
       expect(readTheCommand).toBe(true);
@@ -160,7 +162,7 @@ describe('a CLI that dies without stopping its background commands', () => {
 
       // A crash, an OOM kill, a Force Quit: the CLI's own shutdown never runs.
       process.kill(cli as number, 'SIGKILL');
-      await waitFor(async () => (await commandRows()).length === 0, 10_000);
+      await waitFor(async () => (await commandRows()).length === 0);
 
       expect((await commandRows()).map((row) => row.args)).toEqual([]);
       expect(await running(MCP_MARK)).toHaveLength(1);
@@ -213,7 +215,7 @@ describe('the command groups a CLI recorded, in the child journal', () => {
       listProcessGroupsFn: scanPlainTable,
     });
     registry.startTurn('run-1', adapter, { prompt: 'p', cwd: tmpdir() }, noop);
-    await waitFor(async () => (await commandRows()).length === 2, 10_000);
+    await waitFor(async () => (await commandRows()).length === 2);
     await waitFor(async () => {
       const rows = await commandRows();
       return (read(path).commandGroups ?? []).some((entry) =>
@@ -223,7 +225,7 @@ describe('the command groups a CLI recorded, in the child journal', () => {
           ),
         ),
       );
-    }, 5_000);
+    });
     const entry = read(path).commandGroups?.[0];
     expect(entry?.runId).toBe('run-1');
     return { registry, entry };
@@ -238,7 +240,6 @@ describe('the command groups a CLI recorded, in the child journal', () => {
       async () =>
         (await commandRows()).length === 0 &&
         read(path).commandGroups?.length === 0,
-      10_000,
     );
 
     expect(await commandRows()).toEqual([]);
@@ -262,7 +263,6 @@ describe('the command groups a CLI recorded, in the child journal', () => {
       async () =>
         (await commandRows()).length === 0 &&
         (await running(MCP_MARK)).length === 0,
-      10_000,
     );
 
     expect(await commandRows()).toEqual([]);
@@ -301,7 +301,7 @@ describe('the command groups a CLI recorded, in the child journal', () => {
         ).stopLeftGroups(runId, groups),
       );
     }).reap();
-    await waitFor(() => stopped.length === 1, 10_000);
+    await waitFor(() => stopped.length === 1);
 
     expect(stopped).toEqual([[]]);
     expect(await commandRows()).toHaveLength(2);
@@ -321,15 +321,9 @@ describe('the doubles this spec starts', () => {
     );
     try {
       // The CLI, the shell, its sleep and the MCP server.
-      await waitFor(
-        async () => (await running(...needles)).length === 4,
-        10_000,
-      );
+      await waitFor(async () => (await running(...needles)).length === 4);
       expect(await running(...needles)).toHaveLength(4);
-      await waitFor(
-        async () => (await running(...needles)).length === 0,
-        30_000,
-      );
+      await waitFor(async () => (await running(...needles)).length === 0);
 
       expect(await running(...needles)).toEqual([]);
     } finally {

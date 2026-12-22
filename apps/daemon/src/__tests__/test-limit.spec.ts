@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { withinHeartbeats } from '../../../../vitest.test-limit';
+import {
+  TestSpan,
+  waitAsLongAsTheTest,
+  withinHeartbeats,
+} from '../../../../vitest.test-limit';
 
 const LIMIT_MS = 200;
 const HEARTBEAT_MS = 10;
@@ -53,5 +57,59 @@ describe('the time limit of a test', () => {
         HEARTBEAT_MS,
       ),
     ).rejects.toThrow('its own failure');
+  });
+});
+
+/** Past the second Vitest would give a wait of its own. */
+const LATE_MS = 1_300;
+
+describe('a wait inside a test', () => {
+  const lateAnswer = (): (() => string) => {
+    let answer = 'running';
+    setTimeout(() => {
+      answer = 'succeeded';
+    }, LATE_MS);
+    return () => answer;
+  };
+
+  it('outlasts a second: vi.waitFor', async () => {
+    const read = lateAnswer();
+
+    await vi.waitFor(() => expect(read()).toBe('succeeded'));
+  });
+
+  it('outlasts a second: expect.poll', async () => {
+    await expect.poll(lateAnswer()).toBe('succeeded');
+  });
+
+  it('keeps the limit it names', async () => {
+    await expect(
+      vi.waitFor(() => expect('running').toBe('succeeded'), { timeout: 20 }),
+    ).rejects.toThrow("expected 'running' to be 'succeeded'");
+  });
+
+  it('stops when its test ends, and leaves what it was waiting for', async () => {
+    const { waitFor } = vi;
+    const ended = new TestSpan();
+    const read = vi.fn(() => 'running');
+    const ranOn = vi.fn();
+    const restore = waitAsLongAsTheTest(() => ended);
+    try {
+      void vi.waitFor(() => expect(read()).toBe('succeeded')).then(ranOn);
+      await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(1));
+      expect(ended.unmet?.message).toBe(
+        "expected 'running' to be 'succeeded' // Object.is equality",
+      );
+    } finally {
+      restore();
+    }
+
+    ended.end();
+    await turn(60);
+    const reads = read.mock.calls.length;
+    await turn(150);
+
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(ranOn).not.toHaveBeenCalled();
   });
 });

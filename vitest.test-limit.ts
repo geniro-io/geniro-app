@@ -1,16 +1,41 @@
-import { aroundEach } from 'vitest';
+import { inspect } from 'node:util';
+
+import { afterAll, aroundEach, expect, vi } from 'vitest';
 
 const HEARTBEAT_MS = 50;
 const LIMIT_MS = 5_000;
+/** The longest delay a timer takes. */
+const NEVER_MS = 2 ** 31 - 1;
 
 // Taken before a spec can fake them.
 const { setInterval, clearInterval } = globalThis;
 
-/** Rejects once `run` is still not done after `limitMs` worth of this process's own heartbeats. */
+/** What a wait shares with the test it runs in. */
+export class TestSpan {
+  over = false;
+  /** What the test's latest wait last failed with. */
+  unmet: Error | undefined;
+  readonly end: () => void;
+  readonly ended: Promise<void>;
+
+  constructor() {
+    let settle = (): void => {};
+    this.ended = new Promise((resolve) => {
+      settle = resolve;
+    });
+    this.end = () => {
+      this.over = true;
+      settle();
+    };
+  }
+}
+
+/** Rejects, after `onTimeout`, once `run` is still not done after `limitMs` worth of this process's own heartbeats. */
 export async function withinHeartbeats(
   run: () => Promise<void>,
   limitMs: number,
   heartbeatMs: number,
+  onTimeout: (error: Error) => void = () => {},
 ): Promise<void> {
   let watch: ReturnType<typeof setInterval> | undefined;
   const hung = new Promise<never>((_resolve, reject) => {
@@ -18,11 +43,11 @@ export async function withinHeartbeats(
     watch = setInterval(() => {
       heartbeats += 1;
       if (heartbeats * heartbeatMs >= limitMs) {
-        reject(
-          new Error(
-            `Test timed out: not done after ${heartbeats} heartbeats of its worker, ${limitMs} ms on a free machine. A test that needs longer names its own limit.`,
-          ),
+        const error = new Error(
+          `Test timed out: not done after ${heartbeats} heartbeats of its worker, ${limitMs} ms on a free machine. A test that needs longer names its own limit.`,
         );
+        onTimeout(error);
+        reject(error);
       }
     }, heartbeatMs);
   });
@@ -30,6 +55,78 @@ export async function withinHeartbeats(
     await Promise.race([run(), hung]);
   } finally {
     clearInterval(watch);
+  }
+}
+
+/**
+ * Makes `vi.waitFor` and `expect.poll` last as long as the test they are in.
+ * Vitest gives each a second of the clock, which measures the machine again,
+ * inside a test whose own limit does not. A wait still unmet when its test ends
+ * stops there, and what it last failed with is the cause of the test's
+ * timeout. A wait outside a test, or one that names a `timeout`, is Vitest's.
+ * Answers what puts Vitest's own back.
+ */
+export function waitAsLongAsTheTest(
+  span: () => TestSpan | undefined,
+): () => void {
+  const { waitFor } = vi;
+  const { poll } = expect;
+
+  vi.waitFor = (callback, options) => {
+    const test = span();
+    const named = typeof options === 'number' ? options : options?.timeout;
+    if (test === undefined || named !== undefined) {
+      return waitFor(callback, options);
+    }
+    const attempt = async (): Promise<Awaited<ReturnType<typeof callback>>> => {
+      try {
+        const value = await callback();
+        test.unmet = undefined;
+        return value;
+      } catch (error) {
+        test.unmet = error instanceof Error ? error : new Error(String(error));
+        throw error;
+      }
+    };
+    return waitFor(
+      () => (test.over ? undefined : Promise.race([attempt(), test.ended])),
+      { ...(options as object), timeout: NEVER_MS },
+    ).then((value) =>
+      // An abandoned test must not run on past its wait.
+      test.over ? new Promise<never>(() => {}) : (value as never),
+    );
+  };
+
+  expect.poll = ((read, options) => {
+    const test = span();
+    if (test === undefined || options?.timeout !== undefined) {
+      return poll(read, options);
+    }
+    const unmet = new Error();
+    return poll(
+      async (state) => {
+        const value = await Promise.race([read(state), test.ended]);
+        if (test.over) {
+          return new Promise<never>(() => {});
+        }
+        unmet.message = `expect.poll() last read ${inspect(value)}`;
+        test.unmet = unmet;
+        return value as never;
+      },
+      { ...options, timeout: NEVER_MS },
+    );
+  }) as typeof poll;
+
+  return () => {
+    vi.waitFor = waitFor;
+    expect.poll = poll;
+  };
+}
+
+function blameTheWait(timeout: unknown, { unmet }: TestSpan): void {
+  if (timeout instanceof Error && unmet !== undefined) {
+    timeout.message += `\nIts last wait: ${unmet.message}`;
+    timeout.cause = unmet;
   }
 }
 
@@ -42,9 +139,24 @@ export async function withinHeartbeats(
  * that names a limit of its own keeps that one, in wall time.
  */
 export function limitTestsByHeartbeat(): void {
-  aroundEach(async (runTest, { task }) => {
-    await (task.timeout > 0
-      ? runTest()
-      : withinHeartbeats(runTest, LIMIT_MS, HEARTBEAT_MS));
+  let current: TestSpan | undefined;
+  afterAll(waitAsLongAsTheTest(() => current));
+  aroundEach(async (runTest, { task, signal }) => {
+    const span = new TestSpan();
+    current = span;
+    signal.addEventListener('abort', () => {
+      blameTheWait(signal.reason, span);
+      span.end();
+    });
+    try {
+      await (task.timeout > 0
+        ? runTest()
+        : withinHeartbeats(runTest, LIMIT_MS, HEARTBEAT_MS, (error) =>
+            blameTheWait(error, span),
+          ));
+    } finally {
+      span.end();
+      current = undefined;
+    }
   });
 }

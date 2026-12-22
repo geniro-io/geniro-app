@@ -1,7 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   defineConfig,
@@ -26,15 +25,10 @@ import {
   UiFixturesSeeder,
 } from './ui-fixtures.seeder';
 
-async function until(check: () => boolean, ms: number): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > deadline) {
-      throw new Error(`not within ${ms} ms`);
-    }
-    await sleep(50);
-  }
-}
+vi.mock('../../v1/agents/utils/run-ps', async (importOriginal) => {
+  const { patientPs } = await import('../../__tests__/patient-ps');
+  return patientPs(await importOriginal());
+});
 
 describe('startLiveLog', () => {
   it('stops once the profile it was seeded into is deleted', async () => {
@@ -47,22 +41,14 @@ describe('startLiveLog', () => {
     const exited = new Promise<{ code: number | null }>((resolve) => {
       child.once('exit', (code) => resolve({ code }));
     });
-    const wait = new AbortController();
     try {
-      await until(
-        () => readFileSync(log, 'utf8').includes('rebuilt in 88ms'),
-        5_000,
+      await vi.waitFor(() =>
+        expect(readFileSync(log, 'utf8')).toContain('rebuilt in 88ms'),
       );
       rmSync(dir, { recursive: true, force: true });
 
-      expect(
-        await Promise.race([
-          exited,
-          sleep(5_000, 'still running', { signal: wait.signal }),
-        ]),
-      ).toEqual({ code: 0 });
+      expect(await exited).toEqual({ code: 0 });
     } finally {
-      wait.abort();
       if (
         child.pid !== undefined &&
         child.exitCode === null &&

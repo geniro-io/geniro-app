@@ -1277,10 +1277,8 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     offers.delayMs = 0;
     pools.at(-1)!.connectTimeoutMs = 5_000;
 
-    await vi.waitFor(
-      async () =>
-        expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
-      { timeout: 4_000 },
+    await vi.waitFor(async () =>
+      expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
     );
     const made = tries.mock.calls.length;
     await later(PAUSE_MS * 3);
@@ -1292,9 +1290,7 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     const { tries } = await silentAt(h, [20, 40]);
 
     await h.runtime.check(null, 'wispr');
-    await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(3), {
-      timeout: 4_000,
-    });
+    await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(3));
     await later(PAUSE_MS * 3);
 
     expect(tries).toHaveBeenCalledTimes(3);

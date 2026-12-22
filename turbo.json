@@ -95,7 +95,8 @@
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
     },
-    // The root scripts' own tests, beside the suites. Many of them read the
+    // The root scripts' own tests, run after the suites: they start processes and
+    // read the process table too often to share the cores with them. Many of them read the
     // repository as a whole (every rule path, spec and lint config), so any file
     // git tracks is an input: the default for a root task.
     "//#test:scripts": {

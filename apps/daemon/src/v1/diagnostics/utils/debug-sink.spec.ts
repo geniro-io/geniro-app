@@ -191,12 +191,8 @@ describe('debugSink file', () => {
  * caller's own `expect` to report the real state. A helper that threw
  * "timed out" here would hide which count was actually on disk.
  */
-async function until(
-  condition: () => boolean,
-  timeoutMs = 2_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!condition() && Date.now() < deadline) {
+async function until(condition: () => boolean): Promise<void> {
+  for (let read = 0; read < 400 && !condition(); read += 1) {
     await new Promise((resolve) => {
       setTimeout(resolve, 5);
     });
@@ -216,11 +212,10 @@ async function until(
  * then answer with that. On timeout it answers with the last read rather than
  * throwing, so the caller's own assertion reports the real number.
  */
-async function settledCount(dir: string, timeoutMs = 5_000): Promise<number> {
-  const deadline = Date.now() + timeoutMs;
+async function settledCount(dir: string): Promise<number> {
   let last = -1;
   let stable = 0;
-  while (Date.now() < deadline) {
+  for (let read = 0; read < 200; read += 1) {
     const count = readdirSync(dir).length;
     stable = count === last ? stable + 1 : 0;
     last = count;

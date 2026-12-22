@@ -24,6 +24,8 @@ const knowledgeApi = vi.hoisted(() => ({
   readKnowledge: vi.fn(),
   createKnowledge: vi.fn(),
   updateKnowledge: vi.fn(),
+  previewKnowledgeMove: vi.fn(),
+  moveKnowledge: vi.fn(),
   listKnowledgeRevisions: vi.fn(),
   readKnowledgeRevision: vi.fn(),
   approveKnowledgeRevision: vi.fn(),
@@ -34,6 +36,7 @@ const knowledgeApi = vi.hoisted(() => ({
   indexKnowledge: vi.fn(),
   searchOnlyKnowledge: vi.fn(),
   deleteKnowledge: vi.fn(),
+  archiveAndDeleteKnowledge: vi.fn(),
   exportKnowledge: vi.fn(),
 }));
 const projectsApi = vi.hoisted(() => ({ listProjects: vi.fn() }));
@@ -92,6 +95,7 @@ const PROPOSAL_STALE = new Error(
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let changed: ((event: unknown) => void)[] = [];
+let projectsChanged: ((event: { textsOnly: boolean }) => void)[] = [];
 
 const client = {
   onKnowledgeChanged: (listener: (event: unknown) => void) => {
@@ -101,7 +105,12 @@ const client = {
     };
   },
   onReconnect: () => () => undefined,
-  onProjectsChanged: () => () => undefined,
+  onProjectsChanged: (listener: (event: { textsOnly: boolean }) => void) => {
+    projectsChanged.push(listener);
+    return () => {
+      projectsChanged = projectsChanged.filter((held) => held !== listener);
+    };
+  },
 } as unknown as DaemonClient;
 
 async function settle(): Promise<void> {
@@ -125,24 +134,28 @@ function stubWidth(kind: 'phone' | 'tablet' | 'desktop'): void {
   })) as unknown as typeof window.matchMedia;
 }
 
+const knowledgePage = (
+  props: Partial<React.ComponentProps<typeof Knowledge>>,
+): React.JSX.Element => (
+  <Knowledge
+    handle={handle}
+    client={client}
+    place={null}
+    onPlaceChange={() => undefined}
+    request={null}
+    onRequestHandled={() => undefined}
+    onDocumentShown={() => undefined}
+    remote={false}
+    {...props}
+  />
+);
+
 async function mount(
   props: Partial<React.ComponentProps<typeof Knowledge>> = {},
 ): Promise<HTMLDivElement> {
   ({ root, container } = openRoot());
   await act(async () => {
-    root!.render(
-      <Knowledge
-        handle={handle}
-        client={client}
-        place={null}
-        onPlaceChange={() => undefined}
-        request={null}
-        onRequestHandled={() => undefined}
-        onDocumentShown={() => undefined}
-        remote={false}
-        {...props}
-      />,
-    );
+    root!.render(knowledgePage(props));
   });
   await settle();
   return container;
@@ -189,6 +202,27 @@ async function type(
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+
+async function chooseMore(el: HTMLElement, label: string): Promise<void> {
+  await act(async () => {
+    button(pane(el), 'More').click();
+  });
+  await act(async () => {
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="option"]',
+      ),
+    ]
+      .find((item) => item.textContent === label)
+      ?.click();
+  });
+  await settle();
+}
+
+const refusedWith = (code: string, message: string, status = 409): Error =>
+  new Error(
+    `daemon POST /v1/knowledge/d1 failed (${status}): ${JSON.stringify({ code, message })}`,
+  );
 
 async function pressTab(el: ParentNode, name: string): Promise<void> {
   const found = [...el.querySelectorAll<HTMLElement>('[role="tab"]')].find(
@@ -255,6 +289,7 @@ function proposeChange(over = {}): void {
 
 beforeEach(() => {
   changed = [];
+  projectsChanged = [];
   window.geniro = createPreloadStub();
   Object.values(knowledgeApi).forEach((mock) => mock.mockReset());
   chatsApi.listChats.mockReset().mockResolvedValue([]);
@@ -268,6 +303,8 @@ beforeEach(() => {
   knowledgeApi.readKnowledge.mockResolvedValue(aKnowledgeDocument());
   knowledgeApi.listKnowledgeRevisions.mockResolvedValue({ revisions: [] });
   knowledgeApi.readKnowledgeRevision.mockResolvedValue(applied(7));
+  knowledgeApi.deleteKnowledge.mockResolvedValue({ deleted: true });
+  knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({ deleted: true });
   projectsApi.listProjects.mockResolvedValue([
     aProject({ id: 'p1', name: 'Atlas' }),
   ]);
@@ -455,21 +492,16 @@ describe('Knowledge — the open document', () => {
     expect(knowledgeApi.archiveKnowledge).toHaveBeenCalledWith({ id: 'd1' });
   });
 
-  it('deletes only after the confirm that says nothing can be undone', async () => {
+  it('deletes an archived document only after the confirm that says nothing can be undone', async () => {
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ status: 'archived' }),
+    );
     const el = await mount();
     await openRow(el);
-    await act(async () => {
-      button(pane(el), 'More').click();
-    });
-    await act(async () => {
-      [
-        ...document.querySelectorAll<HTMLElement>(
-          '[role="menuitem"], [role="option"]',
-        ),
-      ]
-        .find((item) => item.textContent === 'Delete')
-        ?.click();
-    });
+    await chooseMore(el, 'Delete');
+    expect(dialog().textContent).toContain(
+      'Delete Release checklist for good?',
+    );
     expect(dialog().textContent).toContain(
       'Its text and every version go. This cannot be undone.',
     );
@@ -477,11 +509,325 @@ describe('Knowledge — the open document', () => {
     await press(dialog(), 'Delete');
 
     expect(knowledgeApi.deleteKnowledge).toHaveBeenCalledWith({ id: 'd1' });
+    expect(knowledgeApi.archiveAndDeleteKnowledge).not.toHaveBeenCalled();
     expect(el.textContent).toContain('Deleted Release checklist.');
     expect(
       pane(el).querySelector('[data-slot="knowledge-doc-head"]'),
     ).toBeNull();
   });
+
+  describe('archiving and deleting an active document', () => {
+    const shown = aKnowledgeDocument({ place: 'project:p1', rev: 7 });
+    const sent = (document: typeof shown) => ({
+      id: 'd1',
+      archiveAndDeleteKnowledgeDto: {
+        rev: document.rev,
+        place: document.place,
+        handle: document.handle,
+        indexed: document.approvedAt !== null,
+      },
+    });
+
+    it.each(['desktop', 'phone'] as const)(
+      'asks once on a %s, naming the document, its place and the archive, then does it in one request',
+      async (width) => {
+        stubWidth(width);
+        knowledgeApi.readKnowledge.mockResolvedValue(shown);
+        const el = await mount();
+        await openRow(el);
+        await chooseMore(el, 'Archive and delete');
+
+        expect(dialog().textContent).toContain(
+          'Archive and delete Release checklist?',
+        );
+        expect(dialog().textContent).toContain('It is filed in Atlas.');
+        expect(dialog().textContent).toContain('It goes to the archive');
+        expect(dialog().textContent).toContain('This cannot be undone.');
+        expect(knowledgeApi.archiveAndDeleteKnowledge).not.toHaveBeenCalled();
+        await press(dialog(), 'Archive and delete');
+
+        expect(
+          knowledgeApi.archiveAndDeleteKnowledge,
+        ).toHaveBeenCalledExactlyOnceWith(sent(shown));
+        expect(knowledgeApi.archiveKnowledge).not.toHaveBeenCalled();
+        expect(knowledgeApi.deleteKnowledge).not.toHaveBeenCalled();
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(el.querySelector('[data-slot="knowledge-doc-head"]')).toBeNull();
+        expect(el.querySelector('[role="status"]')?.textContent).toBe(
+          'Deleted Release checklist.',
+        );
+      },
+    );
+
+    it('keeps the dialog open with the reason when it fails, and a second press deletes', async () => {
+      knowledgeApi.readKnowledge.mockResolvedValue(shown);
+      knowledgeApi.archiveAndDeleteKnowledge
+        .mockRejectedValueOnce(
+          refusedWith('INTERNAL', 'The disk is full.', 500),
+        )
+        .mockResolvedValueOnce({ deleted: true });
+      const el = await mount();
+      await openRow(el);
+      await chooseMore(el, 'Archive and delete');
+      await press(dialog(), 'Archive and delete');
+
+      expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+        'The disk is full.',
+      );
+      expect(el.textContent).toContain('Release checklist');
+      await press(dialog(), 'Archive and delete');
+
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(el.textContent).toContain('Deleted Release checklist.');
+    });
+
+    it('refuses what changed behind the open dialog, shows it as it stands, and deletes that on the next press', async () => {
+      const moved = {
+        ...shown,
+        title: 'Release steps',
+        place: 'global',
+        rev: 8,
+      };
+      knowledgeApi.readKnowledge.mockResolvedValue(shown);
+      knowledgeApi.archiveAndDeleteKnowledge
+        .mockRejectedValueOnce(refusedWith('KNOWLEDGE_STALE', 'raw words'))
+        .mockResolvedValueOnce({ deleted: true });
+      const el = await mount();
+      await openRow(el);
+      await chooseMore(el, 'Archive and delete');
+      knowledgeApi.readKnowledge.mockResolvedValue(moved);
+      await act(async () => {
+        changed.forEach((listener) => listener({ documentId: 'd1' }));
+      });
+      await settle();
+      expect(dialog().textContent).toContain('Release checklist');
+      await press(dialog(), 'Archive and delete');
+
+      expect(knowledgeApi.archiveAndDeleteKnowledge).toHaveBeenLastCalledWith(
+        sent(shown),
+      );
+      expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+        'This document changed after you opened it, so nothing was deleted. Look at it again, then try once more.',
+      );
+      expect(dialog().textContent).toContain(
+        'Archive and delete Release steps?',
+      );
+      expect(dialog().textContent).toContain('It is filed in Global.');
+      await press(dialog(), 'Archive and delete');
+
+      expect(knowledgeApi.archiveAndDeleteKnowledge).toHaveBeenLastCalledWith(
+        sent(moved),
+      );
+      expect(el.textContent).toContain('Deleted Release steps.');
+    });
+  });
+
+  describe('a document another client deletes', () => {
+    const GONE = refusedWith('KNOWLEDGE_NOT_FOUND', 'no document d1', 404);
+    const deletedElsewhere = async (): Promise<void> => {
+      knowledgeApi.readKnowledge.mockRejectedValue(GONE);
+      await act(async () => {
+        changed.forEach((listener) =>
+          listener({ documentId: 'd1', change: 'deleted', place: 'global' }),
+        );
+      });
+      await settle();
+    };
+    const said = (el: HTMLElement) =>
+      el.querySelector('[role="status"]')?.textContent;
+
+    it.each([
+      ['desktop', 'its delete dialog up'],
+      ['phone', 'its delete dialog up'],
+      ['desktop', 'nothing over it'],
+      ['phone', 'nothing over it'],
+    ] as const)(
+      'names it as already deleted on a %s with %s',
+      async (width, over) => {
+        stubWidth(width);
+        const el = await mount();
+        await openRow(el);
+        if (over === 'its delete dialog up') {
+          await chooseMore(el, 'Archive and delete');
+          expect(dialog()).toBeDefined();
+        }
+        await deletedElsewhere();
+
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(el.querySelector('[data-slot="knowledge-doc-head"]')).toBeNull();
+        expect(said(el)).toBe('Release checklist was already deleted.');
+        expect(el.querySelector('[role="alert"]')).toBeNull();
+      },
+    );
+
+    it.each(['desktop', 'phone'] as const)(
+      'keeps the text of an open form on a %s, with nothing left to save, and says it again once the form closes',
+      async (width) => {
+        stubWidth(width);
+        const el = await mount();
+        await openRow(el);
+        await press(pane(el), 'Edit');
+        const body = () =>
+          pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!;
+        await type(body(), 'My unsaved draft.');
+        await deletedElsewhere();
+
+        expect(body().value).toBe('My unsaved draft.');
+        expect(button(pane(el), 'Save').disabled).toBe(true);
+        expect(said(pane(el))).toBe('Already deleted · your text is kept');
+        expect(
+          pane(el).querySelector('[data-slot="knowledge-edit-head"]')
+            ?.textContent,
+        ).toContain('Release checklist');
+        expect(() => button(pane(el), 'Reload')).toThrow();
+        await press(pane(el), 'Cancel');
+
+        expect(said(el)).toBe('Release checklist was already deleted.');
+      },
+    );
+
+    it('says so too when its event was missed and an action finds it gone', async () => {
+      const el = await mount();
+      await openRow(el);
+      knowledgeApi.readKnowledge.mockRejectedValue(GONE);
+      knowledgeApi.archiveKnowledge.mockRejectedValue(GONE);
+      await chooseMore(el, 'Archive');
+
+      expect(said(el)).toBe('Release checklist was already deleted.');
+      expect(el.textContent).not.toContain('no document d1');
+    });
+
+    it.each([
+      ['active', 'Archive and delete'],
+      ['archived', 'Delete'],
+    ] as const)(
+      'never claims the delete of an %s document that was gone before the press',
+      async (status, label) => {
+        knowledgeApi.readKnowledge.mockResolvedValue(
+          aKnowledgeDocument({ status }),
+        );
+        knowledgeApi.deleteKnowledge.mockResolvedValue({ deleted: false });
+        knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({
+          deleted: false,
+        });
+        const el = await mount();
+        await openRow(el);
+        await chooseMore(el, label);
+        await press(dialog(), label);
+
+        expect(said(el)).toBe('Release checklist was already deleted.');
+      },
+    );
+  });
+
+  it.each(['deleted', 'rejected'] as const)(
+    'reads nothing of a document its own press %s, though the event comes before the answer',
+    async (change) => {
+      const landed = (answer: unknown) => async () => {
+        changed.forEach((listener) =>
+          listener({ documentId: 'd1', change, place: 'global' }),
+        );
+        return answer;
+      };
+      if (change === 'rejected') {
+        proposeChange({ baseRev: 0 });
+        knowledgeApi.rejectKnowledgeRevision.mockImplementation(
+          landed({ deleted: true }),
+        );
+      }
+      knowledgeApi.archiveAndDeleteKnowledge.mockImplementation(
+        landed({ deleted: true }),
+      );
+      const el = await mount();
+      await openRow(el);
+      knowledgeApi.readKnowledge.mockClear();
+      knowledgeApi.listKnowledgeRevisions.mockClear();
+      if (change === 'rejected') {
+        await press(pane(el), 'Reject');
+        await press(dialog(), 'Reject');
+      } else {
+        await chooseMore(el, 'Archive and delete');
+        await press(dialog(), 'Archive and delete');
+      }
+
+      expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
+      expect(knowledgeApi.listKnowledgeRevisions).not.toHaveBeenCalled();
+      expect(el.querySelector('[role="status"]')?.textContent).toMatch(
+        change === 'deleted' ? /^Deleted / : /^Rejected /,
+      );
+    },
+  );
+
+  it('says in words, never by its id, that a document it is asked for is gone', async () => {
+    knowledgeApi.readKnowledge.mockRejectedValue(
+      refusedWith('KNOWLEDGE_NOT_FOUND', 'no document d1', 404),
+    );
+    const el = await mount({ request: { documentId: 'd1' } });
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe(
+      'This document no longer exists.',
+    );
+  });
+
+  it('never opens again the document it just deleted, as a phone going back to its address asks', async () => {
+    knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({ deleted: true });
+    const el = await mount();
+    await openRow(el);
+    await chooseMore(el, 'Archive and delete');
+    await press(dialog(), 'Archive and delete');
+    knowledgeApi.readKnowledge
+      .mockClear()
+      .mockRejectedValue(
+        refusedWith('KNOWLEDGE_NOT_FOUND', 'no document d1', 404),
+      );
+    await act(async () => {
+      root!.render(knowledgePage({ request: { documentId: 'd1' } }));
+    });
+    await settle();
+
+    expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.textContent).toContain('Deleted Release checklist.');
+  });
+
+  it('says over the list of a phone why a document did not open', async () => {
+    stubWidth('phone');
+    knowledgeApi.readKnowledge.mockRejectedValueOnce(
+      refusedWith('INTERNAL', 'The disk is full.', 500),
+    );
+    const el = await mount();
+    await openRow(el);
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe(
+      'The disk is full.',
+    );
+    await openRow(el);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each([
+    ['Archive', 'archiveKnowledge'],
+    ['Export as Markdown', 'exportKnowledge'],
+  ] as const)(
+    'says why %s failed above the text, where a scrolled document still shows it, and clears it once it works',
+    async (label, call) => {
+      knowledgeApi[call].mockRejectedValueOnce(
+        refusedWith('INTERNAL', 'The disk is full.', 500),
+      );
+      const el = await mount();
+      await openRow(el);
+      await chooseMore(el, label);
+
+      const alert = pane(el).querySelector('[role="alert"]');
+      expect(alert?.textContent).toBe('The disk is full.');
+      expect(alert?.closest('.overflow-y-auto')).toBeNull();
+      if (label === 'Export as Markdown') {
+        return;
+      }
+      await chooseMore(el, label);
+      expect(pane(el).querySelector('[role="alert"]')).toBeNull();
+    },
+  );
 
   it('exports on the Mac through the main process', async () => {
     knowledgeApi.exportKnowledge.mockResolvedValue({
@@ -607,6 +953,7 @@ describe('Knowledge — review on the document', () => {
 
     expect(knowledgeApi.approveKnowledgeRevision).toHaveBeenCalledWith({
       revisionId: 'r1',
+      approveKnowledgeRevisionDto: {},
     });
     expect(el.textContent).toContain(
       'Approved. release-checklist is now rev 8.',
@@ -614,6 +961,37 @@ describe('Knowledge — review on the document', () => {
     expect(
       pane(el).querySelector('[data-slot="knowledge-review-bar"]'),
     ).toBeNull();
+  });
+
+  it('asks again for a change proposed before the document moved, naming both places, and approves it for where it stands now', async () => {
+    proposeChange({ movedFrom: 'global' });
+    knowledgeApi.approveKnowledgeRevision.mockResolvedValue({
+      handle: 'release-checklist',
+      rev: 8,
+    });
+    const el = await mount({ request: { documentId: 'd1' } });
+    const bar = pane(el).querySelector('[data-slot="knowledge-review-bar"]')!;
+
+    expect(bar.textContent).toContain(
+      'proposed this change before the document moved',
+    );
+    expect(bar.textContent).toContain(
+      'Proposed in Global; approve it again for Atlas',
+    );
+    await press(pane(el), 'Approve for Atlas');
+    expect(dialog().textContent).toContain(
+      'It was proposed while the document was in Global. It is in Atlas now, so everyone who reads it there will read this text.',
+    );
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ rev: 8 }),
+    );
+    knowledgeApi.listKnowledgeRevisions.mockResolvedValue({ revisions: [] });
+    await press(dialog(), 'Approve for Atlas');
+
+    expect(knowledgeApi.approveKnowledgeRevision).toHaveBeenCalledWith({
+      revisionId: 'r1',
+      approveKnowledgeRevisionDto: { place: 'project:p1' },
+    });
   });
 
   it('rejects after its confirm', async () => {
@@ -910,7 +1288,624 @@ describe('Knowledge — a new document', () => {
     );
     await press(form, 'Save');
 
-    expect(form.textContent).toContain('This handle is taken in this place.');
+    expect(form.textContent).toContain('This handle is taken in Atlas.');
+  });
+});
+
+const movePreview = (over = {}) => ({
+  document: aKnowledgeHead(),
+  from: 'project:p1',
+  to: 'global',
+  handle: 'release-checklist',
+  unchanged: false,
+  conflict: null,
+  gains: [{ places: [], except: ['project:p1'] }],
+  loses: [],
+  shadowedBy: [],
+  hides: [],
+  references: [],
+  incomplete: [],
+  earlierVersions: 0,
+  consent: 'consent-1',
+  ...over,
+});
+
+const formOf = (el: HTMLElement): HTMLFormElement =>
+  pane(el).querySelector<HTMLFormElement>('[data-slot="knowledge-form"]')!;
+
+async function submitByKey(el: HTMLElement): Promise<void> {
+  await act(async () => {
+    formOf(el).requestSubmit();
+  });
+  await settle();
+}
+
+const linesOf = (el: HTMLElement): (string | null)[] =>
+  [
+    ...pane(el).querySelector('[data-slot="knowledge-move-lines"]')!.children,
+  ].map((line) => line.textContent);
+
+const headSave = (el: HTMLElement): HTMLButtonElement =>
+  button(pane(el), 'Save');
+
+async function restForCheck(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 300);
+    });
+  });
+  await settle();
+}
+
+async function pickPlace(el: HTMLElement, label: string): Promise<void> {
+  await act(async () => {
+    el.querySelector<HTMLButtonElement>(
+      '[data-menu-trigger][aria-label="Place"]',
+    )!.click();
+  });
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((candidate) => candidate.textContent?.includes(label));
+  await act(async () => {
+    option!.click();
+  });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 300);
+    });
+  });
+  await settle();
+}
+
+describe('Knowledge — moving a document from its form', () => {
+  it('shows who gains it before the save, then moves the same document and writes no new revision', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', projectId: null }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledWith({
+      id: 'd1',
+      to: 'global',
+      handle: 'release-checklist',
+    });
+    const preview = pane(el).querySelector(
+      '[data-slot="knowledge-move-preview"]',
+    );
+    expect(preview?.textContent).toContain('Moves from Atlas to Global');
+    expect(preview?.textContent).toContain(
+      'Gains access: every chat, apart from those of Atlas',
+    );
+    expect(preview?.textContent).not.toContain('earlier');
+
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: { to: 'global', rev: 7, consent: 'consent-1' },
+    });
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Moved to Global');
+  });
+
+  it('sends a moved and rewritten document as one move carrying the text, never a second write', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', projectId: null, rev: 8 }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+      'Release list',
+    );
+    await pickPlace(pane(el), 'Global');
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledTimes(1);
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: expect.objectContaining({
+        to: 'global',
+        rev: 7,
+        consent: 'consent-1',
+        title: 'Release list',
+        whenToRead: expect.any(String),
+        body: expect.any(String),
+      }),
+    });
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Saved as rev 8 in Global');
+  });
+
+  it('holds Save, by button and by key, until the check of the new place has answered', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(pane(el).textContent).toContain('Checking what this change does');
+    expect(headSave(el).disabled).toBe(true);
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
+    expect(pane(el).textContent).toContain(
+      'Wait for the check of what this move changes.',
+    );
+
+    await act(async () => {
+      answer(movePreview());
+    });
+    await settle();
+    expect(headSave(el).disabled).toBe(false);
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: { to: 'global', rev: 7, consent: 'consent-1' },
+    });
+  });
+
+  it('sends the consent of the place on screen, never a late answer for the place left', async () => {
+    const answers = new Map<string, (value: unknown) => void>();
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      ({ to }: { to: string }) =>
+        new Promise((resolve) => {
+          answers.set(to, resolve);
+        }),
+    );
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', projectId: null }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    const toGlobal = answers.get('global')!;
+    await pickPlace(pane(el), 'Delivery');
+    const toTeam = [...answers.keys()].find((key) => key !== 'global')!;
+
+    await act(async () => {
+      toGlobal(movePreview({ consent: 'consent-global' }));
+    });
+    await settle();
+    expect(headSave(el).disabled).toBe(true);
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answers.get(toTeam)!(
+        movePreview({ to: toTeam, consent: 'consent-team' }),
+      );
+    });
+    await settle();
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: { to: toTeam, rev: 7, consent: 'consent-team' },
+    });
+  });
+
+  it('keeps Save held after a failed check, and Check again asks once more', async () => {
+    knowledgeApi.previewKnowledgeMove
+      .mockRejectedValueOnce(new Error('daemon GET failed (500): {}'))
+      .mockResolvedValue(movePreview());
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(headSave(el).disabled).toBe(true);
+    await press(pane(el), 'Check again');
+    await restForCheck();
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+    expect(headSave(el).disabled).toBe(false);
+  });
+
+  it('checks and answers in one box of a fixed height, so the text field below never moves by itself', async () => {
+    const LINES =
+      'flex h-[40px] flex-col flex-wrap content-start overflow-hidden *:w-full max-sm:h-[80px]';
+    const box = (el: HTMLElement) => {
+      const lines = pane(el).querySelector<HTMLElement>(
+        '[data-slot="knowledge-move-lines"]',
+      )!;
+      return {
+        slot: lines.parentElement!.dataset.slot,
+        look: lines.parentElement!.className,
+        head: lines.previousElementSibling!.className,
+        lines: lines.className,
+      };
+    };
+    let settleCheck: (over: object | Error) => void = () => undefined;
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          settleCheck = (over) =>
+            over instanceof Error ? reject(over) : resolve(movePreview(over));
+        }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    const checking = box(el);
+    expect(checking).toMatchObject({
+      slot: 'knowledge-move-checking',
+      lines: LINES,
+      head: expect.stringContaining('h-[20px]'),
+    });
+
+    const answers: [object | Error, string][] = [
+      [new Error('daemon GET failed (500): {}'), 'knowledge-move-failed'],
+      [
+        {
+          earlierVersions: 3,
+          references: Array.from({ length: 9 }, (_, index) => ({
+            kind: 'document',
+            label: `Guide ${index}`,
+            id: `d${index}`,
+            readers: [],
+            effect: 'loses',
+            reach: 'all',
+          })),
+        },
+        'knowledge-move-preview',
+      ],
+      [
+        { conflict: { handle: 'release-checklist', suggested: 'r-2' } },
+        'knowledge-move-preview',
+      ],
+      [{ unchanged: true }, 'knowledge-move-preview'],
+    ];
+    for (const [answer, slot] of answers) {
+      await act(async () => settleCheck(answer));
+      await settle();
+      expect(box(el)).toEqual({ ...checking, slot });
+      const handle = pane(el).querySelector<HTMLInputElement>(
+        'input[id$="-handle"]',
+      )!;
+      await type(handle, `${handle.value}x`);
+      await restForCheck();
+      expect(box(el)).toEqual(checking);
+    }
+  });
+
+  describe('a project deleted while a document is moving to it', () => {
+    const NO_PROJECT = new Error(
+      'daemon GET /v1/knowledge/d1/move-preview failed (400): {"code":"NO_PROJECT","message":"no project p2"}',
+    );
+    const placeField = (el: HTMLElement): HTMLButtonElement =>
+      formOf(el).querySelector<HTMLButtonElement>(
+        '[data-menu-trigger][aria-label="Place"]',
+      )!;
+    const placeError = (el: HTMLElement): string | null | undefined =>
+      document.getElementById(placeField(el).getAttribute('aria-describedby')!)
+        ?.textContent;
+    const handleField = (el: HTMLElement): HTMLInputElement =>
+      formOf(el).querySelector<HTMLInputElement>('input[id$="-handle"]')!;
+
+    async function moveToBorealis(): Promise<HTMLDivElement> {
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ id: 'p1', name: 'Atlas' }),
+        aProject({ id: 'p2', name: 'Borealis' }),
+      ]);
+      knowledgeApi.previewKnowledgeMove.mockResolvedValueOnce(
+        movePreview({ to: 'project:p2' }),
+      );
+      const el = await mount();
+      await openRow(el);
+      await press(pane(el), 'Edit');
+      await pickPlace(formOf(el), 'Borealis');
+      expect(headSave(el).disabled).toBe(false);
+      knowledgeApi.previewKnowledgeMove.mockRejectedValue(NO_PROJECT);
+      return el;
+    }
+
+    it('keeps its name in the Place field and the head, never its id, and checks again by itself', async () => {
+      const el = await moveToBorealis();
+
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ id: 'p1', name: 'Atlas' }),
+      ]);
+      await act(async () => {
+        projectsChanged.forEach((listener) => listener({ textsOnly: false }));
+      });
+      await settle();
+      expect(pane(el).textContent).not.toContain('p2');
+      await restForCheck();
+
+      expect(placeField(el).textContent).toBe('Borealis (deleted)');
+      expect(
+        pane(el).querySelector('[data-slot="knowledge-place"]')?.textContent,
+      ).toBe('Borealis (deleted)');
+      const marks = [
+        ...pane(el).querySelectorAll('[data-slot="deleted-mark"]'),
+      ];
+      expect(marks.map((mark) => mark.className.includes('shrink-0'))).toEqual([
+        true,
+        true,
+      ]);
+      expect(marks.map((mark) => mark.previousSibling?.textContent)).toEqual([
+        'Borealis',
+        'Borealis',
+      ]);
+      expect(placeField(el).getAttribute('aria-invalid')).toBe('true');
+      expect(placeError(el)).toBe('This place is gone: pick another.');
+      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
+      expect(headSave(el).disabled).toBe(true);
+      expect(pane(el).textContent).not.toContain('p2');
+
+      knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+      await pickPlace(formOf(el), 'Global');
+      expect(placeError(el)).toBe('');
+      expect(placeField(el).getAttribute('aria-invalid')).toBe('false');
+      expect(headSave(el).disabled).toBe(false);
+    });
+
+    it('puts a refused save on the Place field, not on the handle, and checks again', async () => {
+      const el = await moveToBorealis();
+      knowledgeApi.moveKnowledge.mockRejectedValue(NO_PROJECT);
+
+      await press(pane(el), 'Save');
+      expect(placeError(el)).toBe('This place is gone: pick another.');
+      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
+      await restForCheck();
+
+      expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+      expect(placeError(el)).toBe('This place is gone: pick another.');
+      expect(pane(el).textContent).toContain(
+        'The chosen place no longer exists.',
+      );
+      expect(pane(el).textContent).not.toContain('no project p2');
+      await submitByKey(el);
+      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
+    });
+  });
+
+  it('checks again when the daemon says what the move changes is different now', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/knowledge/d1/move failed (409): {"code":"KNOWLEDGE_CHANGED","message":"changed"}',
+      ),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    await press(pane(el), 'Save');
+
+    expect(pane(el).textContent).toContain(
+      'This changed meanwhile: look again, then save.',
+    );
+    await restForCheck();
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+  });
+
+  it('says the new readers can read its earlier versions too when it moves with a history', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({ earlierVersions: 2 }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(linesOf(el)).toEqual([
+      'Gains access, 2 earlier versions included: every chat, apart from those of Atlas',
+    ]);
+    await press(pane(el), 'Show all 2');
+    expect(
+      document.querySelector('[data-slot="knowledge-move-history"]')
+        ?.textContent,
+    ).toBe(
+      'Its history moves with it: they can read its 2 earlier versions too.',
+    );
+  });
+
+  it('says who gains and who loses it in the box itself, each in at most half of it, and what else Show all holds', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({
+        earlierVersions: 1,
+        gains: [
+          { places: ['project:p1'], except: [] },
+          { places: ['team:delivery'], except: [] },
+        ],
+        loses: [{ places: [], except: ['project:p1'] }],
+        references: ['one', 'two'].map((id) => ({
+          kind: 'document',
+          label: `Guide ${id}`,
+          id,
+          readers: [],
+          effect: 'loses',
+          reach: 'all',
+        })),
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(headSave(el).disabled).toBe(false);
+    expect(linesOf(el).slice(0, 2)).toEqual([
+      'Gains access, 1 earlier version included: chats of Atlas; chats of Delivery',
+      'Loses access: every chat, apart from those of Atlas',
+    ]);
+    const held = [
+      ...pane(el).querySelectorAll('[data-slot="knowledge-move-held"]'),
+    ];
+    expect(held).toHaveLength(2);
+    for (const line of held) {
+      expect(line.className).toContain('line-clamp-1 max-sm:line-clamp-2');
+    }
+
+    await press(pane(el), 'Show all 6, with 2 references');
+    const whole = document.querySelector('[data-slot="knowledge-move-whole"]')!;
+    expect(whole.textContent).toContain('Gains access: chats of Delivery');
+    expect(whole.textContent).toContain('Document “Guide two” in Global');
+  });
+
+  it('says who loses it when nobody gains it', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({
+        gains: [],
+        loses: [{ places: [], except: ['project:p1'] }],
+        earlierVersions: 2,
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(linesOf(el)).toEqual([
+      'Loses access: every chat, apart from those of Atlas',
+    ]);
+  });
+
+  it('says the text a save replaces becomes readable to the new readers, from the first key and only while it differs', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    const gains = () => linesOf(el)[0];
+    const title = pane(el).querySelector<HTMLInputElement>(
+      'input[id$="-title"]',
+    )!;
+    const stored = title.value;
+    const plain = 'Gains access: every chat, apart from those of Atlas';
+    expect(gains()).toBe(plain);
+
+    await type(title, 'Release list');
+    expect(gains()).toBe(
+      'Gains access, 1 earlier version included: every chat, apart from those of Atlas',
+    );
+
+    await type(title, stored);
+    expect(gains()).toBe(plain);
+  });
+
+  it('claims no new reader of an archived document, only who reads it once restored', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({
+        document: aKnowledgeHead({ status: 'archived' }),
+        gains: [{ places: [], except: [] }],
+        earlierVersions: 2,
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    const preview = pane(el).querySelector(
+      '[data-slot="knowledge-move-preview"]',
+    );
+    expect(preview?.textContent).toContain(
+      'Nobody reads it now: it is archived. Once restored it is read by every chat, its 2 earlier versions included.',
+    );
+    expect(preview?.textContent).not.toContain('Gains access');
+    expect(preview?.textContent).not.toContain('they can read');
+  });
+
+  it('offers the free handle when the new place holds the same one, and moves under it', async () => {
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      async ({ handle }: { handle: string }) =>
+        movePreview(
+          handle === 'release-checklist'
+            ? {
+                conflict: {
+                  handle: 'release-checklist',
+                  suggested: 'release-checklist-2',
+                },
+              }
+            : { handle },
+        ),
+    );
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', handle: 'release-checklist-2' }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-move-conflict"]')
+        ?.textContent,
+    ).toContain(
+      'release-checklist is taken in Global; nothing there is overwritten.',
+    );
+    await press(pane(el), 'Use release-checklist-2');
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+    });
+    expect(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
+    ).toBe('release-checklist-2');
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-move-conflict"]'),
+    ).toBeNull();
+
+    await press(pane(el), 'Save');
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: {
+        to: 'global',
+        rev: 7,
+        consent: 'consent-1',
+        handle: 'release-checklist-2',
+      },
+    });
+  });
+
+  it('keeps the form and names the place when the move is refused for a taken handle', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/knowledge/d1/move failed (409): {"code":"HANDLE_TAKEN","message":"taken"}',
+      ),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    await press(pane(el), 'Save');
+
+    expect(pane(el).textContent).toContain('This handle is taken in Global.');
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+  });
+
+  it('saves a text edit in place with no move', async () => {
+    knowledgeApi.updateKnowledge.mockResolvedValue(aKnowledgeHead({ rev: 8 }));
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+      'Release list',
+    );
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
+    expect(knowledgeApi.previewKnowledgeMove).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Saved as rev 8');
   });
 });
 

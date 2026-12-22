@@ -1001,6 +1001,7 @@ function landedIn(outcome: KnowledgeSaveOutcome): Landed {
       throw new ConflictException(`LESSON_${outcome.code}`, outcome.reason);
     case 'existing':
     case 'duplicate':
+    case 'moveInstead':
     case 'pending':
       throw new ConflictException(
         'LESSON_KNOWLEDGE_DUPLICATE',

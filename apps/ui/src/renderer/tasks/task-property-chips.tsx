@@ -114,8 +114,11 @@ export function TaskPropertyChips({
           value.labels.length === 0 ? 'Labels' : `Labels ${value.labels.length}`
         }
         name="Labels"
-        icon={<Tag className="size-3.5" aria-hidden />}>
+        icon={<Tag className="size-3.5" aria-hidden />}
+        // With a label picked the panel's first control is its Remove.
+        focusInside={value.labels.length === 0}>
         <LabelEditor
+          alwaysAdding
           labels={value.labels}
           suggestions={knownLabels}
           onChange={(labels) => {
@@ -139,12 +142,14 @@ function PanelChip({
   name,
   icon,
   panelClassName = 'w-72 p-3',
+  focusInside,
   children,
 }: {
   label: string;
   name: string;
   icon: ReactNode;
   panelClassName?: string;
+  focusInside?: boolean;
   /** The panel's content; a function receives `close`, for content that commits and closes. */
   children: ReactNode | ((close: () => void) => ReactNode);
 }): React.JSX.Element {
@@ -181,6 +186,7 @@ function PanelChip({
         side="bottom"
         align="start"
         label={name}
+        focusInside={focusInside}
         className={panelClassName}>
         {typeof children === 'function' ? children(close) : children}
       </Popover>

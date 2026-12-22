@@ -167,6 +167,46 @@ describe('LabelEditor', () => {
     expect(onChange).toHaveBeenCalledWith(['design']);
   });
 
+  it('adds only the suggestion Tabbed to, never the half-typed filter', () => {
+    const { el, onChange } = editor([], ['ui polish']);
+    act(() => {
+      addButton(el).click();
+    });
+    act(() => {
+      field(el).focus();
+      type(field(el), 'pol');
+    });
+    const option = el.querySelector<HTMLButtonElement>(
+      '[aria-label="Add label ui polish"]',
+    )!;
+
+    act(() => {
+      option.focus();
+    });
+    act(() => {
+      option.click();
+    });
+
+    expect(onChange.mock.calls).toEqual([[['ui polish']]]);
+  });
+
+  it('keeps the typed label when focus leaves the editor', () => {
+    const { el, onChange } = editor([]);
+    act(() => {
+      addButton(el).click();
+    });
+    act(() => {
+      field(el).focus();
+      type(field(el), 'infra');
+    });
+
+    act(() => {
+      field(el).blur();
+    });
+
+    expect(onChange).toHaveBeenCalledWith(['infra']);
+  });
+
   describe('the labels this board already uses', () => {
     const suggestion = (el: HTMLElement, label: string): HTMLButtonElement =>
       el.querySelector<HTMLButtonElement>(

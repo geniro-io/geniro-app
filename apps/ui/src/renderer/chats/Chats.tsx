@@ -5255,6 +5255,7 @@ export function Chats({
       if (elsewhere !== undefined) {
         const { documents } = await apis.knowledge.listKnowledge({
           q: lookup.search ?? undefined,
+          ...(lookup.archived === true ? { status: 'archived' as const } : {}),
         });
         return headsInNamedPlace(documents, elsewhere);
       }
@@ -5264,6 +5265,7 @@ export function Chats({
       const { documents } = await apis.knowledge.searchKnowledgeForRun({
         runId,
         q: lookup.search ?? undefined,
+        ...(lookup.archived === true ? { status: 'archived' as const } : {}),
       });
       return documents;
     },

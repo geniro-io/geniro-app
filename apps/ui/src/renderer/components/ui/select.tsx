@@ -22,7 +22,10 @@ const triggerVariants = cva(
   {
     variants: {
       variant: {
-        default: cn(FIELD_TRIGGER_CLASS, 'w-full justify-between'),
+        default: cn(
+          FIELD_TRIGGER_CLASS,
+          'w-full justify-between aria-invalid:shadow-[inset_0_0_0_1.5px_var(--destructive)] aria-invalid:is-hover:shadow-[inset_0_0_0_1.5px_var(--destructive)]',
+        ),
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
       },
@@ -71,6 +74,8 @@ export function Select({
   id,
   title,
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   side,
   align,
   stayOpenOnPick = false,
@@ -116,6 +121,9 @@ export function Select({
   id?: string;
   title?: string;
   'aria-label'?: string;
+  /** The value is refused: the field's error state, its line the caller's. */
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
   /** See `Menu`'s `stayOpenOnPick`: for a picker holding several settings at once. */
@@ -147,6 +155,8 @@ export function Select({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={ariaLabel}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
         title={title}
         disabled={disabled}
         className={cn(

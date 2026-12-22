@@ -72,7 +72,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 
 - usage: `usage_events` (append-only, agent/model/folder denormalized at write time), `usage_activity`, `line_baselines`, `usage_counters`, `usage_subjects`, `usage_counter_backfill`, and `tool_call_events`, the one ledger pruned (when: `daemon-stats.md` → _Usage counters_)
 - teams: `team_versions`, `team_change_log`, `team_recommendations`, `member_commits`, `member_assessments`, `run_goals`
-- what agents learned or said: `memories`, `memory_usage_days`, `memory_usage_backfill`, `memory_review_findings`, `memory_marks`, `lesson_proposals`, `knowledge_documents`, `knowledge_revisions`, `project_instruction_changes`, `agent_flags` (its text masked with `redactSecrets`, its thread's kind, title, team and project stamped at write time)
+- what agents learned or said: `memories`, `memory_usage_days`, `memory_usage_backfill`, `memory_review_findings`, `memory_marks`, `lesson_proposals`, `knowledge_documents`, `knowledge_revisions`, `knowledge_addresses` (the old place and handle a moved or renamed document left, gone with that document), `project_instruction_changes`, `agent_flags` (its text masked with `redactSecrets`, its thread's kind, title, team and project stamped at write time)
 - `artifact_shares`: the row is the only way to revoke a link. Only a share never uploaded goes with its run.
 - `schedule_fires`: history, kept after its schedule goes; a deleted chat reads as `chatDeleted`.
 

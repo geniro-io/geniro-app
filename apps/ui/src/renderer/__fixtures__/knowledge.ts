@@ -66,6 +66,7 @@ export function aKnowledgeRevision(
     body: 'Tag only after CI is green and the changelog is read.',
     diff: '--- a/release-checklist.md\n+++ b/release-checklist.md\n@@ -1,1 +1,1 @@\n-Tag only after CI is green.\n+Tag only after CI is green and the changelog is read.',
     stale: false,
+    movedFrom: null,
     document: aKnowledgeHead({ pending: 1 }),
     ...over,
   };

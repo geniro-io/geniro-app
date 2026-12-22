@@ -9,6 +9,7 @@ import { CopyButton } from '../components/copy-button';
 import { Button } from '../components/ui/button';
 import { KnowledgeNote } from './knowledge-note';
 import { KnowledgeRawText } from './knowledge-raw-text';
+import { approveWords } from './knowledge-review-bar';
 import { byLine } from './knowledge-text';
 
 /**
@@ -32,6 +33,7 @@ export function KnowledgeReview({
   const identities = useContext(AgentIdentityContext);
   const isNew = revision.baseRev === 0;
   const unseenBase = !isNew && revision.document.approvedAt === null;
+  const approve = approveWords(revision);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div>
@@ -106,13 +108,13 @@ export function KnowledgeReview({
         {revision.stale ? null : (
           <ConfirmActionButton
             variant="default"
-            question={`Approve this ${isNew ? 'document' : 'change'}?`}
-            description="The next read returns this text. A run already going keeps its index until it ends."
-            confirmLabel="Approve"
+            question={approve.question}
+            description={approve.description}
+            confirmLabel={approve.label}
             busyLabel="Approving…"
             confirmVariant="default"
             onConfirm={onApprove}>
-            Approve
+            {approve.label}
           </ConfirmActionButton>
         )}
       </div>

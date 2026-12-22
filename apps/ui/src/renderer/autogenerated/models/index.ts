@@ -2804,6 +2804,50 @@ export type ApprovalMode = typeof ApprovalMode[keyof typeof ApprovalMode];
 /**
  * 
  * @export
+ * @interface ApproveKnowledgeRevisionDto
+ */
+export interface ApproveKnowledgeRevisionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ApproveKnowledgeRevisionDto
+     */
+    place?: string;
+}
+/**
+ * 
+ * @export
+ * @interface ArchiveAndDeleteKnowledgeDto
+ */
+export interface ArchiveAndDeleteKnowledgeDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    rev: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    handle: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    indexed: boolean;
+}
+/**
+ * 
+ * @export
  * @interface ArtifactAnswersDto
  */
 export interface ArtifactAnswersDto {
@@ -9542,6 +9586,25 @@ export interface KeptThread {
 /**
  * 
  * @export
+ * @interface KnowledgeAudience
+ */
+export interface KnowledgeAudience {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeAudience
+     */
+    places: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeAudience
+     */
+    except: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface KnowledgeConfigAckDto
  */
 export interface KnowledgeConfigAckDto {
@@ -9989,6 +10052,192 @@ export interface KnowledgeListDto {
 /**
  * 
  * @export
+ * @interface KnowledgeMovePreviewDto
+ */
+export interface KnowledgeMovePreviewDto {
+    /**
+     * 
+     * @type {KnowledgeHead}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    document: KnowledgeHead;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    from: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    to: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    handle: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    unchanged: boolean;
+    /**
+     * 
+     * @type {KnowledgeMovePreviewDtoConflict}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    conflict: KnowledgeMovePreviewDtoConflict | null;
+    /**
+     * 
+     * @type {Array<KnowledgeAudience>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    gains: Array<KnowledgeAudience>;
+    /**
+     * 
+     * @type {Array<KnowledgeAudience>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    loses: Array<KnowledgeAudience>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    shadowedBy: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    hides: Array<string>;
+    /**
+     * 
+     * @type {Array<KnowledgeReference>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    references: Array<KnowledgeReference>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    incomplete: Array<string>;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    earlierVersions: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    consent: string;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeMovePreviewDtoConflict
+ */
+export interface KnowledgeMovePreviewDtoConflict {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDtoConflict
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDtoConflict
+     */
+    suggested: string;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeReference
+ */
+export interface KnowledgeReference {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    kind: KnowledgeReferenceKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    label: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    id: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeReference
+     */
+    readers: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    effect: KnowledgeReferenceEffectEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    reach: KnowledgeReferenceReachEnum;
+}
+
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceKindEnum = {
+    Document: 'document',
+    Project: 'project',
+    Team: 'team',
+    Overlay: 'overlay',
+    Instructions: 'instructions'
+} as const;
+export type KnowledgeReferenceKindEnum = typeof KnowledgeReferenceKindEnum[keyof typeof KnowledgeReferenceKindEnum];
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceEffectEnum = {
+    Loses: 'loses',
+    Redirects: 'redirects',
+    Captures: 'captures'
+} as const;
+export type KnowledgeReferenceEffectEnum = typeof KnowledgeReferenceEffectEnum[keyof typeof KnowledgeReferenceEffectEnum];
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceReachEnum = {
+    Some: 'some',
+    All: 'all'
+} as const;
+export type KnowledgeReferenceReachEnum = typeof KnowledgeReferenceReachEnum[keyof typeof KnowledgeReferenceReachEnum];
+
+/**
+ * 
+ * @export
  * @interface KnowledgeRemovedDto
  */
 export interface KnowledgeRemovedDto {
@@ -10095,6 +10344,12 @@ export interface KnowledgeRevisionDetailDto {
      * @memberof KnowledgeRevisionDetailDto
      */
     stale: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeRevisionDetailDto
+     */
+    movedFrom: string | null;
     /**
      * 
      * @type {boolean}
@@ -16135,6 +16390,55 @@ export interface ModelPriceTier {
      * @memberof ModelPriceTier
      */
     cacheWrite: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface MoveKnowledgeDto
+ */
+export interface MoveKnowledgeDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    to: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof MoveKnowledgeDto
+     */
+    rev: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    consent: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    handle?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    title?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    whenToRead?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    body?: string;
 }
 /**
  * 

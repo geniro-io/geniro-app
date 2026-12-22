@@ -750,15 +750,13 @@ describe('KnowledgeService', () => {
 
     it('archives and restores, and permanently deletes only what is archived', async () => {
       const live = applied(await service.create(doc()));
-      expect(
-        refusalOf((await service.remove(live.id)) ?? { kind: 'gone' }),
-      ).toBe('NOT_EDITABLE');
+      expect(refusalOf(await service.remove(live.id))).toBe('NOT_EDITABLE');
       await service.setStatus(live.id, 'archived');
       expect((await service.read(NOWHERE, live.handle)).kind).toBe('missing');
       await service.setStatus(live.id, 'active');
       expect((await service.read(NOWHERE, live.handle)).kind).toBe('found');
       await service.setStatus(live.id, 'archived');
-      expect(await service.remove(live.id)).toBeNull();
+      expect((await service.remove(live.id)).kind).toBe('done');
       expect(await ftsRows(live.id)).toBe(0);
       expect(await service.get(live.id)).toBeNull();
       expect((await service.revisions(live.id)).revisions).toEqual([]);

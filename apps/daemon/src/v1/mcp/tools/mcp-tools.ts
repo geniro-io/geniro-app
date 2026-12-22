@@ -87,6 +87,7 @@ import { FlagIssueTool } from './flag-issue/flag-issue.tool';
 import { GoalsTool } from './goals/goals.tool';
 import { gatedForHiddenLessons } from './hidden-lessons-gate';
 import { ImportTeamTool } from './import-team/import-team.tool';
+import { KnowledgeManageTool } from './knowledge-manage/knowledge-manage.tool';
 import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
 import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
@@ -304,6 +305,16 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new KnowledgeSearchTool(deps.knowledge, deps),
     new KnowledgeReadTool(deps.knowledge, deps),
     new KnowledgeSaveTool(deps.knowledge, deps, deps.knowledgeItems),
+    ...(deps.resourceCards === undefined || deps.resources === undefined
+      ? []
+      : [
+          new KnowledgeManageTool(
+            deps.resourceCards,
+            deps.resources,
+            deps.knowledge,
+            deps,
+          ),
+        ]),
     new ReadTeamsTool(
       deps.teamGate,
       deps.teamStore,

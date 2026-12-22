@@ -17,10 +17,12 @@ const PERIODS: SelectGroup[] = [
 
 function PeriodSelect({
   disabled = false,
+  invalid = false,
   open = false,
   side,
 }: {
   disabled?: boolean;
+  invalid?: boolean;
   open?: boolean;
   side?: 'top' | 'bottom';
 }): React.JSX.Element {
@@ -44,6 +46,7 @@ function PeriodSelect({
         value={value}
         onValueChange={setValue}
         disabled={disabled}
+        aria-invalid={invalid}
         side={side}
       />
     </div>
@@ -64,7 +67,7 @@ export const Playground: Story = {
 };
 
 /**
- * Closed, open on its list, and disabled, in a row as on the sheet; the open
+ * Closed, open on its list, disabled, and refused, in a row as on the sheet; the open
  * list drops into the room kept below the row.
  */
 export const Sheet: Story = {
@@ -74,6 +77,7 @@ export const Sheet: Story = {
         <PeriodSelect />
         <PeriodSelect open side="bottom" />
         <PeriodSelect disabled />
+        <PeriodSelect invalid />
       </div>
     </ThemePair>
   ),

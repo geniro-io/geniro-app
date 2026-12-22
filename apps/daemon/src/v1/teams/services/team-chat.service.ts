@@ -7,7 +7,12 @@ import { NotFoundException } from '@packages/common';
 import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnalysisService } from '../../agents/services/thread-analysis.service';
+import type {
+  KnowledgeReferenceSource,
+  KnowledgeReferenceTexts,
+} from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { mentionsHandle } from '../../knowledge/utils/knowledge-audience';
 import type { TeamMemoryFate } from '../../memory/memory.types';
 import { MemoryService } from '../../memory/services/memory.service';
 import type {
@@ -69,6 +74,63 @@ export class TeamChatService implements OnModuleInit {
     );
     this.memory.useTeamLookup((slug) => this.store.has(slug));
     this.knowledge.useTeamLookup((slug) => this.store.has(slug));
+    this.knowledge.useTeamTexts({
+      nameOf: (slug) => this.store.nameOf(slug),
+      referencesTo: (handles) => this.knowledgeReferences(handles),
+    });
+  }
+
+  /**
+   * The library teams and their project overlays whose text names one of the
+   * knowledge `handles`, each with the runs that read it. A file that cannot
+   * be read is said only as "some": whoever hears it may not see that team.
+   */
+  private async knowledgeReferences(
+    handles: readonly string[],
+  ): Promise<KnowledgeReferenceTexts> {
+    const sources: KnowledgeReferenceSource[] = [];
+    let missed = false;
+    const unreadable = () => {
+      missed = true;
+      return null;
+    };
+    for (const slug of await this.store.slugs()) {
+      const wire = await this.store.get(slug).catch(unreadable);
+      const overlays = await this.overlays
+        .overlaySources(slug)
+        .catch(unreadable);
+      const name = wire?.team.name ?? slug;
+      const text = wire === null ? '' : JSON.stringify(wire.team);
+      if (overlays?.some((overlay) => overlay.source === null)) {
+        missed = true;
+      }
+      for (const handle of handles) {
+        if (mentionsHandle(text, handle)) {
+          sources.push({
+            kind: 'team',
+            label: name,
+            id: slug,
+            audience: { projectId: null, teamSlug: slug },
+            handle,
+          });
+        }
+        for (const overlay of overlays ?? []) {
+          if (mentionsHandle(overlay.source ?? '', handle)) {
+            sources.push({
+              kind: 'overlay',
+              label: `${name} in ${overlay.projectName}`,
+              id: slug,
+              audience: { projectId: overlay.projectId, teamSlug: slug },
+              handle,
+            });
+          }
+        }
+      }
+    }
+    return {
+      sources,
+      unread: missed ? ['some teams’ texts, which could not be read'] : [],
+    };
   }
 
   /**

@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, Plus, Search } from 'lucide-react';
+import { Check, ChevronLeft, Info, Plus, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -32,7 +32,11 @@ import {
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { KnowledgeDocHead, KnowledgeEditHead } from './knowledge-doc-head';
+import {
+  type KnowledgeDeleteRefusal,
+  KnowledgeDocHead,
+  KnowledgeEditHead,
+} from './knowledge-doc-head';
 import {
   type DocumentTab,
   KnowledgeDocumentView,
@@ -43,16 +47,21 @@ import {
   type KnowledgeFieldErrors,
   KnowledgeForm,
   type KnowledgeFormValue,
+  type KnowledgeMoveState,
+  moveSendable,
+  PLACE_GONE,
+  placeIsGone,
+  rewritesText,
 } from './knowledge-form';
 import { KnowledgeList } from './knowledge-list';
-import { ReviewActions } from './knowledge-review-bar';
+import { approvalOf, ReviewActions } from './knowledge-review-bar';
 import { currentOf, GLOBAL_PLACE, placeLabel } from './knowledge-text';
 import {
   type KnowledgeStatusFilter,
   useKnowledgeList,
   useKnowledgeTotals,
 } from './use-knowledge';
-import { useKnowledgePlaces } from './use-knowledge-places';
+import { useKnowledgePlaces, usePlaceNames } from './use-knowledge-places';
 import { useProposalThread } from './use-proposal-thread';
 
 const COLUMN = 'pr-[14px] pl-[20px] max-sm:pr-[10px] max-sm:pl-[18px]';
@@ -69,6 +78,22 @@ export interface KnowledgeRequest {
   handle?: string;
   /** Whose places `handle` is looked up in. */
   runId?: string;
+}
+
+/** The daemon's refusals of a delete whose document no longer stands as it was shown. */
+const CHANGED_CODES: ReadonlySet<string> = new Set([
+  'KNOWLEDGE_STALE',
+  'KNOWLEDGE_CHANGED',
+  'NOT_EDITABLE',
+]);
+const CHANGED_MEANWHILE =
+  'This document changed after you opened it, so nothing was deleted. Look at it again, then try once more.';
+
+/** The one line over the page: what was just done, or the title of a document that was deleted before. */
+type Notice = string | { alreadyDeleted: string };
+
+function isNotFound(err: unknown): boolean {
+  return daemonErrorCode(err) === 'KNOWLEDGE_NOT_FOUND';
 }
 
 type Mode = 'read' | 'edit' | 'new';
@@ -147,16 +172,21 @@ export function Knowledge({
   const [tab, setTab] = useState<DocumentTab>('document');
   const [mode, setMode] = useState<Mode>('read');
   const form = useOwnLiveValue<KnowledgeFormValue>(EMPTY_FORM);
+  const moveState = useOwnLiveValue<KnowledgeMoveState>(null);
+  const recheck = useOwnLiveValue(0);
   const [formErrors, setFormErrors] = useState<KnowledgeFieldErrors>({});
   const [stale, setStale] = useState(false);
+  const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [agentsOff, setAgentsOff] = useState(false);
   const [listForced, setListForced] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const startForm = useRef<KnowledgeFormValue>(EMPTY_FORM);
   const generation = useRef(0);
+  /** The titles of the documents known to be deleted, and of one this page is deleting now. */
+  const deleted = useRef(new Map<string, string>());
   const threadTitle = useProposalThread(apis, revision?.source.runId ?? null);
 
   const fail = useLatestCallback((err: unknown) => {
@@ -199,31 +229,95 @@ export function Knowledge({
     setRevisions([]);
     setMode('read');
     setStale(false);
+    setGone(false);
     setFormErrors({});
   }, []);
+
+  /** The open document was deleted, and not by a press here: a form keeps its text. */
+  const documentGone = useLatestCallback(
+    ({ id, title }: { id: string; title: string }) => {
+      if (deleted.current.has(id)) {
+        return;
+      }
+      deleted.current.set(id, title);
+      if (mode === 'edit') {
+        setGone(true);
+      } else {
+        closeDocument();
+        setNotice({ alreadyDeleted: title });
+      }
+    },
+    [closeDocument],
+  );
+
+  /** The open document could not be read again. */
+  const lost = useLatestCallback(
+    (id: string, err: unknown) => {
+      if (document?.id !== id) {
+        return;
+      }
+      if (isNotFound(err)) {
+        documentGone(document);
+      } else {
+        fail(err);
+      }
+    },
+    [documentGone, fail],
+  );
+
+  /** An action on the open document failed: it may be gone, which a refusal of its version or export does not tell apart. */
+  const failOnOpen = useLatestCallback(
+    async (err: unknown) => {
+      if (apis !== null && document !== null && isNotFound(err)) {
+        const missing = await apis.knowledge
+          .readKnowledge({ id: document.id })
+          .then(() => false)
+          .catch(isNotFound);
+        if (missing) {
+          documentGone(document);
+          return;
+        }
+      }
+      fail(err);
+    },
+    [apis, documentGone, fail],
+  );
 
   const openDocument = useLatestCallback(
     async (id: string) => {
       setNotice(null);
+      setError(null);
       try {
         const loaded = await loadDocument(id);
         if (loaded !== null) {
           setOpenId(id);
           setMode('read');
           setStale(false);
+          setGone(false);
           setFormErrors({});
           setTab(loaded.proposal === null ? 'document' : 'change');
         }
       } catch (err: unknown) {
-        fail(err);
+        if (isNotFound(err) && document?.id === id) {
+          documentGone(document);
+        } else if (isNotFound(err)) {
+          setError('This document no longer exists.');
+        } else {
+          fail(err);
+        }
       }
     },
-    [loadDocument, fail],
+    [loadDocument, fail, documentGone],
   );
 
   const hasUnsavedEdits = (): boolean =>
     mode !== 'read' && !sameForm(form.get(), startForm.current);
   const formPlace = useLiveValueFact(form, (value) => value.place);
+  const formPlaces = usePlaceNames(places, formPlace);
+  const placeGone = useLiveValueFact(
+    moveState,
+    (state) => state?.phase === 'failed' && state.gone,
+  );
 
   const openRow = useLatestCallback(
     (head: { id: string }) => {
@@ -249,7 +343,12 @@ export function Knowledge({
       closeDocument();
     }
     if (request.documentId !== undefined) {
-      void openDocument(request.documentId);
+      const title = deleted.current.get(request.documentId);
+      if (title === undefined) {
+        void openDocument(request.documentId);
+      } else {
+        setNotice((standing) => standing ?? { alreadyDeleted: title });
+      }
     }
     if (request.handle !== undefined) {
       void apis.knowledge
@@ -302,15 +401,20 @@ export function Knowledge({
       return;
     }
     return client.onKnowledgeChanged((event) => {
-      if (
-        document !== null &&
-        event.documentId === document.id &&
-        mode === 'read'
+      if (document === null || deleted.current.has(document.id)) {
+        return;
+      }
+      const { id } = document;
+      if (event.documentId === id && event.change === 'deleted') {
+        documentGone(document);
+      } else if (
+        mode === 'read' &&
+        (event.documentId === id || event.documentId === null)
       ) {
-        void loadDocument(document.id).catch(closeDocument);
+        void loadDocument(id).catch((err: unknown) => lost(id, err));
       }
     });
-  }, [client, document, mode, loadDocument, closeDocument]);
+  }, [client, document, mode, loadDocument, documentGone, lost]);
 
   const startNew = (): void => {
     const next = {
@@ -341,6 +445,7 @@ export function Knowledge({
     };
     setNotice(null);
     form.set(next);
+    moveState.set(null);
     startForm.current = next;
     setFormErrors({});
     setStale(false);
@@ -348,6 +453,11 @@ export function Knowledge({
   };
 
   const cancelForm = (): void => {
+    if (gone && document !== null) {
+      closeDocument();
+      setNotice({ alreadyDeleted: document.title });
+      return;
+    }
     setStale(false);
     setFormErrors({});
     setMode('read');
@@ -356,11 +466,21 @@ export function Knowledge({
   const refuseField = (err: unknown): void => {
     const code = daemonErrorCode(err);
     if (code === 'HANDLE_TAKEN') {
-      setFormErrors({ handle: 'This handle is taken in this place.' });
+      setFormErrors({
+        handle: `This handle is taken in ${placeLabel(form.get().place, formPlaces)}.`,
+      });
     } else if (code === 'KNOWLEDGE_STALE') {
       setStale(true);
+    } else if (placeIsGone(err)) {
+      setFormErrors({ place: PLACE_GONE });
+      recheck.set(recheck.get() + 1);
+    } else if (code === 'KNOWLEDGE_CHANGED') {
+      setFormErrors({
+        handle: 'This changed meanwhile: look again, then save.',
+      });
+      recheck.set(recheck.get() + 1);
     } else {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
@@ -389,25 +509,82 @@ export function Knowledge({
     }
   };
 
+  const checkMove = useLatestCallback(
+    (to: string, handle: string) => {
+      if (apis === null || document === null) {
+        return Promise.reject(new Error('No document is open.'));
+      }
+      return apis.knowledge
+        .previewKnowledgeMove({ id: document.id, to, handle })
+        .catch((err: unknown) => {
+          if (!isNotFound(err)) {
+            throw err;
+          }
+          documentGone(document);
+          throw new Error('This document no longer exists.');
+        });
+    },
+    [apis, document, documentGone],
+  );
+
   const save = async (): Promise<void> => {
     if (apis === null || document === null) {
       return;
     }
+    const value = form.get();
+    const handle = value.handle.trim();
+    const refiled =
+      value.place !== document.place || handle !== document.handle;
+    const rewritten = rewritesText(value, document);
+    const sendable = refiled
+      ? moveSendable(moveState.get(), value.place, handle)
+      : null;
+    if (sendable !== null && 'held' in sendable) {
+      setFormErrors(sendable.held);
+      return;
+    }
     setBusy(true);
     try {
-      const value = form.get();
-      const saved = await apis.knowledge.updateKnowledge({
-        id: document.id,
-        updateKnowledgeDto: {
-          rev: document.rev,
-          title: value.title,
-          whenToRead: value.whenToRead,
-          body: value.body,
-          handle: value.handle,
-        },
-      });
-      await openDocument(saved.id);
-      setNotice(`Saved as rev ${saved.rev}`);
+      const saved =
+        sendable !== null
+          ? await apis.knowledge.moveKnowledge({
+              id: document.id,
+              moveKnowledgeDto: {
+                to: value.place,
+                rev: document.rev,
+                consent: sendable.preview.consent,
+                ...(handle === document.handle ? {} : { handle }),
+                ...(rewritten
+                  ? {
+                      title: value.title,
+                      whenToRead: value.whenToRead,
+                      body: value.body,
+                    }
+                  : {}),
+              },
+            })
+          : rewritten
+            ? await apis.knowledge.updateKnowledge({
+                id: document.id,
+                updateKnowledgeDto: {
+                  rev: document.rev,
+                  title: value.title,
+                  whenToRead: value.whenToRead,
+                  body: value.body,
+                  handle,
+                },
+              })
+            : null;
+      await openDocument(document.id);
+      setNotice(
+        saved === null
+          ? 'Nothing changed'
+          : refiled
+            ? rewritten
+              ? `Saved as rev ${saved.rev} in ${placeLabel(value.place, places)}`
+              : `Moved to ${placeLabel(value.place, places)}`
+            : `Saved as rev ${saved.rev}`,
+      );
     } catch (err: unknown) {
       refuseField(err);
     } finally {
@@ -437,12 +614,15 @@ export function Knowledge({
     const wasNew = revision.baseRev === 0;
     try {
       if (kind === 'approve') {
-        const done = await apis.knowledge.approveKnowledgeRevision({
-          revisionId,
-        });
+        const done = await apis.knowledge.approveKnowledgeRevision(
+          approvalOf(revision),
+        );
         await openDocument(documentId);
         setNotice(`Approved. ${done.handle} is now rev ${done.rev}.`);
       } else {
+        if (wasNew) {
+          deleted.current.set(documentId, title);
+        }
         await apis.knowledge.rejectKnowledgeRevision({ revisionId });
         if (wasNew) {
           closeDocument();
@@ -452,7 +632,11 @@ export function Knowledge({
         setNotice(`Rejected ${title}.`);
       }
     } catch (err: unknown) {
-      if (daemonErrorCode(err) === 'PROPOSAL_STALE') {
+      if (kind === 'reject') {
+        deleted.current.delete(documentId);
+      }
+      const code = daemonErrorCode(err);
+      if (code === 'PROPOSAL_STALE' || code === 'PROPOSAL_MOVED') {
         setRevision(await apis.knowledge.readKnowledgeRevision({ revisionId }));
         return;
       }
@@ -473,7 +657,7 @@ export function Knowledge({
       }
       await openDocument(id);
     } catch (err: unknown) {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
@@ -490,18 +674,50 @@ export function Knowledge({
       }
       await openDocument(id);
     } catch (err: unknown) {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
-  const deleteForGood = async (): Promise<void> => {
-    if (apis === null || document === null) {
-      return;
+  const deleteForGood = async (
+    shown: KnowledgeDocumentDetailDto,
+  ): Promise<KnowledgeDeleteRefusal | null> => {
+    if (apis === null) {
+      return {
+        error: 'The background service is not running.',
+        document: shown,
+      };
     }
-    const { id, title } = document;
-    await apis.knowledge.deleteKnowledge({ id });
+    const { id, title, rev, place, handle, approvedAt } = shown;
+    deleted.current.set(id, title);
+    let answer: { deleted: boolean };
+    try {
+      if (shown.status === 'archived') {
+        answer = await apis.knowledge.deleteKnowledge({ id });
+      } else {
+        answer = await apis.knowledge.archiveAndDeleteKnowledge({
+          id,
+          archiveAndDeleteKnowledgeDto: {
+            rev,
+            place,
+            handle,
+            indexed: approvedAt !== null,
+          },
+        });
+      }
+    } catch (err: unknown) {
+      deleted.current.delete(id);
+      if (!CHANGED_CODES.has(daemonErrorCode(err) ?? '')) {
+        return { error: describeDaemonError(err), document: shown };
+      }
+      const [current] = await Promise.all([
+        apis.knowledge.readKnowledge({ id }).catch(() => shown),
+        loadDocument(id).catch(() => null),
+      ]);
+      return { error: CHANGED_MEANWHILE, document: current };
+    }
     closeDocument();
-    setNotice(`Deleted ${title}.`);
+    setNotice(answer.deleted ? `Deleted ${title}.` : { alreadyDeleted: title });
+    return null;
   };
 
   const exportOne = async (): Promise<void> => {
@@ -517,7 +733,7 @@ export function Knowledge({
         suggestedName: name,
       });
     } catch (err: unknown) {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
@@ -553,21 +769,32 @@ export function Knowledge({
   const nameOf = (key: string): string => placeLabel(key, places);
   const placeOf = (key: string) => places.find((row) => row.key === key);
 
-  const banners = (
-    <>
-      {error === null ? null : (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
-      )}
-      {notice === null ? null : (
-        <p
-          role="status"
-          className="type-description m-0 flex items-center gap-[8px] text-muted-foreground">
-          <Check aria-hidden="true" className="size-[14px] shrink-0" />
-          {notice}
-        </p>
-      )}
-    </>
-  );
+  const failure =
+    error === null ? null : (
+      <ErrorBanner
+        className="mx-[24px] mt-[16px] mb-[8px] flex-none max-sm:mx-[14px]"
+        message={error}
+        onDismiss={() => setError(null)}
+      />
+    );
+  const done =
+    notice === null ? null : (
+      <p
+        role="status"
+        className="type-description m-0 flex items-center gap-[8px] text-muted-foreground">
+        {typeof notice === 'string' ? (
+          <>
+            <Check aria-hidden="true" className="size-[14px] shrink-0" />
+            {notice}
+          </>
+        ) : (
+          <>
+            <Info aria-hidden="true" className="size-[14px] shrink-0" />
+            {`${notice.alreadyDeleted} was already deleted.`}
+          </>
+        )}
+      </p>
+    );
 
   let pane: React.ReactNode;
   if (mode !== 'read') {
@@ -576,11 +803,12 @@ export function Knowledge({
       <>
         <KnowledgeEditHead
           title={isNew ? 'New document' : (document?.title ?? '')}
-          place={placeOf(formPlace)}
+          place={formPlaces.find((row) => row.key === formPlace)}
           placeKey={formPlace}
-          placeName={nameOf(formPlace)}
+          placeName={placeLabel(formPlace, formPlaces)}
           phone={phone}
           stale={stale}
+          gone={gone}
           busy={busy}
           formId={formId}
           isNew={isNew}
@@ -588,18 +816,35 @@ export function Knowledge({
           listToggle={listToggle}
           onCancel={cancelForm}
           onReload={() => void reloadStale()}
+          moveState={isNew ? undefined : moveState}
         />
+        {failure}
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           <div className="flex flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
-            {banners}
+            {done}
             <KnowledgeForm
               formId={formId}
               draft={form}
               places={places}
+              names={formPlaces}
               isNew={isNew}
-              errors={formErrors}
+              errors={
+                placeGone && !isNew
+                  ? { ...formErrors, place: PLACE_GONE }
+                  : formErrors
+              }
               onEdit={() => setFormErrors(clearErrors)}
               onSubmit={() => void (isNew ? create() : save())}
+              move={
+                isNew || document === null
+                  ? undefined
+                  : {
+                      saved: document,
+                      check: checkMove,
+                      state: moveState,
+                      recheck,
+                    }
+              }
             />
           </div>
         </div>
@@ -611,7 +856,7 @@ export function Knowledge({
         <KnowledgeDocHead
           document={document}
           place={placeOf(document.place)}
-          placeName={nameOf(document.place)}
+          nameOf={nameOf}
           canExport={!remote}
           phone={phone}
           waitingKind={
@@ -626,13 +871,15 @@ export function Knowledge({
           onIndexed={(indexed) => void setIndexedOf(indexed)}
           onDelete={deleteForGood}
         />
+        {failure}
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           <div className="flex flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
-            {banners}
+            {done}
             <KnowledgeDocumentView
               apis={apis}
               document={document}
               placeName={nameOf(document.place)}
+              nameOf={nameOf}
               revisions={revisions}
               revision={revision}
               threadTitle={threadTitle}
@@ -652,6 +899,7 @@ export function Knowledge({
             <ReviewActions
               revision={revision}
               touch
+              nameOf={nameOf}
               onApprove={() => decide('approve')}
               onReject={() => decide('reject')}
             />
@@ -670,11 +918,10 @@ export function Knowledge({
   } else {
     pane = (
       <div className="min-h-0 flex-1">
-        {notice !== null || error !== null ? (
-          <div className="flex flex-col gap-[14px] px-[24px] pt-[16px]">
-            {banners}
-          </div>
-        ) : null}
+        {failure}
+        {done === null ? null : (
+          <div className="px-[24px] pt-[16px] max-sm:px-[14px]">{done}</div>
+        )}
         <EmptyState>Pick a document to read it.</EmptyState>
       </div>
     );
@@ -743,6 +990,14 @@ export function Knowledge({
             />
           </div>
         </div>
+      )}
+      {docVisible ? null : (
+        <>
+          {failure}
+          {done === null ? null : (
+            <div className="px-[14px] pt-[8px]">{done}</div>
+          )}
+        </>
       )}
       <div className="flex min-h-0 flex-1">
         {listVisible ? (

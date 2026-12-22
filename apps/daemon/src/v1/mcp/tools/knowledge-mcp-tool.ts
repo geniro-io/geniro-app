@@ -56,13 +56,7 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
   }
 
   protected nameablePlaces(context: McpListContext): NameablePlaces {
-    if (isAppOwnChat(this.gates, context)) {
-      return 'any';
-    }
-    const { runId, memberId, conversationId } = context;
-    return this.gates.teamGate.mayNameTeam(runId, memberId, conversationId)
-      ? 'team'
-      : null;
+    return knowledgeNameablePlaces(this.gates, context);
   }
 
   protected isOffered(): boolean {
@@ -160,9 +154,14 @@ export function knowledgeFence(): string {
   return `knowledge-document-${randomBytes(6).toString('hex')}`;
 }
 
+/** How a result marks which document it speaks of, whatever takes its handle later. */
+export function knowledgeIdMark(id: string): string {
+  return `#${id.slice(0, 8)}`;
+}
+
 /**
- * One line naming a document: handle, revision, level, size, title and when to
- * read it.
+ * One line naming a document: handle, revision, level, size, its mark, title
+ * and when to read it.
  *
  * TWIN PARSER: `knowledgeToolDocsOf` in `apps/ui/src/renderer/chats/knowledge-tool-row.tsx`
  * reads this text for the transcript row; reword it there too.
@@ -170,6 +169,7 @@ export function knowledgeFence(): string {
 export function knowledgeHitLine(
   hit: Pick<
     KnowledgeHit,
+    | 'id'
     | 'handle'
     | 'rev'
     | 'level'
@@ -181,5 +181,23 @@ export function knowledgeHitLine(
 ): string {
   const size = kilobytes(hit.bodyBytes);
   const reviewed = hit.reviewed ? '' : ', unreviewed';
-  return `- ${hit.handle} (rev ${hit.rev}, ${hit.level}, ${size}${reviewed}) — ${hit.title}. When: ${hit.whenToRead}`;
+  return `- ${hit.handle} (rev ${hit.rev}, ${hit.level}, ${size}${reviewed}, ${knowledgeIdMark(hit.id)}) — ${hit.title}. When: ${hit.whenToRead}`;
+}
+
+/**
+ * The places a knowledge call of this turn may name instead of its own: any
+ * (an analysis, a builder or a project chat), a team (an ordinary chat the
+ * user started), or none.
+ */
+export function knowledgeNameablePlaces(
+  gates: KnowledgeToolGates,
+  context: McpListContext,
+): NameablePlaces {
+  if (isAppOwnChat(gates, context)) {
+    return 'any';
+  }
+  const { runId, memberId, conversationId } = context;
+  return gates.teamGate.mayNameTeam(runId, memberId, conversationId)
+    ? 'team'
+    : null;
 }

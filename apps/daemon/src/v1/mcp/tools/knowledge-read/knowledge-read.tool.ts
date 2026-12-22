@@ -1,11 +1,17 @@
 import { HOST_KNOWLEDGE_READ_TOOL } from '../../../agents/chat.types';
 import type { KnowledgeCallScope } from '../../../knowledge/knowledge.types';
+import type { RunPlace } from '../../../projects/projects.types';
 import type { McpCallContext, McpToolResult } from '../../mcp.types';
 import { knowledgeFence, KnowledgeMcpTool } from '../knowledge-mcp-tool';
 import { knowledgeReadInstructions } from './knowledge-read.instructions';
 import {
+  knowledgeArchivedText,
+  knowledgeHistoryText,
   knowledgeMissingText,
+  knowledgeMovedText,
+  knowledgeNoVersionText,
   knowledgeReadResultText,
+  knowledgeVersionText,
   readKnowledgeReadArgs,
 } from './knowledge-read.reader';
 import { knowledgeReadSchema } from './knowledge-read.schema';
@@ -31,8 +37,32 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const found = await this.knowledge.read(place, read.query.handle);
+    const { handle, history, version, offset, archived } = read.query;
+    if (history === true || version !== undefined) {
+      return this.earlier(
+        place,
+        handle,
+        history === true ? null : (version ?? null),
+        archived === true ? 'archived' : 'active',
+        offset,
+        elsewhere === true,
+        context,
+      );
+    }
+    const found = await this.knowledge.read(place, handle);
     if (found.kind === 'missing') {
+      const archived = await this.knowledge.reachable(
+        place,
+        handle,
+        'archived',
+      );
+      if (archived !== null) {
+        return this.masked(knowledgeArchivedText(archived), true);
+      }
+      const moved = await this.knowledge.movedTo(place, handle);
+      if (moved !== null) {
+        return this.masked(knowledgeMovedText(handle, moved));
+      }
       return this.masked(
         knowledgeMissingText(
           read.query.handle,
@@ -48,6 +78,50 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
         read.query,
         knowledgeFence(),
         elsewhere === true,
+      ),
+    );
+  }
+
+  /** A document's versions (`rev` null), or one earlier version's text. */
+  private async earlier(
+    place: RunPlace,
+    handle: string,
+    rev: number | null,
+    status: 'active' | 'archived',
+    offset: number,
+    elsewhere: boolean,
+    context: McpCallContext,
+  ): Promise<McpToolResult> {
+    const missing = async () =>
+      this.masked(
+        knowledgeMissingText(
+          handle,
+          [],
+          elsewhere ? null : this.nameablePlaces(context),
+        ),
+        true,
+      );
+    if (rev === null) {
+      const history = await this.knowledge.historyOf(place, handle, status);
+      return history === null
+        ? missing()
+        : this.masked(
+            knowledgeHistoryText(history.document, history.revisions),
+          );
+    }
+    const found = await this.knowledge.versionOf(place, handle, rev, status);
+    if (found === null) {
+      return (await this.knowledge.reachable(place, handle, status)) === null
+        ? missing()
+        : this.masked(knowledgeNoVersionText(handle, rev), true);
+    }
+    return this.masked(
+      knowledgeVersionText(
+        found.document,
+        rev,
+        found.version,
+        knowledgeFence(),
+        offset,
       ),
     );
   }

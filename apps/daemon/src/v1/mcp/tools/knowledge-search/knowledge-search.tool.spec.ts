@@ -17,6 +17,7 @@ import { KnowledgeSearchTool } from './knowledge-search.tool';
 const SECRET = 'geniro-test-token-9f3a2b7c';
 
 const RELEASE_HIT = {
+  id: '7a8b9c0d-0000-4000-8000-000000000001',
   handle: 'release-checklist',
   title: 'Release checklist',
   whenToRead: 'Cutting a release.',
@@ -75,7 +76,7 @@ describe('KnowledgeSearchTool', () => {
       content: [
         {
           type: 'text',
-          text: 'Knowledge documents this run sees — 1 document. Unmarked ones were written or approved by the user:\n- release-checklist (rev 7, project, 2.0 KB) — Release checklist. When: Cutting a release.',
+          text: 'Knowledge documents this run sees — 1 document. Unmarked ones were written or approved by the user:\n- release-checklist (rev 7, project, 2.0 KB, #7a8b9c0d) — Release checklist. When: Cutting a release.',
         },
       ],
       isError: false,

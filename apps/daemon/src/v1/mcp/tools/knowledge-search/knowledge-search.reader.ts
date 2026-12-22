@@ -27,6 +27,12 @@ export const KnowledgeSearchArgsSchema = z
       .max(KNOWLEDGE_SEARCH_MAX)
       .default(KNOWLEDGE_SEARCH_DEFAULT)
       .describe('How many documents to return, best first.'),
+    status: z
+      .enum(['active', 'archived'])
+      .default('active')
+      .describe(
+        'archived: the archived documents this run could restore with knowledge_manage — no agent reads them until then.',
+      ),
   })
   .strict();
 export type KnowledgeSearchArgs = z.infer<typeof KnowledgeSearchArgsSchema>;
@@ -47,7 +53,19 @@ export function knowledgeSearchResultText(
   { hits, total }: KnowledgeSearchResult,
   query: string | undefined,
   notes: readonly string[] = [],
+  status: 'active' | 'archived' = 'active',
 ): string {
+  if (status === 'archived') {
+    return [
+      hits.length === 0
+        ? query
+          ? `No archived knowledge document this run reaches matches ${JSON.stringify(query)}.`
+          : 'This run reaches no archived knowledge documents.'
+        : `Archived knowledge documents this run reaches — ${total > hits.length ? `showing ${hits.length} of ${total}` : total}; no agent reads them until knowledge_manage restores one:`,
+      ...hits.map(knowledgeHitLine),
+      ...notes,
+    ].join('\n');
+  }
   if (hits.length === 0) {
     return [
       query

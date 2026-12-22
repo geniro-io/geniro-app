@@ -450,4 +450,17 @@ describe('useMemberCommits', () => {
     expect(recordMemberCommits).toHaveBeenCalledTimes(2);
     expect(posted()[1]).toEqual(posted()[0]);
   });
+
+  it('posts a turn still waiting out its window when the screen goes away', async () => {
+    await mount();
+    await turnEnds();
+    expect(recordMemberCommits).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+    await elapse(0);
+
+    expect(recordMemberCommits).toHaveBeenCalledTimes(1);
+  });
 });

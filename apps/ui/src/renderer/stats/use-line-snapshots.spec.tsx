@@ -202,6 +202,47 @@ describe('useLineSnapshots', () => {
     expect(getChangesTotals).toHaveBeenCalledTimes(1);
   });
 
+  it('answers a quit only after a read that the settle window had already handed off has posted', async () => {
+    const order: string[] = [];
+    const release: {
+      totals?: (value: ChangesTotals | ChangesBaseUnreachable | null) => void;
+    } = {};
+    window.geniro = preload({
+      lineMeasurementsFlushed: async (requestId: string) => {
+        order.push(`answered ${requestId}`);
+      },
+    });
+    getChangesTotals.mockImplementationOnce(
+      () =>
+        new Promise<ChangesTotals | ChangesBaseUnreachable | null>(
+          (resolve) => {
+            release.totals = resolve;
+          },
+        ),
+    );
+    recordLineSnapshot.mockImplementationOnce(async () => {
+      order.push('posted');
+      return { recorded: true };
+    });
+    await mount([THREAD]);
+    await turnEnds('run-a');
+    // The settle window closes with the read still in flight: the timer is gone, the read is not.
+    await elapse(MEASURE_DEBOUNCE_MS);
+    expect(getChangesTotals).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      answerLineFlush('quit-2');
+    });
+    await elapse(0);
+    expect(order).toEqual([]);
+
+    await act(async () => {
+      release.totals?.({ linesAdded: 4, linesRemoved: 1, partial: false });
+    });
+    await elapse(0);
+    expect(order).toEqual(['posted', 'answered quit-2']);
+  });
+
   it("posts the folder's totals once a thread's turn is recorded, measured against the folder's baseline", async () => {
     getChangesTotals.mockResolvedValue({
       linesAdded: 12,
@@ -309,6 +350,29 @@ describe('useLineSnapshots', () => {
         occurredAt: expect.any(String),
       },
     });
+  });
+
+  it('measures a turn still waiting out its settle window when the window closes', async () => {
+    // Dropping it would leave that turn's lines out for good: a thread's totals only
+    // move when a later turn measures them again.
+    getChangesTotals.mockResolvedValue({
+      linesAdded: 7,
+      linesRemoved: 2,
+      partial: false,
+    });
+    await mount([THREAD]);
+    await turnEnds('run-a');
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(getChangesTotals).toHaveBeenCalledWith('/work/app', SHA);
+    expect(recordLineSnapshot).toHaveBeenCalledTimes(1);
   });
 
   it('reports a baseline the folder has left as stale once, and measures against its replacement', async () => {

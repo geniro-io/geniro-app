@@ -211,7 +211,6 @@ describe('ChatHeader', () => {
     };
     const geometry = { header: 0, pill: 86, readout: READOUT };
     const resizeCallbacks: ((entries: unknown[]) => void)[] = [];
-    let layoutReads = 0;
 
     const slotOf = (el: Element): string =>
       (el as HTMLElement).dataset.slot ?? '';
@@ -265,7 +264,6 @@ describe('ChatHeader', () => {
       geometry.pill = 86;
       geometry.readout = READOUT;
       resizeCallbacks.length = 0;
-      layoutReads = 0;
       const realStyle = globalThis.getComputedStyle.bind(globalThis);
       vi.spyOn(globalThis, 'getComputedStyle').mockImplementation(
         (el: Element, pseudo?: string | null) => {
@@ -285,7 +283,6 @@ describe('ChatHeader', () => {
       );
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
         function (this: Element) {
-          layoutReads += 1;
           return { width: widthOf(this) } as DOMRect;
         },
       );

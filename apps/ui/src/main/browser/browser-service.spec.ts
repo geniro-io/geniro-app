@@ -666,6 +666,26 @@ describe('BrowserService', () => {
     expect(view.webContents.loadURL).toHaveBeenCalledTimes(1);
   });
 
+  it('places the view only by the bounds of the window that holds it', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    service.popOut('run-1', 'Fix the build');
+    const popout = h.windows[1] as FakeWindow;
+    service.setBounds('run-1', WINDOWED, asWindow(popout));
+    const view = h.views[0] as FakeView;
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    service.setBounds('run-1', { x: 1, y: 1, width: 5, height: 5 }, null);
+    service.setBounds(
+      'run-1',
+      { x: 2, y: 2, width: 6, height: 6 },
+      asWindow(newWindow()),
+    );
+
+    expect(view.setBounds).toHaveBeenLastCalledWith(WINDOWED);
+    expect(main.contentView.addChildView).not.toHaveBeenCalled();
+  });
+
   it('docks back once the docked pane measures again after the pop-out closes', async () => {
     const { service, main } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
@@ -708,6 +728,47 @@ describe('BrowserService', () => {
     popout.emit('closed');
 
     expect(service.state('run-1').poppedOut).toBe(false);
+  });
+
+  it.each([
+    ['the Dock back press', (service: BrowserService) => service.dock('run-1')],
+    [
+      'closing the window',
+      (_service: BrowserService, popout: FakeWindow) => popout.emit('close'),
+    ],
+  ])(
+    'marks exactly one state event as docked back on %s',
+    async (_, dockBy) => {
+      const { service, main } = makeService();
+      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+      service.popOut('run-1', 'Fix the build');
+      const popout = h.windows[1] as FakeWindow;
+      expect(stateEvents(main).some((event) => event.dockedBack)).toBe(false);
+      main.webContents.send.mockClear();
+
+      dockBy(service, popout);
+
+      const docked = stateEvents(main).filter((event) => event.dockedBack);
+      expect(docked).toHaveLength(1);
+      expect(docked[0]?.state).toMatchObject({
+        runId: 'run-1',
+        poppedOut: false,
+      });
+    },
+  );
+
+  it('sends state to the pop-out window as well as the main window', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    service.popOut('run-1', 'Fix the build');
+    const popout = h.windows[1] as FakeWindow;
+    main.webContents.send.mockClear();
+    popout.webContents.send.mockClear();
+
+    await service.openTab('run-1', 'https://other.test/', { openedBy: null });
+
+    expect(stateEvents(popout).length).toBeGreaterThan(0);
+    expect(stateEvents(main).length).toBe(stateEvents(popout).length);
   });
 
   it('opens a tab under the name and colour it was given', async () => {

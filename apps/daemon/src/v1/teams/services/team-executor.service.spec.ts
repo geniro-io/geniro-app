@@ -12740,6 +12740,25 @@ describe('TeamExecutorService — agent calls', () => {
     expect(next!.input.taskInstructions).toBe('LABEL BLOCK\n\nREPORT ASK');
   });
 
+  it('a follow-up pass on a settled run carries the reply language', async () => {
+    const { service, claude, runDao, storeGet } = setup();
+    storeGet.mockResolvedValue({ slug: 'lin', team: LINEAR });
+    const run = await service.startRunBySlug('lin', {
+      cwd: dir,
+      prompt: 'go',
+      replyLanguage: 'Russian',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'A done');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+
+    await service.sendMessage(run.id, 'one more thing');
+    await drain();
+
+    expect(claude.starts[1]!.input.replyLanguage).toBe('Russian');
+  });
+
   it('hands the index snapshot the run’s prompt as its first message', async () => {
     const asked: (string | null | undefined)[] = [];
     const { service, storeGet } = setup(4870, {

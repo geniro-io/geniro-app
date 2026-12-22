@@ -2292,6 +2292,31 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     );
     expect(answer).toContain('Any picture you put there was not shown');
   });
+
+  it('writes every answer of a two-question card to the CLI, the lead-in notice on `response` alone', async () => {
+    const input = {
+      questions: [
+        ...QUESTION_INPUT.questions,
+        { question: 'Deploy now?', options: [{ label: 'Yes' }] },
+      ],
+    };
+    const submitted = 'Which color?: teal\nDeploy now?: Yes';
+
+    const sent = await answerAfter(
+      [
+        { type: 'thinking', thinking: 'The stand is up.', signature: 'sig' },
+        { ...askToolUse, input },
+      ],
+      input,
+      submitted,
+    );
+
+    expect(sent.answers).toEqual({
+      'Which color?': 'teal',
+      'Deploy now?': 'Yes',
+    });
+    expect(sent.response.startsWith(`${submitted}\n\n(Geniro: `)).toBe(true);
+  });
 });
 
 describe('ClaudeAdapter — skills and commands on disk', () => {

@@ -26,12 +26,18 @@ The bar: without the test a real failure would reach a user in a main flow (desk
 
 - Secondary UI details, a fixed bug's included: menu placement, focus moves, labels, hover, ordering, counts on a chip, icons, tones, spacing, animation, a rare state with a small consequence.
 - Pins of exact copy, class names or markup. The exception is a contract a rule names: a class that decides a layout jsdom cannot measure (which element scrolls, a truncation against a 360 px overflow), copy a rule records as a user decision, a marker another process parses.
-- The exact text of prompts, agent instructions and tool descriptions. Pin that an instruction reaches the case it is for, or a marker a client parses, never its wording.
+- The exact text of prompts, agent instructions and tool descriptions. Pin that an instruction reaches the case it is for, or a marker or format another process parses (a sentinel line, a JSON key, a tag), never its wording.
 - A test whose only assertion is that a mock was called, unless that call is the observable boundary effect (the request sent, the signal, the write) and nothing else pins it.
 - Duplicates of one behaviour across component, page and acceptance specs.
 - Implementation details: internal call order, cursors, render or request counts — unless a rule names the count as the behaviour ("one request, not N").
 - A true duplicate: another case that takes the same path and proves nothing a kept case does not. A case with its own branch, a boundary or an input that once broke is not a duplicate; security, migration and release families keep every case.
-- Before deleting a test, read the remaining one that proves the same behaviour and name it; a similar title is not proof.
+
+## Deleting a test
+
+- A test below the bar may go even when nothing else covers what it checks: unique is not a reason to keep it.
+- A test that meets the bar goes only when a named remaining test covers the same behaviour. Read that test, and name it in the pull request; a similar title is not proof. When unsure, break the code in a throwaway copy: the remaining tests must fail.
+- When it is unclear whether a test meets the bar, keep it if it guards access, data, migrations, the release or a process boundary, and delete it otherwise.
+- Delete with it every helper, fixture and variable only it used.
 
 ## No false pins
 

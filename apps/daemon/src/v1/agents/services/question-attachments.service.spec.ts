@@ -203,6 +203,19 @@ describe('QuestionAttachmentsService (in-memory sqlite)', () => {
     ).toEqual(['chart-page', 'plan-page']);
   });
 
+  it('names no page and does not throw when the run’s pages cannot be read', async () => {
+    await write(1, 'show_artifact', page('plan-page', 'Launch plan'));
+    const words = { questions: asks('Ship the Launch plan?') };
+    vi.spyOn(artifacts, 'read').mockRejectedValueOnce(
+      new Error('the page listing is gone'),
+    );
+
+    await expect(service.namedPagesLeftOut(RUN, words)).resolves.toEqual([]);
+    expect(
+      (await service.namedPagesLeftOut(RUN, words)).map((p) => p.artifactId),
+    ).toEqual(['plan-page']);
+  });
+
   it('refuses a CLI question only when its words name a page of the run, and says which', async () => {
     await write(1, 'show_artifact', page('plan-page', 'Launch plan'));
     const ask = (questions: ReturnType<typeof asks> | undefined) =>

@@ -60,6 +60,8 @@ export class ReadSettingsTool extends BaseMcpTool {
       return this.invalidArgs(read.error);
     }
     const answer = readSettingsAnswer(this.snapshots.read(), read.query.fields);
-    return this.text(answer.text, answer.isError);
+    return answer.isError
+      ? this.text(answer.text, true)
+      : this.noteThenJson(answer.text);
   }
 }

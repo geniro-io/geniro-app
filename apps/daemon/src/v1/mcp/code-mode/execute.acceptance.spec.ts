@@ -110,6 +110,7 @@ describe('execute — geniro.readAnalyzedValue', () => {
             },
           ],
           isError: false,
+          noteThenJson: true,
         };
       },
     );
@@ -146,6 +147,7 @@ describe('execute — geniro.readAnalyzedValue', () => {
           },
         ],
         isError: false,
+        noteThenJson: true,
       }),
     );
     const { server, codeMode } = build('code', [reader]);
@@ -199,6 +201,7 @@ describe('execute — geniro.readAnalyzedValue', () => {
             },
           ],
           isError: false,
+          noteThenJson: true,
         };
       },
     );

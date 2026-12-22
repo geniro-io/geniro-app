@@ -96,6 +96,11 @@ export abstract class BaseMcpTool implements McpTool {
     return { content: [{ type: 'text', text }], isError };
   }
 
+  /** An answer that opens with a note and ends with one JSON document. */
+  protected noteThenJson(text: string): McpToolResult {
+    return { ...this.text(text), noteThenJson: true };
+  }
+
   /** `result` with pictures served after its text. */
   protected withImages(
     result: McpToolResult,

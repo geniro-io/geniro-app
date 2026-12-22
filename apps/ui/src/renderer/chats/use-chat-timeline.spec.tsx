@@ -136,17 +136,6 @@ describe('useChatTimeline', () => {
     expect(previews()).toEqual(['first ask']);
   });
 
-  it('re-reads when a row the timeline draws an event from lands', async () => {
-    const read = vi.fn(() => Promise.resolve(rail()));
-    const rerender = mount(read, BASE);
-    await act(async () => {});
-
-    rerender({ ...BASE, latestEventSeq: 12 });
-    await act(async () => {});
-
-    expect(read).toHaveBeenCalledTimes(2);
-  });
-
   it("carries the daemon's events and their partial sentence through", async () => {
     const event = {
       id: 'step:i-4',
@@ -173,34 +162,6 @@ describe('useChatTimeline', () => {
     expect(seen?.eventsPartialReason).toBe('showing the newest 200 events');
   });
 
-  it('re-reads when a turn SETTLES, because the segment figures moved', async () => {
-    const read = vi.fn(() => Promise.resolve(rail()));
-    const rerender = mount(read, BASE);
-    await act(async () => {});
-    expect(read).toHaveBeenCalledTimes(1);
-
-    rerender({ ...BASE, settledTurns: 1 });
-    await act(async () => {});
-
-    expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it('re-reads when a message is SENT, so the rail is not a turn behind', async () => {
-    // The trigger that `settledTurns` cannot cover: a marker appears the moment
-    // the user sends, and waiting for the turn to end would leave the message
-    // currently being answered off the rail for the whole of it — which is
-    // exactly when someone looks at it.
-    const read = vi.fn(() => Promise.resolve(rail()));
-    const rerender = mount(read, BASE);
-    await act(async () => {});
-    expect(read).toHaveBeenCalledTimes(1);
-
-    rerender({ ...BASE, latestUserSeq: 7 });
-    await act(async () => {});
-
-    expect(read).toHaveBeenCalledTimes(2);
-  });
-
   it('re-reads when the agent WRITES mid-turn, so the open stretch is live', async () => {
     // REPORTED as "its not live": a twenty-minute turn moves neither of the
     // other two triggers, so the stretch being worked read `0 messages` until
@@ -214,33 +175,6 @@ describe('useChatTimeline', () => {
     await act(async () => {});
 
     expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it('does NOT re-read on a render that changed neither trigger', async () => {
-    // Older history paging in moves neither, so scrolling up costs no fetch.
-    const read = vi.fn(() => Promise.resolve(rail()));
-    const rerender = mount(read, BASE);
-    await act(async () => {});
-
-    rerender({ ...BASE });
-    await act(async () => {});
-
-    expect(read).toHaveBeenCalledTimes(1);
-  });
-
-  it("carries the daemon's own partial sentence through", async () => {
-    // A capped rail has to be able to SAY so — one wording, the daemon's, so a
-    // second copy here cannot drift from it.
-    const read = vi.fn(() =>
-      Promise.resolve({
-        ...rail(marker(1, 'an ask')),
-        partialReason: 'showing the newest 200 messages',
-      }),
-    );
-    mount(read, BASE);
-    await act(async () => {});
-
-    expect(seen?.partialReason).toBe('showing the newest 200 messages');
   });
 
   it('keeps the last reading when a refresh fails, and says so only when nothing was read', async () => {

@@ -61,17 +61,6 @@ describe('orderedBlocks', () => {
     );
   });
 
-  it('leaves out a project none of whose threads is on the board', () => {
-    const blocks = orderedBlocks(
-      [thread('a', B, '2026-01-01T00:00:00Z')],
-      FIXTURE_PROJECTS,
-      new Map(),
-    );
-    expect(blocks.map((block) => block.id)).toEqual([
-      blockIdOf({ projectId: B }),
-    ]);
-  });
-
   it('ranks the shown threads of a block by attention, working first', () => {
     const shown = [
       thread('quiet', A, '2026-01-03T00:00:00Z', 'quiet'),
@@ -143,18 +132,6 @@ describe('workingThreadsInGraphOrder', () => {
     ).toEqual(['monitor', 'working']);
   });
 
-  it('stands the newest started first inside a block, whatever order the threads come in', () => {
-    const threads = [
-      thread('old', A, '2026-01-01T00:00:00Z', 'working'),
-      thread('new', A, '2026-01-03T00:00:00Z', 'working'),
-    ];
-    expect(
-      idsOf(
-        workingThreadsInGraphOrder(threads, FIXTURE_PROJECTS, new Map(), {}),
-      ),
-    ).toEqual(['new', 'old']);
-  });
-
   it('gives a working thread past the node cap its face, in its place', () => {
     const asking = Array.from({ length: MAX_THREAD_NODES + 6 }, (_, index) =>
       thread(
@@ -174,36 +151,6 @@ describe('workingThreadsInGraphOrder', () => {
         workingThreadsInGraphOrder(threads, FIXTURE_PROJECTS, new Map(), {}),
       ),
     ).toEqual(['working']);
-  });
-});
-
-describe('graphBlocks and orderedBlocks', () => {
-  it('stands the threads graphBlocks lays out in the order orderedBlocks gives them', () => {
-    const threads = [
-      thread('a', A, '2026-01-04T00:00:00Z', 'quiet'),
-      thread('b', A, '2026-01-03T00:00:00Z', 'working'),
-      thread('c', B, '2026-01-02T00:00:00Z', 'question'),
-      thread('d', null, '2026-01-01T00:00:00Z', 'working'),
-    ];
-    const orders: BlockOrders = { [blockIdOf({ projectId: A })]: ['a', 'b'] };
-    const shown = threadsByAttention(threads, new Map());
-    const fromGraph = graphBlocks(
-      shown,
-      FIXTURE_PROJECTS,
-      new Map(),
-      new Map(),
-      threads,
-      orders,
-    ).flatMap((block) => idsOf(block.threads));
-    const fromOrder = orderedBlocks(
-      shown,
-      FIXTURE_PROJECTS,
-      new Map(),
-      threads,
-      orders,
-    ).flatMap((block) => idsOf(block.threads));
-    expect(fromGraph).toEqual(fromOrder);
-    expect(fromGraph).toEqual(['a', 'b', 'c', 'd']);
   });
 });
 

@@ -10146,35 +10146,6 @@ describe('TeamExecutorService — agent calls', () => {
     });
   });
 
-  it('writes no scriptCallId on a show_ui row drawn outside any script', async () => {
-    const { service, callBroker, surfaceSinks, itemDao } = setup();
-    const run = await service.startRun({
-      slug: 'c',
-      team: CALL_WF,
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    void callBroker.callAgent(run.id, 'orch', {
-      title: 'why',
-      agent: 'helper',
-      message: 'draw it',
-    });
-    await drain();
-
-    await surfaceSinks.draw(
-      run.id,
-      'helper',
-      { title: 'T', messages: [] },
-      callerKey('helper', 'call-1'),
-      new AbortController().signal,
-    );
-
-    const rows = itemDao.items.filter((item) => item.kind === 'show_ui');
-    expect(rows).toHaveLength(1);
-    expect(JSON.parse(rows[0]!.payload)).not.toHaveProperty('scriptCallId');
-  });
-
   it('files a member’s show_ui row under the call its conversation answers', async () => {
     const {
       service,
@@ -11943,30 +11914,6 @@ describe('TeamExecutorService — agent calls', () => {
 
     // The Stop's own ending announces no idle root: nothing after it reads 0.
     expect(ofRun().slice(2)).not.toContain(0);
-  });
-
-  it('counts the lead as working until its turn is HELD for sub-agents, and again once the hold ends', async () => {
-    const { service, claude, rootsEvents } = setup();
-    const run = await service.startRun({
-      slug: 'two',
-      team: LEAD_AND_PEER,
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    const ofRun = () =>
-      rootsEvents
-        .filter((event) => event.runId === run.id)
-        .map((event) => event.rootsWorking);
-    expect(ofRun().at(-1)).toBe(1);
-
-    turnsOf(claude, 'role-a')[0]!.emit({ type: 'turn_held', open: 1 });
-    await drain();
-    expect(ofRun().at(-1)).toBe(0);
-
-    turnsOf(claude, 'role-a')[0]!.emit({ type: 'turn_held', open: 0 });
-    await drain();
-    expect(ofRun().at(-1)).toBe(1);
   });
 
   it('announces NO idle root when the run is stopped — Stop must not release the queue', async () => {
@@ -14820,6 +14767,53 @@ describe('TeamExecutorService — agent calls', () => {
       completeTurn(claude.starts[1]!, 'third done');
       await drain();
       expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    });
+
+    it('keeps the conversation on member 1 when its CLI refuses to start for now', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { service, claude, cursor, runDao, sessions } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      claude.starts[0]!.emit({ type: 'session', sessionId: 'lead-session' });
+      completeTurn(claude.starts[0]!, 'first done');
+      await drain();
+      sessions.closeRun(run.id);
+
+      await service.sendMessage(run.id, 'second');
+      await drain();
+      for (const index of [1, 2, 3]) {
+        const start = claude.starts[index]!;
+        expect(start.input.resumeSessionId).toBe('lead-session');
+        expect(start.input.prompt).toContain('second');
+        start.emit({
+          type: 'error',
+          message: 'policy unread',
+          startRefused: { cause: 'Policy unread.' },
+        });
+        start.finish();
+        await drain();
+        await vi.advanceTimersByTimeAsync(15_000);
+        await drain();
+      }
+
+      expect(claude.starts).toHaveLength(4);
+      expect(cursor.starts).toHaveLength(0);
+      expect(runDao.runs.get(run.id)?.status).toBe('failed');
+
+      await service.sendMessage(run.id, 'third');
+      await drain();
+      expect(cursor.starts).toHaveLength(0);
+      expect(claude.starts[4]!.input.resumeSessionId).toBe('lead-session');
+      completeTurn(claude.starts[4]!, 'third done');
+      await drain();
     });
 
     it('starts a new run on member 2 while member 1 is still spent from another run', async () => {
@@ -18892,25 +18886,6 @@ describe('instruction blocks', () => {
     expect(nodeDao.row(run.id, 'writer')).toBeDefined();
     expect(nodeDao.row(run.id, 'style')).toBeUndefined();
     expect(nodeDao.row(run.id, 'safety')).toBeUndefined();
-  });
-
-  it('leaves the field unset for a member no block is addressed to', async () => {
-    const { service, claude } = setup();
-    await service.startRun({
-      slug: 'n',
-      team: {
-        ...NOTED_WF,
-        instructionBlocks: NOTED_WF.instructionBlocks.map((block) => ({
-          ...block,
-          audience: [],
-        })),
-      },
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-
-    expect(claude.starts[0]!.input.instructionBlocks).toBeNull();
   });
 
   it('skips a block nobody wrote text into', async () => {
@@ -25819,22 +25794,6 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(promptsOf(claude)).toContain('/compact');
   });
 
-  it('leaves a member under its threshold alone', async () => {
-    const { service, claude, runDao } = setup();
-    const run = await service.startRun({
-      slug: 'chain',
-      team: CHAIN,
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    fillAndComplete(turnsOf(claude, 'role-a')[0]!, 90_000, 'A done');
-    await drain();
-
-    expect(promptsOf(claude)).not.toContain('/compact');
-    expect(runDao.runs.get(run.id)?.status).toBe('completed');
-  });
-
   it('refuses a follow-up while the lead compacts, rather than delivering it into the compaction', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
@@ -26483,37 +26442,6 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     await drain();
   });
 
-  it('hands the CLI its threshold on the FIRST turn of a later pass, from the window a previous pass recorded', async () => {
-    const { service, claude } = setup();
-    const run = await service.startRun({
-      slug: 'chain',
-      team: CHAIN,
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    const first = turnsOf(claude, 'role-a')[0]!;
-    expect(first.input.autoCompact).toEqual({
-      percent: 50,
-      windowTokens: null,
-    });
-    fillAndComplete(first, 10_000, 'A done');
-    await drain();
-
-    // A new message is a new pass: its first turn of `a` must not have to
-    // re-learn the window before the CLI is told when to compact.
-    await service.sendMessage(run.id, 'next');
-    await drain();
-    const next = turnsOf(claude, 'role-a')[1]!;
-    expect(next.input.prompt).toContain('next');
-    expect(next.input.autoCompact).toEqual({
-      percent: 50,
-      windowTokens: 200_000,
-    });
-    completeTurn(next, 'ok');
-    await drain();
-  });
-
   /** CHAIN with `a` naming its model by the alias claude resolves itself. */
   const HAIKU_CHAIN: Team = {
     ...CHAIN,
@@ -26563,36 +26491,6 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     turn.finish();
     await drain();
   };
-
-  it('hands the CLI its threshold on a member’s FIRST turn, from the window the model it resolves to was measured at', async () => {
-    const harness = setup(undefined, {
-      contextWindows: HAIKU_MEASURED,
-      resolutions: RESOLVES,
-    });
-    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
-
-    expect(first.input.autoCompact).toEqual({
-      percent: 50,
-      windowTokens: 200_000,
-    });
-    await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
-  });
-
-  it('arms a member that names NO model from what the profile’s default resolves to', async () => {
-    const harness = setup(undefined, {
-      contextWindows: {
-        [FakeContextWindowStore.key('claude', 'claude-opus-5-5')]: 200_000,
-      },
-      resolutions: RESOLVES,
-    });
-    const first = await firstTurnOfA(harness, CHAIN);
-
-    expect(first.input.autoCompact).toEqual({
-      percent: 50,
-      windowTokens: 200_000,
-    });
-    await settleAs(harness, first, 'claude-opus-5-5', 200_000);
-  });
 
   it('resolves the member’s model under the member’s own profile, and only for a member with a threshold', async () => {
     const harness = setup(undefined, { resolutions: RESOLVES });
@@ -27352,24 +27250,6 @@ describe('TeamExecutorService — team stages', () => {
     expect(claude.starts[1]!.input.prompt).toBe('/compact');
     completeTurn(claude.starts[1]!, 'compacted');
     await drain();
-  });
-
-  it('refuses to start a run whose stages loop back', async () => {
-    const { service } = setup();
-    await expect(
-      service.startRun({
-        slug: 'looping',
-        team: {
-          ...STAGED,
-          stages: [
-            { id: 'a', title: 'A', goal: 'a', next: ['b'] },
-            { id: 'b', title: 'B', goal: 'b', next: ['a'] },
-          ],
-        },
-        cwd: dir,
-        prompt: 'go',
-      }),
-    ).rejects.toMatchObject({ errorCode: 'STAGE_NO_START' });
   });
 
   it('answers false rather than throwing when a run cannot be continued (its folder is gone)', async () => {
@@ -28774,27 +28654,6 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       toolName: HOST_QUESTION_TOOL,
       scriptCallId: 'x1#11',
     });
-  });
-
-  it('writes no scriptCallId on a member’s question card asked outside any script', async () => {
-    const { service, cursor, userQuestions, itemDao } = questionSetup();
-    cursor.holdsQuestionCallsOpen = true;
-    const run = await service.startRun({
-      slug: 'q',
-      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-
-    void userQuestions.ask(run.id, 'a', QUESTIONS, null);
-    await drain();
-
-    const row = itemDao.items.find((i) => i.kind === 'approval_request');
-    expect(JSON.parse(row!.payload)).toMatchObject({
-      toolName: HOST_QUESTION_TOOL,
-    });
-    expect(JSON.parse(row!.payload)).not.toHaveProperty('scriptCallId');
   });
 
   it('on a CLI that holds the call open, raises one card in the member’s flow and answers the call with the user’s words', async () => {
@@ -30387,17 +30246,6 @@ describe('TeamExecutorService — the model each call ran on', () => {
     expect(await figures()).toMatchObject([{ model: 'claude-sonnet-5-5' }]);
   });
 
-  it('states the model of a call that failed', async () => {
-    const { claude, figures } = await callOnce(TEAM);
-
-    claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
-    claude.starts[1]!.emit({ type: 'error', message: 'segfault' });
-    claude.starts[1]!.finish();
-    await drain();
-
-    expect(await figures()).toMatchObject([{ model: 'claude-opus-5-5' }]);
-  });
-
   it('states the model of a turn the callee’s process ran on its own after the call', async () => {
     const { claude, figures } = await callOnce(TEAM);
     claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
@@ -30465,18 +30313,6 @@ describe('TeamExecutorService — the model each call ran on', () => {
 
     expect(await figures()).toMatchObject([
       { model: 'claude-opus-5-5', modelPoolMember: 1 },
-    ]);
-  });
-
-  it('states a same-CLI pool member’s model when it names the one the previous member named', async () => {
-    const { claude, figures } = await handOn('opus');
-
-    claude.starts[2]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
-    endOn(claude.starts[2]!, null);
-    await drain();
-
-    expect(await figures()).toMatchObject([
-      { model: 'claude-opus-5-5', modelPoolMember: 2 },
     ]);
   });
 

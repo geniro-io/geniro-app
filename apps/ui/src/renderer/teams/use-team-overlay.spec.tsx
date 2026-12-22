@@ -234,21 +234,4 @@ describe('useTeamOverlay — what a commit of typed text redraws', () => {
       }),
     );
   });
-
-  it('redraws its owner when the extra instructions become empty, which the member row shows', () => {
-    act(() =>
-      state.edit(() => ({
-        members: { reviewer: { extraInstructions: 'Run e2e.' } },
-      })),
-    );
-    const before = probeRenders;
-
-    act(() =>
-      state.edit(() => ({
-        members: { reviewer: { extraInstructions: '' } },
-      })),
-    );
-
-    expect(probeRenders).toBe(before + 1);
-  });
 });

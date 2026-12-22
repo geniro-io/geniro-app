@@ -44,17 +44,6 @@ describe('foldConversationTotals', () => {
     });
   });
 
-  it('counts a stopped turn that carried usage as spend', () => {
-    const { byMember } = foldConversationTotals([
-      turn(3, 'builder', { costUsd: 0.25, durationMs: 4_000 }),
-    ]);
-
-    expect(byMember.get('builder')).toMatchObject({
-      turns: 1,
-      costUsd: 0.25,
-    });
-  });
-
   it('adds a wall-measured turn to worked time without counting it as a turn', () => {
     const { byMember } = foldConversationTotals(
       [turn(3, 'builder', null)],

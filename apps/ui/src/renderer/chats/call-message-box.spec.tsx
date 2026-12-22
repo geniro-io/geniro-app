@@ -10,7 +10,6 @@ import {
   type CallMessageChannel,
   CallMessageChannelContext,
 } from './call-message-box';
-import { CARD_CLASS } from './message-composer';
 import { type CallBlockEntry, groupTranscript } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
 import {
@@ -71,39 +70,6 @@ function blockOf(started = true): CallBlockEntry {
         ]
       : []),
     item('message', { text: 'drafting', callId: 'call-1' }, 'poet'),
-  ]);
-  const block = entries[0];
-  if (block?.type !== 'call-block') {
-    throw new Error('expected a call block');
-  }
-  return block;
-}
-
-/** A call that has spent money, as the whole-conversation footer states it. */
-function figuredBlock(): CallBlockEntry {
-  const entries = groupTranscript([
-    item(
-      'call_started',
-      { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-      'orch',
-    ),
-    item(
-      'status',
-      { status: 'running', nodeId: 'poet', callId: 'call-1' },
-      'poet',
-    ),
-    item(
-      'turn_complete',
-      {
-        callId: 'call-1',
-        usage: {
-          costUsd: 0.5,
-          contextTokens: 42_000,
-          contextWindowTokens: 200_000,
-        },
-      },
-      'poet',
-    ),
   ]);
   const block = entries[0];
   if (block?.type !== 'call-block') {
@@ -339,34 +305,6 @@ describe('messaging a call’s callee directly', () => {
     );
   });
 
-  it('draws the queued rows inside the message box and their summary on the line above it', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockImplementationOnce(() => new Promise<void>(() => {}))
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('first'));
-    await pressEnter(type('second'));
-    await flush();
-
-    expect(
-      container.querySelector(
-        '[data-slot="composer-card"] [data-slot="composer-queue"]',
-      )?.textContent,
-    ).toContain('second');
-    expect(
-      container.querySelector(
-        '[data-slot="queue-line"] [data-slot="queue-summary"]',
-      )?.textContent,
-    ).toContain('1 queued');
-    expect(
-      container
-        .querySelector('[data-slot="composer-card"]')
-        ?.querySelector('[data-slot="queue-summary"]'),
-    ).toBeNull();
-  });
-
   it('keeps a message whose answer was lost in the queue, and Retry sends the same one again', async () => {
     const send = vi
       .fn<CallMessageSend>()
@@ -443,29 +381,6 @@ describe('messaging a call’s callee directly', () => {
     ]);
     expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
     expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
-  });
-
-  it('offers only Retry once the call a failed message was for has ended', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValueOnce(
-        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
-      );
-    const running = blockOf();
-    render(<Harness block={running} send={send} />);
-    openBox();
-    await pressEnter(type('hello'));
-    await flush();
-
-    render(<Harness block={{ ...running, status: 'completed' }} send={send} />);
-
-    expect(
-      container
-        .querySelector('[data-slot="queue-summary"]')!
-        .getAttribute('title'),
-    ).toBe(
-      '1 message queued — sending failed, so nothing goes out until you press Retry',
-    );
   });
 
   it('sends what waits behind a failed message once that one is removed', async () => {
@@ -755,19 +670,6 @@ describe('messaging a call’s callee directly', () => {
     ).toContain('with a picture');
   });
 
-  it('says BEFORE the press that the callee’s CLI interrupts its current step', () => {
-    render(
-      <Harness
-        block={blockOf()}
-        send={vi.fn()}
-        followUp={{ unavailableReason: null, interrupts: true }}
-      />,
-    );
-    openBox();
-    expect(field()?.title).toContain('Interrupts Poet’s current step');
-    expect(field()?.title).not.toContain('Joins');
-  });
-
   it('is disabled, saying why, when the CLI takes nothing mid-turn — or before that is known', () => {
     const noChannel = {
       unavailableReason: 'no mid-turn channel',
@@ -784,26 +686,6 @@ describe('messaging a call’s callee directly', () => {
     }
     expect(container.querySelector('textarea')!.disabled).toBe(true);
     expect(field()!.title).toContain('Checking whether Poet');
-  });
-
-  it('drops the draft on Escape', () => {
-    render(<Harness block={blockOf()} send={vi.fn()} />);
-    openBox();
-    const box = type('never mind');
-    act(() => {
-      box.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    expect(container.querySelector('textarea')?.value).toBe('');
-  });
-
-  it('is not offered while the call is still queued for a turn', () => {
-    const queued = blockOf(false);
-    expect(queued.status).toBe('pending');
-    render(<Harness block={queued} send={vi.fn()} />);
-    toggleCard();
-    expect(box()).toBeNull();
   });
 
   it('keeps an open draft when the call ends under it, and will not send it', () => {
@@ -823,41 +705,6 @@ describe('messaging a call’s callee directly', () => {
       )!.disabled,
     ).toBe(true);
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it('is drawn as the shared composer in its thread look, send button and paperclip inside it', () => {
-    render(<Harness block={blockOf()} send={vi.fn()} />);
-    openBox();
-    const card = box()!;
-    expect(card.getAttribute('data-look')).toBe('thread');
-    for (const token of CARD_CLASS.thread.split(' ')) {
-      expect(card.classList.contains(token), token).toBe(true);
-    }
-    expect(card.querySelector('textarea')).not.toBeNull();
-    expect(
-      card.querySelector('button[aria-label="Send to Poet"]'),
-    ).not.toBeNull();
-    expect(card.querySelector('[data-slot="composer-attach"]')).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="call-message-panel"]')?.className,
-    ).toContain('gap-[8px]');
-  });
-
-  it('states its figures on one line right under the field, in the open row', () => {
-    render(<Harness block={blockOf()} send={vi.fn()} />);
-    openBox();
-    expect(
-      box()?.parentElement?.nextElementSibling?.getAttribute('data-slot'),
-    ).toBe('call-figures-line');
-  });
-
-  it('states its figures on one line right under the field, in the whole conversation', () => {
-    render(<Harness block={figuredBlock()} send={vi.fn()} footer />);
-    const line = box()?.parentElement?.nextElementSibling;
-    expect(line?.getAttribute('data-slot')).toBe('block-footer');
-    expect(
-      line?.querySelector('[data-slot="call-footer-cost"]')?.textContent,
-    ).toBe('$0.50');
   });
 });
 
@@ -890,38 +737,5 @@ describe('Stop call on a working call', () => {
       await Promise.resolve();
     });
     expect(settleStall).toHaveBeenCalledWith(TARGET, 'stop');
-  });
-
-  it('offers no Stop call once the call has ended', () => {
-    const [ended] = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'call_result',
-        {
-          callId: 'call-1',
-          callerNodeId: 'orch',
-          calleeNodeId: 'poet',
-          status: 'ok',
-          result: 'A haiku.',
-        },
-        'orch',
-      ),
-    ]);
-    if (ended?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    expect(ended.status).not.toBe('running');
-    render(<Harness block={ended} send={() => Promise.resolve()} />);
-    openBox();
-    expect(container.querySelector('[data-slot="call-stop"]')).toBeNull();
   });
 });

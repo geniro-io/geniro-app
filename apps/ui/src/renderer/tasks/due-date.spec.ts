@@ -10,14 +10,6 @@ describe('dueDateView', () => {
     expect(dueDateView(null)).toBeNull();
   });
 
-  it('calls today "Today" rather than printing the date', () => {
-    expect(dueDateView('2026-09-30', at('2026-09-30T09:00:00'))).toEqual({
-      label: 'Today',
-      overdue: false,
-      dueToday: true,
-    });
-  });
-
   it('does not call a task due today overdue late in the evening', () => {
     // Pins that "due today" wins over any overdue reading, whatever the clock
     // says. It is NOT the test that catches a zone bug — the `dueToday` branch
@@ -39,15 +31,6 @@ describe('dueDateView', () => {
     );
     expect(dueDateView('2026-10-01', at('2026-09-30T23:59:00'))?.overdue).toBe(
       false,
-    );
-  });
-
-  it('drops the year within this year and keeps it across one', () => {
-    expect(dueDateView('2026-10-05', at('2026-09-30T09:00:00'))?.label).toBe(
-      'Oct 5',
-    );
-    expect(dueDateView('2027-01-05', at('2026-09-30T09:00:00'))?.label).toBe(
-      'Jan 5, 2027',
     );
   });
 

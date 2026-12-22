@@ -43,7 +43,7 @@ export class ReadMcpServersTool extends BaseMcpTool {
     try {
       const answer = await this.servers.read(context.runId, read.query);
       return answer.ok
-        ? this.text(readMcpServersText(answer.list))
+        ? this.noteThenJson(readMcpServersText(answer.list))
         : this.text(`${answer.code}: ${answer.message}`, true);
     } catch (error) {
       this.logger.error(

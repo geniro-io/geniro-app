@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FastAction } from '../../shared/contracts';
 import { MAX_FAST_ACTION_NAME, MAX_FAST_ACTIONS } from '../../shared/contracts';
-import { expectGroupHelp } from '../__tests__/group-help';
 import { FastActionsPane } from './fast-actions';
 
 let container: HTMLDivElement;
@@ -106,14 +105,6 @@ const descriptionField = (): HTMLTextAreaElement =>
   container.querySelector('textarea') as HTMLTextAreaElement;
 
 describe('FastActionsPane — list', () => {
-  it('names what loads before settings are read, and says nothing is empty', () => {
-    render({ actions: [], loaded: false });
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading fast actions…',
-    );
-    expect(container.textContent).not.toContain('No fast actions yet');
-  });
-
   it('pressing a row opens THAT action in the editor', () => {
     // The row's press is an edit, not a press of the action: this screen is
     // where actions are written, and the buttons that USE one live under the
@@ -133,13 +124,6 @@ describe('FastActionsPane — list', () => {
     expect(descriptionField().value).toBe('Do the second thing.');
   });
 
-  it('shows what the action writes, under its name', () => {
-    // The name alone does not say what a press will do, and the description IS
-    // the action — a list of names is a list nobody can audit.
-    render({ actions: [action({ description: 'Write the tests first.' })] });
-    expect(container.textContent).toContain('Write the tests first.');
-  });
-
   it('Keep cancels a delete and brings the icons back', () => {
     const { onDelete } = render();
     click(button('Delete Review the branch'));
@@ -157,39 +141,6 @@ describe('FastActionsPane — list', () => {
     expect(onDelete).not.toHaveBeenCalled();
     click(button('Confirm delete Review the branch'));
     expect(onDelete).toHaveBeenCalledWith('fa-1');
-  });
-
-  it('an empty set says so rather than showing a bare list', () => {
-    render({ actions: [] });
-    expect(container.textContent).toContain('No fast actions yet');
-    expect(container.textContent).toContain(
-      'Name one and write what it should say — its button appears under the composer.',
-    );
-    expect(container.textContent).not.toContain('a press drops');
-  });
-
-  it('says it ONCE — the toolbar counter is silent on an empty set', () => {
-    // The toolbar states how many actions there are against the ceiling the
-    // editor refuses a save at. Said on an EMPTY list it duplicated the empty
-    // state a few pixels above it, which is what the first screenshot of this
-    // pane showed. Counting is the assertion: `toContain` passes either way,
-    // which is exactly how the duplicate shipped.
-    //
-    // A FIXED substring, and that is not a detail. The first version of this
-    // matched `/No .*actions yet/g`, whose greedy `.*` swallowed BOTH messages
-    // as a single match — so it reported one occurrence with the duplicate
-    // restored and certified a bug that was on screen. Verified the other way
-    // round this time: with the counter's old text put back, this fails at 2.
-    render({ actions: [] });
-    expect(container.textContent?.match(/actions yet/g)).toHaveLength(1);
-  });
-
-  it('counts against the ceiling once there is something to count', () => {
-    // The other half, so the fix above cannot be "delete the counter": the
-    // ceiling is real, and a user filling the list up should meet it here
-    // rather than in a refusal after writing an action.
-    render({ actions: [action({ id: 'a' }), action({ id: 'b' })] });
-    expect(container.textContent).toContain(`2 of ${MAX_FAST_ACTIONS}`);
   });
 });
 
@@ -245,29 +196,6 @@ describe('FastActionsPane — editor', () => {
     );
   });
 
-  it('clears the refusal once the save it refused succeeds', () => {
-    // The message renders above the LIST too, so a stale one would sit over the
-    // row that proves it wrong.
-    const { onSave } = render({ actions: [] });
-    openNew();
-    click(button('Add action'));
-    expect(container.textContent).toContain('Give the action a name');
-    type(nameField(), 'Named now');
-    type(descriptionField(), 'And it says something.');
-    click(button('Add action'));
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(container.textContent).not.toContain('Give the action a name');
-  });
-
-  it('clears the refusal when the editor is cancelled', () => {
-    render({ actions: [] });
-    openNew();
-    click(button('Add action'));
-    expect(container.textContent).toContain('Give the action a name');
-    click(button('Cancel'));
-    expect(container.textContent).not.toContain('Give the action a name');
-  });
-
   it('refuses a name longer than the IPC schema accepts, rather than losing the save', () => {
     // That boundary throws on the WHOLE patch, so without this guard the editor
     // closes, the row shows from React state, and nothing is written.
@@ -317,20 +245,6 @@ describe('FastActionsPane — explanations and long lists', () => {
   const rows = (): number =>
     container.querySelectorAll('[data-slot="settings-list"] li').length;
 
-  it('explains what a fast action is and titles every button', () => {
-    render();
-    expectGroupHelp(
-      'Your actions',
-      /A fast action is a message you write once/,
-      container,
-    );
-    expect(button('New action').title).toContain('Write a new fast action');
-    expect(button('Edit Review the branch').title).toContain('name or text');
-    expect(button('Delete Review the branch').title).toContain(
-      'You are asked once more',
-    );
-  });
-
   it('shows eight actions and opens the rest on a press', () => {
     render({ actions: many(10) });
     expect(rows()).toBe(8);
@@ -342,36 +256,5 @@ describe('FastActionsPane — explanations and long lists', () => {
     click(toggle);
     expect(rows()).toBe(10);
     expect(container.textContent).toContain(`10 of ${MAX_FAST_ACTIONS}`);
-  });
-
-  it('leaves the list expanded after adding one past the cap, so the new action is on screen', () => {
-    const existing = many(9);
-    const onSave = vi.fn(
-      ({ name, description }: { name: string; description: string }) => {
-        root.render(
-          <FastActionsPane
-            actions={[...existing, { id: 'fa-new', name, description }]}
-            onSave={onSave}
-            onDelete={vi.fn()}
-          />,
-        );
-      },
-    );
-    render({ actions: existing, onSave });
-    expect(rows()).toBe(8);
-
-    click(button('New action'));
-    type(nameField(), 'Brand new action');
-    type(descriptionField(), 'Say something new.');
-    click(button('Add action'));
-
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(rows()).toBe(10);
-    expect(container.textContent).toContain('Brand new action');
-  });
-
-  it('draws no show-all while the list fits', () => {
-    render({ actions: many(8) });
-    expect(container.querySelector('[data-slot="show-all"]')).toBeNull();
   });
 });

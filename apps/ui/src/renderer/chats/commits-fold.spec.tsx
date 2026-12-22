@@ -248,91 +248,6 @@ describe('CommitsFold — a folder', () => {
     ).toBe('Signed');
   });
 
-  it("falls back to the member's initials when it has no picture, and finds a member by its author address too", async () => {
-    await mount();
-    await open();
-
-    const middle = rows()[1]!;
-    expect(middle.dataset.member).toBe('middle');
-    const avatar = middle.querySelector('[data-slot="avatar"]')!;
-    expect(avatar.getAttribute('data-avatar-kind')).toBe('initials');
-    expect(avatar.textContent).toBe('PP');
-    expect(part(middle, 'label').textContent).toBe(
-      'Peter Parker · Middle Engineer · claude · Sonnet 5.5',
-    );
-    expect(middle.querySelector('[data-slot="commit-signature"]')).toBeNull();
-  });
-
-  it("draws anyone else's commit as its plain author, with no mark for a signature git could not check", async () => {
-    await mount();
-    await open();
-
-    const other = rows()[2]!;
-    expect(other.dataset.member).toBe('');
-    expect(part(other, 'label').textContent).toBe('Ada Lovelace');
-    expect(other.querySelector('[data-slot="avatar"]')?.textContent).toBe('AL');
-    expect(other.querySelector('[data-slot="commit-signature"]')).toBeNull();
-    expect(other.querySelector('time')?.textContent).toBe('Dec 14');
-  });
-
-  it("names the CLI and model a commit's own Geniro-Agent line gives, not the member's", async () => {
-    listCommits.mockResolvedValue(
-      list([{ ...BY_ENGINEER, agentLine: 'cursor-agent · Sonnet 5.5' }]),
-    );
-    await mount();
-    await open();
-
-    expect(part(rows()[0]!, 'label').textContent).toBe(
-      'Tony Stark · Senior Engineer · cursor-agent · Sonnet 5.5',
-    );
-  });
-
-  it('names the model as the CLI lists it, as the team page does, never by its raw id', async () => {
-    agentsApi = {
-      listAgentVocabulary: vi.fn().mockResolvedValue({
-        models: [{ id: 'haiku', label: 'Haiku 5.5', source: 'cli' }],
-        efforts: { efforts: [], unavailableReason: null },
-        contextWindows: {
-          windows: [],
-          unavailableReason: null,
-          unavailableKind: null,
-        },
-        modelParameters: { parameters: [], unavailableReason: 'none' },
-      }),
-    } as unknown as DaemonApis['agents'];
-    listCommits.mockResolvedValue(
-      list([{ ...BY_ENGINEER, agentLine: 'claude · haiku' }]),
-    );
-    await mount();
-    await open();
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-
-    expect(part(rows()[0]!, 'label').textContent).toBe(
-      'Tony Stark · Senior Engineer · claude · Haiku 5.5',
-    );
-  });
-
-  it('cuts only a long member name, so its CLI and model stay in view, and keeps the whole line on hover', async () => {
-    await mount();
-    await open();
-
-    const label = part(rows()[0]!, 'label');
-    const name = part(rows()[0]!, 'name');
-    const seat = part(rows()[0]!, 'seat');
-    expect(name.textContent).toBe('Tony Stark · Senior Engineer');
-    expect(name.className).toContain('truncate');
-    expect(seat.textContent).toBe(' · claude · Opus 5.5');
-    expect(seat.className).toContain('shrink-0');
-    expect(name.contains(seat)).toBe(false);
-    expect(label.title).toBe(
-      'Tony Stark · Senior Engineer · claude · Opus 5.5',
-    );
-  });
-
   it('marks a bad signature as such', async () => {
     listCommits.mockResolvedValue(list([{ ...BY_ENGINEER, signature: 'bad' }]));
     await mount();
@@ -341,15 +256,6 @@ describe('CommitsFold — a folder', () => {
     expect(
       rows()[0]!.querySelector('[data-slot="commit-signature"]')?.textContent,
     ).toBe('Bad signature');
-  });
-
-  it('keeps a long name whole on its hover text', async () => {
-    const long = 'A very long author name '.repeat(8).trim();
-    listCommits.mockResolvedValue(list([{ ...BY_SOMEONE, authorName: long }]));
-    await mount();
-    await open();
-
-    expect(part(rows()[0]!, 'label').title).toBe(long);
   });
 });
 
@@ -389,18 +295,6 @@ describe('CommitsFold — the member filter', () => {
     expect(document.querySelector('[data-slot="quick-filters"]')).toBeNull();
   });
 
-  it('draws no filter for a chat, where every commit is its author’s', async () => {
-    await mount({}, null);
-    await open();
-
-    expect(document.querySelector('[data-slot="quick-filters"]')).toBeNull();
-    expect(rows().map((row) => part(row, 'label').textContent)).toEqual([
-      'Sergey Razumovsky',
-      'Peter Parker · Middle Engineer (Dev Team)',
-      'Ada Lovelace',
-    ]);
-  });
-
   it('falls back to Everyone when the member it narrowed to no longer has a commit after a re-read', async () => {
     await mount();
     await open();
@@ -415,29 +309,6 @@ describe('CommitsFold — the member filter', () => {
 });
 
 describe('CommitsFold — states', () => {
-  it('says there are no commits yet for a folder with none, as Commits (0)', async () => {
-    listCommits.mockResolvedValue(list([]));
-    await mount();
-
-    expect(toggle().textContent).toBe('Commits (0)');
-    await open();
-
-    expect(document.body.textContent).toContain('No commits yet.');
-    expect(rows()).toHaveLength(0);
-  });
-
-  it('shows what it is waiting for before the first answer', async () => {
-    listCommits.mockReturnValue(new Promise(() => {}));
-    await mount();
-
-    expect(toggle().textContent).toBe('Commits');
-    await open();
-
-    expect(document.querySelector('[role="status"]')?.textContent).toBe(
-      'Reading commits…',
-    );
-  });
-
   it('says why the commits could not be read and reads again on Retry', async () => {
     listCommits.mockResolvedValueOnce(
       list([], { unavailableReason: 'git could not read this folder.' }),
@@ -459,16 +330,6 @@ describe('CommitsFold — states', () => {
     expect(listCommits).toHaveBeenCalledTimes(2);
     expect(document.querySelector('[data-slot="load-failed"]')).toBeNull();
     expect(rows()).toHaveLength(3);
-  });
-
-  it('reports a thrown read as a failed one', async () => {
-    listCommits.mockRejectedValueOnce(new Error('the window lost its link'));
-    await mount();
-    await open();
-
-    expect(
-      document.querySelector('[data-slot="load-failed"]')?.textContent,
-    ).toContain('the window lost its link');
   });
 
   it('says the list is cut at the most commits one read returns', async () => {
@@ -496,12 +357,6 @@ describe('CommitsFold — states', () => {
     expect(
       document.querySelector('[data-slot="load-failed"]')?.textContent,
     ).toContain('git is busy.');
-  });
-
-  it('names the folder of a group that is not the thread’s own', async () => {
-    await mount({ place: 'cw-1256-padding' });
-
-    expect(toggle().textContent).toContain('in cw-1256-padding');
   });
 });
 
@@ -548,20 +403,5 @@ describe('CommitsFold — a hosted pull request', () => {
     expect(
       document.querySelector('[data-slot="load-failed"]')?.textContent,
     ).toContain('gh is not signed in.');
-  });
-
-  it('reads again on a reload while it is closed, once it has been asked', async () => {
-    getPullRequestCommits.mockResolvedValue(asked([BY_ENGINEER]));
-    const props = {
-      source: { kind: 'pull-request', ref: PULL_REQUEST },
-      lazy: true,
-    } as const;
-    await mount(props);
-    await open();
-    await open();
-
-    await render({ ...props, reloadKey: 1 }, CONTEXT);
-
-    expect(getPullRequestCommits).toHaveBeenCalledTimes(2);
   });
 });

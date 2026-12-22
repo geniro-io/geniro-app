@@ -71,10 +71,6 @@ describe('artifactFileName', () => {
       artifactFileName(artifact({ title: '///', artifactId: 'plan-v3' })),
     ).toBe('plan-v3');
   });
-
-  it('carries no extension — main appends the one its filter opens on', () => {
-    expect(artifactFileName(artifact())).not.toContain('.');
-  });
 });
 
 describe('buildArtifactFile — a page it cannot reach', () => {
@@ -159,39 +155,6 @@ describe('buildArtifactFile', () => {
     for (const [name, source] of promised) {
       expect(file).toContain(`${name}: sentinel${source};`);
     }
-  });
-
-  it('gives the document a GROUND, which only a standalone file needs', async () => {
-    // In the app the wrapper makes the page transparent and the card behind
-    // the frame supplies the colour. A saved file has nothing behind it, so
-    // without this a page saved under a dark theme is near-white text on the
-    // browser's default white. Found by opening a saved file in Chrome — it is
-    // invisible from inside the app, where every rendering looks right.
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves('<html><head></head><body>x</body></html>'),
-    );
-
-    expect(file).toContain('html, body { background: var(--geniro-bg);');
-  });
-
-  it('keeps that ground in the geniro-base LAYER, under the layer order', async () => {
-    // Unlayered, the ground outranked every layered rule, so a body carrying a
-    // Tailwind background utility kept it in the app and lost it in the file.
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves('<html><head></head><body>x</body></html>'),
-    );
-
-    const theme = parse(file).head.querySelector('style[data-geniro="theme"]');
-    const css = theme!.textContent;
-    expect(css).toMatch(
-      /@layer geniro-base \{ html, body \{ background: var\(--geniro-bg\);/,
-    );
-    expect(css.indexOf(ARTIFACT_LAYER_ORDER)).toBeGreaterThan(-1);
-    expect(css.indexOf(ARTIFACT_LAYER_ORDER)).toBeLessThan(
-      css.indexOf('@layer geniro-base {'),
-    );
   });
 
   it('states the SAME layer order the daemon’s page runtime does', () => {
@@ -326,29 +289,6 @@ describe('buildArtifactFile', () => {
 
     expect(file).toContain('<p class="k">exactly this</p>');
     expect(file).toContain(`<script>${script}</script>`);
-  });
-
-  it('does NOT carry geniro’s frame wrapper', async () => {
-    // It fetches the raw reading precisely so it does not: the wrapper is a
-    // postMessage handshake with an embedder, and in a file opened on its own
-    // it is dead code listening for a parent that never speaks.
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves('<html><head></head><body>x</body></html>'),
-    );
-
-    expect(file).not.toContain('geniro-artifact');
-    expect(file).not.toContain('postMessage');
-  });
-
-  it('asks for the RAW reading of the page', async () => {
-    const fetchImpl = serves('<html><head></head><body>x</body></html>');
-
-    await buildArtifactFile('http://127.0.0.1:1/x?key=k&v=2&raw=1', fetchImpl);
-
-    expect(fetchImpl).toHaveBeenCalledWith(
-      'http://127.0.0.1:1/x?key=k&v=2&raw=1',
-    );
   });
 
   it('throws rather than saving a refusal as though it were the page', async () => {

@@ -19,21 +19,24 @@ describe('readScriptResult', () => {
 
   it('parses the JSON after a note, as the board tools answer, and keeps the note', () => {
     expect(
-      readScriptResult(`2 cards match.\n\n${JSON.stringify(TASKS, null, 2)}`),
+      readScriptResult(
+        `2 cards match.\n\n${JSON.stringify(TASKS, null, 2)}`,
+        true,
+      ),
     ).toEqual({ value: TASKS, note: '2 cards match.' });
   });
 
   it('parses the JSON a chat-history read answers after its data line', () => {
     const result = { threads: [{ id: 'r1', title: 'Fix login' }] };
 
-    expect(readScriptResult(historyResultText(result))).toEqual({
+    expect(readScriptResult(historyResultText(result), true)).toEqual({
       value: result,
       note: expect.any(String),
     });
   });
 
   it('takes the document from the earliest line it parses from', () => {
-    expect(readScriptResult('Note.\n[1,\n[2]]')).toEqual({
+    expect(readScriptResult('Note.\n[1,\n[2]]', true)).toEqual({
       value: [1, [2]],
       note: 'Note.',
     });
@@ -49,6 +52,15 @@ describe('readScriptResult', () => {
     expect(text).toBe(
       'The user responded: Подожди:\n1. Напиши в тикет.\n2. Спроси пример письма.',
     );
+  });
+
+  it('keeps a question answer whose last line is JSON whole', () => {
+    const text = hostQuestionResultText({
+      status: 'answered',
+      answer: 'Use this config:\n{"retries":3}',
+    });
+
+    expect(readScriptResult(text)).toEqual({ value: text, note: null });
   });
 
   it('returns text that carries no JSON document as text', () => {

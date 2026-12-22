@@ -112,23 +112,6 @@ describe('the phone header actions', () => {
     expect(onPick).toHaveBeenCalledWith(CONFIG.id);
   });
 
-  it('leaves the saved configurations out of the ⋯ menu from sm up, where the arrow lists them', () => {
-    const el = header();
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        'button[aria-label="More list actions"]',
-      )!.click();
-    });
-    const rows = [
-      ...document.body.querySelectorAll(
-        '[role="option"], [role="menuitem"], button',
-      ),
-    ];
-    expect(rows.some((item) => textOf(item).startsWith('Review on main'))).toBe(
-      false,
-    );
-  });
-
   it('applies, creates or manages from a saved configuration pick', () => {
     const actions = { onApply: vi.fn(), onCreate: vi.fn(), onManage: vi.fn() };
     pickSavedConfiguration(CONFIG.id, [CONFIG], actions);

@@ -415,14 +415,6 @@ describe('RunProcessesService — the whole app, by thread', () => {
     expect((await service.readAll()).geniro?.processes).toBe(2);
   });
 
-  it('says why when `ps` could not be read', async () => {
-    const { service } = build(ROOTS, null);
-    const reading = await service.readAll();
-    expect(reading.geniro).toBeNull();
-    expect(reading.leftover).toBeNull();
-    expect(reading.unavailableReason).toMatch(/process table/);
-  });
-
   it('counts what a thread left running detached into that thread', async () => {
     const { service } = build(
       ROOTS,

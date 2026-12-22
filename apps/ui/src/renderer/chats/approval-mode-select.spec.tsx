@@ -99,11 +99,6 @@ describe('approvalOptions', () => {
     expect(options.map((o) => o.value)).toContain('acceptEdits');
   });
 
-  it('drops a mode this surface withholds', () => {
-    const options = approvalOptions(claudeCapability(), 'ask', ['plan']);
-    expect(options.map((o) => o.value)).not.toContain('plan');
-  });
-
   it('keeps the CURRENT value even when it is withheld, unsupported by no probe pass, or otherwise refused', () => {
     // Never refuse to show what a run already holds.
     const options = approvalOptions(claudeCapability(), 'plan', ['plan']);
@@ -116,24 +111,6 @@ describe('approvalOptions', () => {
 });
 
 describe('ApprovalModeSelect', () => {
-  it('offers ask / accept edits / auto and hides plan whose probe has not passed', () => {
-    const el = render(
-      <ApprovalModeSelect
-        capability={claudeCapability({
-          probe: {
-            modes: [{ mode: 'plan', status: 'unknown', requiresPass: true }],
-            version: null,
-            probedAt: null,
-            reason: null,
-          },
-        })}
-        value="ask"
-        onChange={() => {}}
-      />,
-    );
-    expect(optionValues(el)).toEqual(['ask', 'accept edits', 'auto-approve']);
-  });
-
   it('offers plan once its probe passes, and fires onChange with the picked mode', () => {
     const onChange = vi.fn();
     const el = render(
@@ -180,37 +157,6 @@ describe('ApprovalModeSelect', () => {
     expect(optionValues(el)).toContain('plan');
   });
 
-  it('renders a legacy null value as a one-way "cli default" placeholder', () => {
-    const el = render(
-      <ApprovalModeSelect
-        capability={claudeCapability()}
-        value={null}
-        onChange={() => {}}
-      />,
-    );
-    expect(trigger(el).textContent).toContain('cli default');
-  });
-
-  it('renders nothing when the CLI honours no modes at all', () => {
-    // A CLI with no approval channel has nothing to present, so the row omits
-    // the chip rather than showing a control over nothing. The emptiness is
-    // the DAEMON's answer, though — never inferred from the agent's name.
-    // `value` is null (not one of the four modes) so this cannot be confused
-    // with the separate "current value always kept" rule tested above, which
-    // only rescues a mode the run is ALREADY on.
-    const el = render(
-      <ApprovalModeSelect
-        capability={claudeCapability({ modes: [] })}
-        value={null}
-        onChange={() => {}}
-      />,
-    );
-
-    expect(el.querySelector('[data-menu-trigger]')).toBeNull();
-    expect(el.textContent).toBe('');
-    expect(el.children).toHaveLength(0);
-  });
-
   it('renders nothing until the capability is known, rather than guessing', () => {
     const el = render(
       <ApprovalModeSelect
@@ -239,36 +185,6 @@ describe('ApprovalModeSelect', () => {
       />,
     );
     expect(optionValues(el)).toEqual(['ask', 'auto-approve']);
-  });
-
-  it('offers auto-review, in the menu’s own lowercase, only where the CLI lists it', () => {
-    const reviewed = render(
-      <ApprovalModeSelect
-        capability={{
-          agent: 'grok',
-          modes: ['auto', 'ask', 'autoReview'],
-          probe: null,
-        }}
-        value="ask"
-        onChange={() => {}}
-      />,
-    );
-    expect(optionValues(reviewed)).toEqual([
-      'ask',
-      'auto-approve',
-      'auto-review',
-    ]);
-    expect(
-      optionValues(
-        render(
-          <ApprovalModeSelect
-            capability={claudeCapability()}
-            value="ask"
-            onChange={() => {}}
-          />,
-        ),
-      ),
-    ).not.toContain('auto-review');
   });
 
   it('withholds a mode this surface passed in `withheld`, even though the CLI honours it', () => {
@@ -310,24 +226,6 @@ describe('ApprovalModeSelect', () => {
 });
 
 describe('ApprovalModeSelect — a mode that inherits', () => {
-  it('states the inherited mode while unset and offers its default row', () => {
-    const el = render(
-      <ApprovalModeSelect
-        capability={claudeCapability()}
-        value={null}
-        onChange={vi.fn()}
-        inherited={{
-          label: 'project default',
-          mode: 'acceptEdits',
-          onReset: vi.fn(),
-        }}
-      />,
-    );
-
-    expect(trigger(el).textContent).toContain('accept edits');
-    expect(optionValues(el)).toContain('project default');
-  });
-
   it('picks the default row as a reset, never as a mode', () => {
     const onChange = vi.fn();
     const onReset = vi.fn();

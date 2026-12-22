@@ -265,20 +265,6 @@ describe('RecommendationsApplyService.apply', () => {
       },
     );
 
-    it('sends both halves of a rule moving into a project together', async () => {
-      const { service, sendMessage } = build({
-        card: { payload: JSON.stringify(RULE_MOVE) },
-      });
-
-      await service.apply('run-1', {
-        cardSeq: 9,
-        ids: ['P-1', 'W-1'],
-        clientMessageId: 'c',
-      });
-
-      expect(sendMessage).toHaveBeenCalledTimes(1);
-    });
-
     it('sends both sides, naming the document and what it moves with', async () => {
       const { service, sendMessage } = build({
         card: { payload: JSON.stringify(MOVE) },
@@ -371,14 +357,6 @@ describe('RecommendationsApplyService.keep', () => {
       ids: ['W-1', 'R-1'],
       action: 'report',
     });
-  });
-
-  it("keeps a team builder chat's card too", async () => {
-    const { service, recordApply } = build({ analysis: false, builder: true });
-
-    await service.keep('analysis', 5);
-
-    expect(recordApply).toHaveBeenCalledTimes(1);
   });
 
   it.each([

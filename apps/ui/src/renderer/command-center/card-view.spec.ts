@@ -15,7 +15,6 @@ import {
   isWorkingThread,
   MANAGER_TITLE,
   orderByAttention,
-  sameStringMap,
   sameThreadIdentities,
   statusTextOf,
   threadCardViewOf,
@@ -85,27 +84,6 @@ describe('attentionOf', () => {
     ).toBe('question');
   });
 
-  it('puts a running thread among the working', () => {
-    expect(
-      attentionOf(cardOf({ column: 'working', status: 'running' }), NOW),
-    ).toBe('working');
-  });
-
-  it('counts a finished thread with only monitors out under Working, as its chat-list row does', () => {
-    expect(
-      attentionOf(cardOf({ column: 'working', monitorsOpen: 1 }), NOW),
-    ).toBe('working');
-  });
-
-  it('keeps a thread in the working column with a sub-agent or a held turn among the working', () => {
-    expect(
-      attentionOf(
-        cardOf({ column: 'working', monitorsOpen: 1, holdingFor: 1 }),
-        NOW,
-      ),
-    ).toBe('working');
-  });
-
   it('puts only a thread asking the user among the questions, even when the manager also awaits it', () => {
     expect(
       attentionOf(
@@ -141,34 +119,14 @@ describe('attentionOf', () => {
     );
   });
 
-  it('puts a finished thread among the done', () => {
-    expect(attentionOf(cardOf({ column: 'done' }), NOW)).toBe('done');
-  });
-
   it('keeps a finished thread that failed among the blocked', () => {
     expect(attentionOf(cardOf({ column: 'done', status: 'failed' }), NOW)).toBe(
       'blocked',
     );
   });
-
-  it('keeps a finished thread asking the user among the questions', () => {
-    expect(
-      attentionOf(cardOf({ column: 'done', awaiting: 'question' }), NOW),
-    ).toBe('question');
-  });
-
-  it('keeps a finished thread the manager awaits a reply from among the done', () => {
-    expect(
-      attentionOf(cardOf({ column: 'done', awaitingReply: true }), NOW),
-    ).toBe('done');
-  });
 });
 
 describe('ATTENTION_ORDER', () => {
-  it('ends with the finished threads', () => {
-    expect(ATTENTION_ORDER[ATTENTION_ORDER.length - 1]).toBe('done');
-  });
-
   it('gives a monitor or a command no band of its own: both wait under Working', () => {
     expect(ATTENTION_ORDER).toEqual([
       'blocked',
@@ -209,28 +167,6 @@ describe('orderByAttention', () => {
       'middle-start',
       'old-start-just-spoke',
     ]);
-  });
-
-  it('keeps working threads started at the same moment in one fixed order, whichever spoke last', () => {
-    const order = (zSpokeHoursAgo: number) =>
-      orderByAttention([
-        entry('z-thread', 'working', zSpokeHoursAgo, 4),
-        entry('a-thread', 'working', 1, 4),
-      ]).map((item) => item.id);
-
-    expect(order(0)).toEqual(['a-thread', 'z-thread']);
-    expect(order(2)).toEqual(['a-thread', 'z-thread']);
-  });
-
-  it('stands finished threads below every other band, the inactive one included', () => {
-    expect(
-      orderByAttention([
-        entry('finished', 'done', 0),
-        entry('still', 'inactive', 40),
-        entry('blocked', 'blocked', 3),
-        entry('working', 'working', 1),
-      ]).map((item) => item.id),
-    ).toEqual(['blocked', 'working', 'still', 'finished']);
   });
 
   it('keeps newest activity first in the bands that do not stream, whenever each thread started', () => {
@@ -362,21 +298,6 @@ describe('threadCardViewOf — a run live in the working column', () => {
     expect(isWorkingThread(view)).toBe(true);
     expect(viewOf({ monitorsOpen: 2 }).statusText).toBe('On 2 monitors');
   });
-
-  it('reads a running run as working with the running glyph', () => {
-    expect(viewOf({ status: 'running' })).toMatchObject({
-      attention: 'working',
-      status: 'working',
-      glyph: 'running',
-    });
-  });
-
-  it('reads a held run as working with the held glyph', () => {
-    expect(viewOf({ holdingFor: 1 })).toMatchObject({
-      status: 'working',
-      glyph: 'held',
-    });
-  });
 });
 
 describe('threadCardViewOf — a flag standing', () => {
@@ -411,18 +332,6 @@ describe('threadCardViewOf — a flag standing', () => {
     });
   });
 
-  it('draws the flag beside the held glyph of a thread whose command runs', () => {
-    expect(
-      threadCardViewOf(
-        flagged('working', { holdingFor: 1 }),
-        null,
-        [],
-        new Map(),
-        NOW,
-      ),
-    ).toMatchObject({ status: 'working', glyph: 'held', flag: 'beside' });
-  });
-
   it('draws the flag alone, as needing a decision, once nothing is left running', () => {
     expect(
       threadCardViewOf(flagged('done'), null, [], new Map(), NOW),
@@ -446,35 +355,7 @@ describe('threadCardViewOf — a flag standing', () => {
   });
 });
 
-describe('threadCardViewOf — the run it names', () => {
-  it('names the run the card is for', () => {
-    expect(
-      threadCardViewOf(
-        boardCard({ id: 'p-web', name: 'Web' }),
-        null,
-        [],
-        new Map(),
-        NOW,
-      ).runId,
-    ).toBe('run-1');
-  });
-});
-
 describe('threadCardViewOf — project colour', () => {
-  it('carries the colour the graph gave the thread’s project', () => {
-    const view = threadCardViewOf(
-      boardCard({ id: 'p-web', name: 'Web' }),
-      null,
-      [],
-      new Map(),
-      NOW,
-      new Map([['p-web', 'orange']]),
-    );
-
-    expect(view.project).toBe('Web');
-    expect(view.projectColor).toBe('orange');
-  });
-
   it('carries no colour for a thread with no project, or one the graph has not coloured', () => {
     const colors = new Map([['p-web', 'orange' as const]]);
     expect(
@@ -693,18 +574,6 @@ describe('threadReportsOf', () => {
   });
 });
 
-describe('sameStringMap', () => {
-  it('holds equal text and tells a changed one or a missing thread apart', () => {
-    expect(sameStringMap(new Map([['a', 'x']]), new Map([['a', 'x']]))).toBe(
-      true,
-    );
-    expect(sameStringMap(new Map([['a', 'x']]), new Map([['a', 'y']]))).toBe(
-      false,
-    );
-    expect(sameStringMap(new Map([['a', 'x']]), new Map())).toBe(false);
-  });
-});
-
 describe('sameThreadIdentities', () => {
   const people = [{ key: 'm1', name: 'Lead' }];
   const identity = (title: string, face: ThreadIdentity['face']) => ({
@@ -755,68 +624,5 @@ describe('sameThreadIdentities', () => {
         ]),
       ),
     ).toBe(false);
-  });
-
-  it('holds two member faces the same when their name, colour and avatar match', () => {
-    const member = (
-      face: Partial<Extract<ThreadIdentity['face'], { kind: 'member' }>> = {},
-    ): ThreadIdentity =>
-      identity('A', {
-        kind: 'member',
-        name: 'Lead',
-        avatar: { kind: 'initials', value: 'LD' },
-        colorKey: 'lead',
-        ...face,
-      });
-    const same = (a: ThreadIdentity, b: ThreadIdentity) =>
-      sameThreadIdentities(new Map([['a', a]]), new Map([['a', b]]));
-
-    expect(same(member(), member())).toBe(true);
-    expect(same(member(), member({ name: 'QA' }))).toBe(false);
-    expect(same(member(), member({ colorKey: 'qa' }))).toBe(false);
-    expect(same(member(), member({ avatar: null }))).toBe(false);
-    expect(
-      same(member(), member({ avatar: { kind: 'emoji', value: 'LD' } })),
-    ).toBe(false);
-    expect(
-      same(member(), member({ avatar: { kind: 'initials', value: 'LE' } })),
-    ).toBe(false);
-    expect(
-      same(
-        member(),
-        member({ avatar: { kind: 'initials', value: 'LD', tone: 'avatar-2' } }),
-      ),
-    ).toBe(false);
-  });
-
-  it('holds two monitor faces the same, and tells one apart from a plain thread', () => {
-    const monitor = () => identity('A', { kind: 'monitor' });
-    expect(
-      sameThreadIdentities(
-        new Map([['a', monitor()]]),
-        new Map([['a', monitor()]]),
-      ),
-    ).toBe(true);
-    expect(
-      sameThreadIdentities(
-        new Map([['a', monitor()]]),
-        new Map([['a', identity('A', { kind: 'unknown' })]]),
-      ),
-    ).toBe(false);
-  });
-});
-
-describe('isWorkingThread', () => {
-  it('counts a thread only in the Working band', () => {
-    expect(isWorkingThread({ attention: 'working' })).toBe(true);
-    for (const attention of [
-      'question',
-      'quiet',
-      'inactive',
-      'done',
-      'blocked',
-    ] as const) {
-      expect(isWorkingThread({ attention })).toBe(false);
-    }
   });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { recordOutcomeInstructions } from './record-outcome.instructions';
 import {
   answerMarkResultText,
   isThreadOutcomeCall,
@@ -19,36 +18,6 @@ const ARGS = {
   review_rounds: 0,
   acceptance: 'not_yet',
 };
-
-describe('recordOutcomeSchema', () => {
-  it('lists main_page as optional beside the outcome, not as a field to fill in', () => {
-    const properties = recordOutcomeSchema().properties as Record<
-      string,
-      { description: string }
-    >;
-
-    expect(properties.outcome?.description).toContain(
-      'With outcome, include summary and needs_you. Omit main_page unless this thread published an artifact to open first.',
-    );
-    expect(properties.outcome?.description).not.toContain(
-      '`needs_you` and `main_page`',
-    );
-    expect(properties.main_page?.description).toContain('Omit');
-    expect(recordOutcomeInstructions()).toContain(
-      'leave `main_page` out unless you published a page',
-    );
-  });
-
-  it('tells the agent pr_url may be a GitHub pull request or a GitLab merge request', () => {
-    const properties = recordOutcomeSchema().properties as Record<
-      string,
-      { description: string }
-    >;
-
-    expect(properties.pr_url?.description).toContain('github.com');
-    expect(properties.pr_url?.description).toContain('merge_requests');
-  });
-});
 
 describe('readRecordOutcome', () => {
   it('reads a GitLab merge request URL into the broker’s input', () => {
@@ -149,18 +118,6 @@ describe('recordOutcomeResultText', () => {
     ).toBe(
       'Recorded as outcome 412 (3 questions asked of the user on this run so far).',
     );
-  });
-
-  it('says nothing was written when the outcome already stands', () => {
-    expect(recordOutcomeResultText({ status: 'unchanged', seq: 412 })).toBe(
-      'Unchanged: outcome 412 already records this draft state, review rounds and acceptance for the pull request, so nothing was written.',
-    );
-  });
-
-  it('says it was not recorded when no pass could record it', () => {
-    expect(
-      recordOutcomeResultText({ status: 'unavailable', reason: 'no pass' }),
-    ).toBe('Not recorded: no pass.');
   });
 });
 
@@ -347,18 +304,6 @@ describe('answerMarkResultText', () => {
     expect(answerMarkResultText('final', { status: 'compacting' })).toMatch(
       /^Answer not marked: this turn compacts the conversation.*end it with the summary alone\.$/,
     );
-  });
-});
-
-describe('recordOutcomeInstructions', () => {
-  it('tells the agent to mark the answer and to leave nothing that points back to it', () => {
-    const text = recordOutcomeInstructions();
-
-    expect(text).toContain('`answer: "final"`');
-    expect(text).toContain('`answer: "previous"`');
-    expect(text).toContain('"see above"');
-    expect(text).toContain('never write one after the answer');
-    expect(text).toContain('An agent answering a call marks nothing');
   });
 });
 

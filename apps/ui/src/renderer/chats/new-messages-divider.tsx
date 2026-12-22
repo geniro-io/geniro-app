@@ -4,17 +4,30 @@ import { TranscriptDivider } from './transcript-divider';
 
 export const NEW_MESSAGES_DIVIDER_SLOT = 'new-messages-divider';
 
-/**
- * The block the first new row is inside, when that block began before it — a
- * turn the reader left half read — and where "new" starts, so the block draws
- * the line between its own rows.
- */
-export interface NewMessagesInside {
-  blockKey: string;
-  newFrom: number;
+export const NEW_MESSAGES_SPACE_SLOT = 'new-messages-space';
+
+/** Over the entry `key` names or, when that block began before `from`, between its own rows. */
+export interface NewMessagesPlace {
+  key: string;
+  inside: boolean;
+  from: number;
 }
 
-export const NewMessagesContext = createContext<NewMessagesInside | null>(null);
+/**
+ * Where the line stands, and the places a line in view was taken from: they
+ * keep its room, since closing it would move the rows on one side of it.
+ */
+export interface NewMessagesMarks {
+  line: NewMessagesPlace | null;
+  spaces: readonly NewMessagesPlace[];
+}
+
+export const NO_NEW_MESSAGES: NewMessagesMarks = { line: null, spaces: [] };
+
+export const NewMessagesContext =
+  createContext<NewMessagesMarks>(NO_NEW_MESSAGES);
+
+const FOOTPRINT = 'h-[calc(44px-0.625rem)] shrink-0';
 
 /**
  * The line over the first row that came while the reader was away from the
@@ -25,15 +38,42 @@ export const NewMessagesContext = createContext<NewMessagesInside | null>(null);
  * pixel when the line appears or goes above the view. The list is a flex column
  * whose items give way by default, so the line must not.
  */
-export function NewMessagesDivider(): React.JSX.Element {
+export function NewMessagesDivider({
+  from,
+}: {
+  from: number;
+}): React.JSX.Element {
   return (
     <TranscriptDivider
       tone="info"
-      className="h-[calc(44px-0.625rem)] shrink-0"
+      className={FOOTPRINT}
       data-slot={NEW_MESSAGES_DIVIDER_SLOT}
+      data-new-from={from}
       role="separator"
       aria-label="New messages">
       New messages
     </TranscriptDivider>
+  );
+}
+
+/** What `marks` draw in front of `holds`' rows: the line, else the room one left. */
+export function NewMessagesMark({
+  marks,
+  holds,
+}: {
+  marks: NewMessagesMarks;
+  holds: (place: NewMessagesPlace) => boolean;
+}): React.JSX.Element | null {
+  if (marks.line !== null && holds(marks.line)) {
+    return <NewMessagesDivider from={marks.line.from} />;
+  }
+  const space = marks.spaces.find(holds);
+  return space === undefined ? null : (
+    <div
+      aria-hidden
+      className={FOOTPRINT}
+      data-slot={NEW_MESSAGES_SPACE_SLOT}
+      data-new-from={space.from}
+    />
   );
 }

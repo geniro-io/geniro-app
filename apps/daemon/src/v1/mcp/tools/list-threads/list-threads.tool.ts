@@ -58,7 +58,7 @@ export class ListThreadsTool extends BaseMcpTool {
       if ((await this.threads.senderTarget(runId)) === null) {
         return this.text('This chat does not reach other threads.', true);
       }
-      return this.text(
+      return this.noteThenJson(
         historyResultText(
           await this.threads.listThreads(runId, read.query),
           THREAD_LIST_PREFACE,

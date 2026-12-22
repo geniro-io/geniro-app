@@ -13,7 +13,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import type { TailCatchUp } from './jump-to-latest';
 import {
   NEW_MESSAGES_DIVIDER_SLOT,
-  type NewMessagesInside,
+  type NewMessagesMarks,
+  type NewMessagesPlace,
 } from './new-messages-divider';
 import {
   firstNewEntry,
@@ -42,8 +43,7 @@ import { isWindowWatched } from './use-unseen-runs';
 
 const SEEN_SETTLE_MS = 200;
 
-/** What only the reader's own hand does to the transcript; a scroll alone may be the app following its tail. */
-const READER_MOVES = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
+const NO_SPACES: readonly NewMessagesPlace[] = [];
 
 /** What can bring a covered or panned-away chat into sight: the close of what covered it, a press on its window, a pan of the canvas. */
 const MAY_UNCOVER = ['pointerup', 'keyup', 'wheel'] as const;
@@ -71,6 +71,26 @@ export function newMessagesLineOffset(scroller: HTMLElement): number | null {
     : (divider.getBoundingClientRect().top -
         scroller.getBoundingClientRect().top) /
         cssZoomOf(scroller);
+}
+
+/** The line and the spaces of `marks` any part of which is in view. */
+function placesInView(
+  scroller: HTMLElement,
+  marks: NewMessagesMarks,
+): NewMessagesPlace[] {
+  const view = scroller.getBoundingClientRect();
+  return [marks.line, ...marks.spaces].filter(
+    (place): place is NewMessagesPlace => {
+      const mark =
+        place === null
+          ? null
+          : scroller.querySelector(`[data-new-from="${place.from}"]`);
+      const rect = mark?.getBoundingClientRect();
+      return (
+        rect !== undefined && rect.bottom > view.top && rect.top < view.bottom
+      );
+    },
+  );
 }
 
 /** Measures what the reader sees once the scroll settles, or at once when they are about to leave. */
@@ -134,6 +154,8 @@ export interface NewMessagesLineInput {
   openedAtKeptPlaceRef: RefObject<string | null>;
   pendingScrollRef: RefObject<boolean>;
   onRowRef: RefObject<(row: ChatItem, live: boolean) => void>;
+  /** Called on what only the reader's own hand does to the transcript; a scroll alone may be the app following its tail. */
+  onReaderMoveRef: RefObject<() => void>;
   setAboveTail: (above: boolean) => void;
   letGoOfLanding: (atEnd: boolean) => void;
   /** The reader saw the run up to `seq` in a window they were watching. */
@@ -143,10 +165,7 @@ export interface NewMessagesLineInput {
 }
 
 export interface NewMessagesLine {
-  newMessagesKey: string | null;
-  /** The line stands inside the block `newMessagesKey` names, between its own rows. */
-  insideBlock: boolean;
-  newMessagesInside: NewMessagesInside | null;
+  newMessages: NewMessagesMarks;
   landOnNewMessages: (scroller: HTMLElement) => boolean;
   syncShown: () => void;
 }
@@ -179,6 +198,7 @@ export function useNewMessagesLine({
   openedAtKeptPlaceRef,
   pendingScrollRef,
   onRowRef,
+  onReaderMoveRef,
   setAboveTail,
   letGoOfLanding,
   onRead,
@@ -223,7 +243,10 @@ export function useNewMessagesLine({
   const [readFrom, setReadFrom] = useState<{
     opening: number;
     seq: number | null;
+    /** The places in view a line went from within this opening. */
+    spaces: readonly NewMessagesPlace[];
   } | null>(null);
+  const spaces = readFrom?.opening === opening ? readFrom.spaces : NO_SPACES;
   const openingNewFrom = useMemo(
     () =>
       threadOpening
@@ -242,10 +265,10 @@ export function useNewMessagesLine({
       !threadOpening &&
       (readFrom?.opening !== opening || readFrom.seq !== newFrom)
     ) {
-      setReadFrom({ opening, seq: newFrom });
+      setReadFrom({ opening, seq: newFrom, spaces });
     }
-  }, [activeRunId, threadOpening, readFrom, opening, newFrom]);
-  const newMessages = useMemo(() => {
+  }, [activeRunId, threadOpening, readFrom, opening, newFrom, spaces]);
+  const start = useMemo(() => {
     const oldest = items.reduce(
       (min, item) => Math.min(min, item.seq),
       Number.POSITIVE_INFINITY,
@@ -266,14 +289,16 @@ export function useNewMessagesLine({
       from: start.from,
     };
   }, [transcriptEntries, newFrom, hasOlder, items]);
-  const newMessagesKey = newMessages.key;
-  const newMessagesFrom = newMessages.from;
-  const newMessagesInside = useMemo(
-    () =>
-      newMessages.inside && newMessagesKey !== null && newMessagesFrom !== null
-        ? { blockKey: newMessagesKey, newFrom: newMessagesFrom }
-        : null,
-    [newMessages.inside, newMessagesKey, newMessagesFrom],
+  const { key: newMessagesKey, inside, from } = start;
+  const newMessages = useMemo<NewMessagesMarks>(
+    () => ({
+      line:
+        newMessagesKey === null || from === null
+          ? null
+          : { key: newMessagesKey, inside, from },
+      spaces,
+    }),
+    [newMessagesKey, inside, from, spaces],
   );
   const catchingUp = catchUp !== null && catchUp.runId === activeRunId;
   const settled = !threadOpening && !catchingUp;
@@ -282,6 +307,16 @@ export function useNewMessagesLine({
     runId: null,
     seq: -1,
   });
+  /** Whether the reader moved the transcript themselves since the line was first drawn. */
+  const readerMovedRef = useRef(false);
+  const drawnLineRef = useRef<string | null>(null);
+  const drawnLine = from === null ? null : `${opening}:${from}`;
+  useLayoutEffect(() => {
+    if (drawnLine !== null && drawnLine !== drawnLineRef.current) {
+      drawnLineRef.current = drawnLine;
+      readerMovedRef.current = false;
+    }
+  }, [drawnLine]);
   const newestHeld = (): number =>
     items.length === 0 ? -1 : newestSeqRef.current;
   const noteSeen = useLatestCallback((): void => {
@@ -296,13 +331,9 @@ export function useNewMessagesLine({
     ) {
       return;
     }
-    const seq = isScrolledToBottom(scroller)
-      ? newestHeld()
-      : lastSeqOnScreen(scroller, items);
-    keepReadingPlace(
-      activeRunId,
-      isScrolledToBottom(scroller) ? null : readReadingPlace(scroller),
-    );
+    const atEnd = isScrolledToBottom(scroller);
+    const seq = atEnd ? newestHeld() : lastSeqOnScreen(scroller, items);
+    keepReadingPlace(activeRunId, atEnd ? null : readReadingPlace(scroller));
     if (seq < 0 || catchingUp || !isWindowWatched() || !isUncovered(scroller)) {
       return;
     }
@@ -312,6 +343,14 @@ export function useNewMessagesLine({
       seq: read.runId === activeRunId ? Math.max(read.seq, seq) : seq,
     };
     onRead(activeRunId, seq);
+    if (
+      atEnd &&
+      readerMovedRef.current &&
+      newMessagesKeyRef.current !== null &&
+      landingHeldRef.current === null
+    ) {
+      moveNewFrom(seq);
+    }
   }, []);
   const [seenMeter] = useState(() =>
     createSeenMeter(() => noteSeen(), SEEN_SETTLE_MS),
@@ -343,11 +382,13 @@ export function useNewMessagesLine({
     const scroller = transcriptEndRef.current?.parentElement;
     placeRef.current =
       settlingRef.current ?? (scroller ? readReadingPlace(scroller) : null);
+    const inView = scroller ? placesInView(scroller, newMessages) : NO_SPACES;
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
       return {
         opening,
         seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
+        spaces: inView,
       };
     });
   }, []);
@@ -366,8 +407,9 @@ export function useNewMessagesLine({
       pendingFromRef.current = null;
     }
     if (live && isOwnMessageRow(row)) {
+      const stood = newMessagesKeyRef.current !== null;
       newMessagesKeyRef.current = null;
-      if (!followingRef.current) {
+      if (stood || !followingRef.current) {
         moveNewFrom(row.seq);
         return;
       }
@@ -378,7 +420,7 @@ export function useNewMessagesLine({
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
       return held?.opening === opening && held.seq !== null
-        ? { opening, seq: Math.max(held.seq, row.seq) }
+        ? { ...held, seq: Math.max(held.seq, row.seq) }
         : held;
     });
   };
@@ -456,31 +498,6 @@ export function useNewMessagesLine({
       armLandOnNew();
     }
   }, [activeRunId, armLandOnNew]);
-  /** Whether the reader moved the transcript themselves since its newest rows landed. */
-  const readerMovedRef = useRef(false);
-  useEffect(() => {
-    readerMovedRef.current = false;
-  }, [newestSeq, activeRunId]);
-  /** A line the reader scrolled past to the end is read: it goes, and the text under them stays put. */
-  const dropReadLine = useLatestCallback((): void => {
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (
-      !readerMovedRef.current ||
-      newMessagesKeyRef.current === null ||
-      !scroller ||
-      !shownRef.current ||
-      threadOpeningRef.current ||
-      landingHeldRef.current !== null ||
-      settlingRef.current !== null ||
-      !isScrolledToBottom(scroller)
-    ) {
-      return;
-    }
-    const offset = newMessagesLineOffset(scroller);
-    if (offset !== null && offset < 0) {
-      moveNewFrom(newestSeqRef.current);
-    }
-  }, []);
   useEffect(() => {
     if (followingRef.current) {
       noteSeen();
@@ -495,8 +512,22 @@ export function useNewMessagesLine({
   }, [catchingUp, noteSeen]);
   /**
    * Another device read further than this window did: "new" starts past what
-   * it read, however late the news lands, and the text here stays put.
+   * it read, however late the news lands. A line that would come into view
+   * stays where it stands until nothing is new, since drawing it there would
+   * move the rows around it.
    */
+  const followOtherDevice = useLatestCallback((seq: number): void => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (
+      scroller &&
+      landingHeldRef.current === null &&
+      lastSeqOnScreen(scroller, items) > seq &&
+      firstNewEntry(transcriptEntries, seq, false) !== null
+    ) {
+      return;
+    }
+    moveNewFrom(seq);
+  }, []);
   useEffect(() => {
     const { runId, seq } = readHereRef.current;
     if (
@@ -505,21 +536,18 @@ export function useNewMessagesLine({
       readThrough !== null &&
       readThrough > Math.max(newFrom ?? -1, runId === activeRunId ? seq : -1)
     ) {
-      moveNewFrom(readThrough);
+      followOtherDevice(readThrough);
     }
-  }, [activeRunId, threadOpening, readThrough, newFrom, moveNewFrom]);
+  }, [activeRunId, threadOpening, readThrough, newFrom, followOtherDevice]);
   useEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (!scroller || activeRunId === null) {
       return;
     }
     const meter = seenMeterRef.current;
-    const onScroll = (): void => {
-      dropReadLine();
-      meter.schedule();
-    };
-    const onReaderMove = (): void => {
+    onReaderMoveRef.current = () => {
       readerMovedRef.current = true;
+      meter.schedule();
     };
     const onPress = (): void => {
       meter.cancel();
@@ -533,10 +561,7 @@ export function useNewMessagesLine({
         meter.flush();
       }
     };
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    for (const kind of READER_MOVES) {
-      scroller.addEventListener(kind, onReaderMove, { passive: true });
-    }
+    scroller.addEventListener('scroll', meter.schedule, { passive: true });
     window.addEventListener('pointerdown', onPress, { capture: true });
     window.addEventListener('keydown', onKey, { capture: true });
     for (const kind of MAY_UNCOVER) {
@@ -546,10 +571,8 @@ export function useNewMessagesLine({
       });
     }
     return () => {
-      scroller.removeEventListener('scroll', onScroll);
-      for (const kind of READER_MOVES) {
-        scroller.removeEventListener(kind, onReaderMove);
-      }
+      onReaderMoveRef.current = () => {};
+      scroller.removeEventListener('scroll', meter.schedule);
       window.removeEventListener('pointerdown', onPress, { capture: true });
       window.removeEventListener('keydown', onKey, { capture: true });
       for (const kind of MAY_UNCOVER) {
@@ -557,7 +580,7 @@ export function useNewMessagesLine({
       }
       meter.cancel();
     };
-  }, [activeRunId, threadOpening, dropReadLine, noteSeen]);
+  }, [activeRunId, threadOpening, noteSeen]);
   // A layout cleanup, as the hold's: the thread left is written before the
   // next thread's landing notes what it shows.
   useLayoutEffect(() => {
@@ -663,9 +686,7 @@ export function useNewMessagesLine({
     }
   }, [readFrom, returnTick]);
   return {
-    newMessagesKey,
-    insideBlock: newMessages.inside,
-    newMessagesInside,
+    newMessages,
     landOnNewMessages,
     syncShown,
   };

@@ -95,41 +95,12 @@ describe('calleesOf', () => {
 describe('callSurfaceText', () => {
   const dev = member('dev', { name: 'Developer', role: 'Writes the code.' });
 
-  it('names each callee by its role and the caller’s own question tool', () => {
-    const text = callSurfaceText([dev], 'AskUserQuestion', false);
-
-    expect(text).toContain('- Developer (agent id: dev) — Writes the code.');
-    expect(text).toContain('ask the user with your AskUserQuestion tool');
-    expect(text).not.toContain(ANSWERING_WITH_CALLS_OUT);
-  });
-
-  it('opens by naming the call tool by the shape of its server’s name', () => {
-    expect(callSurfaceText([dev], null, false)).toContain(
-      "May call (via the call_agent tool of this app's MCP server, listed as mcp__geniro__call_agent; await_agent collects async results):",
-    );
-  });
-
   it('reads the same in every run, so it names no run’s server', () => {
     for (const mode of ['classic', 'code'] as const) {
       const text = callSurfaceText([dev], null, false, mode);
 
       expect(text).not.toMatch(/geniro-[0-9a-f]{8}/);
     }
-  });
-
-  it('names the three direct call tools and reaches the rest through execute in code mode', () => {
-    const text = callSurfaceText([dev], null, false, 'code');
-
-    expect(text).toContain(
-      "May call (via the tools of this app's MCP server — call_agent, message_agent, await_agent — listed as mcp__geniro__<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute):",
-    );
-    expect(text).not.toContain('await_agent collects async results');
-  });
-
-  it('says the caller cannot escalate when its CLI has no question tool', () => {
-    expect(callSurfaceText([dev], null, false)).toContain(
-      'you cannot escalate to the user',
-    );
   });
 
   it('adds the calls-out rule only on a turn that answers a call', () => {

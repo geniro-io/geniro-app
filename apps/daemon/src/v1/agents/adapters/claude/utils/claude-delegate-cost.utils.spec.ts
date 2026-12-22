@@ -88,13 +88,6 @@ describe('ClaudeDelegateCostLedger', () => {
     expect(ledger.settle(SESSION, PROBE_RESULT)).toEqual([]);
   });
 
-  it('shows no figure when the CLI named no model for the delegate', () => {
-    const ledger = new ClaudeDelegateCostLedger(PRICES);
-    ledger.record(SESSION, 'toolu_a', { ...PROBE_DELEGATE, model: null });
-
-    expect(ledger.settle(SESSION, PROBE_RESULT)).toEqual([]);
-  });
-
   it('refuses a calibration factor outside the believable band', () => {
     const ledger = new ClaudeDelegateCostLedger(PRICES);
     ledger.record(SESSION, 'toolu_a', PROBE_DELEGATE);

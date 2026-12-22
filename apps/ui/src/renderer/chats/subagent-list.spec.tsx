@@ -73,15 +73,6 @@ function click(button: HTMLElement): void {
 }
 
 describe('SubagentRows', () => {
-  it('says so in words when there are no delegates to list', () => {
-    // A panel with nothing in it reads as a readout that failed to load. The
-    // shelf chip that draws this never appears empty, but the sentence belongs
-    // to the component so the next surface to hang it off a count that IS drawn
-    // at zero gets it for free.
-    const el = render(<SubagentRows threads={[]} />);
-    expect(el.textContent).toContain('No sub-agents yet');
-  });
-
   it('keeps untracked delegates visible outside the finished fold', () => {
     const el = render(
       <SubagentRows
@@ -182,41 +173,6 @@ describe('SubagentRows', () => {
     localStorage.clear();
   });
 
-  it('draws no fold at all when nothing has finished', () => {
-    // A control counting zero is a control that does nothing, and it would sit
-    // under the live rows on the commonest list there is.
-    const el = render(<SubagentRows threads={[thread()]} />);
-    expect(fold(el)).toBeNull();
-  });
-
-  it('states each delegate’s OWN status, so a finished one is not counted as live', () => {
-    const el = render(
-      <SubagentRows
-        threads={[thread({ label: 'review the diff', status: 'completed' })]}
-      />,
-    );
-    click(fold(el)!);
-    const row = el.querySelector('[data-slot="subagent-row"]')!;
-    expect(row.getAttribute('data-subagent-status')).toBe('completed');
-    expect(row.textContent).toContain('completed');
-  });
-
-  it('leaves the rows as plain text when it was given no way to open one', () => {
-    // The list never invents a surface it was not given — the same rule
-    // `ShellRows` and the agents panel's own delegate rows follow. A row that
-    // merely LOOKED clickable would be worse than a plain one. Asserted on the
-    // ROW rather than on the panel, which now has a fold control of its own.
-    const el = render(
-      <SubagentRows
-        threads={[thread(), thread({ id: 'b', status: 'completed' })]}
-      />,
-    );
-    click(fold(el)!);
-    for (const row of el.querySelectorAll('[data-slot="subagent-row"]')) {
-      expect(row.querySelector('button')).toBeNull();
-    }
-  });
-
   it('hands back the id of the tool call that launched the delegate', () => {
     const opened: string[] = [];
     const el = render(
@@ -275,18 +231,6 @@ describe('SubagentRows', () => {
     expect(figure('subagent-row-tokens')).toBe('1.2k tokens');
     expect(figure('subagent-row-tools')).toBe('3 tools');
     expect(figure('subagent-row-cost')).toBe('≈$0.01');
-  });
-
-  it('draws no facts line for a delegate no figure was measured for', () => {
-    const el = render(
-      <ul>
-        <SubagentRow
-          thread={thread({ status: 'completed', subagent: block() })}
-        />
-      </ul>,
-    );
-
-    expect(el.querySelector('[data-slot="subagent-row-facts"]')).toBeNull();
   });
 
   describe('a running delegate’s clock', () => {

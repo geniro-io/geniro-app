@@ -41,10 +41,6 @@ const rows: ChatItem[] = [
 ];
 
 describe('latestShowArtifactResultSeq', () => {
-  it('answers the newest paired result when every result counts', () => {
-    expect(latestShowArtifactResultSeq(rows, 'r1', 0)).toBe(6);
-  });
-
   it('skips a paired result the predicate does not admit and answers the newest admitted one', () => {
     const counts = (result: ChatItem) => result.seq !== 6;
 

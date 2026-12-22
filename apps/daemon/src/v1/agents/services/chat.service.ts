@@ -9565,6 +9565,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // the run that was lost to holding one.
         (event, respond) =>
           this.raiseHeldApproval(runId, adapter, event, respond),
+        (session) => {
+          owningSession = session;
+        },
       );
       owningSession = this.sessions.peek(runId);
       this.registry.register(runId, handle);

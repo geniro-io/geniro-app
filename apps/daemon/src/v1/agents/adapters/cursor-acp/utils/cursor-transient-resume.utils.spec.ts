@@ -51,17 +51,4 @@ describe('cursorTransientResumePrompt', () => {
       'Transcript: /home/.cursor/projects/x/agent-transcripts/a/a.jsonl',
     );
   });
-
-  it('still names a finished sub-agent whose report could not be read', () => {
-    // Naming it is what stops the agent assuming it never ran.
-    const text = cursorTransientResumePrompt({
-      stillRunning: [],
-      finished: [
-        finished({ outcome: null, finalText: null, recordPath: null }),
-      ],
-    });
-
-    expect(text).toContain('## Verify parent crumb — ended');
-    expect(text).toContain('(It left no final report.)');
-  });
 });

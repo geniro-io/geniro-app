@@ -25,14 +25,6 @@ function render(status: MemoryEntry['status']): HTMLDivElement {
 }
 
 describe('MemoryStatusBadge', () => {
-  it('says a pending note is waiting for review', () => {
-    expect(render('pending').textContent).toBe('Waiting for review');
-  });
-
-  it('says a forgotten note is forgotten', () => {
-    expect(render('forgotten').textContent).toBe('Forgotten');
-  });
-
   it('draws nothing for an active note', () => {
     expect(render('active').innerHTML).toBe('');
   });

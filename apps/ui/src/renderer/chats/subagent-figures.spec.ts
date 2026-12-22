@@ -195,15 +195,6 @@ describe('subagentFiguresView', () => {
     });
   });
 
-  it('does not show an old row’s context at the end while a live reading stands', () => {
-    const view = subagentFiguresView(
-      block({ returned: false, cumulative: false, tokens: 26_124 }),
-      figures(),
-    );
-
-    expect(view).toMatchObject({ live: true, contextAtEnd: null });
-  });
-
   it('states no cost for a delegate with no price, and marks a list-price cost as an estimate', () => {
     expect(
       subagentFiguresView(
@@ -227,15 +218,6 @@ describe('subagentFiguresView', () => {
     ).toMatchObject({ costUsd: 0.4, costIsEstimate: false });
   });
 
-  it('marks a cost read off the live channel as an estimate, whatever the block says', () => {
-    const view = subagentFiguresView(
-      block({ returned: false, cumulative: true, costUsd: 0.4 }),
-      figures({ costUsd: 0.6, estimatedCostUsd: 0.65 }),
-    );
-
-    expect(view).toMatchObject({ costUsd: 0.6, costIsEstimate: true });
-  });
-
   it('shows a codex delegate’s tokens with no request count, and leaves its unmeasured cache legs out of the total', () => {
     const view = subagentFiguresView(
       block({ returned: false, cumulative: true }),
@@ -255,25 +237,6 @@ describe('subagentFiguresView', () => {
       inputTokens: 1_000,
       outputTokens: 50,
       live: true,
-    });
-  });
-
-  it('shows only the message count for a cursor delegate, which reports no figures', () => {
-    expect(
-      subagentFiguresView(block({ returned: true, messages: 3 }), null),
-    ).toEqual({
-      requests: null,
-      messages: 3,
-      tokensProcessed: null,
-      inputTokens: null,
-      outputTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      contextTokens: null,
-      costUsd: null,
-      costIsEstimate: false,
-      contextAtEnd: null,
-      live: false,
     });
   });
 

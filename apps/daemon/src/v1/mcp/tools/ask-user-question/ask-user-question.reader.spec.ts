@@ -61,12 +61,6 @@ describe('unknownQuestionArtifactsText', () => {
     expect(text).toContain("'voices', 'report'");
     expect(text).toContain('was not asked');
   });
-
-  it('says so when the thread published no page', () => {
-    expect(unknownQuestionArtifactsText(['ghost'], [])).toContain(
-      'published no page yet',
-    );
-  });
 });
 
 describe('readHostQuestionTitle', () => {

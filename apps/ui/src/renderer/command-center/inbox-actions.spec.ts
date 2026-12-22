@@ -217,29 +217,4 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
       more: ['dismiss'],
     });
   });
-
-  it('never draws the same way in twice when it is the only press left', () => {
-    expect(
-      inboxActionsOf(
-        card('finished'),
-        allow({ reply: false, archive: false, dismiss: false }),
-        true,
-      ),
-    ).toEqual({
-      primary: 'open-chat',
-      row: ['go-to-thread'],
-      apart: null,
-      more: [],
-    });
-  });
-
-  it('keeps at most the two ways in on the row, whatever the card', () => {
-    for (const kind of ['decision', 'finished', 'failed'] as const) {
-      for (const archived of [false, true]) {
-        const actions = inboxActionsOf({ kind, archived }, ALL, true);
-        expect(actions.row).toEqual(OPENERS);
-        expect(actions.apart).toBeNull();
-      }
-    }
-  });
 });

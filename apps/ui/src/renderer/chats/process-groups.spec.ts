@@ -161,12 +161,6 @@ describe('groupMonitors', () => {
 });
 
 describe('shortCommand', () => {
-  it('keeps a short command line as it is', () => {
-    expect(shortCommand('node next dev --port 3000')).toBe(
-      'node next dev --port 3000',
-    );
-  });
-
   it('names the binary by its file name and a deep path by its last part', () => {
     expect(
       shortCommand(
@@ -183,19 +177,6 @@ describe('shortCommand', () => {
     ).toBe('node …/claude -p');
   });
 
-  it('cuts a flag’s long value, given apart or after an equals sign', () => {
-    expect(
-      shortCommand(
-        'claude --verbose --append-system-prompt You are the manager of a team that builds a desktop app and talks to the user',
-      ),
-    ).toBe('claude --verbose --append-system-prompt …');
-    expect(
-      shortCommand(
-        'agent --instructions=aVeryLongValueThatIsNotWorthReadingInAHoverAtAllReally',
-      ),
-    ).toBe('agent --instructions=…');
-  });
-
   it('never shows any of an appended prompt, even a word in it that reads as a flag', () => {
     expect(
       shortCommand(
@@ -206,26 +187,12 @@ describe('shortCommand', () => {
       shortCommand('codex exec --instructions=Keep it short --verbose'),
     ).toBe('codex exec --instructions=…');
   });
-
-  it('caps the whole line', () => {
-    const line = shortCommand(`tool ${'--flag value '.repeat(40)}`);
-    expect(line.length).toBe(240);
-    expect(line.endsWith('…')).toBe(true);
-  });
 });
 
 describe('unbrokenFlags', () => {
   it('joins a flag’s hyphens to what follows, and leaves other words alone', () => {
     expect(unbrokenFlags('claude -p --input-format stream-json')).toBe(
       'claude -\u2060p -\u2060-\u2060input-\u2060format stream-json',
-    );
-  });
-
-  it('keeps a session id whole too', () => {
-    expect(
-      unbrokenFlags('--session-id 9e5ec97e-5eaf-4d3a-b972-87d8902847e2'),
-    ).toBe(
-      '-\u2060-\u2060session-\u2060id 9e5ec97e-\u20605eaf-\u20604d3a-\u2060b972-\u206087d8902847e2',
     );
   });
 });

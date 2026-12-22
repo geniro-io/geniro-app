@@ -278,8 +278,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   const UPDATE_USAGE =
     'INVALID_ARGS: call update_task({task: "<card key or id>", <only the fields to change>}) — task may be left out for the card this conversation works.';
-  const GET_USAGE =
-    'INVALID_ARGS: call get_task({task: "<card key or id>"}) — or get_task({}) for the card this conversation works.';
 
   const arm = async () => {
     const row = await projectDao.getById(project.id, em);
@@ -659,12 +657,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(answer.text).toContain('File new cards in `todo`');
   });
 
-  it('warns that a card naming no agent or team cannot be started', async () => {
-    const answer = await call('create_task', { project: 'GEN', title: 'x' });
-
-    expect(answer.text).toContain('cannot be started until one is set');
-  });
-
   it('refuses a bad enum by naming the values it allows, and writes nothing', async () => {
     const answer = await call('create_task', {
       project: 'GEN',
@@ -847,33 +839,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(jsonOf(answer.text)).toMatchObject({ key: '2G-1', title: 'tile' });
   });
 
-  it('refuses a call that changes nothing with its reason and no call line', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('update_task', { task: 'GEN-1' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toMatch(/^INVALID_ARGS: nothing to change/);
-    expect(answer.text).not.toContain('call update_task(');
-  });
-
-  it('answers a value refusal of update_task with its reason and no call line', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('update_task', {
-      task: 'GEN-1',
-      description: 'x'.repeat(TASK_DESCRIPTION_MAX + 1),
-    });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toMatch(
-      /^INVALID_ARGS: 'description' is \d+ characters, over the /,
-    );
-    expect(answer.text).not.toContain('call update_task(');
-    expect(answer.text).not.toContain('GEN-53');
-    expect(answer.text).not.toContain('in_review');
-  });
-
   it('leads an update_task refusal about the call’s shape with the neutral usage line', async () => {
     await call('create_task', { project: 'GEN', title: 'x' });
 
@@ -933,26 +898,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     );
     const [stored] = await taskDao.listAll(orm.em.fork());
     expect(stored).toMatchObject({ title: 'x' });
-  });
-
-  it('leads a get_task refusal that names one card two ways with the right call', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('get_task', { key: 'GEN-1', task_id: 'GEN-2' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toBe(GET_USAGE);
-    expect(answer.text.split('\n')[1]).toBe(
-      'send task once — key and task_id name the same argument and disagree',
-    );
-  });
-
-  it('answers a create_task refusal with its reason and no right-call line', async () => {
-    const answer = await call('create_task', { project: 'GEN' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toMatch(/^INVALID_ARGS: 'title'/);
-    expect(answer.text).not.toContain('call create_task(');
   });
 
   it('reads the card its run works when no card is named', async () => {

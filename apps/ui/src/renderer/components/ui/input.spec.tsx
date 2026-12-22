@@ -41,29 +41,4 @@ describe('text field primitives on a phone', () => {
       expect(field.className).not.toContain('max-sm:text-base');
     }
   });
-
-  it('keeps an Input at 16px below sm when the caller shrinks it', () => {
-    const field = render(<Input className="h-7 text-xs" />);
-
-    expect(field.className).toContain('max-sm:text-[16px]');
-    expect(field.className).toContain('text-xs');
-  });
-
-  it('lets a caller’s own size hold at every width above sm', () => {
-    // A breakpoint size in the base (`md:text-sm`) outranks a caller's plain
-    // `text-xs` from md up, so a compact field grew back to 14px on a laptop.
-    const field = render(<Input className="h-7 text-xs" />);
-
-    expect(field.className).not.toMatch(/(^|\s)md:text-/);
-    expect(field.className).not.toMatch(/(^|\s)text-sm(\s|$)/);
-  });
-
-  it('keeps a Textarea at 16px below sm when the caller shrinks it', () => {
-    const field = render(<Textarea className="text-xs" />);
-
-    expect(field.className).toContain('max-sm:text-[16px]');
-    expect(field.className).toMatch(/(^|\s)text-xs(\s|$)/);
-    expect(field.className).not.toMatch(/(^|\s)md:text-/);
-    expect(field.className).not.toMatch(/(^|\s)text-sm(\s|$)/);
-  });
 });

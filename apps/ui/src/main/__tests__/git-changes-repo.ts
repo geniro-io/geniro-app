@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { shellQuote } from '../../shared/shell-quote';
+
 export function makeRepoDir(): string {
   return mkdtempSync(join(tmpdir(), 'geniro-changes-'));
 }
@@ -54,6 +56,39 @@ export interface GitShim {
 }
 
 /**
+ * Runs `body` with a shell script as the first `git` on PATH. The script reaches
+ * the git behind it as `realGit`, under the PATH without the script: that git may
+ * be a wrapper that looks up the next `git` on PATH, as Geniro's kill guard does.
+ */
+export async function withFakeGit<T>(
+  script: (bin: string, realGit: string) => string[],
+  body: (bin: string) => Promise<T>,
+): Promise<T> {
+  const bin = mkdtempSync(join(tmpdir(), 'geniro-git-shim-'));
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], {
+    encoding: 'utf8',
+  }).trim();
+  const path = process.env.PATH ?? '';
+  writeFileSync(
+    join(bin, 'git'),
+    [
+      '#!/bin/sh',
+      `PATH=${shellQuote(path)}`,
+      ...script(bin, shellQuote(realGit)),
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    return await body(bin);
+  } finally {
+    process.env.PATH = path;
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+/**
  * Runs `body` with a `git` ahead of the real one on PATH that logs each call,
  * and holds a tracked `git diff` for `holdDiffSeconds` so that overlapping
  * reads overlap measurably.
@@ -62,14 +97,8 @@ export async function withGitShim<T>(
   body: (shim: GitShim) => Promise<T>,
   holdDiffSeconds = 0,
 ): Promise<T> {
-  const bin = mkdtempSync(join(tmpdir(), 'geniro-git-shim-'));
-  const realGit = execFileSync('sh', ['-c', 'command -v git'], {
-    encoding: 'utf8',
-  }).trim();
-  writeFileSync(
-    join(bin, 'git'),
-    [
-      '#!/bin/sh',
+  return withFakeGit(
+    (bin, realGit) => [
       `dir="${bin}"`,
       'echo "$*" >> "$dir/calls.log"',
       'tracked=',
@@ -80,32 +109,27 @@ export async function withGitShim<T>(
       '  : > "$dir/live.$$"',
       '  ls "$dir" | grep -c "^live[.]" >> "$dir/peak.log"',
       `  sleep ${holdDiffSeconds}`,
-      `  "${realGit}" "$@"`,
+      `  ${realGit} "$@"`,
       '  status=$?',
       '  rm -f "$dir/live.$$"',
       '  exit $status',
       'fi',
-      `exec "${realGit}" "$@"`,
-      '',
-    ].join('\n'),
-    { mode: 0o755 },
+      `exec ${realGit} "$@"`,
+    ],
+    (bin) => {
+      const read = (name: string): string[] => {
+        try {
+          return readFileSync(join(bin, name), 'utf8')
+            .split('\n')
+            .filter(Boolean);
+        } catch {
+          return [];
+        }
+      };
+      return body({
+        calls: () => read('calls.log'),
+        peakDiffs: () => Math.max(0, ...read('peak.log').map(Number)),
+      });
+    },
   );
-  const read = (name: string): string[] => {
-    try {
-      return readFileSync(join(bin, name), 'utf8').split('\n').filter(Boolean);
-    } catch {
-      return [];
-    }
-  };
-  const path = process.env.PATH;
-  process.env.PATH = `${bin}:${path ?? ''}`;
-  try {
-    return await body({
-      calls: () => read('calls.log'),
-      peakDiffs: () => Math.max(0, ...read('peak.log').map(Number)),
-    });
-  } finally {
-    process.env.PATH = path;
-    rmSync(bin, { recursive: true, force: true });
-  }
 }

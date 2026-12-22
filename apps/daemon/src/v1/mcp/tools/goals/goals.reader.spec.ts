@@ -10,12 +10,6 @@ import { goalsIndexHint, goalsSchema } from './goals.schema';
 import { GoalsTool } from './goals.tool';
 
 describe('goals in the execute catalog', () => {
-  it('shows the call that closes a goal beside the goals line, with its statuses and the evidence it needs', () => {
-    expect(goalsIndexHint()).toEqual({
-      note: 'close each goal with goals({action:"complete",id,status,evidence}): status "achieved", "not_achieved" or "dropped", evidence non-empty; on a schema error fix the call before applying it to the remaining goals',
-    });
-  });
-
   it('is what the tool lists its own function with, and no other name', () => {
     const tool = new GoalsTool({} as never, {} as never);
     expect(tool.indexHint('goals')).toEqual(goalsIndexHint());

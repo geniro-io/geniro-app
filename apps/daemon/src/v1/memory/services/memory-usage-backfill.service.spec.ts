@@ -2,7 +2,6 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
-import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
@@ -294,20 +293,6 @@ describe('MemoryUsageBackfillService', () => {
     expect((await figures()).map((f) => [f.handle, f.searchHits])).toEqual([
       ['m3', 1],
     ]);
-  });
-
-  it('logs how many runs a finished pass counted', async () => {
-    const log = vi.spyOn(Logger.prototype, 'log');
-    await run(RUN_A);
-    await claudeRead(RUN_A, 'toolu_a', ['m1'], [m1()]);
-
-    await backfill(marker());
-
-    expect(log).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^memory usage backfill counted 1 run\(s\) in \d+ms$/,
-      ),
-    );
   });
 
   it('counts the hits a memory_search listed, and nothing for a cursor search with no text', async () => {

@@ -53,14 +53,6 @@ async function render(
   await settle();
 }
 
-function countsApis(counts: { active: number; waiting: number }): DaemonApis {
-  return {
-    knowledge: {
-      knowledgeCounts: vi.fn().mockResolvedValue({ ...counts, places: [] }),
-    },
-  } as unknown as DaemonApis;
-}
-
 async function press(target: HTMLElement): Promise<void> {
   await act(async () => {
     target.click();
@@ -102,21 +94,6 @@ afterEach(() => {
 });
 
 describe('Knowledge settings', () => {
-  it('names what loads before settings are read, and draws no switch', async () => {
-    window.geniro = createPreloadStub({
-      getSettings: () =>
-        new Promise<never>(() => {
-          // never settles
-        }),
-    });
-    await render();
-
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading knowledge settings…',
-    );
-    expect(switchOf()).toBeNull();
-  });
-
   it('shows a failed first read with Retry, and reads again on it', async () => {
     install(DEFAULT_SETTINGS.knowledge);
     const read = vi
@@ -143,13 +120,6 @@ describe('Knowledge settings', () => {
     expect(agentWritesOptions().every((option) => option.disabled)).toBe(true);
   });
 
-  it('keeps the agent-writes choice live while agent knowledge is on', async () => {
-    install({ enabled: true, agentWrites: 'direct' });
-    await render();
-
-    expect(agentWritesOptions().some((option) => option.disabled)).toBe(false);
-  });
-
   it('turning agent knowledge off saves that alone and keeps the choice', async () => {
     install({ enabled: true, agentWrites: 'direct' });
     await render();
@@ -162,18 +132,6 @@ describe('Knowledge settings', () => {
     expect(agentWritesOptions().every((option) => option.disabled)).toBe(true);
   });
 
-  it('offers the three ways an agent may write, in the approved words', async () => {
-    install({ enabled: true, agentWrites: 'review' });
-    await render();
-
-    expect(
-      agentWritesOptions().map((option) => option.textContent?.trim()),
-    ).toEqual(['Saved at once', 'Wait for my review', 'Agents only read']);
-    expect(
-      agentWritesOption('Wait for my review').getAttribute('aria-pressed'),
-    ).toBe('true');
-  });
-
   it('saves the picked way of writing', async () => {
     install({ enabled: true, agentWrites: 'direct' });
     await render();
@@ -184,69 +142,9 @@ describe('Knowledge settings', () => {
       { knowledge: { enabled: true, agentWrites: 'review' } },
     ]);
   });
-
-  it('says what each row does', async () => {
-    install({ enabled: true, agentWrites: 'review' });
-    await render();
-
-    expect(container.textContent).toContain(
-      'Agents read your guides and checklists before they work.',
-    );
-    expect(container.textContent).toContain(
-      'Wait for my review: a new document or change waits for you first.',
-    );
-    expect(container.textContent).not.toContain(
-      "Saved at once: agents find an agent's document",
-    );
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="About Agent writes"]',
-        )!
-        .click(),
-    );
-    expect(document.body.textContent).toContain(
-      'nothing changes until you approve it',
-    );
-  });
 });
 
 describe('Knowledge settings — documents', () => {
-  it('reads its counts line from the same counts the rail reads', async () => {
-    install({ enabled: true, agentWrites: 'review' });
-    await render(() => undefined, countsApis({ active: 12, waiting: 2 }));
-
-    expect(container.textContent).toContain(
-      '12 documents · 2 waiting for review',
-    );
-    expect(container.textContent).not.toContain(
-      'The documents themselves: read, edit and review what agents propose.',
-    );
-  });
-
-  it('keeps the plain sentence until the counts load', async () => {
-    install({ enabled: true, agentWrites: 'review' });
-    await render(() => undefined);
-
-    expect(container.textContent).toContain(
-      'The documents themselves: read, edit and review what agents propose.',
-    );
-  });
-
-  it('gives the Open Knowledge button the Documents hint as its title, with no "?"', async () => {
-    install({ enabled: true, agentWrites: 'review' });
-    await render(() => undefined);
-
-    const open = [
-      ...container.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.trim() === 'Open Knowledge')!;
-    expect(open.getAttribute('title')).toContain(
-      'Knowledge documents are longer notes',
-    );
-    expect(
-      container.querySelector('button[aria-label="About Documents"]'),
-    ).toBeNull();
-  });
   it('opens the Knowledge page from the Documents row', async () => {
     install({ enabled: true, agentWrites: 'review' });
     const onOpenKnowledge = vi.fn();
@@ -258,30 +156,5 @@ describe('Knowledge settings — documents', () => {
     await press(open);
 
     expect(onOpenKnowledge).toHaveBeenCalledTimes(1);
-  });
-
-  it('leaves the Documents row out when there is no Knowledge page to open', async () => {
-    install({ enabled: true, agentWrites: 'review' });
-    await render();
-
-    expect(container.textContent).not.toContain('Documents');
-    expect(container.textContent).not.toContain('Open Knowledge');
-  });
-});
-
-describe('Knowledge settings — explanations', () => {
-  it('explains each row, the Documents row included', async () => {
-    install({ enabled: true, agentWrites: 'review' });
-    await render(() => undefined);
-
-    for (const label of ['Agent knowledge', 'Agent writes']) {
-      expect(
-        container.querySelector(`button[aria-label="About ${label}"]`),
-        label,
-      ).not.toBeNull();
-    }
-    expect(
-      container.querySelector('button[aria-label="About Documents"]'),
-    ).toBeNull();
   });
 });

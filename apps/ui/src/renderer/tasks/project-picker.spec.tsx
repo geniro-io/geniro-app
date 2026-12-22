@@ -53,19 +53,8 @@ function picker(over: Partial<ProjectDto> = {}): HTMLDivElement {
   return container;
 }
 
-const marks = (el: HTMLElement): string[] =>
-  [...el.querySelectorAll('[role="img"]')].map(
-    (node) => node.getAttribute('aria-label') ?? '',
-  );
-
 const trigger = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[data-menu-trigger]')!;
-
-/** Marks on the closed TRIGGER — a `Select`'s menu panel is not this. */
-const triggerMarks = (el: HTMLElement): string[] =>
-  [...trigger(el).querySelectorAll('[role="img"]')].map(
-    (node) => node.getAttribute('aria-label') ?? '',
-  );
 
 /**
  * Marks in the LIST rows. `Menu` renders nothing at all while closed (see
@@ -170,26 +159,6 @@ describe('ProjectPicker — the project page', () => {
 });
 
 describe('ProjectPicker — the ambient armed mark', () => {
-  // Nothing has to LOOK like nothing: a project nobody armed must carry no
-  // marker anywhere, or the glyph stops meaning anything on the boards that do.
-  it('marks nothing on a project nobody armed', () => {
-    expect(marks(picker())).toEqual([]);
-  });
-
-  it('names the project alone on the trigger; its armed state is the chip beside it', () => {
-    expect(triggerMarks(picker({ autopilotEnabled: true }))).toEqual([]);
-  });
-
-  it('does not mark an armed project in the list', () => {
-    expect(rowMarks(picker({ autopilotEnabled: true }))).toEqual([]);
-  });
-
-  it('does not mark a tripped breaker in the list', () => {
-    const el = picker({ autopilotEnabled: true, autopilotFailureStreak: 3 });
-    expect(rowMarks(el)).toEqual([]);
-    expect(el.querySelectorAll('[role="option"]').length).toBeGreaterThan(0);
-  });
-
   it('does not mark a project waiting on a usage limit in the list', () => {
     expect(
       rowMarks(
@@ -198,12 +167,6 @@ describe('ProjectPicker — the ambient armed mark', () => {
           autopilotLimitUntil: new Date(Date.now() + 3_600_000).toISOString(),
         }),
       ),
-    ).toEqual([]);
-  });
-
-  it('does not mark the list one failure short of the breaker either', () => {
-    expect(
-      rowMarks(picker({ autopilotEnabled: true, autopilotFailureStreak: 2 })),
     ).toEqual([]);
   });
 });

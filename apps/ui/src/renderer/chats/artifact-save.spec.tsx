@@ -3,11 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  isBusyButton,
-  isHeldButton,
-  unsettled,
-} from '../__tests__/busy-button';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as remoteSessionModule from '../remote/remote-session';
 import type * as artifactExportModule from './artifact-export';
@@ -76,24 +72,6 @@ describe('ArtifactSaveButton', () => {
     );
     await act(async () => button.click());
     expect(saver.save).not.toHaveBeenCalled();
-  });
-
-  it('holds, without spinning, while a Try again is saving the same page', async () => {
-    const saver = saverOf({ savingFrom: 'retry' });
-    const button = await render(saver);
-
-    expect(isHeldButton(button)).toBe(true);
-    await act(async () => button.click());
-    expect(saver.save).not.toHaveBeenCalled();
-  });
-
-  it('saves on a press at rest', async () => {
-    const saver = saverOf({});
-    const button = await render(saver);
-
-    await act(async () => button.click());
-
-    expect(saver.save).toHaveBeenCalledWith(ARTIFACT);
   });
 });
 

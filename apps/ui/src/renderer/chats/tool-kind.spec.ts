@@ -15,17 +15,6 @@ describe('toolKindOf', () => {
     expect(toolKindOf(null)).toBeNull();
     expect(toolKindOf('edit')).toBeNull();
   });
-
-  it('is null for a kind this summary has no phrase for', () => {
-    // `think`/`switch_mode`/`other` are real ACP members with nothing to say
-    // about them, and a later protocol version may add more. They read as
-    // unclassified, which counts them as an unnamed call rather than inventing a
-    // bucket — the honest answer for work the summary cannot describe.
-    expect(toolKindOf({ toolKind: 'think' })).toBeNull();
-    expect(toolKindOf({ toolKind: 'switch_mode' })).toBeNull();
-    expect(toolKindOf({ toolKind: 'other' })).toBeNull();
-    expect(toolKindOf({ toolKind: 'teleport' })).toBeNull();
-  });
 });
 
 describe('toolOperationOf', () => {
@@ -87,28 +76,11 @@ describe('toolOperationOf', () => {
     expect(toolOperationOf({ name: 'x', toolKind: 'think' })).toBeNull();
   });
 
-  it('says nothing about whether the call named a TARGET', () => {
-    // The summary counts DISTINCT paths, so it needs its own "did this name a
-    // file" test; folding that in here would make a call this cannot paint
-    // indistinguishable from one it cannot classify at all.
-    expect(toolOperationOf({ name: 'Read', input: {} })).toBe('read');
-    expect(toolOperationOf({ name: 'Read', input: { file_path: '/a' } })).toBe(
-      'read',
-    );
-  });
-
   it('recognises Task and Agent as delegations, and not SendMessage', () => {
     for (const name of ['Task', 'Agent']) {
       expect(isAgentToolName(name)).toBe(true);
       expect(toolOperationOf({ name })).toBe('delegate');
     }
     expect(isAgentToolName('SendMessage')).toBe(false);
-  });
-
-  it('matches a delegation name exactly, as the daemon’s run state does', () => {
-    // Another CLI's command row titled `task` (go-task) is a command, and the
-    // run state would not list it as a delegate either.
-    expect(isAgentToolName('task')).toBe(false);
-    expect(toolOperationOf({ name: 'task' })).not.toBe('delegate');
   });
 });

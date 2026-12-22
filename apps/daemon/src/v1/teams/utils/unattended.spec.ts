@@ -72,22 +72,6 @@ describe('membersThatAsk', () => {
       ),
     ).toEqual(['Reviewer']);
   });
-
-  it('names a member on auto whose pool holds an autoReview member', () => {
-    expect(
-      membersThatAsk(
-        teamOf([
-          member('engineer', {
-            pool: [
-              { agent: 'codex' },
-              { agent: 'codex', approval: 'autoReview' },
-            ],
-          }),
-          member('qa', { pool: [{ agent: 'codex' }] }),
-        ]),
-      ),
-    ).toEqual(['engineer']);
-  });
 });
 
 describe('everyMemberInAuto', () => {

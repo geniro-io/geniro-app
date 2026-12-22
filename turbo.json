@@ -26,8 +26,8 @@
     // workspace's own tsconfig is where they take the type graph and the file
     // list from. The config files are inputs because a changed rule or prettier
     // option makes an unchanged file fail: ESLint takes the nearest
-    // `eslint.config.*`, a workspace's or the root's, and Prettier and
-    // EditorConfig look up from the file.
+    // `eslint.config.*`, a workspace's or the root's, oxlint likewise its own
+    // config, and Prettier and EditorConfig look up from the file.
     "lint": {
       "dependsOn": ["^build"],
       "outputs": [],
@@ -35,11 +35,15 @@
         "src/**",
         "tsconfig*.json",
         "eslint.config.*",
+        ".oxlintrc.*",
+        "oxlint.config.*",
         ".prettierrc*",
         "prettier.config.*",
         ".prettierignore",
         ".editorconfig",
         "$TURBO_ROOT$/eslint.config.*",
+        "$TURBO_ROOT$/.oxlintrc.*",
+        "$TURBO_ROOT$/oxlint.config.*",
         "$TURBO_ROOT$/.prettierrc*",
         "$TURBO_ROOT$/prettier.config.*",
         "$TURBO_ROOT$/.prettierignore",

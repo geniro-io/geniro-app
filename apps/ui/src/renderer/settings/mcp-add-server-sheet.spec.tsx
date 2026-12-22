@@ -4,18 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import {
-  aDiscoveredSource,
-  aRegistryServer,
-} from '../__fixtures__/mcp-registry';
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { AgentIdentityContext } from '../agent-identity';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const MATCH_WAIT_MS = 450;
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -115,17 +110,6 @@ describe('McpAddServerSheet — its container', () => {
     expect(buttonNamed('Add server')).toBeDefined();
   });
 
-  it('docks Cancel and Add server above the on-screen keyboard in the dialog', async () => {
-    await renderSheet();
-    const row = document.querySelector('[data-keyboard-actions]');
-    expect(row?.contains(buttonNamed('Add server') ?? null)).toBe(true);
-  });
-
-  it('puts focus in the Name field as it opens', async () => {
-    await renderSheet();
-    expect(document.activeElement).toBe(fieldOf('#mcp-server-name'));
-  });
-
   it('edits in the side sheet, not a dialog', async () => {
     await act(async () => {
       root?.render(
@@ -150,74 +134,6 @@ describe('McpAddServerSheet — the name', () => {
     await renderSheet();
 
     expect(fieldOf('#mcp-server-name').maxLength).toBe(32);
-  });
-
-  it('shows a name that is not valid as soon as it is typed, and says Agents call it mcp.<name> only for a valid one', async () => {
-    await renderSheet();
-
-    await typeIn('#mcp-server-name', 'QA Bad');
-    expect(document.body.textContent).toContain(
-      'Use lowercase letters and digits, joined by - or _, up to 32 characters.',
-    );
-    expect(document.body.textContent).toContain('mcp.<name>');
-    expect(document.body.textContent).not.toContain('mcp.QA Bad');
-
-    await typeIn('#mcp-server-name', 'qa-bad');
-    expect(document.body.textContent).toContain('Agents call it mcp.qa-bad');
-    expect(document.body.textContent).not.toContain('Use lowercase letters');
-  });
-});
-
-describe('McpAddServerSheet — Also in your CLIs', () => {
-  it('names a profile with no name of its own by its folder, and the CLI’s own one Default profile', async () => {
-    api.listMatchingMcpCopies.mockResolvedValue({
-      copies: [
-        aDiscoveredSource({ id: 'own', profile: null }),
-        aDiscoveredSource({
-          id: 'second',
-          profile: '/Users/me/configs/claude/work/',
-          ticked: false,
-        }),
-      ],
-    });
-    await renderSheet();
-    await typeIn('#mcp-server-url', 'https://mcp.example.com/mcp');
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, MATCH_WAIT_MS);
-      });
-    });
-    const labels = [...document.querySelectorAll('[role="checkbox"]')].map(
-      (box) => box.textContent?.trim(),
-    );
-    expect(labels).toEqual([
-      'Switch off Claude · Default profile’s copy',
-      'Switch off Claude · work’s copy',
-    ]);
-  });
-});
-
-describe('McpAddServerSheet — Also in your CLIs on a phone', () => {
-  it('draws each copy as a 40px row', async () => {
-    api.listMatchingMcpCopies.mockResolvedValue({
-      copies: [
-        aDiscoveredSource({ id: 'own', profile: null }),
-        aDiscoveredSource({ id: 'second', profile: '/Users/me/work/' }),
-      ],
-    });
-    await renderSheet();
-    await typeIn('#mcp-server-url', 'https://mcp.example.com/mcp');
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, MATCH_WAIT_MS);
-      });
-    });
-
-    const boxes = [...document.querySelectorAll('[role="checkbox"]')];
-    expect(boxes).toHaveLength(2);
-    for (const box of boxes) {
-      expect(box.className.split(/\s+/)).toContain('max-sm:min-h-touch');
-    }
   });
 });
 

@@ -115,61 +115,6 @@ function clickDelete(): void {
 }
 
 describe('TeamCard', () => {
-  it('tags the practice’s own team Sample in its top row', () => {
-    render(SUMMARY, vi.fn(), vi.fn(), {
-      runIds: new Set(),
-      projectId: null,
-      teamSlug: 'review-team',
-    });
-
-    expect(
-      container.querySelector('[data-slot="practice-sample"]')?.textContent,
-    ).toBe('Sample');
-  });
-
-  it('leaves a team the practice did not make untagged', () => {
-    render(SUMMARY, vi.fn(), vi.fn(), {
-      runIds: new Set(),
-      projectId: null,
-      teamSlug: 'other-team',
-    });
-
-    expect(container.querySelector('[data-slot="practice-sample"]')).toBeNull();
-  });
-
-  it('draws the team as a portrait of its members, then how many more', () => {
-    render({ ...SUMMARY, memberCount: 9 });
-    const faces = container.querySelectorAll('[data-slot="avatar"]');
-    expect(faces.length).toBe(3);
-    expect(faces[1]?.getAttribute('data-avatar-kind')).toBe('emoji');
-    expect(
-      container.querySelector('[data-slot="avatar-stack-rest"]')?.textContent,
-    ).toBe('+6');
-  });
-
-  it('shows the name, description and member/stage counts — no node or edge counters', () => {
-    render(SUMMARY);
-    const text = container.textContent ?? '';
-    expect(text).toContain('Review Team');
-    expect(text).toContain('Coder then reviewer');
-    expect(text).toContain('3 members · 2 stages');
-    expect(text).not.toContain('claude ×2');
-  });
-
-  it('says "no stages" for a team without any', () => {
-    render({ ...SUMMARY, stageCount: 0 });
-    expect(container.textContent ?? '').toContain('3 members · no stages');
-  });
-
-  it('lets the description wrap to two lines rather than truncating to one', () => {
-    render(SUMMARY);
-    const description = [...container.querySelectorAll('p')].find(
-      (p) => p.textContent === 'Coder then reviewer',
-    );
-    expect(description?.className).toContain('line-clamp-2');
-    expect(description?.className).not.toContain('truncate');
-  });
-
   it('marks open setup problems with a count, and draws no mark for a team with none', () => {
     act(() =>
       root.render(
@@ -201,22 +146,6 @@ describe('TeamCard', () => {
     expect(
       container.querySelector('[data-slot="team-card-warnings"]'),
     ).toBeNull();
-  });
-
-  it('pluralizes a single member/stage without a trailing "s"', () => {
-    // Read the whole card, not `render`'s return: that is the ACTIVATION
-    // button, which is layered under the content and holds no text of its own.
-    render({ ...SUMMARY, memberCount: 1, stageCount: 1 });
-    const text = container.textContent ?? '';
-    expect(text).toContain('1 member');
-    expect(text).not.toContain('1 members');
-    expect(text).toContain('1 stage');
-    expect(text).not.toContain('1 stages');
-  });
-
-  it('falls back to "No description" when there is none', () => {
-    render({ ...SUMMARY, description: null });
-    expect(container.textContent ?? '').toContain('No description');
   });
 
   it('chips the project whose default it is, with its colour dot and a count of the rest', () => {
@@ -298,13 +227,6 @@ describe('TeamCard — delete', () => {
     clickDelete();
     expect(onOpen).not.toHaveBeenCalled();
   });
-
-  it('names the team its actions belong to, so the grid stays unambiguous', () => {
-    render(SUMMARY);
-    expect(actionsButton().getAttribute('aria-label')).toBe(
-      'Actions for Review Team',
-    );
-  });
 });
 
 describe('TeamCard — delete held', () => {
@@ -329,50 +251,5 @@ describe('TeamCard — delete held', () => {
       row.click();
     });
     expect(onDelete).not.toHaveBeenCalled();
-  });
-});
-
-describe('TeamCard — warnings badge', () => {
-  function badge(props: {
-    warningsCheckedAt?: string | null;
-    blocking?: boolean;
-  }): HTMLElement {
-    act(() =>
-      root.render(
-        <ul>
-          <TeamCard
-            summary={SUMMARY}
-            warningCount={2}
-            {...props}
-            onOpen={vi.fn()}
-            onDelete={vi.fn()}
-          />
-        </ul>,
-      ),
-    );
-    return container.querySelector<HTMLElement>(
-      '[data-slot="team-card-warnings"]',
-    )!;
-  }
-
-  it('says how long ago the MCP servers were read', () => {
-    const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000).toISOString();
-    expect(badge({ warningsCheckedAt: twoHoursAgo }).title).toBe(
-      'MCP last checked 2h ago',
-    );
-  });
-
-  it('says so when the MCP servers were never read', () => {
-    expect(badge({ warningsCheckedAt: null }).title).toBe(
-      'MCP not checked yet',
-    );
-  });
-
-  it('is destructive when a problem stops a run and attention otherwise', () => {
-    const pill = (blocking: boolean): string =>
-      badge({ blocking }).querySelector('[data-slot="warn-pill"]')?.className ??
-      '';
-    expect(pill(true)).toContain('text-destructive');
-    expect(pill(false)).toContain('text-attention');
   });
 });

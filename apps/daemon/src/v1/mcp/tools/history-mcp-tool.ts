@@ -44,7 +44,9 @@ export abstract class HistoryMcpTool<TQuery> extends BaseMcpTool {
       return this.invalidArgs(read.error);
     }
     try {
-      return this.text(historyResultText(await this.answer(read.query)));
+      return this.noteThenJson(
+        historyResultText(await this.answer(read.query)),
+      );
     } catch (error) {
       const text = `${this.name} failed: ${error instanceof Error ? error.message : String(error)}`;
       return error instanceof BaseException

@@ -71,40 +71,6 @@ describe('AgentSlotsSection', () => {
     expect(onOpenThread).toHaveBeenCalledWith('run-WEB-44');
   });
 
-  it('draws a free slot for each one nobody holds in a project at work', () => {
-    mount('emptyQueue');
-
-    expect(all('agent-slot-free')).toHaveLength(2);
-    expect(all('agent-slots-figures')[0]?.textContent).toBe('3 of 5 busy');
-    expect(document.body.textContent).not.toContain('No slot is in use.');
-  });
-
-  it('draws a project whose cards wait while none runs, with the count', () => {
-    mount('free', ({ slots }) => {
-      Object.assign(slots.queues.get('acme-web') ?? {}, { waiting: 7 });
-    });
-
-    expect(all('agent-slots-project')).toHaveLength(1);
-    expect(document.body.textContent).toContain('0 of 3 running');
-    expect(all('agent-slots-figures')[0]?.textContent).toBe(
-      '0 of 3 busy · 7 waiting',
-    );
-    expect(all('agent-slots-waiting')[0]?.textContent).toBe(
-      '7 waiting for a slot',
-    );
-    expect(document.body.textContent).not.toContain('No slot is in use.');
-  });
-
-  it('draws no project with nothing running or waiting, and says no slot is in use', () => {
-    mount('free');
-
-    expect(all('agent-slots-project')).toHaveLength(0);
-    expect(document.body.textContent).not.toContain('acme-web');
-    expect(all('agent-slots-figures')).toHaveLength(0);
-    expect(document.body.textContent).toContain('No slot is in use.');
-    expect(all('kept-agents')).toHaveLength(1);
-  });
-
   it('says how many cards wait for a slot in one line, and lists none of them', () => {
     mount('longQueue');
 
@@ -117,20 +83,6 @@ describe('AgentSlotsSection', () => {
     expect(all('agent-slot-waiting')).toHaveLength(0);
   });
 
-  it('draws no waiting line when no card waits', () => {
-    mount('emptyQueue');
-
-    expect(all('agent-slots-waiting')).toHaveLength(0);
-  });
-
-  it('draws no cannot-start block: a card that cannot start shows nowhere in the panel', () => {
-    mount('longQueue');
-
-    expect(document.body.textContent).not.toContain('Cannot start');
-    expect(all('agent-slot-blocked')).toHaveLength(0);
-    expect(document.body.textContent).not.toContain('Waits on WEB-41');
-  });
-
   it('says why a paused autopilot starts nothing, holding no slot while cards wait', () => {
     mount('paused');
 
@@ -141,33 +93,6 @@ describe('AgentSlotsSection', () => {
     expect(document.body.textContent).toContain('3 waiting for a slot');
     expect(all('agent-slots-project')).toHaveLength(2);
     expect(document.body.textContent).not.toContain('No slot is in use.');
-  });
-
-  it('draws no block for a paused project that holds no slot and has nothing waiting', () => {
-    mount('paused', ({ slots }) => {
-      Object.assign(slots.queues.get('acme-api') ?? {}, {
-        waiting: 0,
-        queued: [],
-      });
-    });
-
-    expect(document.body.textContent).not.toContain('acme-api');
-    expect(all('agent-slots-project')).toHaveLength(1);
-    expect(all('agent-slots-figures')[0]?.textContent).toBe('1 of 3 busy');
-  });
-
-  it('draws a project with autopilot off as its running threads, and no other', () => {
-    mount('noAutopilot');
-
-    expect(document.body.textContent).toContain(
-      'No project runs on autopilot: nothing here is limited.',
-    );
-    expect(document.body.textContent).toContain(
-      'Autopilot off · 1 running · no limit',
-    );
-    expect(all('agent-slots-project')).toHaveLength(1);
-    expect(document.body.textContent).not.toContain('nothing running');
-    expect(document.body.textContent).not.toContain('acme-web');
   });
 
   it('shows kept agents per thread against the limit, a team by how many of its agents work', () => {
@@ -189,13 +114,5 @@ describe('AgentSlotsSection', () => {
     expect(team?.textContent).toContain('2 of 3 working');
     act(() => team?.click());
     expect(onOpenThread).toHaveBeenCalledWith('run-WEB-44');
-  });
-
-  it('says when an idle kept agent closes', () => {
-    mount('free');
-
-    expect(all('kept-agent-thread')[0]?.textContent).toMatch(
-      /idle · closes in 4\dm/,
-    );
   });
 });

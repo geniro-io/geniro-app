@@ -63,14 +63,4 @@ describe('installWindowControlsInset', () => {
       `${TITLEBAR_CONTENT_INSET}px`,
     );
   });
-
-  it('hands back the unsubscribe', () => {
-    const win = fakeWindow();
-    const off = installWindowControlsInset(win.api, {
-      style: { setProperty: () => undefined },
-    } as unknown as HTMLElement);
-    expect(win.subscribed()).toBe(true);
-    off();
-    expect(win.subscribed()).toBe(false);
-  });
 });

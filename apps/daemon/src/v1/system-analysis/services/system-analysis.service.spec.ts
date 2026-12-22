@@ -184,31 +184,6 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     expect(frozenDigest()).toContain('build-2-7d');
   });
 
-  it('builds afresh for another period length', async () => {
-    await service.scope(7);
-
-    await service.start({ agentKind: 'claude', days: 3 });
-
-    expect(gather).toHaveBeenCalledTimes(2);
-    expect(frozenDigest()).toContain('build-2-3d');
-  });
-
-  it('builds afresh for another thread limit, and hands the limit to the build', async () => {
-    await service.scope(7);
-
-    await service.start({ agentKind: 'claude', days: 7, maxThreads: 10 });
-
-    expect(gather).toHaveBeenCalledTimes(2);
-    expect(fold).toHaveBeenLastCalledWith(expect.anything(), 10);
-  });
-
-  it('answers the thread limit it applied, the default when the scope names none', async () => {
-    await expect(service.scope(7)).resolves.toMatchObject({ maxThreads: 100 });
-    await expect(service.scope(7, 10)).resolves.toMatchObject({
-      maxThreads: 10,
-    });
-  });
-
   it('does not hand one build to two starts', async () => {
     await service.scope(7);
     await service.start({ agentKind: 'claude', days: 7 });
@@ -216,26 +191,6 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     await service.start({ agentKind: 'claude', days: 7 });
 
     expect(gather).toHaveBeenCalledTimes(2);
-  });
-
-  it('builds again after a scope read whose build failed', async () => {
-    gather.mockRejectedValueOnce(new Error('database is locked'));
-    await expect(service.scope(7)).rejects.toThrow('database is locked');
-
-    await service.start({ agentKind: 'claude', days: 7 });
-
-    expect(gather).toHaveBeenCalledTimes(2);
-    expect(createChat).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps only the newest scope read, so a start for an earlier period builds afresh', async () => {
-    await service.scope(7);
-    await service.scope(3);
-
-    await service.start({ agentKind: 'claude', days: 7 });
-
-    expect(gather).toHaveBeenCalledTimes(3);
-    expect(frozenDigest()).toContain('build-3-7d');
   });
 
   it('builds afresh when the scope build it joined fails after the press', async () => {

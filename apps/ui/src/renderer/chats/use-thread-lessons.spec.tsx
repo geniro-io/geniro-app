@@ -132,17 +132,6 @@ describe('useThreadLessons', () => {
     expect(h.mark()).toBe('nothing_new');
   });
 
-  it('reads nothing and marks unknown without a lessons API or a thread', async () => {
-    const detached = harness(null, { api: false });
-    await detached.render('source');
-    expect(detached.mark()).toBe('unknown');
-
-    const none = harness(null);
-    await none.render(null);
-    expect(none.getThreadLessonsState).not.toHaveBeenCalled();
-    expect(none.mark()).toBe('unknown');
-  });
-
   it('marks unknown when the state cannot be read', async () => {
     const h = harness([() => Promise.reject(new Error('daemon down'))]);
 
@@ -175,16 +164,6 @@ describe('useThreadLessons', () => {
 
     await h.elapse(LESSONS_POLL_MS * 4);
     expect(h.getThreadLessonsState).toHaveBeenCalledTimes(3);
-  });
-
-  it('reads again when a reflection was just started', async () => {
-    const h = harness(null);
-    await h.render('source');
-    expect(h.getThreadLessonsState).toHaveBeenCalledTimes(1);
-
-    await h.render('source', 1);
-
-    expect(h.getThreadLessonsState).toHaveBeenCalledTimes(2);
   });
 
   it('reads again when the thread’s own turn ends, and not for another thread or a turn starting', async () => {

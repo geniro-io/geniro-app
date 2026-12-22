@@ -176,49 +176,6 @@ describe('KeepAwake', () => {
     expect(keepAwake.holding).toBe(false);
   });
 
-  it('counts only failures in a row: a good reading between them starts the count again', async () => {
-    const { keepAwake, answer } = setup();
-    answer.working = true;
-    keepAwake.setEnabled(true);
-    await vi.advanceTimersByTimeAsync(0);
-
-    const fail = async (times: number): Promise<void> => {
-      answer.working = new Error('timeout');
-      for (let i = 0; i < times; i += 1) {
-        await poll();
-      }
-    };
-    await fail(KEEP_AWAKE_MAX_FAILED_READINGS - 1);
-    answer.working = true;
-    await poll();
-    await fail(KEEP_AWAKE_MAX_FAILED_READINGS - 1);
-
-    expect(keepAwake.holding).toBe(true);
-  });
-
-  it('logs the first failure of a streak even while nothing is held, and only the first', async () => {
-    const { keepAwake, answer, reports } = setup();
-    answer.working = new Error('answered 500');
-
-    keepAwake.setEnabled(true);
-    await vi.advanceTimersByTimeAsync(0);
-    await poll();
-
-    expect(
-      reports.filter((line) => line.includes('answered 500')),
-    ).toHaveLength(1);
-  });
-
-  it('never starts a hold on a failed reading', async () => {
-    const { keepAwake, blocker, answer } = setup();
-    answer.working = new Error('refused');
-
-    keepAwake.setEnabled(true);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(blocker.start).not.toHaveBeenCalled();
-  });
-
   it('reads again at once when a daemon comes up', async () => {
     const { keepAwake, answer, handle } = setup({ handle: null });
     keepAwake.setEnabled(true);

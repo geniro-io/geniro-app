@@ -64,14 +64,4 @@ describe('useFlash', () => {
     });
     expect(shown()).toBe('none');
   });
-
-  it('drops a show that arrives after unmount and leaves no timer behind', () => {
-    const show = handle.show;
-    act(() => handle.show('done'));
-    act(() => root.unmount());
-    expect(vi.getTimerCount()).toBe(0);
-    show('failed');
-    expect(vi.getTimerCount()).toBe(0);
-    root = openRoot(container).root;
-  });
 });

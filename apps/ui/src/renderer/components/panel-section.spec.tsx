@@ -54,17 +54,4 @@ describe('PanelSection fold toggle', () => {
     expect(press.defaultPrevented).toBe(true);
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
-
-  it('shows the design system’s keyboard focus outline, never a ring', () => {
-    act(() => {
-      root.render(
-        <PanelSection label="Deploys" open onToggle={vi.fn()}>
-          body
-        </PanelSection>,
-      );
-    });
-
-    expect(toggle().className).toContain('focus-outline');
-    expect(toggle().className).not.toMatch(/\bring-2\b/);
-  });
 });

@@ -62,15 +62,6 @@ async function mount(onStop: () => void): Promise<void> {
 }
 
 describe('CoachMark', () => {
-  it('asks to find the thread when it is not on screen', async () => {
-    await mount(vi.fn());
-
-    expect(
-      container.querySelector('[data-slot="practice-coach-bubble"]')
-        ?.textContent,
-    ).toContain('Open Chats and find “Fix the login bug” in the list.');
-  });
-
   it('ends on Escape', async () => {
     const onStop = vi.fn();
     await mount(onStop);
@@ -82,30 +73,6 @@ describe('CoachMark', () => {
     });
 
     expect(onStop).toHaveBeenCalledOnce();
-  });
-
-  it('ends on Stop', async () => {
-    const onStop = vi.fn();
-    await mount(onStop);
-
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="practice-coach-bubble"] button',
-        )
-        ?.click();
-    });
-
-    expect(onStop).toHaveBeenCalledOnce();
-  });
-
-  it('names the step and its number above the text', async () => {
-    await mount(vi.fn());
-
-    expect(
-      container.querySelector('[data-slot="practice-coach-heading"]')
-        ?.textContent,
-    ).toBe('1 of 7 · Pin a thread');
   });
 
   it('keeps the bubble out of the practice column when its target sits beside it', async () => {

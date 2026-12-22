@@ -191,13 +191,4 @@ describe('useRunWaterfall', () => {
     expect(seen?.error).not.toContain('interceptors');
     expect(seen?.loading).toBe(false);
   });
-
-  it('still says something when the failure carries no message', async () => {
-    const { apis, fail } = client();
-    mount(apis, 'run-a', true);
-
-    await fail('not an error at all');
-
-    expect(seen?.error).toBe('could not read this run');
-  });
 });

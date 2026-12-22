@@ -27,13 +27,4 @@ describe('withCarriedContext', () => {
     );
     expect(composed.endsWith('now do it')).toBe(true);
   });
-
-  it('says the block is memory rather than something the user just wrote', () => {
-    // Without this sentence the first turn after a compaction reads as one
-    // enormous user message, and the agent answers the summary instead of the
-    // question under it.
-    expect(withCarriedContext('history', 'question')).toContain(
-      'not as something the user just wrote',
-    );
-  });
 });

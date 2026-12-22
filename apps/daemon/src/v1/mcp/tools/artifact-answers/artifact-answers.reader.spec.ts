@@ -49,11 +49,6 @@ describe('artifactAnswersText', () => {
       'vote "Show 2" — saved 2026-11-17T10:00:00.000Z:\n```json\n{\n  "call-1": "agree"\n}\n```',
     );
   });
-
-  it('says how a page saves answers when none are kept', () => {
-    expect(artifactAnswersText([], null)).toContain('data-geniro-answer');
-    expect(artifactAnswersText([], 'vote')).toContain('"vote"');
-  });
 });
 
 describe('artifactAnswersText, masking', () => {

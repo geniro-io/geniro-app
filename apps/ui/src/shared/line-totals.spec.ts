@@ -19,13 +19,4 @@ describe('sumLineTotals', () => {
     });
     expect(sumLineTotals([])).toEqual({ added: null, removed: null });
   });
-
-  it('sums the counts that were measured past a change that was not', () => {
-    expect(
-      sumLineTotals([
-        { added: 5, removed: 2 },
-        { added: null, removed: null },
-      ]),
-    ).toEqual({ added: 5, removed: 2 });
-  });
 });

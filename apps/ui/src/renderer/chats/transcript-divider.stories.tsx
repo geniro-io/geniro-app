@@ -54,7 +54,7 @@ export const NewMessages: Story = {
     <div className="flex flex-col gap-2.5">
       <Block>Team activity · 1 call</Block>
       <div className="flex flex-col gap-2.5">
-        <NewMessagesDivider />
+        <NewMessagesDivider from={1} />
         <Block>Team activity · 2 calls</Block>
       </div>
     </div>
@@ -69,7 +69,7 @@ export const NewMessagesOnPhone: Story = {
     <div className="flex flex-col gap-2.5">
       <Block>Team activity · 1 call</Block>
       <div className="flex flex-col gap-2.5">
-        <NewMessagesDivider />
+        <NewMessagesDivider from={1} />
         <Block>Team activity · 2 calls</Block>
       </div>
     </div>

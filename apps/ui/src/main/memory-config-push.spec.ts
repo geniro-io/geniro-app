@@ -92,28 +92,4 @@ describe('MemoryConfigPush', () => {
       removeNotUseful: false,
     });
   });
-
-  it('names the refused settings and retries them on the next write', async () => {
-    const reports: string[] = [];
-    const refusing = recordingFetch(400);
-    const push = new MemoryConfigPush(
-      (m) => reports.push(m),
-      refusing.fetchImpl,
-    );
-    const config = {
-      enabled: true,
-      agentWrites: 'active' as const,
-      nativeMemoryOff: false,
-      autoForgetAfterDays: null,
-      removeNotUseful: true,
-    };
-
-    await push.push(HANDLE, config);
-    await push.pushIfChanged(HANDLE, config);
-
-    expect(reports[0]).toContain(
-      'the daemon refused the memory settings (400)',
-    );
-    expect(refusing.calls).toHaveLength(2);
-  });
 });

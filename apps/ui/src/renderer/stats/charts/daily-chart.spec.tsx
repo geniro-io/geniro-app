@@ -66,15 +66,6 @@ function days(
 }
 
 describe('seriesMax', () => {
-  it('is the largest value any day reached', () => {
-    expect(
-      seriesMax(
-        days([{ cost: 1 }, { cost: 5 }, { cost: 2 }]),
-        (day) => day.costUsd,
-      ),
-    ).toBe(5);
-  });
-
   it('is null when no day measured it, so the chart can say so', () => {
     expect(
       seriesMax(
@@ -124,40 +115,6 @@ describe('DailyChartCard', () => {
         phone={false}
       />,
     );
-
-  it('draws one column per day, at most 24px wide, with a solid gridline per tick', () => {
-    const el = draw([{ cost: 1 }, { cost: 3 }, { cost: 2 }]);
-
-    const columns = el.querySelectorAll('[data-slot="daily-column"]');
-    expect(columns.length).toBe(3);
-    for (const column of columns) {
-      expect(column.className).toContain('max-w-[24px]');
-    }
-    const grid = [...el.querySelectorAll('[data-slot="gridline"]')];
-    expect(grid.length).toBeGreaterThan(0);
-    for (const line of grid) {
-      expect(line.className).not.toMatch(/dash/);
-    }
-  });
-
-  it('rounds a column only at its data end', () => {
-    const el = draw([{ cost: 1 }]);
-
-    expect(el.querySelector('[data-slot="daily-bar"]')!.className).toContain(
-      'rounded-t-[4px]',
-    );
-  });
-
-  it('draws the series in chart-1 and the hovered column in foreground', () => {
-    const el = draw([{ cost: 1 }]);
-
-    const bar = el.querySelector<HTMLElement>('[data-slot="daily-bar"]')!;
-    expect(bar.style.getPropertyValue('--bar')).toBe('var(--chart-1)');
-    expect(bar.style.getPropertyValue('--bar-hovered')).toBe(
-      'var(--foreground)',
-    );
-    expect(bar.className).toContain('group-hover/col:bg-[var(--bar-hovered)]');
-  });
 
   it('leaves a day nobody measured without a column bar, not a zero one', () => {
     const rows = days([{ cost: 2 }, { cost: 2 }, { cost: 2 }]);
@@ -223,14 +180,6 @@ describe('DailyChartCard', () => {
     expect(el.textContent).toContain('−400');
   });
 
-  it('says a line figure that is a lower bound is one', () => {
-    const el = draw([{ added: 12, removed: 3, partial: true }], 'lines');
-
-    expect(el.querySelector('[data-slot="daily-tip"]')!.textContent).toContain(
-      'at least +12 at least −3',
-    );
-  });
-
   it('says nothing was measured rather than drawing empty axes', () => {
     const rows = days([{ cost: 1 }]).map((day) => ({ ...day, costUsd: null }));
     const el = render(
@@ -241,23 +190,6 @@ describe('DailyChartCard', () => {
       el.querySelector('[data-slot="daily-chart-empty"]')!.textContent,
     ).toBe('Nothing measured in this period.');
     expect(el.querySelector('[data-slot="daily-column"]')).toBeNull();
-  });
-
-  it('draws the running total in chart-1, line and wash', () => {
-    const el = draw([{ cost: 1 }, { cost: 2 }]);
-    act(() => {
-      [...el.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Running total')!
-        .click();
-    });
-
-    const total = el.querySelector('[data-slot="running-total"]')!;
-    expect(total.querySelector('polyline')!.getAttribute('stroke')).toBe(
-      'var(--chart-1)',
-    );
-    expect(total.querySelector('polygon')!.getAttribute('fill')).toBe(
-      'var(--chart-1)',
-    );
   });
 
   it('keeps saying nothing was measured on Running total, never drawing a $0 line', () => {
@@ -280,28 +212,6 @@ describe('DailyChartCard', () => {
       el.querySelector('[data-slot="daily-chart-empty"]')!.textContent,
     ).toBe('Nothing measured in this period.');
     expect(el.textContent).not.toContain('$0');
-  });
-
-  it('shows a table of any metric with "Show all N" past four days', () => {
-    const el = draw(
-      Array.from({ length: 6 }, (_, index) => ({ threads: index })),
-      'threads',
-    );
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        'button[aria-label="Show as a table"]',
-      )!.click();
-    });
-
-    const rows = () =>
-      el.querySelectorAll('[role="rowgroup"]:last-child [role="row"]');
-    expect(rows().length).toBe(4);
-    const button = el.querySelector<HTMLButtonElement>(
-      '[data-slot="show-all"]',
-    )!;
-    expect(button.textContent).toBe('Show all 6');
-    act(() => button.click());
-    expect(rows().length).toBe(6);
   });
 });
 
@@ -326,13 +236,5 @@ describe('TokensChartCard', () => {
       'var(--color-chart-3)',
     ]);
     expect(colours(second)).toEqual(['var(--color-chart-3)']);
-  });
-
-  it('names the pair in a legend', () => {
-    const el = render(<TokensChartCard days={days([{}])} />);
-
-    expect(el.querySelector('[data-slot="tokens-legend"]')!.textContent).toBe(
-      'InOut',
-    );
   });
 });

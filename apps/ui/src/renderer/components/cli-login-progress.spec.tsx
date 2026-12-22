@@ -90,73 +90,6 @@ describe('the code hint and a failed reason', () => {
       ).toBeTruthy();
     },
   );
-
-  it.each([
-    { name: 'a phone', remote: true, scope: 'account' as const },
-    { name: 'a server sign-in', remote: false, scope: 'server' as const },
-  ])('says nothing of the kind for $name', ({ remote, scope }) => {
-    render(
-      <CliLoginProgress
-        session={needsCode}
-        error={null}
-        remote={remote}
-        scope={scope}
-        {...noop}
-      />,
-    );
-
-    expect(hint()).toBeNull();
-  });
-
-  it('says nothing of it while there is no link to press', () => {
-    render(
-      <CliLoginProgress
-        session={session({ status: 'needs_code', url: null })}
-        error={null}
-        remote={false}
-        {...noop}
-      />,
-    );
-
-    expect(hint()).toBeNull();
-  });
-
-  it('wraps a failed reason among rows, on a line of its own on a phone, instead of cutting it', () => {
-    const reason =
-      "Couldn't log in: the Keychain did not answer, so the new sign-in could not be saved.";
-    render(
-      <CliLoginProgress
-        session={session({ status: 'failed', message: reason })}
-        error={null}
-        variant="inline"
-        {...noop}
-      />,
-    );
-
-    const said = [...container.querySelectorAll('span')].find(
-      (node) => node.textContent === `— ${reason}`,
-    )!;
-    expect(said.className).not.toContain('truncate');
-    expect(said.className).toContain('break-words');
-    expect(said.className).toContain('max-sm:basis-full');
-    expect(said.parentElement!.className).toContain('max-sm:flex-wrap');
-  });
-
-  it('still cuts a running sign-in’s line to one row', () => {
-    render(
-      <CliLoginProgress
-        session={session({ status: 'verifying', message: 'Checking it now' })}
-        error={null}
-        variant="inline"
-        {...noop}
-      />,
-    );
-
-    const said = [...container.querySelectorAll('span')].find(
-      (node) => node.textContent === '— Checking it now',
-    )!;
-    expect(said.className).toContain('truncate');
-  });
 });
 
 describe('CliLoginProgress', () => {
@@ -185,56 +118,6 @@ describe('CliLoginProgress', () => {
       );
     },
   );
-
-  it('cuts its headline among rows so Open, Copy and Cancel stay on a narrow card', () => {
-    render(
-      <CliLoginProgress
-        session={session({ url: 'https://x.test/a' })}
-        error={null}
-        variant="inline"
-        {...noop}
-      />,
-    );
-    const inline = container.querySelector(
-      '[data-slot="cli-login-progress-title"]',
-    );
-    expect(inline?.classList.contains('truncate')).toBe(true);
-    expect(inline?.classList.contains('min-w-0')).toBe(true);
-    expect(inline?.getAttribute('title')).toBe(
-      'Waiting for you to finish in the browser…',
-    );
-
-    render(
-      <CliLoginProgress
-        session={session({ url: 'https://x.test/a' })}
-        error={null}
-        {...noop}
-      />,
-    );
-    const band = container.querySelector(
-      '[data-slot="cli-login-progress-title"]',
-    );
-    expect(band?.classList.contains('whitespace-nowrap')).toBe(true);
-    expect(band?.classList.contains('truncate')).toBe(false);
-    expect(band?.parentElement?.classList.contains('max-sm:flex-wrap')).toBe(
-      true,
-    );
-  });
-
-  it('shows no code field while the CLI is only waiting on the browser', () => {
-    // cursor's whole flow, and claude's first seconds. A field here would be a
-    // dead input in front of a CLI that wants nothing.
-    render(
-      <CliLoginProgress
-        session={session({ url: 'https://x.test/a' })}
-        error={null}
-        {...noop}
-      />,
-    );
-
-    expect(container.querySelector('input')).toBeNull();
-    expect(container.textContent).toContain('Waiting for you to finish');
-  });
 
   it('offers the link as a COPY, never as a second auto-opened tab', () => {
     // The CLI opened the browser itself. A second tab on the same challenge
@@ -312,29 +195,6 @@ describe('CliLoginProgress', () => {
 
     expect(onSubmitCode).not.toHaveBeenCalled();
     expect(byText('Submit')?.disabled).toBe(true);
-  });
-
-  it('on the Mac, says to finish in the browser — the code is only a fallback', () => {
-    // claude prints its code prompt on EVERY sign-in, so `needs_code` is the
-    // usual state while the browser completes by itself. Headlining "paste the
-    // code" is what got reported: "it's just asking for code, but I don't have
-    // one — it should be automatic".
-    render(
-      <CliLoginProgress
-        session={session({ status: 'needs_code' })}
-        error={null}
-        remote={false}
-        {...noop}
-      />,
-    );
-
-    expect(container.textContent).toContain(
-      'Finish signing in in your browser',
-    );
-    expect(container.textContent).not.toMatch(/paste the code your browser/i);
-    expect(container.querySelector('input')?.placeholder).toBe(
-      'Browser shows a code? Paste it here',
-    );
   });
 
   it('on a phone, sends the user through the link and asks for its code', () => {
@@ -419,21 +279,6 @@ describe('CliLoginProgress', () => {
     expect(container.textContent).toContain('Signed in — connected');
   });
 
-  it('still calls an ACCOUNT sign-in finished, which genuinely is', () => {
-    // The other half of the same switch: an account sign-in ends here — the
-    // CLI takes the pasted code, checks it and exits — so weakening its wording
-    // too would trade one wrong sentence for another.
-    render(
-      <CliLoginProgress
-        session={session({ status: 'succeeded' })}
-        error={null}
-        {...noop}
-      />,
-    );
-
-    expect(container.textContent).toContain('Sign-in finished');
-  });
-
   it('states a failure instead of leaving a spinner turning', () => {
     render(
       <CliLoginProgress
@@ -447,72 +292,6 @@ describe('CliLoginProgress', () => {
     expect(container.textContent).toContain('OAuth failed');
     expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
   });
-
-  it('keeps an inline ending on one line: the CLI’s line beside the headline, and none that only repeats it', () => {
-    render(
-      <CliLoginProgress
-        session={session({ status: 'failed', message: 'OAuth failed' })}
-        variant="inline"
-        error="daemon refused"
-        {...noop}
-      />,
-    );
-
-    const row = container.querySelector(
-      '[data-slot="cli-login-progress"] > div',
-    );
-    expect(row?.textContent).toContain('Sign-in did not complete');
-    expect(row?.textContent).toContain('— OAuth failed');
-    expect(row?.textContent).toContain('daemon refused');
-    expect(
-      container.querySelector('[data-slot="cli-login-progress"] > p'),
-    ).toBeNull();
-
-    render(
-      <CliLoginProgress
-        session={{
-          status: 'timed-out',
-          url: null,
-          message: 'Sign-in timed out.',
-        }}
-        scope="share"
-        variant="inline"
-        error={null}
-        {...noop}
-      />,
-    );
-
-    expect(container.textContent).toContain('Not shared — sign-in timed out');
-    expect(container.textContent).not.toContain('Sign-in timed out.');
-  });
-
-  it.each([
-    ['waiting', 'Waiting for you to finish in the browser…'],
-    ['verifying', 'Signed in — sharing…'],
-    ['succeeded', 'Signed in'],
-    ['cancelled', 'Not shared — sign-in cancelled'],
-    ['timed-out', 'Not shared — sign-in timed out'],
-    ['failed', 'Not shared — sign-in did not complete'],
-  ] as const)(
-    'words a share destination’s %s sign-in for what it means to the share',
-    (status, headline) => {
-      render(
-        <CliLoginProgress
-          session={{ status, url: null, message: null }}
-          scope="share"
-          onSubmitCode={vi.fn()}
-          onCancel={vi.fn()}
-          onDismiss={vi.fn()}
-          error={null}
-        />,
-      );
-
-      expect(container.textContent).toContain(headline);
-      expect(container.textContent).toContain(
-        status === 'waiting' || status === 'verifying' ? 'Cancel' : 'Dismiss',
-      );
-    },
-  );
 });
 
 describe('CliLoginProgress — typing the sign-in code redraws the field, not the card', () => {

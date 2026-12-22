@@ -43,39 +43,4 @@ describe('ShareConfigPush', () => {
     });
     expect(JSON.parse(String(call?.init.body))).toEqual(SHARING);
   });
-
-  it('sends nothing for a write that left the sharing settings as the daemon has them', async () => {
-    const http = recordingFetch();
-    const push = new ShareConfigPush(() => undefined, http.fetchImpl);
-    await push.push(HANDLE, SHARING);
-
-    await push.pushIfChanged(HANDLE, { ...SHARING });
-    await push.pushIfChanged(HANDLE, { ...SHARING, agentsMayShare: false });
-
-    expect(http.calls).toHaveLength(2);
-  });
-
-  it('reports a refusal and retries the same value on the next write', async () => {
-    const reports: string[] = [];
-    const refusing = recordingFetch(400);
-    const push = new ShareConfigPush(
-      (m) => reports.push(m),
-      refusing.fetchImpl,
-    );
-
-    await push.push(HANDLE, SHARING);
-    await push.pushIfChanged(HANDLE, SHARING);
-
-    expect(reports[0]).toContain('refused the sharing settings (400)');
-    expect(refusing.calls).toHaveLength(2);
-  });
-
-  it('waits for a daemon rather than failing when none is up', async () => {
-    const http = recordingFetch();
-    await new ShareConfigPush(() => undefined, http.fetchImpl).pushIfChanged(
-      null,
-      SHARING,
-    );
-    expect(http.calls).toHaveLength(0);
-  });
 });

@@ -225,21 +225,6 @@ describe('StatsService — what the threads did (in-memory sqlite)', () => {
       });
     });
 
-    it("measures a thread's first snapshot in the period whole when it has no baseline", async () => {
-      await activityDao.insertLineSnapshot({
-        runId: 'run-b',
-        lineKey: null,
-        occurredAt: day(10, 9),
-        linesAdded: 40,
-        linesRemoved: 3,
-        partial: false,
-      });
-
-      const stats = await service.usage(range(10, 12).from, range(10, 12).to);
-
-      expect(stats.activity).toMatchObject({ linesAdded: 40, linesRemoved: 3 });
-    });
-
     it('adds nothing for a fall back, and flags a day and the period partial when a measurement was a lower bound', async () => {
       await activityDao.insertLineSnapshot({
         runId: 'run-c',

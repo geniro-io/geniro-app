@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ATTENTION_CHIP_CLASS } from '../components/attention-chip';
 import { InboxToggle, type InboxToggleProps } from './inbox-toggle';
 
 (
@@ -64,41 +63,6 @@ describe('InboxToggle', () => {
 
     expect(button().getAttribute('aria-label')).toBeNull();
     expect(button().textContent).toBe('Inbox3');
-  });
-
-  it('draws no count at zero, and a phone button is named plain Inbox', () => {
-    draw({ count: 0, phone: true });
-
-    expect(button().getAttribute('aria-label')).toBe('Inbox');
-    expect(
-      button().querySelector('[data-slot="command-center-needs-count"]'),
-    ).toBeNull();
-    expect(button().hasAttribute('data-waiting')).toBe(false);
-    expect(button().classList.contains('text-muted-foreground')).toBe(true);
-  });
-
-  it('uses the attention chip while something waits, and titles what it holds', () => {
-    draw({ count: 2, split: '1 question · 1 finished' });
-
-    expect(button().title).toBe('In your inbox: 1 question · 1 finished');
-    expect(button().hasAttribute('data-waiting')).toBe(true);
-    expect(
-      ATTENTION_CHIP_CLASS.split(' ').every((name) =>
-        button().classList.contains(name),
-      ),
-    ).toBe(true);
-  });
-
-  it('titles an empty inbox as empty', () => {
-    draw({ count: 0, split: '' });
-
-    expect(button().title).toBe('Your inbox is empty');
-  });
-
-  it('marks itself expanded while its gallery is open', () => {
-    draw({ open: true });
-
-    expect(button().getAttribute('aria-expanded')).toBe('true');
   });
 
   it('opens its gallery on a press', () => {

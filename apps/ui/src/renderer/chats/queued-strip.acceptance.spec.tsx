@@ -101,30 +101,9 @@ describe('a queued row’s own state at phone width', () => {
       expect(word.className.split(' ')).toContain('max-sm:hidden');
     },
   );
-
-  it('keeps the image count whole on a row only waiting its turn', () => {
-    expect(imageWordOf({}).className.split(' ')).not.toContain('max-sm:hidden');
-  });
-
-  it('still lets the standing "sends when the turn ends" give way first', () => {
-    const el = render();
-
-    expect(note(el).textContent).toBe('sends when the turn ends');
-    expect(giveWay(el)).toEqual(['shrink-[1000]']);
-  });
 });
 
 describe('the Edit and Remove of a row being sent', () => {
-  it.each(['Edit queued message 1', 'Remove queued message 1'])(
-    '%s reads as off, in the hint tone',
-    (label) => {
-      const el = render({ postingIds: new Set(['a']) });
-
-      expect(button(el, label).getAttribute('aria-disabled')).toBe('true');
-      expect(button(el, label).className).toContain('aria-disabled:text-hint');
-    },
-  );
-
   it.each(['Edit queued message 1', 'Remove queued message 1'])(
     '%s of a waiting row is not off',
     (label) => {

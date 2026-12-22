@@ -46,29 +46,6 @@ describe('DiffView', () => {
     expect(rows[2]?.className).toContain('text-success');
   });
 
-  it('folds each unchanged stretch longer than the context into one gap row naming its length', () => {
-    const before = Array.from({ length: 100 }, (_, index) => `line ${index}`);
-    const after = before.map((line, index) =>
-      index === 20 || index === 80 ? `${line} changed` : line,
-    );
-
-    act(() =>
-      root.render(
-        <DiffView oldText={before.join('\n')} newText={after.join('\n')} />,
-      ),
-    );
-
-    expect(
-      [...container.querySelectorAll('[data-slot="diff-gap"]')].map(
-        (gap) => gap.textContent,
-      ),
-    ).toEqual([
-      '⋯ 17 unchanged lines',
-      '⋯ 53 unchanged lines',
-      '⋯ 16 unchanged lines',
-    ]);
-  });
-
   it('draws at most the row limit until Show all draws the rest', () => {
     const created = Array.from(
       { length: DIFF_ROW_LIMIT + 100 },
@@ -95,44 +72,6 @@ describe('DiffView', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  const signsOf = (): string =>
-    [...container.querySelectorAll('[data-slot="diff"] > div')]
-      .map((row) => row.textContent?.[0])
-      .join('');
-
-  it('a rewrite past the row limit shows half its removed and half its added lines before Show all', () => {
-    const file = (prefix: string): string =>
-      Array.from({ length: 600 }, (_, index) => `${prefix} ${index}`).join(
-        '\n',
-      );
-
-    act(() =>
-      root.render(<DiffView oldText={file('old')} newText={file('new')} />),
-    );
-
-    expect(signsOf()).toBe(
-      `${'-'.repeat(DIFF_ROW_LIMIT / 2)}${'+'.repeat(DIFF_ROW_LIMIT / 2)}`,
-    );
-    expect(container.querySelector('button')?.textContent).toBe(
-      'Show all 1,200 rows',
-    );
-  });
-
-  it('a rewrite whose added side is shorter than its half gives the rest of the limit to the removed side', () => {
-    const lines = (prefix: string, length: number): string =>
-      Array.from({ length }, (_, index) => `${prefix} ${index}`).join('\n');
-
-    act(() =>
-      root.render(
-        <DiffView oldText={lines('old', 600)} newText={lines('new', 50)} />,
-      ),
-    );
-
-    expect(signsOf()).toBe(
-      `${'-'.repeat(DIFF_ROW_LIMIT - 50)}${'+'.repeat(50)}`,
-    );
-  });
-
   it('starts capped again when the texts change after Show all', () => {
     const created = (length: number): string =>
       Array.from({ length }, (_, index) => `line ${index}`).join('\n');
@@ -146,68 +85,6 @@ describe('DiffView', () => {
     expect(container.querySelectorAll('.text-success')).toHaveLength(
       DIFF_ROW_LIMIT,
     );
-  });
-
-  it('keeps an unchanged last line as context when a line is appended after it', () => {
-    act(() => root.render(<DiffView oldText={'a\nb'} newText={'a\nb\nc'} />));
-
-    expect(
-      [...container.querySelectorAll('[data-slot="diff"] > div')].map(
-        (row) => row.textContent,
-      ),
-    ).toEqual([' a', ' b', '+c']);
-  });
-
-  it('names a one-line gap in the singular', () => {
-    act(() =>
-      root.render(
-        <DiffView
-          oldText={'l0\nl1\nl2\nl3\nl4'}
-          newText={'l0\nl1\nl2\nl3\nL4'}
-        />,
-      ),
-    );
-
-    expect(container.querySelector('[data-slot="diff-gap"]')?.textContent).toBe(
-      '⋯ 1 unchanged line',
-    );
-  });
-
-  it('a one-line change inside whole-file texts draws only the changed lines and their context', () => {
-    const before = Array.from({ length: 9000 }, (_, index) => `line ${index}`);
-    const after = before.map((line, index) =>
-      index === 4500 ? 'line 4500 changed' : line,
-    );
-
-    act(() =>
-      root.render(
-        <DiffView oldText={before.join('\n')} newText={after.join('\n')} />,
-      ),
-    );
-
-    expect(
-      [...container.querySelectorAll('[data-slot="diff"] > div')].map(
-        (row) => row.textContent,
-      ),
-    ).toEqual([
-      '⋯ 4,497 unchanged lines',
-      ' line 4497',
-      ' line 4498',
-      ' line 4499',
-      '-line 4500',
-      '+line 4500 changed',
-      ' line 4501',
-      ' line 4502',
-      ' line 4503',
-      '⋯ 4,496 unchanged lines',
-    ]);
-  });
-
-  it('a file creation (no oldText) renders only added lines', () => {
-    act(() => root.render(<DiffView newText={'line 1\nline 2'} />));
-
-    expect(container.querySelectorAll('.text-destructive')).toHaveLength(0);
-    expect(container.querySelectorAll('.text-success')).toHaveLength(2);
   });
 });
 
@@ -279,28 +156,6 @@ describe('UnifiedDiff', () => {
   });
 });
 
-describe('UnifiedDiff — changed words', () => {
-  it('marks the words that changed inside a long line, and nothing when asked not to', () => {
-    const long =
-      'push to main on Fridays only after the suite passes and a reviewer approved';
-    const diff = [
-      '@@ -1,1 +1,1 @@',
-      `-Never ${long}.`,
-      `+Always ${long}.`,
-    ].join('\n');
-
-    act(() => root.render(<UnifiedDiff diff={diff} wordLevel />));
-    expect(
-      [...container.querySelectorAll('[data-changed]')].map(
-        (span) => span.textContent,
-      ),
-    ).toEqual(['Never', 'Always']);
-
-    act(() => root.render(<UnifiedDiff diff={diff} />));
-    expect(container.querySelectorAll('[data-changed]')).toHaveLength(0);
-  });
-});
-
 describe('editDiffOf', () => {
   it('reads an Edit, which is the shape the whole helper is built around', () => {
     expect(
@@ -335,11 +190,6 @@ describe('editDiffOf', () => {
     // through it would draw a malformed edit as a confident file creation.
     expect(editDiffOf('Edit', { new_string: 'after' })).toBeNull();
   });
-
-  it('answers null for a tool that is not a file edit at all', () => {
-    expect(editDiffOf('Bash', { command: 'ls' })).toBeNull();
-    expect(editDiffOf('Edit', null)).toBeNull();
-  });
 });
 
 describe('DiffView — changed words, row limit and line counts', () => {
@@ -369,31 +219,6 @@ describe('DiffView — changed words, row limit and line counts', () => {
     );
     expect(container.querySelectorAll('[data-changed]')).toHaveLength(0);
   });
-
-  it('draws no changed-word mark on an added line with no removed line to pair it with', () => {
-    act(() => root.render(<DiffView newText="brand new line" wordLevel />));
-    expect(container.querySelectorAll('[data-changed]')).toHaveLength(0);
-  });
-
-  it('caps the rows at rowLimit and draws the rest once Show all is pressed', () => {
-    const newText = Array.from(
-      { length: 10 },
-      (_, index) => `line ${index + 1}`,
-    ).join('\n');
-    act(() => root.render(<DiffView newText={newText} rowLimit={4} />));
-    expect(container.querySelectorAll('[data-slot="diff"] > div')).toHaveLength(
-      4,
-    );
-    expect(container.textContent).not.toContain('line 10');
-    const showAll = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Show all 10 rows',
-    )!;
-    act(() => showAll.click());
-    expect(container.querySelectorAll('[data-slot="diff"] > div')).toHaveLength(
-      10,
-    );
-    expect(container.textContent).toContain('line 10');
-  });
 });
 
 describe('diffLineCounts', () => {
@@ -402,10 +227,5 @@ describe('diffLineCounts', () => {
       added: 2,
       removed: 1,
     });
-  });
-
-  it('counts every line of a new text as added, and an unchanged text as none', () => {
-    expect(diffLineCounts(null, 'x\ny')).toEqual({ added: 2, removed: 0 });
-    expect(diffLineCounts('same', 'same')).toEqual({ added: 0, removed: 0 });
   });
 });

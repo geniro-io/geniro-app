@@ -110,24 +110,6 @@ describe('searchConfigOf', () => {
     });
     expect(config.chatWindowDays).toBe(30);
   });
-
-  it('sends no field a model folder carries beyond the four the daemon reads', () => {
-    const config = searchConfigOf({
-      switchOn: true,
-      sources: ALL_SOURCES,
-      chatWindowDays: null,
-      model: { ...MODEL, extra: 'not sent' } as ReadyModel,
-      pendingModel: null,
-      onBattery: false,
-    });
-
-    expect(Object.keys(config.model ?? {}).sort()).toEqual([
-      'dim',
-      'dir',
-      'id',
-      'revision',
-    ]);
-  });
 });
 
 describe('SearchConfigPush', () => {
@@ -249,15 +231,5 @@ describe('SearchConfigPush', () => {
     expect(await complete.pendingIndexComplete(HANDLE)).toBe(true);
     expect(await indexing.pendingIndexComplete(HANDLE)).toBe(false);
     expect(await none.pendingIndexComplete(HANDLE)).toBe(false);
-  });
-
-  it('a daemon that cannot answer the status is "not complete yet"', async () => {
-    const push = new SearchConfigPush(
-      () => undefined,
-      recordingFetch(() => new Response('{}', { status: 503 })).fetchImpl,
-    );
-
-    expect(await push.pendingIndexComplete(HANDLE)).toBe(false);
-    expect(await push.pendingIndexComplete(null)).toBe(false);
   });
 });

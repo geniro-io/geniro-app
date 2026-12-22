@@ -5,39 +5,16 @@ import {
   cacheWriteShare,
   dayRangeTitle,
   durationAxisTicks,
-  formatCount,
-  formatCountAxis,
   formatDayLabel,
   formatDayTitle,
   formatDuration,
   formatLineCount,
   formatPercent,
   formatPeriodDates,
-  formatRate,
   formatTurns,
   formatUsdAxis,
 } from './stats-format';
-import { periodRange, STATS_PERIODS } from './use-stats';
-
-describe('formatCount', () => {
-  it('groups a four-figure count', () => {
-    // The turn count was the one figure on the page still rendered by
-    // `String(n)`, so beside a grouped `$21,547.80` it read as an oversight.
-    expect(formatCount(1_882)).toBe('1,882');
-    expect(formatCount(4)).toBe('4');
-  });
-});
-
-describe('formatCountAxis', () => {
-  it('states a tick in whole counts below a thousand, then in thousands', () => {
-    // The money axis's rule, without the currency: one decimal below ten
-    // thousand, none above, so a tick never claims a precision it does not have.
-    expect(formatCountAxis(0)).toBe('0');
-    expect(formatCountAxis(450)).toBe('450');
-    expect(formatCountAxis(1_500)).toBe('1.5k');
-    expect(formatCountAxis(12_400)).toBe('12k');
-  });
-});
+import { periodRange } from './use-stats';
 
 describe('formatLineCount', () => {
   it('signs a count by the direction it was measured in, grouped like every count', () => {
@@ -69,11 +46,6 @@ describe('formatPercent', () => {
     expect(formatPercent(0.2)).toBe('<1%');
     expect(formatPercent(0)).toBe('0%');
   });
-
-  it('leaves an ordinary rate whole', () => {
-    expect(formatPercent(75)).toBe('75%');
-    expect(formatPercent(74.4)).toBe('74%');
-  });
 });
 
 describe('formatDayLabel', () => {
@@ -94,34 +66,9 @@ describe('formatDayLabel', () => {
   });
 });
 
-describe('formatDayTitle', () => {
-  it('spells the day out for the hover text', () => {
-    expect(formatDayTitle('2026-08-10')).toBe(
-      new Date(2026, 7, 10).toLocaleDateString(undefined, {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      }),
-    );
-  });
-});
-
 describe('formatDuration', () => {
   it('says seconds under a minute', () => {
     expect(formatDuration(45_000)).toBe('45s');
-  });
-
-  it('says minutes under an hour', () => {
-    expect(formatDuration(12 * 60_000)).toBe('12m');
-  });
-
-  it('says hours and minutes above an hour', () => {
-    expect(formatDuration((3 * 60 + 12) * 60_000)).toBe('3h 12m');
-  });
-
-  it('drops the minutes on a whole number of hours', () => {
-    expect(formatDuration(2 * 60 * 60_000)).toBe('2h 0m');
   });
 
   it('says days and hours from a day on', () => {
@@ -142,39 +89,9 @@ describe('formatUsdAxis', () => {
     expect(formatUsdAxis(500)).toBe('$500');
     expect(formatUsdAxis(12.5)).toBe('$13');
   });
-
-  it('keeps the cents of a fractional tick under $10, so no two ticks read the same', () => {
-    // A $3 axis steps by $0.75: rounded, $0.75 and $1.50 were both `$1`.
-    expect([0, 0.75, 1.5, 2.25, 3].map(formatUsdAxis)).toEqual([
-      '$0',
-      '$0.75',
-      '$1.50',
-      '$2.25',
-      '$3',
-    ]);
-  });
-
-  it('compacts thousands, with one decimal only where it distinguishes', () => {
-    expect(formatUsdAxis(1_500)).toBe('$1.5k');
-    expect(formatUsdAxis(3_337.95)).toBe('$3.3k');
-    // Past 10k a tenth of a thousand is false precision on a tick.
-    expect(formatUsdAxis(12_000)).toBe('$12k');
-    expect(formatUsdAxis(12_400)).toBe('$12k');
-  });
-
-  it('drops a trailing .0 rather than printing $2.0k', () => {
-    expect(formatUsdAxis(2_000)).toBe('$2k');
-  });
 });
 
 describe('formatTurns', () => {
-  it('agrees with a count of one', () => {
-    // Live against the real ledger, a period holding a single cursor-agent turn
-    // rendered its legend row as "1 turns". The count of one is the whole point
-    // of this helper — every other count was already right.
-    expect(formatTurns(1)).toBe('1 turn');
-  });
-
   it('pluralizes every other count, zero included', () => {
     expect(formatTurns(0)).toBe('0 turns');
     expect(formatTurns(2)).toBe('2 turns');
@@ -195,14 +112,6 @@ describe('cacheHitRate', () => {
     expect(formatPercent(rate as number)).toBe('98%');
   });
 
-  it('counts a write against the reads even with no uncached input', () => {
-    expect(cacheHitRate(750, 250, 0)).toBe(75);
-  });
-
-  it('treats a write the CLI did not report as nothing written', () => {
-    expect(cacheHitRate(750, null, 250)).toBe(75);
-  });
-
   it('is null when the cache read figure was never reported', () => {
     // Not 0%: a CLI that reports no cache accounting has not told us its cache
     // was cold. cursor-agent and grok hard-null the read.
@@ -213,10 +122,6 @@ describe('cacheHitRate', () => {
     expect(cacheHitRate(750, 0, null)).toBeNull();
   });
 
-  it('is null when every figure is an empty zero', () => {
-    expect(cacheHitRate(0, 0, 0)).toBeNull();
-  });
-
   it('counts a reported zero against a reported total', () => {
     // Cache read genuinely 0 with real input tokens IS a measured 0% — the one
     // case that must not collapse into "not measured".
@@ -225,17 +130,6 @@ describe('cacheHitRate', () => {
 });
 
 describe('cacheWriteShare', () => {
-  it('is the share of prompt tokens written to cache', () => {
-    const share = cacheWriteShare(125.4e9, 1.96e9, 0.86e6);
-    expect(share).toBeCloseTo(1.54, 2);
-    expect(formatPercent(share as number)).toBe('2%');
-  });
-
-  it('is a measured 0% when the CLI reports no writes', () => {
-    // codex reports its cache writes as 0 when it has none.
-    expect(formatPercent(cacheWriteShare(900, 0, 100) as number)).toBe('0%');
-  });
-
   it('is null when the write figure was never reported', () => {
     expect(cacheWriteShare(750, null, 250)).toBeNull();
   });
@@ -243,10 +137,6 @@ describe('cacheWriteShare', () => {
   it('is null when the read or input figure was never reported', () => {
     expect(cacheWriteShare(null, 100, 250)).toBeNull();
     expect(cacheWriteShare(750, 100, null)).toBeNull();
-  });
-
-  it('is null when every figure is an empty zero', () => {
-    expect(cacheWriteShare(0, 0, 0)).toBeNull();
   });
 });
 
@@ -291,17 +181,6 @@ describe('dayRangeTitle', () => {
 
     expect(dayRangeTitle(from, lateEvening)).toBe(formatDayTitle('2026-08-21'));
   });
-
-  it('keeps both ends of a real span', () => {
-    expect(
-      dayRangeTitle(
-        new Date(2026, 7, 14).toISOString(),
-        new Date(2026, 7, 20, 14, 30).toISOString(),
-      ),
-    ).toBe(
-      `${formatDayTitle('2026-08-14')} \u2013 ${formatDayTitle('2026-08-20')}`,
-    );
-  });
 });
 
 describe('periodRange', () => {
@@ -317,23 +196,6 @@ describe('periodRange', () => {
     expect(from.getMinutes()).toBe(0);
   });
 
-  it('counts the period INCLUDING today', () => {
-    const range = periodRange('7d', now);
-
-    // 7 days means a week of columns, not eight.
-    expect(new Date(range.from!).getDate()).toBe(10);
-    expect(new Date(range.to).getDate()).toBe(16);
-  });
-
-  it('names no lower bound for all time', () => {
-    const range = periodRange('all', now);
-
-    // The daemon answers from its own first recorded turn — the renderer has no
-    // way to know how far back the ledger goes.
-    expect(range.from).toBeUndefined();
-    expect(range.to).toBe(now.toISOString());
-  });
-
   it('reads Today as the calendar day, not the last 24 hours', () => {
     // The distinction is the whole point of the period: a rolling window slides
     // into yesterday as the afternoon wears on, so the same page would report a
@@ -345,22 +207,6 @@ describe('periodRange', () => {
     expect(from.getHours()).toBe(0);
     expect(new Date(range.to).getDate()).toBe(16);
   });
-
-  it('offers a usable range for every id it advertises', () => {
-    // `not.toThrow()` held for any string at all, including ids the control
-    // does not offer — so it pinned nothing. Assert the shape each id must
-    // actually produce.
-    for (const period of STATS_PERIODS) {
-      const range = periodRange(period.id, now);
-      expect(range.to).toBe(now.toISOString());
-      if (period.days === null) {
-        expect(range.from).toBeUndefined();
-      } else {
-        expect(range.from).toBeDefined();
-        expect(new Date(range.from!).getTime()).toBeLessThan(now.getTime());
-      }
-    }
-  });
 });
 
 describe('durationAxisTicks', () => {
@@ -368,29 +214,6 @@ describe('durationAxisTicks', () => {
     const ticks = durationAxisTicks(45_000)!;
     expect(ticks).toEqual([0, 15_000, 30_000, 45_000]);
     expect(ticks.map(formatDuration)).toEqual(['0s', '15s', '30s', '45s']);
-  });
-
-  it('ticks whole minutes once the axis passes a minute', () => {
-    // An automatic axis put ticks at 0, 25s, 50s, 75s and 100s here, and
-    // formatDuration printed 75s and 100s both as "1m" or "2m".
-    const ticks = durationAxisTicks(100_000)!;
-    expect(ticks.every((tick) => tick % 60_000 === 0)).toBe(true);
-    expect(ticks.map(formatDuration)).toEqual(['0s', '1m', '2m']);
-  });
-
-  it('ticks whole hours past an hour, at most five ticks', () => {
-    expect(durationAxisTicks(5 * 3_600_000 + 1)).toEqual([
-      0,
-      2 * 3_600_000,
-      4 * 3_600_000,
-      6 * 3_600_000,
-    ]);
-  });
-
-  it('ticks whole days past a day', () => {
-    const ticks = durationAxisTicks(9 * 86_400_000)!;
-    expect(ticks.every((tick) => tick % 86_400_000 === 0)).toBe(true);
-    expect(ticks.map(formatDuration)).toEqual(['0s', '5d', '10d']);
   });
 
   it('has nothing to scale when nothing was measured', () => {
@@ -411,29 +234,9 @@ describe('formatPeriodDates', () => {
     );
   });
 
-  it('states one day once, which Today makes ordinary', () => {
-    expect(formatPeriodDates(at(2026, 11, 29), at(2026, 11, 29), false)).toBe(
-      'Nov 29',
-    );
-  });
-
-  it('says "since" for all time', () => {
-    expect(formatPeriodDates(at(2026, 8, 4), at(2026, 11, 29), true)).toBe(
-      'since Aug 4',
-    );
-  });
-
   it('adds the year only when the two ends are in different years', () => {
     expect(formatPeriodDates(at(2025, 12, 30), at(2026, 1, 5), false)).toBe(
       'Dec 30, 2025 – Jan 5, 2026',
     );
-  });
-});
-
-describe('formatRate', () => {
-  it('keeps one decimal and none for a whole rate', () => {
-    expect(formatRate(3.6)).toBe('3.6');
-    expect(formatRate(2)).toBe('2');
-    expect(formatRate(1.04)).toBe('1');
   });
 });

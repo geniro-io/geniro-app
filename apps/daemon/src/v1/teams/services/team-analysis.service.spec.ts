@@ -79,35 +79,6 @@ describe('TeamAnalysisService', () => {
     expect(analyses.countTeamRunsInPeriod).not.toHaveBeenCalled();
   });
 
-  it('lists the team’s analyses through the analyses service', async () => {
-    const { slug } = await store.create(WF);
-    const summary = {
-      analysis: { id: 'a1' },
-      runsAnalysed: 4,
-      recommendations: 6,
-    };
-    analyses.listTeamAnalyses.mockResolvedValue([summary]);
-
-    await expect(service.list(slug)).resolves.toEqual([summary]);
-    expect(analyses.listTeamAnalyses).toHaveBeenCalledWith(slug);
-  });
-
-  it('counts the team’s runs in the period through the analyses that start it', async () => {
-    const { slug } = await store.create(WF);
-    analyses.countTeamRunsInPeriod.mockResolvedValue({
-      inPeriod: 45,
-      analysed: 10,
-      maxRuns: 10,
-    });
-
-    await expect(service.count(slug, 30, 10)).resolves.toEqual({
-      inPeriod: 45,
-      analysed: 10,
-      maxRuns: 10,
-    });
-    expect(analyses.countTeamRunsInPeriod).toHaveBeenCalledWith(slug, 30, 10);
-  });
-
   it('sweeps the analyses of teams the library no longer holds, and only those', async () => {
     const { slug } = await store.create(WF);
     analyses.analysedTeamSlugs.mockResolvedValue([

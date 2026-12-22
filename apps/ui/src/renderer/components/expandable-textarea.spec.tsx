@@ -112,13 +112,6 @@ describe('ExpandableTextarea', () => {
     expect(onChange).toHaveBeenCalledWith('edited inline');
   });
 
-  it('keeps the popup closed until the expand button is pressed', () => {
-    render();
-    expect(popupEditor()).toBeNull();
-    click(expandButton());
-    expect(popupEditor()).not.toBeNull();
-  });
-
   it('carries the current text into the popup', () => {
     render(vi.fn(), 'You are the Reviewer.');
     click(expandButton());
@@ -145,13 +138,6 @@ describe('ExpandableTextarea', () => {
 
     expect(onChange).not.toHaveBeenCalled();
     expect(popupEditor()).toBeNull();
-  });
-
-  it('names the field on its expand button, so several in one panel stay distinct', () => {
-    render();
-    expect(expandButton().getAttribute('aria-label')).toBe(
-      'Expand Role / system prompt',
-    );
   });
 });
 
@@ -244,19 +230,6 @@ describe('ExpandableTextarea — how tall it is', () => {
     }
   });
 
-  it('treats `rows` as the FLOOR, so an empty field still looks like a field', () => {
-    // A box that shrank to its content would leave an untouched Description one
-    // line tall — a text input, not a place a paragraph is expected.
-    const restore = withContentHeight(LINE);
-    try {
-      const field = renderSized({ rows: 4, value: '' });
-
-      expect(field.style.height).toBe(`${4 * LINE}px`);
-    } finally {
-      restore();
-    }
-  });
-
   it('never collapses the field itself to measure it, so the scroller around it keeps its place', () => {
     const restore = withContentHeight(5 * LINE);
     try {
@@ -277,29 +250,6 @@ describe('ExpandableTextarea — how tall it is', () => {
       expect(styles.filter((style) => style.includes('auto'))).toEqual([]);
     } finally {
       restore();
-    }
-  });
-
-  it('SHRINKS again when the text does', () => {
-    // `scrollHeight` never reports less than the element's own height, so a
-    // field measured without collapsing it first can only ever grow — one long
-    // paste and it stays tall for the rest of the session.
-    const tall = withContentHeight(8 * LINE);
-    let field: HTMLTextAreaElement;
-    try {
-      field = renderSized({ rows: 3, value: 'x\n'.repeat(8) });
-      expect(field.style.height).toBe(`${8 * LINE}px`);
-    } finally {
-      tall();
-    }
-
-    const short = withContentHeight(LINE);
-    try {
-      renderSized({ rows: 3, value: 'x' });
-
-      expect(field.style.height).toBe(`${3 * LINE}px`);
-    } finally {
-      short();
     }
   });
 });

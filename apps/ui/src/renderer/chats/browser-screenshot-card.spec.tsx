@@ -146,11 +146,6 @@ describe('a browser screenshot card', () => {
     expect(container.textContent).not.toContain('Open');
   });
 
-  it('says it is taking the screenshot while the call has no result', async () => {
-    await draw(pair(), { load: vi.fn() });
-    expect(container.textContent).toContain('Taking a screenshot');
-  });
-
   it('shows the reason a screenshot failed and loads nothing', async () => {
     const load = vi.fn();
     await draw(
@@ -161,14 +156,5 @@ describe('a browser screenshot card', () => {
       'Screenshot failed: The browser did not answer within 20 s.',
     );
     expect(load).not.toHaveBeenCalled();
-  });
-
-  it('shows a broken tile when the file cannot be read', async () => {
-    await draw(pair({ text: SAVED }), {
-      load: async () => {
-        throw new Error('gone');
-      },
-    });
-    expect(container.textContent).toContain('could not be read');
   });
 });

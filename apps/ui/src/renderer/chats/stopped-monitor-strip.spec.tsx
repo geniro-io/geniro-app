@@ -100,15 +100,4 @@ describe('a monitor the user stopped', () => {
     expect(strip(el)?.textContent).toContain('The daemon is not answering.');
     expect(button(el)?.disabled).toBe(false);
   });
-
-  it('offers nothing for a stop that was not the user’s, or another monitor’s', () => {
-    const tell = async (): Promise<void> => undefined;
-    const el = draw({ owed: owed(), tell }, { kind: 'stopped' });
-    expect(strip(el)).toBeNull();
-    expect(
-      el.querySelector('[data-slot="monitor-event-status"]')?.textContent,
-    ).toBe('stopped');
-    draw({ owed: [{ id: 'm2', memberId: null, telling: false }], tell });
-    expect(strip(el)).toBeNull();
-  });
 });

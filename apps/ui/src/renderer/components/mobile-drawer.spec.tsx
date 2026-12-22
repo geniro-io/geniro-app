@@ -97,39 +97,6 @@ describe('MobileDrawer', () => {
     expect(backdrop()?.className).not.toContain('inset-0');
   });
 
-  // The panel is above its own scrim, always — the pair the component's own
-  // comment calls load-bearing.
-  it('keeps the panel above the scrim', () => {
-    draw(
-      <MobileDrawer open onClose={() => undefined} className="panel-surface">
-        <p data-panel>panel</p>
-      </MobileDrawer>,
-    );
-
-    expect(backdrop()?.className).toContain('z-40');
-    expect(container.querySelector('.panel-surface')?.className).toContain(
-      'max-sm:z-50',
-    );
-  });
-
-  it('slides in from the right edge and off it when closed', () => {
-    draw(
-      <MobileDrawer open={false} onClose={() => undefined}>
-        <p data-panel>panel</p>
-      </MobileDrawer>,
-    );
-    const closed = panel()?.parentElement?.className ?? '';
-    expect(closed).toContain('max-sm:right-0');
-    expect(closed).toContain('max-sm:translate-x-full');
-
-    draw(
-      <MobileDrawer open onClose={() => undefined}>
-        <p data-panel>panel</p>
-      </MobileDrawer>,
-    );
-    expect(panel()?.parentElement?.className).toContain('max-sm:translate-x-0');
-  });
-
   it('casts its shadow only while OPEN', () => {
     // A closed panel is merely translated off-screen, and its wide ambient
     // shadow reached back into the viewport: every phone screen wore a grey

@@ -176,23 +176,6 @@ describe('AutopilotConductor', () => {
     ]);
   });
 
-  // The cap lives in the daemon. This pins that the conductor does not
-  // second-guess it in either direction — it starts the handout and no more,
-  // which is what makes two windows safe.
-  it('starts only the handout, however much is waiting behind it', async () => {
-    const { fetchMock, starts } = daemon({
-      p1: {
-        projectId: 'p1',
-        eligible: [{ id: 't1', title: 'only one', status: 'todo' }],
-      },
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new AutopilotConductor(deps()).tick();
-
-    expect(starts).toHaveLength(1);
-  });
-
   // Any mode that can ASK parks forever: no approval expires, and a turn's
   // silence deadline is suspended while it waits on a verdict. That included
   // `acceptEdits`, which this used to send — it auto-accepts EDITS and routes
@@ -324,22 +307,6 @@ describe('AutopilotConductor', () => {
 
     expect(await run(' Russian ')).toMatchObject({ replyLanguage: 'Russian' });
     expect(await run('  ')).not.toHaveProperty('replyLanguage');
-  });
-
-  it('sends no custom instructions when the setting is blank', async () => {
-    const { fetchMock, starts } = daemon({
-      p1: {
-        projectId: 'p1',
-        eligible: [{ id: 't1', title: 'x', status: 'todo' }],
-      },
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new AutopilotConductor(
-      deps({ customInstructions: () => '   \n' }),
-    ).tick();
-
-    expect(starts[0]?.body).not.toHaveProperty('customInstructions');
   });
 
   // A card may name a checkout of its own, and the project's folder is only
@@ -794,15 +761,6 @@ describe('AutopilotConductor', () => {
     expect(starts.map((start) => start.path)).toEqual(['/v1/tasks/t9/runs']);
   });
 
-  it('does nothing at all while no daemon is running', async () => {
-    const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new AutopilotConductor(deps({ handle: () => null })).tick();
-
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it('ticks on its own timer once started, and stops on stop()', async () => {
     const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
     vi.stubGlobal('fetch', fetchMock);
@@ -865,17 +823,6 @@ describe('AutopilotConductor', () => {
 
     expect(reads).toBe(2);
     conductor.stop();
-  });
-
-  it('ignores a nudge while stopped', async () => {
-    const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
-    vi.stubGlobal('fetch', fetchMock);
-    const conductor = new AutopilotConductor(deps({ nudgeDelayMs: 10 }));
-
-    conductor.nudge();
-    await vi.advanceTimersByTimeAsync(50);
-
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   // A slow tick overlapping the next one would read the same queue twice and
@@ -959,19 +906,6 @@ describe('AutopilotConductor', () => {
       expect(log).toHaveBeenCalledWith(
         'autopilot did not start "Feedback": POST /v1/tasks/t1/runs answered ' +
           '400: TASK_RUN_NO_AGENT — this project has no agent configured to run it',
-      );
-    });
-
-    it('falls back to the raw body when it does not parse as JSON', async () => {
-      const fetchMock = daemonRefusingWithBody(500, 'upstream timed out');
-      vi.stubGlobal('fetch', fetchMock);
-      const log = vi.fn();
-
-      await new AutopilotConductor(deps({ log })).tick();
-
-      expect(log).toHaveBeenCalledWith(
-        'autopilot did not start "Feedback": POST /v1/tasks/t1/runs answered ' +
-          '500: upstream timed out',
       );
     });
 

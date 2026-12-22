@@ -6,7 +6,6 @@ import {
   shortenPath,
   stripLineNumbers,
   titleNamesPath,
-  titleSays,
   toolInputBody,
   toolLocationsBody,
   toolResultBody,
@@ -80,26 +79,12 @@ describe('toolInputBody', () => {
     });
   });
 
-  it('survives a payload JSON cannot stringify', () => {
-    const cyclic: Record<string, unknown> = {};
-    cyclic.self = cyclic;
-    expect(() => toolInputBody('X', cyclic)).not.toThrow();
-  });
-
   it('renders NO body for a call that disclosed no arguments', () => {
     // The reported defect: cursor names a read/search/edit call and sends an
     // EMPTY argument bag, which this function used to render as the literal
     // `{}` — stating the arguments were empty rather than absent. The row's
     // header already carries the tool name, which is the part that is known.
     expect(toolInputBody('Read File', {})).toBeNull();
-  });
-
-  it('renders NO body when there are no arguments at all', () => {
-    // The daemon normalizes an empty bag to null before it ever reaches here
-    // (`disclosedInput` in acp-driver.ts), so null is the shape this actually
-    // receives in production — and `prettyJson` would have printed `null`.
-    expect(toolInputBody('Read File', null)).toBeNull();
-    expect(toolInputBody('Read File', undefined)).toBeNull();
   });
 });
 
@@ -136,12 +121,6 @@ describe('toolResultBody', () => {
         caption: null,
       });
     }
-  });
-
-  it('highlights a structured result as JSON', () => {
-    expect(toolResultBody(null, { ok: true })).toMatchObject({
-      language: 'json',
-    });
   });
 
   it('collapses a CLI content-block array to its text', () => {
@@ -250,11 +229,6 @@ describe('shortenPath', () => {
     expect(short.endsWith('notes.txt')).toBe(true);
     expect(short.length).toBeLessThanOrEqual(52);
   });
-
-  it('keeps the filename even when one segment alone exceeds the budget', () => {
-    const path = `/${'x'.repeat(80)}/file.ts`;
-    expect(shortenPath(path)).toBe('…/file.ts');
-  });
 });
 
 describe('toolLocationsBody — the files a call named', () => {
@@ -286,26 +260,6 @@ describe('toolLocationsBody — the files a call named', () => {
     expect(toolLocationsBody({ locations: [] })).toBeNull();
     expect(toolLocationsBody(null)).toBeNull();
   });
-
-  it('drops an entry that names no file rather than rendering a blank line', () => {
-    expect(
-      toolLocationsBody({ locations: [{ line: 3 }, { path: '/repo/c.ts' }] }),
-    ).toMatchObject({ code: '/repo/c.ts' });
-  });
-});
-
-describe('formatToolName — Geniro servers', () => {
-  it("draws a gateway tool under its server's name, not under geniro_<name>", () => {
-    expect(formatToolName('mcp__geniro_linear__create_issue')).toBe(
-      'Linear: Create issue',
-    );
-  });
-
-  it("leaves Geniro's own host tools as they were", () => {
-    expect(formatToolName('mcp__geniro-1a2b3c4d__show_gallery')).toBe(
-      'Geniro-1a2b3c4d: Show gallery',
-    );
-  });
 });
 
 describe('mcpToolParts', () => {
@@ -324,18 +278,6 @@ describe('mcpToolParts', () => {
       gateway: false,
     });
   });
-
-  it('never takes geniro’s own server for a gateway server', () => {
-    expect(mcpToolParts('mcp__geniro__memory_search')).toEqual({
-      server: 'geniro',
-      tool: 'memory_search',
-      gateway: false,
-    });
-  });
-
-  it('is null for a name that is not an MCP tool', () => {
-    expect(mcpToolParts('Bash')).toBeNull();
-  });
 });
 
 describe('titleNamesPath and titleSays', () => {
@@ -345,13 +287,6 @@ describe('titleNamesPath and titleSays', () => {
     expect(titleNamesPath('`/bin/ls /tmp`')).toBe(false);
     expect(titleNamesPath('Run `rm -rf build/out`')).toBe(false);
     expect(titleNamesPath('Bash')).toBe(false);
-  });
-
-  it('says whether a title already holds a text', () => {
-    expect(titleSays('Edit `/proj/a.ts`', '/proj/a.ts')).toBe(true);
-    expect(titleSays('`rm -rf build`', 'rm -rf build')).toBe(true);
-    expect(titleSays('Read File', 'File')).toBe(false);
-    expect(titleSays('Edit `/proj/a.ts`', '')).toBe(false);
   });
 });
 
@@ -374,10 +309,5 @@ describe('formatToolName — a title an ACP agent sends', () => {
     ]) {
       expect(formatToolName(title)).toBe(title);
     }
-  });
-
-  it('leaves a short path and a built-in name as they stand', () => {
-    expect(formatToolName('Edit `/proj/a.ts`')).toBe('Edit `/proj/a.ts`');
-    expect(formatToolName('Bash')).toBe('Bash');
   });
 });

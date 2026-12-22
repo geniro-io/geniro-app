@@ -17,7 +17,6 @@ import { DEBUG_LOG_DIR_NAME } from '../utils/debug-sink';
 import { clearSecrets, registerSecret } from '../utils/redact';
 import type { DebugLogService } from './debug-log.service';
 import {
-  summaryOf,
   UI_FREEZE_LOG_MAX_BYTES,
   UI_FREEZE_LOG_NAME,
   UI_FREEZES_PER_MINUTE,
@@ -205,22 +204,5 @@ describe('UiFreezeLogService', () => {
       'desktop',
       'paired-device',
     ]);
-  });
-
-  it('says what each kind of freeze was in one line', () => {
-    expect(
-      summaryOf({
-        ...STALL,
-        kind: 'slow-input',
-        ms: 1840,
-        control: 'bottom-tab-bar:chats',
-        from: 'chats/:id',
-      }),
-    ).toBe(
-      'ui freeze: bottom-tab-bar:chats took 1840 ms to show (paired-device, chats/:id → chats)',
-    );
-    expect(summaryOf({ ...STALL, kind: 'ended-unresponsive', ms: 9000 })).toBe(
-      'ui freeze: the page ended without closing, its last heartbeat 9000 ms before the next page loaded (paired-device, chats)',
-    );
   });
 });

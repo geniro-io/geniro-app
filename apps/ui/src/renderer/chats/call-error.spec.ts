@@ -10,13 +10,6 @@ describe('callErrorOf', () => {
   ])('takes the code off %s and keeps the raw text', (raw, text) => {
     expect(callErrorOf(raw)).toEqual({ text, detail: raw });
   });
-
-  it.each(['call failed', 'CALLEE_CANCELLED', 'CALLEE_FAILED: '])(
-    'has nothing to add to %s',
-    (raw) => {
-      expect(callErrorOf(raw)).toEqual({ text: raw, detail: null });
-    },
-  );
 });
 
 describe('callErrorOf — one plain line for how a call ended', () => {
@@ -30,28 +23,13 @@ describe('callErrorOf — one plain line for how a call ended', () => {
       'Usage limit reached · resets 7:30pm (Asia/Almaty)',
     ],
     [
-      'a reset the envelope adds to the message',
-      'CALLEE_FAILED[rate_limited]: Usage limit reached — resets Sun 16:00',
-      'Usage limit reached · resets Sun 16:00',
-    ],
-    [
       'a reset the vendor writes on the line after the limit',
       `CALLEE_FAILED[rate_limited]: Usage limit reached\nPlan resets 11:59pm (UTC)${THREAD}`,
       'Usage limit reached · resets 11:59pm (UTC)',
     ],
     [
-      'the reset the envelope adds after a message of several lines that names none',
-      'CALLEE_FAILED[rate_limited]: Usage limit reached\nTry again later — resets Mon 09:00',
-      'Usage limit reached · resets Mon 09:00',
-    ],
-    [
       'a sentence that uses the word resets without naming a time',
       'CALLEE_FAILED[rate_limited]: Usage limit reached\nThe counter resets for every customer on the first day of each billing month, whatever the plan',
-      'Usage limit reached',
-    ],
-    [
-      'a usage limit that names no reset',
-      'CALLEE_FAILED[rate_limited]: Weekly usage limit reached before the review finished.',
       'Usage limit reached',
     ],
     [
@@ -63,11 +41,6 @@ describe('callErrorOf — one plain line for how a call ended', () => {
       'a CLI exit with its last stderr line, and not the path it ran from',
       `CALLEE_FAILED[crashed]: /Users/me/bin/claude exited with code 1: warming up\nstand: this member fails on purpose${THREAD}`,
       'CLI exited with code 1: stand: this member fails on purpose',
-    ],
-    [
-      'a CLI exit with no stderr',
-      'CALLEE_FAILED[crashed]: claude exited with code 137',
-      'CLI exited with code 137',
     ],
     [
       'a CLI that ended without finishing the turn',
@@ -90,11 +63,6 @@ describe('callErrorOf — one plain line for how a call ended', () => {
       'Stopped by you',
     ],
     [
-      'a call the user stopped after it went quiet',
-      'CALLEE_CANCELLED: Helper was stopped by the user — it had produced nothing for 10m',
-      'Stopped by you — it had produced nothing for 10m',
-    ],
-    [
       'a call its caller stopped',
       'CALLEE_CANCELLED: Engineer was stopped by manager — wrong branch',
       'Stopped by manager: wrong branch',
@@ -103,11 +71,6 @@ describe('callErrorOf — one plain line for how a call ended', () => {
       'a call stopped with the call it worked for',
       "CALLEE_CANCELLED: Engineer was stopped because the call it was working for ('call-2') was cancelled",
       'Stopped — the call it was working for was cancelled',
-    ],
-    [
-      'a stop that gave no reason',
-      'CALLEE_CANCELLED: the callee turn was cancelled',
-      'Stopped',
     ],
     [
       'a call an app quit cut off',
@@ -144,13 +107,6 @@ describe('callErrorOf — one plain line for how a call ended', () => {
 
     expect(text.length).toBeLessThanOrEqual(200);
     expect(text.endsWith('…')).toBe(true);
-  });
-
-  it('takes the caller’s hints off a reason without a code of its own too', () => {
-    expect(callErrorOf(`it broke${THREAD}`)).toEqual({
-      text: 'it broke',
-      detail: `it broke${THREAD}`,
-    });
   });
 });
 

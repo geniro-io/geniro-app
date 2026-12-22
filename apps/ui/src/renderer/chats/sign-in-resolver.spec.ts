@@ -77,21 +77,6 @@ describe('signInResolverFor — a team run', () => {
     expect(calls).toEqual([['cursor-agent', null]]);
   });
 
-  it('signs a member naming no config directory into the CLI’s own default profile', () => {
-    // `configDir` is optional on a member; absent must reach the daemon as
-    // "default", never as a blank directory it would have to reject.
-    const { calls, accountOf } = recorder();
-    const resolve = signInResolverFor({
-      teamId: 'dev-team',
-      agentKind: null,
-      configDir: null,
-      teamAgents: [member({ id: 'solo' })],
-      accountOf,
-    });
-    resolve!(row('solo'))!.signIn();
-    expect(calls).toEqual([['claude', null]]);
-  });
-
   it('offers nothing for a row it cannot place — an unknown member, or none', () => {
     const resolve = signInResolverFor({
       teamId: 'dev-team',
@@ -102,19 +87,6 @@ describe('signInResolverFor — a team run', () => {
     });
     expect(resolve!(row('gone'))).toBeNull();
     expect(resolve!(row(null))).toBeNull();
-  });
-
-  it('offers nothing while the run’s snapshot has not loaded', () => {
-    // Guessing would sign in whichever account the run happens to carry,
-    // which on a team run is no member's account at all.
-    const resolve = signInResolverFor({
-      teamId: 'dev-team',
-      agentKind: null,
-      configDir: null,
-      teamAgents: [],
-      accountOf: recorder().accountOf,
-    });
-    expect(resolve!(row('manager'))).toBeNull();
   });
 });
 

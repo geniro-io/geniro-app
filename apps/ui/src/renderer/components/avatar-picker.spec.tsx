@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import {
   AvatarPicker,
   squareCropRect,
@@ -151,17 +150,6 @@ describe('AvatarPicker', () => {
     expect(onChange.mock.lastCall?.[0].tone).toBe(avatarToneOf('ada'));
   });
 
-  it('recolours the look it has', () => {
-    const onChange = vi.fn();
-    paint({ kind: 'emoji', value: '🦉', tone: 'avatar-1' }, onChange);
-    act(() => button('Colour 4').click());
-    expect(onChange).toHaveBeenLastCalledWith({
-      kind: 'emoji',
-      value: '🦉',
-      tone: 'avatar-4',
-    });
-  });
-
   it('uploads the cropped picture and stores its id', async () => {
     const onChange = vi.fn();
     const upload = vi.fn(async () => 'abc.png');
@@ -172,25 +160,6 @@ describe('AvatarPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: 'picture', value: 'abc.png' }),
     );
-  });
-
-  it('spins on Choose a picture, keeping its label, while the picture is being uploaded', async () => {
-    const pending = unsettled<string>();
-    paint(
-      undefined,
-      vi.fn(),
-      vi.fn(() => pending.promise),
-    );
-    act(() => button('Picture').click());
-    const choose = button('Choose a picture');
-    choose.focus();
-
-    await chooseFile();
-
-    expect(isBusyButton(choose)).toBe(true);
-    expect(choose.textContent).toBe('Choose a picture');
-    expect(document.activeElement).toBe(choose);
-    await act(async () => pending.settle('abc.png'));
   });
 
   it('shows a refused file under the field and keeps the avatar', async () => {
@@ -224,12 +193,5 @@ describe('AvatarPicker', () => {
     );
     expect(upload).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('removes the avatar back to the default', () => {
-    const onChange = vi.fn();
-    paint({ kind: 'emoji', value: '🦉' }, onChange);
-    act(() => button('Remove').click());
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
   });
 });

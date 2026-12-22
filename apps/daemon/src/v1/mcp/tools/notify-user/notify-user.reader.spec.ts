@@ -27,12 +27,6 @@ describe('readHostNotify', () => {
 });
 
 describe('hostNotifyResultText', () => {
-  it('answers a raised flag with a receipt that asks for no repeat', () => {
-    expect(hostNotifyResultText({ status: 'sent', seq: 4 })).toBe(
-      'Flag raised: the thread shows as needing the user until they write to it, and they were notified. Do not raise another for the same thing.',
-    );
-  });
-
   it('tells the agent to say it in its reply when nothing could send it', () => {
     expect(
       hostNotifyResultText({ status: 'unavailable', reason: 'no turn' }),

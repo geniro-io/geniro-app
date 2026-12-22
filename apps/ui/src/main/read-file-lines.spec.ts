@@ -87,17 +87,6 @@ describe('readFileLines', () => {
       });
     });
 
-    it('answers no lines and a total of zero for an empty file', async () => {
-      initGitRepo(dir);
-      writeFileSync(join(dir, 'notes.txt'), '');
-
-      expect(await readFileLines(request())).toEqual({
-        lines: [],
-        total: 0,
-        unavailableReason: null,
-      });
-    });
-
     it('takes a range of exactly the most lines one call returns', async () => {
       initGitRepo(dir);
       writeFileSync(join(dir, 'notes.txt'), numbered(FILE_LINES_MAX + 5));

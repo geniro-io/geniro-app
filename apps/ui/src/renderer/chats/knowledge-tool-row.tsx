@@ -61,7 +61,7 @@ export interface KnowledgeNamedPlace {
  * result as a bare success.
  */
 export type KnowledgeLookup = (
-  { handle: string } | { search: string | null }
+  { handle: string } | { search: string | null; archived?: boolean }
 ) & {
   elsewhere?: KnowledgeNamedPlace;
 };
@@ -111,11 +111,15 @@ type KnowledgeFresh = KnowledgeHead | 'gone';
 /** One document a call named, read off its line of the result or off its arguments. */
 export interface KnowledgeDocLine {
   handle: string;
+  /** How the document's id starts, as the result marked it; absent where the result does not say. */
+  mark?: string;
   title: string | null;
   whenToRead: string | null;
   level: KnowledgePlaceLevel | null;
   /** Null where the call does not say, as a save's result does not. */
   reviewed: boolean | null;
+  /** The call does not say which document it named, and another may hold the handle now: words only, never looked up or opened. */
+  wordsOnly?: true;
 }
 
 type SaveOutcome =
@@ -140,6 +144,8 @@ type KnowledgeToolKind = (
       count: number | null;
       documents: KnowledgeDocLine[];
       failure: string | null;
+      /** A search of the archived documents, which no agent reads. */
+      archived: boolean;
     }
   | {
       tool: 'knowledge_read';
@@ -149,6 +155,12 @@ type KnowledgeToolKind = (
       documents: KnowledgeDocLine[];
       changed: boolean;
       failure: string | null;
+      /** A read of the document's versions rather than its text. */
+      history: boolean;
+      /** The earlier version read, never the text it has now. */
+      version: number | null;
+      /** The handle the call named, when the answer was where its document moved. */
+      movedFrom: string | null;
     }
   | {
       tool: 'knowledge_save';
@@ -167,13 +179,17 @@ type KnowledgeToolKind = (
 
 type SaveEntry = Extract<KnowledgeToolEntry, { tool: 'knowledge_save' }>;
 
-/** One document line: `- <handle> (rev <n>, <level>, <x.y> KB[, unreviewed]) — <title>. When: <when>`. */
+/**
+ * One document line: `- <handle> (rev <n>, <level>, <x.y> KB[, unreviewed][, #<mark>]) — <title>. When: <when>`.
+ * A row stored before results marked their documents has no mark.
+ */
 const DOCUMENT_LINE =
-  /^- (?<handle>\S+) \(rev \d+, (?<level>project|team|global), [\d.]+ KB(?<unreviewed>, unreviewed)?\) — (?<title>.+?)\. When: (?<when>.*)$/;
+  /^- (?<handle>\S+) \(rev \d+, (?<level>project|team|global), [\d.]+ KB(?<unreviewed>, unreviewed)?(?:, #(?<mark>[0-9a-f]{8}))?\) — (?<title>.+?)\. When: (?<when>.*)$/;
+const SAVED_MARK = /^Document #([0-9a-f]{8})\.$/m;
 const SEARCH_TOTAL =
-  /^Knowledge documents this run sees — (?:Showing \d+ of (\d+)|(\d+) documents?)\./;
+  /^(?:Knowledge documents this run sees — (?:Showing \d+ of (\d+)|(\d+) documents?)\.|Archived knowledge documents this run reaches — (?:showing \d+ of (\d+)|(\d+));)/;
 const SEARCH_NONE =
-  /^(?:No knowledge document this run sees matches|This run sees no knowledge documents)/;
+  /^(?:No knowledge document this run sees matches|This run sees no knowledge documents|No archived knowledge document this run reaches matches|This run reaches no archived knowledge documents)/;
 const READ_CHANGED = /^The document `[^`]+` changed:/;
 const READ_REV = /^- \S+ \(rev (\d+),/m;
 const SAVED = /^Saved `([^`]+)` at rev \d+\./;
@@ -182,6 +198,10 @@ const SAVE_STALE = /^Not saved: `([^`]+)` is at rev \d+ now\./;
 const SAVE_EXISTING =
   /^Already (saved|proposed): (the same change to )?`([^`]+)`/;
 const SAVE_DUPLICATE = /^Not saved: `([^`]+)` in .+ already holds this text,/;
+const READ_MOVED =
+  /^MOVED: `[^`]+` is no longer here — the same document is `[^`]+`/;
+const SAVE_MOVE_INSTEAD =
+  /^Not saved: `([^`]+)` in .+ already holds this text\. Nothing was written\. A document moves with knowledge_manage/;
 
 /** A string argument, trimmed; null when it is absent or blank. */
 /** The text before its first blank line: a read's header, never its body. */
@@ -201,10 +221,18 @@ export function knowledgeToolDocsOf(text: string | null): KnowledgeDocLine[] {
     if (groups === undefined) {
       return [];
     }
-    const { handle = '', level, unreviewed, title = '', when = '' } = groups;
+    const {
+      handle = '',
+      level,
+      unreviewed,
+      mark,
+      title = '',
+      when = '',
+    } = groups;
     return [
       {
         handle,
+        mark,
         title,
         whenToRead: when === '' ? null : when,
         level: PLACE_LEVELS.find((candidate) => candidate === level) ?? null,
@@ -212,6 +240,15 @@ export function knowledgeToolDocsOf(text: string | null): KnowledgeDocLine[] {
       },
     ];
   });
+}
+
+/** The lines of a history, a version or an archived search: one that does not mark its document is words only. */
+function markedOrWords(
+  documents: readonly KnowledgeDocLine[],
+): KnowledgeDocLine[] {
+  return documents.map((doc) =>
+    doc.mark === undefined ? { ...doc, wordsOnly: true } : doc,
+  );
 }
 
 function revOf(text: string | null): number | null {
@@ -225,7 +262,7 @@ function searchCount(text: string, shown: number): number | null {
   }
   const total = SEARCH_TOTAL.exec(text);
   if (total !== null) {
-    return Number(total[1] ?? total[2]);
+    return Number(total[1] ?? total[2] ?? total[3] ?? total[4]);
   }
   return shown > 0 ? shown : null;
 }
@@ -236,6 +273,7 @@ function searchEntry(
   failed: boolean,
 ): KnowledgeToolEntry {
   const query = textArg(args, 'query');
+  const archived = textArg(args, 'status') === 'archived';
   if (failed) {
     return {
       tool: 'knowledge_search',
@@ -243,15 +281,18 @@ function searchEntry(
       count: null,
       documents: [],
       failure: text === null ? null : refusalReason(text),
+      archived,
     };
   }
-  const documents = knowledgeToolDocsOf(text);
+  const lines = knowledgeToolDocsOf(text);
+  const documents = archived ? markedOrWords(lines) : lines;
   return {
     tool: 'knowledge_search',
     query,
     count: text === null ? null : searchCount(text, documents.length),
     documents,
     failure: null,
+    archived,
   };
 }
 
@@ -264,6 +305,9 @@ function readEntry(
   if (handle === null) {
     return null;
   }
+  const history = args.history === true;
+  const version =
+    typeof args.version === 'number' && !history ? args.version : null;
   if (failed) {
     return {
       tool: 'knowledge_read',
@@ -272,6 +316,24 @@ function readEntry(
       documents: [],
       changed: false,
       failure: text === null ? null : refusalReason(text),
+      history,
+      version,
+      movedFrom: null,
+    };
+  }
+  if (history || version !== null) {
+    return {
+      tool: 'knowledge_read',
+      handle,
+      rev: version,
+      documents: markedOrWords(
+        knowledgeToolDocsOf(history ? text : headerOf(text ?? '')).slice(0, 1),
+      ),
+      changed: false,
+      failure: null,
+      history,
+      version,
+      movedFrom: null,
     };
   }
   const changed = text !== null && READ_CHANGED.test(text);
@@ -294,6 +356,9 @@ function readEntry(
     documents: changed ? [] : named,
     changed,
     failure: null,
+    history: false,
+    version: null,
+    movedFrom: text !== null && READ_MOVED.test(text) ? handle : null,
   };
 }
 
@@ -341,6 +406,16 @@ function saveReadingOf(text: string | null, failed: boolean): SaveReading {
         named: existing[3] ?? null,
       };
     }
+  }
+  const moveInstead = SAVE_MOVE_INSTEAD.exec(text);
+  if (moveInstead !== null) {
+    const named = moveInstead[1] ?? null;
+    return {
+      ...none,
+      outcome: 'refused',
+      named,
+      note: named === null ? null : `already in ${named} — move it instead`,
+    };
   }
   const duplicate = SAVE_DUPLICATE.exec(text);
   if (duplicate !== null) {
@@ -393,7 +468,16 @@ function saveEntry(
     note: reading.note,
     documents:
       filed && handle !== null
-        ? [{ handle, title, whenToRead, level: null, reviewed: null }]
+        ? [
+            {
+              handle,
+              mark: SAVED_MARK.exec(text ?? '')?.[1],
+              title,
+              whenToRead,
+              level: null,
+              reviewed: null,
+            },
+          ]
         : [],
   };
 }
@@ -439,7 +523,7 @@ function ownEntryOf(
  * caller then draws the ordinary tool row.
  *
  * TWIN PARSER: the result texts of `knowledgeSearchResultText`,
- * `knowledgeReadResultText` and `knowledgeSaveResultText` (each in
+ * `knowledgeReadResultText`, `knowledgeMovedText` and `knowledgeSaveResultText` (each in
  * `apps/daemon/src/v1/mcp/tools/knowledge-<tool>/knowledge-<tool>.reader.ts`),
  * read through {@link knowledgeToolDocsOf}.
  */
@@ -509,9 +593,21 @@ function labelOf(entry: KnowledgeToolEntry, running: boolean): string {
 function actionLabel(entry: KnowledgeToolEntry, running: boolean): string {
   switch (entry.tool) {
     case 'knowledge_search':
-      return running ? 'Searching knowledge' : 'Searched knowledge';
+      return entry.archived
+        ? running
+          ? 'Searching archived knowledge'
+          : 'Searched archived knowledge'
+        : running
+          ? 'Searching knowledge'
+          : 'Searched knowledge';
     case 'knowledge_read':
-      return running ? 'Reading knowledge' : 'Read knowledge';
+      return entry.history
+        ? running
+          ? 'Reading a document’s history'
+          : 'Read a document’s history'
+        : running
+          ? 'Reading knowledge'
+          : 'Read knowledge';
     case 'knowledge_save':
       return saveLabel(entry, running);
   }
@@ -601,8 +697,26 @@ function Detail({
       return (
         <>
           <span className="min-w-0 truncate text-foreground">
-            {entry.documents[0]?.title ?? entry.handle}
+            {(entry.history || entry.version !== null
+              ? null
+              : entry.documents[0]?.title) ?? entry.handle}
           </span>
+          {entry.movedFrom === null ? null : (
+            <>
+              <Dot />
+              <span data-slot="knowledge-read-moved">
+                moved from {entry.movedFrom}
+              </span>
+            </>
+          )}
+          {entry.version === null ? null : (
+            <>
+              <Dot />
+              <span data-slot="knowledge-read-version">
+                rev {entry.version}, an earlier version
+              </span>
+            </>
+          )}
           {entry.failure !== null ? (
             <>
               <Dot />
@@ -637,9 +751,33 @@ function Detail({
   }
 }
 
+/** How much of a document's id a result's mark is. */
+const MARK_LENGTH = 8;
+
+/**
+ * The document a line named, among those its handle finds now: the one its
+ * mark names and no other, since another document may have taken the handle.
+ * A line with no mark is read by its handle and level.
+ */
+function namedBy(
+  doc: KnowledgeDocLine,
+  heads: readonly KnowledgeHead[],
+): KnowledgeHead | null {
+  const { mark, level } = doc;
+  if (mark !== undefined) {
+    return heads.find((head) => head.id.startsWith(mark)) ?? null;
+  }
+  return (
+    (level === null
+      ? currentOf(heads)
+      : heads.find((head) => levelOfPlace(head.place) === level)) ?? null
+  );
+}
+
 function lineOfHead(head: KnowledgeHead): KnowledgeDocLine {
   return {
     handle: head.handle,
+    mark: head.id.slice(0, MARK_LENGTH),
     title: head.title,
     whenToRead: head.whenToRead,
     level: levelOfPlace(head.place),
@@ -724,10 +862,11 @@ function KnowledgePeekPanel({
               <p className="m-0 px-2 text-xs text-muted-foreground">
                 This run does not see this document now.
               </p>
-            ) : openKnowledge === null ? null : (
+            ) : openKnowledge === null || doc.wordsOnly ? null : (
               <Button
                 type="button"
                 variant="link"
+                disabled={head === null && doc.mark !== undefined}
                 onClick={() => {
                   close();
                   openKnowledge(
@@ -787,11 +926,21 @@ export function KnowledgeToolRow({
         }
         searching.current = true;
         setOwnSearch('loading');
-        loadKnowledge({ search: entry.query, ...elsewhere })
+        loadKnowledge({
+          search: entry.query,
+          ...(entry.archived ? { archived: true } : {}),
+          ...elsewhere,
+        })
           .then(
             (heads) => {
               setFresh(new Map(heads.map((head) => [head.handle, head])));
-              setFound(heads.map(lineOfHead));
+              setFound(
+                heads.map((head) =>
+                  entry.archived
+                    ? { ...lineOfHead(head), wordsOnly: true }
+                    : lineOfHead(head),
+                ),
+              );
               setOwnSearch('done');
             },
             () => setOwnSearch('failed'),
@@ -802,17 +951,13 @@ export function KnowledgeToolRow({
         return;
       }
       for (const doc of entry.documents) {
+        if (doc.wordsOnly) {
+          continue;
+        }
         loadKnowledge({ handle: doc.handle, ...elsewhere }).then(
           (heads) =>
             setFresh((current) =>
-              new Map(current).set(
-                doc.handle,
-                (doc.level === null
-                  ? currentOf(heads)
-                  : heads.find(
-                      (head) => levelOfPlace(head.place) === doc.level,
-                    )) ?? 'gone',
-              ),
+              new Map(current).set(doc.handle, namedBy(doc, heads) ?? 'gone'),
             ),
           () => undefined,
         );

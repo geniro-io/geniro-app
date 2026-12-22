@@ -106,6 +106,7 @@ import {
   type RunHoldUnit,
   type RunListPage,
   type RunPreview,
+  type RunReadWire,
   type RunSeenWire,
   type RunWire,
   type SendMessageImage,
@@ -4321,6 +4322,28 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       attentionAt: run.attentionAt?.toISOString() ?? null,
       seenAt,
     };
+  }
+
+  /**
+   * A device showed its reader the run up to `seq`. Never past the newest row
+   * the run holds, so a bad report cannot hide rows still to come, and never
+   * back. `Run.seenAt` is not touched: that is the sidebar's unread mark.
+   */
+  async markRead(runId: string, seq: number): Promise<RunReadWire> {
+    const em = this.em.fork();
+    const through = Math.min(seq, await this.itemDao.maxSeq(runId, em));
+    if (
+      through >= 0 &&
+      (await this.runDao.advanceReadSeq(runId, through, em))
+    ) {
+      this.bus.announceRead(runId, through);
+      return { runId, lastReadRootSeq: through };
+    }
+    const run = await this.runDao.getById(runId, em);
+    if (!run) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    return { runId, lastReadRootSeq: run.lastReadRootSeq };
   }
 
   /**

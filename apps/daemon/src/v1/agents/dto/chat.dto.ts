@@ -49,6 +49,7 @@ import {
   RunGoalsWireSchema,
   RunOutcomesWireSchema,
   RunProcessesWireSchema,
+  RunReadWireSchema,
   RunSeenWireSchema,
   RunStateWireSchema,
   RunTeamNotesWireSchema,
@@ -469,6 +470,12 @@ export const setRunNotesSchema = z.object({
 });
 export class SetRunNotesDto extends createZodDto(setRunNotesSchema) {}
 
+export const markRunReadSchema = z.object({
+  /** The newest row of the run's own flow this device has shown its reader. */
+  seq: z.number().int().min(0),
+});
+export class MarkRunReadDto extends createZodDto(markRunReadSchema) {}
+
 export const historyQuerySchema = z
   .object({
     /** Replay cursor — return only items with seq greater than this. */
@@ -671,6 +678,9 @@ export class ThreadOverviewDto extends createZodDto(ThreadOverviewWireSchema) {}
 
 /** A run's unread moments once a device has opened it. */
 export class RunSeenDto extends createZodDto(RunSeenWireSchema) {}
+
+/** Where a run's read position stands. */
+export class RunReadDto extends createZodDto(RunReadWireSchema) {}
 
 /** One persisted transcript item. */
 export class ItemDto extends createZodDto(ItemWireSchema) {}

@@ -36,6 +36,10 @@ export class KnowledgeRevision extends TimestampsEntity {
   @Property({ type: 'integer' })
   baseRev!: number;
 
+  /** Where the document stood when this was made; null on rows written before it was kept. */
+  @Property({ type: 'string', nullable: true })
+  placeKey: string | null = null;
+
   @Property({ type: 'string' })
   handle!: string;
 

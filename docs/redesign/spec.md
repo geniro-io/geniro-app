@@ -439,7 +439,7 @@ Also corrected while drawing: a clickable card's hover is a background tint only
 - Project page: "← Projects"; a hero card (key tile, name with a rename pencil, the folder path with copy, chips Card key / team / Autopilot, Change with chat, Open board, delete); then two columns of bordered section cards, each with an icon, a title and a help line — left: Description and instructions (Description field; Instructions with a three-line explanation, blocks with title, text, "~N tokens" and delete, Add instruction block, "A chat keeps what it started with."); right: Default agent or team, Knowledge (Open knowledge), Task board (Running, Waiting in To do, the autopilot control), Lessons from threads (Inherit / On / Off), Instruction size (Claude / Cursor / Codex rows that expand), Run configurations (New configuration with an inline editor: Name, Opens with, Folder, Project, Profile, Approvals, Model, Effort, Code mode; an empty state). Below, full width: Team · <name> (the explanation, Manage team, Members as large cards, "Team blocks only in <project>").
 - Member sheet in project mode: the team's character, role and instructions as read-only boxes tagged TEAM, "Extra instructions for <project>", the size breakdown, the Model group with a TEAM tag per row (an overridden row carries an accent edge, the project's name and a reset), Tools & MCP, Pool, "Restore team settings".
 
-### Kept as the user decided earlier (`ui-teams.md` → Project overrides, `apps/ui/AGENTS.md` → Projects)
+### Kept as the user decided earlier (`ui-teams.md` → Project overrides, `apps/ui/AGENTS.md` → Projects and the board)
 
 One folder, one board, one set of standing instructions per project; the card key; Change with chat opens the project's chat; overrides of a team live on the project's page (member settings, extra instructions, team blocks only in the project, Restore team settings, Manage team opens the team's page); the team's own text is read-only here; stages take no project addendum; the project's instructions reach every member and name no audience; kept overrides of other teams are listed with Remove; autosave with the drift refusal that keeps the typed text and offers Reload; a queue figure not read yet draws no figure (its slot is reserved).
 
@@ -522,7 +522,7 @@ Page `redesign-step-10` (file `step-10-stats.html`, screenshots `shots/step-10/`
 - At the bottom: "Cumulative spend" (a line) and "Tokens in vs out" (stacked, with a legend).
 - Colour rule in `chart-theme.tsx`: colour names the quantity — money is caramel, tokens are cool; breakdown bars use the warm ramp by position.
 
-### Kept (`run-statistics.md`, `daemon-stats.md`)
+### Kept (`daemon-stats.md`)
 
 Every figure is the daemon's, counted over every row; the five periods; a value not measured is "—" with its reason, never zero; the breakdowns by agent, model, project, team and thread; the Lessons spend line; tools and MCP tables; the per-day hover; chart colours come from one theme file.
 

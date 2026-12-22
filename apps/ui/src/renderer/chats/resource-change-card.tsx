@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Download,
   FileText,
   FolderPlus,
@@ -66,7 +67,8 @@ export type ResourceCardResource =
   | 'team'
   | 'plugin'
   | 'settings'
-  | 'mcp_server';
+  | 'mcp_server'
+  | 'knowledge';
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
 type ChangeTag = 'added' | 'changed' | 'removed';
@@ -166,6 +168,7 @@ const RESOURCE_NOUNS: Readonly<Record<ResourceCardResource, string>> = {
   plugin: 'plugin',
   settings: 'settings',
   mcp_server: 'MCP server',
+  knowledge: 'knowledge document',
 };
 const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'project',
@@ -175,6 +178,7 @@ const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'plugin',
   'settings',
   'mcp_server',
+  'knowledge',
 ];
 const RESOURCE_ACTIONS: readonly ResourceCardAction[] = [
   'create',
@@ -535,6 +539,7 @@ const RESOURCE_ICON_OF: Readonly<Partial<Record<string, LucideIcon>>> = {
   'mcp_server:create': Plug,
   'mcp_server:change': Plug,
   'mcp_server:import': Plug,
+  'knowledge:change': BookOpen,
 };
 const ACTION_ICON_OF: Readonly<Record<ResourceCardAction, LucideIcon>> = {
   create: FolderPlus,
@@ -695,8 +700,8 @@ export function ResourceChangeBody({
       )}
       {card.rows.length === 0 ? null : (
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-[14px] gap-y-[4px] text-[12.5px]">
-          {card.rows.map((row) => (
-            <Fragment key={row.label}>
+          {card.rows.map((row, index) => (
+            <Fragment key={`${index}:${row.label}`}>
               <dt className="whitespace-nowrap text-hint">{row.label}</dt>
               <dd className="m-0 min-w-0 break-words text-foreground">
                 <ClampedText
@@ -723,9 +728,9 @@ export function ResourceChangeBody({
         <ul
           data-slot="resource-changes"
           className="m-0 flex list-none flex-col gap-[6px] p-0 text-[12.5px]">
-          {card.changes.map((change) => (
+          {card.changes.map((change, index) => (
             <li
-              key={change.label}
+              key={`${index}:${change.label}`}
               data-tag={change.tag}
               className="flex min-w-0 flex-wrap items-baseline gap-x-[8px] gap-y-[3px]">
               <Tag hue={CHANGE_TAG_OF[change.tag].hue}>
@@ -743,9 +748,9 @@ export function ResourceChangeBody({
         <ul
           data-slot="resource-consequences"
           className="m-0 flex list-none flex-col gap-[6px] p-0 text-[12.5px]">
-          {card.consequences.map((item) => (
+          {card.consequences.map((item, index) => (
             <li
-              key={item.label}
+              key={`${index}:${item.kind}:${item.label}`}
               data-kind={item.kind}
               className="flex min-w-0 items-start gap-[8px]">
               {item.kind === 'none' ? null : (
@@ -807,9 +812,9 @@ export function ResourceChangeBody({
           ))}
         </ul>
       )}
-      {card.notices.map((notice) => (
+      {card.notices.map((notice, index) => (
         <div
-          key={notice}
+          key={`${index}:${notice}`}
           data-slot="resource-notice"
           className="flex items-start gap-[8px] rounded-lg bg-attention-soft px-[10px] py-[6px] text-[12.5px] text-foreground">
           <Info

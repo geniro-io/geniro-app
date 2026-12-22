@@ -164,17 +164,14 @@ describe('runManagedCommand', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
     const pid = Number(result.stdout.trim());
     await expect
-      .poll(
-        () => {
-          try {
-            process.kill(pid, 0);
-            return 'alive';
-          } catch {
-            return 'gone';
-          }
-        },
-        { timeout: 8_000 },
-      )
+      .poll(() => {
+        try {
+          process.kill(pid, 0);
+          return 'alive';
+        } catch {
+          return 'gone';
+        }
+      })
       .toBe('gone');
   });
 
@@ -250,17 +247,14 @@ describe('runManagedCommand', () => {
 
     const pid = Number(result.stdout.trim());
     await expect
-      .poll(
-        () => {
-          try {
-            process.kill(pid, 0);
-            return 'alive';
-          } catch {
-            return 'gone';
-          }
-        },
-        { timeout: 8_000 },
-      )
+      .poll(() => {
+        try {
+          process.kill(pid, 0);
+          return 'alive';
+        } catch {
+          return 'gone';
+        }
+      })
       .toBe('gone');
   });
 });

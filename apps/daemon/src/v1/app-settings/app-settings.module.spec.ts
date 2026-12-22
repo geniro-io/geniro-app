@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CommitAttributionService } from '../agents/services/commit-attribution.service';
 import { ResourceCardService } from '../agents/services/resource-card.service';
+import type { KnowledgeService } from '../knowledge/services/knowledge.service';
 import { AppSettingsModule } from './app-settings.module';
 import type { AppSettingsValues } from './app-settings.types';
 import { AppSettingsSnapshotService } from './services/app-settings-snapshot.service';
@@ -40,6 +41,21 @@ const settings: AppSettingsValues = {
   keptSessionLimit: null,
 };
 
+function knowledgeHolder(): {
+  read: () => string | null;
+  service: KnowledgeService;
+} {
+  const holder = {
+    read: (): string | null => null,
+    service: {
+      useInstructionTexts: (source: () => string | null) => {
+        holder.read = source;
+      },
+    } as unknown as KnowledgeService,
+  };
+  return holder;
+}
+
 function commitAttribution(): CommitAttributionService {
   return new CommitAttributionService(
     { fork: () => ({}) } as never,
@@ -56,6 +72,7 @@ describe('AppSettingsModule', () => {
       new ResourceCardService(),
       snapshots,
       commits,
+      knowledgeHolder().service,
     ).onModuleInit();
 
     expect(JSON.parse(await commits.snapshot(null, undefined))).toMatchObject({
@@ -83,6 +100,7 @@ describe('AppSettingsModule', () => {
       resources,
       snapshots,
       commitAttribution(),
+      knowledgeHolder().service,
     ).onModuleInit();
 
     expect(resources.profileName('/profiles/home')).toBe('home');
@@ -92,5 +110,23 @@ describe('AppSettingsModule', () => {
       { name: 'Home', configDir: '/profiles/home', agentKind: 'claude' },
     ]);
     expect(resources.profileName('/profiles/home')).toBe('Home');
+  });
+
+  it("hands a knowledge move's preview the user's custom instructions from the pushed copy, and none before it", () => {
+    const knowledge = knowledgeHolder();
+    const snapshots = new AppSettingsSnapshotService();
+    new AppSettingsModule(
+      new ResourceCardService(),
+      snapshots,
+      commitAttribution(),
+      knowledge.service,
+    ).onModuleInit();
+
+    expect(knowledge.read()).toBeNull();
+    snapshots.replace({
+      revision: 'rev-1',
+      settings: { ...settings, customInstructions: 'Follow release-guide.' },
+    });
+    expect(knowledge.read()).toBe('Follow release-guide.');
   });
 });

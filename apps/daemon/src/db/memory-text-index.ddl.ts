@@ -3,7 +3,7 @@
  * each entry's title and body, kept in step with `memories` by three triggers.
  *
  * The second recorded exception to the typed-builder rule
- * (`.claude/rules/database-queries.md`), for the reason `chat-text-index.ddl.ts`
+ * (`.claude/rules/daemon-module-structure.md`), for the reason `chat-text-index.ddl.ts`
  * gives: no builder can say `CREATE VIRTUAL TABLE … USING fts5`, and a
  * trigger's body is SQL. Every statement is a constant, and every QUERY against
  * the table goes through the typed builder.

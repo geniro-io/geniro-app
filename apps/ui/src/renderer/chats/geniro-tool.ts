@@ -203,6 +203,7 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   delete_mcp_server: 'resource',
   switch_mcp_server: 'resource',
   move_mcp_servers: 'resource',
+  knowledge_manage: 'resource',
   // A read of the settings copy the window pushed: it draws no card, so its row stays hidden.
   read_settings: null,
   // A read of Geniro's MCP list: it draws no card, so its row stays hidden.

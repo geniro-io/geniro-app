@@ -1997,6 +1997,28 @@ export class RunDao extends BaseDao<Run> {
     }
   }
 
+  /**
+   * Moves the run's read position forward to `seq`, never back, in one
+   * statement, so two devices reporting at once cannot undo each other.
+   * Whether it moved.
+   */
+  async advanceReadSeq(
+    runId: string,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const moved = await em.nativeUpdate(
+      Run,
+      {
+        id: runId,
+        $or: [{ lastReadRootSeq: null }, { lastReadRootSeq: { $lt: seq } }],
+      },
+      { lastReadRootSeq: seq },
+    );
+    return moved > 0;
+  }
+
   /** Lower the run's standing flag; whether one stood. */
   async clearUserFlag(runId: string, txEm?: EntityManager): Promise<boolean> {
     const em = txEm ?? this.em.fork();

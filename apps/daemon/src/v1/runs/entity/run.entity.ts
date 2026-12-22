@@ -988,6 +988,14 @@ export class Run extends TimestampsEntity {
   seenAt: Date | null = null;
 
   /**
+   * The newest row of the run's own flow the user has read on any device, or
+   * null while none has reported reading it. Only moves forward, without
+   * touching `updatedAt`, and says nothing about {@link seenAt}.
+   */
+  @Property({ type: 'integer', nullable: true })
+  lastReadRootSeq: number | null = null;
+
+  /**
    * Each agent's own task list as it stands now, as a JSON array of
    * `{nodeId, tasks}` — see `agents/utils/task-list-fold.ts`.
    *

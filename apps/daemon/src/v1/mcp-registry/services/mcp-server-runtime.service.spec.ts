@@ -1045,7 +1045,7 @@ describe('McpServerRuntime.check — a check the press took over', () => {
     }
     const add = h.runtime.check(null, 'slow');
     await vi.waitFor(() => expect(live.connects()).toBe(1));
-    return { add, pool, live };
+    return { add, pool, offers };
   }
 
   async function knownTools(h: Harness): Promise<unknown> {
@@ -1072,8 +1072,13 @@ describe('McpServerRuntime.check — a check the press took over', () => {
 
   it("shows nothing of the Add's check that answers before the press has, and then the press's own outcome", async () => {
     const h = harness();
-    const { add, pool } = await slowAdd(h);
-    pool.connectTimeoutMs = 1_200;
+    const { add, pool, offers } = await slowAdd(h);
+    pool.connectTimeoutMs = 60_000;
+    let answerPress = (): void => undefined;
+    const until = new Promise<void>((resolve) => {
+      answerPress = resolve;
+    });
+    offers.holds = { connect: 2, until };
 
     const press = h.runtime.check(null, 'slow', undefined, { press: true });
     await add;
@@ -1083,6 +1088,7 @@ describe('McpServerRuntime.check — a check the press took over', () => {
       inventory: null,
     });
     expect(await knownTools(h)).toBeNull();
+    answerPress();
     await press;
     expect(await stateOf(h, null, 'slow')).toMatchObject({
       status: 'ready',
@@ -1271,10 +1277,8 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     offers.delayMs = 0;
     pools.at(-1)!.connectTimeoutMs = 5_000;
 
-    await vi.waitFor(
-      async () =>
-        expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
-      { timeout: 4_000 },
+    await vi.waitFor(async () =>
+      expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
     );
     const made = tries.mock.calls.length;
     await later(PAUSE_MS * 3);
@@ -1286,9 +1290,7 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     const { tries } = await silentAt(h, [20, 40]);
 
     await h.runtime.check(null, 'wispr');
-    await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(3), {
-      timeout: 4_000,
-    });
+    await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(3));
     await later(PAUSE_MS * 3);
 
     expect(tries).toHaveBeenCalledTimes(3);

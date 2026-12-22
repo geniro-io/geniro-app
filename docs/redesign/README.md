@@ -20,7 +20,7 @@ This folder is the design the owner approved, screen by screen, and the only sou
 3. The mock page's CSS, for a size or a spacing the image leaves unclear.
 4. The board card of the part, which restates all of the above for one part.
 
-Colour never comes from an image or a mock's hex: it comes from the theme tokens by meaning (`.claude/rules/renderer-design-system.md` → Roles). The typeface is the system font; the mocks are drawn in Inter at the same sizes.
+Colour never comes from an image or a mock's hex: it comes from the theme tokens by meaning (`.claude/rules/renderer-design-system.md` → Colours). The typeface is the system font; the mocks are drawn in Inter at the same sizes.
 
 ## The owner's four rules
 

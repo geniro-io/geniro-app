@@ -142,7 +142,7 @@ describe('KnowledgeService search by meaning', () => {
     const release = appliedDocument(await service.create(RELEASE));
     await service.setStatus(release.id, 'archived');
 
-    expect(await service.remove(release.id)).toBeNull();
+    expect((await service.remove(release.id)).kind).toBe('done');
 
     expect(fake.deleted).toEqual([
       { source: 'knowledge', sourceIds: [release.id] },

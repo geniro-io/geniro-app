@@ -15,6 +15,7 @@ import {
 } from '../../../knowledge/knowledge.types';
 import { knowledgePlaceWords } from '../../../knowledge/utils/knowledge-text';
 import type { ToolArgs } from '../../mcp.types';
+import { knowledgeIdMark } from '../knowledge-mcp-tool';
 import { readToolArgs } from '../tool-args';
 
 const LONGEST_TEXT = KNOWLEDGE_BODY_MAX_BYTES * 4;
@@ -71,7 +72,7 @@ export const KnowledgeSaveArgsSchema = z
       .enum(KNOWLEDGE_PLACE_LEVELS)
       .optional()
       .describe(
-        "Who reads a new document: `project` — whoever works in this run's project; `team` — this run's team in every project; `global` — every agent everywhere. Required to create; never with handle, since a document's place does not change.",
+        "Who reads a new document: `project` — whoever works in this run's project; `team` — this run's team in every project; `global` — every agent everywhere. Required to create; never with handle: knowledge_manage moves an existing document.",
       ),
     reason: z
       .string()
@@ -120,6 +121,13 @@ export function knowledgeItemResultText(
 export function readKnowledgeSaveArgs(
   args: Record<string, unknown>,
 ): ToolArgs<KnowledgeSaveArgs> {
+  if ('fromVersion' in args) {
+    return {
+      ok: false,
+      error:
+        'knowledge_save no longer brings back an earlier version: call knowledge_manage with action restore_version, the handle and version, and the user confirms it on a card',
+    };
+  }
   const read = readToolArgs(KnowledgeSaveArgsSchema, args);
   if (!read.ok) {
     return read;
@@ -132,16 +140,6 @@ export function readKnowledgeSaveArgs(
     return { ok: false, error: 'edits and rev go with handle' };
   }
   return read;
-}
-
-/** One line per live document a call reads that already held the new one's text: a second copy, right only as a move the user asked for. */
-function sameTextLines(copies: readonly KnowledgeHeadDto[]): string {
-  return copies
-    .map(
-      ({ handle, place, rev }) =>
-        `\n\`${handle}\` (${knowledgePlaceWords(place)}, rev ${rev}) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`${handle}\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
-    )
-    .join('');
 }
 
 /** One line per live document with the new one's title, so two alike are told apart or one is kept. */
@@ -181,23 +179,26 @@ export function knowledgeSaveResultText(
 ): string {
   const filed = outcome.kind === 'applied' || outcome.kind === 'proposed';
   const where = elsewhere && filed ? savedWhere(outcome) : '';
-  const alike = filed
-    ? sameTextLines(outcome.sameText ?? []) +
-      sameTitleLines(outcome.sameTitle ?? [])
-    : '';
+  const alike = filed ? sameTitleLines(outcome.sameTitle ?? []) : '';
+  const mark =
+    'document' in outcome
+      ? `\nDocument ${knowledgeIdMark(outcome.document.id)}.`
+      : '';
   switch (outcome.kind) {
     case 'applied':
-      return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.${where}${alike}`;
+      return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.${mark}${where}${alike}`;
     case 'proposed':
-      return `Proposed ${outcome.created ? `a new document \`${outcome.document.handle}\`` : `a change to \`${outcome.document.handle}\``}: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.${where}${alike}`;
+      return `Proposed ${outcome.created ? `a new document \`${outcome.document.handle}\`` : `a change to \`${outcome.document.handle}\``}: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.${mark}${where}${alike}`;
     case 'existing':
       return outcome.document.status === 'proposed'
-        ? `Already proposed: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.`
-        : `Already saved: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text. Nothing new was written; use that handle.`;
+        ? `Already proposed: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.${mark}`
+        : `Already saved: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text. Nothing new was written; use that handle.${mark}`;
     case 'pending':
-      return `Already proposed: the same change to \`${outcome.document.handle}\` waits for the user's review. Nothing new was written.`;
+      return `Already proposed: the same change to \`${outcome.document.handle}\` waits for the user's review. Nothing new was written.${mark}`;
     case 'duplicate':
       return `Not saved: \`${outcome.document.handle}\` in ${knowledgePlaceWords(outcome.document.place)} (rev ${outcome.document.rev}) already holds this text, and the readers you named see it. To add what differs for them, save only the difference and name \`${outcome.document.handle}\` in it.`;
+    case 'moveInstead':
+      return `Not saved: \`${outcome.document.handle}\` in ${knowledgePlaceWords(outcome.document.place)} (rev ${outcome.document.rev}) already holds this text. Nothing was written. A document moves with knowledge_manage, never by a copy: if the user wants it in ${knowledgePlaceWords(outcome.target)}, call knowledge_manage with action move and to "${outcome.target}" for \`${outcome.document.handle}\`; the user approves the move on its card.`;
     case 'stale':
       return `Not saved: \`${outcome.current.handle}\` is at rev ${outcome.current.rev} now. Read it again and redo your edits against that text.`;
     case 'refused':

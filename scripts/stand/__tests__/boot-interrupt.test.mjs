@@ -16,6 +16,8 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { waitUntil } from './wait-until.mjs';
+
 const BOOT = fileURLToPath(new URL('../boot.mjs', import.meta.url));
 
 const APP = `
@@ -108,25 +110,15 @@ function fakeWorktree(temp) {
   return worktree;
 }
 
-const until = async (what, probe) => {
-  for (let tries = 0; tries < 400; tries++) {
-    if (probe()) return;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  throw new Error(`never saw ${what}`);
-};
-
 describe('a boot that is interrupted', () => {
   let temp;
   let worktree;
-  let appPidFile;
   const boots = [];
   const appPids = new Set();
 
   before(() => {
     temp = realpathSync(mkdtempSync(join(tmpdir(), 'boot-interrupt-')));
     worktree = fakeWorktree(temp);
-    appPidFile = join(temp, 'app.pid');
     mkdirSync(join(temp, 'bin'));
     writeFileSync(join(temp, 'bin', 'ps'), PS, { mode: 0o755 });
     writeFileSync(join(temp, 'bin', 'lsof'), LSOF, { mode: 0o755 });
@@ -145,9 +137,8 @@ describe('a boot that is interrupted', () => {
     ['SIGTERM', 'SIGTERM', false],
   ]) {
     it(`stops the app it started and records the launch as failed on ${name}`, async () => {
-      const psFlag = join(temp, 'ps-dies');
-      rmSync(appPidFile, { force: true });
-      rmSync(psFlag, { force: true });
+      const appPidFile = join(temp, `app-${signal}.pid`);
+      const psFlag = join(temp, `ps-dies-${signal}`);
       const boot = spawn(
         process.execPath,
         [BOOT, worktree, '--slot', '9', '--no-build'],
@@ -168,11 +159,13 @@ describe('a boot that is interrupted', () => {
       const exited = new Promise((done) =>
         boot.on('exit', (code, sig) => done({ code, sig })),
       );
-      await until(
-        'the app',
-        () => existsSync(appPidFile) && readFileSync(appPidFile, 'utf8') !== '',
+      const app = Number(
+        await waitUntil(
+          'the app',
+          boot.pid,
+          () => existsSync(appPidFile) && readFileSync(appPidFile, 'utf8'),
+        ),
       );
-      const app = Number(readFileSync(appPidFile, 'utf8'));
       appPids.add(app);
       if (psDies) writeFileSync(psFlag, '');
       boot.kill(signal);

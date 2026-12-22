@@ -30,8 +30,14 @@ import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
+import {
+  knowledgeWorld,
+  PROJECT_B,
+  SHARED_TEAM,
+} from '../../knowledge/__tests__/knowledge-world';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../memory/services/memory.service';
+import { Project } from '../../projects/entity/project.entity';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Item } from '../../runs/entity/item.entity';
 import type { NodeState } from '../../runs/entity/node-state.entity';
@@ -86,6 +92,7 @@ import {
   HOST_COMPARISON_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
+  HOST_KNOWLEDGE_MANAGE_TOOL,
   HOST_MILESTONE_TOOL,
   HOST_MONITOR_TOOL,
   HOST_PLAN_TOOL,
@@ -172,6 +179,7 @@ import type { HeldWorkService } from './held-work.service';
 import { HostWakeBus } from './host-wake.bus';
 import { HostWakeChatDelivery } from './host-wake-chat-delivery.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
+import { KnowledgeManageCard } from './knowledge-manage-card';
 import { McpGatewayDirectory } from './mcp-gateway-directory';
 import type { McpHarvestStore } from './mcp-harvest.store';
 import { MessageSendService } from './message-send.service';
@@ -387,6 +395,14 @@ class FakeRunDao {
     if (run) {
       Object.assign(run, data);
     }
+  }
+  async advanceReadSeq(id: string, seq: number): Promise<boolean> {
+    const run = this.runs.get(id);
+    if (!run || (run.lastReadRootSeq ?? -1) >= seq) {
+      return false;
+    }
+    run.lastReadRootSeq = seq;
+    return true;
   }
   /**
    * Mirrors the real query: one SCOPE's pinned runs, in band order. Scoped
@@ -1420,6 +1436,8 @@ function setup(
         statuses.push({ runId, status: null, preview, activityAt: at });
       }
     },
+    announceRead: (runId: string, lastReadRootSeq: number) =>
+      statuses.push({ runId, status: null, lastReadRootSeq }),
     activityOf: () => null,
     publishRunDeleted: (runId: string) => deletedRuns.push(runId),
     publishRunsChanged: (runs: RunWire[]) => changedRuns.push(runs),
@@ -5504,6 +5522,179 @@ describe('ChatService', () => {
         });
         expect(sent.mock.calls[0]?.[1]).toBe(
           hostResourceResultText({ status: 'saved', id: 'p-1' }, RESOURCE_CARD),
+        );
+      });
+
+      describe('a knowledge step on the card the user presses', () => {
+        let world: Awaited<ReturnType<typeof knowledgeWorld>>;
+        beforeEach(async () => {
+          world = await knowledgeWorld();
+          world.knowledge.useInstructionTexts(() => '');
+        });
+        afterEach(() => world.close());
+
+        /** A chat with a document in Global and the card that would move it to the crew. */
+        async function moving(
+          agentKind: 'claude' | 'cursor-agent',
+          to = `team:${SHARED_TEAM}`,
+        ) {
+          const resourceCards = new ResourceCardBroker();
+          const resourceWrites = new ResourceCardService();
+          new KnowledgeManageCard(
+            world.knowledge,
+            resourceWrites,
+          ).onModuleInit();
+          const ctx = setup({ resourceCards, resourceWrites });
+          const made = await world.knowledge.create({
+            place: 'global',
+            handle: 'release-guide',
+            title: 'Release guide',
+            whenToRead: 'Before a release.',
+            body: 'Tag after CI.',
+          });
+          if (made.kind !== 'applied') {
+            throw new Error('not created');
+          }
+          const run = await ctx.service.createChat({ agentKind, cwd: dir });
+          await ctx.service.sendMessage(run.id, 'move the guide to the crew');
+          const prepared = await resourceWrites.prepare(
+            HOST_KNOWLEDGE_MANAGE_TOOL,
+            {
+              action: 'move',
+              documents: [{ handle: 'release-guide' }],
+              to,
+              scope: { projectId: null, teamSlug: null },
+            },
+            { runId: run.id, memberId: SINGLE_AGENT_NODE },
+          );
+          if (!prepared.ok) {
+            throw new Error(prepared.message);
+          }
+          const raise = (signal?: AbortSignal) =>
+            resourceCards.propose(
+              run.id,
+              SINGLE_AGENT_NODE,
+              prepared.card,
+              signal,
+            );
+          const placeNow = async () =>
+            (await world.knowledge.get(made.document.id))?.place;
+          return { ctx, run, raise, placeNow, card: prepared.card };
+        }
+
+        it.each([
+          ['Allow', true, `team:${SHARED_TEAM}`, 'saved'],
+          ['Decline', false, 'global', 'declined'],
+        ] as const)(
+          'waits on the card and acts on %s alone',
+          async (_, allow, place, status) => {
+            const { ctx, run, raise, placeNow } = await moving('claude');
+            const parked = raise();
+            await vi.waitFor(() =>
+              expect(ctx.approvals.listByRun(run.id)).toHaveLength(1),
+            );
+            expect(await placeNow()).toBe('global');
+
+            const [pending] = ctx.approvals.listByRun(run.id);
+            ctx.approvals.resolve(run.id, pending!.requestId, allow);
+
+            await expect(parked).resolves.toMatchObject({ status });
+            expect(await placeNow()).toBe(place);
+            ctx.claude.finish();
+            await drain();
+          },
+        );
+
+        it('writes nothing once the agent gave the call up, whatever is pressed after', async () => {
+          const { ctx, run, raise, placeNow } = await moving('claude');
+          const call = new AbortController();
+          const parked = raise(call.signal);
+          await vi.waitFor(() =>
+            expect(ctx.approvals.listByRun(run.id)).toHaveLength(1),
+          );
+          const [pending] = ctx.approvals.listByRun(run.id);
+
+          call.abort();
+          const outcome = await parked;
+
+          expect(outcome.status).not.toBe('saved');
+          expect(ctx.approvals.resolve(run.id, pending!.requestId, true)).toBe(
+            false,
+          );
+          await drain();
+          expect(await placeNow()).toBe('global');
+          ctx.claude.finish();
+          await drain();
+        });
+
+        it.each([
+          ['moves the document', true, `team:${SHARED_TEAM}`],
+          ['leaves the document', false, 'global'],
+        ] as const)(
+          'on a CLI that will not wait, %s on a press made after a restart',
+          async (_, allow, place) => {
+            const { ctx, run, raise, placeNow, card } =
+              await moving('cursor-agent');
+            expect(await postedOrPending(ctx.itemDao, raise())).toEqual({
+              status: 'posted',
+            });
+            await settle(ctx.cursor);
+            const requestId = ctx.approvals.listByRun(run.id)[0]!.requestId;
+            expect(
+              readPendingQuestion(
+                ctx.runDao.runs.get(run.id)?.pendingQuestion ?? null,
+              ),
+            ).toEqual({ kind: 'resource', requestId, card });
+            ctx.approvals.sweepDeferred(run.id);
+            await ctx.service.rehydrateDeferredQuestions();
+            const sent = vi
+              .spyOn(ctx.service, 'sendMessage')
+              .mockResolvedValueOnce(undefined as never);
+
+            expect(ctx.approvals.resolve(run.id, requestId, allow)).toBe(true);
+            await vi.waitFor(() => {
+              expect(sent).toHaveBeenCalledTimes(1);
+            });
+
+            expect(await placeNow()).toBe(place);
+          },
+        );
+
+        it.each([
+          ['a press', true],
+          ['a refusal', false],
+        ] as const)(
+          'wakes the agent after %s with no name of a place its chat cannot see',
+          async (_, allow) => {
+            const secret = 'Skunkworks acquisition';
+            await world.orm.em
+              .fork()
+              .nativeUpdate(Project, { id: PROJECT_B }, { name: secret });
+            const { ctx, run, raise, card } = await moving(
+              'cursor-agent',
+              `project:${PROJECT_B}`,
+            );
+            expect(card.input.summary).toContain(secret);
+            await postedOrPending(ctx.itemDao, raise());
+            await settle(ctx.cursor);
+            const requestId = ctx.approvals.listByRun(run.id)[0]!.requestId;
+            ctx.approvals.sweepDeferred(run.id);
+            await ctx.service.rehydrateDeferredQuestions();
+            const sent = vi
+              .spyOn(ctx.service, 'sendMessage')
+              .mockResolvedValueOnce(undefined as never);
+
+            ctx.approvals.resolve(run.id, requestId, allow);
+            await vi.waitFor(() => {
+              expect(sent).toHaveBeenCalledTimes(1);
+            });
+
+            const woken = JSON.stringify(sent.mock.calls);
+            expect(woken).toContain(
+              `Move release-guide to project:${PROJECT_B}`,
+            );
+            expect(woken).not.toContain(secret);
+          },
         );
       });
 
@@ -12909,6 +13100,50 @@ describe('ChatService', () => {
     }
 
     expect((await runDao.getById(run.id))?.updatedAt.getTime()).toBe(before);
+  });
+
+  it('markRead moves the read position forward only, tells every client once per move, and leaves seenAt alone', async () => {
+    const { service, runDao, itemDao, statuses } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    vi.spyOn(itemDao, 'maxSeq').mockResolvedValue(9);
+    statuses.length = 0;
+
+    expect(await service.markRead(run.id, 7)).toEqual({
+      runId: run.id,
+      lastReadRootSeq: 7,
+    });
+    expect(await service.markRead(run.id, 7)).toMatchObject({
+      lastReadRootSeq: 7,
+    });
+    expect(await service.markRead(run.id, 3)).toMatchObject({
+      lastReadRootSeq: 7,
+    });
+
+    expect(statuses).toEqual([
+      { runId: run.id, status: null, lastReadRootSeq: 7 },
+    ]);
+    expect((await runDao.getById(run.id))?.seenAt ?? null).toBeNull();
+  });
+
+  it('markRead never reads past the newest row the run holds', async () => {
+    const { service, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const newest = vi.spyOn(itemDao, 'maxSeq').mockResolvedValue(-1);
+
+    expect(
+      (await service.markRead(run.id, 5)).lastReadRootSeq ?? null,
+    ).toBeNull();
+    newest.mockResolvedValue(4);
+    expect(await service.markRead(run.id, 900)).toMatchObject({
+      lastReadRootSeq: 4,
+    });
+  });
+
+  it('markRead 404s on an unknown run', async () => {
+    const { service } = setup();
+    await expect(service.markRead('nope', 1)).rejects.toThrow(
+      /RUN_NOT_FOUND|not found/,
+    );
   });
 });
 

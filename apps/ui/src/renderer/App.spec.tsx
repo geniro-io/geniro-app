@@ -1383,9 +1383,7 @@ describe('App — the Geniro guide', () => {
           .mockImplementation(() => (clock += 10));
         try {
           start?.click();
-          await vi.waitFor(() => expect(daemon.threads()).toBe(3), {
-            timeout: 3000,
-          });
+          await vi.waitFor(() => expect(daemon.threads()).toBe(3));
           await new Promise<void>((resolve) => {
             setTimeout(resolve, 200);
           });

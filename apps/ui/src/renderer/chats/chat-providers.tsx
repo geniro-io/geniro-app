@@ -61,7 +61,8 @@ import {
 } from './message-attachments';
 import {
   NewMessagesContext,
-  type NewMessagesInside,
+  type NewMessagesMarks,
+  NO_NEW_MESSAGES,
 } from './new-messages-divider';
 import {
   type NotSentMessages,
@@ -210,8 +211,8 @@ export interface TranscriptValues {
   dockedCards?: ReadonlySet<string>;
   /** The monitors the user stopped unannounced — see `StoppedMonitorsContext`. */
   stoppedMonitors?: StoppedMonitors | null;
-  /** Where the New messages line stands inside a half-read turn block — see `NewMessagesContext`. */
-  newMessages?: NewMessagesInside | null;
+  /** Where the New messages line stands, and the room it left — see `NewMessagesContext`. */
+  newMessages?: NewMessagesMarks;
 }
 
 /**
@@ -593,7 +594,7 @@ export function TranscriptContexts({
   startFailures = NO_START_FAILURES,
   dockedCards = NO_DOCKED_CARDS,
   stoppedMonitors = null,
-  newMessages = null,
+  newMessages = NO_NEW_MESSAGES,
   children,
 }: TranscriptValues & { children: React.ReactNode }): React.JSX.Element {
   return (

@@ -359,6 +359,8 @@ export const HOST_SAVE_MCP_SERVER_TOOL = 'save_mcp_server';
 export const HOST_DELETE_MCP_SERVER_TOOL = 'delete_mcp_server';
 export const HOST_SWITCH_MCP_SERVER_TOOL = 'switch_mcp_server';
 export const HOST_MOVE_MCP_SERVERS_TOOL = 'move_mcp_servers';
+/** A knowledge document's lifecycle step — move, rename, archive, restore, delete, index — each behind its card. */
+export const HOST_KNOWLEDGE_MANAGE_TOOL = 'knowledge_manage';
 
 /** Every resource tool whose call parks a card. */
 export const HOST_RESOURCE_CARD_TOOLS = [
@@ -377,6 +379,7 @@ export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_DELETE_MCP_SERVER_TOOL,
   HOST_SWITCH_MCP_SERVER_TOOL,
   HOST_MOVE_MCP_SERVERS_TOOL,
+  HOST_KNOWLEDGE_MANAGE_TOOL,
 ] as const;
 export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
 
@@ -3491,7 +3494,8 @@ export type ResourceCardResource =
   | 'team'
   | 'plugin'
   | 'settings'
-  | 'mcp_server';
+  | 'mcp_server'
+  | 'knowledge';
 
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
@@ -3634,6 +3638,11 @@ export interface HostResourceCard {
   toolName: HostResourceCardTool;
   plan: Record<string, unknown>;
   input: ResourceCardInput;
+  /**
+   * What the agent is told the card does, in place of `input.summary`: set
+   * when the card's own words name something the calling chat may not see.
+   */
+  told?: string;
 }
 
 /**
@@ -10017,6 +10026,8 @@ export interface RunStatusEvent {
    */
   attentionAt?: string;
   seenAt?: string;
+  /** `Run.lastReadRootSeq` after a device read further; absent when it did not move. */
+  lastReadRootSeq?: number;
   /**
    * When this chat's prompt cache lapses (`Run.promptCacheExpiresAt`), sent on
    * a SETTLE alone — the only moment it moves — and absent when no lifetime is
@@ -11024,6 +11035,13 @@ export const RunWireSchema = z.object({
     .string()
     .nullable()
     .describe('When the user last opened this run on any device, or null'),
+  lastReadRootSeq: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "The newest row of the run's own flow the user has read on any device, or null while no device has reported one",
+    ),
   notes: z
     .string()
     .nullable()
@@ -11228,6 +11246,13 @@ export const RunSeenWireSchema = z.object({
   seenAt: z.string(),
 });
 export type RunSeenWire = z.infer<typeof RunSeenWireSchema>;
+
+/** Where a run's read position stands after a device reported reading it. */
+export const RunReadWireSchema = z.object({
+  runId: z.string(),
+  lastReadRootSeq: z.number().int().nullable(),
+});
+export type RunReadWire = z.infer<typeof RunReadWireSchema>;
 
 /**
  * How much of the archive a chat listing covers.

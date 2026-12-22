@@ -288,9 +288,7 @@ describe('applicationMenuTemplate', () => {
     );
 
     row?.click?.(null as never, undefined, null as never);
-    await vi.waitFor(() => expect(mocks.dialogs).toHaveLength(1), {
-      timeout: 5000,
-    });
+    await vi.waitFor(() => expect(mocks.dialogs).toHaveLength(1));
 
     // Asserted out here, never inside the stub: production catches everything
     // the probe throws, so a failed `expect` in there is swallowed.

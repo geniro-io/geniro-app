@@ -507,13 +507,20 @@ export class TeamStoreService {
    * names, since the Mac's disk opens `dev-team` for `Dev-Team` too.
    */
   async has(slug: string): Promise<boolean> {
+    return SLUG_RE.test(slug) && (await this.slugs()).includes(slug);
+  }
+
+  /** Every library team by its file name, one whose file no longer reads included. */
+  async slugs(): Promise<string[]> {
     const files = await readdir(this.dir).catch((error: unknown): string[] => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         return [];
       }
       throw error;
     });
-    return SLUG_RE.test(slug) && files.includes(`${slug}${TEAM_SUFFIX}`);
+    return files
+      .filter((file) => file.endsWith(TEAM_SUFFIX))
+      .map((file) => file.slice(0, -TEAM_SUFFIX.length));
   }
 
   private async exists(path: string): Promise<boolean> {

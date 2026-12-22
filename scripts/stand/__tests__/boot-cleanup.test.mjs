@@ -16,6 +16,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { stopWhatWeStarted } from '../boot.mjs';
 import { listenerPids, readProcessTable } from '../lib.mjs';
+import { waitUntil } from './wait-until.mjs';
 
 const APP = `
 import { spawn } from 'node:child_process';
@@ -28,6 +29,7 @@ process.on('SIGTERM', () => {
   setTimeout(() => process.exit(0), 200);
 });
 setInterval(() => {}, 1000);
+writeFileSync(pidFile + '.ready', '');
 `;
 
 const DAEMON = `
@@ -89,13 +91,9 @@ describe("a failed boot's cleanup", () => {
       { cwd: worktree, detached: true, stdio: 'ignore' },
     );
     app.unref();
-    for (
-      let tries = 0;
-      tries < 100 && !readProcessTable().has(app.pid);
-      tries++
-    ) {
-      await new Promise((done) => setTimeout(done, 50));
-    }
+    await waitUntil("the app's SIGTERM handler", app.pid, () =>
+      existsSync(`${pidFile}.ready`),
+    );
     await stopWhatWeStarted({
       parent: app,
       ports: { daemon: port, cdp: 1 },

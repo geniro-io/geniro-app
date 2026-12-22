@@ -77,7 +77,7 @@ export class KnowledgeRevisionDao extends BaseDao<KnowledgeRevision> {
       KnowledgeRevision,
       { documentId },
       {
-        orderBy: { createdAt: 'desc', id: 'desc' },
+        orderBy: { createdAt: 'desc', rev: 'desc', id: 'desc' },
         exclude: ['body'],
       },
     ) as Promise<KnowledgeRevision[]>;
@@ -117,6 +117,28 @@ export class KnowledgeRevisionDao extends BaseDao<KnowledgeRevision> {
       rows.map((row) => row.id),
       em,
     );
+  }
+
+  /**
+   * Name the place the documents stand in on their waiting changes that name
+   * none (rows written before a change recorded it), so a move that follows
+   * is seen when one is approved.
+   */
+  async keepPendingPlace(
+    documentIds: readonly string[],
+    placeKey: string,
+    em: EntityManager,
+  ): Promise<void> {
+    if (documentIds.length === 0) {
+      return;
+    }
+    await this.database(em)
+      .updateTable('knowledge_revisions')
+      .set({ place_key: placeKey })
+      .where('document_id', 'in', [...documentIds])
+      .where('status', '=', 'pending')
+      .where('place_key', 'is', null)
+      .execute();
   }
 
   async deleteForDocuments(

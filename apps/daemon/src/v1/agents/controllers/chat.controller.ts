@@ -40,6 +40,7 @@ import type {
   RunArtifactsWire,
   RunOutcomesWire,
   RunProcessesWire,
+  RunReadWire,
   RunSeenWire,
   RunStateWire,
   RunTeamNotesWire,
@@ -84,6 +85,7 @@ import {
   LocalFileQueryDto,
   LocalImageDto,
   LocalImageQueryDto,
+  MarkRunReadDto,
   NamedPathsDto,
   NamedPathsResultDto,
   PressActionDto,
@@ -94,6 +96,7 @@ import {
   RunDto,
   RunOutcomesDto,
   RunProcessesDto,
+  RunReadDto,
   RunSeenDto,
   RunStateDto,
   RunTeamNotesDto,
@@ -292,6 +295,16 @@ export class ChatController {
   @ZodResponse({ status: 200, type: RunSeenDto })
   markSeen(@Param('runId') runId: string): Promise<RunSeenWire> {
     return this.chatService.markSeen(runId);
+  }
+
+  @Post(':runId/read')
+  @ApiOperation({ operationId: 'markRunRead' })
+  @ZodResponse({ status: 200, type: RunReadDto })
+  markRead(
+    @Param('runId') runId: string,
+    @Body() dto: MarkRunReadDto,
+  ): Promise<RunReadWire> {
+    return this.chatService.markRead(runId, dto.seq);
   }
 
   @Patch(':runId/settings')

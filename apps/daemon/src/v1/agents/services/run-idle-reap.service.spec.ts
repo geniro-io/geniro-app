@@ -191,9 +191,8 @@ describe('RunIdleReapService (in-memory sqlite)', () => {
 
   /** The notes once `count` have been written — the write follows the reap. */
   async function notesOnce(runId: string, count: number): Promise<string[]> {
-    await vi.waitFor(
-      async () => expect(await notes(runId)).toHaveLength(count),
-      { timeout: 5_000 },
+    await vi.waitFor(async () =>
+      expect(await notes(runId)).toHaveLength(count),
     );
     return notes(runId);
   }

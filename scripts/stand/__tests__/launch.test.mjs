@@ -36,6 +36,7 @@ import {
   readProcessTable,
 } from '../lib.mjs';
 import { launchToStop } from '../stop.mjs';
+import { waitUntil } from './wait-until.mjs';
 
 const CDP = fileURLToPath(new URL('../cdp.mjs', import.meta.url));
 const FAKE = fileURLToPath(new URL('./fake-cdp.mjs', import.meta.url));
@@ -505,13 +506,15 @@ describe('cdp.mjs, end to end', () => {
       { stdio: 'ignore' },
     );
     servers.push(child);
-    for (let tries = 0; tries < 200 && !existsSync(portFile); tries++) {
-      await new Promise((done) => setTimeout(done, 25));
-    }
+    const listening = await waitUntil(
+      `${name}'s port`,
+      child.pid,
+      () => existsSync(portFile) && readFileSync(portFile, 'utf8'),
+    );
     const started = readProcessTable().get(child.pid).started;
     return {
       child,
-      port: Number(readFileSync(portFile, 'utf8')),
+      port: Number(listening),
       owner: { pid: child.pid, started, browserId: BROWSER },
       lines: () => readFileSync(log, 'utf8').split('\n').filter(Boolean),
     };
@@ -523,18 +526,21 @@ describe('cdp.mjs, end to end', () => {
       JSON.stringify(record({ launchId: id, ...patch })),
     );
 
-  function cdp(args) {
-    return new Promise((done) => {
-      const child = spawn(process.execPath, [CDP, ...args], {
-        env: { ...process.env, TMPDIR: temp },
-      });
-      let out = '';
-      let err = '';
-      child.stdout.on('data', (chunk) => (out += chunk));
-      child.stderr.on('data', (chunk) => (err += chunk));
-      child.on('exit', (code) => done({ code, out, err }));
+  function startCdp(args) {
+    const child = spawn(process.execPath, [CDP, ...args], {
+      env: { ...process.env, TMPDIR: temp },
     });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (chunk) => (out += chunk));
+    child.stderr.on('data', (chunk) => (err += chunk));
+    const done = new Promise((resolve) =>
+      child.on('close', (code) => resolve({ code, out, err })),
+    );
+    return { pid: child.pid, done };
   }
+
+  const cdp = (args) => startCdp(args).done;
 
   const actions = (lines) =>
     lines.filter(
@@ -640,28 +646,16 @@ describe('cdp.mjs, end to end', () => {
     const id = 'stand-1000000000000007';
     const first = await fakeServer('first', id);
     writeRecord(id, { ports: { cdp: first.port }, owner: first.owner });
-    const run = cdp([
-      id,
-      'eval',
-      '1',
-      'then',
-      'wait',
-      '3000',
-      'then',
-      'eval',
-      '2',
-    ]);
-    for (let tries = 0; tries < 200; tries++) {
-      if (first.lines().includes('cdp Runtime.evaluate')) break;
-      await new Promise((done) => setTimeout(done, 25));
-    }
-    first.child.kill('SIGKILL');
-    await new Promise((done) => first.child.once('exit', done));
+    const run = startCdp([id, 'eval', 'handOver', 'then', 'eval', '2']);
+    await waitUntil('the port to be released', run.pid, () =>
+      first.lines().includes('released'),
+    );
     const second = await fakeServer('second', id, first.port);
-    const { code, out, err } = await run;
+    first.child.kill('SIGUSR2');
+    const { code, out, err } = await run.done;
     assert.equal(code, 3);
     assert.match(out, /42/);
-    assert.match(err, /another session holds the port|launch .* is gone/);
+    assert.match(err, /another session holds the port/);
     assert.deepEqual(actions(second.lines()), []);
   });
 });

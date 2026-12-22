@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -14,6 +14,14 @@ import {
 
 const THEMES_DIR = join(__dirname, '../renderer/styles/themes');
 
+function windowToken(id: string): string | undefined {
+  const css = readFileSync(join(THEMES_DIR, `${id}.css`), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  return /--window:\s*([^;]+);/.exec(css)?.[1]?.trim();
+}
+
 describe('theme manifest', () => {
   it('names one theme per CSS file, and no more', () => {
     // The two halves of a theme are its file and its row; a row without a file
@@ -26,6 +34,17 @@ describe('theme manifest', () => {
 
     expect(THEMES.map((theme) => theme.id).sort()).toEqual(files);
   });
+
+  it.each(THEMES)(
+    'carries $id’s own --window as its window background',
+    (theme) => {
+      // The TWIN the descriptor documents: main paints the window with this
+      // value before any stylesheet exists, so a drift shows as a flash of the
+      // wrong theme during a resize and nothing else — invisible to every
+      // other check in the project.
+      expect(theme.windowBackground).toBe(windowToken(theme.id));
+    },
+  );
 
   it('offers System ahead of the concrete themes, and defaults to it', () => {
     expect(THEME_PREFERENCES[0]).toBe('system');

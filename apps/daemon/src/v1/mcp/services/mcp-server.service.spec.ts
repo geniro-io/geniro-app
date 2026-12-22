@@ -40,6 +40,7 @@ import {
   HOST_BROWSER_TYPE_TOOL,
   HOST_CHART_TOOL,
   HOST_CHECK_MCP_SERVER_TOOL,
+  HOST_COMPARISON_TOOL,
   HOST_DETACH_TASK_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
@@ -57,9 +58,11 @@ import {
   HOST_MEMORY_SEARCH_TOOL,
   HOST_MEMORY_TOOLS,
   HOST_MESSAGE_THREAD_TOOL,
+  HOST_METRICS_TOOL,
   HOST_MOVE_STAGE_TOOL,
   HOST_NOTIFY_TOOL,
   HOST_PLAN_TOOL,
+  HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
@@ -177,6 +180,7 @@ import type {
 import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
+import { AgentKind } from '../../runs/runs.types';
 import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
 import type { ShareService } from '../../shares/services/share.service';
 import type { AgentShareOutcome } from '../../shares/shares.types';
@@ -4363,6 +4367,20 @@ describe('McpServerService — the resource tools', () => {
 
     expect(RESOURCE_TOOLS.filter((name) => names.includes(name))).toEqual([]);
   });
+
+  it('says when to use each resource tool and when not to', async () => {
+    for (const tool of await listedFor('lead')) {
+      if (!RESOURCE_TOOLS.includes(tool.name)) {
+        continue;
+      }
+      expect(tool.description, `${tool.name} never says when`).toMatch(
+        /Use it (when|whenever)/,
+      );
+      expect(tool.description, `${tool.name} never says when NOT`).toMatch(
+        /Do NOT/,
+      );
+    }
+  });
 });
 
 describe('McpServerService — the board tools', () => {
@@ -5048,6 +5066,62 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(plan).toContain('returns at once');
     expect(plan).toContain('next user message');
     expect(plan).not.toContain('The call blocks');
+  });
+
+  it('gives every host tool a WHEN — and every card tool a WHEN NOT', async () => {
+    // A description that only says what a tool does gets called whenever it
+    // could apply rather than when it should.
+    const tools = await everyHostTool();
+    for (const name of [
+      HOST_QUESTION_TOOL,
+      HOST_CHART_TOOL,
+      HOST_METRICS_TOOL,
+      HOST_COMPARISON_TOOL,
+      HOST_PLAN_TOOL,
+      HOST_GALLERY_TOOL,
+      HOST_ARTIFACT_TOOL,
+      HOST_NOTIFY_TOOL,
+      HOST_SEARCH_CHATS_TOOL,
+      HOST_READ_CHAT_CONTEXT_TOOL,
+      HOST_ANALYZED_THREAD_TOOL,
+      HOST_RECOMMENDATIONS_TOOL,
+      HOST_RECOMMENDATION_MARKS_TOOL,
+      HOST_TEAM_CHANGE_TOOL,
+      HOST_PROJECT_INSTRUCTIONS_TOOL,
+      HOST_PLUGIN_TOOL,
+      HOST_PUBLISH_ACTION_TOOL,
+      HOST_REMOVE_ACTION_TOOL,
+      HOST_READ_TEAMS_TOOL,
+      HOST_PROPOSE_TEAM_TOOL,
+      HOST_TEAM_NOTE_TOOL,
+      HOST_TEAM_NOTES_TOOL,
+      HOST_RECORD_OUTCOME_TOOL,
+      ...HOST_BOARD_TOOLS,
+    ]) {
+      expect(find(tools, name), `${name} never says when`).toMatch(
+        /Use it (when|whenever)/,
+      );
+    }
+    for (const name of [
+      HOST_QUESTION_TOOL,
+      HOST_COMPARISON_TOOL,
+      HOST_PLAN_TOOL,
+      HOST_GALLERY_TOOL,
+      HOST_ARTIFACT_TOOL,
+      HOST_NOTIFY_TOOL,
+      HOST_RECOMMENDATIONS_TOOL,
+      HOST_RECOMMENDATION_MARKS_TOOL,
+      HOST_TEAM_CHANGE_TOOL,
+      HOST_PROJECT_INSTRUCTIONS_TOOL,
+      HOST_PLUGIN_TOOL,
+      HOST_PUBLISH_ACTION_TOOL,
+      HOST_PROPOSE_TEAM_TOOL,
+      ...HOST_BOARD_TOOLS,
+    ]) {
+      expect(find(tools, name), `${name} never says when NOT`).toMatch(
+        /(Do NOT use it|Do not use it|instead\.|write a table instead)/,
+      );
+    }
   });
 
   it('offers the team tools only where the gate is registered, and refuses an unlisted call', async () => {
@@ -6716,6 +6790,43 @@ describe('McpServerService — what the descriptions tell a model', () => {
       expect.anything(),
     );
   });
+
+  it('spells out BOTH things a message_agent delivery can do, and names no CLI', async () => {
+    // What a delivery does to the callee is a fact about the callee's CLI: one
+    // joins the message to its running turn, another stops the step in flight
+    // and answers the message instead. The receipt says which, per delivery, so
+    // this text — read before any delivery — has to cover both. It also may not
+    // say which CLI does which: that fact belongs to the CLI's adapter, and a
+    // copy here goes stale unnoticed.
+    const { json } = await post(
+      service(),
+      'run-1',
+      'orch',
+      rpc('tools/list', {}),
+    );
+    const tools = (
+      json().result as { tools: { name: string; description: string }[] }
+    ).tools;
+
+    const message = find(tools, 'message_agent');
+    expect(message).toMatch(/next tool boundary/);
+    expect(message).toMatch(/step in flight/);
+    expect(message).toContain('not delivered');
+    expect(message).toContain('at your next turn');
+
+    // Every tool in the listing, not only this one: the same sentence could be
+    // written into any of its siblings.
+    const cliNames = Object.values(AgentKind).map(
+      (kind) => kind.split('-')[0] ?? kind,
+    );
+    for (const { name, description } of tools) {
+      for (const cli of cliNames) {
+        expect(description.toLowerCase(), `${name} names ${cli}`).not.toContain(
+          cli,
+        );
+      }
+    }
+  });
 });
 
 describe('McpServerService — the monitor tools', () => {
@@ -8242,6 +8353,40 @@ describe('McpServerService — the in-app browser tools', () => {
         ).result as { tools: ToolListing[] }
       ).tools;
     };
+
+    it('says when to use each tool and when not to', async () => {
+      for (const tool of await listed()) {
+        expect(tool.description, `${tool.name} never says when`).toMatch(
+          /Use it (when|whenever)/,
+        );
+        expect(tool.description, `${tool.name} never says when NOT`).toMatch(
+          /Do NOT/,
+        );
+      }
+    });
+
+    it('names its neighbours, and is named back', async () => {
+      const tools = await listed();
+      const describes = (name: string) =>
+        tools.find((tool) => tool.name === name)?.description ?? '';
+      const pairs: [string, string][] = [
+        ['browser_open', 'browser_navigate'],
+        ['browser_open', 'browser_label_tab'],
+        ['browser_tabs', 'browser_label_tab'],
+        ['browser_snapshot', 'browser_screenshot'],
+        ['browser_snapshot', 'browser_evaluate'],
+        ['browser_click', 'browser_type'],
+        ['browser_type', 'browser_press'],
+        ['browser_set_cookies', 'browser_get_cookies'],
+        ['browser_get_cookies', 'browser_clear_cookies'],
+      ];
+      for (const [a, b] of pairs) {
+        expect(describes(a), `${a} never names ${b}`).toContain(b);
+      }
+      for (const [a, b] of pairs) {
+        expect(describes(b), `${b} never names ${a}`).toContain(a);
+      }
+    });
 
     it('teaches refs, untrusted pages, the host question, own cookies, hidden values and screenshot paths', async () => {
       const tools = await listed();

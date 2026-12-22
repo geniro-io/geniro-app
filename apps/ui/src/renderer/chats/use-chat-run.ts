@@ -53,7 +53,7 @@ import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
 import type { TailCatchUp } from './jump-to-latest';
 import { liveMoneyOf, type LiveState } from './live-text';
-import { laterReadFrom } from './read-marks';
+import { isOwnMessageRow, laterReadFrom } from './read-marks';
 import { createReadReports } from './read-reports';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
@@ -188,6 +188,16 @@ const CALL_ROW_PAGES = 8;
  * parameter was needed for any of this.
  */
 const JUMP_CONTEXT_AFTER = 50;
+
+/** A window from the middle of a conversation, as read and not yet shown. */
+interface AroundWindow {
+  items: ChatItem[];
+  anchors: ChatItem[];
+  hasOlder: boolean;
+  away: boolean;
+  /** The newest row the read saw. */
+  through: number;
+}
 
 const CATCH_UP_RETRY_MS = [5_000, 15_000, 30_000, 60_000];
 
@@ -590,9 +600,9 @@ export interface ChatRunState {
    * While {@link awayFromTail}, load the page AFTER the newest item on screen —
    * the forward twin of {@link loadOlder}. Resolves true when rows were
    * appended; reaching the conversation's end clears `awayFromTail`, so live
-   * items resume.
+   * items resume. `beforeRows` runs as the page lands, before it is drawn.
    */
-  loadNewer: () => Promise<boolean>;
+  loadNewer: (beforeRows?: () => void) => Promise<boolean>;
   /** Go back to the newest page, and resume receiving live items. */
   returnToTail: () => Promise<boolean>;
   /**
@@ -2221,15 +2231,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * announces and the notification rules still reach it.
    */
   const takeInRun = useLatestCallback(
-    (runId: string): void => {
+    async (runId: string): Promise<ChatRun | undefined> => {
       if (pinnedRef.current !== null) {
-        return;
+        return undefined;
       }
       const askedAfter = liveAnnounceCountRef.current;
-      void readRunById(chatApi, teamApi, runId, { includeSystem: true })
+      return readRunById(chatApi, teamApi, runId, { includeSystem: true })
         .then((row) => {
           if (row === undefined || deletedRunIdsRef.current.has(runId)) {
-            return;
+            return undefined;
           }
           takenInRef.current.set(runId, refreshGenerationRef.current);
           const pages = pagesRef.current;
@@ -2255,6 +2265,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           }
           seedRowFacts([row], false);
           setError(clearFailureFrom('runs'));
+          return row;
         })
         .catch((err: unknown) => {
           setError(
@@ -2263,6 +2274,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               source: 'runs',
             }),
           );
+          return undefined;
         });
     },
     [chatApi, teamApi, seedRowFacts],
@@ -2436,7 +2448,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         ) {
           // Asked for by itself for the same reason: the listing's own
           // projection carries the counts this broadcast cannot.
-          takeInRun(run.id);
+          void takeInRun(run.id);
         }
       }
     },
@@ -2491,17 +2503,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * announcement — those fire many times a second through a turn.
    */
   const adoptUnknownRun = useLatestCallback(
-    (runId: string): void => {
+    async (runId: string): Promise<ChatRun | undefined> => {
       if (
         // Known, merely off the listing on show — its announces already reach
         // its kept row.
         runRowOf(runId) !== undefined ||
         resolvedRunIdsRef.current.has(runId)
       ) {
-        return;
+        return undefined;
       }
       resolvedRunIdsRef.current.add(runId);
-      takeInRun(runId);
+      return takeInRun(runId);
     },
     [takeInRun, runRowOf],
   );
@@ -2623,6 +2635,106 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     }
   };
 
+  /**
+   * A page of the conversation from its middle: the newest `limit` rows below
+   * `beforeSeq`, and the room left in the page FILLED FORWARD from what follows
+   * them, oldest first — so a window near the start holds what comes after it
+   * too. One row past that room answers whether the window is AWAY from the
+   * tail. Null when there is nothing there or the user switched threads.
+   */
+  const readAround = async (
+    runId: string,
+    beforeSeq: number,
+    limit: number,
+  ): Promise<AroundWindow | null> => {
+    const pageSize = pageSizeRef.current;
+    const { items: page, anchors } = await chatApi.listRunItems({
+      runId,
+      limit,
+      beforeSeq,
+      conversation: ListRunItemsConversationEnum.Root,
+    });
+    const last = page.at(-1);
+    if (activeRunIdRef.current !== runId || last === undefined) {
+      return null;
+    }
+    const room = pageSize - page.length;
+    const { items: after, anchors: afterAnchors } = await chatApi.listRunItems({
+      runId,
+      afterSeq: last.seq,
+      limit: room + 1,
+      take: ListRunItemsTakeEnum.Oldest,
+      probe: ListRunItemsProbeEnum.True,
+      conversation: ListRunItemsConversationEnum.Root,
+    });
+    return activeRunIdRef.current !== runId
+      ? null
+      : {
+          items: [...page, ...after.slice(0, room)],
+          anchors: mergeAnchorRows(anchors, afterAnchors),
+          hasOlder: page.length === limit,
+          away: after.length > room,
+          through: (after.at(-1) ?? last).seq,
+        };
+  };
+
+  /** Stands `around` in for the window on screen. */
+  const showAround = (runId: string, around: AroundWindow): void => {
+    commitItems(around.items);
+    windowGenerationRef.current += 1;
+    if (!around.away) {
+      foldArrivals(around.items);
+    }
+    // A new window: see `activateRun` for what a stale last page does.
+    lastOlderPageRef.current = null;
+    // A new window, so its anchors replace the last one's.
+    forgetAnchorAsks();
+    commitAnchors(around.anchors);
+    setHasOlder(around.hasOlder);
+    awayFromTailRef.current = around.away;
+    setAwayFromTail(around.away);
+    if (around.away) {
+      // The live plane is dropped with the window it belonged to: under a page
+      // from the middle of the conversation it would render beneath rows from
+      // hours earlier. Further deltas are suppressed at the subscription; this
+      // clears what was already there — all but what the running turns have
+      // spent, which the header adds to the thread's total from any window.
+      setLiveText(liveMoneyOf);
+    } else {
+      // Landed on the tail: a live row that arrived during the two reads went
+      // with the window this replaced, or was refused by the away guard, and is
+      // read back here.
+      catchUpTail(runId, around.through);
+    }
+  };
+
+  /**
+   * The window an opening shows when the rows no device has read start above
+   * `newest`, its newest page: half a page either side of the read position, so
+   * nothing in between is passed over unseen. Null when that page reaches them,
+   * or holds a message of the user's own, which reads everything before it.
+   */
+  const readUnreadStart = async (
+    runId: string,
+    newest: readonly ChatItem[],
+    pageSize: number,
+    adopted?: Promise<ChatRun | undefined>,
+  ): Promise<AroundWindow | null> => {
+    const oldest = newest[0];
+    if (
+      oldest === undefined ||
+      newest.length < pageSize ||
+      newest.some(isOwnMessageRow)
+    ) {
+      return null;
+    }
+    const run = runRowOf(runId) ?? (await adopted);
+    const read = run?.lastReadRootSeq ?? null;
+    return read === null || oldest.seq <= read
+      ? null
+      : readAround(runId, read + 1, Math.ceil(pageSize / 2));
+  };
+
   const readNewestPage = (
     runId: string,
     pageSize: number,
@@ -2684,14 +2796,29 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         ) {
           return null;
         }
+        // A Retry of an open that failed is still that open.
+        const unread =
+          failedOpenRef.current === runId
+            ? await readUnreadStart(runId, page.items, pageSize)
+            : null;
+        if (
+          activeRunIdRef.current !== runId ||
+          renewalRef.current !== renewal
+        ) {
+          return null;
+        }
         const away = awayFromTailRef.current;
         // A reader who scrolled up keeps their place.
         if (!away && !followsTail()) {
           return skipped ? 'reader-left' : null;
         }
-        if (!away && windowGenerationRef.current === generation) {
+        const current = !away && windowGenerationRef.current === generation;
+        if (current && unread === null) {
           swapInNewestPage(page, pageSize, heldThrough, skipped);
-        } else if (skipped) {
+        } else if (current && unread !== null) {
+          showAround(runId, unread);
+        }
+        if (skipped && (!current || unread !== null)) {
           passOver(page.items);
         }
         return page.items;
@@ -2742,6 +2869,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const openFromNewestPage = async (
     runId: string,
     replacing: boolean,
+    adopted: Promise<ChatRun | undefined>,
   ): Promise<void> => {
     const pageSize = pageSizeRef.current;
     const heldThrough = lastSeqRef.current;
@@ -2752,6 +2880,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     // (and cross-contaminate errors) for the CURRENTLY active run.
     if (activeRunIdRef.current !== runId) {
       return;
+    }
+    const unread = await readUnreadStart(runId, history, pageSize, adopted);
+    if (activeRunIdRef.current !== runId) {
+      return;
+    }
+    if (unread !== null && !awayFromTailRef.current) {
+      showAround(runId, unread);
     }
     if (replacing) {
       // Skipped when a jump moved the reader off the tail while the page
@@ -2788,7 +2923,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // Before anything else: the board hands this a run whose row the sidebar
       // may not hold, and without the row the header has no title, no status
       // and no Stop — the thread opens as "New chat" over its own transcript.
-      adoptUnknownRun(runId);
+      const adopted = adoptUnknownRun(runId);
       const previous = activeRunIdRef.current;
       // Only a finished open at the tail is kept as it is. Any other re-open reads
       // the newest page below, which is also the retry for an open that failed.
@@ -2915,7 +3050,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             ),
           );
         } else {
-          await openFromNewestPage(runId, cached !== undefined);
+          await openFromNewestPage(runId, cached !== undefined, adopted);
         }
         if (activeRunIdRef.current === runId) {
           openedRunIdRef.current = runId;
@@ -3044,7 +3179,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // about a thread that may sit anywhere in the archive, and a listing's
       // own pull-request pass sends one for every thread it captures in.
       if (event.status !== null || event.activity !== undefined) {
-        adoptUnknownRun(event.runId);
+        void adoptUnknownRun(event.runId);
       }
       const announced = LIVE_READINGS.filter(
         (reading) => event[reading] !== undefined,
@@ -3940,78 +4075,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (runId === null) {
         return false;
       }
-      const pageSize = pageSizeRef.current;
       try {
-        const { items: page, anchors: pageAnchors } =
-          await chatApi.listRunItems({
-            runId,
-            limit: pageSize,
-            // `beforeSeq` takes the newest `limit` items BELOW it, so asking a
-            // little PAST the target is what leaves context on both sides of it.
-            beforeSeq: seq + JUMP_CONTEXT_AFTER,
-            conversation: ListRunItemsConversationEnum.Root,
-          });
-        // The user may have switched threads while this was in flight.
-        if (activeRunIdRef.current !== runId || page.length === 0) {
+        // Asking a little PAST the target is what leaves context on both sides of it.
+        const around = await readAround(
+          runId,
+          seq + JUMP_CONTEXT_AFTER,
+          pageSizeRef.current,
+        );
+        if (around === null) {
           return false;
         }
-        const last = page[page.length - 1];
-        // The window is FILLED FORWARD when the target sits near the start: the
-        // backward read above only holds what lies below `seq + context`, so a
-        // jump to a conversation's FIRST message used to load ~50 rows and
-        // stop — REPORTED as "он просто подгружает какие-то первые сообщения, а
-        // не всю историю", with the rest of the thread unreachable except by
-        // leaving the window altogether. The room left in the page is taken
-        // from what follows, oldest first.
-        //
-        // One row past that room answers whether the reader is AWAY from the
-        // tail, which is asked rather than assumed: a hit inside the newest
-        // page needs no return affordance and must go on receiving live items.
-        const room = pageSize - page.length;
-        const { items: after, anchors: afterAnchors } =
-          last === undefined
-            ? { items: [], anchors: [] }
-            : await chatApi.listRunItems({
-                runId,
-                afterSeq: last.seq,
-                limit: room + 1,
-                take: ListRunItemsTakeEnum.Oldest,
-                probe: ListRunItemsProbeEnum.True,
-                conversation: ListRunItemsConversationEnum.Root,
-              });
-        if (activeRunIdRef.current !== runId) {
-          return false;
-        }
-        const away = after.length > room;
-        const around = [...page, ...after.slice(0, room)];
-        commitItems(around);
-        windowGenerationRef.current += 1;
-        if (!away) {
-          foldArrivals(around);
-        }
-        // A new window: see `activateRun` for what a stale last page does.
-        lastOlderPageRef.current = null;
-        // A new window, so its anchors replace the last one's.
-        forgetAnchorAsks();
-        commitAnchors(mergeAnchorRows(pageAnchors, afterAnchors));
-        setHasOlder(page.length === pageSize);
-        awayFromTailRef.current = away;
-        setAwayFromTail(away);
-        if (away) {
-          // The live plane is dropped with the window it belonged to. It holds
-          // whatever the agent was streaming a moment ago, which under a page
-          // from the middle of the conversation would render beneath rows from
-          // hours earlier — the same join the append guard refuses. Further
-          // deltas are suppressed at the subscription; this clears what was
-          // already there — all but what the running turns have spent, which
-          // the header adds to the thread's total from any window.
-          setLiveText(liveMoneyOf);
-        } else {
-          // Landed on the tail: a live row that arrived during the two reads
-          // went with the window this replaced, or was refused by the away
-          // guard, and is read back here.
-          catchUpTail(runId, (after.at(-1) ?? last)?.seq ?? -1);
-        }
+        showAround(runId, around);
         return true;
       } catch {
         // A window that will not load leaves the transcript exactly as it was.
@@ -4039,52 +4113,60 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * it, and the flag is cleared only then, so live items resume onto a window
    * that genuinely reaches the tail.
    */
-  const loadNewer = useLatestCallback(async (): Promise<boolean> => {
-    const runId = activeRunIdRef.current;
-    if (runId === null || !awayFromTailRef.current || loadingNewerRef.current) {
-      return false;
-    }
-    const newest = itemsRef.current[itemsRef.current.length - 1];
-    if (newest === undefined) {
-      return false;
-    }
-    loadingNewerRef.current = true;
-    const pageSize = pageSizeRef.current;
-    try {
-      const { items: page, anchors: pageAnchors } = await readRowsAfter(
-        chatApi,
-        runId,
-        newest.seq,
-        pageSize + 1,
-        ListRunItemsConversationEnum.Root,
-      );
-      if (activeRunIdRef.current !== runId) {
+  const loadNewer = useLatestCallback(
+    async (beforeRows?: () => void): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (
+        runId === null ||
+        !awayFromTailRef.current ||
+        loadingNewerRef.current
+      ) {
         return false;
       }
-      const fresh = page.slice(0, pageSize);
-      commitItems((prev) => {
-        const newestHeld = prev[prev.length - 1]?.seq;
-        const kept =
-          newestHeld === undefined
-            ? fresh
-            : fresh.filter((item) => item.seq > newestHeld);
-        return kept.length === 0 ? prev : [...prev, ...kept];
-      });
-      commitAnchors((prev) => mergeAnchorRows(prev, pageAnchors));
-      if (page.length <= pageSize) {
-        awayFromTailRef.current = false;
-        setAwayFromTail(false);
-        catchUpTail(runId, fresh.at(-1)?.seq ?? newest.seq);
+      const newest = itemsRef.current[itemsRef.current.length - 1];
+      if (newest === undefined) {
+        return false;
       }
-      return fresh.length > 0;
-    } catch {
-      // As `loadOlder`: a page that will not load is a transcript that stops
-      // growing downward, never a banner. The next scroll asks again.
-      return false;
-    } finally {
-      loadingNewerRef.current = false;
-    }
-  }, [chatApi, catchUpTail]);
+      loadingNewerRef.current = true;
+      const pageSize = pageSizeRef.current;
+      try {
+        const { items: page, anchors: pageAnchors } = await readRowsAfter(
+          chatApi,
+          runId,
+          newest.seq,
+          pageSize + 1,
+          ListRunItemsConversationEnum.Root,
+        );
+        if (activeRunIdRef.current !== runId) {
+          return false;
+        }
+        const fresh = page.slice(0, pageSize);
+        beforeRows?.();
+        commitItems((prev) => {
+          const newestHeld = prev[prev.length - 1]?.seq;
+          const kept =
+            newestHeld === undefined
+              ? fresh
+              : fresh.filter((item) => item.seq > newestHeld);
+          return kept.length === 0 ? prev : [...prev, ...kept];
+        });
+        commitAnchors((prev) => mergeAnchorRows(prev, pageAnchors));
+        if (page.length <= pageSize) {
+          awayFromTailRef.current = false;
+          setAwayFromTail(false);
+          catchUpTail(runId, fresh.at(-1)?.seq ?? newest.seq);
+        }
+        return fresh.length > 0;
+      } catch {
+        // As `loadOlder`: a page that will not load is a transcript that stops
+        // growing downward, never a banner. The next scroll asks again.
+        return false;
+      } finally {
+        loadingNewerRef.current = false;
+      }
+    },
+    [chatApi, catchUpTail],
+  );
 
   /**
    * ENSURE the newest page is what is loaded, and start receiving live items

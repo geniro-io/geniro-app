@@ -2347,10 +2347,18 @@ export function Chats({
   }, [hasOlder, loadOlder]);
   // The same for reading FORWARD, which only a window from the middle of the
   // conversation can do — at the tail, newer rows arrive live.
+  /** The page below lands under a reader who stays where they are, though they stood at the end of what was loaded. */
+  const readOn = useLatestCallback(
+    (): Promise<boolean> =>
+      loadNewer(() => {
+        followingRef.current = false;
+      }),
+    [loadNewer],
+  );
   const loadNewerRef = useRef<(() => Promise<boolean>) | null>(null);
   useEffect(() => {
-    loadNewerRef.current = awayFromTail ? loadNewer : null;
-  }, [awayFromTail, loadNewer]);
+    loadNewerRef.current = awayFromTail ? readOn : null;
+  }, [awayFromTail, readOn]);
 
   // Live mirror, so a callback that must not be rebuilt on every delta can
   // still ask whether a turn was in flight BEFORE it started one of its own —
@@ -8932,6 +8940,7 @@ export function Chats({
     hasOlder,
     threadOpening,
     active,
+    awayFromTail,
     catchUp,
     newestSeq,
     newestSeqRef,
@@ -9230,7 +9239,7 @@ export function Chats({
     }
     const runId = activeRunId;
     fillNewerInFlightRef.current = true;
-    void loadNewer()
+    void readOn()
       .then((grew) => {
         if (!grew) {
           fillNewerStoppedRef.current = runId;
@@ -9240,7 +9249,7 @@ export function Chats({
         fillNewerInFlightRef.current = false;
         setFillNewerTick((tick) => tick + 1);
       });
-  }, [transcriptEntries, awayFromTail, activeRunId, loadNewer, fillNewerTick]);
+  }, [transcriptEntries, awayFromTail, activeRunId, readOn, fillNewerTick]);
   /**
    * The dynamic workflows this run launched — the SAME reading the transcript's
    * cards are built from, handed to the shelf above the composer and to the

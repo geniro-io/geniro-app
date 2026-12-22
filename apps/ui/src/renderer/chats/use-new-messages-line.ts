@@ -140,6 +140,8 @@ export interface NewMessagesLineInput {
   hasOlder: boolean;
   threadOpening: boolean;
   active: boolean;
+  /** Rows of the thread stand below the ones loaded, so the end of what is loaded is not the thread's. */
+  awayFromTail: boolean;
   catchUp: TailCatchUp | null;
   newestSeq: number;
   newestSeqRef: RefObject<number>;
@@ -184,6 +186,7 @@ export function useNewMessagesLine({
   hasOlder,
   threadOpening,
   active,
+  awayFromTail,
   catchUp,
   newestSeq,
   newestSeqRef,
@@ -245,8 +248,10 @@ export function useNewMessagesLine({
     seq: number | null;
     /** The places in view a line went from within this opening. */
     spaces: readonly NewMessagesPlace[];
+    flat: boolean;
   } | null>(null);
   const spaces = readFrom?.opening === opening ? readFrom.spaces : NO_SPACES;
+  const flat = readFrom?.opening === opening && readFrom.flat;
   const openingNewFrom = useMemo(
     () =>
       threadOpening
@@ -265,9 +270,9 @@ export function useNewMessagesLine({
       !threadOpening &&
       (readFrom?.opening !== opening || readFrom.seq !== newFrom)
     ) {
-      setReadFrom({ opening, seq: newFrom, spaces });
+      setReadFrom({ opening, seq: newFrom, spaces, flat });
     }
-  }, [activeRunId, threadOpening, readFrom, opening, newFrom, spaces]);
+  }, [activeRunId, threadOpening, readFrom, opening, newFrom, spaces, flat]);
   const start = useMemo(() => {
     const oldest = items.reduce(
       (min, item) => Math.min(min, item.seq),
@@ -296,9 +301,10 @@ export function useNewMessagesLine({
         newMessagesKey === null || from === null
           ? null
           : { key: newMessagesKey, inside, from },
+      flat,
       spaces,
     }),
-    [newMessagesKey, inside, from, spaces],
+    [newMessagesKey, inside, from, flat, spaces],
   );
   const catchingUp = catchUp !== null && catchUp.runId === activeRunId;
   const settled = !threadOpening && !catchingUp;
@@ -331,7 +337,7 @@ export function useNewMessagesLine({
     ) {
       return;
     }
-    const atEnd = isScrolledToBottom(scroller);
+    const atEnd = !awayFromTail && isScrolledToBottom(scroller);
     const seq = atEnd ? newestHeld() : lastSeqOnScreen(scroller, items);
     keepReadingPlace(activeRunId, atEnd ? null : readReadingPlace(scroller));
     if (seq < 0 || catchingUp || !isWindowWatched() || !isUncovered(scroller)) {
@@ -378,7 +384,7 @@ export function useNewMessagesLine({
   const catchingUpRef = useRef(catchingUp);
   catchingUpRef.current = catchingUp;
   landingSettledRef.current = settled;
-  const moveNewFrom = useLatestCallback((seq: number): void => {
+  const moveNewFrom = useLatestCallback((seq: number, flat = false): void => {
     const scroller = transcriptEndRef.current?.parentElement;
     placeRef.current =
       settlingRef.current ?? (scroller ? readReadingPlace(scroller) : null);
@@ -389,6 +395,7 @@ export function useNewMessagesLine({
         opening,
         seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
         spaces: inView,
+        flat,
       };
     });
   }, []);
@@ -512,21 +519,18 @@ export function useNewMessagesLine({
   }, [catchingUp, noteSeen]);
   /**
    * Another device read further than this window did: "new" starts past what
-   * it read, however late the news lands. A line that would come into view
-   * stays where it stands until nothing is new, since drawing it there would
-   * move the rows around it.
+   * it read, however late the news lands. No row on screen moves for it: a line
+   * whose new place is in view is drawn there without room of its own, and an
+   * opening's landing, which would scroll to it, is over.
    */
   const followOtherDevice = useLatestCallback((seq: number): void => {
     const scroller = transcriptEndRef.current?.parentElement;
-    if (
-      scroller &&
-      landingHeldRef.current === null &&
-      lastSeqOnScreen(scroller, items) > seq &&
-      firstNewEntry(transcriptEntries, seq, false) !== null
-    ) {
-      return;
+    const flat =
+      settled && !!scroller && lastSeqOnScreen(scroller, items) > seq;
+    if (flat && landingHeldRef.current !== null) {
+      letGoOfLanding(true);
     }
-    moveNewFrom(seq);
+    moveNewFrom(seq, flat);
   }, []);
   useEffect(() => {
     const { runId, seq } = readHereRef.current;

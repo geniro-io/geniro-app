@@ -203,14 +203,14 @@ export interface NewMessagesStart {
  * The first new entry in drawn order — what the "New messages" line stands
  * above. The reader's own delivered message reads everything before it, so the
  * line never stands above it. Null when nothing is new, or when rows past
- * `newFrom` may stand above the loaded window.
+ * `newFrom` may stand above the loaded window and no such message is in it.
  */
 export function firstNewEntry(
   entries: readonly TranscriptEntry[],
   newFrom: number | null,
   missingAbove: boolean,
 ): NewMessagesStart | null {
-  if (newFrom === null || missingAbove) {
+  if (newFrom === null) {
     return null;
   }
   let from = newFrom;
@@ -225,6 +225,9 @@ export function firstNewEntry(
       after = index + 1;
     }
   });
+  if (missingAbove && after === 0) {
+    return null;
+  }
   const entry = entries.slice(after).find((each) => isNewEntry(each, from));
   return entry === undefined ? null : { entry, from };
 }

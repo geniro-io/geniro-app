@@ -199,7 +199,7 @@ export function PoolRunsOnRows({
                     }
                   })
                 }
-                showProfile="stacked"
+                showProfile
                 allowCustom
                 pending={pendingTexts}
               />

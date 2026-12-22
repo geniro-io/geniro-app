@@ -137,11 +137,6 @@ describe('TaskPropertyChips', () => {
     const { onChange } = render();
 
     press(chip('Labels'));
-    press(
-      [...document.body.querySelectorAll('button')].find(
-        (node) => node.textContent?.trim() === 'Label',
-      ) as HTMLButtonElement,
-    );
     const field = document.body.querySelector(
       'input[aria-label="New label"]',
     ) as HTMLInputElement;

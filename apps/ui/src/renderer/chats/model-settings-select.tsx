@@ -224,8 +224,8 @@ export interface ModelSettingsSelectProps {
   onConfigDirChange?: (configDir: string | null) => void;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
-  /** Name the profile on the chip itself, not only in its menu; `stacked` puts it on a second line, as a phone does. */
-  showProfile?: boolean | 'stacked';
+  /** Name a non-default profile on the chip itself, not only in its menu. */
+  showProfile?: boolean;
   /** Offers a "Custom…" model row; absent hides it. */
   onCustomModel?: () => void;
   /** Free-text entry is open, so the "Custom…" row is the checked one. */
@@ -987,11 +987,7 @@ export function ModelSettingsSelect(
           color: configProfiles.find((entry) => entry.dir === configDir)?.color,
         }
       : null;
-  const everythingDefault =
-    model === null && !inherited?.model && configDir === null;
-  const chipProfile = everythingDefault ? null : namedProfile;
-  // A phone's chip has no room for both on one line: the profile takes a second.
-  const stacked = phone || showProfile === 'stacked';
+  const chipProfile = configDir === null ? null : namedProfile;
   const triggerLabel =
     chipProfile === null ? (
       modelText
@@ -999,14 +995,13 @@ export function ModelSettingsSelect(
       <span
         className={cn(
           'flex min-w-0',
-          stacked
-            ? 'flex-col items-start leading-[15px]'
-            : 'items-center gap-1',
+          // A phone's chip has no room for both on one line.
+          phone ? 'flex-col items-start leading-[15px]' : 'items-center gap-1',
         )}>
         <span
           className={cn(
             'truncate',
-            stacked ? 'max-w-full' : 'max-w-[55%] shrink-0',
+            phone ? 'max-w-full' : 'max-w-[55%] shrink-0',
           )}>
           {modelText}
         </span>
@@ -1014,9 +1009,9 @@ export function ModelSettingsSelect(
           data-slot="chip-profile"
           className={cn(
             'flex min-w-0 items-center gap-1 text-muted-foreground',
-            stacked && 'max-w-full',
+            phone && 'max-w-full',
           )}>
-          {stacked ? null : <span aria-hidden="true">·</span>}
+          {phone ? null : <span aria-hidden="true">·</span>}
           {chipProfile.color === undefined ? null : (
             <PaletteDot color={chipProfile.color} size="sm" />
           )}

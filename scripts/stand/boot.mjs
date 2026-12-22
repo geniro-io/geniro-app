@@ -123,6 +123,8 @@ const tail = (path, lines = 25) => {
   }
 };
 
+const interrupted = new AbortController();
+
 function fail(message, details = {}) {
   const error = new Error(message);
   error.details = details;
@@ -209,6 +211,7 @@ export function prepareProfile(worktree, slot, values) {
 
 async function waitFor(label, deadline, probe, parentPid, log) {
   while (Date.now() < deadline) {
+    interrupted.signal.throwIfAborted();
     const value = await probe();
     if (value) {
       return value;
@@ -786,6 +789,12 @@ async function main() {
     ports: { daemon: ports.daemon, cdp: ports.cdp },
     createdAt,
   });
+  // The app is detached, so a signal to this script alone would leave it holding the slot's ports.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () =>
+      interrupted.abort(new Error(`interrupted by ${signal}`)),
+    );
+  }
   if (values['real-agents']) {
     rememberLoginProfile(worktree, profile);
     linkStandLogins(profile);
@@ -989,6 +998,7 @@ async function main() {
       drive: `node scripts/stand/cdp.mjs ${launchId}`,
       startedAt: new Date().toISOString(),
     };
+    interrupted.signal.throwIfAborted();
     updateLaunchRecord(launchId, {
       status: 'up',
       owner,

@@ -12,6 +12,7 @@ import {
   listenerPids,
   pageTargets,
   parsePsTable,
+  runProbe,
 } from './lib.mjs';
 
 export const LAUNCHES_ROOT = join(STANDS_ROOT, 'launches');
@@ -248,7 +249,7 @@ export function launchLeftovers({
 
 export function fileHolderPids(path) {
   try {
-    return execFileSync('lsof', ['-t', '--', path], {
+    return runProbe('lsof', ['-t', '--', path], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     })

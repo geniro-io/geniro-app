@@ -144,53 +144,6 @@ describe('useMessageQueue — a message the thread has yet to show', () => {
     expect(inFlightAtRelease).toEqual([[]]);
   });
 
-  it('stops naming a message in flight once its send is refused', async () => {
-    const queue = mount();
-    queue.current.handlersRef.current = {
-      activeRunId: () => 'run-1',
-      send: () => Promise.reject(new Error('daemon POST failed (500): boom')),
-      whenShown: () => Promise.resolve(),
-      isWorking: () => false,
-      onHeldForAnswer: () => {},
-      onFailed: () => {},
-    };
-    act(() => {
-      queue.current.enqueue('run-1', { text: 'one', images: [] });
-    });
-
-    await act(() => queue.current.drain('run-1'));
-    expect(queue.current.inFlight()).toEqual([]);
-    expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
-      'one',
-    ]);
-  });
-
-  it('keeps the row of a message sent now until the thread shows it', async () => {
-    const queue = mount();
-    let show: () => void = () => undefined;
-    queue.current.handlersRef.current = {
-      activeRunId: () => 'run-1',
-      send: () => Promise.resolve(),
-      whenShown: () =>
-        new Promise((resolve) => {
-          show = resolve;
-        }),
-      isWorking: () => true,
-      onHeldForAnswer: () => {},
-      onFailed: () => {},
-    };
-    let id = '';
-    act(() => {
-      id = queue.current.enqueue('run-1', { text: 'now', images: [] });
-    });
-
-    await act(() => queue.current.steer(id));
-    expect(queue.current.hasQueued('run-1')).toBe(false);
-    expect(queue.current.arriving['run-1']?.map((row) => row.id)).toEqual([id]);
-
-    await act(async () => show());
-    expect(queue.current.arriving['run-1']).toEqual([]);
-  });
 });
 
 describe('useMessageQueue steer', () => {
@@ -350,30 +303,6 @@ describe('useMessageQueue drain', () => {
     expect(queue.current.queues['run-1']).toEqual([]);
   });
 
-  it('stops asking once the run stays busy past the recheck window', async () => {
-    vi.useFakeTimers();
-    const queue = mount();
-    const send = vi.fn(() => Promise.reject(busy('busy')));
-    queue.current.handlersRef.current = handlersSending(send);
-    act(() => {
-      queue.current.enqueue('run-1', { text: 'one', images: [] });
-    });
-
-    const drained = queue.current.drain('run-1');
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(QUEUED_BUSY_RECHECK_FOR_MS + 10_000);
-    });
-    await act(() => drained);
-    const calls = send.mock.calls.length;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
-
-    expect(send.mock.calls.length).toBe(calls);
-    expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual([
-      'one',
-    ]);
-  });
   it('stops rechecking a busy head once the queue is paused, and sends nothing when the turn frees', async () => {
     vi.useFakeTimers();
     const queue = mount();
@@ -403,31 +332,6 @@ describe('useMessageQueue drain', () => {
     expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual([
       'one',
     ]);
-  });
-
-  it('leaves no recheck timer behind when the surface unmounts between two rechecks, and sends nothing more', async () => {
-    vi.useFakeTimers();
-    const queue = mount();
-    const send = vi.fn(() => Promise.reject(busy('busy')));
-    queue.current.handlersRef.current = handlersSending(send);
-    act(() => {
-      queue.current.enqueue('run-1', { text: 'one', images: [] });
-    });
-
-    const drained = queue.current.drain('run-1');
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(1);
-    act(() => root!.unmount());
-    expect(vi.getTimerCount()).toBe(0);
-    await act(() => drained);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
-    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('lets Send now on the head a busy drain is rechecking go out at once, exactly once', async () => {

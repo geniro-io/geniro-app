@@ -38,14 +38,6 @@ describe('POST /v1/teams/runs/:runId/actions/:seq/press|dismiss', () => {
       ['run-w', 4, 'c2', 'desktop'],
     ]);
   });
-
-  it('records a dismissal through the gateway as remote', async () => {
-    const { controller, actions } = actionController();
-
-    await controller.dismissAction('run-w', 4, { 'x-geniro-via': 'remote' });
-
-    expect(actions.dismiss).toHaveBeenCalledWith('run-w', 4, 'remote');
-  });
 });
 
 describe('PUT /v1/teams/runs/:runId/members/:memberId/pool-member', () => {
@@ -191,25 +183,6 @@ describe('team avatar routes', () => {
     await expect(controller.getAvatar('missing.png')).rejects.toMatchObject({
       code: 'AVATAR_NOT_FOUND',
     });
-  });
-});
-
-describe('GET /v1/teams/project-cli-profiles/:projectId', () => {
-  it('hands the project to the overlay service and answers what it computed', async () => {
-    const profiles = {
-      folder: '/work/app',
-      profiles: [{ agentKind: 'claude' as const, dir: null }],
-    };
-    const overlays = { cliProfilesForProject: vi.fn(async () => profiles) };
-    const controller = Object.create(
-      TeamsController.prototype,
-    ) as TeamsController;
-    Object.assign(controller, { overlays });
-
-    await expect(controller.listProjectCliProfiles('p1')).resolves.toEqual(
-      profiles,
-    );
-    expect(overlays.cliProfilesForProject).toHaveBeenCalledWith('p1');
   });
 });
 

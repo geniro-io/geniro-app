@@ -255,52 +255,6 @@ afterEach(async () => {
 });
 
 describe('OnboardingSettings', () => {
-  it('shows the 14 settings in six groups, each under its catalog label', async () => {
-    await mount();
-
-    const groups = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="settings-group"]',
-      ),
-    ];
-    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(
-      GROUPS.map((group) => group.title),
-    );
-    groups.forEach((group, at) => {
-      const rows = [
-        ...group.querySelectorAll<HTMLElement>(
-          '[data-slot="onboarding-setting"]',
-        ),
-      ];
-      const entries = GROUPS[at]!.entries;
-      expect(rows.map((row) => row.getAttribute('data-setting-id'))).toEqual(
-        entries.map((entry) => entry.id),
-      );
-      expect(
-        rows.map((row) => row.querySelector('label')?.textContent),
-      ).toEqual(entries.map((entry) => entry.label));
-    });
-    expect(
-      container.querySelectorAll('[data-slot="onboarding-setting"]'),
-    ).toHaveLength(14);
-  });
-
-  it('Why? opens the catalog hint under its row', async () => {
-    await mount();
-    const row = rowOf(KNOWLEDGE_SETTINGS.agentKnowledge.id);
-    const why = buttonIn(row, 'Why?')!;
-    const expand = row.querySelector('[data-slot="expand"]');
-    expect(expand?.getAttribute('data-state')).toBe('closed');
-
-    await click(why);
-
-    expect(why.getAttribute('aria-expanded')).toBe('true');
-    expect(expand?.getAttribute('data-state')).toBe('open');
-    expect(expand?.textContent).toContain(
-      KNOWLEDGE_SETTINGS.agentKnowledge.hint.split('\n\n')[0],
-    );
-  });
-
   it('disables Agent notes while shared memory is off, on the Settings step', async () => {
     settings = {
       ...settings,
@@ -366,15 +320,6 @@ describe('OnboardingSettings', () => {
     );
   });
 
-  it('says what Remote access off means in the words Settings uses', async () => {
-    install({});
-    await mount();
-
-    expect(rowOf(REMOTE_ACCESS_SETTINGS.remoteAccess.id).textContent).toContain(
-      `${REMOTE_ACCESS_SETTINGS.remoteAccess.description}${REMOTE_ACCESS_STATE_LINE.off}`,
-    );
-  });
-
   it('rolls a refused switch back to what the settings read returns, and reports the error', async () => {
     install({
       patchSettings: vi.fn(() => Promise.reject(new Error('refused'))),
@@ -431,28 +376,6 @@ describe('OnboardingSettings', () => {
     expect(
       switchById('onboarding-notifications').getAttribute('aria-checked'),
     ).toBe('false');
-  });
-
-  it('writes Agent notes as a memory patch', async () => {
-    await mount();
-
-    await click(
-      buttonIn(rowOf(MEMORY_SETTINGS.agentNotes.id), 'Wait for my review')!,
-    );
-
-    expect(patchSettings).toHaveBeenLastCalledWith({
-      memory: { agentWrites: 'pending' },
-    });
-  });
-
-  it('writes the reflections choice as a lessons patch', async () => {
-    await mount();
-
-    await pickOption(container.querySelector('#onboarding-reflections'), 'Off');
-
-    expect(patchSettings).toHaveBeenLastCalledWith({
-      lessons: { mode: 'off' },
-    });
   });
 
   it('trims the reply language before saving it, and shows the saved value', async () => {

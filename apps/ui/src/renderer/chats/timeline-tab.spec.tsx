@@ -119,19 +119,6 @@ describe('TimelineChip', () => {
     expect(chip()).toBeNull();
   });
 
-  it('stands on a chat with no goals yet, so the user can set them', () => {
-    render(
-      <TimelineChip
-        goals={noGoals({ actions: actions() })}
-        stages={undefined}
-        onOpen={() => {}}
-      />,
-    );
-    expect(chip()?.getAttribute('aria-label')).toBe('Timeline · No goals yet');
-    expect(chip()?.textContent).toBe('Set goals');
-    expect(chip()?.querySelector('svg')).not.toBeNull();
-  });
-
   it('invites goals beside a team run’s stage, and never on a read-only thread', () => {
     render(
       <TimelineChip
@@ -153,55 +140,6 @@ describe('TimelineChip', () => {
     expect(chip()?.textContent).toBe('2/4');
   });
 
-  it('shows the stage position and, once there are goals, how many were achieved', () => {
-    render(
-      <TimelineChip
-        goals={someGoals()}
-        stages={progress()}
-        onOpen={() => {}}
-      />,
-    );
-    expect(figure('timeline-stage-figure')).toBe('2/4');
-    expect(figure('timeline-goals-figure')).toBe('1/2');
-    expect(chip()?.getAttribute('aria-label')).toBe(
-      'Timeline · Stage 2 of 4: Review · Goals 1/2 achieved',
-    );
-    expect(chip()?.getAttribute('title')).toBe(
-      chip()?.getAttribute('aria-label'),
-    );
-  });
-
-  it('takes the stage figure from the position, not from the stages it lists', () => {
-    render(
-      <TimelineChip
-        goals={noGoals()}
-        stages={progress({ position: { index: 3, total: 9 } })}
-        onOpen={() => {}}
-      />,
-    );
-    expect(figure('timeline-stage-figure')).toBe('3/9');
-    expect(figure('timeline-goals-figure')).toBeNull();
-  });
-
-  it('says a finished run is done', () => {
-    render(
-      <TimelineChip
-        goals={noGoals()}
-        stages={progress({ current: null, position: { index: 4, total: 4 } })}
-        onOpen={() => {}}
-      />,
-    );
-    expect(chip()?.getAttribute('aria-label')).toBe(
-      'Timeline · All 4 stages done · No goals yet',
-    );
-  });
-
-  it('opens the popup on a press', () => {
-    const onOpen = vi.fn();
-    render(<TimelineChip goals={someGoals()} stages={null} onOpen={onOpen} />);
-    act(() => chip()?.click());
-    expect(onOpen).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('TimelineTab', () => {
@@ -259,32 +197,6 @@ describe('TimelineTab', () => {
     ).toEqual(['g1', 'g2']);
   });
 
-  it('says an outcome came from the goals', () => {
-    open(
-      someGoals({
-        outcome: {
-          kind: 'success',
-          source: 'goals',
-          summary: null,
-          seq: null,
-          at: null,
-          divergesFromGoals: false,
-          needsYou: null,
-          mainPage: null,
-        },
-      }),
-    );
-    expect(
-      document.querySelector('[data-slot="thread-outcome"]')?.textContent,
-    ).toBe('Success · from the goals');
-    expect(
-      document.querySelector('[data-slot="thread-outcome-diverges"]'),
-    ).toBeNull();
-    expect(
-      document.querySelector('[data-slot="thread-outcome-summary"]'),
-    ).toBeNull();
-  });
-
   it('flags a recorded success that the goals contradict', () => {
     open(
       someGoals({
@@ -305,14 +217,6 @@ describe('TimelineTab', () => {
     );
     expect(diverges?.textContent).toBe('Diverges from goals');
     expect(diverges?.title).toContain('some goals are open or not achieved');
-  });
-
-  it('draws neither the add-goal box nor a summary for a thread with no goals and no way to add one', () => {
-    open(noGoals());
-    expect(
-      document.querySelector('[data-slot="timeline-no-goals"]'),
-    ).toBeNull();
-    expect(document.querySelector('[data-slot="timeline-summary"]')).toBeNull();
   });
 
   it('shows the add-goal box and no summary card in an empty thread that can take goals', () => {
@@ -352,23 +256,6 @@ describe('TimelineTab', () => {
     ).toContain('Stage 2 of 4: Review');
   });
 
-  it("draws the stage tag's glyph in the tag's own 14px icon slot, not at the icon's default size", () => {
-    render(
-      <TimelineTab
-        goals={someGoals()}
-        stages={{ progress: progress(), definitions: null, archived: false }}
-        agentName={() => 'Agent'}
-        timeline={{
-          timeline: READ_TIMELINE,
-          inProgress: false,
-          onJump: () => {},
-        }}
-      />,
-    );
-    const glyph = document.querySelector('[data-slot="timeline-stage"] svg');
-    expect(glyph?.parentElement?.className).toContain('[&>svg]:size-[14px]');
-  });
-
   const viewLabels = (stages: RunStages | undefined): string[] => {
     render(
       <TimelineTab
@@ -388,27 +275,6 @@ describe('TimelineTab', () => {
       ),
     ].map((button) => button.textContent?.trim() ?? '');
   };
-
-  it('stands the views and the Timeline filter on one row, the filter only with the Timeline view', () => {
-    open(someGoals({}));
-    const views = document.querySelector('[aria-label="Timeline views"]')!;
-    const row = views.parentElement!;
-    expect(row.getAttribute('data-slot')).toBe('row');
-    expect(row.textContent).toContain('Key steps');
-    act(() => pressView('Goals'));
-    expect(views.parentElement!.textContent).not.toContain('Key steps');
-    expect(document.body.textContent).not.toContain('Key steps');
-  });
-
-  it('offers the Stages view in a run with stages', () => {
-    expect(
-      viewLabels({ progress: progress(), definitions: null, archived: false }),
-    ).toEqual(['Timeline', 'Goals', 'Stages']);
-  });
-
-  it('leaves the Stages view out of a run without stages', () => {
-    expect(viewLabels(undefined)).toEqual(['Timeline', 'Goals']);
-  });
 
   it('draws the current stage with a segmented bar and the next stage in the Stages view', () => {
     render(

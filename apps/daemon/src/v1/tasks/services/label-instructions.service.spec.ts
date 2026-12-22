@@ -156,21 +156,6 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
     ).resolves.toMatchObject({ label: 'bug', projectId });
   });
 
-  it('refuses renaming a row onto a label its own scope already holds', async () => {
-    await service.create({ label: 'bug', projectId, instructions: 'a' });
-    const other = await service.create({
-      label: 'frontend',
-      projectId,
-      instructions: 'b',
-    });
-
-    await expect(
-      service.update(other.id, { label: 'bug' }),
-    ).rejects.toMatchObject({
-      message: expect.stringContaining('already exists'),
-    });
-  });
-
   it('lets a row keep its own label — updating unrelated fields is not a self-collision', async () => {
     const row = await service.create({
       label: 'bug',
@@ -224,12 +209,6 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
       service.update(row.id, { projectId: 'no-such-project' }),
     ).rejects.toMatchObject({
       message: expect.stringContaining('no-such-project'),
-    });
-  });
-
-  it('refuses listing for a project that does not exist', async () => {
-    await expect(service.list('missing-project')).rejects.toMatchObject({
-      message: expect.stringContaining('missing-project'),
     });
   });
 

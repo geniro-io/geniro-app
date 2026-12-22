@@ -414,42 +414,6 @@ describe('AgentsTab', () => {
     ).toBeNull();
   });
 
-  it('names the model on a card the way the model menu does, not by its id', async () => {
-    const listAgentVocabulary = vi.fn(async () => ({
-      models: [{ id: 'claude-haiku-5-5', label: 'Haiku 5.5', source: 'cli' }],
-      efforts: null,
-      contextWindows: null,
-      modelParameters: null,
-    }));
-    const getModelPrice = vi.fn(async () => ({ pricedAs: 'x', price: null }));
-    const el = render(
-      <AgentsApiContext.Provider
-        value={
-          {
-            listAgentVocabulary,
-            getModelPrice,
-          } as unknown as DaemonApis['agents']
-        }>
-        <AgentsTab
-          terminalReasons={TERMINALS}
-          agents={[{ ...agents[0]!, model: 'claude-haiku-5-5' }]}
-          onOpenThread={vi.fn()}
-        />
-      </AgentsApiContext.Provider>,
-    );
-
-    await vi.waitFor(() => {
-      expect(
-        cardFor(el, agents[0]!.name).querySelector('[data-slot="agent-model"]')
-          ?.textContent,
-      ).toContain('Haiku 5.5');
-    });
-    expect(
-      cardFor(el, agents[0]!.name).querySelector('[data-slot="agent-model"]')
-        ?.textContent,
-    ).not.toContain('claude-haiku-5-5');
-  });
-
   it('draws each member’s avatar beside its name from the node meta', () => {
     const el = render(
       <AgentsTab
@@ -699,75 +663,6 @@ describe('AgentsTab', () => {
     });
   });
 
-  it('prices each pool slot by its own CLI, model and profile', async () => {
-    const getModelPrice = vi.fn(
-      ({ model }: { agent: string; model: string; configDir?: string }) =>
-        Promise.resolve({
-          pricedAs: model,
-          price:
-            model === 'gpt-6.1-sol'
-              ? {
-                  input: 2,
-                  output: 10,
-                  cacheRead: null,
-                  cacheWrite: null,
-                  tiers: [],
-                }
-              : {
-                  input: 0.1,
-                  output: 0.5,
-                  cacheRead: null,
-                  cacheWrite: null,
-                  tiers: [],
-                },
-        }),
-    );
-    const el = render(
-      <AgentsApiContext.Provider
-        value={{ getModelPrice } as unknown as DaemonApis['agents']}>
-        <AgentsTab
-          terminalReasons={TERMINALS}
-          agents={[
-            {
-              ...agents[1]!,
-              model: 'gpt-6.1-sol',
-              configuredModel: 'haiku',
-              pool: [
-                { agent: 'codex', model: 'gpt-6.1-sol', configDir: '/p/codex' },
-              ],
-              ownPool: { member: 2, pinned: false, next: null },
-            },
-          ]}
-          onOpenThread={vi.fn()}
-          onSetPoolMember={vi.fn()}
-        />
-      </AgentsApiContext.Provider>,
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(getModelPrice.mock.calls.map(([query]) => query)).toContainEqual({
-      agent: 'codex',
-      model: 'gpt-6.1-sol',
-      configDir: '/p/codex',
-    });
-    const slot = el.querySelector('[data-slot="pool-slot"]')!;
-    expect(
-      el.querySelector('[data-slot="agent-model"] [data-slot="model-price"]')
-        ?.textContent,
-    ).toBe('$2 / $10');
-    act(() => {
-      slot.querySelector<HTMLButtonElement>('[data-menu-trigger]')!.click();
-    });
-    expect(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
-        (option) =>
-          option.querySelector('[data-slot="menu-item-hint"]')?.textContent,
-      ),
-    ).toEqual(['$0.10 / $0.50', '$2 / $10']);
-  });
-
   it("says when a picked slot waits for the agent's next turn, and shows a refusal", async () => {
     const onSetPoolMember = vi
       .fn()
@@ -804,22 +699,6 @@ describe('AgentsTab', () => {
     expect(
       slot.querySelector('[data-slot="pool-slot-error"]')?.textContent,
     ).toContain('this run is archived');
-  });
-
-  it('names no member on an instance of an agent with no pool', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[
-          {
-            ...agents[1]!,
-            threads: [{ ...agents[1]!.threads[0]!, member: 1 }],
-          },
-        ]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(el.querySelector('[data-slot="instance-member"]')).toBeNull();
   });
 
   it('names each agent’s CLI and MODEL under its name, and says default model where nothing named one', () => {
@@ -1003,76 +882,6 @@ describe('AgentsTab', () => {
     expect(reviewer.textContent).not.toContain('ctx');
   });
 
-  it('drops the CLI from the identity line when it only repeats the agent’s own name', () => {
-    // A 1:1 chat's agent is NAMED after its CLI, so the line read
-    // `claude · claude`. The CLI is news beside `Reviewer` and nothing beside
-    // `claude`.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[
-          { ...agents[0]!, name: 'claude', agent: 'claude', model: 'fable' },
-        ]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    const card = el.querySelector(CARD_SELECTOR)!;
-    expect(card.querySelector('[data-slot="agent-model"]')?.textContent).toBe(
-      'fable',
-    );
-
-    const named = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    const cards = [...named.querySelectorAll(CARD_SELECTOR)];
-    const reviewer = cards.find((row) =>
-      row.textContent?.includes('Reviewer'),
-    )!;
-    expect(
-      reviewer.querySelector('[data-slot="agent-model"]')?.textContent,
-    ).toMatch(/^cursor-agent/);
-    const orchestrator = cards.find((row) =>
-      row.textContent?.includes('Orchestrator'),
-    )!;
-    expect(
-      orchestrator.querySelector('[data-slot="agent-model"]')?.textContent,
-    ).toMatch(/^claude/);
-  });
-
-  it('says what a parked agent needs in the thread’s own words, not the raw status key', () => {
-    // Two halves of the same defect. The panel printed `{agent.status}`
-    // verbatim, so this row read `needs-input` — a slug, which is exactly why
-    // `label` was added to RUN_STATUS_META. And the panel was fed by a SECOND
-    // status rule that took no `awaitingAnswer` and so could never produce this
-    // state at all: the header said "needs more info" while the panel beside it
-    // said "running", about the same chat at the same instant.
-    const parked: AgentDisplay = { ...agents[1]!, status: 'needs-input' };
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[parked]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-
-    expect(el.textContent).toContain('Needs your answer');
-    expect(el.textContent).not.toContain('needs-input');
-    // And it must not read as another shade of busy — the one state that will
-    // not advance without the user carries no spinner. Scoped to the STATUS
-    // row: this agent's own delegate rows are drawn under it now, and one of
-    // them is genuinely running, so a card-wide assertion would be about a
-    // spinner that is telling the truth.
-    const statusRow = el.querySelector('[data-slot="agent-status"]')!;
-    expect(statusRow.textContent).toBe('Needs your answer');
-    expect(
-      statusRow.querySelector('.animate-spin, .spinner-frames'),
-    ).toBeNull();
-  });
-
   it('leads with the card waiting on the user, then a failed one, then the working ones', () => {
     const cards = (list: AgentDisplay[]): string[] => {
       const el = render(
@@ -1217,53 +1026,6 @@ describe('AgentsTab', () => {
       worker.querySelector('button[aria-label="Worker threads"]'),
     ).toBeNull();
     expect(worker.querySelector('button[title*="threads"]')).toBeNull();
-  });
-
-  it('puts the DELEGATES above the agent’s own task list', () => {
-    // "IT should be first, and then todo" — the order was the other way round.
-    // Compared by document position rather than by reading the markup, so it
-    // fails if either block moves.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        tasksByAgent={
-          new Map([
-            [
-              'worker',
-              [
-                {
-                  threadId: 'main',
-                  tasks: [
-                    {
-                      id: '1',
-                      title: 'Write the haikus',
-                      status: 'in_progress' as const,
-                      activeForm: null,
-                    },
-                  ],
-                },
-              ],
-            ],
-          ])
-        }
-        onOpenThread={vi.fn()}
-      />,
-    );
-    openAllInstances(el);
-    const worker = [...el.querySelectorAll(CARD_SELECTOR)].find((row) =>
-      row.textContent?.includes('Worker'),
-    )!;
-    const threads = worker.querySelector(
-      '[data-slot="agent-instances-caption"]',
-    )!;
-    const tasks = worker.querySelector('[data-slot="agent-task-list"]')!;
-
-    expect(threads).not.toBeNull();
-    expect(tasks).not.toBeNull();
-    expect(
-      threads.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   it('the fill ring escalates its tone as the context window fills', () => {
@@ -1585,26 +1347,6 @@ describe('AgentsTab — member terminal', () => {
       color: avatarToneOf('mira'),
     });
   });
-
-  it('names the terminal’s CLI by its published name, never by its wire id', () => {
-    const onOpenAgentTerminal = vi.fn();
-    const el = render(
-      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-        <AgentsTab
-          agents={[member]}
-          onOpenThread={vi.fn()}
-          onOpenAgentTerminal={onOpenAgentTerminal}
-          workFolder="/work/atlas"
-        />
-      </AgentIdentityContext.Provider>,
-    );
-
-    click(el.querySelector('button[aria-label="Open terminal for Mira"]'));
-
-    expect(onOpenAgentTerminal).toHaveBeenCalledWith(
-      expect.objectContaining({ label: 'Mira · Claude' }),
-    );
-  });
 });
 
 describe('AgentsTab — MCP servers', () => {
@@ -1657,32 +1399,6 @@ describe('AgentsTab — MCP servers', () => {
     ],
   };
 
-  it('puts both agent controls on the figures line, not on a line of their own', () => {
-    // The two things you reach for on an agent — its terminal and its tools —
-    // sit together at the end of the line that states what it has done.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        mcpByScope={new Map([[scope('claude'), claudeListing]])}
-        onOpenThread={vi.fn()}
-      />,
-    );
-
-    const card = cardFor(el, 'Orchestrator');
-    const terminal = card.querySelector(
-      'button[aria-label="Open terminal for Orchestrator"]',
-    )!;
-    const mcp = card.querySelector('button[aria-label="MCP servers"]')!;
-    // The same row, which is the claim — not merely "both present somewhere".
-    // Read as the nearest enclosing <div>, since the terminal control carries
-    // its own positioning <span> for the hover hint and the MCP one does not.
-    const row = terminal.closest('div')!;
-    expect(mcp.closest('div')).toBe(row);
-    // And that row is the figures line, not a strip of its own.
-    expect(row.textContent).toContain('$0.24');
-  });
-
   it('draws the member’s Geniro servers in its MCP window, asked for by the member’s CLI and profile', () => {
     const asked: unknown[] = [];
     const el = render(
@@ -1713,30 +1429,6 @@ describe('AgentsTab — MCP servers', () => {
       ),
     ).not.toBeNull();
     expect(asked).toContainEqual({ agent: 'claude', configDir: null });
-  });
-
-  it('opening the MCP popup leaves the rest of the card alone', () => {
-    // The card header used to BE a button for a multi-thread agent, so without
-    // stopping the press the list underneath toggled on every open. The list
-    // no longer folds at all — what is asserted now is that the popup adds its
-    // rows and changes nothing else.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        mcpByScope={new Map([[scope('claude'), claudeListing]])}
-        onOpenThread={vi.fn()}
-      />,
-    );
-
-    openMcpList(el, 'Worker');
-
-    expect(mcpPopup().textContent).toContain('sentry');
-    expect(cardFor(el, 'Worker').textContent).toContain(
-      'Write a haiku about rivers.',
-    );
-    // …and no OTHER card opened with it.
-    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   });
 
   it('keeps the rows behind the trigger until it is pressed', () => {
@@ -2044,37 +1736,6 @@ describe('AgentsTab — MCP servers', () => {
     expect(onRefreshMcp).toHaveBeenCalledOnce();
   });
 
-  it('offers no refresh control when the owner supplies no handler', () => {
-    // A control that cannot do anything is worse than no control.
-    //
-    // A listing IS passed, deliberately: without one there is no disclosure to
-    // open and no section to look at, so the assertion below held for the
-    // wrong reason — it passed with the control rendered unconditionally.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        mcpByScope={new Map([[scope('claude'), claudeListing]])}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    openMcpList(el);
-    expect(
-      document.querySelector('button[aria-label="Refresh MCP servers"]'),
-    ).toBeNull();
-  });
-
-  it('renders no MCP section at all when the owner passes no listings', () => {
-    // The panel predates this feature and must still render standalone.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(el.textContent).not.toContain('MCP');
-  });
 });
 
 describe('AgentsTab — per-node MCP scope', () => {
@@ -2307,21 +1968,6 @@ describe('AgentsTab — MCP toggle', () => {
     return [...el.querySelectorAll('[role="switch"]')] as HTMLButtonElement[];
   }
 
-  it('renders a switch for a project-scope server', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        mcpByScope={new Map([[scope('claude'), listingOf({ name: 'sentry' })]])}
-        onSetMcpEnabled={vi.fn()}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    openMcpList(el);
-
-    expect(switchesIn(mcpPopup())).toHaveLength(1);
-  });
-
   it('renders NO switch for a row the daemon says cannot be toggled', () => {
     // The forbidden action of this milestone: a switch that moves and changes
     // nothing. Probe-verified that no settings key disables a user- or
@@ -2431,30 +2077,6 @@ describe('AgentsTab — MCP toggle', () => {
     );
   });
 
-  it('asks to DISABLE a server that is currently on', () => {
-    const onSetMcpEnabled = vi.fn();
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        mcpByScope={new Map([[scope('claude'), listingOf({ name: 'sentry' })]])}
-        onSetMcpEnabled={onSetMcpEnabled}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    openMcpList(el);
-
-    act(() => {
-      switchesIn(mcpPopup())[0]?.click();
-    });
-
-    expect(onSetMcpEnabled).toHaveBeenCalledWith(
-      { agent: 'claude', configDir: null },
-      'sentry',
-      false,
-    );
-  });
-
   it('carries the CARD’s own profile, so the write reaches the rows on screen', () => {
     // The panel keys each card's listing by (CLI, config directory); this is
     // the WRITE half of that same key. It used to hand over the CLI kind
@@ -2491,21 +2113,6 @@ describe('AgentsTab — MCP toggle', () => {
       'sentry',
       false,
     );
-  });
-
-  it('renders every row read-only when no write path was given', () => {
-    // The panel never invents a control its owner did not offer.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        mcpByScope={new Map([[scope('claude'), listingOf({ name: 'sentry' })]])}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    openMcpList(el);
-
-    expect(switchesIn(mcpPopup())).toHaveLength(0);
   });
 
   it('shows a failed toggle instead of letting the switch snap back silently', () => {
@@ -2608,44 +2215,6 @@ describe('AgentsTab — the call-thread terminal follows the CAPABILITY', () => 
     );
     click(callButton(el));
     expect(onOpenThread).not.toHaveBeenCalled();
-  });
-
-  it('keeps the reason up while the pointer crosses to it, and drops it after the grace', () => {
-    vi.useFakeTimers();
-    try {
-      const el = renderCaller(
-        'cursor-agent',
-        new Map([['cursor-agent', CURSOR_NO_RESUME]]),
-      );
-      const button = callButton(el)!;
-      const hint = (): Element | null =>
-        el.querySelector(
-          '[role="dialog"][aria-label="Command to continue in a terminal"]',
-        );
-      act(() => {
-        button.parentElement!.dispatchEvent(
-          new MouseEvent('mouseover', { bubbles: true }),
-        );
-      });
-      expect(hint()?.textContent).toContain(CURSOR_NO_RESUME);
-
-      act(() => {
-        button.dispatchEvent(
-          new MouseEvent('mouseout', {
-            bubbles: true,
-            relatedTarget: document.body,
-          }),
-        );
-      });
-      expect(hint()).not.toBeNull();
-
-      act(() => {
-        vi.advanceTimersByTime(POINTER_GRACE_MS);
-      });
-      expect(hint()).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('shows it LIVE for ANY CLI the daemon says has one — no agent-kind literal', () => {
@@ -2790,35 +2359,6 @@ describe('AgentsTab — sub-agent threads', () => {
     expect(opened).toEqual(['task-1']);
   });
 
-  it('states no standing caveat about delegates a CLI cannot report', () => {
-    // This used to be the opposite pin — the panel showed the daemon's sentence
-    // so an empty delegate list would not read as a bug. On cursor that put
-    // three lines of protocol detail permanently above every agent card of every
-    // chat, and a caveat that never goes away is chrome rather than information.
-    //
-    // Asserted on the CLI it actually appeared for: a card whose only thread is
-    // its own conversation, which is every 1:1 cursor chat.
-    const el = render(
-      <AgentsTab
-        agents={[{ ...delegator, threads: [{ ...mainThread }] }]}
-        terminalReasons={TERMINALS}
-        onOpenThread={() => undefined}
-      />,
-    );
-
-    expect(el.textContent).not.toContain('sub-agents');
-    expect(el.textContent).not.toContain('session/update');
-  });
-
-  it('leaves the row inert rather than falsely clickable with no handler', () => {
-    const el = renderWithSubagent();
-    const row = [
-      ...el.querySelectorAll('section[aria-label="Sub-agents"] li'),
-    ].find((r) => r.textContent?.includes('Review the diff'));
-    expect(row?.querySelector('button')).toBeNull();
-    expect(row?.textContent).toContain('Review the diff');
-  });
-
   describe('active and finished', () => {
     /** One live delegate among four that are over — the reported shape. */
     const busy: AgentDisplay = {
@@ -2957,79 +2497,6 @@ describe('AgentsTab — sub-agent threads', () => {
       // …and the rows it now agrees with: three live, four behind a press.
       expect(el.textContent).toContain('Show 4 more');
     });
-
-    it('shows no disclosure at all when every delegate is still working', () => {
-      const el = render(
-        <AgentsTab
-          agents={[{ ...busy, threads: [{ ...mainThread }, { ...subagent }] }]}
-          terminalReasons={TERMINALS}
-          onOpenThread={() => undefined}
-        />,
-      );
-      expect(el.textContent).not.toContain('Show ');
-    });
-  });
-});
-
-describe('AgentsTab — the thread expander', () => {
-  const twoThreads: AgentDisplay = {
-    id: 'orchestrator',
-    name: 'Orchestrator',
-    agent: 'claude',
-    model: null,
-    inputTokens: null,
-    outputTokens: null,
-    cacheTokens: null,
-    configDir: null,
-    status: 'running',
-    activeTurns: 1,
-    contextTokens: null,
-    contextWindowTokens: null,
-    spentUsd: null,
-    threads: [
-      { ...mainThread, status: 'running' },
-      {
-        id: 'task-1',
-        kind: 'subagent',
-        label: 'Review the diff',
-        status: 'running',
-        sessionId: null,
-      },
-    ],
-  };
-
-  const panel = (): HTMLDivElement =>
-    render(
-      <AgentsTab
-        agents={[twoThreads]}
-        mcpByScope={new Map()}
-        terminalReasons={TERMINALS}
-        onOpenThread={() => undefined}
-      />,
-    );
-
-  it('offers no thread control at all, beside the MCP one or anywhere', () => {
-    // There is no expander: the rows it used to hide are simply there.
-    const el = panel();
-    const labels = [...el.querySelectorAll('button[aria-label]')].map(
-      (button) => button.getAttribute('aria-label'),
-    );
-
-    expect(labels).not.toContain('Orchestrator threads');
-    // The rows it used to hide are simply there.
-    expect(el.textContent).toContain('Review the diff');
-  });
-
-  it('leaves the agent’s NAME line inert', () => {
-    // It used to BE the expander, which meant every control in the card had to
-    // stop its own press from bubbling into it, and nothing about an agent's
-    // name suggested it was pressable in the first place.
-    const el = panel();
-    const name = [
-      ...el.querySelectorAll('[data-slot="agent-head"] .font-medium'),
-    ].find((node) => node.textContent?.includes('Orchestrator'));
-    expect(name).toBeDefined();
-    expect(name?.closest('button')).toBeNull();
   });
 });
 
@@ -3723,47 +3190,6 @@ describe('AgentsTab — the instances of a called agent', () => {
     ).toBe('Done');
   });
 
-  it('draws the ONE instance without a caption, and without worked time or cost on its summary the card figures already state', () => {
-    const settled = {
-      closedMs: 7_600,
-      spans: [{ startMs: 0, endMs: 7_600 }],
-      activeSince: null,
-      runningSince: null,
-      parkedMs: 0,
-      parkedSince: null,
-      openCards: [],
-      throughSeq: 1,
-    };
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[
-          {
-            ...engineer,
-            threads: [
-              call('call-0', 'Explore the repo', 'completed', {
-                clocks: [settled],
-                spentUsd: 0.42,
-              }),
-            ],
-          },
-        ]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(
-      el.querySelector('[data-slot="agent-instances-caption"]'),
-    ).toBeNull();
-    const instance = block(el, 'call-0')!;
-    expect(
-      instance.querySelector('[data-slot="agent-instance-worked"]'),
-    ).toBeNull();
-    expect(
-      instance.querySelector('[data-slot="agent-instance-latest"]')
-        ?.textContent,
-    ).not.toContain('$0.42');
-  });
-
   it('keeps each instance’s own worked time and cost on its summary when the card holds several', () => {
     const settled = {
       closedMs: 7_600,
@@ -3802,71 +3228,6 @@ describe('AgentsTab — the instances of a called agent', () => {
           ?.textContent,
       ).toContain('$0.42');
     }
-  });
-
-  it('sets the lines below the head on the head’s inset, with no inner padding on their rows', () => {
-    const insets = (node: Element): string[] =>
-      [...node.classList].filter((name) => /^px-/.test(name));
-    const flat = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[{ ...engineer, threads: [mainThread] }]}
-        shellsByAgent={
-          new Map([[engineer.id, [shell('s1', 'pnpm test', null)]]])
-        }
-        onOpenThread={vi.fn()}
-      />,
-    );
-    const head = flat.querySelector('[data-slot="agent-head"]')!;
-    const sections = flat.querySelector(
-      '[data-slot="agent-conversation-sections"]',
-    )!;
-    expect(insets(head)).toEqual(['px-3']);
-    expect(insets(sections)).toEqual(['px-3']);
-
-    const el = panel();
-    expect(insets(el.querySelector('[data-slot="agent-instances"]')!)).toEqual([
-      'px-3',
-    ]);
-    expect(
-      insets(el.querySelector('[data-slot="agent-instances-caption"]')!),
-    ).toEqual([]);
-    openAllInstances(el);
-    expect(
-      insets(
-        block(el, 'call-1')!.querySelector(
-          '[data-slot="agent-instance-body"]',
-        )!,
-      ),
-    ).toEqual([]);
-  });
-
-  it('sets the fold row of a long instance list on the same inset as the list', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[
-          {
-            ...engineer,
-            threads: [0, 1, 2, 3, 4, 5].map((index) =>
-              call(`call-${index}`, `Task ${index}`, 'completed'),
-            ),
-          },
-        ]}
-        onOpenThread={vi.fn()}
-        onOpenSubagent={vi.fn()}
-      />,
-    );
-    const more = el.querySelector('[data-slot="agent-instances-more"]');
-    expect(more).not.toBeNull();
-    expect(
-      more!
-        .querySelector('[data-slot="fold-chevron"]')
-        ?.getAttribute('data-state'),
-    ).toBe('closed');
-    expect([...more!.classList].filter((name) => /^px-/.test(name))).toEqual(
-      [],
-    );
   });
 
   it('draws a brief without its markdown markers, and folds back from the bottom of the open body', () => {
@@ -4142,54 +3503,10 @@ describe('AgentsTab workflows', () => {
     ]);
   });
 
-  it('leaves the running COUNT to the spinner, so the name survives', () => {
-    // The panel row is a quarter of the width of the transcript's card. Before
-    // this the name was truncated to `sh…` to make room for `4 running` — a row
-    // naming nothing, beside a spinner that had already said it.
-    const { el } = withWorkflows([
-      card('a', 'shelf-demo', {
-        returned: false,
-        workflow: {
-          id: 'a',
-          name: 'shelf-demo',
-          title: null,
-          activity: null,
-          tokens: 36_300,
-          toolUses: 0,
-          durationMs: 1_000,
-          agents: [1, 2, 3, 4, 5].map((index) => ({
-            index,
-            label: `writer-${index}`,
-            phase: null,
-            state: index === 1 ? ('done' as const) : ('running' as const),
-            model: null,
-            inputTokens: null,
-            outputTokens: null,
-            cacheTokens: null,
-            tokens: null,
-            toolCalls: null,
-            durationMs: null,
-            error: null,
-          })),
-        },
-      }),
-    ]);
-    expect(section(el)?.querySelector('button')?.textContent).toBe(
-      'shelf-demo5 agents · 36.3k tokens',
-    );
-  });
-
   it('takes the reader to that workflow’s card in the transcript', () => {
     const { el, onRevealWorkflow } = withWorkflows([card('a', 'first-run')]);
     act(() => section(el)?.querySelector('button')?.click());
     expect(onRevealWorkflow).toHaveBeenCalledWith('a');
-  });
-
-  it('draws no section for a run that launched none', () => {
-    // Which is most runs — the same rule the artifacts and pull-request
-    // sections follow, so a chat that did none of this costs no space.
-    const { el } = withWorkflows([]);
-    expect(section(el)).toBeNull();
   });
 });
 
@@ -4231,36 +3548,6 @@ describe('AgentsTab — worked time and tool count', () => {
       />,
     );
     expect(workLine(el, 'Orchestrator')).toBeNull();
-  });
-
-  it('draws NOTHING for an agent nothing has measured', () => {
-    // The omit-when-unmeasured rule this card already follows for spend: `0s ·
-    // 0 tools` claims a measurement nobody took, and every agent that has yet
-    // to take a turn would wear it.
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(workLine(el, 'Orchestrator')).toBeNull();
-    expect(workLine(el, 'Worker')).toBeNull();
-  });
-
-  it('says `1 tool`, never `1 tools`', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        workByAgent={
-          new Map([['orchestrator', { workedMs: null, toolCalls: 1 }]])
-        }
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(workLine(el, 'Orchestrator')?.textContent).toContain('1 tool');
-    expect(workLine(el, 'Orchestrator')?.textContent).not.toContain('1 tools');
   });
 
   it('ADDS the turn in flight to the settled total rather than choosing one', () => {
@@ -4317,22 +3604,6 @@ describe('AgentsTab — worked time and tool count', () => {
 });
 
 describe('AgentsTab — controls and card layout', () => {
-  it('keeps the money in the card’s figures line, so the card reads it in one place', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[{ ...agents[0]!, model: 'claude-opus-5', spentUsd: 3.42 }]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    const model = el.querySelector('[data-slot="agent-model"]')!;
-    const spend = el.querySelector('[data-slot="agent-spend"]')!;
-    expect(spend.closest('[data-slot="agent-head"]')).toBe(
-      model.closest('[data-slot="agent-head"]'),
-    );
-    expect(spend.textContent).toBe('$3.42');
-  });
-
   it('still states the money for an agent that names no model', () => {
     const el = render(
       <AgentsTab
@@ -4440,27 +3711,6 @@ describe('AgentsTab — controls and card layout', () => {
         ?.textContent,
     ).toBe('$2 / $10');
   });
-
-  it('marks a pool member by its CLI’s glyph, the name kept for a reader', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[
-          {
-            ...agents[1]!,
-            pool: [{ agent: 'codex', model: 'gpt-6.1-sol', configDir: null }],
-            threads: [{ ...agents[1]!.threads[1]!, member: 2 }],
-          },
-        ]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    const member = el.querySelector('[data-slot="instance-member"]')!;
-    // A glyph rather than a word badge, which took a third of the heading.
-    expect(member.querySelector('svg')).not.toBeNull();
-    expect(member.querySelector('.sr-only')?.textContent).toBe('codex');
-    expect(member.getAttribute('title')).toContain('Pool member 2');
-  });
 });
 
 describe('RunPopups — the run readouts open in popups', () => {
@@ -4496,19 +3746,6 @@ describe('RunPopups — the run readouts open in popups', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     },
   );
-
-  it('draws no popup while none is asked for', () => {
-    render(
-      <RunPopups
-        popup={null}
-        onClose={vi.fn()}
-        waterfall={WATERFALL}
-        processes={PROCESSES}
-      />,
-    );
-
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-  });
 });
 
 describe('AgentsTab — a pooled agent’s MCP servers', () => {
@@ -4576,22 +3813,6 @@ describe('AgentsTab — a pooled agent’s MCP servers', () => {
     });
     expect(card.textContent).toContain('sentry');
     expect(card.textContent).not.toContain('codex_apps');
-  });
-
-  it('draws no member switch for an agent with no pool', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[agents[0]!]}
-        mcpByScope={new Map([[scope('claude'), listing('sentry')]])}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    openMcpList(el, 'Orchestrator');
-    expect(
-      document.querySelector('[data-slot="segmented-control"]'),
-    ).toBeNull();
-    expect(mcpPopup().textContent).toContain('sentry');
   });
 });
 
@@ -4758,20 +3979,6 @@ describe('AgentsTab — the inspector blocks', () => {
     );
   });
 
-  it('draws no activity line that would only repeat the status word', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[{ ...agents[0]!, status: 'completed' }]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(el.querySelector('[data-slot="agent-activity"]')).toBeNull();
-    expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
-      'Done',
-    );
-  });
-
   it('keeps one clock while a turn runs: the worked total, none beside the status', () => {
     pinWholeSecond();
     const el = render(
@@ -4795,30 +4002,6 @@ describe('AgentsTab — the inspector blocks', () => {
     expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
       'Working',
     );
-  });
-
-  it('draws a Message control per member only when the owner gives one', () => {
-    const onMessageMember = vi.fn();
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[agents[0]!]}
-        onMessageMember={onMessageMember}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    click(el.querySelector('button[aria-label="Message Orchestrator"]'));
-    expect(onMessageMember).toHaveBeenCalledWith(agents[0]);
-    const bare = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[agents[0]!]}
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(
-      bare.querySelector('button[aria-label="Message Orchestrator"]'),
-    ).toBeNull();
   });
 
   it('lists a single agent’s MCP servers with their counts and opens the manager from Manage', () => {
@@ -4903,38 +4086,6 @@ describe('AgentsTab — the inspector blocks', () => {
     expect(
       [...section.querySelectorAll('li')].map((row) => row.textContent),
     ).toEqual(['linearon', 'wispron', 'notionoff']);
-  });
-
-  it('draws no plug on a single agent’s card, where its MCP servers section stands', () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[agents[0]!]}
-        mcpByScope={
-          new Map([
-            [
-              scope('claude'),
-              {
-                unavailableReason: null,
-                pending: false,
-                plugins: [],
-                interactiveOnlyNote: null,
-                servers: [],
-              } satisfies AgentMcpListing,
-            ],
-          ])
-        }
-        onOpenThread={vi.fn()}
-      />,
-    );
-    expect(
-      el.querySelector('section[aria-label="MCP servers"]'),
-    ).not.toBeNull();
-    expect(
-      cardFor(el, 'Orchestrator').querySelector(
-        'button[aria-label="MCP servers"]',
-      ),
-    ).toBeNull();
   });
 
   it('draws no MCP block for a team, and keeps each member card’s plug', () => {

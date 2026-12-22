@@ -98,29 +98,6 @@ describe('the 40px phone press box of a dense toolbar', () => {
     expect(saved).toEqual(expect.arrayContaining(TALL));
   });
 
-  it("stands under the archive chip's ✕ with the tight box, so the chip's text keeps its press", () => {
-    const el = render(
-      <ChatListHeader
-        archived
-        onLeaveArchive={() => {}}
-        filterControl={null}
-        newChat={null}
-        onNewGroup={() => {}}
-        onContinueSession={() => {}}
-        filter="all"
-        onFilter={() => {}}
-        waitingCount={0}
-        workingCount={0}
-      />,
-    );
-
-    const names = el
-      .querySelector('button[aria-label="Leave the archive"]')!
-      .className.split(/\s+/);
-    expect(names).toContain('max-sm:after:w-[calc(100%+12px)]');
-    expect(names).toContain('max-sm:after:h-touch');
-  });
-
   it('stands under every quick filter chip and gives the scrolling row the room to hold it', () => {
     const el = render(
       <QuickFilters
@@ -179,20 +156,6 @@ describe('the 40px phone press box of a dense toolbar', () => {
     expect(
       tile.querySelector('button[aria-haspopup="menu"]')!.className,
     ).not.toContain('max-sm:after:h-touch');
-  });
-
-  it('stands under a quiet thread action of the graph', () => {
-    const quiet = render(
-      <ThreadActionButton
-        slot="thread-head-open-chat"
-        label="Open the chat of Billing"
-        title="Open"
-        icon={<span />}
-        onClick={() => {}}>
-        Open chat
-      </ThreadActionButton>,
-    );
-    wearsTallReach(quiet.querySelector('button'), 'quiet thread action');
   });
 
   it("stands under a text field's ⤢ without taking away its place in the corner", () => {

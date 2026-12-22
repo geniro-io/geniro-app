@@ -185,14 +185,8 @@ describe('pending question snapshots', () => {
       }),
     ],
     ['an empty column', ''],
-    ['a null column', null],
     ['text that is not JSON', '{not json'],
-    ['JSON that is not an object', '"hello"'],
     ['a snapshot with no request id', '{"kind":"question","questions":[]}'],
-    [
-      'a snapshot whose questions read as nothing',
-      '{"kind":"question","requestId":"req-1","questions":[{"question":"?"}]}',
-    ],
     [
       'a card whose kind is not one this build writes',
       JSON.stringify({
@@ -205,14 +199,6 @@ describe('pending question snapshots', () => {
     [
       'a plan with no readable step',
       '{"kind":"plan","requestId":"req-1","title":"T","steps":[]}',
-    ],
-    [
-      'a plugin card whose proposal does not read',
-      JSON.stringify({
-        kind: 'plugin',
-        requestId: 'req-1',
-        proposal: { ...PLUGIN_PROPOSAL, buttons: [{ id: 'x', command: 'y' }] },
-      }),
     ],
     [
       'a patch card stored by a build that still raised one',

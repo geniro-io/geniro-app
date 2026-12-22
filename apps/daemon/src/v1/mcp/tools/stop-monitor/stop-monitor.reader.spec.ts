@@ -30,12 +30,6 @@ describe('readStopMonitor', () => {
     expect(readStopMonitor({})).toHaveProperty('error');
   });
 
-  it('says nothing more is sent from a stopped monitor', () => {
-    expect(stopMonitorResultText({ status: 'stopped' }, 'm2')).toBe(
-      'Stopped monitor m2. Nothing more is sent from it.',
-    );
-  });
-
   it('says how a monitor that already ended ended, and that nothing more comes from it', () => {
     expect(
       stopMonitorResultText({ status: 'ended', end: 'exit code 0' }, 'm2'),

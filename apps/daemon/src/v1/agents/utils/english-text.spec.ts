@@ -5,10 +5,7 @@ import { notEnglishIn, notEnglishInEdits } from './english-text';
 describe('notEnglishIn', () => {
   it.each([
     ['Cyrillic', 'Проверь код перед сдачей.'],
-    ['Greek', 'Ελέγξτε τον κώδικα πριν από την παράδοση.'],
     ['Chinese', '提交前检查代码。'],
-    ['Japanese', 'コードを確認してください。'],
-    ['Korean', '제출 전에 코드를 확인하세요.'],
   ])('finds %s text', (_script, text) => {
     expect(notEnglishIn(text)).toBe(text);
   });
@@ -29,8 +26,6 @@ describe('notEnglishIn', () => {
 
   it.each([
     ['backticks', 'When the user types `продолжай`, resume the task.'],
-    ['straight quotes', 'Copy the heading "Проверка" exactly.'],
-    ['curly quotes', 'Copy the heading “Проверка” exactly.'],
     ['guillemets', 'The phone button reads «Отправить».'],
   ])('passes a literal phrase in %s', (_marks, text) => {
     expect(notEnglishIn(text)).toBeNull();

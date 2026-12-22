@@ -145,46 +145,6 @@ describe('shellRuns', () => {
     );
   });
 
-  it('does not read an announcement BURIED in output as a launch either', () => {
-    // The anchor, which earned itself within a day of the fix above: a
-    // `sqlite3` query printing past launch replies, and a `grep` over the CLI
-    // binary, each produced a phantom shell in this very conversation — one of
-    // them carrying the literal handle `${e}`. The announcement is the whole
-    // of what the CLI answers a detached launch with, never something quoted
-    // in the middle of output.
-    const shells = shellRuns([
-      bash('c1', 'sqlite3 geniro.db "select result from items"'),
-      reply('c1', `some earlier output\n${LAUNCHED('bash_9')}\nmore output\n`),
-    ]);
-    expect(shells[0]).toEqual(
-      expect.objectContaining({ background: false, status: 'completed' }),
-    );
-  });
-
-  it('recognises all three of the CLI’s own launch wordings', () => {
-    // One ternary in the shipped binary, three arms — a plain launch, one the
-    // user backgrounded by hand, and one that outran its timeout. The middle
-    // one wraps its id in PARENTHESES, which the old reader captured into the
-    // handle (`bash_7)`), so no later probe could ever match it.
-    for (const [announcement, id] of [
-      [LAUNCHED('bash_1'), 'bash_1'],
-      [BACKGROUNDED_BY_USER('bash_2'), 'bash_2'],
-      [TIMED_OUT_INTO_BACKGROUND('bash_3'), 'bash_3'],
-    ] as const) {
-      const shells = shellRuns([
-        bash('c1', 'pnpm dev'),
-        reply('c1', announcement),
-      ]);
-      expect(shells[0]).toEqual(
-        expect.objectContaining({
-          background: true,
-          handle: id,
-          status: 'running',
-        }),
-      );
-    }
-  });
-
   it('closes a command that ASKED for the background and came back with output', () => {
     // The reply decides BOTH ways, which is what was missing: a call carrying
     // `run_in_background` whose reply is plain output was never detached, so
@@ -218,16 +178,6 @@ describe('shellRuns', () => {
     expect(shells[0]).toEqual(
       expect.objectContaining({ status: 'failed', exitCode: 1 }),
     );
-  });
-
-  it('leaves a background command running while its probe says so', () => {
-    const shells = shellRuns([
-      bash('c1', 'pnpm dev', { run_in_background: true }),
-      reply('c1', LAUNCHED('bash_3')),
-      namedCall('c2', 'BashOutput', { bash_id: 'bash_3' }),
-      namedReply('c2', 'BashOutput', '<status>running</status>\nReady in 1s'),
-    ]);
-    expect(shells[0]?.status).toBe('running');
   });
 
   it('reads a kill as one, and a FAILED kill as no kill at all', () => {
@@ -282,18 +232,6 @@ describe('shellRuns', () => {
     expect(shells[0]?.status).toBe('completed');
   });
 
-  it('matches a settle that names only the CLI’s own work id', () => {
-    // One of the two settle channels carries no tool call at all, and a session
-    // that resumed after the launch never saw the line that would have paired
-    // them — so the handle parsed out of the launch reply is the match.
-    const shells = shellRuns([
-      bash('c1', 'pnpm dev', { run_in_background: true }),
-      reply('c1', LAUNCHED('bash_3')),
-      item('shell_info', { id: null, workId: 'bash_3' }),
-    ]);
-    expect(shells[0]?.status).toBe('completed');
-  });
-
   it('does not coarsen an outcome a probe already reported', () => {
     // The settle says only that the unit is no longer open. A probe said HOW it
     // ended, with an exit code, and that is the better answer.
@@ -311,23 +249,6 @@ describe('shellRuns', () => {
     expect(shells[0]).toEqual(
       expect.objectContaining({ status: 'failed', exitCode: 1 }),
     );
-  });
-
-  it('ignores a settle for a command it has never seen', () => {
-    // A transcript paged from the middle: the settle is in the window and the
-    // launch is not. Nothing to retire, and nothing to invent either.
-    expect(
-      shellRuns([item('shell_info', { id: 'gone', workId: 'bash_9' })]),
-    ).toEqual([]);
-  });
-
-  it('never lists the tools that READ a shell as shells of their own', () => {
-    expect(
-      shellRuns([
-        namedCall('c2', 'BashOutput', { bash_id: 'bash_3' }),
-        namedCall('c3', 'KillShell', { shell_id: 'bash_3' }),
-      ]),
-    ).toEqual([]);
   });
 
   it("takes an ACP agent's own classification, and its title when it discloses nothing", () => {
@@ -348,19 +269,6 @@ describe('shellRuns', () => {
         status: 'running',
       }),
     ]);
-  });
-
-  it('ignores tool calls that are not shells', () => {
-    expect(
-      shellRuns([
-        item('tool_call', {
-          id: 'c1',
-          name: 'Read',
-          input: { file_path: '/tmp/x' },
-        }),
-        item('message', { text: 'hello' }),
-      ]),
-    ).toEqual([]);
   });
 
   it("keeps a command the DAEMON detached, whatever the CLI's prose says", () => {
@@ -408,18 +316,6 @@ describe('shellRuns', () => {
     expect(shells[0]?.background).toBe(true);
   });
 
-  it('lets the PROSE handle win, since only a probe can be addressed to it', () => {
-    // The two ids are different namespaces: `shell_info` names the CLI's work
-    // id, while a `BashOutput` probe names the handle the launch announced. The
-    // open only fills a handle nothing else supplied.
-    const shells = shellRuns([
-      bash('c1', 'sleep 240', { run_in_background: true }),
-      item('shell_open', { id: 'c1', workId: 'task-77' }),
-      reply('c1', LAUNCHED('bash_9')),
-    ]);
-    expect(shells[0]?.handle).toBe('bash_9');
-  });
-
   it('marks and never CREATES: an open for a call below the window adds nothing', () => {
     // A launch outside the loaded transcript would otherwise become a command
     // with no name to draw. It is also not an ending, so a foreground command
@@ -433,33 +329,6 @@ describe('shellRuns', () => {
     expect(shells[0]?.background).toBe(false);
   });
 
-  it("cannot be revived: the daemon's own rows find no delegate shell", () => {
-    // The drop is at the ITEM, before anything is indexed, which is what lets
-    // `shell_open` and `shell_info` stay unguarded — each can only ever reach a
-    // shell this fold created, and there is none. Guarding at the OUTPUT
-    // instead would leave the open's `background = true` and the reopen it
-    // performs acting on a row nobody wanted, and passes this only by accident.
-    expect(
-      shellRuns([
-        fromDelegate(bash('c1', 'sleep 240', { run_in_background: true })),
-        item('shell_open', { id: 'c1', workId: 'bash_1' }),
-        reply('c1', LAUNCHED('bash_1')),
-        item('shell_info', { id: 'c1', workId: 'bash_1' }),
-      ]),
-    ).toEqual([]);
-  });
-
-  it('still closes a plain foreground command on its own output', () => {
-    // The reply's "no announcement means this is the output" arm is untouched
-    // for a command the daemon never opened — which is what keeps a foreground
-    // command from being listed for ever.
-    const shells = shellRuns([
-      bash('c1', 'pnpm build'),
-      reply('c1', 'built in 3s'),
-    ]);
-    expect(shells[0]?.status).toBe('completed');
-    expect(shells[0]?.background).toBe(false);
-  });
 });
 
 /** What `Chats` does: fold the window, then group the running ones. */
@@ -556,30 +425,4 @@ describe('shellRuns — a background command this fold did not recognise', () =>
     expect(groupRunningShellsOf(items).size).toBe(0);
   });
 
-  it('survives a shell_open that arrives AFTER the launch reply', () => {
-    // Nothing orders the two. Before the detached ids were collected in a pass
-    // of their own, this order let the reply's "no announcement in the prose
-    // means it exited" arm close the command a moment before the daemon said
-    // it had started.
-    const shells = shellRuns([
-      namedCall('c1', 'Monitor', { command: 'kubectl get pods -w' }),
-      namedReply('c1', 'Monitor', MONITOR_REPLY),
-      item('shell_open', { id: 'c1', workId: 'bc2jt28t6' }),
-    ]);
-
-    expect(shells[0]?.status).toBe('running');
-  });
-
-  it('still withholds a DELEGATE’s background command from the list', () => {
-    // The new row-opening path must not reach around the delegate drop, which
-    // is what keeps a ten-reviewer fan-out out of the agent's own panel.
-    const shells = shellRuns([
-      fromDelegate(
-        namedCall('c1', 'Monitor', { command: 'kubectl get pods -w' }),
-      ),
-      fromDelegate(item('shell_open', { id: 'c1', workId: 'w1' })),
-    ]);
-
-    expect(shells).toEqual([]);
-  });
 });

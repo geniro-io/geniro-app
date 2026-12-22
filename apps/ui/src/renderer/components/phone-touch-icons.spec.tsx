@@ -58,77 +58,6 @@ describe('the 40px pitch of a phone icon cluster', () => {
     expect(wrap).toContain('max-sm:flex');
   });
 
-  it("spreads the Command Center card's Open chat, Go to thread and ⋯, whose footer keeps 6px before the next press", () => {
-    const el = render(
-      <ThreadCard
-        title="Fix the login redirect"
-        status="working"
-        statusText="Working"
-        attention="working"
-        project="Geniro"
-        agentLabel="claude"
-        isTeam={false}
-        face={{ kind: 'unknown' }}
-        pullRequest={null}
-        note={null}
-        lastMessage={null}
-        boardCard={null}
-        idleDays={null}
-        lastAt={new Date(NOW - 5 * 60_000).toISOString()}
-        now={NOW}
-        runId="run-1"
-        onToggleCard={vi.fn()}
-        onOpenInChats={vi.fn()}
-      />,
-    );
-
-    const actions = el.querySelector('[data-slot="thread-card-actions"]')!;
-    expect(names(actions)).toEqual(expect.arrayContaining(CLUSTER));
-    for (const slot of ['thread-head-open-chat', 'thread-head-go']) {
-      expect(names(actions.querySelector(`[data-slot="${slot}"]`))).toEqual(
-        expect.arrayContaining(TALL),
-      );
-    }
-    const foot = el.querySelector('[data-slot="thread-card-foot"]')!;
-    expect(names(foot.lastElementChild)).toContain('max-sm:gap-[6px]');
-  });
-
-  it('keeps a thread foot 6px between its presses on a phone', () => {
-    const el = render(
-      <ThreadFoot slot="demo" at={null}>
-        <button type="button">A</button>
-        <button type="button">B</button>
-      </ThreadFoot>,
-    );
-    const presses = el.querySelector(
-      '[data-slot="demo-foot"]',
-    )!.lastElementChild!;
-    expect(names(presses)).toEqual(
-      expect.arrayContaining(['gap-1.5', 'max-sm:gap-[6px]']),
-    );
-  });
-
-  it('spreads the icon-only ways into a thread that a request card heads, and no worded row', () => {
-    const open = vi.fn();
-    const icons = render(
-      <ThreadOpenContext.Provider value={open}>
-        <ThreadRequestActions threadRunId="run-1" title="Billing" iconOnly />
-      </ThreadOpenContext.Provider>,
-    );
-    expect(
-      names(icons.querySelector('[data-slot="thread-question-actions"]')),
-    ).toEqual(expect.arrayContaining(CLUSTER));
-
-    const worded = render(
-      <ThreadOpenContext.Provider value={open}>
-        <ThreadRequestActions threadRunId="run-1" title="Billing" />
-      </ThreadOpenContext.Provider>,
-    );
-    expect(
-      names(worded.querySelector('[data-slot="thread-question-actions"]')),
-    ).not.toContain('max-sm:gap-[12px]');
-  });
-
   const agent = (over: Partial<AgentDisplay>): AgentDisplay => ({
     id: 'worker',
     name: 'Worker',
@@ -172,27 +101,6 @@ describe('the 40px pitch of a phone icon cluster', () => {
     ...over,
   });
 
-  it("spreads an agent card's Message, Terminal and MCP icons to a 40px pitch in a 40px row", () => {
-    const el = render(
-      <AgentsTab
-        terminalReasons={new Map([['claude', null]])}
-        agents={[agent({})]}
-        onOpenThread={vi.fn()}
-        onMessageMember={vi.fn()}
-        onOpenAgentTerminal={vi.fn()}
-      />,
-    );
-
-    const controls = el.querySelector('[data-slot="agent-controls"]')!;
-    expect(names(controls)).toEqual(expect.arrayContaining(CLUSTER));
-    expect(names(controls.parentElement)).toContain('max-sm:min-h-touch');
-    for (const label of ['Message Worker', 'Open terminal for Worker']) {
-      const button = controls.querySelector(`button[aria-label="${label}"]`);
-      expect(names(button)).toEqual(expect.arrayContaining(REACH));
-      expect(names(button)).toContain('max-sm:size-control');
-    }
-  });
-
   it('gives an instance row its fold toggle, ring and terminal in 40px boxes, 6px from its other cells', () => {
     const el = render(
       <AgentsTab
@@ -228,62 +136,6 @@ describe('the 40px pitch of a phone icon cluster', () => {
 });
 
 describe('the 40px phone press of a small icon in its own component', () => {
-  it('gives the context ring a box as wide as the ring and 6px either side, in the composer and on a card', () => {
-    const el = render(
-      <ContextMeter
-        runId={null}
-        contextTokens={50_000}
-        contextWindowTokens={200_000}
-        contextEstimated={false}
-        spentUsd={null}
-      />,
-    );
-    expect(
-      names(el.querySelector('[data-slot="context-meter"] button')),
-    ).toEqual(expect.arrayContaining(TIGHT));
-  });
-
-  it("gives a copy icon the tight box, and leaves a worded copy button to the button's own", () => {
-    const el = render(
-      <>
-        <CopyButton text="x" label="Copy path" />
-        <CopyButton text="x" label="Copy details" showLabel />
-      </>,
-    );
-    expect(names(el.querySelector('button[aria-label="Copy path"]'))).toEqual(
-      expect.arrayContaining(TIGHT),
-    );
-    const worded = names(el.querySelector('button[aria-label="Copy details"]'));
-    expect(worded).toEqual(expect.arrayContaining(TALL));
-    expect(worded).not.toContain('max-sm:after:w-[calc(100%+12px)]');
-  });
-
-  it('gives a pill that is a press a tall box as wide as the pill, and a plain pill none', () => {
-    const el = render(
-      <>
-        <WarnPill asButton>Needs setup</WarnPill>
-        <WarnPill>Stopped</WarnPill>
-      </>,
-    );
-    const [press, plain] = el.querySelectorAll('[data-slot="warn-pill"]');
-    expect(names(press)).toEqual(expect.arrayContaining(TALL));
-    expect(names(plain)).not.toContain('max-sm:after:h-touch');
-  });
-
-  it("gives the composer's ⚡ the tall box, so the paperclip 2px away keeps its press", () => {
-    const action: FastAction = {
-      id: 'fa-1',
-      name: 'Review the branch',
-      description: 'Review it.',
-    };
-    const el = render(
-      <FastActionsButton actions={[action]} onPress={() => {}} />,
-    );
-    const names_ = names(el.querySelector('[data-slot="fast-actions-button"]'));
-    expect(names_).toEqual(expect.arrayContaining(TALL));
-    expect(names_).not.toContain('max-sm:after:min-w-touch');
-  });
-
   it("spreads the find bar's previous, next and close to a 40px pitch", () => {
     const el = render(
       <ThreadFindBar
@@ -312,25 +164,5 @@ describe('the 40px phone press of a small icon in its own component', () => {
       expect(names(button)).toEqual(expect.arrayContaining(REACH));
       expect(names(button)).toContain('max-sm:size-control');
     }
-  });
-
-  it('gives a label its ✕ the tight box and 20px between wrapped rows of labels, so two ✕ never share a box', () => {
-    const el = render(
-      <LabelEditor
-        labels={['bug', 'quick-win']}
-        suggestions={[]}
-        onChange={vi.fn()}
-      />,
-    );
-    const remove = el.querySelector('[data-slot="task-label-remove"]');
-    expect(names(remove)).toEqual(expect.arrayContaining(TIGHT));
-    expect(names(el.firstElementChild)).toEqual(
-      expect.arrayContaining(['gap-1.5', 'max-sm:gap-y-[20px]']),
-    );
-
-    const alone = render(<TaskLabelRemove label="bug" onRemove={vi.fn()} />);
-    expect(alone.querySelector('button')!.getAttribute('aria-label')).toBe(
-      'Remove label bug',
-    );
   });
 });

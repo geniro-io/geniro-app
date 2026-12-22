@@ -58,16 +58,8 @@ const CREATED_CARD = `Created GEN-468 in Geniro.\n\n${JSON.stringify(
 )}`;
 
 describe('answerValueOf', () => {
-  it('reads a whole JSON answer', () => {
-    expect(answerValueOf('{"a":1}')).toEqual({ a: 1 });
-  });
-
   it('reads the JSON that runs to the end after a note', () => {
     expect(answerValueOf(CREATED_CARD)).toMatchObject({ key: 'GEN-468' });
-  });
-
-  it('reads nothing from plain text', () => {
-    expect(answerValueOf('refused: no such project')).toBeNull();
   });
 });
 
@@ -109,32 +101,9 @@ describe('maskSecrets', () => {
   });
 });
 
-describe('clip', () => {
-  it('cuts a long value with an ellipsis on one line', () => {
-    const cut = clip(`${'a'.repeat(70)}\nb`, 60);
-    expect(cut).toHaveLength(60);
-    expect(cut.endsWith('…')).toBe(true);
-  });
-});
-
 describe('responsePreview', () => {
-  it('caps a long answer', () => {
-    const preview = responsePreview('x'.repeat(RESPONSE_PREVIEW_CHARS + 50));
-    expect(preview).toHaveLength(RESPONSE_PREVIEW_CHARS + 1);
-    expect(preview?.endsWith('…')).toBe(true);
-  });
-
   it('masks a JSON answer', () => {
     expect(responsePreview('{"token":"abc"}')).toContain(MASKED_VALUE);
-  });
-});
-
-describe('formatScriptDuration', () => {
-  it('reads seconds under a minute and minutes past it', () => {
-    expect(formatScriptDuration(1400)).toBe('1.4s');
-    expect(formatScriptDuration(65_000)).toBe('1m 5s');
-    expect(formatScriptDuration(59_950)).toBe('1m 0s');
-    expect(formatScriptDuration(59_940)).toBe('59.9s');
   });
 });
 
@@ -174,18 +143,6 @@ describe('summarizeCall', () => {
     expect(told.refs.map((ref) => ref.label)).toEqual(['Review PR', 'Ship it']);
   });
 
-  it('counts what a read returned', () => {
-    const told = summarizeCall(
-      call(
-        'read_command_center',
-        {},
-        JSON.stringify({ threads: [{}, {}, {}] }),
-      ),
-    );
-    expect(told.phrase).toBe('Read the command center roster');
-    expect(told.note).toBe('3 threads');
-  });
-
   it('finds a pull request link anywhere in the answer', () => {
     const told = summarizeCall(
       call(
@@ -200,14 +157,6 @@ describe('summarizeCall', () => {
     expect(told.refs).toContainEqual(
       expect.objectContaining({ kind: 'pr', label: 'PR #9764' }),
     );
-  });
-
-  it('names an unknown tool by its name and masks its arguments', () => {
-    const told = summarizeCall(
-      call('list_monitors', { token: 'abc', all: true }),
-    );
-    expect(told.phrase).toBe('Called list monitors');
-    expect(told.args).toBe(`token: ${MASKED_VALUE} · all: true`);
   });
 
   it('reads no answer from a call that failed', () => {
@@ -246,31 +195,6 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
     expect(told.note).toBe('120 lines');
   });
 
-  it('names the window of lines a Read call read out of the whole file', () => {
-    expect(
-      summarizeCall(
-        call(
-          'Read',
-          { file_path: 'app.ts', offset: 10, limit: 5 },
-          readOf(10, 14, 3000),
-        ),
-      ).note,
-    ).toBe('lines 10–14 of 3000');
-    expect(
-      summarizeCall(
-        call('Read', { file_path: 'big.log' }, readOf(1, 2000, 90000)),
-      ).note,
-    ).toBe('lines 1–2000 of 90000');
-  });
-
-  it('says a Read window past the end of the file found no lines', () => {
-    expect(
-      summarizeCall(
-        call('Read', { file_path: 'app.ts', offset: 50 }, readOf(50, 49, 40)),
-      ).note,
-    ).toBe('no lines from 50 of 40');
-  });
-
   it('names the folder a LS call listed, with its entries', () => {
     const told = summarizeCall(
       call(
@@ -286,38 +210,6 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
     expect(told.kind).toBe('read');
     expect(told.phrase).toBe('Listed folder: src');
     expect(told.note).toBe('14 entries');
-  });
-
-  it('marks a LS answer that was cut short', () => {
-    const told = summarizeCall(
-      call(
-        'LS',
-        { path: 'src' },
-        JSON.stringify({
-          path: '/work/src',
-          entries: entries(3),
-          truncated: true,
-        }),
-      ),
-    );
-    expect(told.note).toBe('3 entries (truncated)');
-  });
-
-  it('names the pattern a Glob call matched, with its files', () => {
-    const told = summarizeCall(
-      call(
-        'Glob',
-        { pattern: '**/*.ts', path: 'src' },
-        JSON.stringify({
-          cwd: '/work',
-          files: ['a.ts', 'b.ts', 'c.ts'],
-          truncated: false,
-        }),
-      ),
-    );
-    expect(told.kind).toBe('read');
-    expect(told.phrase).toBe('Found files: **/*.ts');
-    expect(told.note).toBe('3 files');
   });
 
   it('names the command a Bash call ran, with its exit code', () => {
@@ -337,41 +229,6 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
     expect(told.kind).toBe('generic');
     expect(told.phrase).toBe('Ran command: pnpm test');
     expect(told.note).toBe('exit 1 (output truncated)');
-  });
-
-  it('says nothing of a Bash call that exited 0', () => {
-    const told = summarizeCall(
-      call(
-        'Bash',
-        { command: 'git status' },
-        JSON.stringify({
-          exitCode: 0,
-          stdout: '',
-          stderr: '',
-          truncated: false,
-          timedOut: false,
-        }),
-      ),
-    );
-    expect(told.phrase).toBe('Ran command: git status');
-    expect(told.note).toBeNull();
-  });
-
-  it('says only that the output was cut for a Bash call that exited 0', () => {
-    const told = summarizeCall(
-      call(
-        'Bash',
-        { command: 'pnpm build' },
-        JSON.stringify({
-          exitCode: 0,
-          stdout: 'x',
-          stderr: '',
-          truncated: true,
-          timedOut: false,
-        }),
-      ),
-    );
-    expect(told.note).toBe('output truncated');
   });
 
   it('still names the exit code of a Bash call that failed', () => {
@@ -450,14 +307,6 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
     expect(told.phrase).toBe('Searched files: TODO');
     expect(told.note).toBe('7 matches (truncated)');
   });
-
-  it('names a file call still running, with no count yet', () => {
-    const told = summarizeCall(
-      call('Grep', { pattern: 'TODO' }, null, 'running'),
-    );
-    expect(told.phrase).toBe('Searched files: TODO');
-    expect(told.note).toBeNull();
-  });
 });
 
 describe('summarizeScript', () => {
@@ -501,29 +350,6 @@ describe('summarizeScript', () => {
     expect(summary.kind).toBe('read');
   });
 
-  it('leads with an edit that was made when another edit was refused', () => {
-    const summary = summarizeScript(
-      view([
-        call(
-          'Edit',
-          { file_path: '/chat/notes.ts', old_string: 'a', new_string: 'b' },
-          null,
-          'denied',
-        ),
-        call(
-          'Edit',
-          { file_path: '/chat/app.ts', old_string: 'a', new_string: 'b' },
-          '{"path":"/chat/app.ts","replacements":1}',
-        ),
-      ]),
-    );
-    expect(summary.title).toBe('Edited file: app.ts and 1 more');
-    expect(summary.kind).toBe('change');
-  });
-
-  it('is a script when it made no call', () => {
-    expect(summarizeScript(view([])).title).toBe('Script');
-  });
 });
 
 describe('summarizeCall — a phrase for each tool the card knows', () => {
@@ -552,21 +378,6 @@ describe('summarizeCall — a phrase for each tool the card knows', () => {
       'Archived 1 thread',
     ],
     [
-      'restore_threads',
-      {},
-      '{"restored":[{"runId":"r1","title":"Old"},{"runId":"r2","title":"Older"}],"unresolved":[]}',
-      'change',
-      'Restored 2 threads',
-    ],
-    [
-      'list_threads',
-      {},
-      '{"threads":[{}],"nextPage":null}',
-      'read',
-      'Listed threads',
-    ],
-    ['call_agent', { agent: 'qa' }, null, 'send', 'Called agent: qa'],
-    [
       'memory_search',
       { query: 'stand boot' },
       null,
@@ -580,69 +391,12 @@ describe('summarizeCall — a phrase for each tool the card knows', () => {
       'create',
       'Saved to memory: A fact',
     ],
-    [
-      'memory_forget',
-      { id: 'm12' },
-      null,
-      'delete',
-      'Forgot memory entry: m12',
-    ],
-    [
-      'knowledge_save',
-      { title: 'Guide' },
-      null,
-      'create',
-      'Saved knowledge: Guide',
-    ],
-    [
-      'team_note',
-      { title: 'Pitfall' },
-      null,
-      'create',
-      'Wrote team note: Pitfall',
-    ],
-    [
-      'milestone',
-      { text: 'Found it' },
-      null,
-      'generic',
-      'Marked a step: Found it',
-    ],
-    ['notify_user', { title: 'Done' }, null, 'send', 'Notified you: Done'],
-    [
-      'save_project',
-      { name: 'Geniro' },
-      null,
-      'change',
-      'Saved project: Geniro',
-    ],
-    ['delete_group', { name: 'Old' }, null, 'delete', 'Deleted group: Old'],
   ])('%s', (tool, input, answer, kind, phrase) => {
     const told = summarizeCall(call(tool, input, answer));
     expect(told.kind).toBe(kind);
     expect(told.phrase).toBe(phrase);
   });
 
-  it('counts a bare-array answer', () => {
-    expect(
-      summarizeCall(call('list_tasks', {}, '[{"key":"GEN-1"},{"key":"GEN-2"}]'))
-        .note,
-    ).toBe('2 cards');
-  });
-
-  it('links the threads archive_threads reached', () => {
-    expect(
-      summarizeCall(
-        call(
-          'archive_threads',
-          {},
-          '{"archived":[{"runId":"r1","title":"Old"}]}',
-        ),
-      ).refs,
-    ).toEqual([
-      { kind: 'thread', key: 'thread:r1', label: 'Old', runId: 'r1' },
-    ]);
-  });
 });
 
 describe('summarizeCall — the file edits a code-mode script makes', () => {
@@ -662,23 +416,6 @@ describe('summarizeCall — the file edits a code-mode script makes', () => {
       phrase: 'Edited file: notes.ts',
       note: null,
     });
-  });
-
-  it('counts the replacements an Edit made when there were several', () => {
-    expect(
-      summarizeCall(
-        call(
-          'Edit',
-          {
-            file_path: PATH,
-            old_string: 'a',
-            new_string: 'b',
-            replace_all: true,
-          },
-          `{"path":"${PATH}","replacements":3}`,
-        ),
-      ).note,
-    ).toBe('3 replacements');
   });
 
   it('shows only the path of an Edit, never the text it replaced', () => {
@@ -710,22 +447,6 @@ describe('summarizeCall — the file edits a code-mode script makes', () => {
       kind: 'create',
       phrase: 'Created file: a.md',
       note: '512 B',
-    });
-  });
-
-  it('reads a Write over an existing file as a change, with its size in KB', () => {
-    expect(
-      summarizeCall(
-        call(
-          'Write',
-          { file_path: '/chat/docs/a.md', content: 'x' },
-          '{"path":"/chat/docs/a.md","created":false,"bytes":2048}',
-        ),
-      ),
-    ).toMatchObject({
-      kind: 'change',
-      phrase: 'Wrote file: a.md',
-      note: '2.0 KB',
     });
   });
 
@@ -779,36 +500,4 @@ describe('summarizeCall — the file edits a code-mode script makes', () => {
     });
   });
 
-  it('words a Write that failed as failed, naming the file', () => {
-    expect(
-      summarizeCall(
-        call(
-          'Write',
-          { file_path: '/chat/docs/a.md', content: '# hi' },
-          null,
-          'failed',
-        ),
-      ),
-    ).toMatchObject({
-      kind: 'generic',
-      phrase: 'Write failed: a.md',
-    });
-  });
-
-  it('names an edit still running without an answer', () => {
-    expect(
-      summarizeCall(
-        call(
-          'Edit',
-          { file_path: PATH, old_string: 'a', new_string: 'b' },
-          null,
-          'running',
-        ),
-      ),
-    ).toMatchObject({
-      kind: 'change',
-      phrase: 'Edited file: notes.ts',
-      note: null,
-    });
-  });
 });

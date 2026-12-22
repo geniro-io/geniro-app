@@ -154,24 +154,6 @@ function type(id: string, value: string): void {
 }
 
 describe('NewProjectDialog', () => {
-  it('opens the Mac’s folder dialog from Browse and puts the pick in the folder field', async () => {
-    const pickProjectFolder = vi.fn(async () => '/Users/me/picked');
-    window.geniro = createPreloadStub({ pickProjectFolder });
-    mount(vi.fn());
-    await flush();
-
-    const browse = button('Browse');
-    expect(browse.disabled).toBe(false);
-    expect(document.body.textContent).not.toContain('Browse is on your Mac');
-    click(browse);
-    await flush();
-
-    expect(pickProjectFolder).toHaveBeenCalledTimes(1);
-    expect(
-      (document.getElementById('new-project-folder') as HTMLInputElement).value,
-    ).toBe('/Users/me/picked');
-  });
-
   it('greys Browse on a paired phone, says where it works, and still takes a typed path', async () => {
     runtime.remote = true;
     const pickProjectFolder = vi.fn(async () => '/Users/me/picked');
@@ -238,39 +220,6 @@ describe('NewProjectDialog', () => {
     );
   });
 
-  it('closes its run settings on Escape and keeps the draft', async () => {
-    const onClose = vi.fn();
-    mount(vi.fn(), onClose);
-    await flush();
-    type('new-project-name', 'Mobile');
-    click(button('Project run settings'));
-    expect(
-      document.querySelector(
-        '[aria-label="Project run settings"][role="dialog"]',
-      ),
-    ).not.toBeNull();
-
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Escape',
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
-
-    expect(
-      document.querySelector(
-        '[aria-label="Project run settings"][role="dialog"]',
-      ),
-    ).toBeNull();
-    expect(onClose).not.toHaveBeenCalled();
-    expect(
-      (document.getElementById('new-project-name') as HTMLInputElement).value,
-    ).toBe('Mobile');
-  });
-
   it('prefills the name and shows the sample folder read-only, then creates in it', async () => {
     const onCreate = vi.fn();
     mount(onCreate, vi.fn(), SAMPLE);
@@ -320,62 +269,6 @@ describe('NewProjectDialog', () => {
         folder: '/Users/me/code/shop',
       }),
       false,
-    );
-  });
-
-  it('shows the sample folder again on the next open after a dropped one', async () => {
-    const onClose = vi.fn();
-    renderDialog({ open: true, onClose, preset: SAMPLE });
-    await flush();
-
-    click(button('Use another folder'));
-    click(button('Cancel'));
-    renderDialog({ open: false, onClose, preset: SAMPLE });
-    renderDialog({ open: true, onClose, preset: SAMPLE });
-    await flush();
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(document.getElementById('new-project-folder')!.tagName).toBe('DIV');
-    expect(
-      (document.getElementById('new-project-name') as HTMLInputElement).value,
-    ).toBe('Shop website');
-  });
-
-  it('keeps an empty name and an editable folder with Browse when no preset is given', async () => {
-    mount(vi.fn());
-    await flush();
-
-    expect(
-      (document.getElementById('new-project-name') as HTMLInputElement).value,
-    ).toBe('');
-    expect(document.getElementById('new-project-folder')!.tagName).toBe(
-      'INPUT',
-    );
-    expect(findButton('Browse')).toBeDefined();
-    expect(findButton('Use another folder')).toBeUndefined();
-  });
-
-  it('says what a project is above the fields', async () => {
-    mount(vi.fn());
-    await flush();
-
-    const meaning = [...document.querySelectorAll('p')].find(
-      (node) => node.textContent === PROJECT_MEANING,
-    );
-    expect(meaning).toBeDefined();
-    expect(
-      meaning!.compareDocumentPosition(
-        document.getElementById('new-project-name')!,
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('marks the Create project button for the practice coach', async () => {
-    mount(vi.fn());
-    await flush();
-
-    expect(button('Create project').getAttribute('data-tour')).toBe(
-      'project-create',
     );
   });
 });

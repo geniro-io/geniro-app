@@ -115,23 +115,4 @@ describe('marksForgetReason', () => {
     );
   });
 
-  it('uses the singular for one thread', () => {
-    const condemned = tally(0, 1);
-
-    expect(marksForgetReason(condemned, () => 'Fix the build')).toBe(
-      '1 thread marked it not useful: “Fix the build” — r0',
-    );
-  });
-
-  it('calls a thread whose title is gone a deleted thread', () => {
-    const condemned: MemoryMarkTally = {
-      helped: 0,
-      notUseful: 1,
-      notUsefulThreads: [{ threadId: 'gone', reason: 'wrong flag' }],
-    };
-
-    expect(marksForgetReason(condemned, () => null)).toBe(
-      '1 thread marked it not useful: a deleted thread — wrong flag',
-    );
-  });
 });

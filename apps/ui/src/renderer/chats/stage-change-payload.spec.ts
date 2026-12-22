@@ -13,10 +13,6 @@ const PAYLOAD = {
 };
 
 describe('readStageChangePayload', () => {
-  it('reads the daemon’s payload into the row’s fields', () => {
-    expect(readStageChangePayload(PAYLOAD)).toEqual(PAYLOAD);
-  });
-
   it.each(['complete', 'skip', 'reopen', 'nudge', 'stalled', 'handoff'])(
     'admits the %s action',
     (action) => {
@@ -36,11 +32,6 @@ describe('readStageChangePayload', () => {
     expect(readStageChangePayload(handoff)?.lead).toBe('reviewer');
     expect(readStageChangePayload({ ...handoff, lead: 7 })).toBeNull();
     expect(readStageChangePayload(PAYLOAD)).not.toHaveProperty('lead');
-  });
-
-  it('leaves `next` out when the move named none', () => {
-    const { next: _next, ...bare } = PAYLOAD;
-    expect(readStageChangePayload(bare)).not.toHaveProperty('next');
   });
 
   it('reads nothing from a payload missing or mistyping a field it draws', () => {

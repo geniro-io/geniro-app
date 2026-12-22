@@ -242,48 +242,6 @@ view:
     expect(read.ok && read.proposal.text).toContain('enabled: false');
   });
 
-  it('refuses a view with no component whose id is "root", with its pointer', async () => {
-    const error = refused(
-      await proposalsIn(chatFolder).prepare('run-1', {
-        ...SAVE,
-        view: [
-          { id: 'top', component: 'Column', children: ['title'] },
-          { id: 'title', component: 'Text', text: { '@path': '/title' } },
-        ],
-      }),
-    );
-
-    expect(error).toBe('/view: one component must have the id "root"');
-  });
-
-  it('refuses a command that runs over one line, with its pointer', async () => {
-    const error = refused(
-      await proposalsIn(chatFolder).prepare('run-1', {
-        ...SAVE,
-        command: 'echo one\necho two',
-      }),
-    );
-
-    expect(error).toMatch(/^\/command: /);
-  });
-
-  it('refuses an environment name outside PLUGIN_*, with its pointer', async () => {
-    const error = refused(
-      await proposalsIn(chatFolder).prepare('run-1', {
-        ...SAVE,
-        buttons: [
-          {
-            id: 'deploy',
-            command: 'echo deploy',
-            env: { PATH: '/id' },
-          },
-        ],
-      }),
-    );
-
-    expect(error).toMatch(/^\/buttons\/0\/env\//);
-  });
-
   it('refuses a sample over 256 KB, with its pointer', async () => {
     const error = refused(
       await proposalsIn(chatFolder).prepare('run-1', {

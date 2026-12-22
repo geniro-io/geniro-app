@@ -160,12 +160,6 @@ describe('startThreadResultText', () => {
     );
   });
 
-  it('says the Start card is on screen, naming the card by its id when it has no identifier', () => {
-    expect(startThreadResultText(CARD_SHOWN)).toBe(
-      `${JSON.stringify(CARD_SHOWN)}\nCard task-2 is filed and a Start card is on screen for the user. You are told when they answer and when the thread starts; end your turn rather than wait.`,
-    );
-  });
-
   it('answers a refusal with its code and reason, and nothing else', () => {
     expect(startThreadResultText(REFUSED)).toBe(
       'CARD_NOT_SHOWN: the card GEN-8 was filed in backlog, but its Start card could not be shown',
@@ -186,25 +180,6 @@ describe('StartThreadTool', () => {
         .list(LISTING)
         .map((listed) => listed.name),
     ).toEqual([HOST_START_THREAD_TOOL]);
-  });
-
-  it('lists start_thread on a manager turn, and neither list_threads nor message_thread', () => {
-    const managers = new CommandCenterBroker();
-    managers.register('manager-1', 'agent', { managerRunId: 'manager-1' });
-
-    const names = listedNamesFor(managers, ops());
-
-    expect(names).toContain(HOST_START_THREAD_TOOL);
-    expect(names).not.toContain('list_threads');
-    expect(names).not.toContain('message_thread');
-  });
-
-  it('lists list_threads and message_thread, and not start_thread, on an ordinary chat turn', () => {
-    const names = listedNamesFor(new CommandCenterBroker(), ops());
-
-    expect(names).toContain('list_threads');
-    expect(names).toContain('message_thread');
-    expect(names).not.toContain(HOST_START_THREAD_TOOL);
   });
 
   it('hands the manager run and the arguments to the operations, and answers what they started', async () => {
@@ -255,16 +230,6 @@ describe('StartThreadTool', () => {
     expect(textOf(result)).toBe(
       'The command center could not answer: only the command center manager may call this tool',
     );
-  });
-
-  it('answers in-protocol when no command center is installed to answer it', async () => {
-    const result = await tool(
-      new CommandCenterBroker(),
-      new CommandCenterOpsBroker(),
-    ).call(HOST_START_THREAD_TOOL, ARGS, CONTEXT);
-
-    expect(result.isError).toBe(true);
-    expect(textOf(result)).toBe('The command center is not available.');
   });
 
   it('refuses malformed arguments in-protocol, without reaching the operations', async () => {

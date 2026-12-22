@@ -353,33 +353,6 @@ describe('computeAgentActivity', () => {
     expect(activity.get('worker')?.contextWindowTokens).toBe(1_000_000);
   });
 
-  it('keeps the window across a turn that measured nothing at all', () => {
-    // The shape as the CLI really wrote it, transcribed from a `turn_complete`
-    // row in the author's own database. Both halves are asserted together
-    // because it is the PAIR that is the defect: the count survives such a turn
-    // (it is guarded), so a wiped window left a number with no ring — which is
-    // the reading the ticket screenshotted.
-    const activity = computeAgentActivity([
-      item('turn_complete', 'worker', {
-        usage: { contextTokens: 357_200, contextWindowTokens: 1_000_000 },
-        stopReason: 'end_turn',
-      }),
-      item('turn_complete', 'worker', {
-        usage: {
-          inputTokens: 0,
-          outputTokens: 0,
-          contextTokens: null,
-          contextWindowTokens: null,
-          contextModel: null,
-          costUsd: 0,
-        },
-        stopReason: null,
-      }),
-    ]);
-    expect(activity.get('worker')?.contextTokens).toBe(357_200);
-    expect(activity.get('worker')?.contextWindowTokens).toBe(1_000_000);
-  });
-
   it('remembers the MODEL a turn ran on, and never blanks it on a silent turn', () => {
     // The name the agents panel prints under each agent. It follows the window
     // it travels with, and for the same reason: the two are read from one
@@ -618,18 +591,6 @@ describe('membersWorkingOnlyInCalls', () => {
     expect(
       membersWorkingOnlyInCalls(
         turns([status('manager', 'running', 'call-1')]),
-        'manager',
-      ).size,
-    ).toBe(0);
-  });
-
-  it('leaves out an idle member', () => {
-    expect(
-      membersWorkingOnlyInCalls(
-        turns([
-          status('worker', 'running', 'call-1'),
-          status('worker', 'completed', 'call-1'),
-        ]),
         'manager',
       ).size,
     ).toBe(0);

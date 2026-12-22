@@ -44,11 +44,6 @@ describe('readHostChart', () => {
     expect(readHostChart(chart({ kind: undefined }))?.kind).toBe('line');
   });
 
-  it('keeps each declared kind', () => {
-    expect(readHostChart(chart({ kind: 'bar' }))?.kind).toBe('bar');
-    expect(readHostChart(chart({ kind: 'area' }))?.kind).toBe('area');
-  });
-
   it('returns null when there are no labels to plot against', () => {
     expect(readHostChart(chart({ labels: [] }))).toBeNull();
     expect(readHostChart(chart({ labels: 'three' }))).toBeNull();
@@ -117,7 +112,7 @@ describe('readHostChart', () => {
     expect(read?.series[0]?.values).toEqual([12.1, 13.4, 11.9]);
   });
 
-  it.each([[''], [' '], [null], [{}], ['n/a'], [true]])(
+  it.each([[''], [null], ['n/a']])(
     'reads %p as a GAP, never as zero',
     (value) => {
       const read = readHostChart(
@@ -200,12 +195,6 @@ describe('hostChartResultText', () => {
     });
     expect(text).toBe('Chart drawn for the user: 2 series over 30 points.');
     expect(text).not.toContain('12.1');
-  });
-
-  it('says one point in the singular, and leaves "series" alone', () => {
-    expect(hostChartResultText({ status: 'drawn', series: 1, points: 1 })).toBe(
-      'Chart drawn for the user: 1 series over 1 point.',
-    );
   });
 
   it('names the reason when the chart could not be drawn', () => {

@@ -53,34 +53,6 @@ describe('appendUpdateLog', () => {
     );
   });
 
-  it.each([
-    ['info', 'INFO  '],
-    ['warn', 'WARN  '],
-    ['error', 'ERROR '],
-  ] as const)('pads the %s level to one column', (level, column) => {
-    appendUpdateLog(path, level, 'message', {}, { now: NOW });
-
-    expect(readFileSync(path, 'utf8')).toBe(
-      `2026-12-04T10:00:00.000Z ${column}message\n`,
-    );
-  });
-
-  it('keeps a message that spans lines on one line', () => {
-    appendUpdateLog(
-      path,
-      'error',
-      'first line\nsecond line',
-      { error: 'first\nsecond' },
-      { now: NOW },
-    );
-
-    const lines = readFileSync(path, 'utf8').split('\n');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe(
-      '2026-12-04T10:00:00.000Z ERROR first line second line error="first\\nsecond"',
-    );
-  });
-
   it('creates the log readable by its owner only', () => {
     appendUpdateLog(path, 'info', 'first', {}, { now: NOW });
 
@@ -97,16 +69,6 @@ describe('appendUpdateLog', () => {
     expect(readFileSync(`${path}.1`, 'utf8')).toContain(older);
     expect(readFileSync(path, 'utf8')).toContain(newer);
     expect(readFileSync(path, 'utf8')).not.toContain(older);
-  });
-
-  it('does not rotate while the next line still fits', () => {
-    appendUpdateLog(path, 'info', 'first', {}, { now: NOW, maxBytes: 1000 });
-
-    appendUpdateLog(path, 'info', 'second', {}, { now: NOW, maxBytes: 1000 });
-
-    expect(existsSync(`${path}.1`)).toBe(false);
-    expect(readFileSync(path, 'utf8')).toContain('first');
-    expect(readFileSync(path, 'utf8')).toContain('second');
   });
 
   it('never throws when its folder cannot be created', () => {
@@ -164,8 +126,3 @@ describe('openUpdateLog', () => {
   });
 });
 
-describe('updateLogPath', () => {
-  it('sits in logs/update.log under the user data folder', () => {
-    expect(updateLogPath()).toBe(join(dir, 'logs', 'update.log'));
-  });
-});

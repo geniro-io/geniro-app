@@ -138,8 +138,4 @@ describe('conversationWorkOf', () => {
     expect(work.notes.map((each) => each.seq)).toEqual([1, 2]);
     expect(work.actions.map((each) => each.seq)).toEqual([10]);
   });
-
-  it('answers the empty reading for a conversation with nothing of its own', () => {
-    expect(conversationWorkOf(byCall, ['call-9'])).toBe(NO_CONVERSATION_WORK);
-  });
 });

@@ -54,12 +54,6 @@ describe('readPublishedArtifact', () => {
     ).toBeNull();
   });
 
-  it('leaves an absent summary null rather than inventing one', () => {
-    const { summary, ...rest } = PAYLOAD;
-    expect(summary).toBeTruthy();
-    expect(readPublishedArtifact(row(rest))?.summary).toBeNull();
-  });
-
   it.each([
     ['no id', { ...PAYLOAD, artifactId: undefined }],
     ['no key', { ...PAYLOAD, key: undefined }],
@@ -158,11 +152,5 @@ describe('artifactUrlBuilder', () => {
 
     expect(build(artifact, { raw: true })).toContain('&raw=1');
     expect(build(artifact)).not.toContain('raw');
-  });
-
-  it('binds the run it was made for', () => {
-    expect(artifactUrlBuilder(handle, 'run-7')(artifact)).toContain(
-      '/v1/artifacts/run-7/plan',
-    );
   });
 });

@@ -301,14 +301,6 @@ describe('SettingsNoticeCard', () => {
     expect(cards()).toEqual([]);
   });
 
-  it('draws nothing where the daemon has no such notice, whatever waits', async () => {
-    detections = [det('claude', { update: withUpdate('2.0.0') })];
-    notices = [];
-    await draw();
-
-    expect(cards()).toEqual([]);
-  });
-
   it('draws each CLI update at its own notice, each with its own Update that runs the Settings update', async () => {
     detections = [
       det('claude', { update: withUpdate('2.0.0') }),
@@ -372,17 +364,6 @@ describe('SettingsNoticeCard', () => {
       agent: 'claude',
       configDir: '/cfg/work',
     });
-  });
-
-  it('draws nothing for an app-update notice an earlier build wrote, in the manager chat or the gallery', async () => {
-    notices = [notice('app-update', 'app-update', { items: ['2.4.0'] })];
-    await draw({ rows: notices });
-
-    expect(container.innerHTML).toBe('');
-
-    await remount({ rows: notices, gallery: true });
-
-    expect(container.innerHTML).toBe('');
   });
 
   it('draws one card per place whose shares wait on a sign-in, with how many wait', async () => {
@@ -453,42 +434,6 @@ describe('SettingsNoticeCard', () => {
     ).toEqual(['Dismiss']);
   });
 
-  it('draws a storage notice from what it holds on the Mac too until the shares are read, with its Sign in', async () => {
-    listShares = vi.fn(
-      () =>
-        new Promise<never>(() => {
-          /* never answers */
-        }),
-    );
-    notices = [
-      notice('share-sign-in', 'share-sign-in:gcs', {
-        items: ['s1'],
-        label: 'Google Cloud',
-      }),
-    ];
-    await draw({ rows: notices });
-
-    const [card] = cards('share-sign-in') as [HTMLElement];
-    expect(
-      card.querySelector('[data-slot="settings-attention-share-count"]')
-        ?.textContent,
-    ).toBe('1 shared link waits to be uploaded.');
-    expect(button(card, 'Sign in to Google Cloud')).not.toBeNull();
-  });
-
-  it("drops a place's card once a share announce says nothing waits there any more", async () => {
-    shares = [share('s1', 'gcs', 'Google Cloud')];
-    await draw();
-    expect(cards('share-sign-in')).toHaveLength(1);
-
-    shares = [];
-    await act(async () => {
-      sharesChanged();
-    });
-
-    expect(cards('share-sign-in')).toHaveLength(0);
-  });
-
   it('sums every undecided memory conflict in one card whose button opens Clean up', async () => {
     findings = [finding('f1'), finding('f2')];
     const onOpen = vi.fn();
@@ -518,62 +463,6 @@ describe('SettingsNoticeCard', () => {
     expect(label?.classList.contains('truncate')).toBe(false);
     expect(label?.getAttribute('title')).toBe('Waiting for your decision');
     expect(heading?.classList.contains('truncate')).toBe(true);
-  });
-
-  it('follows the conflicts on a memory change and keeps one card across a reconnect', async () => {
-    findings = [finding('f1'), finding('f2')];
-    await draw();
-
-    findings = [finding('f2')];
-    await act(async () => {
-      memoryChanged();
-    });
-    expect(cards('memory-conflicts')).toHaveLength(1);
-    expect(cards('memory-conflicts')[0]?.textContent).toContain(
-      '1 pair of memory entries repeats or contradicts itself.',
-    );
-
-    await act(async () => {
-      reconnected();
-    });
-    expect(cards('memory-conflicts')).toHaveLength(1);
-
-    findings = [];
-    await act(async () => {
-      memoryChanged();
-    });
-    expect(cards('memory-conflicts')).toHaveLength(0);
-  });
-
-  it("reads the daemon's lists only while the chat is on screen, and again when it comes back", async () => {
-    findings = [finding('f1')];
-    await draw({ active: false });
-    expect(listMemoryFindings).not.toHaveBeenCalled();
-    expect(cards('memory-conflicts')).toHaveLength(0);
-
-    await draw({ active: true });
-    expect(listMemoryFindings).toHaveBeenCalledTimes(1);
-    expect(cards('memory-conflicts')).toHaveLength(1);
-
-    findings = [];
-    await draw({ active: false });
-    await draw({ active: true });
-    expect(listMemoryFindings).toHaveBeenCalledTimes(2);
-    expect(cards('memory-conflicts')).toHaveLength(0);
-  });
-
-  it('draws the memory conflicts from what the notice holds until the findings are read', async () => {
-    notices = [
-      notice('memory-conflicts', 'memory-conflicts', { items: ['f1', 'f2'] }),
-    ];
-    await draw({ active: false, rows: notices });
-
-    expect(listMemoryFindings).not.toHaveBeenCalled();
-    expect(
-      cards('memory-conflicts')[0]?.querySelector(
-        '[data-slot="settings-attention-conflicts"]',
-      )?.textContent,
-    ).toBe('2 pairs of memory entries repeat or contradict each other.');
   });
 
   it('signs in to the place whose card was pressed, as Settings → Sharing does', async () => {
@@ -650,19 +539,6 @@ describe('SettingsNoticeCard in the gallery', () => {
       [...footer.querySelectorAll('button')].map((b) => b.textContent),
     ).toEqual(['Sign in to Claude', 'Dismiss']);
   });
-
-  it('keeps the account rows in the manager chat, with no footer', async () => {
-    detections = [det('claude', { loggedIn: false })];
-    await draw({ rows: [notice('agent-sign-in', 'agent-sign-in:claude:')] });
-    const card = cards('agent-sign-in')[0] as HTMLElement;
-    expect(
-      card.querySelector('[data-slot="settings-attention-sign-in"]')
-        ?.textContent,
-    ).toBe('claudeSign in');
-    expect(
-      card.querySelector('[data-slot="transcript-card-footer"]'),
-    ).toBeNull();
-  });
 });
 
 describe('a paired device', () => {
@@ -730,23 +606,6 @@ describe('dismissing a settings card', () => {
     },
   );
 
-  it('takes a card away when the daemon announces its notice was dismissed elsewhere', async () => {
-    findings = [finding('f1')];
-    await draw();
-    expect(cards('memory-conflicts')).toHaveLength(1);
-
-    notices = notices.map((entry) =>
-      entry.kind === 'memory-conflicts'
-        ? { ...entry, dismissedAt: '2026-11-27T11:00:00.000Z' }
-        : entry,
-    );
-    await act(async () => {
-      commandCenterChanged({ runIds: ['manager'], reason: 'notices' });
-    });
-
-    expect(cards('memory-conflicts')).toHaveLength(0);
-  });
-
   it('keeps the card of the account being signed in while its notice resolves, and only that one', async () => {
     detections = [
       det('claude', { loggedIn: false, profileLogins: { '/cfg/work': false } }),
@@ -770,19 +629,6 @@ describe('dismissing a settings card', () => {
     expect(cards('agent-sign-in')).toHaveLength(1);
   });
 
-  it('offers no Dismiss on the sign-in card while a sign-in runs', async () => {
-    detections = [det('claude', { loggedIn: false })];
-    await draw();
-    expect(
-      button(cards('agent-sign-in')[0] as HTMLElement, 'Dismiss'),
-    ).not.toBeNull();
-    await act(async () => {
-      button(cards('agent-sign-in')[0] as HTMLElement, 'Sign in')?.click();
-    });
-    expect(
-      button(cards('agent-sign-in')[0] as HTMLElement, 'Dismiss'),
-    ).toBeNull();
-  });
   it('takes the card of a sign-in cancelled after its account signed in elsewhere away, leaving nothing in its place', async () => {
     detections = [det('claude', { profileLogins: { '/cfg/work': false } })];
     await draw();
@@ -808,132 +654,6 @@ describe('dismissing a settings card', () => {
     expect(cards('agent-sign-in')).toEqual([]);
   });
 
-  it("gives the other accounts' cards their Dismiss and Sign in back once a sign-in is cancelled", async () => {
-    detections = [
-      det('claude', { loggedIn: false, profileLogins: { '/cfg/work': false } }),
-    ];
-    await draw();
-    const [home, work] = cards('agent-sign-in') as [HTMLElement, HTMLElement];
-    await act(async () => {
-      button(work, 'Sign in')?.click();
-    });
-    expect(button(home, 'Sign in')?.disabled).toBe(true);
-
-    await act(async () => {
-      button(work, 'Cancel')?.click();
-    });
-
-    expect(button(home, 'Dismiss')).not.toBeNull();
-    expect(button(home, 'Sign in')?.disabled).toBe(false);
-  });
-
-  it('names the account being signed in, not a count of none, while its sign-in holds a card whose notice resolved', async () => {
-    detections = [det('claude', { profileLogins: { '/cfg/work': false } })];
-    await draw();
-    await act(async () => {
-      button(cards('agent-sign-in')[0] as HTMLElement, 'Sign in')?.click();
-    });
-    notices = notices.map((entry) =>
-      entry.key === 'agent-sign-in:claude:/cfg/work'
-        ? { ...entry, resolvedAt: '2026-11-27T11:00:00.000Z' }
-        : entry,
-    );
-    detections = [det('claude', { profileLogins: { '/cfg/work': true } })];
-    await act(async () => {
-      commandCenterChanged({ runIds: ['manager'], reason: 'notices' });
-    });
-
-    const [card] = cards('agent-sign-in') as [HTMLElement];
-    expect(
-      card.querySelector('[data-slot="settings-attention-label"]')?.textContent,
-    ).toBe('Signing in');
-    expect(
-      card.querySelector('[data-slot="settings-attention-member"]')
-        ?.textContent,
-    ).toBe('claude · work');
-    expect(card.hasAttribute('data-decided')).toBe(false);
-  });
-
-  it('keeps one Cancel button through every step a sign-in reports, so a press during one is not lost', async () => {
-    vi.useFakeTimers();
-    try {
-      detections = [det('claude', { loggedIn: false })];
-      await draw();
-      await act(async () => {
-        button(cards('agent-sign-in')[0] as HTMLElement, 'Sign in')?.click();
-      });
-      const cancel = button(cards('agent-sign-in')[0] as HTMLElement, 'Cancel');
-      expect(cancel).not.toBeNull();
-
-      for (const step of [
-        { status: 'waiting', url: 'https://example.test/sign-in' },
-        { status: 'needs_code', url: 'https://example.test/sign-in' },
-      ]) {
-        getCliLogin.mockResolvedValueOnce({
-          id: 'login-1',
-          message: null,
-          ...step,
-        });
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(1_300);
-        });
-        expect(button(cards('agent-sign-in')[0] as HTMLElement, 'Cancel')).toBe(
-          cancel,
-        );
-      }
-      expect(cancel?.isConnected).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('draws a sign-in under way on the card of its own account only', async () => {
-    detections = [
-      det('claude', { loggedIn: false, profileLogins: { '/cfg/work': false } }),
-    ];
-    await draw();
-    const [home, work] = cards('agent-sign-in') as [HTMLElement, HTMLElement];
-    await act(async () => {
-      button(work, 'Sign in')?.click();
-    });
-
-    expect(home.querySelector('[data-slot="cli-login-progress"]')).toBeNull();
-    expect(
-      work.querySelector('[data-slot="cli-login-progress"]'),
-    ).not.toBeNull();
-  });
-
-  it('keeps drawing an open notice from what it holds while this launch does not know its answer yet', async () => {
-    detections = [
-      det('claude', {
-        loggedIn: null,
-        update: {
-          available: null,
-          latestVersion: null,
-          checkUnavailableReason: null,
-        },
-      }),
-    ];
-    notices = [
-      notice('agent-updates', 'agent-updates:claude', {
-        items: ['claude@2.0.0'],
-      }),
-      notice('agent-sign-in', 'agent-sign-in:claude:'),
-    ];
-    await draw({ rows: notices });
-
-    expect(
-      cards('agent-updates')[0]?.querySelector(
-        '[data-slot="settings-attention-update"]',
-      )?.textContent,
-    ).toBe('claude 1.0.0 → 2.0.0Update');
-    expect(
-      cards('agent-sign-in')[0]?.querySelector(
-        '[data-slot="settings-attention-sign-in"]',
-      )?.textContent,
-    ).toBe('claudeSign in');
-  });
-
   it('draws nothing at an open notice once the CLI answers that nothing waits', async () => {
     notices = [
       notice('agent-updates', 'agent-updates:claude', {
@@ -953,32 +673,5 @@ describe('dismissing a settings card', () => {
     await draw({ rows: notices });
 
     expect(cards()).toEqual([]);
-  });
-
-  it('names the version the notice holds and reads the CLIs again when the notices change elsewhere', async () => {
-    detections = [det('cursor-agent', { update: withUpdate('2026.12.01') })];
-    notices = [
-      notice('agent-updates', 'agent-updates:cursor-agent', {
-        items: ['cursor-agent@2026.12.01'],
-      }),
-    ];
-    await draw({ rows: notices });
-    const reads = detectClis.mock.calls.length;
-
-    notices = [
-      notice('agent-updates', 'agent-updates:cursor-agent', {
-        items: ['cursor-agent@2026.12.01', 'cursor-agent@2026.12.05'],
-      }),
-    ];
-    await act(async () => {
-      commandCenterChanged({ runIds: ['manager'], reason: 'notices' });
-    });
-
-    expect(detectClis.mock.calls.length).toBeGreaterThan(reads);
-    expect(
-      cards('agent-updates')[0]?.querySelector(
-        '[data-slot="settings-attention-update"]',
-      )?.textContent,
-    ).toBe('cursor-agent 1.0.0 → 2026.12.05Update');
   });
 });

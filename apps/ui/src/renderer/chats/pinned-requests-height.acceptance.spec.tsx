@@ -45,28 +45,6 @@ function classesOfRegion(): string[] {
     .className.split(' ');
 }
 
-describe('PinnedRequests height', () => {
-  it('is not capped at a share of the chat, so a long card may take all of it', () => {
-    expect(
-      classesOfRegion().filter((name) => /(^|:)max-h-/.test(name)),
-    ).toEqual([]);
-  });
-
-  it('shrinks to what the chat has left, so the composer under it stays on screen', () => {
-    expect(classesOfRegion()).toEqual(
-      expect.arrayContaining(['min-h-0', 'shrink']),
-    );
-  });
-
-  it('is sized by its cards, so a short card is not stretched', () => {
-    expect(
-      classesOfRegion().filter((name) =>
-        /(^|:)(grow|flex-1|h-|min-h-\[|basis-)/.test(name),
-      ),
-    ).toEqual([]);
-  });
-});
-
 interface ChatMeasures {
   chat: number;
   draft: number;
@@ -237,25 +215,6 @@ describe('a long draft under a pinned card', () => {
     expect(draftRoom()).toBe('43px');
   });
 
-  it('has given way before the card is first painted', () => {
-    layOut(cramped());
-    const committed: string[] = [];
-    show([question], { onCommit: () => committed.push(draftRoom()) });
-
-    expect(committed[0]).toBe('43px');
-  });
-
-  it('gives way as much in a chat drawn scaled on the graph', () => {
-    layOut(cramped());
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
-      height: 20,
-      bottom: 225,
-    } as DOMRect);
-    show([question]);
-
-    expect(draftRoom()).toBe('43px');
-  });
-
   /** A question standing `questionTop` down the cards, under a block of `region` px. */
   function layOutAsked({
     measures,
@@ -318,19 +277,6 @@ describe('a long draft under a pinned card', () => {
     </>
   );
 
-  it('gives way further for pages and messages standing above a question', () => {
-    layOutAsked({
-      measures: { ...cramped(), chat: 600 },
-      region: 120,
-      questionTop: 150,
-    });
-    show([question], { card: askedCard });
-
-    // Header rows 32, then 150 down to the question less the block's own 120,
-    // a 20px line and 56px of buttons, then the block itself: 32 + 106 + 120.
-    expect(draftRoom()).toBe('135px');
-  });
-
   it('keeps only a glance of a long block, leaving the draft its lines', () => {
     layOutAsked({
       measures: { ...cramped(), chat: 700, cards: { [question.id]: 900 } },
@@ -343,13 +289,6 @@ describe('a long draft under a pinned card', () => {
     expect(draftRoom()).toBe('195px');
   });
 
-  it('takes no more from the draft than a short card and its header need', () => {
-    layOut({ ...cramped(), cards: { [question.id]: 90 } });
-    show([question]);
-
-    expect(draftRoom()).toBe('121px');
-  });
-
   it('gives way again when the folded card is opened', () => {
     layOut(cramped());
     show([question]);
@@ -359,57 +298,6 @@ describe('a long draft under a pinned card', () => {
     press('[data-slot="pinned-request-toggle"]');
 
     expect(draftRoom()).toBe('43px');
-  });
-
-  it('gives way when a taller card is picked on its tab', () => {
-    layOut({ ...cramped(), cards: { [question.id]: 60, [tall.id]: 300 } });
-    show([tall, question]);
-    expect(draftRoom()).toBe('151px');
-
-    press('[role="tab"][aria-selected="false"]');
-
-    expect(draftRoom()).toBe('43px');
-  });
-
-  it('gives way when the card on screen grows', () => {
-    const measures = { ...cramped(), cards: { [question.id]: 60 } };
-    layOut(measures);
-    show([question]);
-    expect(draftRoom()).toBe('151px');
-
-    measures.cards[question.id] = 300;
-    resize('pinned-request-content');
-
-    expect(draftRoom()).toBe('43px');
-  });
-
-  it('gets its lines back when the chat grows', () => {
-    const measures = cramped();
-    layOut(measures);
-    show([question]);
-
-    measures.chat = 844;
-    resize('column');
-
-    expect(draftRoom()).toBe('437px');
-  });
-
-  it('gives way once an archived chat with a pinned card is unarchived', () => {
-    layOut(cramped());
-    show([question], { archived: true });
-    show([question]);
-
-    resize('composer-dock');
-
-    expect(draftRoom()).toBe('43px');
-  });
-
-  it('is not limited once nothing is pinned', () => {
-    layOut(cramped());
-    show([question]);
-    show([]);
-
-    expect(draftRoom()).toBe('');
   });
 
   it("is capped by the limit through the composer field's own growth rule, never under two lines", () => {

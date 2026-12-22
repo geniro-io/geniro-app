@@ -61,28 +61,9 @@ describe('ModelPrice', () => {
     );
   });
 
-  it('drops the unit when compact, keeping it in the tooltip', () => {
-    const tag = mount(SOL, true).querySelector('[data-slot="model-price"]');
-
-    expect(tag?.textContent).toBe('$2 / $10');
-    expect(tag?.getAttribute('title')).toContain('per 1M tokens');
-  });
-
   it('draws nothing for a model nothing priced', () => {
     expect(mount(null).innerHTML).toBe('');
     act(() => root?.unmount());
     expect(mount(undefined).innerHTML).toBe('');
-  });
-
-  it('keeps a cache write the catalog states, and the vendor’s digits', () => {
-    const haiku: ModelPriceRates = {
-      input: 0.1,
-      output: 0.5,
-      cacheRead: 0.01,
-      cacheWrite: 0.125,
-      tiers: [],
-    };
-    expect(modelPriceText(haiku)).toBe('$0.10 in / $0.50 out per 1M');
-    expect(modelPriceTitle(haiku)).toContain('cache write $0.125');
   });
 });

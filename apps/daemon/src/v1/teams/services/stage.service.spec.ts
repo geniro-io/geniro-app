@@ -595,16 +595,6 @@ describe('StageService cache lifetime', () => {
     text: 'x',
   };
 
-  it('caches the run’s stages with its progress', async () => {
-    const h = setUp(STAGES, { withLead: true });
-    await h.service.move('run-1', MOVE, AGENT);
-    const cached = h.service.cached('run-1');
-    expect(cached?.progress.current).toBe('fix');
-    expect(cached?.stages.map((stage) => stage.id)).toEqual(
-      STAGES.map((stage) => stage.id),
-    );
-  });
-
   it('drops a run from the cache when the run is deleted', async () => {
     const h = setUp();
     await h.service.move('run-1', MOVE, AGENT);

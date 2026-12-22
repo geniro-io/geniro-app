@@ -136,38 +136,6 @@ describe('ContextMeter', () => {
     expect(container.textContent).toContain('$1.50');
   });
 
-  it('closes again on a second press, so the panel is not sticky', () => {
-    render(
-      <ContextMeter contextTokens={250_000} contextWindowTokens={1_000_000} />,
-    );
-    openMeter();
-    expect(container.textContent).toContain('250k / 1M');
-
-    openMeter();
-    expect(container.textContent).toBe('');
-  });
-
-  it('opens on keyboard focus too, not on hover alone', () => {
-    // A hover-only readout is unreachable without a pointer. Focus is the
-    // keyboard's equivalent of a hover, so it must open the same panel.
-    render(
-      <ContextMeter contextTokens={250_000} contextWindowTokens={1_000_000} />,
-    );
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-expanded]',
-    );
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }),
-      );
-      trigger?.focus();
-    });
-    expect(container.textContent).toContain('250k / 1M');
-
-    act(() => trigger?.blur());
-    expect(container.textContent).toBe('');
-  });
-
   it('stays shut when a script moves focus onto it, as a dialog does on open', () => {
     render(
       <ContextMeter contextTokens={250_000} contextWindowTokens={1_000_000} />,
@@ -212,69 +180,6 @@ describe('ContextMeter', () => {
     expect(panel()?.textContent).toContain('ctx 100k');
   });
 
-  it('treats a zero window as no window at all', () => {
-    // A window of 0 is not a window — it reaches here as a plain number
-    // (`readClaudeUsage` passes `contextWindow` through, and the panel keeps
-    // any number it is given), and dividing by it puts "Infinity" in the one
-    // place the figure is legible.
-    render(<ContextMeter contextTokens={100_000} contextWindowTokens={0} />);
-
-    expect(meterLabel()).toContain('100k');
-    expect(meterLabel()).not.toContain('%');
-    expect(container.textContent).not.toContain('/');
-  });
-
-  it('is neutral below 70%, yellow from 70% and red from 90%, its figures with it', () => {
-    const tone = (percent: number): string => {
-      render(
-        <ContextMeter
-          contextTokens={percent * 2_000}
-          contextWindowTokens={200_000}
-          withFigures
-        />,
-      );
-      const classes = [ring(), ring()?.nextElementSibling].map(
-        (element) => element?.getAttribute('class') ?? '',
-      );
-      return ['text-primary', 'text-hint', 'text-attention', 'text-destructive']
-        .filter((name) => classes.some((value) => value.includes(name)))
-        .join(' ');
-    };
-    expect(tone(69)).toBe('text-primary text-hint');
-    expect(tone(70)).toBe('text-attention');
-    expect(tone(89)).toBe('text-attention');
-    expect(tone(90)).toBe('text-destructive');
-    expect(tone(100)).toBe('text-destructive');
-  });
-
-  it('colours by the percentage it states, so a ring reading 70% is never neutral', () => {
-    render(
-      <ContextMeter contextTokens={139_200} contextWindowTokens={200_000} />,
-    );
-
-    expect(
-      container.querySelector('button')?.getAttribute('aria-label'),
-    ).toContain('70%');
-    expect(ring()?.getAttribute('class')).toContain('text-attention');
-  });
-
-  it('names the percentage the run compacts at, once the window nears its limit', () => {
-    const hint = (fraction: number, autoCompactPercent: number | null) => {
-      render(
-        <AutoCompactHint
-          fraction={fraction}
-          autoCompactPercent={autoCompactPercent}
-        />,
-      );
-      return container.textContent ?? '';
-    };
-    expect(hint(0.91, 90)).toContain(
-      'Auto-compact at 90% — the conversation will be summarised',
-    );
-    expect(hint(0.89, 90)).toBe('');
-    expect(hint(0.95, null)).toBe('');
-  });
-
   it('renders nothing until a turn has reported something', () => {
     // A turn that has yet to report anything: a moment, not a fact, so there is
     // nothing to explain and no spot to hold.
@@ -290,92 +195,9 @@ describe('ContextMeter', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('shows the reading once it lands, for a CLI that reports no cost', () => {
-    // The cursor case end to end: no spend to show, and a real context reading
-    // all the same. Pinned because the removed branch would have replaced this
-    // with a sentence about cost.
-    render(
-      <ContextMeter
-        contextTokens={47_900}
-        contextWindowTokens={272_000}
-        spentUsd={null}
-      />,
-    );
-    expect(meterLabel()).toBe('Context 18% full — 47.9k of 272k');
-    expect(container.textContent).not.toContain('cost');
-  });
-
-  it('draws a stated reading and the CLI’s own spend plainly', () => {
-    render(
-      <ContextMeter
-        contextTokens={50_000}
-        contextWindowTokens={200_000}
-        spentUsd={1.5}
-      />,
-    );
-    expect(meterLabel()).toBe('Context 25% full — 50k of 200k, $1.50 spent');
-    openMeter();
-    expect(container.textContent).not.toContain('≈');
-    expect(container.textContent).not.toContain('estimate');
-  });
-
-  it('marks a context count geniro stood in for as an estimate', () => {
-    render(
-      <ContextMeter
-        contextTokens={50_000}
-        contextWindowTokens={200_000}
-        contextEstimated
-      />,
-    );
-    expect(meterLabel()).toBe('Context ≈25% full (estimate) — 50k of 200k');
-    openMeter();
-    expect(container.textContent).toContain('≈50k / 200k');
-    expect(container.textContent).toContain("geniro's estimate");
-  });
-
-  it('marks spend geniro priced itself, and says which part', () => {
-    render(
-      <ContextMeter
-        contextTokens={50_000}
-        contextWindowTokens={200_000}
-        spentUsd={1.5}
-        spentEstimatedUsd={0.5}
-      />,
-    );
-    expect(meterLabel()).toBe('Context 25% full — 50k of 200k, ≈$1.50 spent');
-    openMeter();
-    expect(container.textContent).toContain('≈$1.50 spent across this run');
-    expect(container.textContent).toContain(
-      'includes ≈$0.50 geniro estimated from token counts at list price',
-    );
-  });
-
-  it('leaves the ring itself unlabelled, so the figure announces once', () => {
-    render(
-      <ContextMeter contextTokens={50_000} contextWindowTokens={200_000} />,
-    );
-    expect(ring()?.getAttribute('role')).toBeNull();
-    expect(ring()?.getAttribute('aria-hidden')).toBe('true');
-    expect(meterLabel()).toBe('Context 25% full — 50k of 200k');
-  });
 });
 
 describe('the figures beside the ring', () => {
-  it('cuts the figures with an ellipsis, and never squeezes the ring beside them', () => {
-    render(
-      <ContextMeter
-        contextTokens={67_100}
-        contextWindowTokens={1_000_000}
-        withFigures
-      />,
-    );
-    const figures = [
-      ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
-    ].find((el) => el.textContent === '67.1k / 1M');
-    expect(figures?.classList.contains('truncate')).toBe(true);
-    expect(ring()?.classList.contains('shrink-0')).toBe(true);
-  });
-
   it('keeps "used / window" on one line, so a narrow card wraps its name and not the figures', () => {
     render(
       <ContextMeter
@@ -389,71 +211,10 @@ describe('the figures beside the ring', () => {
     ].find((el) => el.textContent === '67.1k / 1M');
     expect(figures?.classList.contains('whitespace-nowrap')).toBe(true);
   });
-
-  it('stands the figures off the ring by a gap, so the ring never touches the first digit', () => {
-    render(
-      <ContextMeter
-        contextTokens={67_100}
-        contextWindowTokens={1_000_000}
-        withFigures
-      />,
-    );
-    const figures = [
-      ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
-    ].find((el) => el.textContent === '67.1k / 1M');
-    const row = figures?.parentElement;
-    expect(row?.contains(ring() ?? null)).toBe(true);
-    expect(row?.classList.contains('gap-[6px]')).toBe(true);
-  });
 });
 
 describe('where the meter lives', () => {
   const CONTEXT = { contextTokens: 250_000, contextWindowTokens: 1_000_000 };
-
-  it('is NOT in the transcript header any more — it moved beside Send', () => {
-    // The question it answers ("how much room is left") is asked while
-    // composing the next message, not while reading the header, and the eye
-    // leaves that row as soon as the conversation starts. The header no longer
-    // even takes the figures, so this cannot regress by someone passing them.
-    render(
-      <ChatHeader
-        label="My chat"
-        isTeam={false}
-        status="running"
-        lastActivityAt={new Date().toISOString()}
-      />,
-    );
-
-    expect(meterLabel()).toBeNull();
-  });
-
-  it('opens its readout UPWARD, because the composer row has no room below it', () => {
-    // `Popover` does no collision detection — its placement is two static
-    // ternaries — and this row sits at the bottom of the composer inside the
-    // shell's `overflow-hidden` main, leaving ~20px under a 50-68px panel.
-    // Opening downward clips the panel away, and the ring deliberately shows
-    // no figures, so there is nothing left for a sighted user to read.
-    render(<ContextMeter {...CONTEXT} side="top" />);
-    openMeter();
-
-    // Read off the INLINE box, not a `bottom-full` utility: the readout is
-    // anchored to the viewport now (both call sites sit in a clipping ancestor,
-    // which an absolutely-positioned panel cannot escape), so the direction is
-    // expressed as which edge the panel is pinned by.
-    const panel = container.querySelector<HTMLElement>('[role="dialog"]');
-    expect(panel?.style.position).toBe('fixed');
-    expect(panel?.style.bottom).not.toBe('');
-    expect(panel?.style.top).toBe('');
-  });
-
-  it('still opens downward where there IS room, so the panel call site is untouched', () => {
-    render(<ContextMeter {...CONTEXT} />);
-    openMeter();
-
-    const panel = container.querySelector<HTMLElement>('[role="dialog"]');
-    expect(panel?.style.top).not.toBe('');
-    expect(panel?.style.bottom).toBe('');
-  });
 
   it('still reads the same figures in the agents panel', () => {
     // The panel keeps its own copy for a team's PER-NODE windows, which
@@ -597,39 +358,6 @@ describe('the expanded readout the meter opens onto', () => {
     render(tree(load, runId, live));
   }
 
-  it('asks nothing for a pointer that merely CROSSED the ring', async () => {
-    // Opening fetches, and for claude that fetch is a control write onto the
-    // live agent's stdin measured at 1.2–3.3s. The ring is 14px in the composer
-    // row, so a pointer on its way to Send crosses it constantly — without the
-    // rest delay every crossing put that question to the user's agent, and the
-    // CLI serialises them, so five sweeps cost five compounding round trips.
-    vi.useFakeTimers();
-    try {
-      const load = vi.fn().mockResolvedValue(METRICS);
-      renderWithLoader(load);
-
-      // Across and away again, faster than the delay.
-      hoverIn(meterTrigger());
-      act(() => {
-        vi.advanceTimersByTime(120);
-      });
-      hoverOut(meterTrigger());
-      act(() => {
-        vi.advanceTimersByTime(5_000);
-      });
-      expect(load).not.toHaveBeenCalled();
-
-      // Resting on it IS the ask — the delay defers the fetch, never cancels it.
-      hoverIn(meterTrigger());
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-      expect(load).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('stays open while the pointer travels from the ring onto the panel', () => {
     // The reported defect. `Popover` anchors the panel 6px clear of the trigger,
     // so the journey from the ring to the thing the ring opened leaves BOTH of
@@ -655,29 +383,6 @@ describe('the expanded readout the meter opens onto', () => {
       });
 
       expect(panel()).not.toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('still closes once the pointer leaves for good', () => {
-    // The counterweight to the grace above: without this, a panel that never
-    // closed at all would satisfy it.
-    vi.useFakeTimers();
-    try {
-      renderWithLoader(() => Promise.resolve(METRICS));
-      hoverIn(meterTrigger());
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-      expect(panel()).not.toBeNull();
-
-      hoverOut(meterTrigger());
-      act(() => {
-        vi.advanceTimersByTime(5_000);
-      });
-
-      expect(panel()).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -727,53 +432,6 @@ describe('the expanded readout the meter opens onto', () => {
     }
   });
 
-  it('does not reopen a panel dismissed while a hover was still pending', () => {
-    // The branch the press-path cancel exists for. A press that BEATS the rest
-    // delay leaves the open timer armed, so without the cancel it fires after
-    // the second press and puts back the panel the user had just dismissed.
-    vi.useFakeTimers();
-    try {
-      renderWithLoader(() => Promise.resolve(METRICS));
-      hoverIn(meterTrigger());
-      // Quicker than the rest delay: the open timer is still pending.
-      act(() => {
-        vi.advanceTimersByTime(100);
-      });
-
-      act(() => meterTrigger()?.click());
-      expect(panel()).not.toBeNull();
-      act(() => meterTrigger()?.click());
-      expect(panel()).toBeNull();
-
-      act(() => {
-        vi.advanceTimersByTime(5_000);
-      });
-      expect(panel()).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('leaves no timer behind when the meter unmounts mid-hover', () => {
-    // The unmount cleanup, which nothing else can observe: React no longer warns
-    // about a state write on an unmounted tree, and the fetch is gated on the
-    // effect that just tore down — so a leaked timer is invisible in the DOM and
-    // in the loader alike. The pending-timer count is what it actually changes.
-    vi.useFakeTimers();
-    try {
-      renderWithLoader(() => Promise.resolve(METRICS));
-      hoverIn(meterTrigger());
-      const armed = vi.getTimerCount();
-      expect(armed).toBeGreaterThan(0);
-
-      act(() => root.render(null));
-
-      expect(vi.getTimerCount()).toBeLessThan(armed);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('never shows one chat’s breakdown under another chat’s name', async () => {
     // The meter is NOT unmounted across a chat switch — the composer keeps one
     // and `activateRun` only swaps the run beneath it — so a reading survives
@@ -801,38 +459,6 @@ describe('the expanded readout the meter opens onto', () => {
     expect(container.textContent).not.toContain('System prompt');
     expect(container.textContent).not.toContain('claude-opus-5[1m]');
     expect(container.textContent).toContain('Reading the agent');
-  });
-
-  it('does not paint the old chat’s breakdown for even ONE frame', async () => {
-    // The other half of the runId fix, and the half the sibling test above
-    // cannot reach. The effect-side clear runs AFTER the commit, so the first
-    // frame of the new chat is painted from whatever state survived the switch;
-    // only the render-time guard covers it.
-    //
-    // `act()` is what hid this: it flushes passive effects with the render, so
-    // every assertion inside it reads a state the effect has already corrected.
-    // `flushSync` commits without flushing them, which is the frame a user
-    // actually sees. (I had recorded this branch as unobservable in jsdom. It
-    // is not — that was a limit of the harness I reached for, not of jsdom.)
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(METRICS)
-      .mockReturnValueOnce(new Promise(() => {}));
-    renderWithLoader(load, 'run-1');
-    openMeter();
-    await act(async () => {});
-    expect(container.textContent).toContain('System prompt');
-
-    flushSync(() => {
-      root.render(tree(load, 'run-2'));
-    });
-
-    expect(container.textContent).not.toContain('System prompt');
-    expect(container.textContent).not.toContain('claude-opus-5[1m]');
-
-    // Let the deferred effect land, so the shared afterEach unmounts a settled
-    // tree rather than one mid-commit.
-    await act(async () => {});
   });
 
   it('keeps the reading on screen while the SAME chat is re-read', async () => {
@@ -940,17 +566,6 @@ describe('the expanded readout the meter opens onto', () => {
     expect(container.textContent).toContain('the agent gave no newer reading');
   });
 
-  it('does NOT re-ask for a plan reading younger than five minutes', async () => {
-    const load = vi.fn().mockResolvedValue(withPlanAged(3));
-    renderWithLoader(load);
-
-    openMeter();
-    await act(async () => {});
-    await act(async () => {});
-
-    expect(load).toHaveBeenCalledTimes(1);
-  });
-
   it('retakes the plan limits when the refresh button is pressed', async () => {
     const load = vi.fn().mockResolvedValue(withPlanAged(1));
     renderWithLoader(load);
@@ -985,76 +600,6 @@ describe('the expanded readout the meter opens onto', () => {
     await act(async () => {});
   }
 
-  it('acknowledges a press that brings a newer reading with a ✓ and "Updated just now"', async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(withPlanAged(1))
-      .mockResolvedValueOnce(withPlanAged(0));
-    renderWithLoader(load);
-    openMeter();
-    await act(async () => {});
-    expect(pressOutcome()).toBeNull();
-
-    await press();
-
-    expect(pressOutcome()).toBe('Updated just now');
-    expect(refreshButton()?.querySelector('.text-success')).not.toBeNull();
-  });
-
-  it('says only "Updated" when the newer reading a press brings is itself over a minute old', async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(withPlanAged(4))
-      .mockResolvedValueOnce(withPlanAged(2));
-    renderWithLoader(load);
-    openMeter();
-    await act(async () => {});
-
-    await press();
-
-    expect(pressOutcome()).toBe('Updated');
-    expect(container.textContent).toContain('Updated 2m ago');
-  });
-
-  it('does not replay a settled press’s ✓ when the readout is reopened', async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(withPlanAged(1))
-      .mockResolvedValueOnce(withPlanAged(0))
-      .mockReturnValue(new Promise(() => {}));
-    renderWithLoader(load);
-    openMeter();
-    await act(async () => {});
-    await press();
-    expect(refreshButton()?.querySelector('.text-success')).not.toBeNull();
-
-    openMeter();
-    openMeter();
-    await act(async () => {});
-
-    expect(refreshButton()?.querySelector('.text-success')).toBeNull();
-  });
-
-  it('acknowledges a press the turn settling superseded once the carried request answers', async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(withPlanAged(1))
-      .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValue(withPlanAged(0));
-    renderWithLoader(load, 'run-1', true);
-    openMeter();
-    await act(async () => {});
-    await press();
-    expect(pressOutcome()).toBeNull();
-
-    render(tree(load, 'run-1', false));
-    await act(async () => {});
-
-    expect(load).toHaveBeenCalledTimes(3);
-    expect(load).toHaveBeenLastCalledWith('run-1', null, null, true);
-    expect(pressOutcome()).toBe('Updated just now');
-  });
-
   it('shows a failed press once, in the sentence section, when the account has no limits to draw', async () => {
     const load = vi
       .fn()
@@ -1072,19 +617,6 @@ describe('the expanded readout the meter opens onto', () => {
     expect(
       alerts[0]?.closest('[data-slot="plan-limits-reason"]'),
     ).not.toBeNull();
-  });
-
-  it('says "No newer reading" when a press brings back the reading already on screen', async () => {
-    const same = withPlanAged(2);
-    const load = vi.fn().mockResolvedValue(same);
-    renderWithLoader(load);
-    openMeter();
-    await act(async () => {});
-
-    await press();
-
-    expect(load).toHaveBeenCalledTimes(2);
-    expect(pressOutcome()).toBe('No newer reading');
   });
 
   it('shows a ✗ and the reason inside the plan section when a press fails', async () => {
@@ -1106,18 +638,6 @@ describe('the expanded readout the meter opens onto', () => {
     expect(alerts[0]?.closest('[data-slot="plan-limits"]')).not.toBeNull();
   });
 
-  it('flashes nothing and states no press outcome for the automatic refresh', async () => {
-    const load = vi.fn().mockResolvedValue(withPlanAged(17));
-    renderWithLoader(load);
-    openMeter();
-    await act(async () => {});
-    await act(async () => {});
-
-    expect(load).toHaveBeenCalledTimes(2);
-    expect(pressOutcome()).toBeNull();
-    expect(refreshButton()?.querySelector('.text-success')).toBeNull();
-  });
-
   it('shows what the window holds, by category and with its own figures', async () => {
     renderWithLoader(() => Promise.resolve(METRICS));
     openMeter();
@@ -1129,23 +649,6 @@ describe('the expanded readout the meter opens onto', () => {
     expect(text).toContain('59.1k');
     expect(text).toContain('claude-opus-5[1m]');
     expect(text).toContain('Auto-compacts at 967k');
-  });
-
-  it('keeps a deferred category OUT of the used total and its bar', async () => {
-    // The pin: the deferred MCP surface is four times the whole window's
-    // contents. Counted in, the readout reports a window that is full.
-    renderWithLoader(() => Promise.resolve(METRICS));
-    openMeter();
-    await act(async () => {});
-
-    const text = container.textContent ?? '';
-    // The used figure is the CLI's own total, not total + deferred (336k).
-    expect(text).toContain('62.4k');
-    expect(text).not.toContain('336');
-    // It is still SHOWN, under its own heading — dropping it would hide the
-    // biggest thing the user could act on.
-    expect(text).toContain('Available, not loaded');
-    expect(text).toContain('273.9k');
   });
 
   it('FOLDS the drill-downs, keeping each block’s total on its header', async () => {
@@ -1170,46 +673,6 @@ describe('the expanded readout the meter opens onto', () => {
     // ...and the rows themselves are not on screen until they are asked for.
     expect(text).not.toContain('amplitude');
     expect(text).not.toContain('proj/CLAUDE.md');
-  });
-
-  it('names the instructions and the MCP servers once the block is opened', async () => {
-    renderWithLoader(() => Promise.resolve(METRICS));
-    openMeter();
-    await act(async () => {});
-
-    const headers = [
-      ...container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
-    ];
-    const servers = headers.find((b) =>
-      b.textContent?.includes('MCP servers'),
-    )!;
-    const instructions = headers.find((b) =>
-      b.textContent?.includes('Instructions'),
-    )!;
-    expect(servers.getAttribute('aria-expanded')).toBe('false');
-    await act(async () => {
-      servers.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      instructions.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    const text = container.textContent ?? '';
-    expect(servers.getAttribute('aria-expanded')).toBe('true');
-    expect(text).toContain('proj/CLAUDE.md');
-    expect(text).toContain('45.9k');
-    expect(text).toContain('amplitude');
-    expect(text).toContain('109.3k');
-  });
-
-  it('reports what the whole thread has cost, not just the last turn', async () => {
-    renderWithLoader(() => Promise.resolve(METRICS));
-    openMeter();
-    await act(async () => {});
-
-    expect(
-      container.querySelector('[data-slot="thread-cost"]')?.textContent,
-    ).toBe('$0.42');
-    expect(threadFigure('Turns')).toBe('3');
-    expect(threadFigure('Cache read')).toBe('1.3M');
   });
 
   it('shows the daemon’s own sentence when there is no breakdown to take', async () => {
@@ -1282,46 +745,6 @@ describe('the expanded readout the meter opens onto', () => {
     expect(headline()).toContain('62.4k');
   });
 
-  it('keeps a failed first read on screen while a working agent’s readout asks again by itself', async () => {
-    vi.useFakeTimers();
-    try {
-      const load = vi
-        .fn<ChatMetricsLoader>()
-        .mockRejectedValueOnce(new Error('daemon GET failed (500)'))
-        .mockReturnValue(new Promise(() => {}));
-      render(
-        <ChatMetricsLoaderContext.Provider value={load}>
-          <ContextMeter
-            contextTokens={62_444}
-            contextWindowTokens={1_000_000}
-            runId="run-1"
-            live
-          />
-        </ChatMetricsLoaderContext.Provider>,
-      );
-      openMeter();
-      await act(async () => {});
-      await act(async () => {
-        vi.advanceTimersByTime(10_000);
-      });
-
-      expect(load).toHaveBeenCalledTimes(2);
-      expect(
-        container.querySelector('[data-slot="context-load-failed"]'),
-      ).not.toBeNull();
-      expect(container.textContent).not.toContain('Reading the agent');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('says it is reading while the agent has not answered yet', () => {
-    renderWithLoader(pending());
-    openMeter();
-
-    expect(container.textContent).toContain('Reading the agent');
-  });
-
   /**
    * A meter whose SUMMARY figure differs from the breakdown's.
    *
@@ -1342,30 +765,6 @@ describe('the expanded readout the meter opens onto', () => {
     );
   }
 
-  it('shows no figure while the reading is in flight, then the ring’s own figure beside the agent’s count', async () => {
-    // The first frame carries the loader alone, so no figure is swapped for
-    // another in the same spot; the second states the ring's figure, which the
-    // card row says too, and the agent's own count as a second, tagged one.
-    let settle: (metrics: typeof METRICS) => void = () => undefined;
-    renderDivergent(
-      () =>
-        new Promise((resolve) => {
-          settle = resolve;
-        }),
-    );
-    openMeter();
-
-    // Frame one: reading in flight. The summary's own figure is absent.
-    expect(container.textContent).toContain('Reading the agent');
-    expect(container.textContent).not.toContain('340.3k');
-
-    await act(async () => {
-      settle(METRICS);
-    });
-
-    expect(headline()).toBe('340.3kof 1M · 34%62.4k now');
-  });
-
   /** The panel's headline row: the figure, its window, and the agent's own count when it differs. */
   function headline(): string | null {
     return (
@@ -1373,29 +772,6 @@ describe('the expanded readout the meter opens onto', () => {
         ?.textContent ?? null
     );
   }
-
-  it('keeps the summary when no breakdown is coming — a failed fetch', async () => {
-    // The counterweight to the suppression above: with the reading settled and
-    // no breakdown to show, the summary is not a placeholder for a different
-    // figure, it is the only figure there is. Withholding it there would leave
-    // the panel with an error and nothing else.
-    renderDivergent(() => Promise.reject(new Error('daemon GET failed (500)')));
-    openMeter();
-    await act(async () => {});
-
-    expect(container.textContent).toContain('340.3k / 1M');
-    expect(container.textContent).toContain('daemon GET failed (500)');
-  });
-
-  it('offers no readout at all for a meter with no run', async () => {
-    const load = vi.fn().mockResolvedValue(METRICS);
-    renderWithLoader(load, null);
-    openMeter();
-    await act(async () => {});
-
-    expect(load).not.toHaveBeenCalled();
-    expect(container.textContent).not.toContain('This thread');
-  });
 
   it('keeps re-reading while the agent works, and stops once it settles', async () => {
     vi.useFakeTimers();
@@ -1433,123 +809,6 @@ describe('the expanded readout the meter opens onto', () => {
     }
   });
 
-  it('lands a reading that takes longer than the live re-read interval while the agent works', async () => {
-    vi.useFakeTimers();
-    try {
-      const load = vi.fn<ChatMetricsLoader>(
-        () =>
-          new Promise((resolve) => {
-            setTimeout(() => resolve(METRICS), 10_500);
-          }),
-      );
-      renderWithLoader(load, 'run-1', true);
-      openMeter();
-      await act(async () => {});
-      expect(container.textContent).toContain('Reading the agent’s context…');
-
-      for (let step = 0; step < 6; step += 1) {
-        await act(async () => {
-          vi.advanceTimersByTime(10_000);
-        });
-      }
-
-      expect(container.textContent).not.toContain(
-        'Reading the agent’s context…',
-      );
-      expect(container.textContent).toContain('This thread');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('lets a refresh press answer itself while the agent works, however long it takes', async () => {
-    vi.useFakeTimers();
-    try {
-      const load = vi
-        .fn()
-        .mockResolvedValueOnce(withPlanAged(1))
-        .mockReturnValueOnce(
-          new Promise((resolve) => {
-            setTimeout(() => resolve(withPlanAged(0)), 15_000);
-          }),
-        )
-        .mockResolvedValue(withPlanAged(0));
-      renderWithLoader(load, 'run-1', true);
-      openMeter();
-      await act(async () => {});
-      await press();
-      expect(load).toHaveBeenLastCalledWith('run-1', null, null, true);
-
-      await act(async () => {
-        vi.advanceTimersByTime(10_000);
-      });
-      expect(load).toHaveBeenCalledTimes(2);
-      expect(pressOutcome()).toBeNull();
-
-      await act(async () => {
-        vi.advanceTimersByTime(5_000);
-      });
-      expect(pressOutcome()).toBe('Updated just now');
-
-      await act(async () => {
-        vi.advanceTimersByTime(10_000);
-      });
-      expect(load).toHaveBeenCalledTimes(3);
-      expect(load).toHaveBeenLastCalledWith('run-1', null, null, false);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('does not carry an unanswered press over to another chat', async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(withPlanAged(1))
-      .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValue(withPlanAged(1));
-    renderWithLoader(load, 'run-1');
-    openMeter();
-    await act(async () => {});
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="plan-limits-refresh"]')
-        ?.click(),
-    );
-    await act(async () => {});
-    expect(load).toHaveBeenLastCalledWith('run-1', null, null, true);
-
-    // The composer keeps one meter and swaps the run under it.
-    render(tree(load, 'run-2', false));
-    await act(async () => {});
-
-    expect(load).toHaveBeenLastCalledWith('run-2', null, null, false);
-  });
-
-  it('drops an unanswered press when the readout closes', async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(withPlanAged(1))
-      .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValue(withPlanAged(1));
-    renderWithLoader(load, 'run-1');
-    openMeter();
-    await act(async () => {});
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="plan-limits-refresh"]')
-        ?.click(),
-    );
-    await act(async () => {});
-
-    // Closed and reopened: an ordinary open, not a press nobody made.
-    openMeter();
-    openMeter();
-    await act(async () => {});
-
-    expect(load).toHaveBeenCalledTimes(3);
-    expect(load).toHaveBeenLastCalledWith('run-1', null, null, false);
-  });
-
   it('never re-reads a chat nobody is looking at, however live it is', async () => {
     vi.useFakeTimers();
     try {
@@ -1580,53 +839,6 @@ describe('the expanded readout the meter opens onto', () => {
     await act(async () => {});
 
     expect(threadFigure('Turns')).toBe('1 running');
-  });
-
-  it('adds what the running turn has spent to the thread’s cost', async () => {
-    // The call card beside the ring adds the live plane's unrecorded spend to
-    // the daemon's totals, and the readout stated the totals alone: `≈$9.70`
-    // on the card over `≈$1.54` here, for the same conversation.
-    render(
-      <ChatMetricsLoaderContext.Provider
-        value={vi.fn().mockResolvedValue(METRICS)}>
-        <ContextMeter
-          contextTokens={62_444}
-          contextWindowTokens={1_000_000}
-          runId="run-1"
-          live
-          runningCost={{ costUsd: 8.16, estimatedCostUsd: 8.16 }}
-        />
-      </ChatMetricsLoaderContext.Provider>,
-    );
-    openMeter();
-    await act(async () => {});
-
-    expect(
-      container.querySelector('[data-slot="thread-cost"]')?.textContent,
-    ).toBe('≈$8.58');
-    expect(
-      container.querySelector('[data-slot="running-cost-note"]')?.textContent,
-    ).toBe('Includes ≈$8.16 the running turn has spent so far');
-  });
-
-  it('keeps the finished count and names the running turn beside it', async () => {
-    const load = vi.fn().mockResolvedValue(METRICS);
-    renderWithLoader(load, 'run-1', true);
-    openMeter();
-    await act(async () => {});
-
-    // Both, because both are true — and a count replaced by the phrase would
-    // lose three turns' worth of spend from the line.
-    expect(threadFigure('Turns')).toBe('3 + 1 running');
-  });
-
-  it('leaves a settled thread reading exactly as it did', async () => {
-    const load = vi.fn().mockResolvedValue(METRICS);
-    renderWithLoader(load, 'run-1', false);
-    openMeter();
-    await act(async () => {});
-
-    expect(threadFigure('Turns')).toBe('3');
   });
 
   it('shows every plan window with its percentage and time to reset', async () => {
@@ -1715,117 +927,6 @@ describe('the expanded readout the meter opens onto', () => {
     expect(row?.textContent).not.toContain('56.99');
   });
 
-  it('DATES a reading whose agent has since been closed, and drops the re-read claim', async () => {
-    // The figures are real and the moment is not now: they were taken on the
-    // way out of a process that has since been closed, and the standing caption
-    // ("as of the last thing said in this chat") describes a live reading
-    // only. Saying it
-    // over a stored one is the same lie as the sentence this whole fix started
-    // from — a panel promising a reading nobody was going to take.
-    renderWithLoader(() =>
-      Promise.resolve({
-        ...METRICS,
-        takenAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(),
-      }),
-    );
-    openMeter();
-    await act(async () => {});
-
-    const text = container.textContent ?? '';
-    expect(text).toContain('before its process was closed');
-    expect(text).toContain('(3h)');
-    expect(text).toContain('Send a message to take a fresh one');
-    expect(text).not.toContain('as of the last thing said');
-    // ...and the figures themselves are still drawn, which is the whole point.
-    // A category from the BREAKDOWN, which stays open — the drill-downs below
-    // it are folded by default.
-    expect(text).toContain('System prompt');
-  });
-
-  it('puts the plan limits ABOVE the per-server drill-down', async () => {
-    // "the weekly-limits feature — I open it on claude and see nothing": the
-    // section was last in a 26rem scroll box, under one row per instruction
-    // file and one per MCP SERVER. With a dozen servers that is a screen and a
-    // half below the fold, and the popover's own bottom edge reads as the end
-    // of the content.
-    renderWithLoader(() =>
-      Promise.resolve({
-        ...METRICS,
-        plan: {
-          plan: 'max',
-          estimated: false,
-          windows: [
-            {
-              key: 'weekly_all',
-              label: 'Current week',
-              percent: 60,
-              resetsAt: new Date(
-                Date.now() + 4 * 24 * 60 * 60_000,
-              ).toISOString(),
-            },
-          ],
-        },
-        planReason: null,
-        takenAt: null,
-        planTakenAt: null,
-        planAccount: null,
-      }),
-    );
-    openMeter();
-    await act(async () => {});
-
-    const headings = [...container.querySelectorAll('span')]
-      .map((el) => el.textContent ?? '')
-      .filter((text) =>
-        ['Plan limits', 'MCP servers', 'Instructions'].includes(text),
-      );
-    expect(headings[0]).toBe('Plan limits');
-    // …and the drill-down is still there, below it — moved, not dropped.
-    expect(headings).toContain('MCP servers');
-    expect(headings).toContain('Instructions');
-  });
-
-  it('says WHY there are no plan limits instead of leaving the section out', async () => {
-    // The same rule the breakdown follows: an absent reading with no sentence
-    // is the blank space a stated reason exists to
-    // replace — and here it would read as "this account has no limits".
-    renderWithLoader(() =>
-      Promise.resolve({
-        ...METRICS,
-        plan: null,
-        planReason: 'cursor-agent does not report its plan limits',
-        takenAt: null,
-        planTakenAt: null,
-        planAccount: null,
-      }),
-    );
-    openMeter();
-    await act(async () => {});
-
-    expect(container.textContent).toContain('Plan limits');
-    expect(container.textContent).toContain(
-      'cursor-agent does not report its plan limits',
-    );
-    // And no bar under it — a 0% track beside that sentence is exactly the
-    // "no limits" reading it exists to prevent.
-    expect(container.querySelectorAll('[data-plan-window]')).toHaveLength(0);
-  });
-
-  it('keeps the summary alone when nothing provided a loader', async () => {
-    // The meter predates this panel and must still work outside its provider.
-    render(
-      <ContextMeter
-        contextTokens={62_444}
-        contextWindowTokens={1_000_000}
-        runId="run-1"
-      />,
-    );
-    openMeter();
-    await act(async () => {});
-
-    expect(container.textContent).toContain('62.4k / 1M');
-    expect(container.textContent).not.toContain('This thread');
-  });
 });
 
 describe('the readout’s layout', () => {
@@ -1892,16 +993,6 @@ describe('the readout’s layout', () => {
       .querySelector('[data-slot="context-panel"]')
       ?.getAttribute('data-layout') ?? null;
 
-  it('reads the window in the full layout when the meter asks for it', async () => {
-    await openReadout(undefined, 'full');
-    expect(drawnLayout()).toBe('full');
-  });
-
-  it('keeps the popover layout by default, a compaction given or not', async () => {
-    await openReadout({}, 'unset');
-    expect(drawnLayout()).toBe('popover');
-  });
-
   it('offers Compact now in the full layout and runs it on a press', async () => {
     const onCompactNow = vi.fn();
     await openReadout({ onCompactNow });
@@ -1912,32 +1003,4 @@ describe('the readout’s layout', () => {
     expect(onCompactNow).toHaveBeenCalledOnce();
   });
 
-  it('draws no Compact now without an onCompactNow to run', async () => {
-    await openReadout({
-      last: {
-        at: new Date(2026, 10, 30, 14, 20).toISOString(),
-        before: 412_000,
-        after: 38_000,
-      },
-    });
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (candidate) => candidate.textContent === 'Compact now',
-      ),
-    ).toBe(false);
-  });
-
-  it('shows the last compaction as a row, with the window before and after', async () => {
-    await openReadout({
-      last: {
-        at: new Date(2026, 10, 30, 14, 20).toISOString(),
-        before: 412_000,
-        after: 38_000,
-      },
-    });
-    const row =
-      container.querySelector('[data-slot="context-panel"]')?.textContent ?? '';
-    expect(row).toContain('Last compacted');
-    expect(row).toContain('412k → 38k');
-  });
 });

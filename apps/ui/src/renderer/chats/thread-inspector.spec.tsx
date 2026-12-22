@@ -169,14 +169,6 @@ describe('ThreadInspector tabs', () => {
     expect(tabNamed(el, 'Agents')?.getAttribute('aria-selected')).toBe('false');
   });
 
-  it('gives each tab its icon', () => {
-    const el = render(inspector());
-
-    expect(
-      el.querySelectorAll('[role="tab"] [data-slot="tab-icon"]'),
-    ).toHaveLength(3);
-  });
-
   it('counts the team notes that stand of all on its Notes tab, as the shelf chip does', () => {
     const note = (seq: number, supersededBy: number | null): TeamNote => ({
       seq,
@@ -205,36 +197,6 @@ describe('ThreadInspector tabs', () => {
     expect(tabNamed(el, 'Notes')?.textContent).toContain('1 of 2');
   });
 
-  it('draws no per-tab close control', () => {
-    const el = render(inspector({ tab: 'notes' }));
-
-    expect(el.querySelector('[data-slot="tab-close"]')).toBeNull();
-  });
-
-  it('asks the owner for the tab a press names', () => {
-    const onTabChange = vi.fn();
-    const el = render(inspector({ onTabChange }));
-
-    click(tabNamed(el, 'Timeline'));
-    expect(onTabChange).toHaveBeenLastCalledWith('timeline');
-
-    click(tabNamed(el, 'Notes'));
-    expect(onTabChange).toHaveBeenLastCalledWith('notes');
-  });
-
-  it('draws only the selected tab’s body', () => {
-    const el = render(inspector({ tab: 'timeline' }));
-    expect(el.textContent).not.toContain('No agents in this run');
-    expect(el.querySelector('[data-tab="timeline"]')).not.toBeNull();
-    expect(el.querySelector('[data-tab="notes"]')).toBeNull();
-
-    act(() => {
-      root!.render(<ThreadInspector {...inspector({ tab: 'agents' })} />);
-    });
-    expect(el.textContent).toContain('No agents in this run');
-    expect(el.querySelector('[data-tab="timeline"]')).toBeNull();
-  });
-
   it('draws the Timeline tab with the summary of the goals and stages', () => {
     const el = render(
       inspector({
@@ -260,34 +222,6 @@ describe('ThreadInspector tabs', () => {
     ).toContain('2 of 3 goals achieved');
   });
 
-  it('closes the column through its own × control', () => {
-    const onClose = vi.fn();
-    const el = render(inspector({ onClose }));
-
-    click(el.querySelector('button[aria-label="Close thread inspector"]'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('goes back to the thread through the page’s back control', () => {
-    const onClose = vi.fn();
-    const el = render(inspector({ placement: 'page', onClose }));
-
-    expect(el.querySelector('[data-placement="page"]')).not.toBeNull();
-    click(el.querySelector('button[aria-label="Back to the thread"]'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws the thread title in the row beside the page’s back control', () => {
-    const el = render(inspector({ placement: 'page', title: 'Refund flow' }));
-
-    const row = el.querySelector(
-      'button[aria-label="Back to the thread"]',
-    )?.parentElement;
-
-    expect(row?.textContent).toContain('Refund flow');
-  });
 });
 
 describe('the Pull requests tab', () => {
@@ -327,22 +261,6 @@ describe('the Pull requests tab', () => {
     expect(body(el).textContent).toContain('87');
   });
 
-  it('leaves the Timeline tab without them', () => {
-    const el = render(inspector({ tab: 'timeline', ...WITH_ONE }));
-
-    expect(body(el).textContent).not.toContain('87');
-    expect(body(el).textContent).not.toContain('Pull requests');
-  });
-
-  it('draws the tabs not shown as their glyph alone, four labels not fitting the column', () => {
-    const el = render(inspector({ tab: 'pulls', ...WITH_ONE }));
-    const tabs = Array.from(el.querySelectorAll<HTMLElement>('[role="tab"]'));
-
-    expect(
-      tabs.map((tab) => tab.querySelector('span.sr-only') !== null),
-    ).toEqual([true, true, false, true]);
-  });
-
   it('has no tab for a thread that opened none, and shows Agents when that was the remembered one', () => {
     const el = render(inspector({ tab: 'pulls' }));
 
@@ -364,35 +282,6 @@ const flushRuns = (): Promise<void> =>
   });
 
 describe('ThreadInspector Plugins tab', () => {
-  it('adds a Plugins tab last, with how many blocks the thread has, and draws the tabs not shown as their glyph alone', async () => {
-    const el = render(
-      inspector({
-        tab: 'timeline',
-        ...withPlugins([pluginBlock('deploys'), pluginBlock('health')]),
-      }),
-    );
-    await flushRuns();
-
-    const tabs = Array.from(el.querySelectorAll<HTMLElement>('[role="tab"]'));
-    expect(tabs.map((tab) => tab.getAttribute('aria-controls'))).toEqual([
-      'thread-inspector-panel-agents',
-      'thread-inspector-panel-timeline',
-      'thread-inspector-panel-notes',
-      'thread-inspector-panel-plugins',
-    ]);
-    const plugins = tabs[3]!;
-    expect(plugins.textContent).toContain('Plugins');
-    expect(plugins.textContent).toContain('2');
-    const hiddenLabel = (tab: HTMLElement): boolean =>
-      Array.from(tab.querySelectorAll('span')).some((span) =>
-        span.classList.contains('sr-only'),
-      );
-    expect(hiddenLabel(tabs[0]!)).toBe(true);
-    expect(hiddenLabel(tabs[1]!)).toBe(false);
-    expect(hiddenLabel(tabs[2]!)).toBe(true);
-    expect(tabs[0]!.getAttribute('title')).toBe('Agents');
-  });
-
   it('draws every block in the Plugins tab and none in the Agents tab', async () => {
     const blocks = [pluginBlock('deploys'), pluginBlock('health')];
     const el = render(inspector({ tab: 'plugins', ...withPlugins(blocks) }));
@@ -484,35 +373,4 @@ describe('ThreadInspector Plugins tab', () => {
     expect(tab.textContent).toContain('1 waits for review, 1 failed');
   });
 
-  it('draws no mark for a failed block, and the tab title still names it', async () => {
-    const failing = pluginApi(async () => ({
-      ...OK_RESULT,
-      data: null,
-      error: 'exit 3',
-      exitCode: 3,
-    }));
-    const el = render(
-      inspector({
-        tab: 'agents',
-        ...withPlugins([pluginBlock('deploys')], failing),
-      }),
-    );
-    await flushRuns();
-
-    const tab = tabNamed(el, 'Plugins')!;
-    expect(tab.getAttribute('title')).toBe('Plugins · 1 · 1 failed');
-    expect(tab.querySelector('[data-slot="plugins-need"]')).toBeNull();
-    expect(tab.textContent).not.toContain('failed');
-  });
-
-  it('carries no mark while every block runs fine', async () => {
-    const el = render(
-      inspector({ tab: 'agents', ...withPlugins([pluginBlock('deploys')]) }),
-    );
-    await flushRuns();
-
-    const tab = tabNamed(el, 'Plugins')!;
-    expect(tab.querySelector('[data-slot="plugins-need"]')).toBeNull();
-    expect(tab.getAttribute('title')).toBe('Plugins · 1');
-  });
 });

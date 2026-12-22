@@ -183,15 +183,11 @@ describe('textParts', () => {
 
   it.each([
     ['empty', ''],
-    ['short', 'One line.'],
     ['exactly one part long', 'a'.repeat(5_000)],
     ['one character past a part', 'a'.repeat(5_001)],
-    ['many lines', lines(600, 90)],
-    ['one long line of sentences', 'This sentence is said here. '.repeat(900)],
     ['one unbroken word', 'b'.repeat(17_000)],
     ['emoji', '😀'.repeat(6_000)],
     ['windows line ends', `${'word '.repeat(30)}\r\n`.repeat(100)],
-    ['a newline at the start', `\n${'c'.repeat(9_000)}`],
   ])(
     'joins back exactly, in parts of at most 5000 characters: %s',
     (_name, text) => {

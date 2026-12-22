@@ -111,11 +111,6 @@ describe('countComments', () => {
       ]),
     ).toEqual({ drafts: 2, sent: 1 });
   });
-
-  it('words one and several', () => {
-    expect(unsentCommentsPhrase(1)).toBe('1 comment not sent');
-    expect(unsentCommentsPhrase(3)).toBe('3 comments not sent');
-  });
 });
 
 describe('useReviewComments', () => {

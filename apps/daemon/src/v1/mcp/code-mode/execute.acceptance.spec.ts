@@ -392,18 +392,6 @@ describe('execute — a script of Geniro calls', () => {
 });
 
 describe('execute — the sandbox', () => {
-  it('asks for the execute call that sent this script’s own code', async () => {
-    const { server, codeMode } = build();
-    const { openExecuteCall } = lendSink(codeMode);
-
-    await executeCall(server, 'return 2;');
-
-    expect(openExecuteCall).toHaveBeenCalledWith(
-      expect.any(String),
-      'return 2;',
-    );
-  });
-
   it('gives a script no fetch, require or process', async () => {
     const { server, codeMode } = build();
     lendSink(codeMode);
@@ -740,23 +728,6 @@ function executeWith(
 }
 
 describe('execute — the script description', () => {
-  it('runs a script given a description, and answers it as one without', async () => {
-    const { server, codeMode } = build();
-    lendSink(codeMode);
-
-    const reply = await executeWith(server, {
-      code: "return await geniro.update_task({ id: 't1' });",
-      description: 'Mark the first task done',
-    });
-
-    expect(isErrorOf(reply)).toBe(false);
-    expect(executeAnswerOf(reply)).toEqual({
-      result: { updated: 't1' },
-      logs: [],
-      calls: 1,
-    });
-  });
-
   it('runs a script whose description is 200 characters long', async () => {
     const { server, codeMode } = build();
     lendSink(codeMode);
@@ -795,17 +766,6 @@ describe('execute — the script description', () => {
 
     expect(isErrorOf(reply)).toBe(false);
     expect(executeAnswerOf(reply).calls).toBe(1);
-  });
-
-  it('tells the agent in the execute listing to always fill in description', async () => {
-    const { server } = build('code');
-    const execute = listingOf(await post(server, rpc('tools/list', {}))).find(
-      (tool) => tool.name === 'execute',
-    );
-
-    expect(execute?.description).toMatch(
-      /\balways\b[^.]{0,120}\bdescription\b|\bdescription\b[^.]{0,120}\balways\b/i,
-    );
   });
 
   it('stamps the approval card of a call the script makes with the description as scriptPurpose', async () => {

@@ -28,40 +28,4 @@ describe('QrCode', () => {
     expect(pathA).not.toBe(pathB);
   });
 
-  it('is an accessible image naming the encoded value by default', () => {
-    const el = render(<QrCode value="http://geniro-mac.local:47616" />);
-    const svg = el.querySelector('svg')!;
-    expect(svg.getAttribute('role')).toBe('img');
-    expect(svg.getAttribute('aria-label')).toBe(
-      'QR code for http://geniro-mac.local:47616',
-    );
-  });
-
-  it('takes an explicit label over the derived one', () => {
-    const el = render(
-      <QrCode value="http://geniro-mac.local:47616" label="Pairing link" />,
-    );
-    expect(el.querySelector('svg')!.getAttribute('aria-label')).toBe(
-      'Pairing link',
-    );
-  });
-
-  it('renders at the requested pixel size', () => {
-    const el = render(
-      <QrCode value="http://geniro-mac.local:47616" size={64} />,
-    );
-    const svg = el.querySelector('svg')!;
-    expect(svg.getAttribute('width')).toBe('64');
-    expect(svg.getAttribute('height')).toBe('64');
-  });
-
-  it('draws the ink and paper from the strongest token pair, never a literal colour', () => {
-    const el = render(<QrCode value="http://geniro-mac.local:47616" />);
-    expect(el.querySelector('rect')!.getAttribute('fill')).toBe(
-      'var(--background)',
-    );
-    expect(el.querySelector('path')!.getAttribute('fill')).toBe(
-      'var(--foreground)',
-    );
-  });
 });

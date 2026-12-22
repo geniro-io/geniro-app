@@ -453,22 +453,6 @@ describe('mapClaudeMessage', () => {
     ]);
   });
 
-  it('does NOT fire on a tool that merely mentions one half', () => {
-    // A grep hit or a test name containing "Stream closed" is not the channel
-    // dying; requiring BOTH markers is what keeps this from crying wolf over
-    // the user's own source.
-    for (const content of [
-      'Stream closed by the peer',
-      'Tool permission request failed for an unrelated reason',
-      null,
-      42,
-    ]) {
-      expect(permissionFailure(content)).toEqual([
-        expect.objectContaining({ type: 'tool_result' }),
-      ]);
-    }
-  });
-
   it('does NOT fire when a tool result merely QUOTES the sentence further down', () => {
     // Measured, not hypothetical. On a real 47-minute run this fired three
     // times, every one of them a sub-agent `Read`ing geniro's own source: the
@@ -706,16 +690,6 @@ describe('mapClaudeMessage', () => {
 
       expect(
         reasonOf(mapClaudeMessage(result('s1', 1_967, 0), ledger)),
-      ).toBeNull();
-    });
-
-    it('states no reason for a five-minute cache the CLI never tied to extra usage', () => {
-      // An API-key profile writes the five-minute cache by default — nothing
-      // was said about extra usage, so nothing is claimed.
-      expect(
-        reasonOf(
-          mapClaudeMessage(result('s1', 0, 512), new ClaudeSessionCostLedger()),
-        ),
       ).toBeNull();
     });
 
@@ -2794,24 +2768,6 @@ describe('an api-error assistant line', () => {
         caption: 'api error',
       },
     ]);
-  });
-
-  it('never relays it as CLI-authored text, which picks the quiet chrome', () => {
-    // `origin: 'cli'` is for text the AGENT wrote, and the renderer drops a
-    // severity beside it — so stamping it here would put the report back in
-    // prose chrome, one step from the assistant bubble this replaced.
-    const [notice] = mapClaudeMessage(
-      apiErrorLine('rate_limit', "You've hit your weekly limit · resets 4pm"),
-      new ClaudeSessionCostLedger(),
-    );
-
-    expect(notice).toEqual({
-      type: 'notice',
-      message: "You've hit your weekly limit · resets 4pm",
-      severity: 'warning',
-      caption: 'api error',
-    });
-    expect(notice).not.toHaveProperty('origin');
   });
 
   it('publishes no window reading off a synthetic failure line', () => {

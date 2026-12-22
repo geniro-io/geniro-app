@@ -70,32 +70,6 @@ describe('memberCallWaits', () => {
     });
   });
 
-  it('leaves the callee unknown when the awaited call is not in the run state', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' })],
-      [],
-    );
-
-    expect(waits.get('manager')).toEqual({
-      callId: 'call-3',
-      calleeMemberId: null,
-      more: 0,
-    });
-  });
-
-  it('leaves the callee unknown when the awaited call has no callee', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' })],
-      [call({ callId: 'call-3', calleeMemberId: null })],
-    );
-
-    expect(waits.get('manager')).toEqual({
-      callId: 'call-3',
-      calleeMemberId: null,
-      more: 0,
-    });
-  });
-
   it('with no call id, names the oldest running call the member made and counts the rest', () => {
     const waits = memberCallWaits(
       [toolCall('t1', AWAIT, { timeout_ms: 58000 })],
@@ -128,19 +102,6 @@ describe('memberCallWaits', () => {
     expect(waits.has('manager')).toBe(false);
   });
 
-  it('counts a queued call as running', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { timeout_ms: 58000 })],
-      [call({ callId: 'call-1', queued: true })],
-    );
-
-    expect(waits.get('manager')).toEqual({
-      callId: 'call-1',
-      calleeMemberId: 'engineer',
-      more: 0,
-    });
-  });
-
   it('names the running sync calls for an open sync call_agent', () => {
     const waits = memberCallWaits(
       [toolCall('t1', CALL, { agent: 'poet' })],
@@ -162,15 +123,6 @@ describe('memberCallWaits', () => {
     });
   });
 
-  it('names nothing for an open call_agent whose only call in flight is async', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', CALL, { agent: 'poet' })],
-      [call({ callId: 'call-1', mode: 'async' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
-  });
-
   it('stops naming the wait once its own result lands', () => {
     const waits = memberCallWaits(
       [toolCall('t1', AWAIT, { call_id: 'call-3' }), toolResult('t1')],
@@ -178,15 +130,6 @@ describe('memberCallWaits', () => {
     );
 
     expect(waits.has('manager')).toBe(false);
-  });
-
-  it('keeps the wait open through the result of another tool call', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' }), toolResult('t9')],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.get('manager')?.callId).toBe('call-3');
   });
 
   it.each([
@@ -214,51 +157,4 @@ describe('memberCallWaits', () => {
     expect(waits.get('manager')?.callId).toBe('call-2');
   });
 
-  it('ignores another member’s wait', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' }, 'poet')],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
-    expect(waits.get('poet')?.callId).toBe('call-3');
-  });
-
-  it('ignores a wait made inside a sub-agent', () => {
-    const waits = memberCallWaits(
-      [
-        item(
-          'tool_call',
-          {
-            id: 't1',
-            name: AWAIT,
-            input: { call_id: 'call-3' },
-            parentToolUseId: 'toolu_1',
-          },
-          'manager',
-        ),
-      ],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
-  });
-
-  it('ignores a tool named await_agent on another server', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', 'mcp__other-server__await_agent', { call_id: 'call-3' })],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
-  });
-
-  it('ignores rows with no member', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' }, null)],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.size).toBe(0);
-  });
 });

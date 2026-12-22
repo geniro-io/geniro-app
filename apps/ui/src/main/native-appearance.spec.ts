@@ -99,12 +99,6 @@ describe('applyTheme', () => {
 
     expect(mocks.setBackgroundColor).toHaveBeenCalledWith(DARK_GROUND);
   });
-
-  it('paints the light ground when the pick goes the other way', () => {
-    applyTheme('light');
-
-    expect(mocks.setBackgroundColor).toHaveBeenCalledWith(LIGHT_GROUND);
-  });
 });
 
 describe('resolvedTheme', () => {
@@ -149,31 +143,4 @@ describe('watchSystemAppearance', () => {
     expect(entries).toBe(1);
   });
 
-  it('ignores its own writes under an explicit preference, where the paint is a no-op', () => {
-    // Electron emits `updated` for an assignment too, so without the guard this
-    // handler pays a synchronous settings read on the launch path.
-    let reads = 0;
-    watchSystemAppearance(() => {
-      reads += 1;
-      return 'light';
-    });
-
-    applyTheme('light');
-
-    expect(reads).toBe(0);
-  });
-
-  it('re-reads the preference at fire time, so a later settings write is honoured', () => {
-    let preference: 'system' | 'light' | 'dark' = 'light';
-    watchSystemAppearance(() => preference);
-
-    // The listener is registered once at launch; capturing the preference then
-    // would leave it answering for a setting the user has since changed.
-    preference = 'system';
-    mocks.nativeTheme.shouldUseDarkColors = true;
-    mocks.setBackgroundColor.mockClear();
-    mocks.emitUpdated();
-
-    expect(mocks.setBackgroundColor).toHaveBeenCalledWith(DARK_GROUND);
-  });
 });

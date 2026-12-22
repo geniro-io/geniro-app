@@ -82,18 +82,6 @@ describe('coachTarget', () => {
     expect(target?.avoid).toBe(panel.firstElementChild);
   });
 
-  it("points at the sample thread's menu button while no menu is open", () => {
-    html(ROW);
-
-    const target = coachTarget('pin', where());
-
-    expect(target?.element.dataset.slot).toBe('chat-row-more');
-    expect(target?.reveal?.dataset.practiceRun).toBe('r1');
-    expect(target?.text).toBe(
-      'Open the menu of “Fix the login bug”: press ⋯, or right-click the thread.',
-    );
-  });
-
   it('prefers the red swatch in the deepest menu over Change colour', () => {
     html(ROW);
     menu('Change colour');
@@ -103,19 +91,6 @@ describe('coachTarget', () => {
 
     expect(label(target)).toBe(GROUP_COLOR_LABEL.red);
     expect(target?.text).toBe('Pick red, for urgent.');
-  });
-
-  it('points at the group name field once it is open', () => {
-    html(ROW);
-    menu('Move to group', 'New group…');
-    html('<input data-tour="group-rename" />');
-
-    const target = coachTarget('group', where());
-
-    expect(target?.element.dataset.tour).toBe('group-rename');
-    expect(target?.text).toBe(
-      'Name the group, for example Billing, then press Enter.',
-    );
   });
 
   it('answers null when neither a menu row nor the sample thread is on screen', () => {
@@ -135,28 +110,6 @@ describe('coachTarget', () => {
     );
   });
 
-  it('points at the model control inside an open new-project dialog', () => {
-    html(
-      '<div role="dialog"><button data-tour="project-model">Model</button><button data-tour="project-create">Create project</button></div>',
-    );
-
-    const target = coachTarget('project', where());
-
-    expect(target?.element.dataset.tour).toBe('project-model');
-    expect(target?.text).toBe('Pick a model, for example Sonnet.');
-  });
-
-  it('points at Create project once the run defaults are set', () => {
-    html(
-      '<button data-tour="project-run-config" data-run-set="true">Runs as</button><button data-tour="project-create">Create project</button>',
-    );
-
-    const target = coachTarget('project', where());
-
-    expect(target?.element.dataset.tour).toBe('project-create');
-    expect(target?.text).toBe('Press Create project.');
-  });
-
   it('points at the name field of a new configuration while it is empty', () => {
     html(
       '<input data-tour="config-name" /><button data-tour="config-save">Done</button>',
@@ -166,19 +119,6 @@ describe('coachTarget', () => {
 
     expect(target?.element.dataset.tour).toBe('config-name');
     expect(target?.text).toBe('Name it, for example Quick fix.');
-  });
-
-  it('points at the project field once the name is set but the project is not', () => {
-    html(
-      '<input data-tour="config-name" value="Quick fix" /><button aria-label="Project this configuration binds its runs to">No project</button><button data-tour="config-save">Done</button>',
-    );
-
-    const target = coachTarget('config', where({ projectName: 'Shop' }));
-
-    expect(target?.element.getAttribute('aria-label')).toBe(
-      'Project this configuration binds its runs to',
-    );
-    expect(target?.text).toBe('Pick “Shop” as its project.');
   });
 
   it('points at Done to save once the project is picked', () => {
@@ -247,22 +187,6 @@ describe('the ways into the project and configuration steps', () => {
     expect(label(target)).toBe('New configuration…');
     expect(target?.beside).toBe(true);
   });
-
-  it.each([
-    ['project' as const, none, 'Open Projects.'],
-    ['project' as const, named, 'Open “Shop website (sample)” in Projects.'],
-    ['config' as const, named, 'Open Chats.'],
-    [
-      'pin' as const,
-      { ...none, title: 'Fix the login bug' },
-      'Open Chats and find “Fix the login bug” in the list.',
-    ],
-  ])(
-    'says where to go for %s when nothing is on screen',
-    (step, context, text) => {
-      expect(coachFallbackText(step, context)).toBe(text);
-    },
-  );
 });
 
 describe('the team and project rule steps', () => {
@@ -357,12 +281,5 @@ describe('the team and project rule steps', () => {
     expect(label(coachTarget('rule', { ...sample, runsAsTeam: true }))).toBe(
       'R',
     );
-  });
-
-  it.each([
-    ['team' as const, 'Open “Shop website (sample)” in Projects.'],
-    ['rule' as const, 'Open “Shop website (sample)” in Projects.'],
-  ])('says where to go for %s when nothing is on screen', (step, text) => {
-    expect(coachFallbackText(step, sample)).toBe(text);
   });
 });

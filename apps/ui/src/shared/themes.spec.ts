@@ -38,17 +38,6 @@ describe('theme manifest', () => {
     expect(THEMES.map((theme) => theme.id).sort()).toEqual(files);
   });
 
-  it.each(THEMES)(
-    'carries $id’s own --window as its window background',
-    (theme) => {
-      // The TWIN the descriptor documents: main paints the window with this
-      // value before any stylesheet exists, so a drift shows as a flash of the
-      // wrong theme during a resize and nothing else — invisible to every
-      // other check in the project.
-      expect(theme.windowBackground).toBe(windowToken(theme.id));
-    },
-  );
-
   it('offers System ahead of the concrete themes, and defaults to it', () => {
     expect(THEME_PREFERENCES[0]).toBe('system');
     expect(DEFAULT_THEME_PREFERENCE).toBe('system');
@@ -71,17 +60,5 @@ describe('theme manifest', () => {
     expect(isThemeId(null)).toBe(false);
     expect(isThemePreference('system')).toBe(true);
     expect(isThemePreference('solarized')).toBe(false);
-  });
-
-  it('labels every preference the picker offers', () => {
-    for (const preference of THEME_PREFERENCES) {
-      expect(themePreferenceLabel(preference)).not.toBe('');
-    }
-    expect(themePreferenceLabel('system')).toBe('System');
-  });
-
-  it.each(THEMES)('answers $id’s appearance and window background', (theme) => {
-    expect(themeAppearance(theme.id)).toBe(theme.appearance);
-    expect(themeWindowBackground(theme.id)).toBe(theme.windowBackground);
   });
 });

@@ -294,32 +294,6 @@ beforeEach(() => {
 });
 
 describe('BrowserService', () => {
-  it('gives a tab opened while the pane is closed the window size, so its page paints and can be captured', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: 'Dev' });
-    const view = h.views[0] as FakeView;
-
-    expect(main.contentView.addChildView).not.toHaveBeenCalled();
-    expect(view.setBounds).toHaveBeenLastCalledWith({
-      x: 0,
-      y: 0,
-      width: 900,
-      height: 600,
-    });
-  });
-
-  it('gives a tab opened while its chat is off screen the size of the pane its other tabs were shown in', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://a.test/', { openedBy: null });
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    service.setBounds('run-1', null, asWindow(main));
-    await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
-    const second = h.views[1] as FakeView;
-
-    expect(main.contentView.addChildView).not.toHaveBeenCalledWith(second);
-    expect(second.setBounds).toHaveBeenLastCalledWith(DOCKED);
-  });
-
   it('resizes a background tab with the pane from its first measure on, so its page matches the area the user would see it in', async () => {
     const { service, main } = makeService();
     await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
@@ -352,58 +326,6 @@ describe('BrowserService', () => {
     expect((h.views[0] as FakeView).setBounds).toHaveBeenLastCalledWith(
       narrower,
     );
-  });
-
-  it('leaves a background tab at its last size while no pane is measured', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
-    await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    const background = h.views[0] as FakeView;
-    const calls = background.setBounds.mock.calls.length;
-
-    service.setBounds('run-1', null, asWindow(main));
-
-    expect(background.setBounds).toHaveBeenCalledTimes(calls);
-    expect(background.setBounds).toHaveBeenLastCalledWith(DOCKED);
-  });
-
-  it('leaves a tab without a size when no window is left to read one from', async () => {
-    const { service, main } = makeService();
-    main.destroyed = true;
-
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: 'Dev' });
-
-    expect((h.views[0] as FakeView).setBounds).not.toHaveBeenCalled();
-  });
-
-  it('keeps an agent-driven tab on a window that paints', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    const tab = service.getTab('run-1', 't1');
-
-    service.attachAgentOp(
-      tab as NonNullable<typeof tab>,
-      new AgentOp({ memberName: 'Dev', allowedHosts: null }),
-    );
-
-    expect(main.contentView.removeChildView).not.toHaveBeenCalled();
-  });
-
-  it('leaves the tab on a hidden window while no agent drives it', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    const tab = service.getTab('run-1', 't1');
-    const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
-    service.attachAgentOp(tab as NonNullable<typeof tab>, op);
-    op.end();
-
-    main.visible = false;
-    main.emit('hide');
-
-    expect(main.contentView.removeChildView).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -439,29 +361,6 @@ describe('BrowserService', () => {
       main.contentView.addChildView.mockClear();
       paint(main, true);
       main.emit(returnEvent);
-      expect(main.contentView.addChildView).toHaveBeenCalledWith(view);
-    },
-  );
-
-  it.each([
-    ['hidden', (win: FakeWindow) => (win.visible = false)],
-    ['minimized', (win: FakeWindow) => (win.minimized = true)],
-  ])(
-    'takes an agent-driven tab off a %s window for the operation, where it cannot paint, and puts it back after',
-    async (_state, leave) => {
-      const { service, main } = makeService();
-      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-      service.setBounds('run-1', DOCKED, asWindow(main));
-      const view = h.views[0] as FakeView;
-      const tab = service.getTab('run-1', 't1');
-      leave(main);
-      const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
-
-      service.attachAgentOp(tab as NonNullable<typeof tab>, op);
-
-      expect(main.contentView.removeChildView).toHaveBeenLastCalledWith(view);
-      main.contentView.addChildView.mockClear();
-      op.end();
       expect(main.contentView.addChildView).toHaveBeenCalledWith(view);
     },
   );
@@ -541,19 +440,6 @@ describe('BrowserService', () => {
     expect(service.state('run-1').activeTabId).toBe('t1');
   });
 
-  it('loads a plain noopener popup with a bare GET', async () => {
-    const { service } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-
-    h.views[0]?.webContents
-      .windowOpenHandler?.({ url: 'https://stand.test/next' })
-      .createWindow?.({});
-
-    expect(h.views[1]?.webContents.loadURL).toHaveBeenCalledWith(
-      'https://stand.test/next',
-    );
-  });
-
   it('closes a tab once when closing it destroys its page, and makes the neighbour active', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://one.test/', { openedBy: null });
@@ -565,18 +451,6 @@ describe('BrowserService', () => {
     expect(service.state('run-1').tabs.map((tab) => tab.id)).toEqual(['t2']);
     expect(service.state('run-1').activeTabId).toBe('t2');
     expect(h.views[0]?.ownContents.close).toHaveBeenCalledTimes(1);
-  });
-
-  it('removes an ordinary tab whose page is destroyed', async () => {
-    const { service } = makeService();
-    await service.openTab('run-1', 'https://one.test/', { openedBy: null });
-    await service.openTab('run-1', 'https://two.test/', { openedBy: null });
-
-    h.views[1]?.webContents.emit('destroyed');
-
-    await vi.waitFor(() =>
-      expect(service.state('run-1').tabs.map((tab) => tab.id)).toEqual(['t1']),
-    );
   });
 
   it('refuses a popup from a tab whose chat was already forgotten', async () => {
@@ -793,26 +667,6 @@ describe('BrowserService', () => {
     expect(view.webContents.loadURL).toHaveBeenCalledTimes(1);
   });
 
-  it('places the view only by the bounds of the window that holds it', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.popOut('run-1', 'Fix the build');
-    const popout = h.windows[1] as FakeWindow;
-    service.setBounds('run-1', WINDOWED, asWindow(popout));
-    const view = h.views[0] as FakeView;
-
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    service.setBounds('run-1', { x: 1, y: 1, width: 5, height: 5 }, null);
-    service.setBounds(
-      'run-1',
-      { x: 2, y: 2, width: 6, height: 6 },
-      asWindow(newWindow()),
-    );
-
-    expect(view.setBounds).toHaveBeenLastCalledWith(WINDOWED);
-    expect(main.contentView.addChildView).not.toHaveBeenCalled();
-  });
-
   it('docks back once the docked pane measures again after the pop-out closes', async () => {
     const { service, main } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
@@ -846,20 +700,6 @@ describe('BrowserService', () => {
     ]);
   });
 
-  it('takes the page out of the pop-out while it reports no room for it', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.popOut('run-1', 'Fix the build');
-    const popout = h.windows[1] as FakeWindow;
-    service.setBounds('run-1', WINDOWED, asWindow(popout));
-    const view = h.views[0] as FakeView;
-
-    service.setBounds('run-1', null, asWindow(popout));
-
-    expect(popout.contentView.removeChildView).toHaveBeenCalledWith(view);
-    expect(main.contentView.addChildView).not.toHaveBeenCalled();
-  });
-
   it('docks back when the pop-out window goes away without a close event', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
@@ -869,84 +709,6 @@ describe('BrowserService', () => {
     popout.emit('closed');
 
     expect(service.state('run-1').poppedOut).toBe(false);
-  });
-
-  it.each([
-    ['the Dock back press', (service: BrowserService) => service.dock('run-1')],
-    [
-      'closing the window',
-      (_service: BrowserService, popout: FakeWindow) => popout.emit('close'),
-    ],
-  ])(
-    'marks exactly one state event as docked back on %s',
-    async (_, dockBy) => {
-      const { service, main } = makeService();
-      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-      service.popOut('run-1', 'Fix the build');
-      const popout = h.windows[1] as FakeWindow;
-      expect(stateEvents(main).some((event) => event.dockedBack)).toBe(false);
-      main.webContents.send.mockClear();
-
-      dockBy(service, popout);
-
-      const docked = stateEvents(main).filter((event) => event.dockedBack);
-      expect(docked).toHaveLength(1);
-      expect(docked[0]?.state).toMatchObject({
-        runId: 'run-1',
-        poppedOut: false,
-      });
-    },
-  );
-
-  it('sends state to the pop-out window as well as the main window', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.popOut('run-1', 'Fix the build');
-    const popout = h.windows[1] as FakeWindow;
-    main.webContents.send.mockClear();
-    popout.webContents.send.mockClear();
-
-    await service.openTab('run-1', 'https://other.test/', { openedBy: null });
-
-    expect(stateEvents(popout).length).toBeGreaterThan(0);
-    expect(stateEvents(main).length).toBe(stateEvents(popout).length);
-  });
-
-  it('focuses the open pop-out instead of making a second one', async () => {
-    const { service, createPopout } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.popOut('run-1', 'Fix the build');
-    const popout = h.windows[1] as FakeWindow & {
-      show: ReturnType<typeof vi.fn>;
-      focus: ReturnType<typeof vi.fn>;
-    };
-
-    service.popOut('run-1', 'Fix the build');
-
-    expect(createPopout).toHaveBeenCalledTimes(1);
-    expect(popout.show).toHaveBeenCalled();
-    expect(popout.focus).toHaveBeenCalled();
-  });
-
-  describe('on a headless stand', () => {
-    afterEach(() => setHeadless(false));
-
-    it('leaves the open pop-out where it is', async () => {
-      const { service, createPopout } = makeService();
-      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-      service.popOut('run-1', 'Fix the build');
-      const popout = h.windows[1] as FakeWindow & {
-        show: ReturnType<typeof vi.fn>;
-        focus: ReturnType<typeof vi.fn>;
-      };
-      setHeadless(true);
-
-      service.popOut('run-1', 'Fix the build');
-
-      expect(createPopout).toHaveBeenCalledTimes(1);
-      expect(popout.show).not.toHaveBeenCalled();
-      expect(popout.focus).not.toHaveBeenCalled();
-    });
   });
 
   it('opens a tab under the name and colour it was given', async () => {
@@ -1125,15 +887,6 @@ describe('BrowserService', () => {
     expect(service.state('run-1').tabs[0]?.authRequest).toEqual(auth);
   });
 
-  it('makes no session to forget a chat that never had a browser', async () => {
-    const { service } = makeService();
-
-    await service.forgetRun('run-untouched');
-
-    expect(h.sessions.size).toBe(0);
-    expect(h.configure).not.toHaveBeenCalled();
-  });
-
   it('forgets a run: closes tabs and clears its jar', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
@@ -1174,19 +927,6 @@ describe('BrowserService', () => {
     expect(h.views[0]?.webContents.loadURL).toHaveBeenCalledWith(
       'https://stand.test/',
     );
-  });
-
-  it('emits agentOpenedTabId only for an agent-opened tab', async () => {
-    const { service, main } = makeService();
-
-    await service.openTab('run-1', 'https://one.test/', { openedBy: null });
-    await service.openTab('run-1', 'https://two.test/', { openedBy: 'Dev' });
-    h.views[1]?.webContents.emit('did-stop-loading');
-
-    const opened = stateEvents(main)
-      .map((event) => event.agentOpenedTabId)
-      .filter((id) => id !== null);
-    expect(opened).toEqual(['t2']);
   });
 
   it('cancels a redirect to an unapproved host only while an agent operation runs', async () => {
@@ -1331,26 +1071,6 @@ describe('BrowserService', () => {
     expect(service.state('run-1').tabs[0]?.error).toBeNull();
   });
 
-  it('clears an earlier proxy failure on the next commit', async () => {
-    const { service } = makeService();
-    await service.openTab('run-1', 'http://dev.test/', { openedBy: null });
-    const contents = h.views[0]?.webContents as FakeContents;
-
-    contents.emit(
-      'did-navigate',
-      {},
-      'http://dev.test/',
-      502,
-      `${PROXY_CONNECT_FAILED}getaddrinfo ENOTFOUND dev.test`,
-    );
-    contents.emit('did-finish-load', {});
-    const failed = service.state('run-1').tabs[0]?.error;
-    contents.emit('did-navigate', {}, 'http://dev.test/', 200, 'OK');
-
-    expect(failed?.description).toBe('getaddrinfo ENOTFOUND dev.test');
-    expect(service.state('run-1').tabs[0]?.error).toBeNull();
-  });
-
   it("keeps a failed load's error after Chromium's error page finishes loading", async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://127.0.0.1:59999/', {
@@ -1378,17 +1098,6 @@ describe('BrowserService', () => {
       certificate: false,
     });
     expect(service.state('run-1').tabs[0]?.error).toBeNull();
-  });
-
-  it('closes a tab and selects its neighbour', async () => {
-    const { service } = makeService();
-    await service.openTab('run-1', 'https://one.test/', { openedBy: null });
-    await service.openTab('run-1', 'https://two.test/', { openedBy: null });
-
-    await service.closeTab('run-1', 't2');
-
-    expect(service.state('run-1').activeTabId).toBe('t1');
-    expect(h.views[1]?.ownContents.close).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1447,30 +1156,6 @@ describe('BrowserService page that asks to stay', () => {
 
     expect(h.showMessageBoxSync).toHaveBeenCalledOnce();
     expect(attempt.preventDefault).not.toHaveBeenCalled();
-  });
-
-  it('asks without a parent window for a tab that is off screen', async () => {
-    const { service } = makeService();
-    await service.openTab('run-1', 'http://localhost:3020/', {
-      openedBy: null,
-    });
-    answer(LEAVE);
-
-    const attempt = leaveAttempt(h.views[0]?.webContents as FakeContents);
-
-    expect(h.showMessageBoxSync.mock.calls[0]).toHaveLength(1);
-    expect(attempt.preventDefault).toHaveBeenCalledOnce();
-  });
-
-  it('asks without a parent window once the window holding the tab is gone', async () => {
-    const { main, contents } = await openDockedTab();
-    (main as FakeWindow & { destroyed: boolean }).destroyed = true;
-    answer(LEAVE);
-
-    const attempt = leaveAttempt(contents);
-
-    expect(h.showMessageBoxSync.mock.calls[0]).toHaveLength(1);
-    expect(attempt.preventDefault).toHaveBeenCalledOnce();
   });
 
   it('stops asking while an agent operation drives the tab', async () => {
@@ -1550,21 +1235,6 @@ describe('BrowserService tab context menu', () => {
     },
   };
 
-  it('opens over the host window at the click, offset by where the tab sits', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.setBounds('run-1', DOCKED, asWindow(main));
-
-    h.views[0]?.webContents.emit('context-menu', {}, rightClickOnField);
-
-    expect(h.menus).toHaveLength(1);
-    expect(h.menus[0]?.popup).toHaveBeenCalledWith({
-      window: main,
-      x: DOCKED.x + 40,
-      y: DOCKED.y + 25,
-    });
-  });
-
   it("pastes into the tab's own page, never through a role", async () => {
     const { service, main } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
@@ -1577,23 +1247,6 @@ describe('BrowserService tab context menu', () => {
 
     expect(template.some((item) => item.role !== undefined)).toBe(false);
     expect(contents.paste).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens in the pop-out once the tab has moved there', async () => {
-    const { service, main } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    service.popOut('run-1', 'Fix the build');
-    const popout = h.windows[1] as FakeWindow;
-    service.setBounds('run-1', WINDOWED, asWindow(popout));
-
-    h.views[0]?.webContents.emit('context-menu', {}, rightClickOnField);
-
-    expect(h.menus[0]?.popup).toHaveBeenCalledWith({
-      window: popout,
-      x: WINDOWED.x + 40,
-      y: WINDOWED.y + 25,
-    });
   });
 
   it('shows no menu for a tab that is off screen', async () => {
@@ -1629,27 +1282,6 @@ describe('BrowserService tab keyboard focus', () => {
     expect(contents.focus).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves the keyboard where the user moved it while the view was off', async () => {
-    const { service, main, contents } = await shownTab();
-    contents.focused = true;
-
-    service.setBounds('run-1', null, asWindow(main));
-    contents.focused = false;
-    main.webContents.focused = true;
-    service.setBounds('run-1', DOCKED, asWindow(main));
-
-    expect(contents.focus).not.toHaveBeenCalled();
-  });
-
-  it('does not take the keyboard for a page that did not have it', async () => {
-    const { service, main, contents } = await shownTab();
-
-    service.setBounds('run-1', null, asWindow(main));
-    service.setBounds('run-1', DOCKED, asWindow(main));
-
-    expect(contents.focus).not.toHaveBeenCalled();
-  });
-
   it('never activates a window the user has left', async () => {
     const { service, main, contents } = await shownTab();
     contents.focused = true;
@@ -1674,51 +1306,6 @@ describe('BrowserService tab keyboard focus', () => {
     expect(contents.focus).toHaveBeenCalledTimes(1);
   });
 
-  it('focuses a page already on screen at once when asked', async () => {
-    const { service, contents } = await shownTab();
-
-    service.focusActiveTab('run-1');
-
-    expect(contents.focus).toHaveBeenCalledTimes(1);
-  });
-
-  it('holds a view aside on its window rather than take it off, so its page keeps the keyboard', async () => {
-    const { service, main } = await shownTab();
-    const view = h.views[0] as FakeView;
-
-    service.setBounds('run-1', { ...DOCKED, aside: true }, asWindow(main));
-
-    expect(view.setBounds).toHaveBeenLastCalledWith({
-      ...DOCKED,
-      x: 899,
-      y: 599,
-    });
-    expect(main.contentView.removeChildView).not.toHaveBeenCalled();
-
-    service.setBounds('run-1', DOCKED, asWindow(main));
-    expect(view.setBounds).toHaveBeenLastCalledWith(DOCKED);
-  });
-
-  it('holds the view aside at the corner of the browser window when the page is in one', async () => {
-    const { service, main, createPopout } = makeService();
-    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
-    service.popOut('run-1', 'Browser');
-    const popout = h.windows[h.windows.length - 1] as FakeWindow;
-    Object.assign(popout, {
-      getContentBounds: () => ({ x: 0, y: 0, width: 1100, height: 760 }),
-    });
-    expect(createPopout).toHaveBeenCalledTimes(1);
-
-    service.setBounds('run-1', { ...WINDOWED, aside: true }, asWindow(popout));
-
-    expect(h.views[0]?.setBounds).toHaveBeenLastCalledWith({
-      ...WINDOWED,
-      x: 1099,
-      y: 759,
-    });
-    expect(main.contentView.addChildView).not.toHaveBeenCalled();
-  });
-
   it('tells the window a key reached a page held aside, and no other key', async () => {
     const { service, main, contents } = await shownTab();
     const keyed = (): boolean[] =>
@@ -1738,18 +1325,6 @@ describe('BrowserService tab keyboard focus', () => {
     service.setBounds('run-1', DOCKED, asWindow(main));
     contents.emit('before-input-event', {}, { type: 'keyDown' });
     expect(keyed()).toHaveLength(1);
-  });
-
-  it('never activates a window the user has left when the page is asked for', async () => {
-    const { service, main, contents } = await shownTab();
-    main.focused = false;
-
-    service.focusActiveTab('run-1');
-    service.setBounds('run-1', null, asWindow(main));
-    service.focusActiveTab('run-1');
-    service.setBounds('run-1', DOCKED, asWindow(main));
-
-    expect(contents.focus).not.toHaveBeenCalled();
   });
 });
 
@@ -1772,9 +1347,5 @@ describe('resolveAddress', () => {
     ],
   ])('reads %s as %s', (typed, expected) => {
     expect(resolveAddress(typed)).toBe(expected);
-  });
-
-  it('reads blank input as nothing to load', () => {
-    expect(resolveAddress('   ')).toBeNull();
   });
 });

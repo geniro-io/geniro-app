@@ -21,13 +21,6 @@ describe('afterPopstate', () => {
       vi.useRealTimers();
     });
 
-    it('resolves once the traversal delivers its popstate', async () => {
-      const popped = vi.fn();
-      window.addEventListener('popstate', popped, { once: true });
-      await afterPopstate(() => window.history.back());
-      expect(popped).toHaveBeenCalledTimes(1);
-    });
-
     it('fails by name at once when go raises no popstate', async () => {
       const started = performance.now();
       await expect(

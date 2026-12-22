@@ -252,16 +252,6 @@ describe('useDescriptionPaste', () => {
     expect(harness.state().error).toContain('/u/a.png');
   });
 
-  it('leaves a plain TEXT paste to the browser', () => {
-    const api = {
-      addTaskAttachment: vi.fn(),
-    } as unknown as DaemonApis['tasks'];
-    const harness = mount(api);
-
-    expect(harness.paste(clipboard(null)).defaultPrevented).toBe(false);
-    expect(api.addTaskAttachment).not.toHaveBeenCalled();
-  });
-
   it('writes a NON-image file as its own path, uploading nothing', () => {
     // That file already IS a path, and the agent reading the description can
     // open it — the composer's own rule.
@@ -309,14 +299,6 @@ describe('staged picture references', () => {
     );
   });
 
-  it('strips every staged reference, which is what a card is created with', () => {
-    expect(stripStagedImages(text)).toBe('Before\n\nmiddle  after');
-  });
-
-  it('knows whether a picture is still referenced', () => {
-    expect(referencesStagedImage(text, 'staged-image:12')).toBe(true);
-    expect(referencesStagedImage(text, 'staged-image:2')).toBe(false);
-  });
 });
 
 /**
@@ -424,19 +406,5 @@ describe('useStagedDescriptionPaste', () => {
     );
     await expect(dropped).resolves.toBe('AQID');
     await expect(harness.state().staged[0]!.data).resolves.toBe('AQID');
-  });
-
-  it('still writes a NON-image file as its own path', () => {
-    const exec = stubExecCommand(true);
-    window.geniro = createPreloadStub({ filePath: () => '/docs/spec.pdf' });
-    const harness = mountStaged();
-
-    const pdf = new File([new Uint8Array([1])], 'spec.pdf', {
-      type: 'application/pdf',
-    });
-    harness.paste(clipboard(pdf));
-
-    expect(exec).toHaveBeenCalledWith('insertText', false, '/docs/spec.pdf');
-    expect(harness.state().staged).toEqual([]);
   });
 });

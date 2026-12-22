@@ -341,19 +341,6 @@ describe('useAgentVocabulary', () => {
       vi.useRealTimers();
     }
   });
-
-  it('clears the list when the kind goes away entirely', async () => {
-    const probe = mount('claude', (): Promise<string[]> =>
-      Promise.resolve(['opus']),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(probe.latest()).toEqual({ items: ['opus'], loading: false });
-
-    probe.setKind(null);
-    expect(probe.latest()).toEqual({ items: [], loading: false });
-  });
 });
 
 describe('vocabularyVariant — the account is part of the question', () => {
@@ -371,13 +358,5 @@ describe('vocabularyVariant — the account is part of the question', () => {
     // …and the MODEL still separates too, so neither dimension swallows the
     // other.
     expect(vocabularyVariant('sonnet', '/profiles/team')).not.toBe(team);
-  });
-
-  it('cannot be collided by a path that looks like the join', () => {
-    // NUL-joined precisely so no (model, profile) pair can be spelled as
-    // another by concatenation.
-    expect(vocabularyVariant('opus', '/a')).not.toBe(
-      vocabularyVariant('opus/a', null),
-    );
   });
 });

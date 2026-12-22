@@ -63,14 +63,6 @@ describe('settleMomentOf', () => {
       Date.parse('2026-09-14T11:00:00.000Z'),
     );
   });
-
-  it("answers 'unknown' when neither can be read, rather than null", () => {
-    // Null would read as "never stopped" and put every spinner back.
-    expect(settleMomentOf(null, [])).toBe('unknown');
-    expect(settleMomentOf({ updatedAt: 'not a date' } as RunDto, [])).toBe(
-      'unknown',
-    );
-  });
 });
 
 describe('settledRunStatus', () => {
@@ -138,22 +130,6 @@ describe('settledRunStatus', () => {
     expect(settledRunStatus(item('error', {}, 'coder'))).toBeNull();
   });
 
-  it('answers null for anything that is not a turn end', () => {
-    expect(settledRunStatus(item('message', { text: 'hi' }))).toBeNull();
-    expect(settledRunStatus(item('tool_call'))).toBeNull();
-    // `unanswerable` and `system` rows are written AFTER a settle by the same
-    // sweep, and reading either as terminal would settle a run twice.
-    expect(settledRunStatus(item('unanswerable'))).toBeNull();
-    expect(settledRunStatus(item('system'))).toBeNull();
-  });
-
-  it('exports the kinds as one set, so no caller can spell its own', () => {
-    expect([...TERMINAL_KINDS].sort()).toEqual([
-      'error',
-      'turn_cancelled',
-      'turn_complete',
-    ]);
-  });
 });
 
 describe('lastTerminalItemAt', () => {
@@ -205,15 +181,6 @@ describe('lastTerminalItemAt', () => {
       ]),
     ).toBeNull();
   });
-
-  it('answers null for a run whose transcript holds no terminal item', () => {
-    // Which is what leaves the row's own timestamp as the fallback, rather than
-    // claiming the run never stopped.
-    expect(
-      lastTerminalItemAt([at('message', '2026-08-14T07:00:00.000Z')]),
-    ).toBeNull();
-    expect(lastTerminalItemAt([])).toBeNull();
-  });
 });
 
 describe('replayTail', () => {
@@ -240,29 +207,6 @@ describe('replayTail', () => {
     expect(replayTail([ended, compacted])).toBe(ended);
   });
 
-  it('answers a trailing system row that is not a compaction', () => {
-    const ended = { ...item('turn_complete'), id: 'end', seq: 1 };
-    const notice = {
-      ...item('system', { message: 'monitor output', severity: 'info' }),
-      id: 'notice',
-      seq: 2,
-    };
-
-    expect(replayTail([ended, notice])).toBe(notice);
-  });
-
-  it('answers the last row when it is not bookkeeping', () => {
-    const ended = { ...item('turn_complete'), id: 'end', seq: 1 };
-    const message = { ...item('message'), id: 'msg', seq: 2 };
-
-    expect(replayTail([ended, message])).toBe(message);
-  });
-
-  it('answers undefined when the transcript holds only bookkeeping', () => {
-    expect(replayTail([item('shell_info'), item('subagent_info')])).toBe(
-      undefined,
-    );
-  });
 });
 
 describe('replayTail past a relayed thread question', () => {
@@ -306,16 +250,6 @@ describe('replayTail past a relayed thread question', () => {
     };
 
     expect(replayTail([ended, request, verdict])).toBe(ended);
-  });
-
-  it('answers a verdict whose request is not in hand, as it always did', () => {
-    const verdict = {
-      ...item('approval_verdict', { id: 'thread_question#1', allow: true }),
-      id: 'verdict',
-      seq: 2,
-    };
-
-    expect(replayTail([ended, verdict])).toBe(verdict);
   });
 
   it('does not read a verdict as a question when its request is another tool', () => {

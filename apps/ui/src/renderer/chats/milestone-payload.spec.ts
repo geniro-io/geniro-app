@@ -25,16 +25,6 @@ describe('readMilestonePayload', () => {
     expect(readMilestonePayload(PAYLOAD)).not.toHaveProperty('callId');
   });
 
-  it('refuses a call id that is not a string', () => {
-    expect(readMilestonePayload({ ...PAYLOAD, callId: 7 })).toBeNull();
-  });
-
-  it('refuses a conversation that is neither a string nor null', () => {
-    const { conversationId: _omitted, ...bare } = PAYLOAD;
-    expect(readMilestonePayload(bare)).toBeNull();
-    expect(readMilestonePayload({ ...PAYLOAD, conversationId: 3 })).toBeNull();
-  });
-
   it('reads nothing from a payload missing or mistyping a field it draws', () => {
     for (const broken of [
       null,

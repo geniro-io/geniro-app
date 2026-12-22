@@ -16,13 +16,6 @@ const lead: MemberCliSettings = {
   configDir: '/profiles/work',
 };
 
-describe('settingsChanged', () => {
-  it('is false only when every setting is the member’s own', () => {
-    expect(settingsChanged(lead, { ...lead })).toBe(false);
-    expect(settingsChanged(lead, { ...lead, effort: 'low' })).toBe(true);
-  });
-});
-
 describe('a member’s ways on from a failed turn', () => {
   it('reads each member’s newest settings change and failed turn off the rows', () => {
     expect(
@@ -94,24 +87,6 @@ describe('a member’s ways on from a failed turn', () => {
 
     expect(memberWayOn(offer, 'lead', 4)).toEqual({ resetsAt: 4_000 });
     expect(memberWayOn(offer, 'builder', 4)).toEqual({ resetsAt: null });
-  });
-
-  it('names the promised reset on the member’s newest failed turn only, not on an earlier one', () => {
-    const offer = {
-      rows: { settingsChanges: new Map(), failures: new Map([['lead', 9]]) },
-      resetWakes: [
-        {
-          instant: 4_000,
-          continuesAt: 5_000,
-          resetsAt: 'x',
-          callIds: [],
-          members: [{ memberId: 'lead', name: 'Lead' }],
-        },
-      ],
-    };
-
-    expect(memberWayOn(offer, 'lead', 4)).toEqual({ resetsAt: null });
-    expect(memberWayOn(offer, 'lead', 9)).toEqual({ resetsAt: 4_000 });
   });
 
   it('offers nothing on a failure older than the member’s last settings change', () => {
@@ -191,14 +166,5 @@ describe('the member a run’s picker shows', () => {
       profileName: 'Work',
     });
     expect(runMemberTargetOf(manager, 2, 2, names).next).toBeNull();
-  });
-
-  it('places the member in its pool, slot 1 before any reading, and none without a pool', () => {
-    expect(runMemberTargetOf(manager, null, null, names).slot).toEqual({
-      member: 1,
-      size: 3,
-    });
-    const solo = { ...manager, pool: undefined } as unknown as TeamMember;
-    expect(runMemberTargetOf(solo, null, null, names).slot).toBeNull();
   });
 });

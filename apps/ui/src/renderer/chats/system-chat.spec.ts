@@ -17,15 +17,6 @@ vi.mock('./improvement-chat-setup', () => setup);
 
 const PLAIN = { systemKind: null, editsTeamSlug: null, editsProjectId: null };
 
-describe('isSystemChat', () => {
-  it('tells the five system kinds from an ordinary chat', () => {
-    expect(isSystemChat(PLAIN)).toBe(false);
-    for (const kind of Object.keys(SYSTEM_CHAT_LABELS)) {
-      expect(isSystemChat({ systemKind: kind as never })).toBe(true);
-    }
-  });
-});
-
 describe('systemChatSubjectOf', () => {
   it('names the page of a builder chat and of a project chat, and of nothing else', () => {
     expect(

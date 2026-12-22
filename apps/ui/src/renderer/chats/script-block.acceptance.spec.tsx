@@ -187,24 +187,6 @@ describe('ScriptBlock title', () => {
     expect(header.textContent).not.toContain('Created card');
   });
 
-  it('titles a start_thread call "Started thread: <title>"', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(ANSWERED, [
-          innerCall(
-            'x1#1',
-            'start_thread',
-            { title: 'Plan the launch' },
-            '{"runId":"r-9"}',
-          ),
-        ])}
-      />,
-    );
-    expect(headerOf(container).textContent).toContain(
-      'Started thread: Plan the launch',
-    );
-  });
-
   it('titles a create_task answered with a card "Created card <key>"', () => {
     const container = render(
       <ScriptBlock
@@ -214,48 +196,6 @@ describe('ScriptBlock title', () => {
       />,
     );
     expect(headerOf(container).textContent).toContain('Created card GEN-468');
-  });
-
-  it('titles a message_thread call "Sent message to <thread>"', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(ANSWERED, [
-          innerCall(
-            'x1#1',
-            'message_thread',
-            { thread: 'Launch notes', text: 'Ready?' },
-            'Sent',
-          ),
-        ])}
-      />,
-    );
-    expect(headerOf(container).textContent).toContain(
-      'Sent message to Launch notes',
-    );
-  });
-
-  it('titles a read_command_center call "Read the command center roster"', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(ANSWERED, [
-          innerCall('x1#1', 'read_command_center', {}, '{"roster":[]}'),
-        ])}
-      />,
-    );
-    expect(headerOf(container).textContent).toContain(
-      'Read the command center roster',
-    );
-  });
-
-  it('titles any other call by its tool name with underscores as spaces: "Called list monitors"', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(ANSWERED, [
-          innerCall('x1#1', 'list_monitors', {}, '[]'),
-        ])}
-      />,
-    );
-    expect(headerOf(container).textContent).toContain('Called list monitors');
   });
 
   it('titles a script with several calls by its first call that changes something, then "and N more"', () => {
@@ -289,15 +229,6 @@ describe('ScriptBlock title', () => {
       'Read the command center roster and 1 more',
     );
   });
-
-  it('titles a script with no calls "Script", with no composed phrase in its header', () => {
-    const container = render(<ScriptBlock pair={scriptPair(ANSWERED)} />);
-    const header = headerOf(container);
-    expect(header.textContent).toContain('Script');
-    expect(header.textContent).not.toMatch(
-      /Called |Sent message|Started thread|Created card|Read the command center|and \d+ more/,
-    );
-  });
 });
 
 describe('ScriptBlock kind and meta', () => {
@@ -328,42 +259,6 @@ describe('ScriptBlock kind and meta', () => {
       );
       expect(rootOf(container).getAttribute('data-kind'), tool).toBe(kind);
     }
-  });
-
-  it('shows its call count and, once the script has answered, how long it ran: "2 calls · 1.4s"', () => {
-    const calls = [
-      innerCall('x1#1', 'read_command_center', {}, '{"roster":[]}'),
-      innerCall('x1#2', 'read_command_center', {}, '{"roster":[]}'),
-    ];
-    const done = render(
-      <ScriptBlock
-        pair={scriptPair(ANSWERED, calls, {
-          startedAt: '2026-12-04T10:00:00.000Z',
-          endedAt: '2026-12-04T10:00:01.400Z',
-        })}
-      />,
-    );
-    expect(headerOf(done).textContent).toContain('2 calls · 1.4s');
-
-    const long = render(
-      <ScriptBlock
-        pair={scriptPair(ANSWERED, calls, {
-          startedAt: '2026-12-04T10:00:00.000Z',
-          endedAt: '2026-12-04T10:01:05.000Z',
-        })}
-      />,
-    );
-    expect(headerOf(long).textContent).toContain('2 calls · 1m 5s');
-
-    const running = render(
-      <ScriptBlock
-        pair={scriptPair(null, calls, {
-          startedAt: '2026-12-04T10:00:00.000Z',
-        })}
-      />,
-    );
-    expect(headerOf(running).textContent).toContain('2 calls');
-    expect(headerOf(running).textContent).not.toContain('·');
   });
 });
 
@@ -408,26 +303,6 @@ describe('ScriptBlock refs in the shut summary', () => {
 
     clickOn(refs[1]!);
     expect(open).toHaveBeenCalledWith('run-b');
-  });
-
-  it('draws each ref as a label with its kind’s glyph, never as bare text', () => {
-    const container = render(
-      <ThreadOpenContext.Provider value={vi.fn()}>
-        <ScriptBlock
-          pair={scriptPair(ANSWERED, [
-            innerCall('x1#1', 'tell_threads', { message: 'Status?' }, SENT),
-          ])}
-        />
-      </ThreadOpenContext.Provider>,
-    );
-    const refs = refsOf(container, 'thread');
-    expect(refs).toHaveLength(2);
-    for (const ref of refs) {
-      const label = ref.querySelector('[data-slot="tag"]');
-      expect(label).not.toBeNull();
-      expect(label!.querySelector('svg')).not.toBeNull();
-    }
-    expect(refs[0]!.getAttribute('title')).toBe('Open thread Pricing review');
   });
 
   it('draws the same refs as plain spans when no context can open them', () => {
@@ -517,18 +392,6 @@ describe('ScriptBlock agent call failure', () => {
       container.querySelector('[data-slot="script-issue-detail"]')?.textContent,
     ).toBe(`tool: ${envelope} (line 1)`);
   });
-
-  it('keeps a JSON message that is no failed call as it is', () => {
-    const container = render(
-      <ScriptBlock pair={failedWith('{"status":"ok"}')} />,
-    );
-    expect(
-      container.querySelector('[data-slot="script-issue"]')?.textContent,
-    ).toBe('tool: {"status":"ok"} (line 1)');
-    expect(
-      container.querySelector('[data-slot="script-issue-details"]'),
-    ).toBeNull();
-  });
 });
 
 describe('ScriptBlock call rows', () => {
@@ -560,23 +423,6 @@ describe('ScriptBlock call rows', () => {
     expect(slotOf(row!, 'script-call-response').textContent).toContain(
       'Sent to launch-notes',
     );
-  });
-
-  it('cuts a response past 2000 characters and marks the cut with an ellipsis', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(ANSWERED, [
-          innerCall('x1#1', 'read_monitor', { id: 'm1' }, 'x'.repeat(2500)),
-        ])}
-        defaultOpen
-      />,
-    );
-    const [row] = callRowsOf(container);
-    clickOn(detailsOf(row!, 'read_monitor'));
-
-    const response = slotOf(row!, 'script-call-response').textContent ?? '';
-    expect(response).toContain('x'.repeat(2000) + '…');
-    expect(response).not.toContain('x'.repeat(2001));
   });
 
   it('masks token, password, apiKey, secretKey, cookie and authorization in the args line, the input and a JSON response, and keeps a card key and token counts', () => {

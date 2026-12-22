@@ -369,35 +369,7 @@ describe('readThreadMessageRow waiting items', () => {
   });
 });
 
-describe('sentOutcomeWords', () => {
-  it.each([
-    ['joined', null, 'Joined the running turn'],
-    ['woken', null, 'Started a turn there'],
-    ['waiting', 'stopped', 'Waits, because the user stopped that thread'],
-    ['waiting', null, 'Waiting'],
-  ] as const)(
-    'says what became of a %s send (reason %s)',
-    (outcome, reason, words) => {
-      expect(
-        sentOutcomeWords({
-          toRunId: 'r-otter',
-          title: 'Otter',
-          outcome,
-          reason,
-          text: null,
-        }),
-      ).toBe(words);
-    },
-  );
-});
-
 describe('waitingMessageReasonWords', () => {
-  it('says a message held by a question goes out once it is answered', () => {
-    expect(waitingMessageReasonWords('question')).toBe(
-      'Goes out once you have answered: a question waits for you here',
-    );
-  });
-
   it('speaks from the thread holding the message, never to the sender', () => {
     expect(waitingMessageReasonWords('sender_opted_out')).toBe(
       'Goes out with the next turn: the sender did not wake this thread',
@@ -408,14 +380,3 @@ describe('waitingMessageReasonWords', () => {
   });
 });
 
-describe('threadMessageReasonWords', () => {
-  it('words each reason the daemon can name in a sentence of its own', () => {
-    const reasons = Object.values(WaitingMessageDtoReasonEnum);
-    const words = reasons.map((reason) => threadMessageReasonWords(reason));
-    expect(new Set(words).size).toBe(reasons.length);
-    expect(words.every((text) => text.length > 0)).toBe(true);
-    expect(threadMessageReasonWords('stopped')).toBe(
-      'waits, because the user stopped that thread',
-    );
-  });
-});

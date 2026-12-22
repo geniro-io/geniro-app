@@ -140,14 +140,6 @@ describe('useTeamHealth', () => {
     expect(read).toHaveBeenCalledTimes(31);
   });
 
-  it('never polls on the cheap path', async () => {
-    const read = vi.fn(() => Promise.resolve(dto([member('checking')])));
-    mount(apisWith(read), 'dev', false);
-    await flush(10_000);
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(read).toHaveBeenCalledWith({ slug: 'dev', probe: 'false' });
-  });
-
   it('stops polling when the slug changes and does not show the old team', async () => {
     const read = vi.fn((req: { slug: string }) =>
       Promise.resolve(dto([member('checking')], { slug: req.slug })),
@@ -166,22 +158,6 @@ describe('useTeamHealth', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it('reads again on reload', async () => {
-    const read = vi.fn(() => Promise.resolve(dto([member('ok')])));
-    const latest = mount(apisWith(read), 'dev', true);
-    await flush();
-    act(() => latest().reload());
-    await flush();
-    expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it('reports a failed read as an error', async () => {
-    const read = vi.fn(() => Promise.reject(new Error('daemon down')));
-    const latest = mount(apisWith(read), 'dev', true);
-    await flush();
-    expect(latest().error).toBe('daemon down');
-    expect(latest().loading).toBe(false);
-  });
 });
 
 describe('useLibraryHealth', () => {

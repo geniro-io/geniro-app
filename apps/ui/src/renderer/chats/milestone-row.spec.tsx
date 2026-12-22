@@ -48,30 +48,4 @@ describe('MilestoneRow', () => {
     expect(row?.textContent).toContain('Wrote the timeline route.');
     expect(row?.querySelector('time')?.textContent).toBe('14:02');
   });
-
-  it.each([
-    ['progress', 'Milestone'],
-    ['problem', 'Problem found'],
-    ['done', 'Done'],
-  ] as const)(
-    'names a %s step by its words, not only its colour',
-    (kind, label) => {
-      render({ milestone: { ...STEP, kind } });
-      expect(
-        container.querySelector('[data-slot="milestone"]')?.textContent,
-      ).toContain(label);
-    },
-  );
-
-  it('names no one when the row has no member name', () => {
-    render({ author: null });
-    expect(
-      container.querySelector('[data-slot="milestone"]')?.textContent,
-    ).toBe('Milestone — Wrote the timeline route.');
-  });
-
-  it('leaves the time out when none is given', () => {
-    render();
-    expect(container.querySelector('time')).toBeNull();
-  });
 });

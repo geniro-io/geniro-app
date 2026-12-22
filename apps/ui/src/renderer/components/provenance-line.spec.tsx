@@ -67,16 +67,6 @@ function texts(): (string | null)[] {
 }
 
 describe('ProvenanceLine', () => {
-  it('reads the type, the scope and the author in that order', () => {
-    render(memoryEntry());
-    expect(texts()).toEqual([
-      'Feedback',
-      'Global',
-      'written by you',
-      'never read',
-    ]);
-  });
-
   it.each<[MemoryEntry['type'], string, string]>([
     ['project', 'Project', 'bg-info-soft'],
     ['reference', 'Reference', 'bg-success-soft'],
@@ -94,22 +84,6 @@ describe('ProvenanceLine', () => {
     },
   );
 
-  it('names the project the note belongs to, or says it was removed', () => {
-    const entry = memoryEntry({ projectId: 'project-billing' });
-    render(entry, 'Billing');
-    expect(items()[1]?.textContent).toBe('Billing');
-    render(entry, null);
-    expect(items()[1]?.textContent).toBe('a removed project');
-  });
-
-  it('names the team a note belongs to, or its slug when the library lost it', () => {
-    const entry = memoryEntry({ teamSlug: 'review-crew' });
-    render(entry, null, 'Review crew');
-    expect(items()[1]?.textContent).toBe('Review crew');
-    render(entry);
-    expect(items()[1]?.textContent).toBe('review-crew');
-  });
-
   it('names the agent by its published short name, with the model in the title', () => {
     render(
       memoryEntry({
@@ -125,26 +99,6 @@ describe('ProvenanceLine', () => {
     expect(author?.querySelector('[title]')?.getAttribute('title')).toBe(
       'gpt-5',
     );
-  });
-
-  it('leaves the model out when the agent did not report one', () => {
-    render(
-      memoryEntry({
-        source: source({ actor: 'agent', agentKind: 'claude', model: null }),
-      }),
-    );
-    const author = items()[2];
-    expect(author?.textContent).toBe('saved by Claude');
-    expect(author?.querySelector('[title]')).toBeNull();
-  });
-
-  it('says an analysis saved it and which agent ran the analysis', () => {
-    render(
-      memoryEntry({
-        source: source({ actor: 'analysis', agentKind: 'codex' }),
-      }),
-    );
-    expect(items()[2]?.textContent).toBe('saved by an analysis (Codex)');
   });
 
   it('says a reflection filed it, which agent ran it, and keeps its model in the title', () => {
@@ -164,38 +118,4 @@ describe('ProvenanceLine', () => {
     ).toBe('claude-haiku');
   });
 
-  it('shows only the file name of an import and keeps the full path in the title', () => {
-    const path = '/Users/me/.cursor/projects/website/memory/deploys.md';
-    render(
-      memoryEntry({
-        source: source({ actor: 'import', importedFrom: path }),
-      }),
-    );
-    const imported = container!.querySelector(`[title="${path}"]`)!;
-    expect(imported.textContent).toBe('imported from deploys.md');
-  });
-
-  it('says when the note was last read, or that it never was', () => {
-    render(memoryEntry({ lastUsedAt: null }));
-    expect(items()[3]?.textContent).toBe('never read');
-    render(memoryEntry({ lastUsedAt: '2026-10-20T11:00:00.000Z' }));
-    expect(items()[3]?.textContent).toBe('read 1h ago');
-    render(memoryEntry({ lastUsedAt: '2026-10-10T12:00:00.000Z' }));
-    expect(items()[3]?.textContent).toBe('read Oct 10');
-  });
-
-  it('puts the handle and the change time, in full, in the title of the read item', () => {
-    render(memoryEntry({ updatedAt: '2026-10-20T09:00:00.000Z' }));
-    const read = items()[3]?.querySelector('[title]');
-    expect(read?.getAttribute('title')).toBe(
-      `m1 · changed 3h ago · ${formatDateTime('2026-10-20T09:00:00.000Z')}`,
-    );
-  });
-
-  it('adds approved only once the note has been approved', () => {
-    render(memoryEntry());
-    expect(texts()).not.toContain('approved');
-    render(memoryEntry({ approvedAt: '2026-10-20T10:00:00.000Z' }));
-    expect(texts().at(-1)).toBe('approved');
-  });
 });

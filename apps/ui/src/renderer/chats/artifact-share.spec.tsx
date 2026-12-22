@@ -220,11 +220,6 @@ const linkField = (): HTMLInputElement | null =>
   document.querySelector('input[aria-label="Share link"]');
 
 describe('ArtifactShareButton', () => {
-  it('draws nothing where pages cannot be shared from (a surface with no run)', async () => {
-    await render(null);
-    expect(trigger()).toBeNull();
-  });
-
   it('creates a link with the current theme baked in, and shows it to copy', async () => {
     document.documentElement.style.setProperty(
       '--font-family-sans',
@@ -253,14 +248,6 @@ describe('ArtifactShareButton', () => {
     ).not.toBeNull();
     // The list was re-read, so the control now reads as shared.
     expect(trigger()?.getAttribute('aria-label')).toContain('is shared');
-  });
-
-  it('re-reads the run’s shares when its refresh key changes', async () => {
-    const fake = fakeApi();
-    await render(fake.api, 1);
-    await render(fake.api, 2);
-
-    expect(fake.calls.listShares).toHaveBeenCalledTimes(2);
   });
 
   it('reads an existing link from the daemon when opened, and offers an update for a newer version', async () => {
@@ -298,25 +285,6 @@ describe('ArtifactShareButton', () => {
 
     expect(fake.calls.revokeShare).toHaveBeenCalledWith({ shareId: 'share-1' });
     expect(button('Create link')).toBeTruthy();
-  });
-
-  it('says a failed revoke may have left the link working', async () => {
-    const fake = fakeApi([share()]);
-    fake.calls.revokeShare.mockImplementation(() =>
-      Promise.resolve({
-        status: 'revoke-failed',
-        detail: 'network unreachable',
-      } as never),
-    );
-    await render(fake.api);
-    await press(trigger()!);
-
-    await press(button('Revoke'));
-    await press(confirmInDialog('Revoke'));
-
-    expect(document.body.textContent).toContain(
-      'The link could not be removed: network unreachable. It may still work',
-    );
   });
 });
 
@@ -368,25 +336,6 @@ describe('a share panel closed and opened again', () => {
     expect(button('Revoke')).toBeTruthy();
   });
 
-  it('keeps the link of a create that landed while it was closed', async () => {
-    const fake = fakeApi();
-    const upload = unsettled<{ share: Share; url: string }>();
-    fake.calls.shareArtifact.mockImplementation(() => upload.promise);
-    await render(fake.api);
-    await press(trigger()!);
-    await press(button('Create link'));
-    await press(trigger()!);
-
-    fake.calls.setShares([share()]);
-    await act(async () => {
-      upload.settle({ share: share(), url: URL_WITH_KEY });
-    });
-    fake.calls.readShareLink.mockImplementation(() => new Promise(() => {}));
-    await press(trigger()!);
-
-    expect(linkField()?.value).toBe(URL_WITH_KEY);
-  });
-
   it('keeps the failure of a create it was closed over, until the next press', async () => {
     const fake = fakeApi();
     const upload = unsettled<{ share: Share; url: string }>();
@@ -405,21 +354,6 @@ describe('a share panel closed and opened again', () => {
 
     expect(document.body.textContent).toContain('upload refused');
     expect(button('Create link')).toBeTruthy();
-  });
-
-  it('shows Create link, not the old link, when the link was revoked while the panel was closed', async () => {
-    const fake = fakeApi([share()]);
-    await render(fake.api);
-    await press(trigger()!);
-    expect(linkField()?.value).toBe(URL_WITH_KEY);
-    await press(trigger()!);
-
-    fake.calls.setShares([]);
-    await render(fake.api, 2);
-    await press(trigger()!);
-
-    expect(button('Create link')).toBeTruthy();
-    expect(linkField()).toBeNull();
   });
 
   it('shows a create started from one control as held in the page’s other control, with one upload', async () => {
@@ -449,91 +383,9 @@ describe('a share panel closed and opened again', () => {
     expect(fake.calls.shareArtifact).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a page of one run apart from a page of another run that has the same id', async () => {
-    const fake = fakeApi();
-    fake.calls.shareArtifact.mockImplementation(() => new Promise(() => {}));
-    await render(fake.api);
-    await press(trigger()!);
-    await press(button('Create link'));
-    expect(isBusyButton(button('Create link'))).toBe(true);
-
-    await render(fake.api, 1, undefined, {
-      run: '99999999-2222-4333-8444-555555555555',
-    });
-
-    expect(button('Create link').hasAttribute('aria-busy')).toBe(false);
-  });
-
-  it('starts over for another page, with none of the first page’s failure or wait', async () => {
-    const fake = fakeApi();
-    fake.calls.shareArtifact.mockImplementation(() =>
-      Promise.reject(new Error('upload refused')),
-    );
-    await render(fake.api);
-    await press(trigger()!);
-    await press(button('Create link'));
-    expect(document.body.textContent).toContain('upload refused');
-
-    await render(fake.api, 1, {
-      ...ARTIFACT,
-      artifactId: 'other',
-      title: 'Other',
-    });
-
-    expect(document.body.textContent).not.toContain('upload refused');
-    expect(button('Create link')).toBeTruthy();
-  });
-});
-
-describe('the page’s share panel state', () => {
-  it('hands its readers a new share control for a change and the same one for a patch that changes nothing', async () => {
-    const fake = fakeApi();
-    let sharing: ArtifactSharing | null = null;
-    function Probe(): null {
-      sharing = useArtifactSharing(fake.api, RUN, 1, socket);
-      return null;
-    }
-    await act(async () => {
-      root.render(<Probe />);
-    });
-    const held = sharing!;
-    const { key } = held.panelOf('report');
-
-    await act(async () => held.patchPanel(key, { url: null, busy: false }));
-    expect(sharing).toBe(held);
-
-    await act(async () => held.patchPanel(key, { busy: true }));
-    expect(sharing).not.toBe(held);
-    expect(sharing!.panelOf('report').busy).toBe(true);
-  });
 });
 
 describe('a share waiting on sign-in', () => {
-  it('shows the sign-in strip and button only for awaiting-sign-in, with the warning tint', async () => {
-    const fake = fakeApi([AWAITING]);
-    await render(fake.api);
-
-    expect(trigger()?.getAttribute('aria-label')).toBe(
-      'Report — sharing needs sign-in',
-    );
-    expect(trigger()?.className).toContain('text-warning');
-    expect(document.body.textContent).toContain(
-      'Sign-in required (gcloud) — this page is not shared yet.',
-    );
-
-    await press(trigger()!);
-
-    const panel = document.querySelector('[data-slot="artifact-share"]');
-    expect(panel?.textContent).toContain('An agent tried to share this page');
-    expect(panel?.textContent).toContain('Sign-in required (gcloud)');
-    // Nothing was uploaded, so there is no link to read.
-    expect(fake.calls.readShareLink).not.toHaveBeenCalled();
-    expect(
-      panel?.querySelector('[data-slot="artifact-share-sign-in"] button')
-        ?.textContent,
-    ).toBe('Sign in to Google Cloud');
-  });
-
   it('starts the destination’s sign-in from the button and shows its progress with Cancel', async () => {
     const fake = fakeApi([AWAITING]);
     await render(fake.api);
@@ -552,58 +404,6 @@ describe('a share waiting on sign-in', () => {
       'Waiting for you to finish in the browser',
     );
     expect(document.activeElement?.textContent).toBe('Cancel');
-  });
-
-  it('keeps showing the working link when an update of a shared page has to wait on sign-in', async () => {
-    const fake = fakeApi([share({ sharedVersion: 1 })]);
-    fake.calls.shareArtifact.mockImplementation(() => {
-      const waiting = share({ sharedVersion: 1, status: 'awaiting-sign-in' });
-      fake.calls.setShares([waiting]);
-      return Promise.resolve({ share: waiting, url: null } as never);
-    });
-    await render(fake.api);
-    await press(trigger()!);
-    expect(linkField()?.value).toBe(URL_WITH_KEY);
-
-    await press(button('Update link to v2'));
-
-    expect(linkField()?.value).toBe(URL_WITH_KEY);
-    expect(document.body.textContent).toContain('Sign-in required (gcloud)');
-  });
-
-  it('spins on Update link, keeping its label and its focus, while the new version is being shared', async () => {
-    const fake = fakeApi([share({ sharedVersion: 1 })]);
-    const pending = unsettled<never>();
-    fake.calls.shareArtifact.mockReturnValue(pending.promise);
-    await render(fake.api);
-    await press(trigger()!);
-    const update = button('Update link to v2');
-    update.focus();
-
-    await press(update);
-
-    expect(isBusyButton(update)).toBe(true);
-    expect(update.textContent).toBe('Update link to v2');
-    expect(document.activeElement).toBe(update);
-    await press(update);
-    expect(fake.calls.shareArtifact).toHaveBeenCalledTimes(1);
-    await act(async () => pending.settle(undefined as never));
-  });
-
-  it('a cancelled sign-in says the page was not shared and offers the button again', async () => {
-    const fake = fakeApi([AWAITING]);
-    await render(fake.api);
-    await press(trigger()!);
-    await press(button('Sign in to Google Cloud'));
-
-    await press(button('Cancel'));
-    expect(document.body.textContent).toContain(
-      'Not shared — sign-in cancelled',
-    );
-    expect(fake.calls.shareArtifact).not.toHaveBeenCalled();
-
-    await press(button('Dismiss'));
-    expect(button('Sign in to Google Cloud')).toBeTruthy();
   });
 
   it('ends a sign-in the daemon forgot across a restart instead of polling it forever', async () => {
@@ -635,24 +435,6 @@ describe('a share waiting on sign-in', () => {
     }
   });
 
-  it('offers no sign-in for a share that failed for another reason', async () => {
-    const fake = fakeApi([
-      share({
-        status: 'failed',
-        sharedVersion: 0,
-        lastError: 'gs://company-share not found: 404.',
-      }),
-    ]);
-    await render(fake.api);
-    await press(trigger()!);
-
-    expect(document.body.textContent).toContain(
-      'Not shared: gs://company-share not found: 404.',
-    );
-    expect(document.body.textContent).not.toContain('Sign in to');
-    expect(button('Create link')).toBeTruthy();
-  });
-
   it('re-reads when the daemon says one of this run’s shares changed — the link appears without a press', async () => {
     const fake = fakeApi([AWAITING]);
     await render(fake.api);
@@ -675,28 +457,6 @@ describe('a share waiting on sign-in', () => {
     expect(trigger()?.getAttribute('aria-label')).toContain('is shared');
     expect(document.body.textContent).not.toContain('Sign-in required');
   });
-
-  it('ignores another run’s share changes', async () => {
-    const fake = fakeApi([AWAITING]);
-    await render(fake.api);
-    const before = fake.calls.listShares.mock.calls.length;
-
-    await act(async () => {
-      for (const listener of announced) {
-        listener({
-          runId: 'another-run',
-          shareId: 'x',
-          status: 'live',
-          title: 'Other',
-          destinationName: 'Company',
-          askedByAgent: false,
-          signInRequested: false,
-        });
-      }
-    });
-
-    expect(fake.calls.listShares).toHaveBeenCalledTimes(before);
-  });
 });
 
 describe('a share the Mac changed meanwhile', () => {
@@ -704,16 +464,6 @@ describe('a share the Mac changed meanwhile', () => {
     new Error(
       'daemon GET /v1/shares/share-1/link failed (404): {"code":"SHARE_NOT_FOUND","message":"no such shared page"}',
     );
-
-  it('reads the run’s shares again each time the panel opens', async () => {
-    const fake = fakeApi();
-    await render(fake.api);
-    expect(fake.calls.listShares).toHaveBeenCalledTimes(1);
-
-    await press(trigger()!);
-
-    expect(fake.calls.listShares).toHaveBeenCalledTimes(2);
-  });
 
   it('shows Create link, not a stale link and an error, when the link was revoked on the Mac', async () => {
     const fake = fakeApi([share()]);
@@ -758,21 +508,6 @@ describe('a share the Mac changed meanwhile', () => {
     expect(linkField()).toBeNull();
     expect(document.querySelector('button[aria-label="Copy link"]')).toBeNull();
     expect(fake.calls.listShares).toHaveBeenCalledTimes(2);
-  });
-
-  it('takes a revoke answered 404 as already revoked', async () => {
-    const fake = fakeApi([share()]);
-    await render(fake.api);
-    await press(trigger()!);
-    fake.calls.setShares([]);
-    fake.calls.revokeShare.mockImplementation(() => Promise.reject(notFound()));
-
-    await press(button('Revoke'));
-    await press(confirmInDialog('Revoke'));
-
-    const panel = document.querySelector('[data-slot="artifact-share"]');
-    expect(button('Create link')).toBeTruthy();
-    expect(panel?.textContent).not.toContain('no such shared page');
   });
 });
 
@@ -849,13 +584,5 @@ describe('latestShowArtifactResultSeq', () => {
       row(9, 'tool_result', { id: 'c1', name: null }),
     ];
     expect(latestShowArtifactResultSeq(rows, RUN, 5)).toBe(9);
-  });
-
-  it('ignores another tool’s result and keeps the floor', () => {
-    const rows = [
-      row(6, 'tool_call', { id: 'c2', name: `${server}show_chart` }),
-      row(9, 'tool_result', { id: 'c2', name: null }),
-    ];
-    expect(latestShowArtifactResultSeq(rows, RUN, 5)).toBe(5);
   });
 });

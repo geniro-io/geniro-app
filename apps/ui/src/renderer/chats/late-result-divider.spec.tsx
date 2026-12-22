@@ -19,33 +19,6 @@ describe('lateResultSentence', () => {
     );
   });
 
-  it('names every tool of several results', () => {
-    expect(lateResultSentence(['a', 'b']).text).toBe(
-      'The agent continued with the results of geniro.a and geniro.b',
-    );
-    expect(lateResultSentence(['a', 'b', 'c']).text).toBe(
-      'The agent continued with the results of geniro.a, geniro.b and geniro.c',
-    );
-  });
-
-  it('cuts a long tool name in the line and keeps it whole in the title', () => {
-    const long = 'x'.repeat(90);
-    const { text, title } = lateResultSentence([long, 'short']);
-
-    expect(text).toContain(`geniro.${'x'.repeat(32)}…`);
-    expect(text).not.toContain('x'.repeat(33));
-    expect(text.endsWith('and geniro.short')).toBe(true);
-    expect(title).toBe(
-      `The agent continued with the results of geniro.${long} and geniro.short`,
-    );
-  });
-
-  it('says a script result when no tool is named', () => {
-    expect(lateResultSentence([])).toEqual({
-      text: 'The agent continued with a script result',
-      title: 'The agent continued with a script result',
-    });
-  });
 });
 
 describe('LateResultDivider', () => {

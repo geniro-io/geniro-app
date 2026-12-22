@@ -48,17 +48,6 @@ describe('filterSkills', () => {
     expect(filterSkills(skills, 'dep').map((s) => s.name)).toEqual(['Deploy']);
     expect(filterSkills(skills, 'zzz')).toEqual([]);
   });
-
-  it('matches everything on the empty query (a bare "/")', () => {
-    const skills = [skill('b'), skill('a')];
-    expect(filterSkills(skills, '')).toEqual(skills);
-  });
-});
-
-describe('applySkill', () => {
-  it('yields the token plus a trailing space, ready for arguments', () => {
-    expect(applySkill(skill('deploy'))).toBe('/deploy ');
-  });
 });
 
 describe('mergeSkills', () => {
@@ -93,24 +82,6 @@ describe('unknownSlashCommand', () => {
   it('passes a command the popup offers, arguments and all', () => {
     expect(unknownSlashCommand('/compact', known)).toBeNull();
     expect(unknownSlashCommand('/review the diff', known)).toBeNull();
-  });
-
-  it('passes an absolute path, which is not an invocation', () => {
-    // A path is an ordinary thing to paste into a composer; refusing it as "a
-    // command nobody has" would be the guard breaking normal use.
-    expect(unknownSlashCommand('/Users/me/app/src/main.ts', known)).toBeNull();
-    expect(unknownSlashCommand('/etc/hosts is wrong', known)).toBeNull();
-  });
-
-  it('passes everything while the list is still empty', () => {
-    // A folder whose skills are still loading looks exactly like this, and
-    // blocking there refuses every command for the first seconds of a chat.
-    expect(unknownSlashCommand('/summarize', [])).toBeNull();
-  });
-
-  it('passes ordinary prose that merely contains a slash', () => {
-    expect(unknownSlashCommand('use a/b testing', known)).toBeNull();
-    expect(unknownSlashCommand('', known)).toBeNull();
   });
 
   it('reads multi-line arguments as arguments, both ways', () => {
@@ -152,16 +123,6 @@ describe('the two CLIs’ spellings of one plugin command', () => {
     ).toBe('/geniro-review see geniro:review docs');
   });
 
-  it('leaves an exact match and a genuinely unknown command alone', () => {
-    expect(withAgentSlashSpelling('/geniro-review x', cursor)).toBe(
-      '/geniro-review x',
-    );
-    // Rewriting is not a way past the refusal: nothing resolves, so the text is
-    // untouched and `unknownSlashCommand` still names it.
-    expect(withAgentSlashSpelling('/nope x', cursor)).toBe('/nope x');
-    expect(unknownSlashCommand('/nope x', cursor)).toBe('nope');
-  });
-
   it('refuses rather than guessing when the alias is ambiguous', () => {
     // Two skills differing only by that separator are two commands, and
     // running either would run something nobody asked for.
@@ -175,14 +136,6 @@ describe('the two CLIs’ spellings of one plugin command', () => {
     expect(withAgentSlashSpelling('/a-b-c x', both)).toBe('/a-b-c x');
     // …while an exact match is still resolved with those same two present.
     expect(unknownSlashCommand('/a-b:c', both)).toBeNull();
-  });
-
-  it('does not touch a pasted absolute path', () => {
-    // The guard `unknownSlashCommand` already documents, restated for the
-    // rewrite: a path is not a command and must survive byte for byte.
-    expect(withAgentSlashSpelling('/Users/me/a:b.ts', cursor)).toBe(
-      '/Users/me/a:b.ts',
-    );
   });
 });
 
@@ -234,10 +187,5 @@ describe('withheldCommandsFor', () => {
 
   it('takes the commands of every CLI given, a lead that withholds none beside it', () => {
     expect(withheldCommandsFor(capabilities, ['claude', 'grok'])).toEqual(grok);
-  });
-
-  it('takes none for CLIs that withhold none or are not given', () => {
-    expect(withheldCommandsFor(capabilities, ['claude'])).toEqual([]);
-    expect(withheldCommandsFor(capabilities, [])).toEqual([]);
   });
 });

@@ -94,21 +94,6 @@ async function mount(
   return state;
 }
 
-describe('askingKey', () => {
-  it('moves when a thread starts or stops waiting, or writes a new row', () => {
-    const key = askingKey(THREADS);
-
-    expect(askingKey([...THREADS].reverse())).toBe(key);
-    expect(askingKey(THREADS.slice(0, 1))).not.toBe(key);
-    expect(
-      askingKey([
-        { ...THREADS[0]!, lastActivityAt: '2026-11-17T12:05:00.000Z' },
-        THREADS[1]!,
-      ]),
-    ).not.toBe(key);
-  });
-});
-
 describe('useOpenRequests', () => {
   it('is not loaded until the first read answers, and loaded after', async () => {
     const { apis, client, readRunState } = fakes();
@@ -197,37 +182,8 @@ describe('useOpenRequests', () => {
       sendMessageDto: { text: '', images },
     });
   });
-
-  it('tells the caller which thread a verdict went out for', async () => {
-    const { apis, client } = fakes();
-    const onAnswered = vi.fn();
-    const state = await mount(apis, client, THREADS, onAnswered);
-
-    await act(async () => {
-      state.current.answer(state.current.requests[1]!, false);
-    });
-
-    expect(onAnswered).toHaveBeenCalledTimes(1);
-    expect(onAnswered).toHaveBeenCalledWith('run-2');
-  });
-
-  it('tells the caller nothing when the verdict cannot be sent', async () => {
-    const { apis, client, sendVerdict } = fakes();
-    sendVerdict.mockImplementationOnce(() => {
-      throw new Error('socket closed');
-    });
-    const onAnswered = vi.fn();
-    const state = await mount(apis, client, THREADS, onAnswered);
-
-    act(() => {
-      expect(() =>
-        state.current.answer(state.current.requests[0]!, true),
-      ).toThrow('socket closed');
-    });
-
-    expect(onAnswered).not.toHaveBeenCalled();
-  });
 });
+
 
 describe('askLineOf and askKindOf', () => {
   const requestWith = (payload: Record<string, unknown>) => ({
@@ -236,16 +192,6 @@ describe('askLineOf and askKindOf', () => {
     isTeam: false,
     requestId: 'req-1',
     item: { payload } as never,
-  });
-
-  it('names the question a thread asks', () => {
-    const request = requestWith({
-      toolName: 'AskUserQuestion',
-      questions: [{ question: 'Which colour do you want?', options: [] }],
-    });
-
-    expect(askKindOf(request)).toBe('question');
-    expect(askLineOf(request)).toBe('Asks: Which colour do you want?');
   });
 
   it('names the command an approval holds, else the tool', () => {

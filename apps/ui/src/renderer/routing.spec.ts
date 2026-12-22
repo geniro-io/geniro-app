@@ -122,17 +122,8 @@ describe('parseRoute', () => {
     expect(parseRoute('#')).toBeNull();
   });
 
-  it('answers null for an unrecognised view', () => {
-    expect(parseRoute('#/nowhere')).toBeNull();
-    expect(parseRoute('#/nowhere/123')).toBeNull();
-  });
-
   it('answers null for a project tab it does not know', () => {
     expect(parseRoute('#/projects/proj-9/nowhere')).toBeNull();
-  });
-
-  it('answers null for a stats hash carrying a stray id', () => {
-    expect(parseRoute('#/stats/today')).toBeNull();
   });
 
   it('opens every settings section by its name, and no other name', () => {

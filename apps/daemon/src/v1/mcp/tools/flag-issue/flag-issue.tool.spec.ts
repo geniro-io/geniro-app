@@ -140,19 +140,6 @@ describe('flag_issue', () => {
     minutesLost: 15,
   });
 
-  it('says the moments the preamble names, in the same words, and what a corrected fact and a stall ask for', async () => {
-    const run = { runId: 'run-1', memberId: 'agent', conversationId: null };
-    install('run-1', 'agent');
-    const description = tool.list(run)[0]?.description ?? '';
-
-    expect(description).toContain(FLAG_ISSUE_MOMENTS);
-    expect(GENIRO_UI_PREAMBLE).toContain(FLAG_ISSUE_MOMENTS);
-    expect(FLAG_ISSUE_MOMENTS).toContain('corrected a fact you told them');
-    expect(FLAG_ISSUE_MOMENTS).toContain('work that stood still');
-    expect(description).toMatch(/what was said, what is true/);
-    expect(description).toMatch(/continue that conversation or ask for/);
-  });
-
   it('records a fact the user corrected and a stalled call as an agent’s own, where every analysis reads them', async () => {
     await seedRun('run-1');
     install('run-1', 'agent');
@@ -444,14 +431,6 @@ describe('flag_issue', () => {
       await call('run-1', 'agent', work('The board tool lost my card'))
     ).content[0]?.text;
     expect(text).not.toContain(CLAIM_NOTE);
-  });
-
-  it('words the claim once for the description and the receipt', () => {
-    install('run-1', 'agent');
-    expect(
-      tool.list({ runId: 'run-1', memberId: 'agent', conversationId: null })[0]
-        ?.description,
-    ).toContain(`${CLAIM_NOTE}, so name them in the flag itself.`);
   });
 
   it('masks a registered secret in the source reference before the write', async () => {

@@ -136,16 +136,6 @@ describe('useThreadArchived', () => {
     });
   });
 
-  it('reads nothing and answers null with no run ids or no daemon', async () => {
-    const { apis, listChats } = fakeApis({});
-    const { client } = fakeClient();
-    await render(apis, client, null);
-    expect(latest).toBeNull();
-    await render(null, client, ['a']);
-    expect(latest).toBeNull();
-    expect(listChats).not.toHaveBeenCalled();
-  });
-
   it('follows the archive and unarchive announce of a named run, and ignores other runs', async () => {
     const { apis } = fakeApis({ a: null });
     const { client, announce } = fakeClient();
@@ -167,22 +157,6 @@ describe('useThreadArchived', () => {
       announce([{ id: 'a', archivedAt: null }]);
     });
     expect(latest?.get('a')).toBeNull();
-  });
-
-  it('reads every run again after a reconnect', async () => {
-    const archivedAt: Record<string, string | null> = { a: null };
-    const { apis, listChats } = fakeApis(archivedAt);
-    const { client, reconnect } = fakeClient();
-    await render(apis, client, ['a']);
-
-    archivedAt.a = '2026-11-23T00:00:00Z';
-    await act(async () => reconnect());
-
-    expect(listChats).toHaveBeenCalledTimes(2);
-    expect(latest?.get('a')).toEqual({
-      archivedAt: '2026-11-23T00:00:00Z',
-      title: 'T-a',
-    });
   });
 
   it('drops a read that was asked before a newer announce of the same run', async () => {

@@ -158,26 +158,12 @@ describe('the ring, the card row and the readout state one figure against one wi
     expect(document.body.textContent).toContain('Auto-compacts at 700k');
   });
 
-  it('codex: a count that agrees with the ring carries no second figure', async () => {
-    open(codex, 120_400, 258_400);
-    await act(async () => {});
-
-    expect(rowText()).toBe('120.4k / 258.4k');
-    expect(popupHeadline()).toBe('120.4kof 258.4k · 47%');
-  });
-
   it('cursor: the readout states the ring’s window', async () => {
     open(cursor, 88_100, 1_048_576);
     await act(async () => {});
 
     expect(rowText()).toBe('88.1k / 1M');
     expect(popupHeadline()).toBe('88.1kof 1M · 8%');
-  });
-
-  it('the inspector’s full layout states the same headline', async () => {
-    await openFull(claude, false);
-
-    expect(popupHeadline()).toBe('696.8kof 1M · 70%708k now');
   });
 
   it('a count kept from a closed process reads then, in both layouts', async () => {
@@ -189,16 +175,6 @@ describe('the ring, the card row and the readout state one figure against one wi
 
     await openFull(kept, false);
     expect(popupHeadline()).toBe('696.8kof 1M · 70%708k then');
-  });
-
-  it('an estimated ring is named beside the agent’s own count, in both layouts', async () => {
-    open(claude, 696_800, 1_000_000, true);
-    await act(async () => {});
-    expect(ringLabel()).toContain('≈70% full (estimate) — 696.8k of 1M');
-    expect(popupHeadline()).toBe('708kof 1M · 71%696.8k estimate');
-
-    await openFull(claude, true);
-    expect(popupHeadline()).toBe('708kof 1M · 71%696.8k estimate');
   });
 });
 

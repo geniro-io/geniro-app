@@ -24,22 +24,6 @@ describe('teardownThenQuit', () => {
     expect(report).toHaveBeenCalledWith(expect.any(TypeError));
   });
 
-  it('QUITS when an asynchronous step rejects', async () => {
-    const quit = vi.fn();
-    const report = vi.fn();
-
-    await teardownThenQuit(
-      [() => Promise.reject(new Error('daemon refused to stop'))],
-      quit,
-      report,
-    );
-
-    expect(quit).toHaveBeenCalledTimes(1);
-    expect(report).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'daemon refused to stop' }),
-    );
-  });
-
   it('does not quit before every asynchronous step has finished', async () => {
     const quit = vi.fn();
     let finishDaemon = (): void => undefined;

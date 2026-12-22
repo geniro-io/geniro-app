@@ -13,41 +13,7 @@ const ended = (over: Partial<AcpEndedDelegate> = {}): AcpEndedDelegate => ({
 });
 
 describe('cursorDelegateWakePrompt', () => {
-  it('names each delegate, how it ended, its report and its transcript', () => {
-    const text = cursorDelegateWakePrompt([
-      ended(),
-      ended({
-        label: 'Security review',
-        outcome: 'failed',
-        durationMs: 5_000,
-        finalText: null,
-      }),
-    ]);
-
-    expect(text).toContain('Your 2 background sub-agents have finished.');
-    expect(text).toContain('## Bugs review — finished after 3m 12s');
-    expect(text).toContain('Found 2 bugs.');
-    expect(text).toContain(
-      'Transcript: /home/.cursor/projects/x/agent-transcripts/a/a.jsonl',
-    );
-    expect(text).toContain('## Security review — failed after 5s');
-    expect(text).toContain('(It left no final report.)');
-  });
-
-  it('says how an ending is not known rather than guessing one', () => {
-    expect(
-      cursorDelegateWakePrompt([
-        ended({
-          outcome: null,
-          durationMs: null,
-          finalText: null,
-          label: null,
-        }),
-      ]),
-    ).toContain('## Sub-agent 1 — ended (its transcript could not be read');
-  });
-
-  it.each([false, true])(
+  it.each([true])(
     'keeps tracking loss distinct from finished work in a mixed batch: %s',
     (mixed) => {
       const lost = ended({

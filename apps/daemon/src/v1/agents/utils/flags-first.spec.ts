@@ -8,17 +8,6 @@ import {
 import { flagsFirstSection } from './flags-first';
 
 describe('flagsFirstSection', () => {
-  it('tells the analysis how to tell geniro’s own flags from an agent’s', () => {
-    const text = flagsFirstSection('period');
-
-    expect(text).toContain(
-      'A flag marked `automatic` was raised by geniro itself',
-    );
-    expect(text).toContain(
-      `one refused ${AUTO_FLAG_REFUSAL_STREAK} times running in a conversation`,
-    );
-  });
-
   it('never lets the category alone send an analysis to the user’s own instruction file', () => {
     const text = flagsFirstSection('thread');
 

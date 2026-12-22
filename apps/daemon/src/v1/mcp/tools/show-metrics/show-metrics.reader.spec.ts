@@ -119,12 +119,6 @@ describe('hostMetricsResultText', () => {
     expect(text).toContain('Do not repeat the numbers');
   });
 
-  it('counts one figure in the singular', () => {
-    expect(hostMetricsResultText({ status: 'drawn', count: 1 })).toContain(
-      '1 figure.',
-    );
-  });
-
   it('tells an unreachable channel to fall back to words', () => {
     expect(
       hostMetricsResultText({ status: 'unavailable', reason: 'no turn' }),

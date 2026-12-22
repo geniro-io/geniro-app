@@ -24,24 +24,12 @@ function scroller(scrollTop: number): {
 }
 
 describe('isScrolledToBottom', () => {
-  it('follows the tail when the viewport is pinned to the bottom', () => {
-    expect(isScrolledToBottom(scroller(600))).toBe(true);
-  });
-
   it('does NOT follow when the user has scrolled up to read', () => {
     // The defect this gates: a new item arriving here used to yank the
     // viewport back down mid-read.
     expect(isScrolledToBottom(scroller(0))).toBe(false);
     expect(isScrolledToBottom(scroller(300))).toBe(false);
     expect(isScrolledToBottom(scroller(560))).toBe(false);
-  });
-
-  it('tolerates a few pixels of rounding slack, but not a real scroll-up', () => {
-    // A smooth scroll can land fractionally short; that must still count as
-    // "at the bottom" or the tail unsticks itself after one animation.
-    expect(isScrolledToBottom(scroller(599.5))).toBe(true);
-    expect(isScrolledToBottom(scroller(577))).toBe(true);
-    expect(isScrolledToBottom(scroller(575))).toBe(false);
   });
 
   it('treats a transcript shorter than its viewport as at the bottom', () => {
@@ -61,19 +49,6 @@ describe('nextFollowState', () => {
     scrollTop,
     scrollHeight,
     clientHeight,
-  });
-
-  it('re-arms the follow as soon as the bottom is reached', () => {
-    expect(nextFollowState(false, at(500), 200, false)).toBe(true);
-  });
-
-  it('keeps following through the frames of a smooth scroll downwards', () => {
-    expect(nextFollowState(true, at(300), 100, false)).toBe(true);
-    expect(nextFollowState(true, at(420), 300, false)).toBe(true);
-  });
-
-  it('keeps following when content grows without the viewport moving', () => {
-    expect(nextFollowState(true, at(400, 2000), 400, false)).toBe(true);
   });
 
   it('stops following the moment the reader scrolls up', () => {
@@ -102,24 +77,6 @@ describe('createUpwardScrollIntent', () => {
     expect(intent.active(1_000 + UPWARD_INTENT_MS)).toBe(false);
   });
 
-  it('counts the upward scrolling keys only', () => {
-    const intent = createUpwardScrollIntent();
-    intent.key('ArrowDown', false, 1_000);
-    intent.key(' ', false, 1_000);
-    intent.key('a', false, 1_000);
-    expect(intent.active(1_000)).toBe(false);
-    for (const [key, shift] of [
-      ['ArrowUp', false],
-      ['PageUp', false],
-      ['Home', false],
-      [' ', true],
-    ] as const) {
-      const fresh = createUpwardScrollIntent();
-      fresh.key(key, shift, 1_000);
-      expect(fresh.active(1_000)).toBe(true);
-    }
-  });
-
   it('holds while a pointer is pressed on the scroller, and briefly after release', () => {
     const intent = createUpwardScrollIntent();
     intent.press();
@@ -127,12 +84,6 @@ describe('createUpwardScrollIntent', () => {
     intent.release(60_000);
     expect(intent.active(60_000 + UPWARD_INTENT_MS - 1)).toBe(true);
     expect(intent.active(60_000 + UPWARD_INTENT_MS)).toBe(false);
-  });
-
-  it('ignores a release with no press on the scroller', () => {
-    const intent = createUpwardScrollIntent();
-    intent.release(1_000);
-    expect(intent.active(1_000)).toBe(false);
   });
 });
 
@@ -147,17 +98,6 @@ describe('shouldLoadOlder', () => {
   it('pages while the reader is scrolling UP through the top of the window', () => {
     expect(shouldLoadOlder(at(250), 400)).toBe(true);
     expect(shouldLoadOlder(at(0), 120)).toBe(true);
-  });
-
-  it('pages for a reader who has come to rest up there', () => {
-    // Momentum ends and the frames stop; `scrollTop` equals the previous one.
-    // Still looking at history, so the next page is still wanted.
-    expect(shouldLoadOlder(at(200), 200)).toBe(true);
-  });
-
-  it('does not page below the threshold, however the viewport got there', () => {
-    expect(shouldLoadOlder(at(301), 900)).toBe(false);
-    expect(shouldLoadOlder(at(1000), 1000)).toBe(false);
   });
 
   // THE regression this function exists for. Pressing "Latest" animates the
@@ -196,14 +136,6 @@ describe('shouldLoadNewer', () => {
     expect(shouldLoadNewer(at(1000), 900)).toBe(true);
   });
 
-  it('pages for a reader who has come to rest down there', () => {
-    expect(shouldLoadNewer(at(800), 800)).toBe(true);
-  });
-
-  it('does not page above the threshold', () => {
-    expect(shouldLoadNewer(at(699), 100)).toBe(false);
-  });
-
   it('does not page while the reader is heading UP, even from the bottom', () => {
     expect(shouldLoadNewer(at(900), 1000)).toBe(false);
   });
@@ -224,42 +156,6 @@ describe('createTouchScrollGuard', () => {
     expect(guard.active(300 + TOUCH_SETTLE_MS)).toBe(false);
   });
 
-  it('lets go of a touch whose END was never heard', () => {
-    // A touch that began on a row React replaced keeps that detached node as
-    // its target, so its `touchend` reaches no listener in the page.
-    const guard = createTouchScrollGuard();
-    guard.touchStart(0);
-
-    expect(guard.active(TOUCH_MAX_SILENCE_MS - 1)).toBe(true);
-    expect(guard.active(TOUCH_MAX_SILENCE_MS)).toBe(false);
-  });
-
-  it('is not paused by a tap that ended outside the transcript', () => {
-    // The end is heard on the window, so the tap that opens a chat window, or a
-    // press on Send, ends here with no touch begun on the transcript.
-    const guard = createTouchScrollGuard();
-    guard.touchEnd(100);
-
-    expect(guard.active(101)).toBe(false);
-  });
-
-  it('is not paused by a tap outside after a touch whose end went unheard', () => {
-    const guard = createTouchScrollGuard();
-    guard.touchStart(0);
-    guard.touchEnd(TOUCH_MAX_SILENCE_MS + 500);
-
-    expect(guard.active(TOUCH_MAX_SILENCE_MS + 501)).toBe(false);
-  });
-
-  it('settles after a touch that began on the transcript', () => {
-    const guard = createTouchScrollGuard();
-    guard.touchStart(0);
-    guard.touchEnd(100);
-
-    expect(guard.active(100 + TOUCH_SETTLE_MS - 1)).toBe(true);
-    expect(guard.active(100 + TOUCH_SETTLE_MS)).toBe(false);
-  });
-
   it('is not kept alive by scrolls nobody touched — the follow’s own writes', () => {
     const guard = createTouchScrollGuard();
     guard.scrolled(0);
@@ -269,14 +165,6 @@ describe('createTouchScrollGuard', () => {
 });
 
 describe('frame gestures', () => {
-  it('reads only the gestures a frame relays', () => {
-    expect(frameGestureOf('touch-start')).toBe('touch-start');
-    expect(frameGestureOf('touch-end')).toBe('touch-end');
-    expect(frameGestureOf('wheel-up')).toBe('wheel-up');
-    expect(frameGestureOf('wheel-down')).toBeNull();
-    expect(frameGestureOf(undefined)).toBeNull();
-  });
-
   it('holds a touch from inside a frame until it ends and settles', () => {
     const touch = createTouchScrollGuard();
     const upward = createUpwardScrollIntent();

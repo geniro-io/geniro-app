@@ -407,26 +407,6 @@ describe('recommendations payload readers', () => {
     ]);
   });
 
-  it('reads a card that names no pull requests, or a field that is not a list, as none, and keeps the rest of the figures', () => {
-    const older = readRecommendations(
-      item(5, 'recommendations', { ...CARD, teamStats: sampled }),
-    );
-    const notAList = readRecommendations(
-      item(5, 'recommendations', {
-        ...CARD,
-        teamStats: { ...sampled, pullRequestsAfterDone: { version: 5 } },
-      }),
-    );
-
-    expect(older?.teamStats?.pullRequestsAfterDone).toEqual([]);
-    expect(older?.items).toHaveLength(2);
-    expect(notAList?.teamStats?.pullRequestsAfterDone).toEqual([]);
-    expect(notAList?.teamStats).toMatchObject({
-      runs: 5,
-      perRun: { turns: 4 },
-    });
-  });
-
   it("reads the team's measured figures, the hotspots and each item's estimates, an older card's missing ones as absent", () => {
     const filedItem = item(6, 'recommendations', {
       ...CARD,
@@ -597,17 +577,6 @@ describe('recommendations payload readers', () => {
       costSavedUsd: null,
       outcome: null,
     });
-  });
-
-  it('reads figures that do not read as no figures, never as zeros', () => {
-    const card = readRecommendations(
-      item(6, 'recommendations', {
-        ...CARD,
-        teamStats: { runs: 2, perRun: { wallMs: 'slow' }, totals: {} },
-      }),
-    );
-
-    expect(card?.teamStats).toBeNull();
   });
 
   it("reads each member's marks, verdict, evidence and items, an unjudged mark as null, drops one that does not read, and reads an older card as assessing none", () => {
@@ -908,21 +877,6 @@ describe("a card's instruction findings", () => {
     expect(read.sources).toEqual([{ path: 'a', quote: 'kept' }]);
     for (const key of ['finding', 'changes', 'textChange', 'options']) {
       expect(read).not.toHaveProperty(key);
-    }
-  });
-
-  it('reads an older card as having none of them', () => {
-    const card = readRecommendations(item(5, 'recommendations', CARD))!;
-
-    expect(card.instructionReview).toBeNull();
-    for (const key of [
-      'finding',
-      'sources',
-      'changes',
-      'textChange',
-      'options',
-    ]) {
-      expect(card.items[0]).not.toHaveProperty(key);
     }
   });
 

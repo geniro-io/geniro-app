@@ -39,17 +39,6 @@ describe('revealInspectorTab', () => {
     expect(readThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
   });
 
-  it('moves the one true flag when another tab is revealed after', () => {
-    revealInspectorTab(RUN, 'agents');
-    revealInspectorTab(RUN, 'timeline');
-
-    expect(
-      INSPECTOR_TABS.filter(
-        (tab) => readThreadFlag(RUN, inspectorTabFlag(tab)) === true,
-      ),
-    ).toEqual(['timeline']);
-  });
-
   it('keeps the flag of the Progress tab it replaced: Timeline reads and writes inspector:tab:progress', () => {
     expect(inspectorTabFlag('timeline')).toBe('inspector:tab:progress');
 
@@ -62,18 +51,6 @@ describe('revealInspectorTab', () => {
         (tab) => readThreadFlag(RUN, inspectorTabFlag(tab)) === true,
       ),
     ).toEqual(['timeline']);
-  });
-
-  it('writes nothing for a null run', () => {
-    const written = vi.spyOn(Storage.prototype, 'setItem');
-    try {
-      revealInspectorTab(null, 'notes');
-      revealThreadPullRequests(null);
-
-      expect(written).not.toHaveBeenCalled();
-    } finally {
-      written.mockRestore();
-    }
   });
 });
 

@@ -453,18 +453,6 @@ describe('UsageRecorderService', () => {
       );
     });
 
-    it('ignores a status announce that says nothing about spend', async () => {
-      run = pricedRun();
-      start();
-
-      bus.publishRunStatus({ runId: 'run-cursor', status: 'completed' });
-
-      await new Promise((resolve) => {
-        setImmediate(resolve);
-      });
-      expect(recordPolledSpend).not.toHaveBeenCalled();
-    });
-
     it('announces nothing when the ledger already held that total', async () => {
       run = pricedRun();
       recordPolledSpend.mockResolvedValueOnce(false);

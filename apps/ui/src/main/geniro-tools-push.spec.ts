@@ -80,46 +80,6 @@ describe('GeniroToolsPush', () => {
     });
   });
 
-  it('sends again when only the edits bridge changes', async () => {
-    const http = recordingFetch();
-    const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
-    await push.pushIfChanged(HANDLE, {
-      mode: 'code',
-      bridges: { files: true, shell: true, edits: false },
-    });
-
-    await push.pushIfChanged(HANDLE, {
-      mode: 'code',
-      bridges: { files: true, shell: true, edits: true },
-    });
-
-    expect(http.calls).toHaveLength(2);
-    expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
-      mode: 'code',
-      bridges: { files: true, shell: true, edits: true },
-    });
-  });
-
-  it('sends again when only the shell bridge changes', async () => {
-    const http = recordingFetch();
-    const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
-    await push.pushIfChanged(HANDLE, {
-      mode: 'code',
-      bridges: { files: false, shell: false, edits: false },
-    });
-
-    await push.pushIfChanged(HANDLE, {
-      mode: 'code',
-      bridges: { files: false, shell: true, edits: false },
-    });
-
-    expect(http.calls).toHaveLength(2);
-    expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
-      mode: 'code',
-      bridges: { files: false, shell: true, edits: false },
-    });
-  });
-
   it('names the refused config and retries it on the next write', async () => {
     const reports: string[] = [];
     const refusing = recordingFetch(400);

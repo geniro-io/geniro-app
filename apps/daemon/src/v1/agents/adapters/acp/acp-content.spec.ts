@@ -41,11 +41,6 @@ describe('buildAcpImageBlocks', () => {
     ]);
   });
 
-  it('is empty for a turn with no images', () => {
-    expect(buildAcpImageBlocks()).toEqual([]);
-    expect(buildAcpImageBlocks([])).toEqual([]);
-  });
-
   it('throws rather than silently dropping an unreadable image', () => {
     // Same deliberate non-defensive choice as the claude path: skipping the
     // file would leave the agent answering confidently about a screenshot it

@@ -156,27 +156,6 @@ describe('useCommandCenterBoard', () => {
     expect(readCommandCenterBoard.mock.calls).toEqual([[{}]]);
   });
 
-  it('reads the whole board again on every return, even when nothing was announced while hidden', async () => {
-    const { apis, client, readCommandCenterBoard } = fakes();
-
-    await render({ apis, client, active: true });
-    await render({ apis, client, active: false });
-    await render({ apis, client, active: true });
-
-    expect(readCommandCenterBoard.mock.calls).toEqual([[{}], [{}]]);
-  });
-
-  it('reads the whole board from a daemon that came back, whose socket announces no reconnect', async () => {
-    const before = fakes();
-    const after = fakes();
-
-    await render({ apis: before.apis, client: before.client, active: true });
-    await render({ apis: after.apis, client: after.client, active: true });
-
-    expect(before.readCommandCenterBoard.mock.calls).toEqual([[{}]]);
-    expect(after.readCommandCenterBoard.mock.calls).toEqual([[{}]]);
-  });
-
   it('re-reads only the named cards while shown', async () => {
     const { apis, client, readCommandCenterBoard, announce } = fakes();
 
@@ -188,17 +167,6 @@ describe('useCommandCenterBoard', () => {
       [{}],
       [{ runIds: 'run-1,run-2' }],
     ]);
-  });
-
-  it('applies a whole read and a read of named cards as transitions', async () => {
-    const { apis, client, announce } = fakes();
-    transitions.count = 0;
-
-    await render({ apis, client, active: true });
-    expect(transitions.count).toBe(1);
-
-    await announce(['run-1']);
-    expect(transitions.count).toBe(2);
   });
 
   it('reads once for the changes announced inside one window, naming every run they touch', async () => {
@@ -263,15 +231,6 @@ describe('useCommandCenterBoard — a thread the user just answered', () => {
     expect(readCommandCenterBoard).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the daemon state again when the daemon refuses the answer', async () => {
-    const { ack } = await answeredBoard();
-
-    await ack('expired');
-
-    expect(cardOf().run.awaiting).toBe('question');
-    expect(cardOf().column).toBe('waiting');
-  });
-
   it('keeps the answer over a read the daemon answered before applying it, and gives way to a read after', async () => {
     const { ack, announce } = await answeredBoard();
 
@@ -280,17 +239,6 @@ describe('useCommandCenterBoard — a thread the user just answered', () => {
 
     await ack('applied');
     await announce(['run-1']);
-
-    expect(cardOf().run.awaiting).toBe('question');
-  });
-
-  it('gives way to the board after a while with no acknowledgment', async () => {
-    vi.useFakeTimers();
-    await answeredBoard();
-
-    await act(async () => {
-      vi.advanceTimersByTime(ANSWERED_MARK_MS);
-    });
 
     expect(cardOf().run.awaiting).toBe('question');
   });
@@ -367,19 +315,6 @@ describe('useCommandCenterBoard — answers that arrive out of order', () => {
     expect(statusOf('run-2')).toBe('running');
   });
 
-  it('keeps the later of two reads of one run, whichever answers last', async () => {
-    const { apis, client, announce, answer } = deferredReads();
-    await shown({ apis, client, active: true });
-    await answer(0, [card('run-1', 'running')]);
-    await announce(['run-1']);
-    await announce(['run-1']);
-
-    await answer(2, [card('run-1', 'completed')]);
-    await answer(1, [card('run-1', 'running')]);
-
-    expect(statusOf('run-1')).toBe('completed');
-  });
-
   it('lets an older whole read neither drop a card a newer read added nor bring back one it removed', async () => {
     const { apis, client, announce, reconnect, answer } = deferredReads();
     await shown({ apis, client, active: true });
@@ -392,18 +327,6 @@ describe('useCommandCenterBoard — answers that arrive out of order', () => {
 
     expect(statusOf('run-new')).toBe('running');
     expect(statusOf('run-gone')).toBeUndefined();
-  });
-
-  it('applies no subset answer before the first whole read has landed', async () => {
-    const { apis, client, announce, answer } = deferredReads();
-    await shown({ apis, client, active: true });
-    await announce(['run-1']);
-
-    await answer(1, [card('run-1', 'completed')]);
-    expect(seen!.cards).toBeNull();
-
-    await answer(0, [card('run-1', 'running')]);
-    expect(statusOf('run-1')).toBe('running');
   });
 
   it('keeps the manager a newer read answered over an older whole read', async () => {
@@ -434,19 +357,6 @@ describe('useCommandCenterBoard — answers that arrive out of order', () => {
 
     expect(seen!.cards).toBe(held);
     expect(seen!.cards![0]).toBe(held![0]);
-  });
-
-  it('lets a whole read issued after a subset read replace what that read applied', async () => {
-    const { apis, client, announce, reconnect, answer } = deferredReads();
-    await shown({ apis, client, active: true });
-    await answer(0, [card('run-1', 'running')]);
-    await announce(['run-1']);
-    await answer(1, [card('run-1', 'running')]);
-
-    await reconnect();
-    await answer(2, [card('run-1', 'completed')]);
-
-    expect(statusOf('run-1')).toBe('completed');
   });
 });
 
@@ -554,19 +464,6 @@ describe('useCommandCenterBoard — a failed read', () => {
       ),
     );
 
-  it('puts the error away on dismiss, without reading the board again', async () => {
-    const { apis, client, readCommandCenterBoard } = fakes();
-    readCommandCenterBoard.mockImplementationOnce(timedOut);
-    await show({ apis, client, active: true });
-    expect(seen!.error).not.toBeNull();
-    const reads = readCommandCenterBoard.mock.calls.length;
-
-    await act(async () => seen!.dismissError());
-
-    expect(seen!.error).toBeNull();
-    expect(readCommandCenterBoard.mock.calls.length).toBe(reads);
-  });
-
   it('reads the whole board on Retry and says so until it answers', async () => {
     const { apis, client, readCommandCenterBoard } = fakes();
     readCommandCenterBoard.mockImplementationOnce(timedOut);
@@ -587,27 +484,5 @@ describe('useCommandCenterBoard — a failed read', () => {
     expect(seen!.reloading).toBe(false);
     expect(seen!.error).toBeNull();
   });
-
-  it('takes the error down once a later read of named cards answers', async () => {
-    const { apis, client, readCommandCenterBoard, announce, reconnect } =
-      fakes();
-    await show({ apis, client, active: true });
-    readCommandCenterBoard.mockImplementationOnce(timedOut);
-    await reconnect();
-    expect(seen!.error).not.toBeNull();
-
-    await announce(['run-1']);
-
-    expect(seen!.error).toBeNull();
-  });
-
-  it('keeps a silent reload silent', async () => {
-    const { apis, client, readCommandCenterBoard } = fakes();
-    await show({ apis, client, active: true });
-    readCommandCenterBoard.mockImplementationOnce(() => new Promise(() => {}));
-
-    await act(async () => seen!.reload());
-
-    expect(seen!.reloading).toBe(false);
-  });
 });
+

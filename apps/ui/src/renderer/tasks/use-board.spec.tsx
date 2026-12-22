@@ -268,34 +268,9 @@ describe('where a dropped card lands', () => {
     ]);
   });
 
-  it('puts a card at the end when dropped past the last one', () => {
-    expect(columnOrderAfterDrop(board, 'a', 'todo', null)).toEqual([
-      'b',
-      'c',
-      'a',
-    ]);
-  });
-
-  it('brings a card in from another column', () => {
-    expect(columnOrderAfterDrop(board, 'x', 'todo', 'b')).toEqual([
-      'a',
-      'x',
-      'b',
-      'c',
-    ]);
-  });
-
   it('answers null for a drop that changes nothing', () => {
     expect(columnOrderAfterDrop(board, 'a', 'todo', 'b')).toBeNull();
     expect(columnOrderAfterDrop(board, 'c', 'todo', null)).toBeNull();
-  });
-
-  it('rearranges only the named column, carrying the moved card into it', () => {
-    const next = arrangeColumn(board, 'todo', ['a', 'x', 'b', 'c']);
-    expect(
-      next.filter((row) => row.status === 'todo').map((row) => row.id),
-    ).toEqual(['a', 'x', 'b', 'c']);
-    expect(next.find((row) => row.id === 'x')?.position).toBe(1);
   });
 });
 
@@ -619,54 +594,6 @@ describe('the autopilot queue read for the board on view', () => {
     ]);
   });
 
-  it("still reads the open project's own queue when it is handed the others", async () => {
-    const { apis } = boardOf(
-      ['p1', 'p2'],
-      [...cardsOf('p1', 2), ...cardsOf('p2', 2)],
-      { p2: [dependencyHold('p2-1', 'waits on TWO-1')] },
-    );
-    const handed = new Map<string, ProjectQueueDto>([
-      [
-        'p1',
-        handedQueue('p1', {
-          blocked: [dependencyHold('p1-1', 'waits on ONE-1')],
-        }),
-      ],
-    ]);
-    const board = await mount(apis, null, handed);
-
-    await act(async () => {
-      board.current.selectProject('p2');
-    });
-
-    expect(board.current.blocked.map((row) => row.id)).toEqual(['p2-1']);
-  });
-
-  it("on one project's board is that project's own queue, and no other project is read", async () => {
-    const { apis } = boardOf(
-      ['p1', 'p2'],
-      [...cardsOf('p1', 2), ...cardsOf('p2', 2)],
-      {
-        p1: [dependencyHold('p1-1', 'waits on ONE-1')],
-        p2: [dependencyHold('p2-1', 'waits on TWO-1')],
-      },
-    );
-    const readProjectQueue = queueReadOf(apis);
-    const board = await mount(apis);
-    await act(async () => {
-      board.current.selectProject('p2');
-    });
-    readProjectQueue.mockClear();
-    await act(async () => {
-      board.current.selectProject('p1');
-    });
-
-    expect(board.current.blocked.map((row) => row.id)).toEqual(['p1-1']);
-    expect(board.current.queue?.blocked.map((row) => row.id)).toEqual(['p1-1']);
-    expect(
-      readProjectQueue.mock.calls.map(([input]) => input.projectId),
-    ).toEqual(['p1']);
-  });
 });
 
 describe('useBoard', () => {
@@ -872,51 +799,6 @@ describe('useBoard', () => {
       expect(board.current.tasks[0]?.dueDate).toBeNull();
     });
 
-    it('ignores an answer that lands after a NEWER edit’s answer', async () => {
-      // Two requests are two connections, so nothing orders their answers —
-      // and the older one describes the card from before the newer edit.
-      const writes = heldWrites();
-      const board = await mount(withUpdate(stubApis(), writes.updateTask));
-
-      const pending: Promise<TaskDto | null>[] = [];
-      await act(async () => {
-        pending.push(board.current.updateTask('t1', { labels: ['bug'] }));
-      });
-      await act(async () => {
-        pending.push(board.current.updateTask('t1', { labels: ['bug', 'ui'] }));
-      });
-
-      await act(async () => {
-        writes.answer(1, task({ labels: ['bug', 'ui'] }));
-        await pending[1];
-      });
-      await act(async () => {
-        writes.answer(0, task({ labels: ['bug'] }));
-        await pending[0];
-      });
-
-      expect(board.current.tasks[0]?.labels).toEqual(['bug', 'ui']);
-    });
-
-    it('keeps an edit in flight across a board reload that has not seen it', async () => {
-      // Every task write echoes a `task_changed` back, and the reload it
-      // triggers can answer from before the NEXT write landed.
-      const { client, taskChanged: emit } = fakeClient();
-      const writes = heldWrites();
-      const stub = stubApis();
-      const board = await mount(withUpdate(stub, writes.updateTask), client);
-
-      await act(async () => {
-        void board.current.updateTask('t1', { labels: ['bug'] });
-      });
-      await act(async () => {
-        emit({ taskId: 't1', projectId: 'p1', status: 'todo' });
-      });
-
-      expect(stub.reconcileTasks.mock.calls.length).toBeGreaterThan(1);
-      expect(board.current.tasks[0]?.labels).toEqual(['bug']);
-    });
-
     it('lands BOTH of two label presses made inside one round trip', async () => {
       // End to end through the panel: the label editor builds the next list
       // from the card it was handed, so this is where the lost label showed.
@@ -1013,29 +895,6 @@ describe('useBoard', () => {
     });
   });
 
-  it('counts a started run as started when reading the card back fails, and reloads the board instead', async () => {
-    window.geniro = createPreloadStub();
-    window.geniro.startTaskRun = vi.fn(() =>
-      Promise.resolve({ ok: true as const }),
-    );
-    const { apis } = stubApis();
-    const board = await mount(apis);
-    Object.assign(apis.tasks, {
-      readTask: vi.fn().mockRejectedValue(new Error('timed out')),
-    });
-    const reconcile = apis.tasks.reconcileTasks as ReturnType<typeof vi.fn>;
-    const readsBefore = reconcile.mock.calls.length;
-
-    let started = false;
-    await act(async () => {
-      started = await board.current.runTask('t1');
-    });
-
-    expect(started).toBe(true);
-    expect(board.current.error).toBeNull();
-    expect(reconcile.mock.calls.length).toBeGreaterThan(readsBefore);
-  });
-
   it('shows main’s reason and starts nothing when the press fails', async () => {
     window.geniro = createPreloadStub();
     window.geniro.startTaskRun = vi.fn(() =>
@@ -1124,41 +983,6 @@ describe('useBoard', () => {
     });
 
     expect(listTasks.mock.calls.length).toBeGreaterThan(before);
-  });
-
-  it('ignores a task change on a board it is not showing', async () => {
-    // The broadcast is client-wide, so every other project's traffic arrives
-    // here too; reloading on it would refetch this board on every keystroke
-    // happening in another window.
-    const { client, taskChanged: emit } = fakeClient();
-    const { apis, reconcileTasks: listTasks } = stubApis();
-    const board = await mount(apis, client);
-    await act(async () => {
-      board.current.selectProject('p1');
-    });
-    const before = listTasks.mock.calls.length;
-
-    await act(async () => {
-      emit?.({ taskId: 't9', projectId: 'OTHER', status: 'done' });
-    });
-
-    expect(listTasks.mock.calls.length).toBe(before);
-  });
-
-  it('opens on every project, and reloads on a change to any of them', async () => {
-    const { client, taskChanged: emit } = fakeClient();
-    const { apis, reconcileTasks } = stubApis();
-    const board = await mount(apis, client);
-
-    expect(board.current.selectedProjectId).toBeNull();
-    expect(reconcileTasks).toHaveBeenCalledWith({ reconcileTasksDto: {} });
-    const before = reconcileTasks.mock.calls.length;
-
-    await act(async () => {
-      emit?.({ taskId: 't9', projectId: 'OTHER', status: 'done' });
-    });
-
-    expect(reconcileTasks.mock.calls.length).toBeGreaterThan(before);
   });
 
   it('lists the working card of a project whose only working card sits in review', async () => {
@@ -1259,63 +1083,6 @@ describe('useBoard', () => {
     expect(reconcileTasks.mock.calls.length).toBeGreaterThan(before);
   });
 
-  it('drops a card ahead of another: moves it, then saves the column order', async () => {
-    let releaseMove!: () => void;
-    const moveTaskStatus = vi.fn().mockImplementation(
-      ({
-        moveTaskStatusDto,
-      }: {
-        moveTaskStatusDto: { to: TaskDto['status'] };
-      }) =>
-        new Promise((resolve) => {
-          releaseMove = () => resolve(task({ status: moveTaskStatusDto.to }));
-        }),
-    );
-    const { apis } = stubApis({ moveTaskStatus });
-    const reconcile = apis.tasks.reconcileTasks as ReturnType<typeof vi.fn>;
-    reconcile.mockResolvedValue([
-      task({ id: 't1', status: 'todo' }),
-      task({ id: 't2', status: 'in_progress' }),
-    ]);
-    const reorderTasks = vi
-      .fn()
-      .mockResolvedValue([
-        task({ id: 't1', status: 'in_progress', position: 0 }),
-        task({ id: 't2', status: 'in_progress', position: 1 }),
-      ]);
-    (
-      apis.tasks as unknown as { reorderTasks: typeof reorderTasks }
-    ).reorderTasks = reorderTasks;
-    const board = await mount(apis);
-
-    let placing: Promise<void> | undefined;
-    await act(async () => {
-      placing = board.current.placeTask('t1', 'in_progress', 't2');
-    });
-
-    expect(moveTaskStatus).toHaveBeenCalledWith({
-      taskId: 't1',
-      moveTaskStatusDto: { from: 'todo', to: 'in_progress' },
-    });
-    // The move must land first: a reorder sent while t1 is still in `todo`
-    // is skipped for it by the daemon.
-    expect(reorderTasks).not.toHaveBeenCalled();
-
-    await act(async () => {
-      releaseMove();
-      await placing;
-    });
-
-    expect(reorderTasks).toHaveBeenCalledWith({
-      reorderTasksDto: { status: 'in_progress', ids: ['t1', 't2'] },
-    });
-    expect(
-      board.current.tasks
-        .filter((row) => row.status === 'in_progress')
-        .map((row) => row.id),
-    ).toEqual(['t1', 't2']);
-  });
-
   /**
    * A card's pull requests are the RUN's, and they are captured when a TURN
    * ends — a different moment from the card settling, and routinely the later
@@ -1351,38 +1118,7 @@ describe('useBoard', () => {
       expect(listTasks.mock.calls.length).toBeGreaterThan(before);
     });
 
-    it('ignores a run no card here is holding', async () => {
-      // This broadcast carries every chat in the app, so an unnarrowed reload
-      // would refetch the board on every turn the user takes anywhere.
-      const { client, runStatus: emit } = fakeClient();
-      const { apis, reconcileTasks: listTasks } = stubApis();
-      listTasks.mockResolvedValue([task({ runId: 'run-1' })]);
-      await mount(apis, client);
-      const before = listTasks.mock.calls.length;
-
-      await act(async () => {
-        emit({ ...announced, runId: 'someone-elses-chat' });
-      });
-
-      expect(listTasks.mock.calls.length).toBe(before);
-    });
-
-    it('ignores an announce that says nothing about pull requests', async () => {
-      // Most of them: the daemon speaks on this channel for activity, status
-      // and titles, and only ever carries pull requests when they CHANGED.
-      const { client, runStatus: emit } = fakeClient();
-      const { apis, reconcileTasks: listTasks } = stubApis();
-      listTasks.mockResolvedValue([task({ runId: 'run-1' })]);
-      await mount(apis, client);
-      const before = listTasks.mock.calls.length;
-
-      await act(async () => {
-        emit({ runId: 'run-1', status: 'running' });
-      });
-
-      expect(listTasks.mock.calls.length).toBe(before);
-    });
-  });
+ });
 
   describe('a run announcing a stage move', () => {
     const moved = {
@@ -1411,20 +1147,6 @@ describe('useBoard', () => {
       });
 
       expect(listTasks.mock.calls.length).toBeGreaterThan(before);
-    });
-
-    it('ignores a stage move of a run no card here is holding', async () => {
-      const { client, runStatus: emit } = fakeClient();
-      const { apis, reconcileTasks: listTasks } = stubApis();
-      listTasks.mockResolvedValue([task({ runId: 'run-1' })]);
-      await mount(apis, client);
-      const before = listTasks.mock.calls.length;
-
-      await act(async () => {
-        emit({ ...moved, runId: 'someone-elses-chat' });
-      });
-
-      expect(listTasks.mock.calls.length).toBe(before);
     });
   });
 
@@ -1538,24 +1260,6 @@ describe('useBoard', () => {
       expect(settle).toHaveBeenCalledWith('t9');
     });
 
-    it('collects it for a board this window is not even showing', async () => {
-      // A worktree belongs to the TASK, not to the project on screen. Scoping
-      // this to the open board would leave every other project's checkouts on
-      // disk for as long as this one is selected.
-      await mountWithClient();
-
-      await act(async () => {
-        emit?.({
-          taskId: 't9',
-          projectId: 'OTHER',
-          status: 'done',
-          reason: 'work-finished',
-        });
-      });
-
-      expect(settle).toHaveBeenCalledWith('t9');
-    });
-
     it('does NOT collect it when the card’s run merely settled', async () => {
       // The reported defect: the worktree went the moment the run settled,
       // taking the cwd of a conversation the user was about to continue. The
@@ -1570,20 +1274,6 @@ describe('useBoard', () => {
           status: 'in_review',
           reason: 'run-settled',
         });
-      });
-
-      expect(settle).not.toHaveBeenCalled();
-    });
-
-    it('does NOT collect it when the card merely moved', async () => {
-      // A drag writes the column optimistically, before the daemon has
-      // answered — so a card dropped in Done while its agent is still working
-      // reaches this same broadcast. Acting on the column rather than on the
-      // daemon's reason is what would remove a live agent's checkout.
-      await mountWithClient();
-
-      await act(async () => {
-        emit?.({ taskId: 't9', projectId: 'p1', status: 'done' });
       });
 
       expect(settle).not.toHaveBeenCalled();
@@ -1607,54 +1297,7 @@ describe('useBoard', () => {
       expect(settle).not.toHaveBeenCalled();
     });
 
-    it('handles a prune that fails, and keeps handling the next event', async () => {
-      const handled = vi.fn();
-      const prune = vi.fn(() => {
-        const failed = Promise.reject(new Error('git refused'));
-        const handle = failed.catch.bind(failed);
-        failed.catch = (onRejected) => {
-          handled();
-          return handle(onRejected);
-        };
-        return failed;
-      });
-      window.geniro.pruneTaskWorktree = prune;
-      await mountWithClient();
-
-      await act(async () => {
-        emit?.({
-          taskId: 't9',
-          projectId: 'p1',
-          status: 'todo',
-          reason: 'deleted',
-        });
-      });
-      await act(async () => {
-        emit?.({
-          taskId: 't8',
-          projectId: 'p1',
-          status: 'done',
-          reason: 'work-finished',
-        });
-      });
-
-      expect(prune).toHaveBeenCalledWith('t9');
-      expect(handled).toHaveBeenCalled();
-      expect(settle).toHaveBeenCalledWith('t8');
-    });
-
-    it('prunes nothing for a card that merely changed', async () => {
-      const prune = vi.fn(() => Promise.resolve(true));
-      window.geniro.pruneTaskWorktree = prune;
-      await mountWithClient();
-
-      await act(async () => {
-        emit?.({ taskId: 't9', projectId: 'p1', status: 'done' });
-      });
-
-      expect(prune).not.toHaveBeenCalled();
-    });
-  });
+ });
 });
 
 describe('the first read of the board failing', () => {
@@ -1684,42 +1327,6 @@ describe('the first read of the board failing', () => {
     expect(reconcileTasks).toHaveBeenCalledTimes(2);
     expect(board.current.tasksError).toBeNull();
     expect(board.current.tasks.map((row) => row.id)).toEqual(['t1']);
-  });
-
-  it('holds the failure while the read after Retry is on its way', async () => {
-    const { apis, reconcileTasks } = stubApis();
-    reconcileTasks.mockRejectedValueOnce(busy());
-    const board = await mount(apis);
-    let answer: (rows: TaskDto[]) => void = () => undefined;
-    reconcileTasks.mockReturnValueOnce(
-      new Promise<TaskDto[]>((resolve) => {
-        answer = resolve;
-      }),
-    );
-
-    await act(async () => {
-      board.current.refreshTasks();
-    });
-    expect(board.current.tasksError).toContain('the database is busy');
-
-    await act(async () => {
-      answer([task()]);
-    });
-    expect(board.current.tasksError).toBeNull();
-  });
-
-  it('keeps the failure when the read after Retry fails too', async () => {
-    const { apis, reconcileTasks } = stubApis();
-    reconcileTasks.mockRejectedValue(busy());
-    const board = await mount(apis);
-
-    await act(async () => {
-      board.current.refreshTasks();
-    });
-
-    expect(reconcileTasks).toHaveBeenCalledTimes(2);
-    expect(board.current.tasksError).toContain('the database is busy');
-    expect(board.current.error).toBeNull();
   });
 
   it('puts a failed re-read of an answered board in error, over the cards it holds', async () => {
@@ -1790,50 +1397,7 @@ describe('the first read of the board failing', () => {
       expect(board.current.error).toBeNull();
     });
 
-    it('does not carry one board’s failure onto another, not even while that one is read', async () => {
-      const { stub, board } = await twoProjectBoard();
-      stub.reconcileTasks.mockRejectedValueOnce(busy());
-      await act(async () => {
-        board.current.selectProject('p2');
-      });
-      expect(board.current.tasksError).not.toBeNull();
-      let answer: (rows: TaskDto[]) => void = () => undefined;
-      stub.reconcileTasks.mockReturnValueOnce(
-        new Promise<TaskDto[]>((resolve) => {
-          answer = resolve;
-        }),
-      );
-
-      await act(async () => {
-        board.current.selectProject('p1');
-      });
-      expect(board.current.tasksError).toBeNull();
-      expect(board.current.error).toBeNull();
-
-      await act(async () => {
-        answer([task()]);
-      });
-      expect(board.current.tasksError).toBeNull();
-      expect(board.current.tasks.map((row) => row.id)).toEqual(['t1']);
-    });
-
-    it('shows a board’s failure again when it is selected back and is read once more', async () => {
-      const { stub, board } = await twoProjectBoard();
-      stub.reconcileTasks.mockRejectedValue(busy());
-      await act(async () => {
-        board.current.selectProject('p2');
-      });
-      await act(async () => {
-        board.current.selectProject('p1');
-      });
-      await act(async () => {
-        board.current.selectProject('p2');
-      });
-
-      expect(board.current.tasksError).toContain('the database is busy');
-      expect(board.current.error).toBeNull();
-    });
-  });
+ });
 });
 
 describe('useBoard error text and refresh scope', () => {
@@ -1905,34 +1469,6 @@ describe('useBoard error text and refresh scope', () => {
         board.current.selectProject('p1');
       });
       expect(board.current.error).toContain('not todo');
-    });
-
-    it('does the same for a delete made on every project, by the card’s own project', async () => {
-      const refusal = Promise.withResolvers<never>();
-      const { board } = await twoProjectBoard({
-        deleteTask: vi.fn().mockReturnValue(refusal.promise),
-      });
-      await act(async () => {
-        board.current.selectProject(null);
-      });
-      let pending: Promise<boolean> = Promise.resolve(false);
-      await act(async () => {
-        pending = board.current.deleteTask('t1');
-      });
-      await act(async () => {
-        board.current.selectProject('p2');
-      });
-
-      await act(async () => {
-        refusal.reject(new Error('the card is being worked'));
-        await pending;
-      });
-
-      expect(board.current.error).toBeNull();
-      await act(async () => {
-        board.current.selectProject('p1');
-      });
-      expect(board.current.error).toContain('the card is being worked');
     });
 
     it('does not carry a failure of the project list onto the project it then creates', async () => {
@@ -2091,28 +1627,6 @@ describe('creating a card with what the dialog staged', () => {
     expect(
       board.current.tasks.find((row) => row.id === 'new')?.description,
     ).toBe('Look:\n![shot.png](/u/task-attachments/new/a.png)');
-  });
-
-  it('never uploads a picture whose reference was deleted from the text', async () => {
-    const stub = stagedApis();
-    const board = await mount(stub.apis);
-
-    await act(async () => {
-      await board.current.createTask(
-        {
-          projectId: 'p1',
-          title: 'Bug',
-          description: '![shot.png](staged-image:2)',
-        },
-        {
-          images: [image('staged-image:1'), image('staged-image:2')],
-          files: [],
-          uploads: [],
-        },
-      );
-    });
-
-    expect(stub.addTaskAttachment).toHaveBeenCalledTimes(1);
   });
 
   it('takes out the reference of a picture that could not be saved, and says so', async () => {

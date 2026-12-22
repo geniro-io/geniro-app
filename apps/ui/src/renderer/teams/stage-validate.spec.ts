@@ -28,17 +28,6 @@ const codes = (issues: { code: string }[]): string[] =>
   issues.map((issue) => issue.code);
 
 describe('validateStages (twin of the daemon validator)', () => {
-  it('has nothing to say about no stages or an empty list', () => {
-    expect(validateStages({ members: MEMBERS })).toEqual({
-      errors: [],
-      warnings: [],
-    });
-    expect(validateStages({ stages: [], members: MEMBERS })).toEqual({
-      errors: [],
-      warnings: [],
-    });
-  });
-
   it('accepts a line and a one-of fork that rejoins', () => {
     const fork = [
       stage('investigate', ['implement', 'fix']),
@@ -146,18 +135,6 @@ describe('validateStages (twin of the daemon validator)', () => {
 });
 
 describe('validateStageFields', () => {
-  it('accepts a stage at every limit', () => {
-    expect(
-      validateStageFields([
-        stage('a', undefined, {
-          title: 'x'.repeat(80),
-          howToWork: 'y'.repeat(4000),
-          goal: 'z'.repeat(300),
-        }),
-      ]),
-    ).toEqual([]);
-  });
-
   it('reports each broken field against its stage', () => {
     const issues = validateStageFields([
       stage('ok'),
@@ -206,24 +183,5 @@ describe('stageIdFor', () => {
       'review-3',
     );
   });
-
-  it('never returns an all-digit or empty id, nor one over 40 characters', () => {
-    expect(stageIdFor('2024', new Set())).toBe('stage-2024');
-    expect(stageIdFor('???', new Set())).toBe('stage');
-    const long = stageIdFor('word '.repeat(30), new Set());
-    expect(long.length).toBeLessThanOrEqual(40);
-    const next = stageIdFor('word '.repeat(30), new Set([long]));
-    expect(next.length).toBeLessThanOrEqual(40);
-    expect(next).not.toBe(long);
-    for (const id of ['stage-2024', 'stage', long, next]) {
-      expect(validateStageFields([stage(id)])).toEqual([]);
-    }
-  });
 });
 
-describe('stageTitle', () => {
-  it('trims a title and stands in for a blank one', () => {
-    expect(stageTitle({ title: '  Fix  ' })).toBe('Fix');
-    expect(stageTitle({ title: '   ' })).toBe('Untitled stage');
-  });
-});

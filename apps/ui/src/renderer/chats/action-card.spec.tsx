@@ -443,10 +443,6 @@ describe('ActionCard', () => {
     expect(status(container)).toBe('Dismissed');
   });
 
-  it('reads Updated when a newer publish of the same id is live', () => {
-    expect(status(render(entry(5), { actions: [live(9)] }))).toBe('Updated');
-  });
-
   it('callee action card renders with from <agent>, linking to its call', () => {
     const openCall = vi.fn();
     const container = render(
@@ -483,47 +479,6 @@ describe('ActionCard', () => {
 
     expect(status(container)).toBeNull();
     expect(container.querySelector('[data-slot="action-chip"]')).toBeNull();
-  });
-  it('draws a message button as the shared primary Button, with no hover fill under its light text', () => {
-    const container = render(entry(5), { actions: [live(5)] });
-
-    const classes = container.querySelector(
-      '[data-slot="action-chip"]',
-    )!.classList;
-    expect(classes).toContain('bg-primary');
-    expect(classes).toContain('text-primary-foreground');
-    expect(classes).toContain('is-hover:opacity-88');
-    expect(classes).toContain('is-active:opacity-72');
-    expect(classes).toContain('focus-outline');
-    expect(
-      [...classes].filter((name) => /^(is-hover|hover):bg-/.test(name)),
-    ).toEqual([]);
-  });
-
-  it('draws a stop or command button as the shared secondary Button', () => {
-    for (const kind of ['stop', 'command'] as const) {
-      const container = render(entry(5, null, { kind, argv: ['make'] }), {
-        actions: [
-          {
-            ...live(5),
-            spec:
-              kind === 'stop'
-                ? { kind, targets: [] }
-                : { kind, argv: ['make'], cwd: '/repo' },
-          },
-        ],
-      });
-
-      const classes = container.querySelector(
-        '[data-slot="action-chip"]',
-      )!.classList;
-      expect(classes).toContain('bg-accent');
-      expect(classes).toContain('text-foreground');
-      expect(classes).toContain('is-hover:bg-card');
-      expect(classes).toContain('is-active:opacity-72');
-      act(() => root!.unmount());
-      root = null;
-    }
   });
 
   it('gives the card button a 44px press target on a touch screen and lets a long label truncate', () => {

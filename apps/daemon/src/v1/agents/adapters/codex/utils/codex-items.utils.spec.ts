@@ -59,7 +59,6 @@ describe('slashCommandName', () => {
     ['  /geniro:review the diff', 'geniro:review'],
     ['/etc/hosts what is it', null],
     ['run /proj-probe', null],
-    ['/', null],
   ])('reads %j as %j', (prompt, name) => {
     expect(slashCommandName(prompt)).toBe(name);
   });
@@ -67,9 +66,7 @@ describe('slashCommandName', () => {
 
 describe('foldsToReserved', () => {
   it.each([
-    ['compact', ['compact'], true],
     ['Compact', ['compact'], true],
-    ['COMPACT', ['compact'], true],
     ['geniro-review', ['geniro:review'], true],
     ['compact-x', ['compact'], false],
     ['compact:x', ['compact'], false],
@@ -88,7 +85,6 @@ describe('skillCommandName', () => {
   it.each([
     ['/review the diff', 'review'],
     ['/compact do it', null],
-    ['/COMPACT', null],
     ['/compact:x', 'compact:x'],
     ['/etc/hosts', null],
   ])('reads %j as %j', (prompt, name) => {

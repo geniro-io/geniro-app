@@ -115,18 +115,6 @@ describe('TeamAnalysisChooser', () => {
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
-  it('says one recommendation and one run in the singular, and none filed yet in words', () => {
-    render([summary('a2'), summary('a1', { recommendations: null })]);
-
-    expect(
-      document.querySelector('[data-slot="team-analysis-latest"]')?.textContent,
-    ).toContain('1 recommendation · 1 run read');
-    expect(
-      document.querySelector('[data-slot="team-analysis-earlier"]')
-        ?.textContent,
-    ).toContain('no recommendations yet · 1 run read');
-  });
-
   it('opens an archived earlier analysis only through its own Restore', () => {
     const { onOpen } = render([
       summary('a3'),

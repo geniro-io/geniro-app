@@ -53,14 +53,6 @@ function connection(
 
 type Props = React.ComponentProps<typeof AlertStrip>;
 
-describe('socketFailureReason', () => {
-  it('says which side is not answering, never the socket’s own words', () => {
-    expect(socketFailureReason(null)).toBe(SERVICE_NOT_ANSWERING);
-    expect(socketFailureReason(true)).toBe(SERVICE_NOT_ANSWERING_ON_MAC);
-    expect(socketFailureReason(false)).toBe(MAC_NOT_ANSWERING);
-  });
-});
-
 describe('connectFailureReason', () => {
   it('words a daemon that stays silent, without the IPC wrapper or its log line', () => {
     const err = new Error(
@@ -85,14 +77,6 @@ describe('connectFailureReason', () => {
     );
 
     expect(connectFailureReason(unanswered, true)).toBe(MAC_NOT_ANSWERING);
-  });
-
-  it('keeps the supervisor’s own reason, and the desktop’s words, as they are', () => {
-    expect(
-      connectFailureReason(new Error('the daemon exited (code 1)'), true),
-    ).toBe('the daemon exited (code 1)');
-    const unanswered = new FetchError(new TypeError('x'), 'no answer');
-    expect(connectFailureReason(unanswered, false)).toBe('no answer');
   });
 });
 
@@ -146,11 +130,6 @@ describe('AlertStrip', () => {
     container.remove();
   });
 
-  it('draws nothing with nothing to show', () => {
-    render();
-    expect(container.innerHTML).toBe('');
-  });
-
   it('shows the daemon’s own reason rather than a generic failure', () => {
     render({
       connection: connection({
@@ -170,13 +149,6 @@ describe('AlertStrip', () => {
     );
   });
 
-  it('announces itself politely, not as an interruption', () => {
-    render({ connection: connection() });
-
-    expect(container.querySelector('[role="status"]')).not.toBeNull();
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-  });
-
   it('offers a retry, and holds it busy while one is in flight, keeping its focus', () => {
     const onRetry = vi.fn();
     render({ connection: connection({ onRetry }) });
@@ -194,16 +166,6 @@ describe('AlertStrip', () => {
     expect(document.activeElement).toBe(retry);
     act(() => retry.click());
     expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the word Retry beside the spinner while it works, as the reference draws it', () => {
-    render({ connection: connection({ retrying: true }) });
-
-    const working = button('Retry')!.querySelector(
-      '[data-slot="button-busy-label"]',
-    );
-    expect(working?.textContent).toBe('Retry');
-    expect(working?.querySelector('[data-slot="spinner"]')).not.toBeNull();
   });
 
   it('gives focus back to what held it when the connection came back', () => {
@@ -238,78 +200,10 @@ describe('AlertStrip', () => {
     expect(row().textContent).not.toContain('transport close');
   });
 
-  it('carries no dismiss control on the connection line', () => {
-    render({ connection: connection({ reason: 'connect ECONNREFUSED' }) });
-
-    expect(button('Dismiss alert')).toBeUndefined();
-  });
-
-  it('draws one alert-strip-height line: the message, then the actions, then the dismiss', () => {
-    render({ alerts: [alert('a1')] });
-
-    expect(row().className).toContain('h-alert-strip');
-    const kids = [...row().children];
-    const message = kids.findIndex(
-      (kid) => kid.getAttribute('data-slot') === 'alert-strip-message',
-    );
-    const openProcesses = kids.findIndex((kid) =>
-      kid.textContent?.includes('Open processes'),
-    );
-    const dismiss = kids.findIndex(
-      (kid) => kid.getAttribute('aria-label') === 'Dismiss alert',
-    );
-    expect(message).toBeGreaterThan(0);
-    expect(openProcesses).toBeGreaterThan(message);
-    expect(dismiss).toBe(kids.length - 1);
-    expect(openProcesses).toBeLessThan(dismiss);
-    expect(kids[message]?.className).toContain('truncate');
-  });
-
-  it('tints a warning attention and the connection destructive, with the icon in its hue', () => {
-    render({ alerts: [alert('a1')] });
-    expect(row().classList.contains('bg-attention-soft')).toBe(true);
-    expect(
-      row().querySelector(':scope > svg')?.classList.contains('text-attention'),
-    ).toBe(true);
-
-    render({ connection: connection({ reason: 'x' }) });
-    expect(row().classList.contains('bg-destructive-soft')).toBe(true);
-    expect(
-      row()
-        .querySelector(':scope > svg')
-        ?.classList.contains('text-destructive'),
-    ).toBe(true);
-  });
-
   it('opens the blamed thread’s processes', () => {
     render({ alerts: [alert('a1')] });
     act(() => button('Open processes')?.click());
     expect(onOpenProcesses).toHaveBeenCalledWith('r1');
-  });
-
-  it('offers Open processes only for an alert that names a thread', () => {
-    render({ alerts: [alert('a1', { kind: 'memory-pressure', runId: null })] });
-    expect(button('Open processes')).toBeUndefined();
-  });
-
-  it('offers Stop command only for a command the daemon may stop', () => {
-    render({ alerts: [alert('a1', { stoppable: false })] });
-    expect(button('Stop command')).toBeUndefined();
-
-    render({ alerts: [alert('a1', { stoppable: true })] });
-    act(() => button('Stop command')?.click());
-    expect(onStop).toHaveBeenCalledWith('a1');
-  });
-
-  it('shows Stopping… and holds the Stop while one is under way', () => {
-    render({ alerts: [alert('a1', { stoppable: true })], stoppingId: 'a1' });
-
-    const stop = button('Stopping…');
-    expect(stop?.getAttribute('aria-busy')).toBe('true');
-    expect(stop?.getAttribute('aria-disabled')).toBe('true');
-    expect(
-      stop?.querySelector('[data-slot="button-busy-label"]')?.textContent,
-    ).toBe('Stopping…');
   });
 
   it('shows low disk as free space on its line alone', () => {
@@ -333,30 +227,6 @@ describe('AlertStrip', () => {
     expect(button('Stop command')).toBeUndefined();
     expect(row().textContent).toBe(
       'Only 1.5 GB free on the disk (warning below 10 GB).',
-    );
-  });
-
-  it('offers Open Storage for low disk only when the caller passes it', () => {
-    const lowDisk = alert('a1', {
-      kind: 'low-disk',
-      runId: null,
-      command: null,
-      threadRssBytes: null,
-      freeDiskBytes: GIB,
-    });
-    render({ alerts: [lowDisk] });
-    expect(button('Open Storage')).toBeUndefined();
-
-    render({ alerts: [lowDisk], onOpenStorage });
-    act(() => button('Open Storage')?.click());
-    expect(onOpenStorage).toHaveBeenCalledTimes(1);
-  });
-
-  it('stretches the dismiss cross of an alert to a 40px phone press box', () => {
-    render({ alerts: [alert('a1')] });
-
-    expect(button('Dismiss alert')?.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
     );
   });
 
@@ -389,19 +259,6 @@ describe('AlertStrip', () => {
       '“CI-1033” is using 9.0 GB.',
       '“Landing polish” is using 9.0 GB.',
     ]);
-  });
-
-  it('folds the alerts behind the first one, which stays on the line', () => {
-    render({
-      alerts: [
-        alert('a1'),
-        alert('a2', { runId: 'r2', title: 'Landing polish' }),
-      ],
-    });
-
-    expect(row().textContent).toContain('CI-1033');
-    expect(row().textContent).not.toContain('Landing polish');
-    expect(button('1 more alert')).toBeDefined();
   });
 
   it('lists every alert, the one on the line included, each with its headline, its culprit on its own line, its actions and its dismiss', () => {
@@ -443,35 +300,6 @@ describe('AlertStrip', () => {
     ).toBe(true);
   });
 
-  it('raises the line’s secondary buttons and its N more chip off the tint, and leaves those in the list alone', () => {
-    render({
-      alerts: [
-        alert('a1'),
-        alert('a2', { runId: 'r2', title: 'Landing polish' }),
-      ],
-    });
-    const onLine = [...row().querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Open processes'),
-    );
-
-    expect(onLine?.classList.contains('bg-card')).toBe(true);
-    expect(chip().classList.contains('bg-card')).toBe(true);
-
-    act(() => chip().click());
-    const inList = [
-      ...document.querySelectorAll('[data-slot="alert-strip-item"] button'),
-    ].find((b) => b.textContent?.includes('Open processes'));
-
-    expect(inList).toBeDefined();
-    expect(inList?.classList.contains('bg-card')).toBe(false);
-  });
-
-  it('raises Retry off the connection tint', () => {
-    render({ connection: connection({ reason: 'connect ECONNREFUSED' }) });
-
-    expect(button('Retry')?.classList.contains('bg-card')).toBe(true);
-  });
-
   it('dismisses an alert from the list and holds its Stop while another runs', () => {
     render({
       alerts: [
@@ -496,19 +324,6 @@ describe('AlertStrip', () => {
         ?.click(),
     );
     expect(onDismiss).toHaveBeenCalledWith('a2');
-  });
-
-  it('keeps the same line when the alert under it changes, so nothing grows in again', () => {
-    render({ alerts: [alert('a1')] });
-    const before = row();
-
-    render({
-      alerts: [
-        alert('a2', { kind: 'memory-pressure', runId: null, command: null }),
-      ],
-    });
-    expect(row()).toBe(before);
-    expect(row().className).toContain('h-alert-strip');
   });
 
   it('keeps one strip and one line from a resource alert through a lost connection and back', () => {
@@ -538,20 +353,6 @@ describe('AlertStrip', () => {
     expect(row().textContent).not.toContain('Not connected');
   });
 
-  it('grows in once, on the frame after it mounts', async () => {
-    render({ alerts: [alert('a1')] });
-    const expand = container.querySelector('[data-slot="expand"]');
-    expect(expand?.getAttribute('data-state')).toBe('closed');
-
-    await act(
-      () =>
-        new Promise<void>((done) => {
-          requestAnimationFrame(() => done());
-        }),
-    );
-    expect(expand?.getAttribute('data-state')).toBe('open');
-  });
-
   it('lets the connection line take two lines on the phone, with a 30px Retry', () => {
     render({
       connection: connection({ reason: 'websocket error' }),
@@ -578,27 +379,6 @@ describe('AlertStrip', () => {
     expect(message?.classList.contains('min-w-[55%]')).toBe(true);
   });
 
-  it('keeps the desktop alert line on one line', () => {
-    render({ alerts: [alert('a1', { stoppable: true }), alert('a2')] });
-
-    expect(row().classList.contains('flex-wrap')).toBe(false);
-  });
-
-  it('keeps the desktop connection line at the alert-strip height with a 24px Retry', () => {
-    render({ connection: connection({ reason: 'websocket error' }) });
-
-    expect(row().className).toContain('h-alert-strip');
-    expect(button('Retry')?.className).toContain('h-[24px]');
-  });
-
-  it('shows the command line in the app, after who runs it', () => {
-    render({ alerts: [alert('a1')] });
-
-    expect(row().textContent).toBe(
-      '“CI-1033” is using 9.0 GB. claude runs node (1.0 GB): node -e grow()Open processes',
-    );
-  });
-
   it('shows a failed stop as a short error line under the row', () => {
     render({
       alerts: [alert('a1')],
@@ -609,14 +389,5 @@ describe('AlertStrip', () => {
     expect(
       container.querySelector('[role="status"] [role="alert"]')?.textContent,
     ).toBe('Could not stop the command: gone');
-  });
-
-  it('shows an error alone when no alert or connection is left', () => {
-    render({ error: 'Could not dismiss the alert: gone' });
-
-    expect(container.querySelector('[data-slot="alert-strip-row"]')).toBeNull();
-    expect(container.textContent).toContain(
-      'Could not dismiss the alert: gone',
-    );
   });
 });

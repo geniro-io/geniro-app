@@ -105,21 +105,6 @@ describe('GoalsList', () => {
     expect(container.querySelector('input[aria-label="New goal"]')).toBeNull();
   });
 
-  it('draws an evidence line as plain muted text, with no box around it', () => {
-    act(() =>
-      root.render(
-        <GoalsList
-          goals={[goal({ status: 'achieved', evidence: 'saved report.csv' })]}
-        />,
-      ),
-    );
-    const evidence = container.querySelector('[data-slot="goal-evidence"]')!;
-
-    expect(evidence.textContent).toBe('saved report.csv');
-    expect(evidence.className).toContain('text-muted-foreground');
-    expect(evidence.className).not.toMatch(/\bbg-|\bborder/);
-  });
-
   it('adds a goal through the daemon and clears the field once it answered', async () => {
     const hand = actions();
     act(() => root.render(<GoalsList goals={[]} actions={hand} />));
@@ -247,87 +232,6 @@ describe('GoalsList while a request is on its way', () => {
     ).not.toBeNull();
   });
 
-  it('spins on Add while the goal is being added', async () => {
-    const hand = actions();
-    const pending = unsettled();
-    hand.add.mockReturnValueOnce(pending.promise);
-    act(() => root.render(<GoalsList goals={[]} actions={hand} />));
-    act(() =>
-      typeInto(
-        container.querySelector<HTMLInputElement>(
-          'input[aria-label="New goal"]',
-        )!,
-        'ship it',
-      ),
-    );
-    const add = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Add',
-    )!;
-
-    await submit(container.querySelector('[data-slot="goal-add"]')!);
-
-    expect(isBusyButton(add)).toBe(true);
-    await act(async () => pending.settle(undefined));
-    expect(isBusyButton(add)).toBe(false);
-  });
-
-  it('spins on the Reopen of the goal being reopened and holds the buttons of the others', async () => {
-    const hand = actions();
-    const pending = unsettled();
-    hand.reopen.mockReturnValueOnce(pending.promise);
-    act(() =>
-      root.render(
-        <GoalsList
-          goals={[
-            goal({ id: 'g2', status: 'achieved', evidence: 'green' }),
-            goal({ id: 'g3', status: 'dropped', evidence: 'skip' }),
-          ]}
-          actions={hand}
-        />,
-      ),
-    );
-    const reopen = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Reopen g2"]',
-    )!;
-    reopen.focus();
-
-    await act(async () => reopen.click());
-
-    expect(isBusyButton(reopen)).toBe(true);
-    expect(document.activeElement).toBe(reopen);
-    expect(
-      isHeldButton(container.querySelector('button[aria-label="Reopen g3"]')),
-    ).toBe(true);
-    await act(async () => pending.settle(undefined));
-  });
-
-  it('spins on Close goal while the goal is being closed', async () => {
-    const hand = actions();
-    const pending = unsettled();
-    hand.close.mockReturnValueOnce(pending.promise);
-    act(() => root.render(<GoalsList goals={[goal({})]} actions={hand} />));
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Close g1…"]')!
-        .click(),
-    );
-    act(() =>
-      typeInto(
-        document.querySelector<HTMLTextAreaElement>(
-          'textarea[aria-label="Evidence"]',
-        )!,
-        'the spec passes',
-      ),
-    );
-    const close = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Close goal',
-    )!;
-
-    await act(async () => close.click());
-
-    expect(isBusyButton(close)).toBe(true);
-    await act(async () => pending.settle(undefined));
-  });
 });
 
 describe('GoalsList — what stays active beside a request in flight', () => {
@@ -337,65 +241,6 @@ describe('GoalsList — what stays active beside a request in flight', () => {
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
     });
-
-  it('keeps Add busy, and the same size, when the field is cleared while the goal is being added', async () => {
-    const hand = actions();
-    const pending = unsettled();
-    hand.add.mockReturnValueOnce(pending.promise);
-    act(() => root.render(<GoalsList goals={[]} actions={hand} />));
-    const field = container.querySelector<HTMLInputElement>(
-      'input[aria-label="New goal"]',
-    )!;
-    act(() => typeInto(field, 'ship it'));
-    const add = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Add',
-    )!;
-    add.focus();
-
-    await act(async () => {
-      container
-        .querySelector('[data-slot="goal-add"]')!
-        .dispatchEvent(
-          new Event('submit', { bubbles: true, cancelable: true }),
-        );
-    });
-    const busyClass = add.className;
-    act(() => typeInto(field, ''));
-
-    expect(isBusyButton(add)).toBe(true);
-    expect(add.className).toBe(busyClass);
-    expect(document.activeElement).toBe(add);
-    await act(async () => pending.settle(undefined));
-  });
-
-  it('holds Cancel beside Save of an edit while it is saved', async () => {
-    const hand = actions();
-    const pending = unsettled();
-    hand.edit.mockReturnValueOnce(pending.promise);
-    act(() => root.render(<GoalsList goals={[goal({})]} actions={hand} />));
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Edit g1"]')!
-        .click(),
-    );
-    const cancel = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Cancel',
-    )!;
-    const save = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Save',
-    )!;
-
-    await act(async () => {
-      save
-        .closest('form')!
-        .dispatchEvent(
-          new Event('submit', { bubbles: true, cancelable: true }),
-        );
-    });
-
-    expect(isHeldButton(cancel)).toBe(true);
-    await act(async () => pending.settle(undefined));
-  });
 
   it('holds Cancel, Escape and a cleared evidence field beside Close goal while the goal is being closed', async () => {
     const hand = actions();

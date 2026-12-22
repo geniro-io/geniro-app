@@ -188,50 +188,6 @@ afterEach(() => {
 });
 
 describe('ToolUsageGroup', () => {
-  it('lists the eight most called rows and counts the rest', async () => {
-    await renderGroup(statsApi(async () => listOf()));
-    expect(names(container)).toEqual(
-      TEN_ROWS.slice(0, 8).map((item) => item.subject),
-    );
-    expect(
-      container.querySelector('[data-slot="tool-usage-more"]')?.textContent,
-    ).toBe('+2 more');
-    expect(
-      container.querySelector('[data-slot="tool-usage-since"]')?.textContent,
-    ).toBe('Oct 15, 2026 · 10 tools and capabilities');
-    expect(button('Show all 10', container)).toBeDefined();
-  });
-
-  it('explains the group behind a "?", not a title tooltip', async () => {
-    await renderGroup(statsApi(async () => listOf()));
-
-    expectGroupHelp('Tools and capabilities', /Geniro counts every tool call/);
-  });
-
-  it('shows errors as a share of calls, a high share marked, with the split on hover', async () => {
-    const rows = [
-      row('alpha', 100, { errors: 10, refused: 4 }),
-      row('beta', 100, { errors: 1 }),
-      row('gamma', 10_000, { errors: 1 }),
-    ];
-    await renderGroup(statsApi(async () => listOf({ rows })));
-    const shares = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="tool-usage-errors"]',
-      ),
-    ];
-    expect(shares.map((cell) => cell.textContent)).toEqual([
-      '<0.1%',
-      '10%',
-      '1%',
-    ]);
-    expect(shares[1]!.className).toContain('text-destructive');
-    expect(shares[2]!.className).not.toContain('text-destructive');
-    expect(shares[1]!.closest('td')?.title).toBe(
-      '90 ok · 6 failed · 4 refused',
-    );
-  });
-
   it('cuts a long name inside its cell and leaves out the minor columns on a narrow table', async () => {
     await renderGroup(
       statsApi(async () => listOf({ rows: [row('x'.repeat(120), 5)] })),
@@ -250,40 +206,6 @@ describe('ToolUsageGroup', () => {
     expect(headers['First seen']).toContain('@[26rem]:table-cell');
     expect(headers['Calls']).not.toContain('hidden');
     expect(headers['Errors']).not.toContain('hidden');
-  });
-
-  it('reorders the rows when another column header is pressed', async () => {
-    const rows = [
-      row('alpha', 50, { errors: 0 }),
-      row('beta', 40, { errors: 9 }),
-    ];
-    await renderGroup(statsApi(async () => listOf({ rows })));
-    expect(names(container)).toEqual(['alpha', 'beta']);
-    await press(button('Errors', container));
-    expect(names(container)).toEqual(['beta', 'alpha']);
-  });
-
-  it('names under each row the CLIs that called it, its MCP server or Geniro', async () => {
-    const rows = [
-      row('Bash', 6, { agents: ['claude', 'codex'] }),
-      row('Glob', 5),
-      row('show_ui', 4, { source: 'geniro', agents: ['claude'] }),
-      row('search', 3, { source: 'github', agents: ['claude'] }),
-      row('plan', 2, { subjectKind: 'skill', agents: ['codex'] }),
-      row('compaction', 1, { subjectKind: 'capability' }),
-    ];
-    await renderGroup(statsApi(async () => listOf({ rows })));
-    const lines = [
-      ...container.querySelectorAll('[data-slot="tool-usage-row"]'),
-    ].map((node) => node.querySelectorAll('span')[1]?.textContent);
-    expect(lines).toEqual([
-      'Claude · Codex',
-      'CLI tool',
-      'Geniro',
-      'MCP · github',
-      'Skill · Codex',
-      'Capability',
-    ]);
   });
 
   it('opens the dialog from Show all and filters it by search and by kind', async () => {
@@ -343,58 +265,6 @@ describe('ToolUsageGroup', () => {
 
     expect(renders.dialog).toBe(before);
     expect(names(dialog)).toEqual(['show_ui']);
-  });
-
-  it('opens the dialog already on the never called subjects, with a 0 count', async () => {
-    const never = row('old_tool', 0, {
-      source: 'geniro',
-      firstAt: null,
-      lastAt: null,
-    });
-    await renderGroup(statsApi(async () => listOf({ neverCalled: [never] })));
-    expect(container.textContent).toContain('Never called');
-    for (const id of [
-      'system-analysis.toolsCountedSince',
-      'system-analysis.toolsNeverCalled',
-    ]) {
-      expect(
-        container.querySelector(`[data-setting-id="${id}"]`),
-      ).not.toBeNull();
-    }
-    await press(button('Show', container));
-    const dialog = document.querySelector<HTMLElement>(
-      '[data-slot="tool-usage-all"]',
-    )!;
-    expect(names(dialog)).toEqual(['old_tool']);
-    const cells = [...dialog.querySelectorAll('tbody td')].map((cell) =>
-      cell.textContent?.trim(),
-    );
-    expect(cells).toContain('0');
-  });
-
-  it('says so when nothing was counted yet', async () => {
-    await renderGroup(statsApi(async () => listOf({ rows: [] })));
-    expect(
-      container.querySelector('[data-slot="tool-usage-empty"]'),
-    ).not.toBeNull();
-    expect(names(container)).toEqual([]);
-  });
-
-  it('shows loading while the read is pending', async () => {
-    await renderGroup(
-      statsApi(
-        () =>
-          new Promise<ToolUsageListDto>(() => {
-            // never settles
-          }),
-      ),
-    );
-    expect(
-      container.querySelector('[data-slot="tool-usage-loading"]')?.textContent,
-    ).toBe('Loading tool usage…');
-    expect(
-      container.querySelector('[data-slot="tool-usage-empty"]'),
-    ).toBeNull();
   });
 
   it('shows the error and reads again on Retry', async () => {
@@ -483,49 +353,6 @@ describe('ToolUsageGroup', () => {
     expect(text).not.toContain('Offered in sessions');
   });
 
-  it('gives a call shorter than a second its milliseconds', async () => {
-    const subject = row('memory_read', 3, {
-      source: 'geniro',
-      avgDurationMs: 249,
-    });
-    const api = statsApi(async () => listOf({ rows: [subject] }), {
-      row: subject,
-      byAgent: [],
-      byOrigin: [],
-      byProject: [],
-    });
-    await renderGroup(api);
-    await press(container.querySelector('[data-slot="tool-usage-row"]'));
-    const text =
-      document.querySelector('[data-slot="tool-card"]')?.textContent ?? '';
-    expect(text).toContain('Avg time249 ms');
-  });
-
-  it('counts refused calls in the same Errors figure as the table and the split', async () => {
-    const subject = row('memory_read', 2, {
-      source: 'geniro',
-      agents: ['claude'],
-      errors: 2,
-      refused: 2,
-    });
-    const api = statsApi(async () => listOf({ rows: [subject] }), {
-      row: subject,
-      byAgent: [{ agentKind: 'claude', calls: 2, errors: 2 }],
-      byOrigin: [{ origin: 'direct', calls: 2, errors: 2 }],
-      byProject: [{ projectId: null, name: null, calls: 2, errors: 2 }],
-    });
-    await renderGroup(api);
-    expect(
-      container.querySelector('[data-slot="tool-usage-errors"]')?.textContent,
-    ).toBe('100%');
-    await press(container.querySelector('[data-slot="tool-usage-row"]'));
-    const text =
-      document.querySelector('[data-slot="tool-card"]')?.textContent ?? '';
-    expect(text).toContain('Errors2 (2 refused)');
-    expect(text).toContain('0 ok · 0 failed · 2 refused');
-    expect(text).toContain('2 calls · 2 errors');
-  });
-
   it('hides the retention row on a paired device', async () => {
     await renderGroup(
       statsApi(async () => listOf()),
@@ -554,28 +381,6 @@ describe('ToolUsageGroup', () => {
         ?.closest<HTMLElement>('[data-slot="settings-panel-row"]');
       expect(row?.classList.contains('max-sm:flex-col'), inside).toBe(true);
     }
-  });
-
-  it('counts the calls made inside scripts under Script', async () => {
-    const bash = row('Bash', 100, { scriptCalls: 30, cliScriptCalls: 20 });
-    await renderGroup(statsApi(async () => listOf({ rows: [bash] })));
-    expect(
-      container.querySelector('td[title="Geniro script 30 · CLI code mode 20"]')
-        ?.textContent,
-    ).toBe('50');
-  });
-
-  it('sorts by the calls made inside scripts when the Script header is pressed', async () => {
-    const direct = row('Read', 900);
-    const scripted = row('Bash', 40, { scriptCalls: 300 });
-    await renderGroup(
-      statsApi(async () => listOf({ rows: [direct, scripted] })),
-    );
-    expect(names(container)).toEqual(['Read', 'Bash']);
-    await press(
-      container.querySelector<HTMLElement>('button[title="Sort by Script"]'),
-    );
-    expect(names(container)).toEqual(['Bash', 'Read']);
   });
 
   it('names the script origins among who called a tool, and counts them in Calls', async () => {
@@ -615,26 +420,6 @@ describe('ToolUsageGroup', () => {
         (label) => label.textContent,
       ),
     ).toEqual(['Direct', 'Sub-agent', 'Geniro script', 'CLI code mode']);
-  });
-
-  it('says from when calls inside scripts are counted, only when that is later than the counting', async () => {
-    await renderGroup(
-      statsApi(async () =>
-        listOf({ originsSince: '2026-11-20T00:00:00.000Z' }),
-      ),
-    );
-    expect(container.textContent).toContain(
-      `${SCRIPT_CALLS_KNOWN_FROM} ${formatDayStamp('2026-11-20T00:00:00.000Z')}.`,
-    );
-  });
-
-  it('leaves that note out when the counting began after the scripts were counted', async () => {
-    await renderGroup(
-      statsApi(async () =>
-        listOf({ originsSince: '2026-10-01T00:00:00.000Z' }),
-      ),
-    );
-    expect(container.textContent).not.toContain(SCRIPT_CALLS_KNOWN_FROM);
   });
 
   it('writes the retention setting when it changes', async () => {

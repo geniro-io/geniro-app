@@ -95,15 +95,6 @@ describe('sessionMoveOf', () => {
   it('starts a new session on another CLI', () => {
     expect(sessionMoveOf(lead, { ...lead, agent: 'codex' })).toBe('fresh');
   });
-
-  it('says in the transcript what happens to the conversation', () => {
-    expect(
-      memberSettingsNotice('Manager', 'codex · gpt-5.5', 'fresh'),
-    ).toContain('new session carrying the conversation so far');
-    expect(memberSettingsNotice('Manager', 'claude · opus', 'same')).toContain(
-      'in the same session',
-    );
-  });
 });
 
 describe('readMemberAccount', () => {

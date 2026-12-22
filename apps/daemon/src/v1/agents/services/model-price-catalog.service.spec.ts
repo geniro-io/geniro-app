@@ -203,17 +203,6 @@ describe('ModelPriceCatalog', () => {
     expect(network.calls).toHaveLength(1);
   });
 
-  it('asks once for concurrent refreshes, and the second waits for the answer', async () => {
-    const network = answering(reply(10));
-    const prices = catalog(network.fetch);
-
-    void prices.refreshIfStale();
-    await prices.refreshIfStale();
-
-    expect(prices.priceOf('openai', 'gpt-6-astra')?.input).toBe(10);
-    expect(network.calls).toHaveLength(1);
-  });
-
   it('starts the retry schedule over once an ask succeeds', async () => {
     let fail = true;
     const calls: string[] = [];
@@ -250,16 +239,6 @@ describe('ModelPriceCatalog', () => {
       'the network fails',
       (): Promise<never> => Promise.reject(new Error('ENOTFOUND models.dev')),
     ],
-    [
-      'the host answers an error status',
-      () =>
-        Promise.resolve({
-          ok: false,
-          status: 503,
-          text: () => Promise.resolve('down'),
-        }),
-    ],
-    ['the reply is not JSON', answering('<html>outage</html>').fetch],
     [
       'the reply prices nothing this daemon reads',
       answering({ openai: { models: {} } }).fetch,

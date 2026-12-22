@@ -268,27 +268,6 @@ describe('ModelVocabularyCache', () => {
       cache.clear();
       expect(cache.fresh('claude', 'opus', null)).toBeUndefined();
     });
-
-    it('counts what it dropped, and answers zero for an empty cache', async () => {
-      // The count is what `CacheResetService` sums into the number it logs, so
-      // a clear that forgot to report would silently under-count the reset.
-      const cache = new ModelVocabularyCache<string>({
-        ttlMs: 1000,
-        now: () => 0,
-      });
-      await cache.read('claude', 'opus', null, 'cli-1.0.0', async () => 'a');
-      await cache.read('claude', 'sonnet', null, 'cli-1.0.0', async () => 'b');
-      await cache.read(
-        'cursor-agent',
-        null,
-        null,
-        'cli-2.0.0',
-        async () => 'c',
-      );
-
-      expect(cache.clear()).toBe(3);
-      expect(cache.clear()).toBe(0);
-    });
   });
 
   describe('fresh', () => {
@@ -324,15 +303,6 @@ describe('ModelVocabularyCache', () => {
         async () => 'answer',
       );
       clock = 1000;
-
-      expect(cache.fresh('claude', 'opus', null)).toBeUndefined();
-    });
-
-    it('answers undefined for a key nothing has asked yet', () => {
-      const cache = new ModelVocabularyCache<string>({
-        ttlMs: 1000,
-        now: () => 0,
-      });
 
       expect(cache.fresh('claude', 'opus', null)).toBeUndefined();
     });

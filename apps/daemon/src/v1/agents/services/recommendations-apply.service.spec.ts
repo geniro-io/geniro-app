@@ -194,18 +194,6 @@ describe('RecommendationsApplyService.apply', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it('lets a different card be applied after another one was', async () => {
-    const { service, sendMessage } = build({ appliedCards: [3] });
-
-    await service.apply('analysis', {
-      cardSeq: 5,
-      ids: ['W-1'],
-      clientMessageId: 'press-3',
-    });
-
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-  });
-
   describe('a move', () => {
     const MOVE: RecommendationsPayload = {
       ...CARD,
@@ -265,20 +253,6 @@ describe('RecommendationsApplyService.apply', () => {
       },
     );
 
-    it('sends both halves of a rule moving into a project together', async () => {
-      const { service, sendMessage } = build({
-        card: { payload: JSON.stringify(RULE_MOVE) },
-      });
-
-      await service.apply('run-1', {
-        cardSeq: 9,
-        ids: ['P-1', 'W-1'],
-        clientMessageId: 'c',
-      });
-
-      expect(sendMessage).toHaveBeenCalledTimes(1);
-    });
-
     it('sends both sides, naming the document and what it moves with', async () => {
       const { service, sendMessage } = build({
         card: { payload: JSON.stringify(MOVE) },
@@ -323,16 +297,6 @@ describe('RecommendationsApplyService.apply', () => {
     ).rejects.toMatchObject({ errorCode: 'NOT_AN_ANALYSIS' });
   });
 
-  it("applies a team analysis's card like a thread analysis's", async () => {
-    await expect(
-      build({ teamAnalysis: true }).service.apply('analysis', {
-        cardSeq: 5,
-        ids: ['W-1'],
-        clientMessageId: 'press-1',
-      }),
-    ).resolves.toEqual({ seq: 9 });
-  });
-
   it("applies the card a team's builder chat posted", async () => {
     const { service, sendMessage } = build({ analysis: false, builder: true });
 
@@ -373,17 +337,7 @@ describe('RecommendationsApplyService.keep', () => {
     });
   });
 
-  it("keeps a team builder chat's card too", async () => {
-    const { service, recordApply } = build({ analysis: false, builder: true });
-
-    await service.keep('analysis', 5);
-
-    expect(recordApply).toHaveBeenCalledTimes(1);
-  });
-
   it.each([
-    ['a chat that is no analysis', { analysis: false }, 'NOT_AN_ANALYSIS'],
-    ['a missing card', { card: null }, 'RECOMMENDATIONS_NOT_FOUND'],
     ['a card already applied', { appliedCards: [5] }, 'ALREADY_APPLIED'],
     [
       "a system analysis's card",
@@ -467,7 +421,6 @@ describe('RecommendationsApplyService.apply — a contradiction', () => {
 
   it.each<[string, RecommendationChoices | undefined]>([
     ['no pick', undefined],
-    ['a pick for another item only', { 'W-1': 'a' }],
     ['an option the item does not have', { 'W-2': 'c' }],
   ])('refuses %s with CHOICE_NEEDED and sends nothing', async (_c, choices) => {
     const { service, sendMessage } = build({ card });

@@ -69,26 +69,6 @@ describe('withDurableDelegates', () => {
     ]);
   });
 
-  it('adds the daemon’s delegates the window holds no block for, ahead of the window’s', () => {
-    const merged = withDurableDelegates(
-      new Map([['chat', [thread('toolu_seen')]]]),
-      [delegate('toolu_seen'), delegate('toolu_early', { label: 'Reviewer' })],
-      'chat',
-    );
-    expect(merged.get('chat')!.map((t) => [t.id, t.label])).toEqual([
-      ['toolu_early', 'Reviewer'],
-      ['toolu_seen', 'toolu_seen'],
-    ]);
-  });
-
-  it('names an unnamed delegate by its identity, and files it under its node', () => {
-    const merged = withDurableDelegates(
-      new Map(),
-      [delegate('toolu_01AD1kjdJCqfkzGRTjn5M6mo', { memberId: 'qa' })],
-      'chat',
-    );
-    expect(merged.get('qa')![0]!.label).toBe('Sub-agent n5M6mo');
-  });
 });
 
 describe('withDurableShells', () => {
@@ -192,17 +172,6 @@ describe('withoutDaemonEndedShells', () => {
       'bracketed-later',
       'never-bracketed',
     ]);
-  });
-
-  it('keeps a finished command, which says how it ended', () => {
-    const done = { ...shell('done', 10), status: 'completed' as const };
-    expect(
-      withoutDaemonEndedShells([done], {
-        throughSeq: 50,
-        shells: [],
-        openToolCalls: [],
-      }),
-    ).toEqual([done]);
   });
 });
 

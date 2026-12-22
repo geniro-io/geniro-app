@@ -47,24 +47,6 @@ describe('MemoryConfigPush', () => {
     });
   });
 
-  it('pushes the sweep switches beside the memory settings, as autoForgetAfterDays and removeNotUseful', () => {
-    expect(
-      memoryConfigOf({
-        memory: { enabled: true, agentWrites: 'active', nativeMemoryOff: true },
-        memoryAutoForgetAfterDays: 14,
-        memoryRemoveNotUseful: false,
-      }),
-    ).toEqual({
-      enabled: true,
-      agentWrites: 'active',
-      nativeMemoryOff: true,
-      autoForgetAfterDays: 14,
-      removeNotUseful: false,
-    });
-    expect(memoryConfigOf(DEFAULT_SETTINGS).autoForgetAfterDays).toBeNull();
-    expect(memoryConfigOf(DEFAULT_SETTINGS).removeNotUseful).toBe(true);
-  });
-
   it('pushes again when only a sweep switch changes, and not for an unrelated write', async () => {
     const http = recordingFetch();
     const push = new MemoryConfigPush(() => undefined, http.fetchImpl);

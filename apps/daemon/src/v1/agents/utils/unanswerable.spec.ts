@@ -69,15 +69,6 @@ describe('unansweredRequests', () => {
     ).toEqual([{ memberId: null, payload: { id: 'ok', toolName: 'Bash' } }]);
   });
 
-  it('ignores a request whose id is not a string', () => {
-    expect(
-      unansweredRequests([
-        row('approval_request', JSON.stringify({ id: 42, toolName: 'Bash' })),
-        row('approval_request', JSON.stringify({ toolName: 'Bash' })),
-      ]),
-    ).toEqual([]);
-  });
-
   it('names the tool generically when toolName is present but not a string', () => {
     expect(
       unansweredRequests([

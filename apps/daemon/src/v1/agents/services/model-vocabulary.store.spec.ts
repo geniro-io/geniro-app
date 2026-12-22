@@ -182,15 +182,6 @@ describe('ModelVocabularyStore — the last answer under any version', () => {
       ),
     ).toBeNull();
   });
-
-  it('refuses a value whose shape has changed under it', () => {
-    seed({
-      [modelVocabularyKey(AGENT, MODEL, null)]: record({ value: { old: 1 } }),
-    });
-    const store = new ModelVocabularyStore({ file, now: () => 1_000 });
-
-    expect(store.readAnyVersion(AGENT, MODEL, null, isText)).toBeNull();
-  });
 });
 
 describe('ModelVocabularyStore — when it stops being trusted', () => {

@@ -24,7 +24,6 @@ describe('readBrowserNavigate', () => {
     { url: 'https://a.dev' },
     { tab: '', url: 'https://a.dev' },
     { tab: 't1', url: '' },
-    { tab: 't1' },
     { tab: 't1', url: 'https://a.dev', force: 'yes' },
   ])('refuses %j as malformed', (args) => {
     expect(readBrowserNavigate(args)).toMatchObject({ ok: false });

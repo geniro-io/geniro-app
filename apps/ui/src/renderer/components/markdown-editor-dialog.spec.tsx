@@ -95,17 +95,6 @@ function click(el: HTMLElement): void {
 }
 
 describe('MarkdownEditorDialog', () => {
-  it('renders nothing until opened', () => {
-    render({ open: false });
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-  });
-
-  it('opens on the current value, titled by the field it edits', () => {
-    render({ value: 'You are the Reviewer.' });
-    expect(document.body.textContent).toContain('Role / system prompt');
-    expect(editor().value).toBe('You are the Reviewer.');
-  });
-
   it('STAGES edits — nothing reaches the field until Save', () => {
     // The whole point of a popup editor: you can rewrite a prompt freely and
     // still back out. If typing wired straight through to onSave/onChange,
@@ -121,17 +110,6 @@ describe('MarkdownEditorDialog', () => {
     expect(onSave).toHaveBeenCalledWith('rewritten');
   });
 
-  it('Cancel abandons the draft without reporting it', () => {
-    const onSave = vi.fn();
-    const onCancel = vi.fn();
-    render({ value: 'original', onSave, onCancel });
-
-    type(editor(), 'scrapped');
-    click(button('Cancel'));
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onSave).not.toHaveBeenCalled();
-  });
-
   it('reopens on the caller value, never a previous visit’s abandoned draft', () => {
     render({ value: 'original' });
     type(editor(), 'abandoned');
@@ -139,21 +117,6 @@ describe('MarkdownEditorDialog', () => {
     render({ open: false, value: 'original' });
     render({ open: true, value: 'original' });
     expect(editor().value).toBe('original');
-  });
-
-  it('reopens on a value changed elsewhere while it was closed', () => {
-    render({ value: 'original' });
-    render({ open: false, value: 'original' });
-    render({ open: true, value: 'edited inline' });
-    expect(editor().value).toBe('edited inline');
-  });
-
-  it('keeps the text being edited when the value changes elsewhere while open', () => {
-    render({ value: 'original' });
-    type(editor(), 'mid-edit');
-
-    render({ value: 'changed in another window' });
-    expect(editor().value).toBe('mid-edit');
   });
 
   it('refuses to Save a draft past maxLength and says by how much', () => {

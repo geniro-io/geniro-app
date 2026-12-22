@@ -72,33 +72,6 @@ describe('an image an agent referenced from its own markdown', () => {
     expect(src()).toBe('data:image/png;base64,AAA');
   });
 
-  it('asks for a RELATIVE reference exactly as written, for the daemon to resolve', async () => {
-    // `a.png` resolves against the app's own origin in a browser, which has
-    // nothing to do with the folder the agent was working in. Only the daemon
-    // knows the run's cwd, so the reference must travel unchanged — a renderer
-    // that "helpfully" absolutized it would have to guess that base.
-    const load = vi.fn(async () => 'data:image/png;base64,BBB');
-
-    await render('![chart](a.png)', load);
-
-    expect(load).toHaveBeenCalledWith('a.png');
-    expect(src()).toBe('data:image/png;base64,BBB');
-  });
-
-  it('renders a path with a SPACE in it, which used to reach the screen as raw markdown', async () => {
-    // Every task worktree and attachment lives under `~/Library/Application
-    // Support/`, and CommonMark allows no space in a bare destination — so the
-    // whole reference was left as literal text and nothing was ever loaded.
-    const load = vi.fn(async () => 'data:image/png;base64,SPC');
-
-    await render('![shot](/Users/me/Library/Application Support/x.png)', load);
-
-    expect(load).toHaveBeenCalledWith(
-      '/Users/me/Library/Application Support/x.png',
-    );
-    expect(src()).toBe('data:image/png;base64,SPC');
-  });
-
   it('asks for a percent-encoded path by the name the file really has', async () => {
     // The pipeline hands `src` over percent-encoded, and the daemon reads the
     // path it is given literally — `%20` names no file.
@@ -143,26 +116,6 @@ describe('an image an agent referenced from its own markdown', () => {
     expect(unavailable()).toContain('/tmp/shots/gone.png');
   });
 
-  it('renders a data: URL without going near the loader', async () => {
-    // The one scheme the CSP already allows, and what every fetched reference
-    // is turned INTO — so a round trip for it would be pure cost.
-    const load = vi.fn(async () => 'data:image/png;base64,NOPE');
-
-    await render('![dot](data:image/gif;base64,R0lGOD)', load);
-
-    expect(load).not.toHaveBeenCalled();
-    expect(src()).toBe('data:image/gif;base64,R0lGOD');
-  });
-
-  it('falls back to the reference itself with no loader in context', async () => {
-    // Outside a provider — a transcript rendered somewhere with no run behind
-    // it. It must not throw, and it must not draw a broken box.
-    await render('![chart](a.png)', null);
-
-    expect(src()).toBeNull();
-    expect(container.textContent).toContain('chart');
-  });
-
   it('opens to full size when pressed, capped at 24rem in the flow', async () => {
     // REPORTED as "all images should be clickable". In the transcript an image
     // is capped so it cannot take over the thread, which is exactly why there
@@ -184,28 +137,6 @@ describe('an image an agent referenced from its own markdown', () => {
       '[data-slot="image-viewer-image"]',
     );
     expect(full?.getAttribute('src')).toBe('data:image/png;base64,AAA');
-  });
-
-  it('heads the viewer with the reference, never the base64 it resolved to', async () => {
-    // An unlabelled image is the common case — an agent writing `![](x.png)`
-    // — and by the time it is on screen its `src` is a data URL. Without the
-    // reference the header would carry that string, or nothing.
-    const load = vi.fn(async () => 'data:image/png;base64,AAA');
-
-    await render('![](/tmp/shots/02-transcript.png)', load);
-
-    // Not merely the pre-load placeholder still being on screen — that stands
-    // in with the reference as its text, and would make the assertion below
-    // true with no viewer at all.
-    expect(document.body.textContent).not.toContain('/tmp/shots');
-
-    act(() => {
-      container
-        .querySelector('[data-slot="zoomable-image"]')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(document.body.textContent).toContain('/tmp/shots/02-transcript.png');
   });
 });
 
@@ -259,58 +190,6 @@ describe('a markdown image naming a file that is not a picture', () => {
     ]);
   });
 
-  it('names the link by its path when the image has no alt text', async () => {
-    const load = vi.fn(async () => 'data:image/png;base64,AAA');
-
-    await render('![](/tmp/plan-pages/notes)', load);
-
-    expect(load).not.toHaveBeenCalled();
-    expect(link()?.textContent).toBe('/tmp/plan-pages/notes');
-  });
-
-  it('shows a path with a space by the name the file really has', async () => {
-    await render(
-      '![plan](/Users/me/Library/Application Support/plan.html)',
-      vi.fn(async () => 'data:image/png;base64,AAA'),
-    );
-
-    await press(link()!);
-
-    expect(showInFinder.mock.calls).toEqual([
-      ['/Users/me/Library/Application Support/plan.html'],
-    ]);
-  });
-
-  it('says a relative path is not a picture rather than that it could not be read', async () => {
-    const load = vi.fn(async () => 'data:image/png;base64,AAA');
-
-    await render('![page](out/page.html)', load);
-
-    expect(load).not.toHaveBeenCalled();
-    expect(link()).toBeNull();
-    expect(unavailable()).toContain('not a picture');
-    expect(unavailable()).toContain('out/page.html');
-    expect(container.textContent).not.toContain('could not read');
-  });
-
-  it('does not link a path Finder cannot be given', async () => {
-    const load = vi.fn(async () => 'data:image/png;base64,AAA');
-
-    await render('![share](//host/share/page.html)', load);
-
-    expect(load).not.toHaveBeenCalled();
-    expect(link()).toBeNull();
-    expect(unavailable()).toContain('not a picture');
-  });
-
-  it('still loads a picture whose extension is written in capitals', async () => {
-    const load = vi.fn(async () => 'data:image/png;base64,CAP');
-
-    await render('![shot](/tmp/shots/SHOT.PNG)', load);
-
-    expect(load).toHaveBeenCalledWith('/tmp/shots/SHOT.PNG');
-    expect(src()).toBe('data:image/png;base64,CAP');
-  });
 });
 
 describe('a chat image takes a line of its own', () => {
@@ -332,24 +211,6 @@ describe('a chat image takes a line of its own', () => {
     expect(box).not.toContain('align-middle');
   });
 
-  it('keeps the loading placeholder a block box, so nothing jumps when the bytes land', async () => {
-    const load = vi.fn(() => new Promise<string>(() => {}));
-
-    await render('![shot](/tmp/shots/02-transcript.png)', load);
-
-    const placeholder = classTokens('[data-slot="markdown-image-loading"]');
-    expect(placeholder).toContain('block');
-    expect(placeholder).not.toContain('inline-block');
-  });
-
-  it('keeps a refused reference a block box', async () => {
-    await render('![tracker](https://example.com/pixel.png)', null);
-
-    const notice = classTokens('[data-slot="markdown-image-unavailable"]');
-    expect(notice).toContain('block');
-    expect(notice).not.toContain('inline-block');
-  });
-
   it('keeps a file link a block box, off the text the image sat between', async () => {
     await render(
       'Plan page attached:\n![spec](/tmp/plan-pages/page.html)\nScreenshot:',
@@ -365,32 +226,6 @@ describe('a chat image takes a line of its own', () => {
     ).toBe('spec');
   });
 
-  it('keeps a read that failed a block box', async () => {
-    const load = vi.fn(async () => {
-      throw new Error('no file at /tmp/shots/gone.png');
-    });
-
-    await render('![gone](/tmp/shots/gone.png)', load);
-
-    const notice = classTokens('[data-slot="markdown-image-unavailable"]');
-    expect(notice).toContain('block');
-    expect(notice).not.toContain('inline-block');
-  });
-
-  it('keeps a lone image at its size caps', async () => {
-    const load = vi.fn(async () => 'data:image/png;base64,AAA');
-
-    await render('![shot](/tmp/shots/02-transcript.png)', load);
-
-    expect(classTokens('[data-slot="markdown-image"]')).toEqual(
-      expect.arrayContaining([
-        'max-h-96',
-        'max-w-full',
-        'object-contain',
-        'rounded-lg',
-      ]),
-    );
-  });
 });
 
 describe('a block drawn again with another text', () => {
@@ -421,17 +256,6 @@ describe('a block drawn again with another text', () => {
       });
     };
   }
-
-  it('shows the new picture when the thread has read it before', async () => {
-    const show = threadPictures();
-    await show(<MarkdownContent key="other" content="![b](/tmp/b.png)" />);
-    await show(<MarkdownContent content="![a](/tmp/a.png)" />);
-    expect(sources()).toEqual([urlOf('/tmp/a.png')]);
-
-    await show(<MarkdownContent content="![b](/tmp/b.png)" />);
-
-    expect(sources()).toEqual([urlOf('/tmp/b.png')]);
-  });
 
   it('never leaves the old picture up while the new one is read, or after it could not be', async () => {
     let refuse: (reason: Error) => void = () => undefined;

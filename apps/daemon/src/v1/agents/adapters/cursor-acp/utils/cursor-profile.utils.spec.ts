@@ -365,20 +365,6 @@ describe('seedCursorProfile', () => {
 
     expect(first).not.toBe(second);
   });
-
-  it('still yields a usable directory when the user has no config at all', () => {
-    // A fresh install, or an unreadable file. The CLI writes its own defaults, so
-    // a missing source must not fail the turn over a file we merely wanted.
-    const base = tempDir('cursor-profiles-');
-
-    const dir = seedCursorProfile({
-      baseDir: base,
-      homeDir: tempDir('empty-home-'),
-    });
-
-    expect(existsSync(dir)).toBe(true);
-    expect(readdirSync(dir)).toEqual([]);
-  });
 });
 
 describe('seedCursorProfile — the conversation store', () => {

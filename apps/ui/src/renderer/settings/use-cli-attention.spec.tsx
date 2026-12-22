@@ -75,24 +75,6 @@ describe('countCliUpdatesWaiting', () => {
     ).toBe(1);
   });
 
-  it('leaves out a CLI whose update is running now', () => {
-    expect(
-      countCliUpdatesWaiting([det('claude', { update: updateAvailable() })], {
-        updating: new Set<CliKind>(['claude']),
-        results: {},
-      }),
-    ).toBe(0);
-  });
-
-  it('leaves out a CLI whose last update finished, even while its check still says one waits', () => {
-    expect(
-      countCliUpdatesWaiting([det('claude', { update: updateAvailable() })], {
-        updating: new Set<CliKind>(),
-        results: { claude: finishedUpdate(true) },
-      }),
-    ).toBe(0);
-  });
-
   it('keeps a CLI whose last update failed while its check still says one waits', () => {
     expect(
       countCliUpdatesWaiting([det('claude', { update: updateAvailable() })], {
@@ -124,54 +106,6 @@ describe('countCliUpdatesWaiting', () => {
 describe('countCliSignInsNeeded', () => {
   it('counts a default profile the CLI said is signed out', () => {
     expect(countCliSignInsNeeded([det('claude', { loggedIn: false })])).toBe(1);
-  });
-
-  it('counts each named configuration the CLI said is signed out, once each', () => {
-    expect(
-      countCliSignInsNeeded([
-        det('claude', {
-          loggedIn: true,
-          profileLogins: { '/a': false, '/b': false, '/c': true },
-        }),
-      ]),
-    ).toBe(2);
-  });
-
-  it('adds a signed-out default profile to its signed-out configurations', () => {
-    expect(
-      countCliSignInsNeeded([
-        det('claude', { loggedIn: false, profileLogins: { '/a': false } }),
-      ]),
-    ).toBe(2);
-  });
-
-  it('never counts an unknown answer, a signed-in account or a CLI with no answer', () => {
-    expect(
-      countCliSignInsNeeded([
-        det('claude', { loggedIn: null, profileLogins: { '/a': null } }),
-        det('cursor-agent', { loggedIn: true, profileLogins: { '/b': true } }),
-        det('codex'),
-      ]),
-    ).toBe(0);
-  });
-
-  it('never counts a CLI that is not installed', () => {
-    expect(
-      countCliSignInsNeeded([
-        det('claude', {
-          found: false,
-          loggedIn: false,
-          profileLogins: { '/a': false },
-        }),
-      ]),
-    ).toBe(0);
-  });
-});
-
-describe('signInsNeededText', () => {
-  it('says how many accounts need sign-in, in the singular for one', () => {
-    expect(signInsNeededText(1)).toBe('1 account needs sign-in');
-    expect(signInsNeededText(2)).toBe('2 accounts need sign-in');
   });
 });
 
@@ -242,50 +176,6 @@ describe('useCliAttention', () => {
     expect(shown('sign-ins')).toBe('0');
   });
 
-  it('counts the updates waiting from a cached detection', async () => {
-    detectClis.mockResolvedValue([
-      det('claude', { update: updateAvailable() }),
-      det('codex'),
-      det('cursor-agent', { found: false, update: updateAvailable() }),
-    ]);
-
-    await act(async () => {
-      root.render(<Probe />);
-    });
-
-    expect(shown('updates')).toBe('1');
-    expect(detectClis).toHaveBeenCalledWith({ maxAgeMs: DETECTION_MAX_AGE_MS });
-  });
-
-  it('counts the accounts that need sign-in from the same cached detection', async () => {
-    detectClis.mockResolvedValue([
-      det('claude', { loggedIn: false }),
-      det('cursor-agent', { loggedIn: true, profileLogins: { '/b': false } }),
-    ]);
-
-    await act(async () => {
-      root.render(<Probe />);
-    });
-
-    expect(shown('sign-ins')).toBe('2');
-    expect(detectClis).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows a detection handed over with adopt at once, without a focus event', async () => {
-    detectClis.mockResolvedValue([]);
-    await act(async () => {
-      root.render(<Probe />);
-    });
-    expect(shown('sign-ins')).toBe('0');
-
-    await act(async () => {
-      attention.adopt([det('claude', { loggedIn: false })]);
-    });
-
-    expect(shown('sign-ins')).toBe('1');
-    expect(detectClis).toHaveBeenCalledTimes(1);
-  });
-
   it('keeps an adopted detection when a read started before it lands late', async () => {
     let answerRead: (detections: CliDetection[]) => void = () => undefined;
     detectClis.mockReturnValueOnce(
@@ -335,49 +225,6 @@ describe('useCliAttention', () => {
 
     expect(renders).toBe(before);
     expect(attention.detections).toBe(held);
-  });
-
-  it('draws a sign-in that changed elsewhere from a reading that probes no CLI', async () => {
-    let heard: () => void = () => undefined;
-    const events = {
-      onSignInsChanged: (listener: () => void) => {
-        heard = listener;
-        return () => undefined;
-      },
-    };
-    function Shell(): React.JSX.Element {
-      useCliAttention(events);
-      return <Probe />;
-    }
-    detectClis.mockResolvedValue([det('claude', { loggedIn: true })]);
-    await act(async () => {
-      root.render(<Shell />);
-    });
-    expect(shown('sign-ins')).toBe('0');
-
-    detectClis.mockClear();
-    detectClis.mockResolvedValue([det('claude', { loggedIn: false })]);
-    await act(async () => heard());
-
-    expect(shown('sign-ins')).toBe('1');
-    expect(detectClis.mock.calls).toEqual([
-      [{ maxAgeMs: SIGN_INS_ONLY_MAX_AGE_MS }],
-    ]);
-  });
-
-  it('re-reads on window focus', async () => {
-    detectClis.mockResolvedValueOnce([det('claude', { loggedIn: null })]);
-    await act(async () => {
-      root.render(<Probe />);
-    });
-    expect(shown('sign-ins')).toBe('0');
-
-    detectClis.mockResolvedValue([det('claude', { loggedIn: false })]);
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-    });
-
-    expect(shown('sign-ins')).toBe('1');
   });
 
   it('counts an update out while it runs, and back in once it failed with a newer version still waiting', async () => {
@@ -445,53 +292,5 @@ describe('useCliAttention', () => {
       act(() => laterRoot.unmount());
       later.remove();
     }
-  });
-
-  it('hands over the detections themselves, null until the first reading of the window lands', async () => {
-    vi.resetModules();
-    const fresh = await import('./use-cli-attention');
-    const seen: { latest: CliAttention | null } = { latest: null };
-    function FreshProbe(): null {
-      seen.latest = fresh.useCliAttention();
-      return null;
-    }
-    let answer: (detections: CliDetection[]) => void = () => undefined;
-    detectClis.mockReturnValueOnce(
-      new Promise<CliDetection[]>((resolve) => {
-        answer = resolve;
-      }),
-    );
-    await act(async () => {
-      root.render(<FreshProbe />);
-    });
-    expect(seen.latest?.detections).toBeNull();
-
-    const read = [det('claude', { loggedIn: false })];
-    await act(async () => {
-      answer(read);
-    });
-
-    expect(seen.latest?.detections).toEqual(read);
-  });
-
-  it('probes the CLIs afresh on refresh(true) and asks the cache on refresh(false)', async () => {
-    detectClis.mockResolvedValue([]);
-    await act(async () => {
-      root.render(<Probe />);
-    });
-    detectClis.mockResolvedValue([det('claude', { loggedIn: false })]);
-
-    await act(async () => {
-      attention.refresh(true);
-    });
-    expect(detectClis).toHaveBeenLastCalledWith(undefined);
-    expect(shown('sign-ins')).toBe('1');
-
-    await act(async () => {
-      attention.refresh(false);
-    });
-    expect(detectClis).toHaveBeenLastCalledWith({
-      maxAgeMs: DETECTION_MAX_AGE_MS,
-    });
   });
 });

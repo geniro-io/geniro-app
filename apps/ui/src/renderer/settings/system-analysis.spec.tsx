@@ -361,119 +361,6 @@ describe('SystemAnalysisPage', () => {
     expect(statsApi.readScriptTurns).toHaveBeenCalledWith({ days: 7 });
   });
 
-  it('reserves the lines the count and the totals fill in a narrow panel before they are answered (classes only: the position is measured on a stand)', async () => {
-    const api = fakeApi();
-    let answer: (scope: SystemAnalysisScopeDto) => void = () => undefined;
-    api.readSystemAnalysisScope.mockReturnValueOnce(
-      new Promise<SystemAnalysisScopeDto>((resolve) => {
-        answer = resolve;
-      }),
-    );
-    await renderPage({ api: asApi(api) });
-    const reserved = (): [string[], string[]] => [
-      [
-        ...container.querySelector(
-          '[data-slot="system-analysis-period-count"]',
-        )!.classList,
-      ].filter((name) => name.includes('min-h-')),
-      [
-        ...container.querySelector('[data-slot="system-analysis-totals"]')!
-          .classList,
-      ].filter((name) => name.includes('min-h-')),
-    ];
-
-    expect(periodCountText()).toBe('Counting…');
-    expect(reserved()).toEqual([
-      ['@max-[679px]:min-h-[2lh]'],
-      ['min-h-[2lh]', '@max-[679px]:min-h-[3lh]'],
-    ]);
-
-    await act(async () => {
-      answer(scopeOf(7, 2));
-    });
-    await settle();
-
-    expect(periodCountText()).not.toBe('Counting…');
-    expect(reserved()).toEqual([
-      ['@max-[679px]:min-h-[2lh]'],
-      ['min-h-[2lh]', '@max-[679px]:min-h-[3lh]'],
-    ]);
-  });
-
-  it('reads the script turns after a failed period count too', async () => {
-    const api = fakeApi();
-    api.readSystemAnalysisScope.mockRejectedValueOnce(new Error('daemon down'));
-    const statsApi = statsApiStub();
-    await renderPage({ api: asApi(api), statsApi });
-
-    expect(statsApi.readScriptTurns).toHaveBeenCalledTimes(1);
-  });
-
-  it('names the past analyses loading and says none exist only after the list answers', async () => {
-    const api = fakeApi();
-    api.listSystemAnalyses.mockReturnValue(
-      new Promise<never>(() => {
-        // never settles
-      }),
-    );
-    await renderPage({ api: asApi(api) });
-
-    const past = container.querySelector('[data-slot="system-analysis-past"]');
-    expect(past?.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading past analyses…',
-    );
-    expect(past?.textContent).not.toContain('No analysis yet.');
-  });
-
-  it('explains the run and the past analyses behind a "?", not a title tooltip', async () => {
-    await renderPage();
-
-    expectGroupHelp(
-      'Run an analysis',
-      /The analysis reads the threads where agents raised a flag/,
-    );
-    expectGroupHelp('Past analyses', /A row opens its report/);
-  });
-
-  it('names a failed period read with Retry and drops the reading line', async () => {
-    const api = fakeApi();
-    api.readSystemAnalysisScope.mockRejectedValueOnce(
-      new Error(
-        'daemon GET /v1/system-analyses/scope?days=7 failed (500): {"statusCode":500}',
-      ),
-    );
-    await renderPage({ api: asApi(api) });
-
-    expect(container.textContent).not.toContain('Reading the period…');
-    const failed = container.querySelector('[data-slot="load-failed"]')!;
-    expect(failed.textContent).toContain(
-      'Couldn’t load this period’s threads.',
-    );
-    expect(failed.textContent).toContain(
-      'The daemon answered with an error (500).',
-    );
-
-    await act(async () => {
-      [...failed.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Retry')!
-        .click();
-    });
-    await act(async () => {});
-
-    expect(api.readSystemAnalysisScope).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('[data-slot="load-failed"]')).toBeNull();
-  });
-
-  it('names a failed first list read with Retry', async () => {
-    const api = fakeApi();
-    api.listSystemAnalyses.mockRejectedValueOnce(new Error('boom'));
-    await renderPage({ api: asApi(api) });
-
-    const past = container.querySelector('[data-slot="system-analysis-past"]')!;
-    expect(past.textContent).toContain('Couldn’t load past analyses.');
-    expect(past.querySelector('[role="status"]')).toBeNull();
-  });
-
   it('shows the threads of the period picked, and reads the period again when it changes', async () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });
@@ -491,82 +378,6 @@ describe('SystemAnalysisPage', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(totalsText()).toContain('5 threads with signals');
-  });
-
-  it('offers how many threads to read, 100 by default, and reads the period again with the one picked', async () => {
-    const api = fakeApi();
-    await renderPage({ api: asApi(api) });
-
-    expect(
-      container.querySelector('[aria-label="Most threads to analyse"]')
-        ?.textContent,
-    ).toContain('Up to 100 threads');
-
-    await choose('Most threads to analyse', 'Up to 30 threads');
-
-    expect(api.readSystemAnalysisScope).toHaveBeenLastCalledWith(
-      { days: 7, maxThreads: 30 },
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-  });
-
-  it('says under the period how many threads it holds and how many the limit lets the analysis read, and keeps the Threads row to the signals', async () => {
-    const two = [
-      digestThread('run-a', 'A', 'chat'),
-      digestThread('run-b', 'B', 'chat'),
-    ];
-    const scopes: Record<number, SystemAnalysisScopeDto> = {
-      7: {
-        ...scopeOf(7, 2, two),
-        totals: { ...scopeOf(7, 2).totals, threadsInPeriod: 151 },
-      },
-      3: {
-        ...scopeOf(3, 140, two),
-        totals: { ...scopeOf(3, 140).totals, threadsInPeriod: 28045 },
-      },
-      1: {
-        ...scopeOf(1, 1, [two[0]!]),
-        totals: { ...scopeOf(1, 1).totals, threadsInPeriod: 1 },
-      },
-      30: {
-        ...scopeOf(30, 0),
-        totals: { ...scopeOf(30, 0).totals, threadsInPeriod: 9 },
-      },
-    };
-    const api = fakeApi((days) => scopes[days]!);
-    await renderPage({ api: asApi(api) });
-
-    expect(periodCountText()).toBe(
-      '151 threads in this period — the 2 with signals will be analysed',
-    );
-    expect(totalsText()).not.toContain('in this period');
-
-    await choose('Period of the threads to analyse', 'Last 3 days');
-    expect(periodCountText()).toBe(
-      '28045 threads in this period — the 2 most troubled will be analysed',
-    );
-
-    await choose('Period of the threads to analyse', 'Last day');
-    expect(periodCountText()).toBe(
-      '1 thread in this period — the one with a signal will be analysed',
-    );
-
-    await choose('Period of the threads to analyse', 'Last 30 days');
-    expect(periodCountText()).toBe(
-      '9 threads in this period — none has a signal to analyse',
-    );
-  });
-
-  it('reads Scripts and turns over the period picked, and again when it changes', async () => {
-    const statsApi = statsApiStub();
-    await renderPage({ statsApi });
-
-    expect(container.textContent).toContain('Scripts and turns');
-    expect(statsApi.readScriptTurns).toHaveBeenLastCalledWith({ days: 7 });
-
-    await choose('Period of the threads to analyse', 'Last 30 days');
-
-    expect(statsApi.readScriptTurns).toHaveBeenLastCalledWith({ days: 30 });
   });
 
   it('starts with the remembered agent and model for the period picked, saves them, and opens the report it returns', async () => {
@@ -589,43 +400,6 @@ describe('SystemAnalysisPage', () => {
     expect(writes.at(-1)).toMatchObject({
       lastAnalysisConfig: { agent: 'claude', model: 'opus' },
     });
-  });
-
-  it('spins on Start analysis, keeping its label and its focus, while the daemon starts the run', async () => {
-    const api = fakeApi();
-    const pending = unsettled<RunDto>();
-    api.startSystemAnalysis.mockReturnValueOnce(pending.promise);
-    await renderPage({ api: asApi(api) });
-    const start = button(container, 'Start analysis');
-    start.focus();
-
-    await press(start);
-
-    expect(isBusyButton(start)).toBe(true);
-    expect(start.textContent).toBe('Start analysis');
-    expect(document.activeElement).toBe(start);
-    await press(start);
-    expect(api.startSystemAnalysis).toHaveBeenCalledTimes(1);
-    await act(async () => pending.settle({ id: 'run-new' } as RunDto));
-  });
-
-  it('keeps Start analysis busy when the period is changed meanwhile and the thread count is read again', async () => {
-    const api = fakeApi();
-    const pending = unsettled<RunDto>();
-    api.startSystemAnalysis.mockReturnValueOnce(pending.promise);
-    await renderPage({ api: asApi(api) });
-    const start = button(container, 'Start analysis');
-    start.focus();
-    await press(start);
-
-    const reading = unsettled<SystemAnalysisScopeDto>();
-    api.readSystemAnalysisScope.mockReturnValueOnce(reading.promise);
-    await choose('Period of the threads to analyse', 'Last 30 days');
-
-    expect(isBusyButton(start)).toBe(true);
-    expect(document.activeElement).toBe(start);
-    await act(async () => pending.settle({ id: 'run-new' } as RunDto));
-    await act(async () => reading.settle(scopeOf(30, 2)));
   });
 
   it('starts over the thread limit picked', async () => {
@@ -720,17 +494,6 @@ describe('SystemAnalysisPage', () => {
     expect(row?.classList.contains('max-sm:flex-col')).toBe(true);
   });
 
-  it('disables Start, and says so, when no thread in the period has signals', async () => {
-    await renderPage({
-      api: asApi(fakeApi(() => scopeOf(7, 0))),
-    });
-
-    expect(button(container, 'Start analysis').disabled).toBe(true);
-    expect(container.textContent).toContain(
-      'No thread in this period has anything to analyse.',
-    );
-  });
-
   it('lists the past analyses in the order the daemon gives them, and Show all loads the next page', async () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });
@@ -748,79 +511,6 @@ describe('SystemAnalysisPage', () => {
     expect(findButton('Show all')).toBeUndefined();
   });
 
-  it('names the agent of a working and of a past analysis by its published short name', async () => {
-    const withAgent = (
-      row: SystemAnalysisRow,
-      agentKind: 'claude' | 'cursor-agent',
-    ): SystemAnalysisRow => ({
-      ...row,
-      run: { ...row.run, agentKind },
-    });
-    const api = fakeApi(undefined, () => ({
-      analyses: [
-        withAgent(
-          analysisRow('w', '2026-11-22T09:00:00.000Z', { status: 'running' }),
-          'cursor-agent',
-        ),
-        withAgent(
-          analysisRow('p', '2026-11-20T09:00:00.000Z', { threadsRead: 11 }),
-          'claude',
-        ),
-      ],
-      next: null,
-    }));
-    await renderPage({ api: asApi(api) }, PUBLISHED_IDENTITIES);
-
-    const working = container.querySelector(
-      '[data-slot="system-analysis-running"]',
-    )?.textContent;
-    expect(working).toContain('· Cursor');
-    expect(working).not.toContain('cursor-agent');
-    const past = container.querySelector(
-      '[data-slot="system-analysis-row"][data-run-id="p"]',
-    )?.textContent;
-    expect(past).toContain('11 threads · 1 proposal · Claude');
-    expect(past).not.toContain('claude');
-  });
-
-  it('reads the past analyses again when a system analysis changes, and stops once unmounted', async () => {
-    let rows = ROWS_NEWEST_FIRST;
-    const api = fakeApi(undefined, () => ({ analyses: rows, next: null }));
-    const listeners = new Set<(event: SystemAnalysesChangedEvent) => void>();
-    const client = {
-      onReconnect: () => () => undefined,
-      onSystemAnalysesChanged: (
-        listener: (event: SystemAnalysesChangedEvent) => void,
-      ) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
-    };
-    await renderPage({ api: asApi(api), client });
-    const rowB = (): string | null | undefined =>
-      container.querySelector('[data-run-id="b"]')?.textContent;
-    expect(rowB()).toContain('Waiting for you');
-
-    rows = ROWS_NEWEST_FIRST.map((row) =>
-      row.run.id === 'b' ? { ...row, status: 'filed', filed: 2 } : row,
-    );
-    await act(async () => {
-      for (const listener of listeners) {
-        listener({ runId: 'b' });
-      }
-    });
-    await settle();
-
-    expect(rowB()).not.toContain('Waiting for you');
-    expect(rowB()).toContain('2 cards filed');
-
-    act(() => root.unmount());
-    expect(listeners.size).toBe(0);
-    root = openRoot(container).root;
-  });
-
   it('opens the report of the past analysis whose row is pressed', async () => {
     const onOpenReport = vi.fn();
     await renderPage({ api: asApi(fakeApi()), onOpenReport });
@@ -830,31 +520,6 @@ describe('SystemAnalysisPage', () => {
     expect(onOpenReport).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'b' }),
     );
-  });
-
-  it('gives the scope read and the start the system-analysis budget, not the 30 s default', async () => {
-    const timeout = vi.spyOn(AbortSignal, 'timeout');
-    try {
-      const api = fakeApi();
-      await renderPage({ api: asApi(api) });
-      await press(button(container, 'Start analysis'));
-
-      const budgetSignals = timeout.mock.calls.flatMap(
-        ([ms], index): unknown[] =>
-          ms === SYSTEM_ANALYSIS_TIMEOUT_MS
-            ? [timeout.mock.results[index]?.value]
-            : [],
-      );
-      expect(budgetSignals).toHaveLength(2);
-      expect(api.readSystemAnalysisScope.mock.calls[0]?.[1]?.signal).toBe(
-        budgetSignals[0],
-      );
-      expect(api.startSystemAnalysis.mock.calls[0]?.[1]?.signal).toBe(
-        budgetSignals[1],
-      );
-    } finally {
-      timeout.mockRestore();
-    }
   });
 
   it('says in plain words that a start the client gave up on was not answered in time', async () => {

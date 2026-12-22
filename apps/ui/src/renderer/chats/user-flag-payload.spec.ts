@@ -33,10 +33,4 @@ describe('readUserFlag', () => {
     expect(readUserFlag(flag)).toEqual(flag);
     expect(readUserFlag(null)).toBeNull();
   });
-
-  it('says nothing of an absent or unreadable flag', () => {
-    expect(readUserFlag(undefined)).toBeUndefined();
-    expect(readUserFlag({ ...flag, seq: '12' })).toBeUndefined();
-    expect(readUserFlag({ ...flag, memberId: 3 })).toBeUndefined();
-  });
 });

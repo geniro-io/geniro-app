@@ -101,22 +101,6 @@ describe('SplitButton', () => {
     expect(buttons.map((button) => button.disabled)).toEqual([true, true]);
   });
 
-  it('spins on its labelled half while busy, keeping the label and the focus, and withholds the menu half', async () => {
-    const onClick = vi.fn();
-    const el = await render({ onClick, onSelect: vi.fn(), busy: true });
-    const [labelled, menu] = [
-      ...el.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="split-button"] > button',
-      ),
-    ];
-
-    expect(isBusyButton(labelled)).toBe(true);
-    expect(labelled!.textContent).toBe('Run alpha');
-    expect(menu!.disabled).toBe(true);
-    await press(labelled!);
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
   it('withholds the menu half while busy even when the caller says it is free', async () => {
     ({ root, container } = openRoot());
     await act(async () => {

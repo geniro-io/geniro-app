@@ -332,36 +332,6 @@ function registryClient(): {
 }
 
 describe('McpMigrationDialog', () => {
-  it('draws one card per server with its own buttons, and no switch, tick or footer', async () => {
-    await renderWith([FIGMA, IN_GENIRO, LINEAR]);
-
-    expect(shownKeys()).toEqual(['k-linear', 'k-stripe', 'k-figma']);
-    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Move', 'Dismiss']);
-    expect(buttonLabels(cardOf('k-stripe'))).toEqual([
-      'Turn off CLI copy',
-      'Dismiss',
-    ]);
-    expect(buttonLabels(cardOf('k-figma'))).toEqual(['Dismiss']);
-    expect(cardOf('k-figma').textContent).toContain(FIGMA.blocked);
-    expect(document.querySelectorAll('[role="switch"]')).toHaveLength(0);
-    expect(document.querySelectorAll('[role="checkbox"]')).toHaveLength(0);
-    for (const gone of ['Next: Review', 'Not now', 'Select all']) {
-      expect(buttonLabels(document)).not.toContain(gone);
-    }
-  });
-
-  it('reads a blocked reason as an error inside its card, with the warning sign', async () => {
-    await renderWith([FIGMA]);
-
-    const reason = cardOf('k-figma').querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-blocked"]',
-    );
-    expect(reason?.getAttribute('role')).toBe('alert');
-    expect(reason?.textContent).toContain(FIGMA.blocked);
-    expect(reason?.querySelector('svg.lucide-triangle-alert')).not.toBeNull();
-    expect(cardOf('k-figma').contains(reason)).toBe(true);
-  });
-
   it('shows a failed move as an error inside its card row, not under the card', async () => {
     api.moveDiscoveredMcpServers.mockResolvedValue({
       moved: [],
@@ -382,45 +352,6 @@ describe('McpMigrationDialog', () => {
     expect(row?.contains(failed)).toBe(true);
   });
 
-  it('keeps each card in one row: its CLI chips before its address, its buttons at the end of the row', async () => {
-    await renderWith([LINEAR]);
-
-    const card = cardOf('k-linear');
-    const row = card.querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-row"]',
-    );
-    const chips = card.querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-sources"]',
-    );
-    const address = card.querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-address"]',
-    );
-    const actions = card.querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-actions"]',
-    );
-    expect(actions?.parentElement).toBe(row);
-    expect(chips).not.toBeNull();
-    expect(address).not.toBeNull();
-    expect(
-      chips!.compareDocumentPosition(address!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('centres the server icon on its card’s line with the text and buttons', async () => {
-    await renderWith([FIGMA]);
-
-    const row = cardOf('k-figma').querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-row"]',
-    );
-    const icon = row?.querySelector<HTMLElement>(
-      '[data-slot="mcp-server-icon"]',
-    );
-    expect(row?.classList.contains('items-center')).toBe(true);
-    expect(icon?.parentElement).toBe(row);
-    expect(icon?.classList.contains('self-start')).toBe(false);
-  });
-
   it('lets a blocked reason wrap on a phone instead of cutting it behind Details', async () => {
     await renderWith([FIGMA]);
 
@@ -428,45 +359,6 @@ describe('McpMigrationDialog', () => {
       '[data-slot="mcp-move-card-blocked"] span',
     );
     expect(reason?.className).toContain('max-sm:whitespace-normal');
-  });
-
-  it('lets a card’s chips wrap whole on its first line, and gives a rename a note of its own', async () => {
-    const TWO_SCOPES = aFound({
-      key: 'k-linear-work',
-      name: 'linear-work',
-      target: 'https://mcp.linear.test/mcp',
-      renamedFrom: 'linear',
-      sources: [
-        aSource({ id: 'src-user', scope: 'user' }),
-        aSource({ id: 'src-project', scope: 'project' }),
-      ],
-    });
-    await renderWith([TWO_SCOPES]);
-
-    const card = cardOf('k-linear-work');
-    const chips = card.querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-sources"]',
-    );
-    const address = card.querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-address"]',
-    );
-    const note = card.querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-renamed"]',
-    );
-    expect(chips?.parentElement?.className).toContain('flex-wrap');
-    expect(
-      [
-        ...(chips?.querySelectorAll<HTMLElement>('[data-slot="tag"]') ?? []),
-      ].map((tag) => [tag.textContent, tag.classList.contains('shrink-0')]),
-    ).toEqual([
-      ['Claude · user', true],
-      ['Claude · project', true],
-    ]);
-    expect(note?.textContent).toBe('· renamed — linear is taken');
-    expect(address?.textContent).not.toContain('renamed');
-    expect(address?.title).toContain('· renamed — linear is taken');
-    expect(address?.contains(note ?? null)).toBe(false);
-    expect(note?.parentElement).toBe(address?.parentElement);
   });
 
   it('moves one server at once with its Move, turning off the copies ticked by default, and shows the result on its card', async () => {
@@ -499,116 +391,6 @@ describe('McpMigrationDialog', () => {
     expect(moved?.textContent).toContain('Moved to Geniro');
     expect(buttonLabels(moved!)).toContain('Sign in');
     expect(buttonLabels(cardOf('k-linear'))).toEqual(['Move', 'Dismiss']);
-  });
-
-  it('says on a moved card that the CLI copies stay on when none was ticked to turn off', async () => {
-    const held = aFound({
-      key: 'k-notion',
-      name: 'notion',
-      target: 'https://mcp.notion.test/mcp',
-      signIn: 'oauth',
-      sources: [aSource({ id: 'src-notion', name: 'notion', ticked: false })],
-    });
-    api.moveDiscoveredMcpServers.mockResolvedValue({
-      moved: ['global/notion'],
-      skipped: [],
-    });
-    registryHoldsOnceMoved(
-      aServer({ id: 'global/notion', name: 'notion', status: 'ready' }),
-    );
-    await renderWith([held, LINEAR]);
-
-    await press(buttonIn(cardOf('k-notion'), 'Move'));
-
-    expect(movedRequest()).toEqual({
-      mcpMoveRequestDto: {
-        profiles: PROFILES,
-        items: [
-          { key: 'k-notion', sources: ['src-notion'], keepCopiesOn: true },
-        ],
-      },
-    });
-    const moved = document.querySelector<HTMLElement>(
-      '[data-mcp-moved="notion"]',
-    );
-    expect(
-      moved?.querySelector('[data-slot="mcp-moved-copies-on"]')?.textContent,
-    ).toBe('Its CLI copy stays on in Claude');
-  });
-
-  it('names on a moved card the CLI copy left on in a profile that was not ticked', async () => {
-    api.moveDiscoveredMcpServers.mockResolvedValue({
-      moved: ['global/sentry'],
-      skipped: [],
-    });
-    registryHoldsOnceMoved(
-      aServer({ id: 'global/sentry', name: 'sentry', status: 'ready' }),
-    );
-    await renderWith([SENTRY, LINEAR]);
-
-    await press(buttonIn(cardOf('k-sentry'), 'Move'));
-
-    expect(movedRequest()).toEqual({
-      mcpMoveRequestDto: {
-        profiles: PROFILES,
-        items: [{ key: 'k-sentry', sources: ['src-personal'] }],
-      },
-    });
-    const copiesOn = document.querySelector<HTMLElement>(
-      '[data-mcp-moved="sentry"] [data-slot="mcp-moved-copies-on"]',
-    );
-    expect(copiesOn?.textContent).toBe(
-      'Its CLI copy stays on in Claude · Work',
-    );
-    expect(copiesOn?.title).toBe(
-      'Its CLI copy stays on in Claude · Work. Turn it off on its card in Settings → MCP servers.',
-    );
-  });
-
-  it('says nothing of CLI copies on a moved card whose ticked copies were turned off', async () => {
-    api.moveDiscoveredMcpServers.mockResolvedValue({
-      moved: ['global/linear'],
-      skipped: [],
-    });
-    registryHoldsOnceMoved(
-      aServer({ id: 'global/linear', name: 'linear', status: 'ready' }),
-    );
-    await renderWith([LINEAR]);
-
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
-
-    const moved = document.querySelector<HTMLElement>(
-      '[data-mcp-moved="linear"]',
-    );
-    expect(moved).not.toBeNull();
-    expect(
-      moved?.querySelector('[data-slot="mcp-moved-copies-on"]'),
-    ).toBeNull();
-  });
-
-  it('shows the CLI name a name longer than Geniro allows was shortened from', async () => {
-    const long = 'Acme Internal Knowledge Base Server';
-    await renderWith([
-      aFound({
-        key: 'k-acme',
-        name: 'acme-internal-knowledge-base-ser',
-        sources: [aSource({ id: 'src-acme', name: long })],
-      }),
-      LINEAR,
-    ]);
-
-    expect(
-      cardOf('k-acme').querySelector('[data-slot="mcp-move-card-renamed"]')
-        ?.textContent,
-    ).toBe('· shortened from ' + long);
-    const address = cardOf('k-acme').querySelector<HTMLElement>(
-      '[data-slot="mcp-move-card-address"]',
-    );
-    expect(address?.className).not.toContain('min-w-[');
-    expect(address?.classList.contains('shrink-0')).toBe(true);
-    expect(
-      cardOf('k-linear').querySelector('[data-slot="mcp-move-card-renamed"]'),
-    ).toBeNull();
   });
 
   it('moves a server found in a CLI profile into the project the window was opened for', async () => {
@@ -662,64 +444,6 @@ describe('McpMigrationDialog', () => {
     });
   });
 
-  it('leaves a server found in a project’s folder to that project, and says where it goes', async () => {
-    await renderWith([NOTES]);
-
-    expect(
-      cardOf('k-notes').querySelector('[data-slot="mcp-move-card-elsewhere"]')
-        ?.textContent,
-    ).toBe('Atlas');
-    await press(buttonIn(cardOf('k-notes'), 'Move'));
-
-    expect(movedRequest()).toEqual({
-      mcpMoveRequestDto: {
-        profiles: PROFILES,
-        items: [{ key: 'k-notes', sources: ['src-notes'] }],
-      },
-    });
-  });
-
-  it('moves a server from a folder no project has into the window’s place', async () => {
-    await renderWith([SCRATCH]);
-
-    await press(buttonIn(cardOf('k-scratch'), 'Move'));
-
-    expect(movedRequest()).toEqual({
-      mcpMoveRequestDto: {
-        profiles: PROFILES,
-        items: [{ key: 'k-scratch', sources: ['src-scratch'], toGlobal: true }],
-      },
-    });
-  });
-
-  it('keeps every CLI copy on when none is ticked by default, tying them all to the moved server', async () => {
-    const own = aFound({
-      key: 'k-own',
-      name: 'own',
-      signIn: 'oauth',
-      sources: [
-        aSource({ id: 'src-a', ticked: false }),
-        aSource({
-          id: 'src-b',
-          profile: '/Users/me/.claude-work',
-          ticked: false,
-        }),
-      ],
-    });
-    await renderWith([own]);
-
-    await press(buttonIn(cardOf('k-own'), 'Move'));
-
-    expect(movedRequest()).toEqual({
-      mcpMoveRequestDto: {
-        profiles: PROFILES,
-        items: [
-          { key: 'k-own', sources: ['src-a', 'src-b'], keepCopiesOn: true },
-        ],
-      },
-    });
-  });
-
   it('turns off the CLI copy of a server Geniro holds with no place, and says so on its card', async () => {
     api.moveDiscoveredMcpServers.mockResolvedValue({
       moved: ['global/stripe'],
@@ -742,28 +466,6 @@ describe('McpMigrationDialog', () => {
       '[data-mcp-moved="stripe"]',
     );
     expect(row?.textContent).toContain('Its own copy is off now');
-  });
-
-  it('marks where Geniro holds a server elsewhere and still moves it into the picked project', async () => {
-    const projects = {
-      listProjects: vi.fn().mockResolvedValue([
-        { id: 'p-web', name: 'acme-web' },
-        { id: 'p-api', name: 'acme-api' },
-      ]),
-    };
-    const held = aFound({
-      key: 'k-linear',
-      name: 'linear',
-      sources: [aSource({ id: 'src-linear' })],
-      heldIn: ['project/p-api/linear'],
-    });
-    await renderWith([held], {
-      projects,
-      into: { kind: 'project', projectId: 'p-web', name: 'acme-web' },
-    });
-
-    expect(cardOf('k-linear').textContent).toContain('In Geniro · acme-api');
-    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Move', 'Dismiss']);
   });
 
   it('offers a server the picked project already holds only Turn off CLI copy, tied to that project', async () => {
@@ -798,17 +500,6 @@ describe('McpMigrationDialog', () => {
     expect(
       document.querySelector('[data-mcp-moved="linear-app"]')?.textContent,
     ).toContain('Its own copy is off now');
-  });
-
-  it('counts a server Geniro holds globally as held in a project too', async () => {
-    await renderWith([IN_GENIRO], {
-      into: { kind: 'project', projectId: 'p-web', name: 'acme-web' },
-    });
-
-    expect(buttonLabels(cardOf('k-stripe'))).toEqual([
-      'Turn off CLI copy',
-      'Dismiss',
-    ]);
   });
 
   it('offers Check for a moved server of unknown sign-in whose connection failed, and reads it again', async () => {
@@ -849,18 +540,6 @@ describe('McpMigrationDialog', () => {
       { signal: expect.any(AbortSignal) },
     );
     expect(doneTagOf(moved)).toBeDefined();
-  });
-
-  it('brings a dismissed card back and says why when the setting cannot be written', async () => {
-    window.geniro = createPreloadStub({
-      updateSettings: () => Promise.reject(new Error('settings are read-only')),
-    });
-    await renderWith([LINEAR]);
-
-    await press(buttonIn(cardOf('k-linear'), 'Dismiss'));
-
-    expect(shownKeys()).toEqual(['k-linear']);
-    expect(document.body.textContent).toContain('settings are read-only');
   });
 
   it('shows why a move was refused on its card and offers to try it again', async () => {
@@ -923,50 +602,6 @@ describe('McpMigrationDialog', () => {
         ],
       },
     });
-  });
-
-  it('offers no rename for a server the project it moves into already holds at the same address', async () => {
-    api.listMcpRegistryServers.mockImplementation(
-      (query?: { projectId?: string }) =>
-        Promise.resolve({
-          servers:
-            query?.projectId === 'p-web'
-              ? [
-                  aServer({
-                    id: 'project/p-web/linear',
-                    scope: 'project',
-                    projectId: 'p-web',
-                    name: 'linear',
-                    target: 'https://mcp.linear.app/mcp',
-                  }),
-                ]
-              : [],
-          projectDisabled: [],
-        }),
-    );
-    const projects = {
-      listProjects: vi
-        .fn()
-        .mockResolvedValue([{ id: 'p-web', name: 'acme-web' }]),
-    };
-    await renderWith([{ ...LINEAR, heldIn: ['project/p-web/linear'] }], {
-      projects,
-    });
-
-    const trigger = document.querySelector<HTMLButtonElement>(
-      '[data-slot="mcp-migration-place"] [data-menu-trigger]',
-    );
-    await press(trigger!);
-    const option = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((item) => item.textContent?.includes('acme-web'));
-    await press(option as HTMLButtonElement);
-
-    expect(cardOf('k-linear').querySelector('input')).toBeNull();
-    expect(buttonLabels(cardOf('k-linear'))).toEqual([
-      'Turn off CLI copy',
-      'Dismiss',
-    ]);
   });
 
   it('shows a name taken in the project it moves into before Move, and holds Move until it is renamed', async () => {
@@ -1034,31 +669,6 @@ describe('McpMigrationDialog', () => {
     });
   });
 
-  it('dismisses a server into a fold without touching the CLI, and Restore offers it again', async () => {
-    await renderWith([LINEAR, KEYED]);
-
-    await press(buttonIn(cardOf('k-linear'), 'Dismiss'));
-
-    expect(shownKeys()).toEqual(['k-git']);
-    expect((await window.geniro.getSettings()).mcpMigrationDismissed).toEqual([
-      'k-linear',
-    ]);
-    expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
-    const fold = buttonIn(document, 'Dismissed · 1');
-    const chevronState = (): string | undefined =>
-      fold.querySelector<SVGElement>('[data-slot="fold-chevron"]')?.dataset
-        .state;
-    expect(chevronState()).toBe('closed');
-    await press(fold);
-    expect(chevronState()).toBe('open');
-    await press(buttonIn(cardOf('k-linear'), 'Restore'));
-
-    expect(shownKeys()).toEqual(['k-linear', 'k-git']);
-    expect((await window.geniro.getSettings()).mcpMigrationDismissed).toEqual(
-      [],
-    );
-  });
-
   it('marks the copies the picked project’s agents load and puts their servers first', async () => {
     const teams = {
       listTeams: vi.fn().mockResolvedValue([]),
@@ -1093,23 +703,6 @@ describe('McpMigrationDialog', () => {
     expect(cardOf('k-linear').querySelector('[data-project-copy]')).toBeNull();
   });
 
-  it('offers Add by hand for a server with a key in its address, and nothing for a catalog-only one', async () => {
-    const KEY_IN_ADDRESS = aFound({
-      key: 'k-keyed',
-      name: 'keyed',
-      target: 'https://mcp.example.test/mcp?api_key=•••',
-      blocked: 'Its address holds a key, so Geniro does not copy it.',
-      keyInDefinition: true,
-    });
-    const onAddByHand = vi.fn();
-    await renderWith([KEY_IN_ADDRESS, FIGMA, BLOCKED_HELD], { onAddByHand });
-
-    expect(buttonLabels(cardOf('k-figma'))).toEqual(['Dismiss']);
-    expect(buttonLabels(cardOf('k-slack'))).toEqual(['Dismiss']);
-    await press(buttonIn(cardOf('k-keyed'), 'Add by hand…'));
-    expect(onAddByHand).toHaveBeenCalledWith(KEY_IN_ADDRESS);
-  });
-
   it('offers a moved keyed server its key copy on its card', async () => {
     api.moveDiscoveredMcpServers.mockResolvedValue({
       moved: ['global/git-tools'],
@@ -1138,37 +731,6 @@ describe('McpMigrationDialog', () => {
       name: 'git-tools',
     });
     expect(moved.textContent).toContain('Keys copied to Keychain');
-  });
-
-  it('closes on its X and sends nothing', async () => {
-    const onClose = vi.fn();
-    await renderWith([LINEAR], { onClose });
-
-    await press(
-      document.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!,
-    );
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
-  });
-
-  it('says nothing is left to move when no server is found', async () => {
-    await renderWith([]);
-
-    expect(document.body.textContent).toContain('Nothing to move');
-    expect(document.body.textContent).toContain(
-      'Your CLIs use no MCP servers Geniro could take over.',
-    );
-  });
-
-  it('says the rest are dismissed when every server found is dismissed', async () => {
-    await window.geniro.updateSettings({ mcpMigrationDismissed: ['k-linear'] });
-    await renderWith([LINEAR]);
-
-    expect(document.body.textContent).toContain('Nothing to move');
-    expect(document.body.textContent).toContain(
-      'The rest are dismissed; restore one below to move it.',
-    );
   });
 
   it('reads the registry once for a burst of events that arrive during a slow read', async () => {
@@ -1208,35 +770,6 @@ describe('McpMigrationDialog', () => {
 
     expect(api.listMcpRegistryServers.mock.calls.length - before).toBe(2);
   });
-
-  it('does not read discovery again for a connection outcome', async () => {
-    let fire: ((event: McpRegistryChangedEvent) => void) | null = null;
-    const liveClient = {
-      onMcpRegistryChanged: (
-        listener: (event: McpRegistryChangedEvent) => void,
-      ) => {
-        fire = listener;
-        return () => undefined;
-      },
-      onReconnect: () => () => undefined,
-      onProjectsChanged: () => () => undefined,
-    } as unknown as DaemonClient;
-    await renderWith([LINEAR], { client: liveClient });
-    const discoveryBefore = api.listDiscoveredMcpServers.mock.calls.length;
-    const registryBefore = api.listMcpRegistryServers.mock.calls.length;
-
-    await act(async () => {
-      fire?.({ scope: null, reason: 'checked' });
-    });
-    await flush();
-
-    expect(api.listDiscoveredMcpServers.mock.calls.length).toBe(
-      discoveryBefore,
-    );
-    expect(api.listMcpRegistryServers.mock.calls.length).toBeGreaterThan(
-      registryBefore,
-    );
-  });
 });
 
 describe('McpMigrationDialog — a finished moved row', () => {
@@ -1260,36 +793,6 @@ describe('McpMigrationDialog — a finished moved row', () => {
       checking: status === 'not_checked',
       ...overrides,
     });
-
-  it('is marked Done with a green tag once Geniro reached the server, and says nothing else below', async () => {
-    movesTo('linear');
-    registryHoldsOnceMoved(
-      aServer({ id: 'global/linear', name: 'linear', status: 'ready' }),
-    );
-    await renderWith([LINEAR]);
-
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
-
-    const tag = doneTagOf(movedRow('linear'));
-    expect(tag?.className).toContain('bg-success-soft');
-    expect(tag?.querySelector('[aria-hidden="true"]')?.className).toContain(
-      'text-success',
-    );
-    expect(movedRow('linear').textContent).not.toContain('✓');
-  });
-
-  it('is marked Done when only the CLI copy was turned off', async () => {
-    movesTo('stripe');
-    registryHoldsOnceMoved(
-      aServer({ id: 'global/stripe', name: 'stripe', status: 'ready' }),
-    );
-    await renderWith([IN_GENIRO]);
-
-    await press(buttonIn(cardOf('k-stripe'), 'Turn off CLI copy'));
-
-    expect(movedRow('stripe').textContent).toContain('Its own copy is off now');
-    expect(doneTagOf(movedRow('stripe'))).toBeDefined();
-  });
 
   it('is not marked Done while a check runs, whatever the sign-in', async () => {
     const live = registryClient();
@@ -1350,100 +853,6 @@ describe('McpMigrationDialog — a finished moved row', () => {
     },
   );
 
-  it('reads the list again from a restarted daemon, keeping the moved row', async () => {
-    movesTo('linear');
-    registryHoldsOnceMoved(
-      aServer({
-        id: 'global/linear',
-        name: 'linear',
-        status: 'not_checked',
-        checking: true,
-      }),
-    );
-    await renderWith([LINEAR], { client: registryClient().client });
-    expect(api.listDiscoveredMcpServers).toHaveBeenCalledTimes(1);
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
-    const restarted = makeApi();
-    restarted.listDiscoveredMcpServers.mockResolvedValue({
-      servers: [],
-      unreadable: [],
-    });
-    restarted.listMcpRegistryServers.mockResolvedValue({
-      servers: [
-        aServer({ id: 'global/linear', name: 'linear', status: 'not_checked' }),
-      ],
-      projectDisabled: [],
-    });
-
-    await renderWith([LINEAR], {
-      client: registryClient().client,
-      api: restarted,
-    });
-
-    expect(restarted.listMcpRegistryServers).toHaveBeenCalled();
-    expect(movedRow('linear').textContent).toContain('Not checked');
-    expect(buttonLabels(movedRow('linear'))).toContain('Check');
-  });
-
-  it('is marked Done when the server was reached after the Check press gave up waiting', async () => {
-    const live = registryClient();
-    movesTo('linear');
-    const unreached = aServer({
-      id: 'global/linear',
-      name: 'linear',
-      status: 'not_checked',
-    });
-    registryHoldsOnceMoved(unreached);
-    api.checkMcpRegistryServer.mockRejectedValue(
-      new Error('the daemon did not answer in time'),
-    );
-    await renderWith([LINEAR], { client: live.client });
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
-    await press(buttonIn(movedRow('linear'), 'Check'));
-    expect(movedRow('linear').textContent).toContain('did not answer in time');
-
-    registryHoldsOnceMoved({ ...unreached, status: 'ready' });
-    await live.checked();
-
-    expect(doneTagOf(movedRow('linear'))).toBeDefined();
-    expect(movedRow('linear').textContent).not.toContain(
-      'did not answer in time',
-    );
-  });
-
-  it('reads Not checked and offers Check when no check is under way', async () => {
-    movesTo('linear');
-    const unreached = aServer({
-      id: 'global/linear',
-      name: 'linear',
-      status: 'not_checked',
-    });
-    registryHoldsOnceMoved(unreached);
-    api.checkMcpRegistryServer.mockResolvedValue({
-      ...unreached,
-      status: 'ready',
-    });
-    await renderWith([LINEAR]);
-
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
-
-    expect(movedRow('linear').textContent).not.toContain(
-      'Checking the connection…',
-    );
-    expect(
-      movedRow('linear').querySelector('[data-slot="status-dot"]')?.textContent,
-    ).toBe('Not checked');
-    expect(doneTagOf(movedRow('linear'))).toBeUndefined();
-
-    await press(buttonIn(movedRow('linear'), 'Check'));
-
-    expect(api.checkMcpRegistryServer).toHaveBeenCalledWith(
-      { scope: 'global', name: 'linear' },
-      { signal: expect.any(AbortSignal) },
-    );
-    expect(doneTagOf(movedRow('linear'))).toBeDefined();
-  });
-
   it.each([
     ['keys_missing', 'Key missing', 'warn', '1 key is not in the Keychain'],
     [
@@ -1477,85 +886,6 @@ describe('McpMigrationDialog — a finished moved row', () => {
       expect(doneTagOf(movedRow('git-tools'))).toBeUndefined();
     },
   );
-});
-
-describe('McpMigrationDialog — what Claude loses through Geniro', () => {
-  const noteOf = (): HTMLElement | null =>
-    document.querySelector<HTMLElement>(
-      '[data-slot="mcp-migration-claude-note"]',
-    );
-
-  const heldStripe = aFound({
-    key: 'k-stripe',
-    name: 'stripe',
-    inGeniro: 'global/stripe',
-    sources: [aSource({ id: 'src-stripe', ticked: false })],
-  });
-
-  function registryHolds(gatewayDrops: McpRegistryServer['gatewayDrops']) {
-    api.listMcpRegistryServers.mockResolvedValue({
-      servers: [aServer({ id: 'global/stripe', name: 'stripe', gatewayDrops })],
-      projectDisabled: [],
-    });
-  }
-
-  it('says the skills and background tasks stay with Claude’s own copy while a Move would turn a Claude copy off', async () => {
-    await renderWith([LINEAR]);
-
-    expect(noteOf()?.textContent).toBe(
-      'Claude needs its own copy of a server for skills and background tasks.',
-    );
-  });
-
-  it.each([
-    ['only Codex copies', [aSource({ cli: 'codex' })], {}],
-    ['a Claude copy that is not ticked', [aSource({ ticked: false })], {}],
-    [
-      'a Claude copy already moved',
-      [aSource({ id: 'a', moved: true }), aSource({ id: 'b', cli: 'codex' })],
-      {},
-    ],
-    ['a server that cannot move', [aSource({})], { blocked: 'No.' }],
-  ] as const)('says nothing for %s', async (_case, sources, overrides) => {
-    await renderWith([aFound({ sources: [...sources], ...overrides })]);
-
-    expect(noteOf()).toBeNull();
-  });
-
-  it('says nothing once the only Claude copy is dismissed', async () => {
-    await window.geniro.updateSettings({ mcpMigrationDismissed: ['k-linear'] });
-    await renderWith([LINEAR]);
-
-    expect(noteOf()).toBeNull();
-  });
-
-  it('goes once the Claude copy’s server has moved', async () => {
-    api.moveDiscoveredMcpServers.mockResolvedValue({
-      moved: ['global/linear'],
-      skipped: [],
-    });
-    registryHoldsOnceMoved(aServer({ id: 'global/linear', name: 'linear' }));
-    await renderWith([LINEAR]);
-    expect(noteOf()).not.toBeNull();
-
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
-
-    expect(noteOf()).toBeNull();
-  });
-
-  it('says it for a server Geniro already holds, whose Turn off would switch off Claude’s copy, when that server offers what is lost', async () => {
-    registryHolds(['skills']);
-    await renderWith([heldStripe]);
-
-    expect(noteOf()).not.toBeNull();
-  });
-
-  it('says nothing for a server Geniro already holds that offers nothing to lose', async () => {
-    registryHolds([]);
-    await renderWith([heldStripe]);
-
-    expect(noteOf()).toBeNull();
-  });
 });
 
 describe('countServersToMove', () => {

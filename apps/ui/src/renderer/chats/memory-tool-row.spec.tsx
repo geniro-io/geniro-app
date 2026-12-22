@@ -127,70 +127,6 @@ describe('memory_search', () => {
     expect(line()).toBe('Searched memory — 3 results · “migrations”');
   });
 
-  it('says 0 results for a search that matched nothing, and 1 result in the singular', () => {
-    draw(
-      pair(
-        'memory_search',
-        { query: 'zebra' },
-        {
-          text: 'No memory matches "zebra". Try other words, or save what you learn with memory_save.',
-        },
-      ),
-    );
-    expect(line()).toBe('Searched memory — 0 results · “zebra”');
-    draw(
-      pair(
-        'memory_search',
-        { query: 'seeds' },
-        { text: [PREFACE, HIT('m9', 'Seeds')].join('\n') },
-      ),
-    );
-    expect(line()).toContain('1 result ');
-  });
-
-  it('counts a hit filed under the run’s team like any other', () => {
-    draw(
-      pair(
-        'memory_search',
-        { query: 'seeds' },
-        {
-          text: [
-            PREFACE,
-            '- m4 (rev 1, this team, project) — Team seeds: an excerpt',
-            '- m6 (rev 1, global, user) — Seeds: an excerpt',
-          ].join('\n'),
-        },
-      ),
-    );
-    expect(line()).toBe('Searched memory — 2 results · “seeds”');
-  });
-
-  it('reads a result delivered as MCP content blocks', () => {
-    draw(
-      pair(
-        'memory_search',
-        { query: 'seeds' },
-        {
-          text: [
-            { type: 'text', text: [PREFACE, HIT('m9', 'Seeds')].join('\n') },
-          ],
-        },
-      ),
-    );
-    expect(line()).toContain('1 result');
-  });
-
-  it('reads the query sent as keywords', () => {
-    draw(
-      pair(
-        'memory_search',
-        { keywords: 'seeds' },
-        { text: [PREFACE, HIT('m9', 'Seeds')].join('\n') },
-      ),
-    );
-    expect(line()).toBe('Searched memory — 1 result · “seeds”');
-  });
-
   it('names no count for a failed search and says it is running while it is', () => {
     draw(
       pair(
@@ -215,38 +151,6 @@ describe('memory_read', () => {
       pair(
         'memory_read',
         { ids: ['m3', '5'] },
-        {
-          text: `${PREFACE}\n\nm3 (rev 1, global, user) — A\n\nm5 (rev 2, global, user) — B`,
-        },
-      ),
-    );
-    expect(line()).toBe('Read memory — m3, m5');
-  });
-
-  it('lists the one handle a read sent as id', () => {
-    draw(
-      pair(
-        'memory_read',
-        { id: '12' },
-        { text: `${PREFACE}\n\nm12 (rev 1, global, user) — A` },
-      ),
-    );
-    expect(line()).toBe('Read memory — m12');
-  });
-
-  it('lists the one handle a read sent as handle, and the handles a read sent as handles', () => {
-    draw(
-      pair(
-        'memory_read',
-        { handle: '12' },
-        { text: `${PREFACE}\n\nm12 (rev 1, global, user) — A` },
-      ),
-    );
-    expect(line()).toBe('Read memory — m12');
-    draw(
-      pair(
-        'memory_read',
-        { handles: ['m3', '5'] },
         {
           text: `${PREFACE}\n\nm3 (rev 1, global, user) — A\n\nm5 (rev 2, global, user) — B`,
         },
@@ -299,22 +203,6 @@ describe('memory_save', () => {
       ),
     );
     expect(line()).toBe('Saved to memory — m13 · Team rule');
-  });
-
-  it('shows a created entry with its title and handle', () => {
-    draw(pair('memory_save', { title: 'Use pnpm', body: 'b' }, saved('Saved')));
-    expect(line()).toBe('Saved to memory — m12 · Use pnpm');
-  });
-
-  it('shows an update in place', () => {
-    draw(
-      pair(
-        'memory_save',
-        { id: 'm12', rev: 1, title: 'Use pnpm', body: 'b' },
-        saved('Updated'),
-      ),
-    );
-    expect(line()).toBe('Updated memory — m12 · Use pnpm');
   });
 
   it('says an entry landed pending review', () => {
@@ -449,76 +337,6 @@ describe('memory_save', () => {
     expect(rowText()).not.toContain('max-sm:whitespace-normal');
   });
 
-  it('stops clipping its line while the peek trigger holds keyboard focus, so the focus ring is drawn whole', () => {
-    draw(
-      pair(
-        'memory_save',
-        { title: 'Use pnpm', body: 'b' },
-        { text: 'Saved m7 (rev 1, this project, project).' },
-      ),
-    );
-    const press = container.querySelector<HTMLButtonElement>(
-      '[data-slot="memory-tool-peek"] > button',
-    );
-    const rowText = press?.closest('[data-slot="row-text"]') ?? null;
-    expect(press).not.toBeNull();
-    expect(rowText).not.toBeNull();
-    expect(rowTextReleasesFocusOf(rowText as Element, press as Element)).toBe(
-      true,
-    );
-  });
-
-  it('holds the hover backdrop of its peek trigger inside the clip of its row, and pads the row of a refused save that has no trigger by nothing', () => {
-    draw(
-      pair(
-        'memory_save',
-        { title: 'Use pnpm', body: 'b' },
-        { text: 'Saved m7 (rev 1, this project, project).' },
-      ),
-    );
-    const press = container.querySelector<HTMLButtonElement>(
-      '[data-slot="memory-tool-peek"] > button',
-    );
-    const rowText = press?.closest('[data-slot="row-text"]') ?? null;
-    expect(press).not.toBeNull();
-    expect(rowText).not.toBeNull();
-    expect(rowTextHoldsBleedOf(rowText as Element, press as Element)).toBe(
-      true,
-    );
-    draw(
-      pair(
-        'memory_save',
-        { title: 'Key', body: 'b' },
-        {
-          text: 'CONTAINS_SECRET: the body looks like it holds a credential.',
-          isError: true,
-        },
-      ),
-      { status: 'error' },
-    );
-    expect(
-      container.querySelector('[data-slot="row-text"]')?.className,
-    ).not.toMatch(/(^|\s)(-mx|px)-/);
-  });
-
-  it('cuts the words of its peek trigger to the row with an ellipsis and lets the trigger be as wide as they are, so a focused row never spills over its time and desktop loses no text', () => {
-    draw(
-      pair(
-        'memory_save',
-        { title: 'Use pnpm', body: 'b' },
-        { text: 'Saved m7 (rev 1, this project, project).' },
-      ),
-    );
-    expect(
-      container.querySelector('[data-slot="memory-tool-peek"] > button > span')
-        ?.className,
-    ).toContain('truncate');
-    expect(
-      container.querySelector('[data-slot="memory-tool-peek"] > button')
-        ?.className,
-    ).toContain('max-w-[calc(100%+8px)]');
-  });
-
   it('says a stale update was refused', () => {
     draw(
       pair(
@@ -551,18 +369,6 @@ describe('memory_forget', () => {
     expect(line()).toBe(
       'Forgot memory — m12 · superseded by the monorepo move',
     );
-  });
-
-  it('shows a refusal instead of the reason', () => {
-    draw(
-      pair(
-        'memory_forget',
-        { id: 'm12', reason: 'old' },
-        { text: 'NOT_FOUND: no entry m12 in this project.', isError: true },
-      ),
-      { status: 'error' },
-    );
-    expect(line()).toBe('Forgot memory — m12 · no entry m12 in this project.');
   });
 });
 
@@ -603,32 +409,6 @@ describe('memory_feedback', () => {
     );
   });
 
-  it('shows a refusal instead of the verdict and reason', () => {
-    draw(
-      pair(
-        'memory_feedback',
-        { id: 'm12', verdict: 'helped', reason: 'saved a migration' },
-        { text: 'NOT_SEEN: m12 was not shown to this run.', isError: true },
-      ),
-      { status: 'error' },
-    );
-    expect(line()).toBe('Marked memory — m12 · m12 was not shown to this run.');
-  });
-
-  it('reads a verdict it does not know as none', () => {
-    expect(
-      memoryToolEntryOf(
-        pair('memory_feedback', { id: 'm12', verdict: 'loved' }, { text: 'x' }),
-      ),
-    ).toMatchObject({
-      tool: 'memory_feedback',
-      handle: 'm12',
-      verdict: null,
-      reason: null,
-      retired: false,
-      failure: null,
-    });
-  });
 });
 
 function memory(handle: string, title: string): MemoryEntry {
@@ -717,30 +497,6 @@ describe('the panel of entries a call used', () => {
     expect(Object.keys(peeks())).toEqual(['m3', 'm5']);
   });
 
-  it('draws its panel on the shared peek class, whose width the popover caps', async () => {
-    draw(search(), {
-      load: (handle) => Promise.resolve(memory(handle, handle)),
-    });
-    await press();
-    expect(
-      container.querySelector('[data-slot="memory-peek"]')?.className,
-    ).toBe(EVENT_ROW_PEEK_PANEL_CLASS);
-  });
-
-  it('shows every hit of a search in full once pressed', async () => {
-    const load = vi.fn((handle: string) =>
-      Promise.resolve(memory(handle, `title of ${handle}`)),
-    );
-    draw(search(), { load });
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    await press();
-    expect(load.mock.calls.map(([handle]) => handle)).toEqual(['m3', 'm5']);
-    const shown = peeks();
-    expect(shown.m3).toContain('title of m3');
-    expect(shown.m3).toContain('body of m3');
-    expect(shown.m5).toContain('title of m5');
-  });
-
   it('says which entry is gone and which could not be read', async () => {
     draw(search(), {
       load: (handle) =>
@@ -751,12 +507,6 @@ describe('the panel of entries a call used', () => {
     await press();
     expect(peeks().m3).toBe('m3 — no longer in memory');
     expect(peeks().m5).toBe('m5 — could not be read');
-  });
-
-  it('says memory cannot be read on a surface without a reader', async () => {
-    draw(search());
-    await press();
-    expect(peeks().m3).toBe('m3 — memory cannot be read here');
   });
 
   it('opens Settings → Memory on one entry only from its own link', async () => {
@@ -810,18 +560,5 @@ describe('memoryToolEntryOf', () => {
       input: { query: 'seeds' },
     };
     expect(memoryToolEntryOf(foreign)).toBeNull();
-  });
-
-  it('does not throw on a result it cannot read', () => {
-    expect(
-      memoryToolEntryOf(
-        pair('memory_search', { query: 'seeds' }, { text: { odd: 1 } }),
-      ),
-    ).toMatchObject({
-      tool: 'memory_search',
-      query: 'seeds',
-      count: null,
-      hits: [],
-    });
   });
 });

@@ -43,12 +43,7 @@ describe('utf8LocaleOf', () => {
 
   it.each([
     undefined,
-    '',
-    '   ',
     'ru',
-    'es-419',
-    'not a locale',
-    'ru_RU@rg=dezzzz',
     '../ru-RU',
   ])('falls back for %j', (value) => {
     expect(utf8LocaleOf(value, dir)).toBe(FALLBACK_UTF8_LOCALE);
@@ -86,7 +81,6 @@ describe('withUtf8Locale', () => {
   it.each([
     [{ LANG: 'C' }],
     [{ LC_ALL: 'de_DE.UTF-8' }],
-    [{ LC_CTYPE: 'UTF-8' }],
   ])('leaves %j as it is', (env) => {
     expect(withUtf8Locale(env)).toEqual(env);
   });

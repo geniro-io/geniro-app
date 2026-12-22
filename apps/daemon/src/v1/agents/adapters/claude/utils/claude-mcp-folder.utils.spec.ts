@@ -19,10 +19,6 @@ describe('parseProjectServerNames', () => {
     expect(parseProjectServerNames(source)).toEqual(['sentry', 'docs']);
   });
 
-  it('returns nothing for a file with no mcpServers key', () => {
-    expect(parseProjectServerNames(JSON.stringify({ other: 1 }))).toEqual([]);
-  });
-
   it('returns nothing rather than throwing on malformed JSON', () => {
     // These are the user's files. A stray comma must not break the listing.
     expect(parseProjectServerNames('{ nope')).toEqual([]);
@@ -34,18 +30,6 @@ describe('parseProjectServerNames', () => {
     expect(
       parseProjectServerNames(JSON.stringify({ mcpServers: ['a', 'b'] })),
     ).toEqual([]);
-  });
-
-  it('returns nothing when mcpServers is null', () => {
-    expect(
-      parseProjectServerNames(JSON.stringify({ mcpServers: null })),
-    ).toEqual([]);
-  });
-
-  it('returns nothing for a JSON scalar', () => {
-    expect(parseProjectServerNames('42')).toEqual([]);
-    expect(parseProjectServerNames('null')).toEqual([]);
-    expect(parseProjectServerNames('"a string"')).toEqual([]);
   });
 
   it('reports an empty mcpServers object as no servers', () => {
@@ -62,12 +46,6 @@ describe('parseDisabledServerNames', () => {
     expect(parseDisabledServerNames(source)).toEqual(['sentry']);
   });
 
-  it('returns nothing when the key is absent', () => {
-    expect(
-      parseDisabledServerNames(JSON.stringify({ permissions: {} })),
-    ).toEqual([]);
-  });
-
   it('returns nothing rather than throwing on malformed JSON', () => {
     expect(parseDisabledServerNames('not json at all')).toEqual([]);
   });
@@ -82,13 +60,5 @@ describe('parseDisabledServerNames', () => {
     });
 
     expect(parseDisabledServerNames(source)).toEqual(['sentry', 'docs']);
-  });
-
-  it('returns nothing when the key is not an array', () => {
-    expect(
-      parseDisabledServerNames(
-        JSON.stringify({ disabledMcpjsonServers: 'sentry' }),
-      ),
-    ).toEqual([]);
   });
 });

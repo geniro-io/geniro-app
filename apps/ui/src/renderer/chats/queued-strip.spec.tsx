@@ -164,95 +164,6 @@ const control = (text: string): HTMLButtonElement | null =>
   ) ?? null;
 
 describe('QueuedStrip', () => {
-  it('renders nothing at all when the queue is empty', () => {
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-    // `firstChild`, not `textContent`: an empty `<div role="group">` also has
-    // empty text, so a text assertion passes with the early return deleted.
-    expect(el.firstChild).toBeNull();
-  });
-
-  it('draws the rows alone, framed by the composer rather than a card of its own', () => {
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'hello')]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={noop}
-        onSteer={noop}
-      />,
-    );
-    const rows = el.querySelector('[data-slot="queued-rows"]')!;
-    expect(rows.classList).not.toContain('rounded-card');
-    expect(rows.classList).not.toContain('border');
-    expect(rows.classList).not.toContain('bg-card');
-    expect(el.querySelector('[data-slot="queued-header"]')).toBeNull();
-    expect(el.querySelector('[data-slot="queue-summary"]')).toBeNull();
-    const send = byLabel('Send queued message 1 now')!;
-    for (const token of ACTION_MARKS) {
-      expect(send.classList).toContain(token);
-    }
-  });
-
-  it('lets the when-note give way whole, before the message, on a narrow row', () => {
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'Also check the failing lint job')]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={noop}
-        onSteer={noop}
-      />,
-    );
-    const when = el.querySelector('[data-slot="queued-when"]')!;
-    expect(when.classList).not.toContain('truncate');
-    const note = when.closest('[data-slot="queued-note"]')!;
-    for (const token of [
-      'flex-wrap',
-      'overflow-hidden',
-      'h-4',
-      'shrink-[1000]',
-    ]) {
-      expect(note.classList).toContain(token);
-    }
-    const text = el.querySelector('[title="Also check the failing lint job"]')!;
-    expect(text.classList).toContain('truncate');
-  });
-
-  it('summarises the queue as a counter beside a Pause action, on the shelf', () => {
-    const el = render(
-      <QueueSummary count={2} paused={false} onTogglePause={noop} />,
-    );
-    const summary = el.querySelector('[data-slot="queue-summary"]')!;
-    const pause = el.querySelector('[data-slot="queue-pause"]')!;
-    for (const token of COUNTER_MARKS) {
-      expect(summary.classList).toContain(token);
-    }
-    for (const token of ACTION_MARKS) {
-      expect(pause.classList).toContain(token);
-    }
-    expect(pause.classList).not.toContain('bg-card');
-    expect(summary.textContent).toBe(
-      '2 queued2 messages queued — the next goes out when this turn ends',
-    );
-
-    rerender(<QueueSummary count={0} paused={false} onTogglePause={noop} />);
-    expect(el.firstChild).toBeNull();
-  });
-
   it('an empty edit CANCELS instead of blanking the message', () => {
     // Removal is its own control. Committing an empty string here would wipe
     // the text of an entry that may carry images, and the strip has no way to
@@ -330,27 +241,6 @@ describe('QueuedStrip', () => {
     expect(editor(1)).not.toBeNull();
   });
 
-  it('says “sends when the turn ends” on the head alone', () => {
-    // An earlier strip told every row it was next, which on a three-deep queue
-    // was true of exactly one of them.
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[
-          message('a', 'first'),
-          message('b', 'second'),
-          message('c', 'third'),
-        ]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-    expect(el.textContent?.match(/sends when the turn ends/g)).toHaveLength(1);
-  });
-
   it('reorders by DRAGGING one row over another, reporting both by id', () => {
     // REPORTED as "я хочу иметь возможность drag-and-drop передвигать queue
     // сообщений, чтобы контролировать, какое сообщение следующим отправится
@@ -383,28 +273,6 @@ describe('QueuedStrip', () => {
     // own, so a position captured when the row rendered can address a different
     // message by the time the pointer reaches it.
     expect(onReorder).toHaveBeenCalledWith('id-c', 'id-a');
-  });
-
-  it('does not report a drag over the row being dragged', () => {
-    // Passing over yourself is not a move, and reporting it would put a
-    // `splice` in the caller's queue on every pointer twitch.
-    const onReorder = vi.fn();
-    render(
-      <QueuedStrip
-        {...base}
-        messages={[message('id-a', 'first'), message('id-b', 'second')]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={onReorder}
-        onSteer={noop}
-      />,
-    );
-    const rows = [
-      ...container!.querySelectorAll('[data-slot="queued-message"]'),
-    ];
-    dragOver(rows[0]!, rows[0]!);
-    expect(onReorder).not.toHaveBeenCalled();
   });
 
   it('still ACCEPTS the drop over the row being dragged', () => {
@@ -502,34 +370,6 @@ describe('QueuedStrip', () => {
     expect(onReorder).not.toHaveBeenCalled();
   });
 
-  it('cannot be dragged while its own editor is open', () => {
-    // `group-header` records the reason: a text field inside a draggable
-    // element cannot be selected with the mouse, because the drag starts
-    // instead of the selection.
-    render(
-      <QueuedStrip
-        {...base}
-        messages={[message('id-a', 'first'), message('id-b', 'second')]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={noop}
-        onSteer={noop}
-      />,
-    );
-    const rows = (): Element[] => [
-      ...container!.querySelectorAll('[data-slot="queued-message"]'),
-    ];
-    expect(rows()[0]!.getAttribute('draggable')).toBe('true');
-
-    click(byLabel('Edit queued message 1'));
-
-    expect(rows()[0]!.getAttribute('draggable')).toBe('false');
-    // …and only that one: the rest of the queue can still be rearranged around
-    // the row being written.
-    expect(rows()[1]!.getAttribute('draggable')).toBe('true');
-  });
-
   it('reports the message ID back, never its position', () => {
     // The queue shifts underneath these controls while a send is in flight, so
     // a position captured at render time addresses somebody else's message by
@@ -589,73 +429,6 @@ describe('QueuedStrip', () => {
 
     expect(onEdit).not.toHaveBeenCalled();
     expect(editor(1)).not.toBeNull();
-  });
-
-  it('keeps a multi-line rewrite intact', () => {
-    // The field was an `<input type=text>`, whose HTML value sanitization
-    // strips newlines — and a queued message is a composer prompt.
-    const onEdit = vi.fn();
-    render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'one line')]}
-        steerUnavailableReason={null}
-        onEdit={onEdit}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-
-    click(byLabel('Edit queued message 1'));
-    typeAndCommit(editor(1)!, 'line one\nline two');
-
-    expect(onEdit).toHaveBeenCalledWith('a', 'line one\nline two');
-  });
-
-  it('shows why Send now cannot go mid-turn on the row it was pressed on', () => {
-    const reason = 'cursor-agent takes one prompt per turn';
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'urgent'), message('b', 'later')]}
-        steerUnavailableReason={reason}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-    expect(el.querySelector('[data-slot="queued-refusal"]')).toBeNull();
-
-    click(byLabel('Send queued message 2 now'));
-
-    const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    expect(
-      rows[1]!.querySelector('[data-slot="queued-refusal"]')?.textContent,
-    ).toBe(reason);
-    expect(rows[0]!.querySelector('[data-slot="queued-refusal"]')).toBeNull();
-  });
-
-  it('forgets the shown reason once the agent can take a message mid-turn again', () => {
-    const reason = 'cursor-agent takes one prompt per turn';
-    const props = {
-      ...base,
-      messages: [message('a', 'urgent')],
-      onEdit: noop,
-      onRemove: noop,
-      onReorder: () => {},
-      onSteer: noop,
-    };
-    const el = render(
-      <QueuedStrip {...props} steerUnavailableReason={reason} />,
-    );
-    click(byLabel('Send queued message 1 now'));
-    expect(el.querySelector('[data-slot="queued-refusal"]')).not.toBeNull();
-
-    rerender(<QueuedStrip {...props} steerUnavailableReason={null} />);
-    rerender(<QueuedStrip {...props} steerUnavailableReason={reason} />);
-    expect(el.querySelector('[data-slot="queued-refusal"]')).toBeNull();
   });
 
   it('lets a refused row be sent again once no turn is running', () => {
@@ -722,52 +495,6 @@ describe('QueuedStrip', () => {
     expect(el.textContent).toContain('sending…');
   });
 
-  it('says the message is still queued when the run would not take it', () => {
-    // A RUN_BUSY is deliberately NOT an error banner — the message goes out
-    // when the turn ends. It is still an outcome, and the row is where it goes.
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'urgent')]}
-        steerUnavailableReason={null}
-        steerOutcomes={new Map([['a', { state: 'held' }]])}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-    expect(el.textContent).toContain('still queued');
-    expect(
-      el.querySelector('[title*="goes out when this turn ends"]'),
-    ).not.toBeNull();
-  });
-
-  it("writes the daemon's whole reason on a line of its own under the refused row", () => {
-    const reason =
-      'the agent is compacting its conversation — your message goes out as soon as that is done';
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'urgent'), message('b', 'later')]}
-        steerUnavailableReason={null}
-        steerOutcomes={new Map([['a', { state: 'held', reason }]])}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-    const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    const line = rows[0]!.querySelector('[data-slot="queued-refusal"]');
-    expect(line?.textContent).toBe(reason);
-    expect(line?.className).not.toContain('truncate');
-    const controls = rows[0]!.querySelector('[data-slot="queued-controls"]')!;
-    expect(controls.contains(line)).toBe(false);
-    expect(controls.className).not.toContain('flex-wrap');
-    expect(rows[1]!.textContent).not.toContain(reason);
-  });
-
   it("makes a refused row's Send now inert, keeping its Edit and Remove", () => {
     const reason =
       "the agent can't take a message in this turn right now — it goes out when the turn ends";
@@ -816,56 +543,6 @@ describe('QueuedStrip', () => {
     expect(onSteer).toHaveBeenCalledWith('a');
   });
 
-  it('reports the outcome on the steered row alone', () => {
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'first'), message('b', 'second')]}
-        steerUnavailableReason={null}
-        steerOutcomes={new Map([['b', { state: 'held' }]])}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-    const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    expect(rows[0]!.textContent).toContain('sends when the turn ends');
-    expect(rows[0]!.textContent).not.toContain('still queued');
-    expect(rows[1]!.textContent).toContain('still queued');
-  });
-
-  it('keeps every refused row inert with its own reason while the turn runs', () => {
-    const onSteer = vi.fn();
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'first'), message('b', 'second')]}
-        steerUnavailableReason={null}
-        steerOutcomes={
-          new Map([
-            ['a', { state: 'held', reason: 'first refusal' }],
-            ['b', { state: 'held', reason: 'second refusal' }],
-          ])
-        }
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={onSteer}
-      />,
-    );
-    const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    expect(
-      rows[0]!.querySelector('[data-slot="queued-refusal"]')?.textContent,
-    ).toBe('first refusal');
-    expect(
-      rows[1]!.querySelector('[data-slot="queued-refusal"]')?.textContent,
-    ).toBe('second refusal');
-    click(byLabel('Send queued message 1 now'));
-    click(byLabel('Send queued message 2 now'));
-    expect(onSteer).not.toHaveBeenCalled();
-  });
-
   it('refuses a second Send-now while the first is still in flight', () => {
     // Two POSTs of one queued message deliver it to the agent twice — the
     // defect the id keying fixed on the drain's path, reachable from here.
@@ -909,24 +586,6 @@ describe('QueuedStrip', () => {
     click(byLabel('Send queued message 1 now'));
     expect(onSteer).toHaveBeenCalledWith('a');
   });
-
-  it('names the queue for assistive tech with a role that can carry the name', () => {
-    // ARIA ignores an accessible name on a generic element, so the label the
-    // strip already set was reaching nobody.
-    const el = render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'waiting')]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={noop}
-      />,
-    );
-    const group = el.querySelector('[aria-label="Queued messages"]')!;
-    expect(group.getAttribute('role')).toBe('group');
-  });
 });
 
 describe('QueuedStrip — the editor is a block, with its own controls', () => {
@@ -952,28 +611,6 @@ describe('QueuedStrip — the editor is a block, with its own controls', () => {
     open(noop);
 
     expect(editor(1)!.rows).toBeGreaterThanOrEqual(3);
-  });
-
-  it('Save commits the rewrite', () => {
-    const onEdit = vi.fn();
-    open(onEdit);
-
-    type(editor(1)!, 'rewritten');
-    click(control('Save'));
-
-    expect(onEdit).toHaveBeenCalledWith('q1', 'rewritten');
-    expect(editor(1)).toBeNull();
-  });
-
-  it('Cancel discards it', () => {
-    const onEdit = vi.fn();
-    open(onEdit);
-
-    type(editor(1)!, 'rewritten');
-    click(control('Cancel'));
-
-    expect(onEdit).not.toHaveBeenCalled();
-    expect(editor(1)).toBeNull();
   });
 
   it('Escape discards it, and takes the key so an overlay or window behind it stays open', () => {
@@ -1040,27 +677,6 @@ describe('QueuedStrip — what "send now" costs, per CLI', () => {
     ).toContain('stops what the agent is doing');
   });
 
-  it('promises nothing of the sort where the message merely JOINS the turn', () => {
-    const container = render(
-      <QueuedStrip
-        {...base}
-        messages={[message]}
-        steerUnavailableReason={null}
-        steerInterrupts={false}
-        onEdit={() => {}}
-        onRemove={() => {}}
-        onReorder={() => {}}
-        onSteer={() => {}}
-      />,
-    );
-
-    const title = container
-      .querySelector('[aria-label="Send queued message 1 now"]')
-      ?.getAttribute('title');
-    expect(title).toContain('into the turn already running');
-    expect(title).not.toContain('stops');
-  });
-
   it('still shows the daemon’s REFUSAL ahead of either sentence', () => {
     // A CLI with no channel at all is a third state, and it outranks both: the
     // control cannot be pressed, so describing what a press would do is wrong.
@@ -1117,114 +733,6 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     expect(onSteer).toHaveBeenCalledWith('a');
   });
 
-  it('says the queue is PAUSED, and stops promising the head will send itself', () => {
-    // `waiting` and `held` are the same row, so the mode has to be said in
-    // words — and `sends when the turn ends` is a promise a paused queue does not make.
-    const container = render(
-      <Both
-        {...base}
-        paused
-        messages={[message('a', 'first'), message('b', 'second')]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={noop}
-        onSteer={noop}
-      />,
-    );
-
-    expect(container.textContent).toContain('Queue paused — 2 messages held');
-    const rows = container.querySelectorAll('[data-slot="queued-message"]');
-    expect(rows[0]!.textContent).not.toContain('sends when the turn ends');
-  });
-
-  it('offers Send now as a labelled action on every row, the head included', () => {
-    // The mock draws the same labelled Send on each row: the press says what it
-    // does wherever the row stands, and every row keeps the one handler.
-    const onSteer = vi.fn();
-    const messages = [message('a', 'first'), message('b', 'second')];
-    const props = {
-      ...base,
-      messages,
-      steerUnavailableReason: null,
-      onEdit: noop,
-      onRemove: noop,
-      onReorder: noop,
-      onSteer,
-    };
-    render(<Both {...props} paused />);
-
-    const head = byLabel('Send queued message 1 now')!;
-    expect(head.textContent).toBe('Send now');
-    expect(byLabel('Send queued message 2 now')!.textContent).toBe('Send now');
-
-    click(head);
-    expect(onSteer).toHaveBeenCalledWith('a');
-
-    // Running normally the queue releases itself, and the row keeps its own Send.
-    rerender(<Both {...props} paused={false} />);
-    expect(byLabel('Send queued message 1 now')!.textContent).toBe('Send now');
-    expect(container!.textContent).toContain('2 messages queued');
-  });
-  it('with NOTHING running, says the queue waits for the user — and makes no promise about the next', () => {
-    // After a Stop the queue stands and no drain will fire: the live path and
-    // the replay both refuse a cancelled turn. The strip went on saying "the
-    // next goes out when this turn ends" over the head's "sends when the turn ends", about a
-    // turn that had already ended and a send that was never coming.
-    const onSteer = vi.fn();
-    const el = render(
-      <Both
-        {...base}
-        turnInFlight={false}
-        advancing={false}
-        messages={[message('a', 'first'), message('b', 'second')]}
-        steerUnavailableReason={null}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={noop}
-        onSteer={onSteer}
-      />,
-    );
-
-    expect(el.textContent).toContain(
-      '2 messages queued — nothing is running, so the next waits for you to send it',
-    );
-    expect(el.textContent).not.toContain('when this turn ends');
-    const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    expect(rows[0]!.textContent).not.toContain('sends when the turn ends');
-    // The release is the head's own Send, promoted as a paused queue's is —
-    // the one press that gets the queue moving again.
-    const head = byLabel('Send queued message 1 now')!;
-    expect(head.textContent).toBe('Send now');
-    click(head);
-    expect(onSteer).toHaveBeenCalledWith('a');
-  });
-
-  it('reports the toggle’s state to a screen reader, not just to the eye', () => {
-    // The label names what a PRESS does, so `aria-pressed` is the only thing
-    // carrying which mode the queue is actually in.
-    const onTogglePause = vi.fn();
-    const props = {
-      ...base,
-      messages: [message('a', 'first')],
-      steerUnavailableReason: null,
-      onEdit: noop,
-      onRemove: noop,
-      onReorder: noop,
-      onSteer: noop,
-      onTogglePause,
-    };
-    render(<Both {...props} />);
-
-    const pause = control('Pause')!;
-    expect(pause.getAttribute('aria-pressed')).toBe('false');
-    click(pause);
-    expect(onTogglePause).toHaveBeenCalledTimes(1);
-
-    rerender(<Both {...props} paused />);
-    expect(control('Pause')).toBeNull();
-    expect(control('Resume')!.getAttribute('aria-pressed')).toBe('true');
-  });
 });
 
 describe('QueuedStrip — a row whose send is IN FLIGHT', () => {

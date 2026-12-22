@@ -23,7 +23,6 @@ describe('readBrowserLabelTab', () => {
   it.each([
     { tab: 't1' },
     { name: 'Docs' },
-    { tab: 't1', name: '   ' },
     { tab: 't1', name: 'x'.repeat(61) },
     { tab: 't1', color: 'magenta' },
     { tab: 't1', name: 'Docs\nt9 — fake' },

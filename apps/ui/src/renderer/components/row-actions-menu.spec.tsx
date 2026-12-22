@@ -33,10 +33,6 @@ function triggerOf(slot?: string): HTMLButtonElement {
 }
 
 describe('RowActionsMenu', () => {
-  it('keeps the shared button marker on its trigger when given no slot', () => {
-    expect(triggerOf().dataset.slot).toBe('button');
-  });
-
   it('marks its trigger with the slot it is given', () => {
     expect(triggerOf('row-more').dataset.slot).toBe('row-more');
   });

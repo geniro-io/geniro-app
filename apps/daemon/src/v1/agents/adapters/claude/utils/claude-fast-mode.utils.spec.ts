@@ -31,14 +31,6 @@ describe('isFastModeCapable', () => {
   });
 });
 
-describe('fastModeParameter', () => {
-  it('carries the CLI’s own settings key as its id, untranslated', () => {
-    const parameter = fastModeParameter();
-    expect(parameter.id).toBe(CLAUDE_FAST_MODE_PARAMETER_ID);
-    expect(parameter.values.map((v) => v.id)).toEqual(['true', 'false']);
-  });
-});
-
 describe('wantsFastMode', () => {
   it('reads only an explicit ON as consent to opt in', () => {
     expect(wantsFastMode({ fastMode: 'true' })).toBe(true);

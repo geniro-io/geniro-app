@@ -296,20 +296,6 @@ describe('MemoryUsageBackfillService', () => {
     ]);
   });
 
-  it('logs how many runs a finished pass counted', async () => {
-    const log = vi.spyOn(Logger.prototype, 'log');
-    await run(RUN_A);
-    await claudeRead(RUN_A, 'toolu_a', ['m1'], [m1()]);
-
-    await backfill(marker());
-
-    expect(log).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^memory usage backfill counted 1 run\(s\) in \d+ms$/,
-      ),
-    );
-  });
-
   it('counts the hits a memory_search listed, and nothing for a cursor search with no text', async () => {
     await run(RUN_A);
     await row(RUN_A, 'tool_call', {

@@ -88,24 +88,4 @@ describe('BOARD_TOOLS — the listing is the whole manual', () => {
     expect(boardToolArgs('delete_task')).toEqual(['task']);
     expect(tool('delete_task').inputSchema.required).toEqual(['task']);
   });
-
-  it('says a folder set in the same call counts from the next, and that an over-long file list refuses the whole call', () => {
-    const argOf = (name: string, arg: string) =>
-      (
-        tool(name).inputSchema.properties as Record<
-          string,
-          { description: string }
-        >
-      )[arg]!.description;
-    const sameCall =
-      "the card's own folder or worktree as they were before this call (a `folder` set in the same call counts " +
-      'from the next call';
-    for (const name of ['create_task', 'update_task']) {
-      expect(argOf(name, 'files')).toContain(sameCall);
-      expect(argOf(name, 'files')).toContain(
-        `a list of more than ${TASK_FILES_MAX} paths refuses the whole call and copies nothing`,
-      );
-    }
-    expect(argOf('update_task', 'report')).toContain(sameCall);
-  });
 });

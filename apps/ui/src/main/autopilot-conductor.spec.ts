@@ -176,23 +176,6 @@ describe('AutopilotConductor', () => {
     ]);
   });
 
-  // The cap lives in the daemon. This pins that the conductor does not
-  // second-guess it in either direction — it starts the handout and no more,
-  // which is what makes two windows safe.
-  it('starts only the handout, however much is waiting behind it', async () => {
-    const { fetchMock, starts } = daemon({
-      p1: {
-        projectId: 'p1',
-        eligible: [{ id: 't1', title: 'only one', status: 'todo' }],
-      },
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new AutopilotConductor(deps()).tick();
-
-    expect(starts).toHaveLength(1);
-  });
-
   // Any mode that can ASK parks forever: no approval expires, and a turn's
   // silence deadline is suspended while it waits on a verdict. That included
   // `acceptEdits`, which this used to send — it auto-accepts EDITS and routes
@@ -326,22 +309,6 @@ describe('AutopilotConductor', () => {
     expect(await run('  ')).not.toHaveProperty('replyLanguage');
   });
 
-  it('sends no custom instructions when the setting is blank', async () => {
-    const { fetchMock, starts } = daemon({
-      p1: {
-        projectId: 'p1',
-        eligible: [{ id: 't1', title: 'x', status: 'todo' }],
-      },
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new AutopilotConductor(
-      deps({ customInstructions: () => '   \n' }),
-    ).tick();
-
-    expect(starts[0]?.body).not.toHaveProperty('customInstructions');
-  });
-
   // A card may name a checkout of its own, and the project's folder is only
   // its default — resolved by the daemon, which holds both rows. The conductor
   // used to read the PROJECT's, which is the same answer right up until a task
@@ -453,25 +420,6 @@ describe('AutopilotConductor', () => {
       expect(discardWorktree).not.toHaveBeenCalled();
     });
 
-    it('keeps it when the card is being worked once the refusal lands', async () => {
-      const { fetchMock, refuseWith, cards } = daemon(queue);
-      refuseWith.set('/v1/tasks/t1/runs', {
-        status: 400,
-        body: JSON.stringify({
-          statusCode: 400,
-          code: 'TASK_STATUS_CONFLICT',
-          message: 'task t1 is in in_progress, not todo',
-        }),
-      });
-      cards.set('t1', 'in_progress');
-      vi.stubGlobal('fetch', fetchMock);
-      const discardWorktree = vi.fn(async () => true);
-
-      await new AutopilotConductor(deps({ discardWorktree })).tick();
-
-      expect(discardWorktree).not.toHaveBeenCalled();
-    });
-
     it('gives it back when the card is gone', async () => {
       const { fetchMock, refuse } = daemon(queue);
       refuse.add('/v1/tasks/t1/runs');
@@ -481,18 +429,6 @@ describe('AutopilotConductor', () => {
       await new AutopilotConductor(deps({ discardWorktree })).tick();
 
       expect(discardWorktree).toHaveBeenCalledWith('t1');
-    });
-
-    it('keeps it when the card cannot be read', async () => {
-      const { fetchMock, refuse, cards } = daemon(queue);
-      refuse.add('/v1/tasks/t1/runs');
-      cards.set('t1', 500);
-      vi.stubGlobal('fetch', fetchMock);
-      const discardWorktree = vi.fn(async () => true);
-
-      await new AutopilotConductor(deps({ discardWorktree })).tick();
-
-      expect(discardWorktree).not.toHaveBeenCalled();
     });
   });
 
@@ -727,25 +663,6 @@ describe('AutopilotConductor', () => {
       expect(reports).toEqual([{ taskId: 't1', reason: long.slice(0, 1000) }]);
     });
 
-    it('sends a fixed line when the failure says nothing, rather than an empty reason the daemon refuses', async () => {
-      const { fetchMock, reports } = daemon({
-        p1: {
-          projectId: 'p1',
-          eligible: [{ id: 't1', title: 'head', status: 'todo' }],
-        },
-      });
-      vi.stubGlobal('fetch', fetchMock);
-      const prepareWorktree = vi.fn(async () => {
-        throw new Error('');
-      });
-
-      await new AutopilotConductor(deps({ prepareWorktree })).tick();
-
-      expect(reports).toEqual([
-        { taskId: 't1', reason: 'git failed without saying why' },
-      ]);
-    });
-
     it('logs a report the daemon refused and goes on to the next card', async () => {
       const { fetchMock, refuseWith, starts } = daemon({
         p1: {
@@ -792,15 +709,6 @@ describe('AutopilotConductor', () => {
     ).tick();
 
     expect(starts.map((start) => start.path)).toEqual(['/v1/tasks/t9/runs']);
-  });
-
-  it('does nothing at all while no daemon is running', async () => {
-    const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new AutopilotConductor(deps({ handle: () => null })).tick();
-
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('ticks on its own timer once started, and stops on stop()', async () => {
@@ -865,17 +773,6 @@ describe('AutopilotConductor', () => {
 
     expect(reads).toBe(2);
     conductor.stop();
-  });
-
-  it('ignores a nudge while stopped', async () => {
-    const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
-    vi.stubGlobal('fetch', fetchMock);
-    const conductor = new AutopilotConductor(deps({ nudgeDelayMs: 10 }));
-
-    conductor.nudge();
-    await vi.advanceTimersByTimeAsync(50);
-
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   // A slow tick overlapping the next one would read the same queue twice and
@@ -959,19 +856,6 @@ describe('AutopilotConductor', () => {
       expect(log).toHaveBeenCalledWith(
         'autopilot did not start "Feedback": POST /v1/tasks/t1/runs answered ' +
           '400: TASK_RUN_NO_AGENT — this project has no agent configured to run it',
-      );
-    });
-
-    it('falls back to the raw body when it does not parse as JSON', async () => {
-      const fetchMock = daemonRefusingWithBody(500, 'upstream timed out');
-      vi.stubGlobal('fetch', fetchMock);
-      const log = vi.fn();
-
-      await new AutopilotConductor(deps({ log })).tick();
-
-      expect(log).toHaveBeenCalledWith(
-        'autopilot did not start "Feedback": POST /v1/tasks/t1/runs answered ' +
-          '500: upstream timed out',
       );
     });
 

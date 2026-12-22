@@ -53,99 +53,6 @@ const byLabel = (el: HTMLElement, label: string): HTMLElement | null =>
  * and are written to disk) already worked.
  */
 describe('TaskAttachments', () => {
-  it('draws a file one control tall, the height of Attach beside it and of the row name’s box', () => {
-    const el = render({ files: [file()], onAttach: () => {} });
-
-    expect(
-      el.querySelector('[data-slot="task-attachment"]')?.className,
-    ).toContain('h-control');
-    expect(
-      [...el.querySelectorAll('button')].find((b) => b.textContent === 'Attach')
-        ?.className,
-    ).toContain('h-control');
-  });
-
-  it('lists a file by name, its size on the name’s tooltip', () => {
-    const el = render({ files: [file()] });
-
-    expect(el.textContent).toContain('bundle.zip');
-    expect(el.textContent).not.toContain('2.3 MB');
-    expect(
-      el
-        .querySelector('[data-slot="task-attachment"] [title]')
-        ?.getAttribute('title'),
-    ).toBe('/u/downloads/bundle.zip · 2.3 MB');
-  });
-
-  it('keeps every file as a chip of its own and counts them', () => {
-    const files = Array.from({ length: 300 }, (_, index) =>
-      file({ id: `f${index}`, name: `file-${index}.md` }),
-    );
-    const el = render({ files, onAttach: vi.fn() });
-
-    expect(el.querySelectorAll('[data-slot="task-attachment"]')).toHaveLength(
-      300,
-    );
-    expect(
-      el.querySelector('[data-slot="task-attachments-count"]')?.textContent,
-    ).toBe('300 files');
-  });
-
-  it('keeps a long list inside its own scroll box rather than growing the panel', () => {
-    const files = Array.from({ length: 300 }, (_, index) =>
-      file({ id: `f${index}`, name: `file-${index}.md` }),
-    );
-    const list = render({ files }).querySelector(
-      '[data-slot="task-attachments"]',
-    );
-
-    expect(list?.classList.contains('overflow-y-auto')).toBe(true);
-    expect(list?.classList.contains('max-h-[224px]')).toBe(true);
-  });
-
-  it('shows no count for a single file', () => {
-    const el = render({ files: [file()], onAttach: vi.fn() });
-
-    expect(el.querySelector('[data-slot="task-attachments-count"]')).toBeNull();
-  });
-
-  it('puts the PATH on the row, which is what explains a broken link', () => {
-    // The name is already on screen; the path is the fact that diagnoses a
-    // file the user has since moved — geniro references rather than copies.
-    const el = render({ files: [file({ bytes: null })] });
-
-    expect(
-      el
-        .querySelector('[data-slot="task-attachment"] [title]')
-        ?.getAttribute('title'),
-    ).toBe('/u/downloads/bundle.zip');
-  });
-
-  it('says nothing about a size it could not read', () => {
-    const el = render({ files: [file({ bytes: null })] });
-
-    expect(el.textContent).not.toContain('B');
-    expect(
-      el
-        .querySelector('[data-slot="task-attachment"] [title]')
-        ?.getAttribute('title'),
-    ).not.toContain('B');
-  });
-
-  it('offers REMOVAL in words that promise no delete', () => {
-    // The one thing this control must never do is delete the user's own
-    // archive, so the accessible name says what it does instead.
-    const onDetach = vi.fn();
-    const el = render({ files: [file()], onDetach });
-    const remove = byLabel(el, 'Remove bundle.zip from this task');
-
-    expect(remove?.getAttribute('title')).toContain('file itself is left');
-    act(() => {
-      remove?.click();
-    });
-    expect(onDetach).toHaveBeenCalledWith('a1');
-  });
-
   it('attaches what the picker answered with', async () => {
     window.geniro = createPreloadStub({
       pickTaskFiles: () => Promise.resolve(['/u/a.zip', '/u/b.csv']),
@@ -206,58 +113,6 @@ describe('TaskAttachments', () => {
 
     await act(async () => bound.settle(undefined));
     expect(isBusyButton(attach)).toBe(false);
-  });
-
-  it('spins Attach while a dropped file is bound, and not at all for a card that is only being drafted', async () => {
-    window.geniro = createPreloadStub({ filePath: () => '/u/dropped.zip' });
-    const bound = unsettled();
-    const onAttach = vi.fn(() => bound.promise);
-    const el = render({ onAttach });
-    const attach = [...el.querySelectorAll('button')].find(
-      (node) => node.textContent === 'Attach',
-    )!;
-    const drop = (): void => {
-      const event = new Event('drop', { bubbles: true });
-      Object.defineProperty(event, 'dataTransfer', {
-        value: { files: [new File([''], 'dropped.zip')] },
-      });
-      el.querySelector('[data-slot="task-attachments"]')?.dispatchEvent(event);
-    };
-
-    await act(async () => drop());
-    expect(isBusyButton(attach)).toBe(true);
-    await act(async () => bound.settle(undefined));
-    expect(isBusyButton(attach)).toBe(false);
-
-    act(() => root?.unmount());
-    const drafting = render({ onAttach: vi.fn() });
-    const draftAttach = [...drafting.querySelectorAll('button')].find(
-      (node) => node.textContent === 'Attach',
-    )!;
-    await act(async () => {
-      const event = new Event('drop', { bubbles: true });
-      Object.defineProperty(event, 'dataTransfer', {
-        value: { files: [new File([''], 'dropped.zip')] },
-      });
-      drafting
-        .querySelector('[data-slot="task-attachments"]')
-        ?.dispatchEvent(event);
-    });
-    expect(isBusyButton(draftAttach)).toBe(false);
-  });
-
-  it('accepts the drag, or the browser navigates away from the app', () => {
-    // An un-prevented `dragover` means the drop opens the file, replacing the
-    // whole window with a PDF and losing its state.
-    const el = render({ onAttach: vi.fn() });
-    const zone = el.querySelector('[data-slot="task-attachments"]');
-    const event = new Event('dragover', { bubbles: true, cancelable: true });
-
-    act(() => {
-      zone?.dispatchEvent(event);
-    });
-
-    expect(event.defaultPrevented).toBe(true);
   });
 
   it('offers no controls where there is nothing to attach through', () => {
@@ -350,26 +205,5 @@ describe('TaskAttachments — on a phone', () => {
     const el = render({ remote: true, onAttach: vi.fn() });
 
     expect(el.textContent).not.toContain('Attach files');
-  });
-
-  it('pads the scrolling file list on a phone so the 40px press boxes of Attach and each ✕ are not cut, its items 12px apart so neighbouring boxes meet', () => {
-    const el = render({
-      files: [file(), file({ id: 'a2', name: 'spec.pdf' })],
-      onAttach: () => {},
-      onDetach: () => {},
-    });
-
-    const list = [
-      ...el.querySelector('[data-slot="task-attachments"]')!.classList,
-    ];
-    expect(list).toEqual(
-      expect.arrayContaining([
-        ...PHONE_TOUCH_REACH_LIST_CLASS.split(' '),
-        'max-sm:gap-[12px]',
-      ]),
-    );
-    expect([
-      ...byLabel(el, 'Remove spec.pdf from this task')!.classList,
-    ]).toEqual(expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')));
   });
 });

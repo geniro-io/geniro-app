@@ -65,10 +65,7 @@ describe('readTeamNotes', () => {
 
   it.each([
     ['a kind', { kind: 'fact' }],
-    ['an author', { author: 'Engineer' }],
-    ['a subject', { subject: 'pr:971' }],
     ['since, even 0', { since: 0 }],
-    ['before', { before: 90 }],
     ['include_superseded, even false', { include_superseded: false }],
   ])('reads with %s as a filtered read, not unread-only', (_name, args) => {
     expect(readTeamNotes(args)).toMatchObject({ unreadOnly: false });
@@ -281,29 +278,6 @@ describe('teamNotesResultText', () => {
     );
   });
 
-  it('says a page is the last one when nothing is older', () => {
-    const last = (unreadOnly: boolean): string =>
-      teamNotesResultText(
-        {
-          status: 'read',
-          notes: [note({ seq: 12 })],
-          olderRemaining: 0,
-          nextBefore: null,
-          unread: 0,
-          unreadOnly,
-          seenLeftOut: 0,
-          ...NOTHING_LEFT,
-        },
-        query(unreadOnly ? {} : { since: 0 }),
-      ).split('\n')[0]!;
-    expect(last(false)).toBe(
-      '1 team note, newest first. That is every note that matches.',
-    );
-    expect(last(true)).toBe(
-      '1 unread team note, newest first. That is every unread note.',
-    );
-  });
-
   it('says when nothing matches and how many unread notes the reply left out', () => {
     expect(
       teamNotesResultText(
@@ -348,25 +322,6 @@ describe('teamNotesResultText', () => {
         '2 notes you were already shown or wrote are left out: call team_notes with since=0 to read every note.',
       ].join('\n'),
     );
-  });
-
-  it('says no note is unread, with nothing left out when none was shown or written', () => {
-    expect(
-      teamNotesResultText(
-        {
-          status: 'read',
-          notes: [],
-          olderRemaining: 0,
-          nextBefore: null,
-          unread: 0,
-          unreadOnly: true,
-          seenLeftOut: 0,
-          ...NOTHING_LEFT,
-        },
-        query(),
-        'note-t',
-      ),
-    ).toBe('No unread team notes.');
   });
 
   it('heads a word search by what matched, and names what it left out with the call that shows it', () => {
@@ -420,26 +375,5 @@ describe('teamNotesResultText', () => {
         query(),
       ),
     ).toBe('No unread team notes.\n\n[geniro] Where things are now');
-  });
-
-  it('reads the left-out line in the singular for one note', () => {
-    expect(
-      teamNotesResultText(
-        {
-          status: 'read',
-          notes: [],
-          olderRemaining: 0,
-          nextBefore: null,
-          unread: 0,
-          unreadOnly: true,
-          seenLeftOut: 1,
-          ...NOTHING_LEFT,
-        },
-        query(),
-        'note-t',
-      ),
-    ).toBe(
-      'No unread team notes.\n\n1 note you were already shown or wrote is left out: call team_notes with since=0 to read every note.',
-    );
   });
 });

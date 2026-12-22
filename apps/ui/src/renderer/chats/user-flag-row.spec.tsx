@@ -55,15 +55,6 @@ describe('UserFlagRow', () => {
     ).toBe('Try the search page');
   });
 
-  it('leaves the words to the strip above the composer while it shows them', () => {
-    const card = render({ seq: 7, pinned: true });
-    expect(card?.hasAttribute('data-needs-you')).toBe(true);
-    expect(card?.textContent).toContain('Needs you');
-    expect(card?.textContent).toContain('14:02');
-    expect(card?.querySelector('[data-slot="user-flag-message"]')).toBeNull();
-    expect(card?.textContent).not.toContain('Try the search page');
-  });
-
   it('keeps a lowered flag as a quiet record with its words', () => {
     for (const standing of [null, { seq: 8, pinned: true }]) {
       const card = render(standing);

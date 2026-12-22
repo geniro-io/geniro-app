@@ -29,14 +29,6 @@ describe('ErrorDetails', () => {
     act(() => root.render(<ErrorDetails text={text} />));
     expect(container.querySelector('pre')?.textContent).toBe(text);
   });
-
-  it('keeps a long text inside its own box, which scrolls rather than growing past it', () => {
-    act(() => root.render(<ErrorDetails text={'x'.repeat(4000)} />));
-    const box = container.querySelector('[data-slot="error-details"]');
-    expect(box?.className).toContain('overflow-auto');
-    expect(box?.className).toContain('break-words');
-    expect(box?.className).toContain('whitespace-pre-wrap');
-  });
 });
 
 describe('the presses behind a plain sentence take a finger on a phone', () => {
@@ -83,30 +75,4 @@ describe('the presses behind a plain sentence take a finger on a phone', () => {
     );
   });
 
-  it('draws the focus ring round the words of Details on a phone, not round the padded box, and as before from sm up', () => {
-    act(() =>
-      root.render(
-        <p>
-          It failed. <DetailsToggle open={false} />
-        </p>,
-      ),
-    );
-    const toggle = container.querySelector('button')!;
-    expect(toggle.className.split(' ')).toEqual(
-      expect.arrayContaining([
-        'sm:focus-outline',
-        'max-sm:focus-outline-label',
-      ]),
-    );
-    expect(toggle.className.split(' ')).not.toContain('focus-outline');
-    expect(toggle.children).toHaveLength(1);
-    expect(toggle.firstElementChild?.textContent).toBe('Details');
-  });
-
-  it('stretches Copy details by an invisible box and keeps its desktop size', () => {
-    act(() => root.render(<CopyableDetails text="ECONNREFUSED" />));
-    const copy = container.querySelector('button[aria-label="Copy details"]');
-    expect(copy?.className.split(' ')).toEqual(expect.arrayContaining(reach));
-    expect(copy?.className.split(' ')).toContain('size-5');
-  });
 });

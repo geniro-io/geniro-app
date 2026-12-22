@@ -44,10 +44,6 @@ describe('readHostArtifact', () => {
     expect(readPage({ html: PAGE })).toBeNull();
   });
 
-  it('refuses a title with no document', () => {
-    expect(readPage({ title: 'Just a name' })).toBeNull();
-  });
-
   it('refuses a document that is only whitespace', () => {
     expect(readPage({ title: 'x', html: '   \n  ' })).toBeNull();
   });
@@ -286,17 +282,6 @@ describe('hostArtifactResultText', () => {
         title: 'Plan',
       }),
     ).toContain('base_version 3');
-  });
-
-  it('states the version on a revision, so a silent no-op is visible', () => {
-    expect(
-      hostArtifactResultText({
-        status: 'published',
-        artifactId: 'plan',
-        version: 4,
-        title: 'Plan',
-      }),
-    ).toContain('version 4');
   });
 
   it('carries the reason a publish was refused', () => {

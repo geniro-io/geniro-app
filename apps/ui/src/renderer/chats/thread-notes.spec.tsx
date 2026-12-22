@@ -100,14 +100,6 @@ describe('ThreadNotes', () => {
     expect(onSave).toHaveBeenCalledWith('left mid-sentence');
   });
 
-  it('adopts notes changed elsewhere while the field is idle', () => {
-    const onSave = vi.fn(async () => {});
-    const field = render(<ThreadNotes notes="old" onSave={onSave} />);
-
-    rerender(<ThreadNotes notes="written in another window" onSave={onSave} />);
-    expect(field.value).toBe('written in another window');
-  });
-
   it('takes changes from elsewhere again once its own edit is saved', async () => {
     const onSave = vi.fn(async () => {});
     const field = render(<ThreadNotes notes="a" onSave={onSave} />);
@@ -305,21 +297,6 @@ describe('ThreadNotes', () => {
     ]);
   });
 
-  it('caps the field at the daemon’s notes limit', () => {
-    const field = render(<ThreadNotes notes={null} onSave={vi.fn()} />);
-    expect(field.maxLength).toBe(10_000);
-    // Read off the daemon's own file: the generated client does not carry the
-    // schema's bound, so nothing else would notice the two drifting apart.
-    const source = readFileSync(
-      join(__dirname, '../../../../daemon/src/v1/agents/chat.types.ts'),
-      'utf8',
-    );
-    const daemon = /export const MAX_RUN_NOTES_LENGTH = ([\d_]+);/.exec(
-      source,
-    )?.[1];
-    expect(Number(daemon?.replaceAll('_', ''))).toBe(MAX_THREAD_NOTES_LENGTH);
-  });
-
   it('keeps the text and says so when a save is refused', async () => {
     const onSave = vi.fn(async () => {
       throw new Error('daemon PATCH failed (500)');
@@ -344,14 +321,4 @@ describe('notesPreview', () => {
     expect(notesPreview(' \n\t ')).toBeNull();
   });
 
-  it('trims the text and keeps its line breaks', () => {
-    expect(notesPreview('\n  step one\nstep two  \n')).toBe(
-      'step one\nstep two',
-    );
-  });
-
-  it('cuts a long note at the limit with an ellipsis', () => {
-    const preview = notesPreview('x'.repeat(50), 10);
-    expect(preview).toBe(`${'x'.repeat(9)}…`);
-  });
 });

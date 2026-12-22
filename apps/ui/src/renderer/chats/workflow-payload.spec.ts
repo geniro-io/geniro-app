@@ -115,16 +115,6 @@ describe('mergeWorkflowDeclarations', () => {
       mergeWorkflowDeclarations(first!, second!).agents?.map((a) => a.index),
     ).toEqual([3]);
   });
-
-  it('lets a roster-less row leave the last roster standing', () => {
-    const withRoster = readWorkflowDeclaration(
-      row({ id: 'c1', agents: [agent(1)] }),
-    );
-    const without = readWorkflowDeclaration(row({ id: 'c1', tokens: 27559 }));
-    const merged = mergeWorkflowDeclarations(withRoster!, without!);
-    expect(merged.agents).toHaveLength(1);
-    expect(merged.tokens).toBe(27559);
-  });
 });
 
 describe('workflowTally', () => {

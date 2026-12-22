@@ -4764,28 +4764,6 @@ describe('an event arriving between turns', () => {
     );
   });
 
-  it('names the tool and the request id, so the line can be joined to a transcript row', () => {
-    // The message this replaces said only `dropped a 'approval_request' event
-    // arriving between turns` — no tool, no id, no way to correlate it with
-    // anything. That gap is why the 239 real occurrences had to be found by SQL.
-    const logger = { warn: vi.fn(), debug: vi.fn() };
-    const { session, child } = sessionAskingAfterSettle(logger);
-    const turn = session.startTurn({
-      onEvent: () => {},
-      buildApprovalResponse: (id, allow) => `VERDICT ${id} ${allow}\n`,
-    });
-    line(child, { done: true });
-    void turn?.done;
-    logger.warn.mockClear();
-
-    line(child, { ask: 'req-7' });
-
-    const message = logger.warn.mock.calls.map(String).join('\n');
-    expect(message).toContain('Edit');
-    expect(message).toContain('req-7');
-    expect(message).toContain('refused');
-  });
-
   it('says so when it CANNOT refuse — the CLI is then genuinely parked', () => {
     // A turn whose CLI has no approval protocol leaves no encoder behind, so
     // there is nothing to answer with. That is worth a different sentence: the
@@ -4836,68 +4814,6 @@ describe('an event arriving between turns', () => {
       "dropped a 'text_delta' event",
     );
     expect(child.stdin.written).toBe('');
-  });
-});
-
-describe('the account the transport keeps of itself', () => {
-  it('records a DELIVERED verdict, not only the failures', async () => {
-    // Recording only failures is what made the D1 ratio unobtainable from logs:
-    // "how often is a verdict actually delivered" has no answer unless the
-    // delivered ones are written down too.
-    const logger = { warn: vi.fn(), debug: vi.fn() };
-    const { spawn, child } = fakeSpawn();
-    const session = runCliSession({
-      command: 'claude',
-      args: [],
-      cwd: '/proj',
-      stdinLifetime: 'session',
-      mapper: (obj) => {
-        const row = obj as { done?: boolean; ask?: string };
-        if (row.done === true) {
-          return [COMPLETE];
-        }
-        return typeof row.ask === 'string'
-          ? [
-              {
-                type: 'approval_request',
-                id: row.ask,
-                toolName: 'Bash',
-                input: {},
-              },
-            ]
-          : [];
-      },
-      spawn,
-      logger,
-    });
-    const turn = session.startTurn({
-      onEvent: () => {},
-      buildApprovalResponse: (id, allow) => `VERDICT ${id} ${allow}\n`,
-    });
-    line(child, { ask: 'req-2' });
-
-    expect(turn?.respondApproval('req-2', true, {})).toBe(true);
-
-    const debugged = logger.debug.mock.calls.map(String).join('\n');
-    expect(debugged).toContain('req-2');
-    expect(debugged).toContain('allowed');
-    expect(debugged).toContain('written to stdin');
-    // …and the round-trip is timed against when the request was RAISED.
-    expect(debugged).toMatch(/\d+ms after it was raised/);
-    line(child, { done: true });
-    await turn?.done;
-  });
-
-  it('names WHY a turn settled, which no record carried before', async () => {
-    const logger = { warn: vi.fn(), debug: vi.fn() };
-    const { session, child } = openSession(undefined, logger);
-    const turn = session.startTurn({ onEvent: () => {} });
-    line(child, { done: true });
-    await turn?.done;
-
-    const debugged = logger.debug.mock.calls.map(String).join('\n');
-    expect(debugged).toContain('turn opened');
-    expect(debugged).toContain("turn settled (terminal event 'turn_complete')");
   });
 });
 

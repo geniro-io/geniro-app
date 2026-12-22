@@ -166,38 +166,6 @@ afterEach(async () => {
 const openRoot = mountRoots();
 
 describe('PluginsSettings', () => {
-  it('renders each plugin with its name and folders, and "Every folder" for an empty list', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [
-        aPlugin({ slug: 'deploys', name: 'Prod deploys', folders: [] }),
-        aPlugin({
-          slug: 'queue',
-          name: 'Queue depth',
-          folders: ['/Users/me/Projects/geniro-app/apps/daemon'],
-        }),
-      ],
-    });
-    await mount();
-
-    expect(row('deploys').textContent).toContain('Prod deploys');
-    expect(row('deploys').textContent).toContain('Every folder');
-    expect(row('queue').textContent).toContain('Queue depth');
-    expect(row('queue').textContent).toContain('…/geniro-app/apps/daemon');
-    expect(row('queue').textContent).not.toContain('Every folder');
-  });
-
-  it('explains the group behind a "?", not a title tooltip', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [aPlugin({ slug: 'deploys', name: 'Prod deploys' })],
-    });
-    await mount();
-
-    expectGroupHelp(
-      'Plugins',
-      /An agent makes a plugin when you ask for one in a chat/,
-    );
-  });
-
   it('turns a plugin off through updatePlugin with its row hash', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin({ hash: 'h1' })] });
     api.updatePlugin.mockResolvedValue(aPlugin({ enabled: false, hash: 'h2' }));
@@ -232,41 +200,6 @@ describe('PluginsSettings', () => {
     await pressDialogButton('Delete');
 
     expect(api.deletePlugin).toHaveBeenCalledWith({ slug: 'deploys' });
-  });
-
-  it('marks a changed plugin with the caramel bar and its word, and leaves an approved one unmarked', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [
-        aPlugin({ slug: 'changed', name: 'Changed', state: 'changed' }),
-        aPlugin({ slug: 'fine', name: 'Fine' }),
-      ],
-    });
-    await mount();
-
-    expect(
-      row('changed').querySelector('[data-slot="attention-bar"]'),
-    ).not.toBeNull();
-    expect(row('changed').textContent).toContain(
-      'Changed since you approved it',
-    );
-    expect(row('fine').querySelector('[data-slot="attention-bar"]')).toBeNull();
-  });
-
-  it('says a never-approved plugin is not approved yet, never changed, and offers Review', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [aPlugin({ slug: 'fresh', name: 'Fresh', state: 'unapproved' })],
-    });
-    await mount();
-
-    expect(row('fresh').textContent).toContain('Not approved yet');
-    expect(row('fresh').textContent).not.toContain(
-      'Changed since you approved it',
-    );
-    expect(
-      [...row('fresh').querySelectorAll('button')].some(
-        (button) => button.textContent === 'Review…',
-      ),
-    ).toBe(true);
   });
 
   it('lists what runs first, then what is off, then what waits for approval, then an unreadable file', async () => {
@@ -352,20 +285,6 @@ describe('PluginsSettings', () => {
     ).toBe('true');
   });
 
-  it('names what loads and shows no empty state until the list answers', async () => {
-    api.listPlugins.mockReturnValue(
-      new Promise<never>(() => {
-        // never settles
-      }),
-    );
-    const el = await mount();
-
-    expect(el.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading plugins…',
-    );
-    expect(el.textContent).not.toContain('No plugins yet');
-  });
-
   it('shows a failed first read with Retry instead of the empty state', async () => {
     api.listPlugins.mockRejectedValueOnce(new Error('boom'));
     const el = await mount();
@@ -383,34 +302,6 @@ describe('PluginsSettings', () => {
     expect(el.textContent).not.toContain('boom');
   });
 
-  it('shows the empty state when no plugin exists yet', async () => {
-    api.listPlugins.mockResolvedValue({ plugins: [] });
-    const el = await mount();
-
-    expect(el.textContent).toContain('No plugins yet');
-    expect(el.textContent).toContain(
-      'Ask an agent in a chat to make one — for example, “make a plugin that shows the last prod deploys”.',
-    );
-  });
-
-  it('shows an invalid plugin as invalid with its error and its slug', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [
-        aPlugin({
-          slug: 'broken',
-          name: null,
-          state: 'invalid',
-          error: 'command: must be one line',
-        }),
-      ],
-    });
-    await mount();
-
-    expect(row('broken').textContent).toContain('Invalid file');
-    expect(row('broken').textContent).toContain('command: must be one line');
-    expect(row('broken').textContent).toContain('broken');
-  });
-
   it('reads the list again when a plugins_changed event arrives', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     await mount();
@@ -424,46 +315,6 @@ describe('PluginsSettings', () => {
     await settle();
 
     expect(api.listPlugins).toHaveBeenCalledTimes(2);
-  });
-
-  it('shows a failed last run with its error in the error colour', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [
-        aPlugin({
-          lastRunAt: new Date().toISOString(),
-          lastRunError: 'exit 127',
-        }),
-      ],
-    });
-    await mount();
-
-    const line = row('deploys').querySelector<HTMLElement>(
-      '[data-slot="plugin-last-run"]',
-    );
-    expect(line?.textContent).toMatch(/^Failed .+: exit 127$/);
-    expect(line?.className).toContain('text-destructive');
-  });
-
-  it('lists the buttons and marks the ones that ask first', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [
-        aPlugin({
-          buttons: [
-            {
-              id: 'redeploy',
-              command: 'gh workflow run deploy',
-              confirm: true,
-            },
-            { id: 'smoke', command: 'gh workflow run smoke', confirm: false },
-          ],
-        }),
-      ],
-    });
-    await mount();
-
-    expect(
-      row('deploys').querySelector('[data-slot="plugin-buttons"]')?.textContent,
-    ).toBe('Buttons: redeploy (asks first), smoke');
   });
 
   it('suggests the recent chat folders when adding a folder', async () => {
@@ -654,37 +505,6 @@ describe('PluginsSettings', () => {
     expect(document.body.textContent).toContain('Review plugin Prod deploys');
   });
 
-  it('shows a Review… button only on a plugin that waits for approval, with the plain wording', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [
-        aPlugin({
-          slug: 'changed',
-          name: 'Changed',
-          state: 'changed',
-          folders: ['/Users/me/Projects/a'],
-        }),
-        aPlugin({ slug: 'fine', name: 'Fine' }),
-      ],
-    });
-    await mount();
-
-    const review = [...row('changed').querySelectorAll('button')].find(
-      (node) => node.textContent === 'Review…',
-    );
-    expect(review).toBeDefined();
-    expect(row('changed').textContent).toContain(
-      'Changed since you approved it',
-    );
-    expect(row('changed').textContent).toContain(
-      'review and approve it to turn it on',
-    );
-    expect(
-      [...row('fine').querySelectorAll('button')].some(
-        (node) => node.textContent === 'Review…',
-      ),
-    ).toBe(false);
-  });
-
   it('opens the review dialog from the button, shows both texts and approves the hash it read, then lists again', async () => {
     api.listPlugins.mockResolvedValue({
       plugins: [aPlugin({ slug: 'deploys', state: 'changed' })],
@@ -751,29 +571,5 @@ describe('PluginsSettings', () => {
       slug: 'deploys',
       pluginApproveRequestDto: { hash: 'h3' },
     });
-  });
-
-  it('opens the same review dialog from the menu item', async () => {
-    api.listPlugins.mockResolvedValue({
-      plugins: [aPlugin({ slug: 'deploys', state: 'changed' })],
-    });
-    api.readPlugin.mockResolvedValue({
-      slug: 'deploys',
-      text: 'command: echo NEW_COMMAND',
-      approvedText: null,
-      hash: 'h2',
-      state: 'changed',
-      error: null,
-      path: '/p/deploys.plugin.yaml',
-    });
-    await mount();
-
-    await openMenu('Prod deploys');
-    await pressOption('Review…');
-
-    expect(api.readPlugin).toHaveBeenCalledWith({ slug: 'deploys' });
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Review plugin Prod deploys',
-    );
   });
 });

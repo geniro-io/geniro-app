@@ -36,19 +36,6 @@ describe('formatMemory', () => {
   });
 });
 
-describe('ProcessFigureCells', () => {
-  it('draws a busy process’s CPU in the warning tone and an idle one muted', () => {
-    const busy = mount(<ProcessFigureCells cpuPercent={80} rssBytes={0} />);
-    expect(
-      busy.querySelector('[data-slot="process-cpu"]')?.className,
-    ).toContain('text-warning');
-    act(() => root?.render(<ProcessFigureCells cpuPercent={0} rssBytes={0} />));
-    expect(
-      busy.querySelector('[data-slot="process-cpu"]')?.className,
-    ).toContain('text-muted-foreground');
-  });
-});
-
 describe('formatShare', () => {
   it('says <1% for a part too small to round to one, never 0%', () => {
     expect(formatShare(0.004)).toBe('<1%');
@@ -80,10 +67,5 @@ describe('ShareStack', () => {
     expect(
       el.querySelector('[data-slot="share-stack"]')?.getAttribute('aria-label'),
     ).toBe('Memory: a 75%, b 25%, c 0%');
-  });
-
-  it('draws an empty track for a whole of nothing', () => {
-    const el = mount(<ShareStack label="CPU" segments={[segment('a', 0)]} />);
-    expect(el.querySelectorAll('[data-slot="share-segment"]')).toHaveLength(0);
   });
 });

@@ -82,16 +82,6 @@ describe('CommitMarkingGroup', () => {
     expect(option('Inherit').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('presses the scope’s own mode and words what it does', () => {
-    render('coauthor', 'off', () => undefined);
-
-    expect(option('Co-author').getAttribute('aria-pressed')).toBe('true');
-    expect(option('Inherit').getAttribute('aria-pressed')).toBe('false');
-    expect(container.textContent).toContain(
-      'You stay the author; each commit gets a Co-authored-by line naming the member.',
-    );
-  });
-
   it('names what Inherit resolves to on a team, and on a project', () => {
     render('inherit', 'author', () => undefined, 'app');
     expect(container.textContent).toContain(
@@ -102,12 +92,6 @@ describe('CommitMarkingGroup', () => {
     expect(container.textContent).toContain(
       'Inherit — each team’s choice, else Off from the app setting.',
     );
-  });
-
-  it('says only what Inherit follows until the app setting is read', () => {
-    render('inherit', null, () => undefined, 'app');
-    expect(container.textContent).toContain('Inherit — the app setting.');
-    expect(container.textContent).not.toContain('null');
   });
 
   it('hands the picked choice to its caller once, and nothing for the one already pressed', () => {

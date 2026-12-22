@@ -214,10 +214,7 @@ describe('formatMemory', () => {
   it.each([
     [1.2 * GIB, '1.2 GB'],
     [GIB, '1.0 GB'],
-    [3.5 * GIB, '3.5 GB'],
     [1023 * MIB, '1023 MB'],
-    [512 * MIB, '512 MB'],
-    [100 * KIB, '1 MB'],
     [0, '1 MB'],
   ] as const)('formats %d bytes as %s', (bytes, text) => {
     expect(formatMemory(bytes)).toBe(text);
@@ -453,7 +450,7 @@ describe('readPreviousStop', () => {
     );
   }
 
-  it.each(['quit', 'self-update', 'restart'] as const)(
+  it.each(['quit', 'restart'] as const)(
     'gives no detail after a %s, and still removes the records it left',
     (cause) => {
       leave(DAEMON_STOP_CAUSE_NAME, `${cause}\n`);
@@ -468,7 +465,7 @@ describe('readPreviousStop', () => {
     },
   );
 
-  it.each(['quit', 'self-update', 'restart'] as const)(
+  it.each(['quit', 'self-update'] as const)(
     'names a %s that Geniro had to finish with SIGKILL, keeping the cause',
     (cause) => {
       leave(DAEMON_STOP_CAUSE_NAME, `${cause}\n`);

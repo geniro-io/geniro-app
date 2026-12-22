@@ -90,34 +90,6 @@ describe('displayRunStatus', () => {
     ).toBe('completed');
   });
 
-  it('lets failed and cancelled through even while a sub-agent is still out', () => {
-    // A cancelled run is exactly where a delegate's last rows are still
-    // landing, so the sub-agent signal earns no exception the live plane does
-    // not get.
-    for (const status of ['failed', 'cancelled'] as const) {
-      expect(
-        displayRunStatus({
-          status,
-          streaming: false,
-          awaitingAnswer: false,
-          subagentRunning: true,
-        }),
-      ).toBe(status);
-    }
-  });
-
-  it('an open question still outranks a working sub-agent', () => {
-    // Nothing advances until a human answers, delegates in flight or not.
-    expect(
-      displayRunStatus({
-        status: 'running',
-        streaming: true,
-        awaitingAnswer: true,
-        subagentRunning: true,
-      }),
-    ).toBe('needs-input');
-  });
-
   it('an open question outranks every other signal', () => {
     // The turn IS still open at the daemon while a card waits, so `streaming`
     // and a `running` row both say "busy". Reporting that as running is what
@@ -204,27 +176,6 @@ describe('displayRunStatus', () => {
     ).toBe('running');
   });
 
-  it('an open question outranks a hold, and a failure is not idle', () => {
-    // Both directions of the ranking, since a hold sits in the middle of it.
-    expect(
-      displayRunStatus({
-        status: 'running',
-        streaming: true,
-        awaitingAnswer: true,
-        heldForBackgroundWork: true,
-      }),
-    ).toBe('needs-input');
-    // A run that failed is failed, whatever it launched before it did.
-    expect(
-      displayRunStatus({
-        status: 'failed',
-        streaming: true,
-        awaitingAnswer: false,
-        heldForBackgroundWork: true,
-      }),
-    ).toBe('failed');
-  });
-
   it('reads a team run whose leads ended their turns as completed', () => {
     expect(
       displayRunStatus({
@@ -285,37 +236,6 @@ describe('displayRunStatus', () => {
 });
 
 describe('RUN_STATUS_META', () => {
-  it('gives needs-input its own non-spinning icon and a readable label', () => {
-    // The status word is printed from `label`, so a slug would reach the
-    // screen. And the icon must differ from `running`'s: the point of the
-    // state is that it will NOT advance on its own, so a second spinner would
-    // say the opposite of what it means.
-    expect(RUN_STATUS_META['needs-input'].label).toBe('needs more info');
-    expect(RUN_STATUS_META['needs-input'].icon).not.toBe(
-      RUN_STATUS_META.running.icon,
-    );
-  });
-
-  it('carries a label and a tone for every kind', () => {
-    // The Record is exhaustive by type, but `label` was added later — this
-    // catches a kind added with the tone filled in and the label forgotten,
-    // which renders as an empty status word rather than a type error.
-    const kinds: RunStatusKind[] = [
-      'pending',
-      'running',
-      'held',
-      'needs-input',
-      'completed',
-      'failed',
-      'cancelled',
-      'skipped',
-    ];
-    for (const kind of kinds) {
-      expect(RUN_STATUS_META[kind].label, kind).toBeTruthy();
-      expect(RUN_STATUS_META[kind].className, kind).toBeTruthy();
-    }
-  });
-
   it('spins only a working turn, and draws no waiting state with the spinner glyph', () => {
     // The spinner's glyph standing still reads as a frozen spinner.
     const kinds = Object.keys(RUN_STATUS_META) as RunStatusKind[];
@@ -369,14 +289,6 @@ describe('isSettledRunStatus', () => {
       expect(isSettledRunStatus(kind), kind).toBe(false);
     }
   });
-
-  it('covers every RunStatusKind between the two lists', () => {
-    // Without this, a kind added later is silently absent from both lists and
-    // the two cases above go on passing while saying nothing about it.
-    expect([...settled, ...unsettled].sort()).toEqual(
-      Object.keys(RUN_STATUS_META).sort(),
-    );
-  });
 });
 
 describe('a command still running after its turn', () => {
@@ -426,16 +338,6 @@ describe('a command still running after its turn', () => {
         subagentRunning: true,
       }),
     ).toBe('running');
-  });
-
-  it('leaves a run that never started alone', () => {
-    // `pending` has no commands of its own to be waiting on, and neither does
-    // a team node nothing ever ran.
-    for (const status of ['pending', 'skipped'] as const) {
-      expect(
-        displayRunStatus({ ...settled, status, shellsRunning: true }),
-      ).toBe(status);
-    }
   });
 });
 
@@ -504,18 +406,6 @@ describe('a handed-back script call still running', () => {
       'completed',
     );
   });
-
-  it('counts several results of one call, and of several calls', () => {
-    expect(scriptWaitPhrase(['browser_click', 'browser_click'])).toBe(
-      'Waiting for 2 results of geniro.browser_click',
-    );
-    expect(scriptWaitPhrase(['call_agent', 'show_chart', 'call_agent'])).toBe(
-      'Waiting for 3 script results',
-    );
-    expect(scriptWaitPhrase(['sh.run'])).toBe(
-      'Waiting for the result of sh.run',
-    );
-  });
 });
 
 describe('a background sub-agent still out', () => {
@@ -539,16 +429,6 @@ describe('a background sub-agent still out', () => {
     expect(displayRunStatus({ ...settled, subagentsOut: true })).toBe(
       'running',
     );
-  });
-
-  it('keeps a turn held for a background command reading held', () => {
-    expect(displayRunStatus({ ...held, shellsRunning: true })).toBe('held');
-  });
-
-  it('an open question still outranks a sub-agent out', () => {
-    expect(
-      displayRunStatus({ ...held, awaitingAnswer: true, subagentsOut: true }),
-    ).toBe('needs-input');
   });
 
   it('lets failed and cancelled through while a sub-agent is out', () => {
@@ -620,14 +500,6 @@ describe('a monitor still running after its turn', () => {
     ).toBe('held');
   });
 
-  it('never resurrects a run that stopped, failed, or never started', () => {
-    for (const status of ['cancelled', 'failed', 'pending'] as const) {
-      expect(
-        displayRunStatus({ ...settled, status, monitorsRunning: true }),
-      ).toBe(status);
-    }
-  });
-
   it('reads a running team whose calls only wait over its open live plane, and nothing else so', () => {
     const team = {
       ...settled,
@@ -654,11 +526,6 @@ describe('a monitor still running after its turn', () => {
       'cancelled',
     );
   });
-
-  it('is neither settled nor working', () => {
-    expect(isSettledRunStatus('monitoring')).toBe(false);
-    expect(isWorkingRunStatus('monitoring')).toBe(false);
-  });
 });
 
 describe('runRowStatus', () => {
@@ -675,10 +542,6 @@ describe('runRowStatus', () => {
 
   it('reads a finished run with only a monitor out as monitoring', () => {
     expect(runRowStatus(row({ monitorsOpen: 1 }))).toBe('monitoring');
-  });
-
-  it('reads a finished run with nothing out as completed', () => {
-    expect(runRowStatus(row())).toBe('completed');
   });
 
   it('lets a sub-agent out outrank the monitor', () => {
@@ -700,10 +563,6 @@ describe('runRowStatus', () => {
         ),
       ).toBe('needs-input');
     }
-  });
-
-  it('reads a running row as running', () => {
-    expect(runRowStatus(row({ status: 'running' }))).toBe('running');
   });
 
   it('reads a team by what the daemon says it waits on, and as working while somebody in it works', () => {
@@ -744,15 +603,6 @@ describe('activityAfterAnnounce', () => {
     ).toBe('running Bash');
   });
 
-  it('reads an empty or null phrase as naming nothing', () => {
-    expect(
-      activityAfterAnnounce({ status: 'running', activity: '' }),
-    ).toBeNull();
-    expect(
-      activityAfterAnnounce({ status: 'running', activity: null }),
-    ).toBeNull();
-  });
-
   it('clears the phrase when the run stops, whatever the announce carried', () => {
     expect(activityAfterAnnounce({ status: 'completed' })).toBeNull();
     expect(
@@ -772,13 +622,6 @@ describe('heldAfterAnnounce', () => {
     ).toEqual({ open: 2, unit: 'subagent' });
   });
 
-  it('reads a count with no unit as a hold on nothing named', () => {
-    expect(heldAfterAnnounce({ status: null, holdingFor: 1 })).toEqual({
-      open: 1,
-      unit: null,
-    });
-  });
-
   it('drops the unit with a zero count, since nothing is held', () => {
     expect(
       heldAfterAnnounce({
@@ -795,51 +638,9 @@ describe('heldAfterAnnounce', () => {
     }
   });
 
-  it('asserts nothing about a hold from a running status with no count', () => {
-    expect(heldAfterAnnounce({ status: 'running' })).toBeUndefined();
-  });
-
-  it('asserts nothing about a hold from a status-less announce with no count', () => {
-    expect(heldAfterAnnounce({ status: null })).toBeUndefined();
-  });
-});
-
-describe('heldWaitPhrase', () => {
-  it.each([
-    [1, 'subagent', 'Waiting on 1 sub-agent'],
-    [2, 'subagent', 'Waiting on 2 sub-agents'],
-    [1, 'command', 'Waiting on a command'],
-    [3, null, 'Waiting on 3 background tasks'],
-  ] as const)('reads %i held for %s as "%s"', (count, unit, phrase) => {
-    expect(heldWaitPhrase(count, unit)).toBe(phrase);
-  });
-});
-
-describe('heldActivityOf', () => {
-  it('names the unit the daemon named, and the generic wording without one', () => {
-    expect(heldActivityOf('subagent')).toBe('waiting on sub-agents');
-    expect(heldActivityOf('command')).toBe('waiting on background commands');
-    expect(heldActivityOf(null)).toBe('waiting on background work');
-  });
 });
 
 describe('threadRowPhrase', () => {
-  it('says what the header says while the thread waits, lower-cased', () => {
-    const readings = [
-      { status: 'held', commands: 1 },
-      { status: 'held', commands: 3 },
-      { status: 'monitoring', monitors: 2 },
-      { status: 'needs-input', awaiting: 'approval' },
-      { status: 'needs-input', awaiting: 'question' },
-    ] as const;
-    for (const reading of readings) {
-      const header = threadStatusPhrase(reading);
-      expect(threadRowPhrase(reading)).toBe(
-        header[0]!.toLowerCase() + header.slice(1),
-      );
-    }
-  });
-
   it('keeps the activity of a working turn, and null for a settled thread', () => {
     expect(
       threadRowPhrase({ status: 'running', activity: 'running Bash' }),

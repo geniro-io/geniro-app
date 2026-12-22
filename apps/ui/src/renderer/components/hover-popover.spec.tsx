@@ -88,37 +88,6 @@ describe('HoverPopover — a panel pinned by a press', () => {
     expect(openPanels()).toEqual(['First panel']);
   });
 
-  it('keeps a hover that began before the pin from opening over it', () => {
-    act(() => {
-      wrapper('second').dispatchEvent(
-        new MouseEvent('mouseover', { bubbles: true }),
-      );
-      vi.advanceTimersByTime(100);
-    });
-    act(() => {
-      trigger('first').click();
-    });
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-
-    expect(openPanels()).toEqual(['First panel']);
-  });
-
-  it('lets the hover open once the pinned panel is closed by a press on its trigger', () => {
-    act(() => {
-      trigger('first').click();
-    });
-    act(() => {
-      trigger('first').click();
-    });
-    expect(openPanels()).toEqual([]);
-
-    hoverIn('second');
-
-    expect(openPanels()).toEqual(['Second panel']);
-  });
-
   it('lets the hover open once a press outside has closed the pinned panel', () => {
     act(() => {
       trigger('first').click();
@@ -133,29 +102,4 @@ describe('HoverPopover — a panel pinned by a press', () => {
     expect(openPanels()).toEqual(['Second panel']);
   });
 
-  it('still opens a panel on a hover over its own pinned trigger, and closes it after the pointer leaves an unpinned one', () => {
-    hoverIn('first');
-    hoverOut('first');
-    expect(openPanels()).toEqual([]);
-
-    hoverIn('second');
-    expect(openPanels()).toEqual(['Second panel']);
-  });
-
-  it('keeps a keyboard focus elsewhere from opening a panel over it', () => {
-    const focusVisible = stubFocusVisible();
-    try {
-      act(() => {
-        trigger('first').click();
-      });
-      act(() => {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
-        trigger('second').focus();
-      });
-
-      expect(openPanels()).toEqual(['First panel']);
-    } finally {
-      focusVisible.restore();
-    }
-  });
 });

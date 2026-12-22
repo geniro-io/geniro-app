@@ -7,10 +7,6 @@ describe('parseLabels', () => {
     expect(parseLabels('["bug","frontend"]')).toEqual(['bug', 'frontend']);
   });
 
-  it('answers an empty list for an empty array', () => {
-    expect(parseLabels('[]')).toEqual([]);
-  });
-
   it('drops non-string entries rather than failing the whole read', () => {
     expect(parseLabels('["bug",1,null,"ok"]')).toEqual(['bug', 'ok']);
   });

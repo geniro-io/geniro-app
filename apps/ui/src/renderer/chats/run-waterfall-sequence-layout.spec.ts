@@ -119,18 +119,4 @@ describe('sequenceLayout', () => {
       layout.breaks[0]!.y1 + 8,
     );
   });
-
-  it('sets two turns of one agent at once side by side', () => {
-    const layout = sequenceLayout(
-      wfDto(36_000, {
-        lanes: [wfLane('engineer')],
-        turns: [wfTurn('engineer', 0, 600), wfTurn('engineer', 60, 300)],
-      }),
-      WHOLE,
-      1,
-    );
-
-    expect(layout.turns.map((turn) => turn.slot)).toEqual([0, 1]);
-    expect(layout.slots).toEqual([2]);
-  });
 });

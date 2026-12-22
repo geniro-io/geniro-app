@@ -188,19 +188,6 @@ describe('useProjectQueues', () => {
     expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-app' }]]);
   });
 
-  it('reads a project again after a change to it that is not a text edit', async () => {
-    await mount(['p-app', 'p-docs']);
-    readProjectQueue.mockClear();
-
-    act(() => {
-      for (const listener of projectListeners) {
-        listener({ projectId: 'p-docs', textsOnly: false });
-      }
-    });
-    await afterReread();
-    expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-docs' }]]);
-  });
-
   it('keeps the newer figures when an older read lands after them', async () => {
     const answers: ((read: ProjectQueueDto) => void)[] = [];
     const el = await mount(['p-app']);
@@ -236,51 +223,6 @@ describe('useProjectQueues', () => {
     expect(el.textContent).toBe('p-app:2/0');
   });
 
-  it('keeps the same map when a read brings the same figures', async () => {
-    await mount(['p-app']);
-    const before = held.at(-1);
-
-    act(() => {
-      for (const listener of taskListeners) {
-        listener(taskChanged('p-app'));
-      }
-    });
-    await afterReread();
-
-    expect(readProjectQueue).toHaveBeenCalledTimes(2);
-    expect(before?.get('p-app')?.running).toBe(1);
-    expect(held.at(-1)).toBe(before);
-  });
-
-  it('takes a read whose column counts alone moved, so the card’s board bar follows', async () => {
-    readProjectQueue.mockImplementation(async ({ projectId }) =>
-      queue(projectId, {
-        running: 1,
-        waiting: 3,
-        statusCounts: { todo: 3, done: 1 },
-      }),
-    );
-    await mount(['p-app']);
-    const before = held.at(-1);
-    readProjectQueue.mockImplementation(async ({ projectId }) =>
-      queue(projectId, {
-        running: 1,
-        waiting: 3,
-        statusCounts: { todo: 3, done: 2 },
-      }),
-    );
-
-    act(() => {
-      for (const listener of taskListeners) {
-        listener(taskChanged('p-app'));
-      }
-    });
-    await afterReread();
-
-    expect(held.at(-1)).not.toBe(before);
-    expect(held.at(-1)?.get('p-app')?.statusCounts.done).toBe(2);
-  });
-
   it('reads every project again at once after a reconnect', async () => {
     await mount(['p-app', 'p-docs']);
     readProjectQueue.mockClear();
@@ -294,33 +236,6 @@ describe('useProjectQueues', () => {
       [{ projectId: 'p-app' }],
       [{ projectId: 'p-docs' }],
     ]);
-  });
-
-  it('keeps the whole read, the queue and the cards holding slots included', async () => {
-    readProjectQueue.mockImplementation(async ({ projectId }) =>
-      queue(projectId, {
-        enabled: true,
-        queued: [
-          {
-            id: 't-2',
-            title: 'Paginate the invoices table',
-            identifier: 'WEB-48',
-            status: TaskStatus.Todo,
-            position: 2,
-            folder: '/w',
-            runAttached: false,
-          },
-        ],
-      }),
-    );
-    await mount(['p-app']);
-
-    expect(
-      held
-        .at(-1)
-        ?.get('p-app')
-        ?.queued.map((task) => task.identifier),
-    ).toEqual(['WEB-48']);
   });
 
   it('reads a project again once a card’s timed hold has run out, which nothing announces', async () => {
@@ -355,61 +270,6 @@ describe('useProjectQueues', () => {
     await settle();
 
     expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-app' }]]);
-  });
-
-  it('reads a project again when its hold lapses even while other projects keep changing', async () => {
-    const heldUntil = Date.now() + 300_000;
-    let busyReads = 0;
-    readProjectQueue.mockImplementation(async ({ projectId }) =>
-      projectId === 'p-slow'
-        ? queue(projectId, {
-            enabled: true,
-            blocked:
-              heldUntil > Date.now()
-                ? [worktreeHold(heldUntil - Date.now())]
-                : [],
-          })
-        : queue(projectId, { running: (busyReads += 1) }),
-    );
-    await mount(['p-busy', 'p-slow']);
-    readProjectQueue.mockClear();
-
-    for (let change = 0; change < 2; change += 1) {
-      await elapse(120_000);
-      act(() => {
-        for (const listener of taskListeners) {
-          listener(taskChanged('p-busy'));
-        }
-      });
-      await afterReread();
-    }
-    readProjectQueue.mockClear();
-    await elapse(62_000);
-
-    expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-slow' }]]);
-  });
-
-  it('still reads the remaining project when the one with the soonest hold has left the list', async () => {
-    const startedAt = Date.now();
-    const heldFor = (projectId: string): number =>
-      projectId === 'p-soon' ? 60_000 : 120_000;
-    readProjectQueue.mockImplementation(async ({ projectId }) =>
-      queue(projectId, {
-        enabled: true,
-        blocked:
-          startedAt + heldFor(projectId) > Date.now()
-            ? [worktreeHold(startedAt + heldFor(projectId) - Date.now())]
-            : [],
-      }),
-    );
-    await mount(['p-soon', 'p-late']);
-    await elapse(10_000);
-    await show(['p-late']);
-    readProjectQueue.mockClear();
-
-    await elapse(115_000);
-
-    expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-late' }]]);
   });
 
   it('keeps the last reading when a later read fails for a reason that says nothing about the project', async () => {

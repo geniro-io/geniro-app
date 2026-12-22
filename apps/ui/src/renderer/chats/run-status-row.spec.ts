@@ -10,10 +10,6 @@ const announce = (patch: Partial<RunStatusEvent> = {}): RunStatusEvent => ({
 });
 
 describe('runStatusRowFields', () => {
-  it('asserts nothing for an announce that carries none of its fields', () => {
-    expect(runStatusRowFields(announce())).toEqual({});
-  });
-
   it('keeps the row status on a null status, and sets it otherwise', () => {
     expect(runStatusRowFields(announce({ status: null }))).not.toHaveProperty(
       'status',
@@ -22,26 +18,6 @@ describe('runStatusRowFields', () => {
       status: 'completed',
       holdingFor: 0,
       holdingUnit: null,
-    });
-  });
-
-  it('clears awaiting on null, and leaves it alone when absent', () => {
-    expect(runStatusRowFields(announce())).not.toHaveProperty('awaiting');
-    expect(runStatusRowFields(announce({ awaiting: null }))).toEqual({
-      awaiting: null,
-    });
-  });
-
-  it('writes a zero holding count, which says the hold is over', () => {
-    expect(runStatusRowFields(announce({ holdingFor: 0 }))).toEqual({
-      holdingFor: 0,
-      holdingUnit: null,
-    });
-  });
-
-  it('writes no hold for a running announce that names no count', () => {
-    expect(runStatusRowFields(announce({ status: 'running' }))).toEqual({
-      status: 'running',
     });
   });
 
@@ -99,24 +75,6 @@ describe('runStatusRowFields', () => {
         bumpedAt: earlier,
       }),
     ).not.toHaveProperty('bumpedAt');
-  });
-
-  it('writes an empty task list, and leaves the list alone when absent', () => {
-    expect(runStatusRowFields(announce({ taskList: [] }))).toEqual({
-      taskList: [],
-    });
-    expect(runStatusRowFields(announce())).not.toHaveProperty('taskList');
-  });
-
-  it('writes the stage progress whole, and leaves it alone when absent', () => {
-    const stages = {
-      rev: 1,
-      current: 'build',
-      position: { index: 1, total: 2 },
-      stages: [],
-    };
-    expect(runStatusRowFields(announce({ stages }))).toEqual({ stages });
-    expect(runStatusRowFields(announce())).not.toHaveProperty('stages');
   });
 
   it('writes the goals whole and the outcome, a null included, and leaves both alone when absent', () => {

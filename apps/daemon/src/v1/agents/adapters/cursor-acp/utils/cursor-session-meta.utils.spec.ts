@@ -64,12 +64,4 @@ describe('readCursorSessionTitle', () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
-  it('answers null for a body that is valid JSON but not an object', () => {
-    expect(readCursorSessionTitle(meta('"just a string"'))).toBeNull();
-  });
-
-  it('answers null when title is present but not a string', () => {
-    const path = meta('{"schemaVersion":1,"title":42}');
-    expect(readCursorSessionTitle(path)).toBeNull();
-  });
 });

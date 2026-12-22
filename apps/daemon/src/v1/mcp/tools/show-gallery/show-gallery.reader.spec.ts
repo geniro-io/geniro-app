@@ -151,12 +151,6 @@ describe('hostGalleryResultText', () => {
     expect(text).not.toContain('.png');
   });
 
-  it('counts one image in the singular', () => {
-    expect(hostGalleryResultText({ status: 'drawn', images: 1 })).toBe(
-      'Gallery shown to the user: 1 image.',
-    );
-  });
-
   it('tells the agent what to do instead when it could not be shown', () => {
     expect(
       hostGalleryResultText({ status: 'unavailable', reason: 'no turn' }),

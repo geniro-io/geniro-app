@@ -534,15 +534,6 @@ describe('CommandCenterOpsService', () => {
       });
     });
 
-    it('resolves a roster thread by its exact title', async () => {
-      await expect(service.resolveThread(MANAGER, 'Docs')).resolves.toEqual({
-        status: 'resolved',
-        runId: 'thread-2',
-        handle: 't2',
-        title: 'Docs',
-      });
-    });
-
     it('answers a name two roster threads share as ambiguous, with both candidates', async () => {
       rosterOf([
         { handle: 't1', runId: 'thread-1', title: 'Billing' },

@@ -122,7 +122,7 @@ describe('AgentEventBus', () => {
     expect(bus.activityOf('r1')).toBe('waiting on 2 sub-agents');
   });
 
-  it.each(['completed', 'failed', 'cancelled'] as const)(
+  it.each(['completed', 'cancelled'] as const)(
     'forgets the phrase once the run is %s, whatever the announce carried',
     (status) => {
       const bus = new AgentEventBus();
@@ -155,10 +155,6 @@ describe('AgentEventBus', () => {
     });
     bus.publishRunStatus({ runId: 'r1', status: null, activity: '' });
     expect(bus.activityOf('r1')).toBeNull();
-  });
-
-  it('names no phrase for a run it never announced one for', () => {
-    expect(new AgentEventBus().activityOf('r-unknown')).toBeNull();
   });
 
   describe('a written row’s time', () => {

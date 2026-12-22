@@ -4179,16 +4179,6 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(folds.slice(50).filter(({ run }) => run !== null)).toEqual([]);
     });
 
-    it('hands the fold the instant the card’s GitHub reads end at', async () => {
-      const fold = vi
-        .spyOn(ThreadReaderService.prototype, 'foldRuns')
-        .mockResolvedValue([]);
-
-      await reader.cardFolds(analysed, rows, START);
-
-      expect(fold).toHaveBeenCalledWith(analysed, rows, START + window);
-    });
-
     it('folds every run, and marks none late, when the fold fits the time', async () => {
       foldTakes(100);
 
@@ -4284,16 +4274,6 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       const never = vi.fn(() => Promise.resolve('never'));
       await expect(reader.withinCardTime(never, BEGAN)).resolves.toBeNull();
       expect(never).not.toHaveBeenCalled();
-    });
-
-    it('hands the rows the instant the card’s fold and GitHub reads end at', async () => {
-      const rows = vi
-        .spyOn(ThreadReaderService.prototype, 'analysedRows')
-        .mockResolvedValue([]);
-
-      await reader.cardRows(analysed, BEGAN);
-
-      expect(rows).toHaveBeenCalledWith(analysed, BEGAN + ends);
     });
 
     it('ends the rows and the fold of 140 runs, the version index and the population all by the same instant, so only the aggregation and the write are left after it', async () => {

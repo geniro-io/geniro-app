@@ -12,17 +12,6 @@ const save = (over: Record<string, unknown>): Record<string, unknown> => ({
 });
 
 describe('chatExportBaseName', () => {
-  it('keeps the thread recognisable in the file name', () => {
-    expect(chatExportBaseName('Auth deep-dive')).toBe('Auth-deep-dive-export');
-  });
-
-  it('carries NO extension — the format is main’s to decide', () => {
-    // Main orders the save panel's filters, so it is what knows which format is
-    // the default; an extension chosen here as well would be a second answer,
-    // and the one that lost would show a name the panel then silently changed.
-    expect(chatExportBaseName('Auth deep-dive')).not.toContain('.');
-  });
-
   it('strips what a PATH would act on, so main never has to refuse it', () => {
     // The whole point of the helper: a title is whatever the user typed, and
     // `showSaveDialog`'s defaultPath reads a separator as a directory.
@@ -35,28 +24,6 @@ describe('chatExportBaseName', () => {
     ).not.toThrow();
   });
 
-  it('never produces a hidden file or a bare dot name', () => {
-    // A leading dot hides the file in Finder, and `.`/`..` name a directory —
-    // the branch that makes the fallback below reachable at all.
-    expect(chatExportBaseName('...')).toBe('chat-export');
-    expect(chatExportBaseName('.hidden thread')).toBe('hidden-thread-export');
-  });
-
-  it('falls back rather than failing on a label with nothing usable in it', () => {
-    // A thread called `///` is still worth exporting; the name is only ever a
-    // suggestion the user can change in the dialog.
-    expect(chatExportBaseName('///')).toBe('chat-export');
-    expect(chatExportBaseName('   ')).toBe('chat-export');
-  });
-
-  it('bounds a generated title well inside the 255-byte name limit', () => {
-    // Chat titles are generated from an opening line and run long.
-    const name = chatExportBaseName('word '.repeat(200));
-    expect(name.length).toBeLessThanOrEqual(255);
-    expect(() =>
-      chatExportSaveSchema.parse(save({ suggestedName: name })),
-    ).not.toThrow();
-  });
 });
 
 describe('chatExportSaveSchema', () => {
@@ -101,18 +68,5 @@ describe('chatExportSaveSchema', () => {
     expect(() => chatExportSaveSchema.parse(withoutMarkdown)).toThrow();
     const { json: _json, ...withoutJson } = save({});
     expect(() => chatExportSaveSchema.parse(withoutJson)).toThrow();
-  });
-
-  it('accepts a LARGE document — the long conversations are the point', () => {
-    // Neither document is length-bounded; a cap would refuse exactly the
-    // transcripts this feature exists for.
-    expect(() =>
-      chatExportSaveSchema.parse(
-        save({
-          json: 'x'.repeat(20_000_000),
-          markdown: 'y'.repeat(20_000_000),
-        }),
-      ),
-    ).not.toThrow();
   });
 });

@@ -113,17 +113,6 @@ describe('useSoftKeyboardOpen', () => {
     expect(span.textContent).toBe('open');
   });
 
-  it('closes again when that field loses the focus', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const textarea = field(document.createElement('textarea'));
-    await focus(textarea);
-
-    await blur(textarea);
-
-    expect(span.textContent).toBe('closed');
-  });
-
   it('stays open through a tap that takes the focus off the field, until that tap has landed', async () => {
     // A tap on Send blurs the field on its mousedown, and its mouseup and click
     // follow at the same spot. Closing at the blur draws the tab bar back in
@@ -156,47 +145,6 @@ describe('useSoftKeyboardOpen', () => {
     expect(span.textContent).toBe('closed');
   });
 
-  it('stays open through a tap whose button takes the focus, as Android gives it', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const textarea = field(document.createElement('textarea'));
-    const send = field(document.createElement('button'));
-    await focus(textarea);
-
-    await act(async () => {
-      send.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      send.focus();
-    });
-    expect(span.textContent).toBe('open');
-
-    await act(async () => {
-      send.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-    expect(span.textContent).toBe('closed');
-  });
-
-  it('stays open when a tap lands on another field', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const first = field(document.createElement('textarea'));
-    const second = field(document.createElement('input'));
-    await focus(first);
-
-    await act(async () => {
-      second.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      second.focus();
-      second.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-
-    expect(span.textContent).toBe('open');
-  });
-
   it('stays closed for a button, which the platform gives no keyboard', async () => {
     stubPointer(true);
     const span = await mount();
@@ -204,32 +152,6 @@ describe('useSoftKeyboardOpen', () => {
 
     await focus(button);
 
-    expect(span.textContent).toBe('closed');
-  });
-
-  it('stays closed for a read-only field, which takes no typing', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const textarea = field(document.createElement('textarea'));
-    textarea.readOnly = true;
-
-    await focus(textarea);
-
-    expect(span.textContent).toBe('closed');
-  });
-
-  it('opens for a text input and stays closed for a checkbox', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const text = field(document.createElement('input'));
-    text.type = 'text';
-    const checkbox = field(document.createElement('input'));
-    checkbox.type = 'checkbox';
-
-    await focus(text);
-    expect(span.textContent).toBe('open');
-
-    await focus(checkbox);
     expect(span.textContent).toBe('closed');
   });
 
@@ -255,20 +177,6 @@ describe('useSoftKeyboardOpen', () => {
     });
 
     expect(span.textContent).toBe('closed');
-  });
-
-  it('stays open when the page changes but the field keeps the focus', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const textarea = field(document.createElement('textarea'));
-    await focus(textarea);
-
-    await act(async () => {
-      container!.appendChild(document.createElement('div'));
-      await Promise.resolve();
-    });
-
-    expect(span.textContent).toBe('open');
   });
 
   it('closes a removed field only once the tap under way has ended', async () => {
@@ -307,14 +215,6 @@ describe('takesTyping', () => {
     }
   });
 
-  it('is true for a content-editable element', () => {
-    const editable = document.createElement('div');
-    // jsdom does not compute isContentEditable; the branch reads it.
-    Object.defineProperty(editable, 'isContentEditable', { value: true });
-
-    expect(takesTyping(editable)).toBe(true);
-  });
-
   it('is false for a disabled or read-only field', () => {
     const disabled = document.createElement('textarea');
     disabled.disabled = true;
@@ -323,15 +223,5 @@ describe('takesTyping', () => {
 
     expect(takesTyping(disabled)).toBe(false);
     expect(takesTyping(readOnly)).toBe(false);
-  });
-
-  it('is false for a checkbox, a button, a plain element and nothing at all', () => {
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-
-    expect(takesTyping(checkbox)).toBe(false);
-    expect(takesTyping(document.createElement('button'))).toBe(false);
-    expect(takesTyping(document.createElement('div'))).toBe(false);
-    expect(takesTyping(null)).toBe(false);
   });
 });

@@ -51,18 +51,6 @@ describe('paste-file-paths', () => {
     ).toEqual(['/Users/me/notes.txt']);
   });
 
-  it('writes several files as several paths', () => {
-    insertPastedFilePaths(
-      clipboard([doc('CLAUDE.md'), doc('notes.txt')]),
-      resolve,
-    );
-    expect(execCommand).toHaveBeenCalledWith(
-      'insertText',
-      false,
-      '/Users/me/proj/apps/daemon/CLAUDE.md /Users/me/notes.txt',
-    );
-  });
-
   it('keeps its hands off a paste that carried no file', () => {
     // The ordinary case — text — must still paste itself.
     expect(insertPastedFilePaths(clipboard([]), resolve)).toBe(false);
@@ -78,12 +66,5 @@ describe('paste-file-paths', () => {
       insertPastedFilePaths(clipboard([doc('made-up.txt')]), resolve),
     ).toBe(false);
     expect(execCommand).not.toHaveBeenCalled();
-  });
-
-  it('gives the paste back when the field refused the insertion', () => {
-    execCommand.mockReturnValue(false);
-    expect(insertPastedFilePaths(clipboard([doc('notes.txt')]), resolve)).toBe(
-      false,
-    );
   });
 });

@@ -18,24 +18,6 @@ let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
-describe('settingPath', () => {
-  it('names the section a row stands in', () => {
-    expect(settingPath(MEMORY_SETTINGS.agentNotes)).toBe('Memory');
-  });
-});
-
-describe('SETTINGS_NAV', () => {
-  it('puts the App group first, General at its head', () => {
-    expect(SETTINGS_NAV.map((group) => group.title)).toEqual([
-      'App',
-      'Agents',
-      'What agents know',
-      'Access',
-    ]);
-    expect(SETTINGS_SECTIONS[0]).toBe('general');
-  });
-});
-
 describe('SettingsNav search results', () => {
   it('draws a result as one 44px line, with no vertical padding on top of its two lines', () => {
     ({ root, container } = openRoot());

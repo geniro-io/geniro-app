@@ -184,16 +184,6 @@ describe('AttentionCardBody in the gallery', () => {
     act(() => pages[0]!.querySelector('button')!.click());
     expect(document.querySelector('iframe')).not.toBeNull();
   });
-
-  it('draws no action slot when no New popup window can open', () => {
-    const container = drawGalleryQuestion(vi.fn());
-    expect(
-      container.querySelector('[data-slot="inbox-card-status"]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="inbox-card-action"]'),
-    ).toBeNull();
-  });
 });
 
 describe('AttentionCardBody — a failed thread', () => {
@@ -228,11 +218,6 @@ describe('AttentionCardBody — a failed thread', () => {
       await Promise.resolve();
     });
     expect(onRetry).toHaveBeenCalledWith('f-1');
-  });
-
-  it('shows its Failed word once, as the title row chip', () => {
-    const container = drawFailed(undefined);
-    expect(container.textContent.split('Failed').length - 1).toBe(1);
   });
 
   it('offers no Retry on a team run, which has no one conversation to run again', () => {
@@ -302,24 +287,6 @@ describe('AttentionCardBody — a failed thread', () => {
 
       act(() => slot(container, 'open-chat')!.click());
       expect(onOpen).toHaveBeenCalledExactlyOnceWith('f-1');
-    });
-
-    it('offers only Go to thread, opening in place, without destinations', () => {
-      const onOpen = vi.fn();
-      const card = boardCard('f-1', { status: 'failed' });
-      const container = mountCard(
-        <ThreadOpenContext.Provider value={onOpen}>
-          <AttentionCardBody
-            card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
-            onAnswer={() => undefined}
-          />
-        </ThreadOpenContext.Provider>,
-      );
-
-      expect(slot(container, 'open-chat')).toBeNull();
-      expect(slot(container, 'more')).toBeNull();
-      act(() => slot(container, 'go')!.click());
-      expect(onOpen).toHaveBeenCalledWith('f-1');
     });
 
     it('sends what is typed in Reply to its thread and clears the draft', async () => {

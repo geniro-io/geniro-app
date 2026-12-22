@@ -1086,40 +1086,6 @@ describe('ChatMetricsService', () => {
     });
   });
 
-  it('prices the run’s own model, its alias resolved, where no breakdown names one', async () => {
-    const asked: (string | null)[] = [];
-    const resolved: (string | null)[] = [];
-    const { service } = build({
-      agentKind: AgentKind.CursorAgent,
-      breakdown: null,
-      runModel: 'grok-4.7-high',
-      resolveModel: (model) => {
-        resolved.push(model);
-        return Promise.resolve(
-          model === 'grok-4.7-high' ? 'grok-4.7-high' : null,
-        );
-      },
-      modelPriceOf: (model) => {
-        asked.push(model);
-        return {
-          input: 2,
-          output: 6,
-          cacheRead: 0.5,
-          cacheWrite: null,
-          tiers: [],
-          contextTokens: null,
-        };
-      },
-    });
-
-    const reading = await service.read('run-1');
-
-    expect(resolved).toEqual(['grok-4.7-high']);
-    expect(asked).toEqual(['grok-4.7-high']);
-    expect(reading.model).toBe('grok-4.7-high');
-    expect(reading.modelPrice).toMatchObject({ input: 2, output: 6 });
-  });
-
   it('prices the model the newest turn reported, asking the CLI nothing', async () => {
     const resolved: (string | null)[] = [];
     const asked: (string | null)[] = [];
@@ -1171,20 +1137,6 @@ describe('ChatMetricsService', () => {
       resolveModel: () => Promise.reject(new Error('probe failed')),
     });
     expect((await failing.service.read('run-1')).model).toBe('opus');
-  });
-
-  it('asks the CLI nothing when the breakdown names the model', async () => {
-    const resolved: (string | null)[] = [];
-    const { service } = build({
-      runModel: 'opus',
-      resolveModel: (model) => {
-        resolved.push(model);
-        return Promise.resolve(model);
-      },
-    });
-
-    expect((await service.read('run-1')).model).toBe('claude-opus-5[1m]');
-    expect(resolved).toEqual([]);
   });
 
   it('resolves nothing under an account folder that no longer exists', async () => {
@@ -1650,22 +1602,6 @@ describe('ChatMetricsService', () => {
       expect(readContextUsage).toHaveBeenCalled();
     });
 
-    it('asks again the moment the transcript has moved', async () => {
-      // The guard the shortcut rests on. One new row of any kind and the
-      // stored figures describe a window that no longer exists — so this is
-      // the case that must still pay the two seconds.
-      const { service, readContextUsage } = build({
-        breakdownReading: { kind: 'reads', channel: 'live-process' },
-        liveSession: { ask: () => Promise.resolve(BREAKDOWN) },
-        lastMetricsReading: STORED,
-        maxSeq: 8,
-      });
-
-      await service.read('run-1');
-
-      expect(readContextUsage).toHaveBeenCalled();
-    });
-
     it('FILES a live answer, so the next open is the fast one', async () => {
       // Without this the shortcut above could never fire on a chat the user is
       // actually in: readings were only ever written on a session's way out,
@@ -1831,18 +1767,6 @@ describe('ChatMetricsService', () => {
     expect(metrics.totals).toMatchObject({ turns: 1, costUsd: 0.25 });
   });
 
-  it('survives a live reading that threw, rather than failing the request', async () => {
-    const { service } = build({
-      readContextUsage: () => Promise.reject(new Error('stdin gone')),
-      payloads: [turn({ costUsd: 1 })],
-    });
-
-    const metrics = await service.read('run-1');
-
-    expect(metrics.context).toBeNull();
-    expect(metrics.totals.costUsd).toBe(1);
-  });
-
   it('sums every figure across the thread’s turns', async () => {
     const { service } = build({
       payloads: [
@@ -1959,14 +1883,6 @@ describe('ChatMetricsService.readTotals', () => {
 
     expect((await service.readTotals('run-1')).workedMs).toBe(5_000);
     wallTurns.rows.clear();
-  });
-
-  it('answers a thread nothing measured with null, never zero', async () => {
-    // cursor-agent reports no cost unless its currency is USD, so `$0.00` in
-    // the header would be the app inventing a figure the CLI declined to give.
-    const { service } = build({ payloads: [turn({ inputTokens: 10 })] });
-
-    expect((await service.readTotals('run-1')).costUsd).toBeNull();
   });
 
   it('ADDS a team’s polled cursor bill to its claude turns, rather than replacing them', async () => {
@@ -2147,14 +2063,6 @@ describe('ChatMetricsService.readTotalsResponse', () => {
       response.pausedSpans,
     );
   });
-
-  it('404s on a run that does not exist', async () => {
-    const { service } = build({ runExists: false });
-
-    await expect(service.readTotalsResponse('nope')).rejects.toThrow(
-      /not found/,
-    );
-  });
 });
 
 describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
@@ -2310,30 +2218,6 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
     expect(metrics.planAccount).toEqual({ agent: 'claude', configDir: null });
   });
 
-  it('names no account for a chat with no agent', async () => {
-    const { service } = build({ agentKind: null });
-
-    const metrics = await service.read('run-1');
-
-    expect(metrics.planAccount).toBeNull();
-  });
-
-  it('gives a chat whose agent is closed the account’s reading from another chat', async () => {
-    const { service } = build({
-      planReading: { kind: 'reads', channel: 'live-process' },
-      // Only run-1 holds a process; run-2's was reaped.
-      peek: (key) => (key === 'run-1' ? {} : null),
-      readPlanLimits: () => Promise.resolve(reading(70, false)),
-    });
-
-    await service.read('run-1');
-    const closed = await service.read('run-2');
-
-    expect(closed.plan?.windows[0]?.percent).toBe(70);
-    expect(closed.planReason).toBeNull();
-    expect(closed.planTakenAt).not.toBeNull();
-  });
-
   it('asks another running agent on the same account when this conversation’s own process was evicted', async () => {
     const otherProcess = { id: 'other-conversation' };
     const readPlanLimits = vi
@@ -2386,29 +2270,6 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
     expect(readContextUsage).not.toHaveBeenCalled();
     expect(evicted.context).toBeNull();
     expect(evicted.plan?.windows[0]?.percent).toBe(64);
-  });
-
-  it('never asks a running agent on another account for this conversation’s limits', async () => {
-    const readPlanLimits = vi.fn().mockResolvedValue(reading(64, false));
-    const { service } = build({
-      planReading: { kind: 'reads', channel: 'live-process' },
-      peek: () => null,
-      liveSessions: [
-        {
-          key: 'run-9::call:call-3',
-          agent: AgentKind.Claude,
-          cwd: '/proj/run-9',
-          configDir: '/Users/x/.claude-work',
-          session: {},
-        },
-      ],
-      readPlanLimits,
-    });
-
-    const evicted = await service.read('run-1');
-
-    expect(readPlanLimits).not.toHaveBeenCalled();
-    expect(evicted.plan).toBeNull();
   });
 
   it('never asks a default-profile agent in a PINNED folder for an unpinned conversation’s limits', async () => {

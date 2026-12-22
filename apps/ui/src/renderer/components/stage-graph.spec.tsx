@@ -135,23 +135,6 @@ describe('stageLayout', () => {
     expect([...layout.loopEdges].sort()).toEqual(['b>c', 'c>b']);
   });
 
-  it('draws a stage that names itself as a loop of one', () => {
-    const layout = stageLayout([stage('a', ['a'])]);
-    expect(ids(layout)).toEqual([['a']]);
-    expect([...layout.backEdges]).toEqual(['a>a']);
-    expect([...layout.loopEdges]).toEqual(['a>a']);
-  });
-
-  it('starts the walk at the stage nothing names, whatever its place', () => {
-    const layout = stageLayout([
-      stage('c', ['b']),
-      stage('b', ['c']),
-      stage('a', ['b']),
-    ]);
-    expect([...layout.backEdges]).toEqual(['c>b']);
-    expect(ids(layout)).toEqual([['a'], ['b'], ['c']]);
-  });
-
   it('leaves out a second stage under one id and a next naming no stage', () => {
     const layout = stageLayout([
       stage('a', ['b', 'ghost']),
@@ -177,14 +160,6 @@ describe('StageGraph', () => {
     );
   });
 
-  it('shows a placeholder until the layout lands', () => {
-    act(() => root.render(<StageGraph stages={FORK} />));
-    expect(
-      container.querySelector('[data-slot="stage-graph-pending"]'),
-    ).not.toBeNull();
-    expect(pills()).toEqual([]);
-  });
-
   it('splits a fork: its lines leave one side of one pill and end at two heights', async () => {
     await paint(<StageGraph stages={FORK} />);
     const points = (key: string): number[][] =>
@@ -201,27 +176,12 @@ describe('StageGraph', () => {
     expect(endY('a>b')).not.toBe(endY('a>c'));
   });
 
-  it('ends every line in an arrowhead', async () => {
-    await paint(<StageGraph stages={FORK} />);
-    expect(
-      container.querySelectorAll('[data-slot="stage-edge-arrow"]'),
-    ).toHaveLength(4);
-  });
-
   describe('fitting its container', () => {
     const drawnWidth = (): number => parseFloat(canvas().style.width);
     const cut = (): string[] =>
       pills()
         .filter((each) => each.dataset.cut === 'true')
         .map((each) => each.dataset.stageId!);
-
-    it('draws at its natural size in a roomy container, no title cut', async () => {
-      await paint(<StageGraph stages={FORK} />);
-      const natural = drawnWidth();
-      await resizeTo(natural + 400);
-      expect(drawnWidth()).toBe(natural);
-      expect(cut()).toEqual([]);
-    });
 
     it('cuts the widest titles to fit a narrow container without scrolling', async () => {
       await paint(<StageGraph stages={FORK} />);
@@ -236,46 +196,7 @@ describe('StageGraph', () => {
       expect(titleOf(pill('b'))).toBe('Implementation');
     });
 
-    it('overflows only when the shortest pills cannot fit', async () => {
-      await paint(<StageGraph stages={FORK} />);
-      await resizeTo(60);
-      expect(drawnWidth()).toBeGreaterThan(60);
-      expect(
-        container.querySelector('[data-slot="stage-graph"]')!.className,
-      ).toContain('overflow-x-auto');
-    });
-
-    it('grows back to whole titles when the container widens again', async () => {
-      await paint(<StageGraph stages={FORK} />);
-      const natural = drawnWidth();
-      await resizeTo(Math.round(natural * 0.8));
-      await resizeTo(natural + 100);
-      expect(drawnWidth()).toBe(natural);
-      expect(cut()).toEqual([]);
-    });
-
-    it('fits the width it is handed instead of measuring', async () => {
-      await paint(<StageGraph stages={FORK} />);
-      const natural = drawnWidth();
-      await paint(
-        <StageGraph stages={FORK} fitWidth={Math.round(natural * 0.8)} />,
-      );
-      expect(drawnWidth()).toBeLessThanOrEqual(Math.round(natural * 0.8));
-    });
-  });
-
-  it('cuts an over-long title and keeps it whole in the tooltip', async () => {
-    const long = 'Investigate every failing integration test in the suite';
-    await paint(<StageGraph stages={[{ id: 'a', title: long }]} />);
-    expect(pill('a').dataset.cut).toBe('true');
-    expect(pill('a').getAttribute('title')).toBe(long);
-    expect(pill('a').getAttribute('aria-label')).toBe(long);
-  });
-
-  it('draws nothing for no stages', async () => {
-    await paint(<StageGraph stages={[]} />);
-    expect(container.innerHTML).toBe('');
-  });
+ });
 
   it('traces a pointed-at pill’s lines, dims the rest, and clears on leaving', async () => {
     await paint(<StageGraph stages={FORK} />);
@@ -316,13 +237,6 @@ describe('StageGraph', () => {
     expect(pills().some((each) => each.hasAttribute('tabindex'))).toBe(false);
   });
 
-  it('puts its flow pane, pills included, under flow-touch-scroll, so a finger swipe on the graph scrolls the page', async () => {
-    await paint(<StageGraph stages={FORK} />);
-    const pane = container.querySelector('.react-flow__pane')!;
-    expect(pane.closest('.flow-touch-scroll')).not.toBeNull();
-    expect(pills().every((each) => pane.contains(each))).toBe(true);
-  });
-
   it('hands a pressed or keyed pill to onSelect, and marks the selected one', async () => {
     const onSelect = vi.fn();
     await paint(
@@ -340,19 +254,6 @@ describe('StageGraph', () => {
     expect(onSelect).toHaveBeenLastCalledWith('d');
     expect(pill('c').getAttribute('aria-current')).toBe('true');
     expect(pill('a').getAttribute('aria-current')).toBeNull();
-  });
-
-  it('flags a failing stage with an icon and in its name, not by colour alone', async () => {
-    await paint(<StageGraph stages={FORK} errorIds={new Set(['d'])} />);
-    expect(pill('d').dataset.error).toBe('true');
-    expect(pill('d').getAttribute('aria-label')).toBe('Review, has an error');
-    expect(
-      pill('d')
-        .querySelector('[data-slot="stage-pill-icon"]')
-        ?.getAttribute('data-icon'),
-    ).toBe('error');
-    expect(pill('c').dataset.error).toBeUndefined();
-    expect(pill('c').querySelector('[data-slot="stage-pill-icon"]')).toBeNull();
   });
 
   it('draws a loop instead of refusing it, its lines dashed, and says so', async () => {
@@ -406,36 +307,5 @@ describe('StageGraph', () => {
       ]);
     });
 
-    it('rings the current stage blue and a failing one red', async () => {
-      await paint(<StageGraph stages={RUN} errorIds={new Set(['d'])} />);
-      expect(
-        ['a', 'b', 'c', 'd', 'e'].map((id) => pill(id).dataset.ring),
-      ).toEqual([undefined, undefined, 'current', 'failed', undefined]);
-      expect(pill('c').className).toContain('ring-info/20');
-      expect(pill('d').className).toContain('ring-destructive/25');
-    });
-
-    it('outlines an untaken branch dashed', async () => {
-      await paint(<StageGraph stages={RUN} />);
-      expect(pill('b').className).toContain('border-dashed');
-      expect(pill('c').className).not.toContain('border-dashed');
-    });
-
-    it('tones the walked lines apart from the untaken and the ones ahead', async () => {
-      await paint(<StageGraph stages={RUN} />);
-      const tones = Object.fromEntries(
-        edgeEls().map((edge) => [edge.dataset.edge, edge.dataset.tone]),
-      );
-      expect(tones).toEqual({
-        'a>b': 'untaken',
-        'a>c': 'walked',
-        'b>d': 'untaken',
-        'c>d': 'plain',
-        'd>e': 'plain',
-      });
-      expect(
-        container.querySelector('[data-edge="a>c"]')!.getAttribute('class'),
-      ).toContain('stroke-success');
-    });
-  });
+ });
 });

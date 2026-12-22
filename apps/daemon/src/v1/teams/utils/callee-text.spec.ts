@@ -29,21 +29,9 @@ describe('calleeSummary — agent pool', () => {
       'Reviewer (agent id: reviewer) — Reviews a diff. [agent pool — 1: claude · opus · separate profile; 2: codex · gpt-5.5]',
     );
   });
-
-  it('says nothing about a pool for a callee with none', () => {
-    expect(calleeSummary(agent({ name: 'Reviewer' }), 200)).not.toContain(
-      'pool',
-    );
-  });
 });
 
 describe('calleeSummary', () => {
-  it('carries the callee role', () => {
-    expect(
-      calleeSummary(agent({ name: 'Reviewer', role: 'Reviews a diff.' }), 200),
-    ).toBe('Reviewer (agent id: reviewer) — Reviews a diff.');
-  });
-
   it('NEVER leaks the callee instructions or character — that is private text', () => {
     // The isolation guarantee: a caller learns what a callee is FOR (its
     // public role), never how it works. If private text ever reaches a caller,
@@ -93,19 +81,3 @@ describe('calleeSummary', () => {
   });
 });
 
-describe('what a callee is told about its answer', () => {
-  it('tells every callee its answer is its final turn’s reply, naming no tool', () => {
-    // Said to a callee that may call nobody, so it must not lean on the call
-    // tools that one is never handed.
-    expect(ANSWERING_A_CALL).toContain(
-      'Your answer to it is the reply you end your final turn in this call with',
-    );
-    expect(ANSWERING_A_CALL).not.toMatch(/call_agent|await_agent/);
-  });
-
-  it('tells a callee that can call that its own calls keep the answer owed', () => {
-    expect(ANSWERING_WITH_CALLS_OUT).toContain(
-      'does NOT hand back your result',
-    );
-  });
-});

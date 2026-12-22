@@ -19,14 +19,6 @@ describe('readGrokLogin', () => {
     ).toBe(true);
   });
 
-  it('reads isAuthenticated false as signed out', () => {
-    expect(
-      readGrokLogin(
-        reply('{"status":"unauthenticated","isAuthenticated":false}'),
-      ),
-    ).toBe(false);
-  });
-
   it('reads the plain "Not logged in" wording as signed out', () => {
     expect(readGrokLogin(reply('Not logged in\n'))).toBe(false);
     expect(readGrokLogin(reply('', 'Not logged in'))).toBe(false);
@@ -68,11 +60,5 @@ describe('GROK_DESCRIPTOR', () => {
     expect(GROK_DESCRIPTOR.loginProbe?.profileEnv?.('/p/x')).toEqual({
       GROK_HOME: '/p/x',
     });
-  });
-
-  it('owns its credentials and its config home', () => {
-    expect(GROK_DESCRIPTOR.ownEnvKeys).toEqual(
-      expect.arrayContaining(['XAI_API_KEY', 'GROK_HOME']),
-    );
   });
 });

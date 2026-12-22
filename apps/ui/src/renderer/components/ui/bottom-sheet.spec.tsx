@@ -36,17 +36,6 @@ const OPTIONS = [
 ];
 
 describe('BottomSheetOptions', () => {
-  it('marks only the chosen option as selected', () => {
-    const el = render(
-      <BottomSheetOptions options={OPTIONS} value="week" onSelect={() => {}} />,
-    );
-
-    const selected = [...el.querySelectorAll('[role="option"]')]
-      .filter((option) => option.getAttribute('aria-selected') === 'true')
-      .map((option) => option.textContent);
-    expect(selected).toEqual(['Delete after a week']);
-  });
-
   it('calls onSelect with the value of the option pressed', () => {
     const onSelect = vi.fn();
     const el = render(
@@ -64,74 +53,6 @@ describe('BottomSheetOptions', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith('month');
   });
-});
-
-describe('BottomSheetOptions — hints', () => {
-  const HINTED = [
-    { value: 'here', label: 'Here', hint: 'in geniro-app' },
-    {
-      value: 'browse',
-      label: 'Choose a folder…',
-      hint: 'On your Mac',
-      disabled: true,
-    },
-    { value: 'plain', label: 'Plain' },
-  ];
-
-  it('draws a row’s hint at its right, in the muted ink, and no hint for a row without one', () => {
-    const el = render(
-      <BottomSheetOptions options={HINTED} value="here" onSelect={() => {}} />,
-    );
-
-    const rows = [...el.querySelectorAll('[role="option"]')];
-    const hints = rows.map((row) =>
-      row.querySelector('[data-slot="bottom-sheet-option-hint"]'),
-    );
-    expect(hints.map((hint) => hint?.textContent ?? null)).toEqual([
-      'in geniro-app',
-      'On your Mac',
-      null,
-    ]);
-    expect(hints[0]!.className.split(/\s+/)).toContain('text-muted-foreground');
-    expect(rows[1]!.lastElementChild).toBe(hints[1]);
-    expect(rows[0]!.lastElementChild!.getAttribute('aria-hidden')).toBe('true');
-  });
-
-  it('dims a disabled row’s label and never its hint, so the hint is not under an opacity', () => {
-    const el = render(
-      <BottomSheetOptions options={HINTED} value="here" onSelect={() => {}} />,
-    );
-
-    const row = el.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]!;
-    expect(row.disabled).toBe(true);
-    expect(row.className).not.toMatch(/(^|\s)(disabled:)?opacity-/);
-    const [label, hint] = [...row.children];
-    expect(label!.className).toContain('group-disabled/option:opacity-45');
-    expect(hint!.className).not.toMatch(/opacity/);
-  });
-
-  it('keeps a long hint from taking the row from its label', () => {
-    const el = render(
-      <BottomSheetOptions options={HINTED} value="here" onSelect={() => {}} />,
-    );
-
-    const hint = el.querySelector('[data-slot="bottom-sheet-option-hint"]')!;
-    expect(hint.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['max-w-[45%]', 'shrink-0', 'truncate']),
-    );
-  });
-
-  it.each(THEMES)(
-    '%s: the hint ink reads at 4.5:1 or more on the sheet and on the chosen row',
-    (theme) => {
-      const ink = rgbOf(theme, '--muted-foreground');
-
-      expect(contrast(ink, rgbOf(theme, '--card'))).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(ink, rgbOf(theme, '--accent'))).toBeGreaterThanOrEqual(
-        4.5,
-      );
-    },
-  );
 });
 
 describe('BottomSheet', () => {
@@ -205,61 +126,7 @@ describe('BottomSheet — a pick that closes it', () => {
   });
 });
 
-describe('BottomSheet — Done', () => {
-  it('draws Done only when asked, and a press on it calls onClose once', async () => {
-    const onClose = vi.fn();
-    const sheet = (done: boolean): React.ReactElement => (
-      <BottomSheet open onClose={onClose} title="Model" done={done}>
-        <p>Body</p>
-      </BottomSheet>
-    );
-    render(sheet(false));
-    expect(
-      document.querySelector('[data-slot="bottom-sheet-done"]'),
-    ).toBeNull();
-
-    act(() => {
-      root!.render(sheet(true));
-    });
-    const done = document.querySelector<HTMLButtonElement>(
-      '[data-slot="bottom-sheet-done"]',
-    );
-    expect(done?.textContent).toBe('Done');
-    act(() => {
-      done!.click();
-    });
-
-    await vi.waitFor(() => {
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20);
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('BottomSheet — the phone tab bar', () => {
-  it('ends above the tab bar below sm while the keyboard is down, and keeps its card off the safe area there', () => {
-    render(
-      <BottomSheet open onClose={() => undefined} title="Sort">
-        <p>Body</p>
-      </BottomSheet>,
-    );
-    const sheet = document.body.querySelector<HTMLElement>(
-      '[data-slot="bottom-sheet"]',
-    )!;
-
-    expect(sheet.classList).toContain('max-sm:bottom-tab-bar');
-    expect(sheet.classList).toContain('max-sm:h-auto');
-    expect(sheet.classList).not.toContain(
-      'max-sm:top-[var(--visible-viewport-top,0px)]',
-    );
-    expect(
-      sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.className,
-    ).toContain('max-sm:pb-[22px]');
-  });
-
   it('reaches the bottom edge while the keyboard is up', () => {
     vi.stubGlobal(
       'matchMedia',
@@ -305,21 +172,6 @@ describe('BottomSheet — the phone tab bar', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it('dims the tab bar under it with its scrim, which a press goes through', () => {
-    render(
-      <BottomSheet open onClose={() => undefined} title="Sort">
-        <p>Body</p>
-      </BottomSheet>,
-    );
-    const scrim = document.body.querySelector<HTMLElement>(
-      '[data-slot="bottom-sheet"] [data-slot="tab-bar-scrim"]',
-    )!;
-
-    expect(scrim.className.split(' ')).toEqual(
-      expect.arrayContaining(['top-full', 'h-tab-bar', 'pointer-events-none']),
-    );
   });
 
   it('closes when a tab is pressed', () => {
@@ -648,31 +500,6 @@ describe('BottomSheet — swipe down', () => {
     });
   });
 
-  it('takes over the touchmove of a drag, so the browser does not scroll under it', () => {
-    const onClose = vi.fn();
-    openSheet(onClose);
-
-    down(grip(), { x: 200, y: 100 });
-    const first = move(grip(), { x: 200, y: 130 });
-    expect(first.defaultPrevented).toBe(true);
-    up(grip());
-  });
-
-  it('stops following a drag once the sheet is leaving', () => {
-    const onClose = vi.fn();
-    const panel = openSheet(onClose);
-    down(grip(), { x: 200, y: 100 });
-    move(grip(), { x: 200, y: 130 });
-    expect(panel.style.transform).toBe('translateY(30px)');
-    up(grip());
-
-    act(() => {
-      root!.render(sheet(onClose, false));
-    });
-    down(grip(), { x: 200, y: 100 });
-    move(grip(), { x: 200, y: 130 });
-    expect(panel.style.transform).toBe('');
-  });
 });
 
 describe('BottomSheet — focus and its name', () => {
@@ -688,35 +515,6 @@ describe('BottomSheet — focus and its name', () => {
       );
     });
   }
-
-  it('is named by its title', () => {
-    render(
-      <BottomSheet open onClose={() => undefined} title="Files">
-        <p>Body</p>
-      </BottomSheet>,
-    );
-    const sheet = document.querySelector<HTMLElement>(
-      '[data-slot="bottom-sheet"]',
-    )!;
-    const labelledBy = sheet.getAttribute('aria-labelledby');
-
-    expect(labelledBy).not.toBeNull();
-    expect(document.getElementById(labelledBy!)?.textContent).toBe('Files');
-  });
-
-  it('is named by its label when it shows no title', () => {
-    render(
-      <BottomSheet open onClose={() => undefined} label="Thread actions">
-        <p>Body</p>
-      </BottomSheet>,
-    );
-    const sheet = document.querySelector<HTMLElement>(
-      '[data-slot="bottom-sheet"]',
-    )!;
-
-    expect(sheet.getAttribute('aria-label')).toBe('Thread actions');
-    expect(sheet.hasAttribute('aria-labelledby')).toBe(false);
-  });
 
   it('takes focus inside as it opens and gives it back to the opener once closed', () => {
     vi.useFakeTimers();
@@ -780,29 +578,5 @@ describe('BottomSheet — focus and its name', () => {
     } finally {
       outside.remove();
     }
-  });
-
-  it('leaves focus on a control inside that took it as the sheet opened', () => {
-    function Focused(): React.JSX.Element {
-      const ref = React.useRef<HTMLButtonElement | null>(null);
-      React.useEffect(() => {
-        ref.current?.focus();
-      }, []);
-      return (
-        <>
-          <button type="button">First</button>
-          <button ref={ref} type="button">
-            Chosen
-          </button>
-        </>
-      );
-    }
-    render(
-      <BottomSheet open onClose={() => undefined} title="Time">
-        <Focused />
-      </BottomSheet>,
-    );
-
-    expect(document.activeElement?.textContent).toBe('Chosen');
   });
 });

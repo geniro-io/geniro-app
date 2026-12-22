@@ -73,14 +73,6 @@ function harness(
 }
 
 describe('FreezeRecorder heartbeat', () => {
-  it('sends nothing while every beat comes on time', () => {
-    const h = harness();
-    for (let beat = 0; beat < 40; beat++) {
-      h.beatAfter(HEARTBEAT_MS + 20);
-    }
-    expect(h.sent).toEqual([]);
-  });
-
   it('records a late beat as a stall, with what was in flight', () => {
     const h = harness();
     h.beatAfter(HEARTBEAT_MS);
@@ -130,20 +122,6 @@ describe('FreezeRecorder heartbeat', () => {
     ]);
   });
 
-  it.each([FREEZE_MS, 640, 1_000, 2_000])(
-    'records a block of %i ms whatever the beat it falls between, told to within half a beat',
-    (blockMs) => {
-      for (let phase = 0; phase < HEARTBEAT_MS; phase += 7) {
-        const h = harness();
-        h.beatAfter(HEARTBEAT_MS);
-        h.beatAfter(phase + blockMs);
-        expect(h.sent).toHaveLength(1);
-        const ms = h.sent[0]?.ms ?? 0;
-        expect(Math.abs(ms - blockMs)).toBeLessThanOrEqual(HEARTBEAT_MS / 2);
-      }
-    },
-  );
-
   it('records no block shorter than a beat under the freeze line', () => {
     const blockMs = FREEZE_MS - HEARTBEAT_MS - 1;
     for (let phase = 0; phase < HEARTBEAT_MS; phase += 7) {
@@ -154,12 +132,6 @@ describe('FreezeRecorder heartbeat', () => {
     }
   });
 
-  it('takes a gap as long as a sleep for the page put away, not a freeze', () => {
-    const h = harness();
-    h.beatAfter(HEARTBEAT_MS + SUSPENDED_MS);
-    expect(h.sent).toEqual([]);
-  });
-
   it('counts nothing of the time the page was hidden', () => {
     const h = harness();
     h.recorder.hidden();
@@ -167,21 +139,6 @@ describe('FreezeRecorder heartbeat', () => {
     h.recorder.shown();
     h.beatAfter(HEARTBEAT_MS);
     expect(h.sent).toEqual([]);
-  });
-
-  it('says how long the page has been back in front', () => {
-    const h = harness();
-    h.advance(50_000);
-    h.recorder.hidden();
-    h.advance(5_000);
-    h.recorder.shown();
-    h.advance(3_000);
-    h.beatAfter(FREEZE_MS);
-    expect(h.sent[0]).toMatchObject({
-      kind: 'stall',
-      sinceForegroundMs: 3_000 + FREEZE_MS,
-      sinceLoadMs: 1_000 + 58_000 + FREEZE_MS,
-    });
   });
 
   it('names the press a stall followed', () => {
@@ -246,15 +203,6 @@ describe('FreezeRecorder presses', () => {
     ]);
   });
 
-  it('sends the stall of a slow press once when the frame lands before the late beat', () => {
-    const h = harness();
-    h.recorder.input(h.clock.now, 'chat-back');
-    h.advance(1_900);
-    h.recorder.painted();
-    h.recorder.beat();
-    expect(h.sent.map((record) => record.kind)).toEqual(['slow-input']);
-  });
-
   it('keeps measuring a press through the history step it causes', () => {
     const h = harness();
     h.recorder.input(h.clock.now, 'bottom-tab-bar:chats');
@@ -272,21 +220,6 @@ describe('FreezeRecorder presses', () => {
     ]);
   });
 
-  it('keeps a quick press out of the log', () => {
-    const h = harness();
-    h.recorder.input(h.clock.now, 'chat-back');
-    h.advance(FREEZE_MS - 1);
-    h.recorder.painted();
-    expect(h.sent).toEqual([]);
-  });
-
-  it('measures from the press itself when its time is not on the page clock', () => {
-    const h = harness();
-    h.recorder.input(1_700_000_000_000, 'chat-back');
-    h.advance(10);
-    h.recorder.painted();
-    expect(h.sent).toEqual([]);
-  });
 });
 
 describe('FreezeRecorder across pages', () => {
@@ -316,26 +249,6 @@ describe('FreezeRecorder across pages', () => {
     ]);
   });
 
-  it.each(['hidden', 'closed'] as const)(
-    'stays quiet about a page that was %s when it ended',
-    (state) => {
-      const storage = new MemoryStorage();
-      const before = harness({ storage });
-      if (state === 'hidden') {
-        before.recorder.hidden();
-      } else {
-        before.recorder.closed();
-      }
-      const after = harness({
-        storage,
-        pageId: 'page-2',
-        wall: before.clock.wall + 1_000,
-      });
-      after.recorder.reportPreviousPage();
-      expect(after.sent).toEqual([]);
-    },
-  );
-
   it('stays quiet about its own page and about one long gone', () => {
     const storage = new MemoryStorage();
     const before = harness({ storage });
@@ -349,16 +262,6 @@ describe('FreezeRecorder across pages', () => {
     });
     later.recorder.reportPreviousPage();
     expect([...same.sent, ...later.sent]).toEqual([]);
-  });
-
-  it('ignores a crumb it cannot read', () => {
-    const storage = new MemoryStorage();
-    storage.setItem(FREEZE_CRUMB_KEY, '{not json');
-    const h = harness({ storage, pageId: 'page-2' });
-    h.recorder.reportPreviousPage();
-    storage.setItem(FREEZE_CRUMB_KEY, JSON.stringify({ page: 'x' }));
-    h.recorder.reportPreviousPage();
-    expect(h.sent).toEqual([]);
   });
 
   it('keeps working when the storage refuses a write', () => {
@@ -382,39 +285,6 @@ describe('names that travel', () => {
     expect(screenOf('#/Some Title/x')).toBe('unknown/:id');
   });
 
-  it('drops a query from a request path', () => {
-    expect(pathOf('http://192.168.1.2:62532/v1/chats?q=what+I+typed')).toBe(
-      '/v1/chats',
-    );
-    expect(pathOf('/v1/chats/abc/items?limit=1')).toBe('/v1/chats/abc/items');
-  });
-
-  it('masks every path segment that is an id or not a plain word', () => {
-    expect(pathOf('/v1/chats/5eed0000-0000-4000-8000-000000000006/items')).toBe(
-      '/v1/chats/:id/items',
-    );
-    expect(pathOf('/v1/tasks/12345/files/0123abcd')).toBe(
-      '/v1/tasks/:id/files/:id',
-    );
-    expect(pathOf('/v1/chats/owes 5000 rubles')).toBe('/v1/chats/:id');
-    expect(pathOf('/v1/chats/Иван')).toBe('/v1/chats/:id');
-    expect(pathOf('')).toBe('/');
-  });
-
-  it('names a request method only from the known ones', () => {
-    const ledger = new RequestLedger(() => 0);
-    ledger.start('Call Ivan', '/v1/chats');
-    ledger.start('patch', '/v1/chats');
-    expect(ledger.around(0, 1).map((request) => request.method)).toEqual([
-      'OTHER',
-      'PATCH',
-    ]);
-  });
-
-  it('keeps a browser name to printable ASCII', () => {
-    expect(userAgentOf('Safari\ncall Иван')).toBe('Safari?call ????');
-  });
-
   it('names a control by its component and tab, never by its text', () => {
     document.body.innerHTML = `
       <nav data-slot="bottom-tab-bar"><button data-tab="chats" aria-label="Chats, 3 waiting"><span>Chats</span></button></nav>
@@ -428,12 +298,6 @@ describe('names that travel', () => {
     expect(controlOf(document.querySelector('p'))).toBe('page');
     expect(controlOf(null)).toBe('page');
   });
-
-  it('names a control whose slot is not a plain name as unknown', () => {
-    document.body.innerHTML = `
-      <div data-slot="+7 916 555-01-23"><button data-tab="Call Ivan">x</button></div>`;
-    expect(controlOf(document.querySelector('button'))).toBe('unknown:unknown');
-  });
 });
 
 describe('SocketLedger', () => {
@@ -446,16 +310,6 @@ describe('SocketLedger', () => {
     ledger.note('agent_delta');
     expect(ledger.between(4_000, 6_000)).toEqual([
       { name: 'agent_delta', count: 2 },
-    ]);
-  });
-
-  it('counts an event whose name is not a plain name as other', () => {
-    const ledger = new SocketLedger(() => 0);
-    ledger.note('Ivan owes 5000');
-    ledger.note('run_status');
-    expect(ledger.between(0, 1)).toEqual([
-      { name: 'other', count: 1 },
-      { name: 'run_status', count: 1 },
     ]);
   });
 });

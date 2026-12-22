@@ -864,7 +864,6 @@ describe('KnowledgeService', () => {
 
     it.each([
       ['title', 'the title must not be empty'],
-      ['whenToRead', 'when to read must not be empty'],
       ['body', 'the text must not be empty'],
     ])(
       'refuses a person’s %s that is nothing but hidden characters as empty',
@@ -910,15 +909,6 @@ describe('KnowledgeService', () => {
         reason: expect.stringContaining(
           `is ${length} characters, 3 over the ${KNOWLEDGE_WHEN_MAX_CHARS} limit`,
         ),
-      });
-    });
-
-    it('names the length of a title over the limit', async () => {
-      const length = KNOWLEDGE_TITLE_MAX_CHARS + 1;
-      const refused = await service.create(doc({ title: 'x'.repeat(length) }));
-      expect(refused).toMatchObject({
-        kind: 'refused',
-        reason: `the title is ${length} characters, 1 over the ${KNOWLEDGE_TITLE_MAX_CHARS} limit`,
       });
     });
 

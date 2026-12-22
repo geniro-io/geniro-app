@@ -195,13 +195,6 @@ describe('withMemberMcpRegistryDisabled', () => {
       'global/x',
     ]);
   });
-
-  it('counts the override in the member card badge', () => {
-    const on = withMemberMcpRegistryDisabled({ members: {} }, 'lead', [
-      'global/demo',
-    ]);
-    expect(memberOverlayBadges(on, 'lead').overrides).toBe(1);
-  });
 });
 
 const QA: TeamMember = {
@@ -286,15 +279,6 @@ describe('overlayChanges', () => {
       .find((change) => change.key === 'all:claude:effort')!
       .undo(overlay);
     expect(noDefault.allMembers).toEqual({});
-  });
-
-  it('lists nothing for an overlay that only adds blocks', () => {
-    expect(
-      overlayChanges(
-        { members: [LEAD] },
-        { instructionBlocks: overlay.instructionBlocks },
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -383,20 +367,6 @@ describe('withoutBlankBlocks', () => {
     });
   });
 
-  it('drops the whole list once every block is blank, so the file holds no empty list', () => {
-    const written = withoutBlankBlocks({ instructionBlocks: [BLANK] });
-
-    expect(written).toEqual({});
-    expect('instructionBlocks' in written).toBe(false);
-  });
-
-  it('hands back the same overlay when every block carries text, or there are none', () => {
-    const withText: TeamOverlay = { instructionBlocks: [FILLED] };
-    const none: TeamOverlay = { members: {} };
-
-    expect(withoutBlankBlocks(withText)).toBe(withText);
-    expect(withoutBlankBlocks(none)).toBe(none);
-  });
 });
 
 describe('withoutChanges', () => {

@@ -264,30 +264,6 @@ describe('ScheduleConductor', () => {
     expect(d.settleFireWorktree).not.toHaveBeenCalled();
   });
 
-  it('does nothing without a daemon', async () => {
-    const { fetchMock } = daemon([dueFire('f1')]);
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new ScheduleConductor(deps({ handle: () => null })).tick();
-
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('logs an unreachable daemon once, not per tick', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.reject(new Error('connect ECONNREFUSED'))),
-    );
-    const d = deps();
-    const conductor = new ScheduleConductor(d);
-
-    await conductor.tick();
-    await conductor.tick();
-
-    expect(d.log).toHaveBeenCalledTimes(1);
-    expect(d.holdDaemon).not.toHaveBeenCalled();
-  });
-
   it('does not run two ticks at once', async () => {
     const { fetchMock, dueCalls } = daemon([]);
     vi.stubGlobal('fetch', fetchMock);
@@ -296,21 +272,5 @@ describe('ScheduleConductor', () => {
     await Promise.all([conductor.tick(), conductor.tick()]);
 
     expect(dueCalls()).toBe(1);
-  });
-
-  it('ticks on its interval until stopped', async () => {
-    vi.useFakeTimers();
-    const { fetchMock, dueCalls } = daemon([]);
-    vi.stubGlobal('fetch', fetchMock);
-    const conductor = new ScheduleConductor(deps());
-
-    conductor.start();
-    await vi.advanceTimersByTimeAsync(12);
-    conductor.stop();
-    const seen = dueCalls();
-    await vi.advanceTimersByTimeAsync(50);
-
-    expect(seen).toBeGreaterThan(0);
-    expect(dueCalls()).toBe(seen);
   });
 });

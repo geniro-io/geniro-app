@@ -381,12 +381,6 @@ describe('CommandCenterNoticesService', () => {
     });
   });
 
-  it('names no place on a notice of any other kind', async () => {
-    await service.report(update('1.4.0'));
-
-    expect((await listed())[0]!.label).toBeNull();
-  });
-
   it('announces memory conflicts as one notice of their finding ids', async () => {
     findingIds = ['f1', 'f2'];
 

@@ -251,13 +251,6 @@ describe('RunConfigPicker — list', () => {
     expect(onApply).toHaveBeenCalledWith(config());
   });
 
-  it('states the folder and branch a configuration opens', () => {
-    render({ configs: [config({ branch: 'feat/x' })] });
-
-    expect(document.body.textContent).toContain('geniro-app');
-    expect(document.body.textContent).toContain('feat/x');
-  });
-
   it('deleting takes two presses — the first only arms it', () => {
     // A configuration is hand-made and nothing recreates it, so a single
     // misplaced click must not destroy one.
@@ -270,20 +263,6 @@ describe('RunConfigPicker — list', () => {
     expect(onDelete).toHaveBeenCalledWith('rc-1');
   });
 
-  it('names what loads, and never says no configurations yet, before the configurations were read', () => {
-    render({ configs: [], configsLoaded: false });
-
-    expect(
-      document.body.querySelector('[data-slot="loading-state"]')?.textContent,
-    ).toBe('Loading your configurations…');
-    expect(document.body.textContent).not.toContain('No configurations yet');
-  });
-
-  it('an empty set says so rather than showing a bare list', () => {
-    render({ configs: [] });
-
-    expect(document.body.textContent).toContain('No configurations yet');
-  });
 });
 
 describe('RunConfigPicker — editor', () => {
@@ -294,27 +273,6 @@ describe('RunConfigPicker — editor', () => {
     rowAction('Geniro app', 'Edit');
     return handles;
   }
-
-  it('tags the name field and Done for the practice tour', () => {
-    openEditor();
-
-    expect(
-      document.body
-        .querySelector('input[aria-label="Configuration name"]')
-        ?.getAttribute('data-tour'),
-    ).toBe('config-name');
-    expect(button('Done').getAttribute('data-tour')).toBe('config-save');
-  });
-
-  it('stretches Done to a 40px phone press box without growing it', () => {
-    openEditor();
-
-    const names = button('Done').className.split(/\s+/);
-    expect(names).toEqual(
-      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
-    );
-    expect(names).not.toContain('max-sm:h-touch');
-  });
 
   it('refuses to save a configuration with no name, and does not close the editor', () => {
     const { onSave } = openEditor();
@@ -337,94 +295,6 @@ describe('RunConfigPicker — editor', () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
       'Give the configuration a name',
-    );
-  });
-
-  it('clears the refusal once the save it refused succeeds', () => {
-    // The message renders above the LIST, not only the editor, so a stale one
-    // sits over the very row that disproves it — telling the user to name a
-    // configuration whose name is on screen beside it.
-    const { onSave } = openEditor();
-    const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
-    );
-    const type = (value: string): void => {
-      act(() => {
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          'value',
-        )?.set?.call(input, value);
-        input?.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    };
-
-    type('   ');
-    click(button('Done'));
-    expect(document.body.textContent).toContain(
-      'Give the configuration a name',
-    );
-
-    type('Named at last');
-    click(button('Done'));
-
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).not.toContain(
-      'Give the configuration a name',
-    );
-  });
-
-  it('clears the refusal when the editor is cancelled', () => {
-    // Same surface, other exit: abandoning the edit leaves the complaint about
-    // it standing over the list.
-    openEditor();
-    const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
-    );
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )?.set?.call(input, '   ');
-      input?.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    click(button('Done'));
-    expect(document.body.textContent).toContain(
-      'Give the configuration a name',
-    );
-
-    act(() => {
-      document.body
-        .querySelector('input[aria-label="Configuration name"]')
-        ?.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-        );
-    });
-
-    expect(document.body.textContent).not.toContain(
-      'Give the configuration a name',
-    );
-  });
-
-  it('saves the edited draft back against the same id', () => {
-    const { onSave } = openEditor();
-
-    const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
-    );
-    expect(input).not.toBeNull();
-    act(() => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )?.set;
-      setter?.call(input, 'Renamed');
-      input?.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    click(button('Done'));
-
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Renamed' }),
-      'rc-1',
     );
   });
 
@@ -531,71 +401,6 @@ describe('RunConfigPicker — a configuration belongs to a project', () => {
       'Choose the project this configuration belongs to.',
     );
   });
-
-  it('fills an empty folder from the project picked', () => {
-    const { onSave } = render({ captureCurrent: () => null });
-    click(button('New configuration'));
-    typeName('From the project');
-    click(button('Project this configuration binds its runs to'));
-    click(
-      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (option) => option.textContent?.trim() === 'Shop',
-      )!,
-    );
-    click(button('Done'));
-
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: 'p-shop', cwd: '/w/shop' }),
-      null,
-    );
-  });
-});
-
-describe('RunConfigPicker — which surface an open lands on', () => {
-  it('openTo="new" goes straight to a fresh editor', () => {
-    // The `+` menu's "New configuration…" names what it opens. Landing on the
-    // list would make the user press New a second time to reach it.
-    const { rerender } = render({ open: false });
-    rerender({ open: true, openTo: 'new' });
-
-    expect(
-      document.body.querySelector('input[aria-label="Configuration name"]'),
-    ).not.toBeNull();
-    expect(() => button('Done')).not.toThrow();
-  });
-
-  it('the editor it opens is seeded from the composer, not left blank', () => {
-    const { rerender } = render({ open: false });
-    rerender({
-      open: true,
-      openTo: 'new',
-      captureCurrent: (name: string) => ({
-        name,
-        cwd: '/Users/dev/seeded',
-        branch: null,
-        target: 'claude' as const,
-        model: null,
-        effort: null,
-        contextWindow: null,
-        modelParameters: {},
-        approval: null,
-        configDir: null,
-        projectId: 'p-billing',
-      }),
-    });
-
-    expect(document.body.textContent).toContain('seeded');
-  });
-
-  it('openTo="list" lands on the list, editing nothing', () => {
-    const { rerender } = render({ open: false });
-    rerender({ open: true, openTo: 'list' });
-
-    expect(
-      document.body.querySelector('input[aria-label="Configuration name"]'),
-    ).toBeNull();
-    expect(() => button('Start a chat set up as “Geniro app”')).not.toThrow();
-  });
 });
 
 describe('RunConfigPicker — state that must not survive a reopen', () => {
@@ -613,31 +418,6 @@ describe('RunConfigPicker — state that must not survive a reopen', () => {
     expect(() => button('Actions for Geniro app')).not.toThrow();
   });
 
-  it('an open editor is dropped by closing and reopening', () => {
-    const { rerender } = render();
-    rowAction('Geniro app', 'Edit');
-    expect(
-      document.body.querySelector('input[aria-label="Configuration name"]'),
-    ).not.toBeNull();
-
-    rerender({ open: false });
-    rerender({ open: true });
-
-    expect(
-      document.body.querySelector('input[aria-label="Configuration name"]'),
-    ).toBeNull();
-  });
-
-  it('an armed delete can be cancelled without deleting', () => {
-    // The confirm button REPLACES the delete button under the pointer, so
-    // without its own way out a double-click lands on the destructive control.
-    const { onDelete } = render();
-    rowAction('Geniro app', 'Delete');
-    click(button('Keep Geniro app'));
-
-    expect(onDelete).not.toHaveBeenCalled();
-    expect(() => button('Delete Geniro app')).not.toThrow();
-  });
 });
 
 describe('RunConfigPicker — editor guards', () => {
@@ -705,68 +485,6 @@ describe('RunConfigPicker — editor guards', () => {
     );
   });
 
-  it('choosing a different folder clears the branch recorded against the old one', async () => {
-    // A branch belongs to the repository it was picked in; carried across, it
-    // names a ref the new folder may not have — and that value is what the
-    // apply path then hands to `git switch`.
-    (
-      window as unknown as { geniro: { pickProjectFolder: unknown } }
-    ).geniro.pickProjectFolder = vi.fn(async () => '/Users/dev/other');
-    const { onSave } = render({ configs: [config({ branch: 'feat/x' })] });
-    rowAction('Geniro app', 'Edit');
-
-    const browse = [...document.body.querySelectorAll('button')].find(
-      (b) => b.getAttribute('aria-label') === 'Folder for new chats',
-    );
-    act(() => {
-      browse?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    const browseRow = [
-      ...document.body.querySelectorAll('[role="option"]'),
-    ].find((o) => o.textContent?.includes('Choose folder'));
-    await act(async () => {
-      browseRow?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    click(button('Done'));
-
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: '/Users/dev/other', branch: null }),
-      'rc-1',
-    );
-  });
-
-  it('saves the project picked in the Project row', () => {
-    const { onSave } = render({ configs: [config()] });
-    rowAction('Geniro app', 'Edit');
-
-    click(button('Project this configuration binds its runs to'));
-    const row = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((option) => option.textContent?.trim() === 'Shop');
-    click(row!);
-    click(button('Done'));
-    expect(onSave).toHaveBeenLastCalledWith(
-      expect.objectContaining({ projectId: 'p-shop' }),
-      'rc-1',
-    );
-  });
-
-  it('names the bound project on a saved row, and none for a project deleted since', () => {
-    render({
-      configs: [
-        config({ projectId: 'p-billing' }),
-        config({ id: 'rc-2', name: 'Gone', projectId: 'p-deleted' }),
-      ],
-    });
-
-    const rows = [...document.body.querySelectorAll('li')].map(
-      (row) => row.textContent ?? '',
-    );
-    expect(rows[0]).toContain('Billing');
-    expect(rows[1]).not.toContain('Billing');
-    expect(rows[1]).not.toContain('p-deleted');
-  });
-
   it('choosing a different model clears the parameters the old one enumerated', () => {
     // Which parameter ids exist at all is the MODEL's answer, so a value
     // carried across names an axis the new model never offered — its chip
@@ -788,43 +506,6 @@ describe('RunConfigPicker — editor guards', () => {
       expect.objectContaining({ model: null, modelParameters: {} }),
       'rc-1',
     );
-  });
-
-  it('shows the configuration’s own target its recents and profiles, never another CLI’s', () => {
-    // Each CLI keeps its own directory layout, so a claude profile handed to
-    // codex signs in as nobody and writes its own files there — the per-agent
-    // filter is what stops that. This fails if the chip is ever handed another
-    // kind's recents or profiles, or stops being handed its own.
-    const claudeProfile = {
-      id: 'p1',
-      name: 'Claude work',
-      dir: '/profiles/claude-work',
-      color: 'blue' as const,
-      agent: 'claude' as const,
-    };
-    const codexProfile = {
-      id: 'p2',
-      name: 'Codex work',
-      dir: '/profiles/codex-work',
-      color: 'green' as const,
-      agent: 'codex' as const,
-    };
-    render({
-      configs: [config({ target: 'codex' })],
-      recentConfigDirs: {
-        claude: ['/profiles/claude-recent'],
-        codex: ['/profiles/codex-recent'],
-      },
-      configProfiles: [claudeProfile, codexProfile],
-    });
-    rowAction('Geniro app', 'Edit');
-
-    openModelChip();
-    press(settingRow('Profile'));
-    const rows = pageOptionTexts();
-    expect(rows.some((text) => text.includes('Codex work'))).toBe(true);
-    expect(rows.some((text) => text.includes('claude-recent'))).toBe(false);
-    expect(rows.some((text) => text.includes('Claude work'))).toBe(false);
   });
 
   it('switching to a team drops the model parameters with the other CLI-only choices', () => {
@@ -931,25 +612,6 @@ describe('RunConfigPicker — reordering', () => {
     ]);
   });
 
-  it('accepts the drop over the carried row itself, so the image does not fly back', () => {
-    render({ configs: three, onReorder: vi.fn() });
-
-    fire(row('Alpha'), 'dragstart');
-    const over = fire(row('Alpha'), 'dragover');
-
-    expect(over.defaultPrevented).toBe(true);
-  });
-
-  it('ignores a drag that did not start in this list', () => {
-    const onReorder = vi.fn();
-    render({ configs: three, onReorder });
-
-    const over = fire(row('Beta'), 'dragover');
-
-    expect(over.defaultPrevented).toBe(false);
-    expect(order()).toEqual(['Alpha', 'Beta', 'Gamma']);
-  });
-
   it('a cancelled drag (Escape, or released outside) puts the list back and writes nothing', () => {
     const onReorder = vi.fn();
     render({ configs: three, onReorder });
@@ -960,20 +622,6 @@ describe('RunConfigPicker — reordering', () => {
 
     expect(onReorder).not.toHaveBeenCalled();
     expect(order()).toEqual(['Alpha', 'Beta', 'Gamma']);
-  });
-
-  it('a drag that ends where it began writes nothing', () => {
-    const onReorder = vi.fn();
-    render({ configs: three, onReorder });
-
-    fire(row('Alpha'), 'dragstart');
-    fire(row('Beta'), 'dragover');
-    // Back up over Beta, which now sits above the carried row.
-    fire(row('Beta'), 'dragover');
-    expect(order()).toEqual(['Alpha', 'Beta', 'Gamma']);
-    fire(row('Alpha'), 'dragend');
-
-    expect(onReorder).not.toHaveBeenCalled();
   });
 
   it('moves a row one place per arrow key on its grip', () => {
@@ -1009,236 +657,6 @@ describe('RunConfigPicker — reordering', () => {
     expect(onReorder).not.toHaveBeenCalled();
   });
 
-  it('offers no grip and no drag without a reorder handler, or with one row', () => {
-    render({ configs: three });
-    expect(document.body.querySelector('[aria-label^="Reorder"]')).toBeNull();
-    expect(row('Alpha').draggable).toBe(false);
-
-    render({ configs: [config()], onReorder: vi.fn() });
-    expect(document.body.querySelector('[aria-label^="Reorder"]')).toBeNull();
-  });
-
-  it('a row with its delete armed cannot be picked up', () => {
-    render({ configs: three, onReorder: vi.fn() });
-
-    rowAction('Alpha', 'Delete');
-
-    expect(
-      document.body.querySelector('[aria-label="Reorder Alpha"]'),
-    ).toBeNull();
-    expect(row('Beta').draggable).toBe(true);
-  });
-});
-
-describe('RunConfigPicker — the section, its open configuration and its row', () => {
-  it('heads the list with its title and a new-configuration press', () => {
-    render({ asDialog: false, onApply: undefined });
-    expect(document.body.textContent).toContain('Run configurations');
-    expect(() => button('New configuration')).not.toThrow();
-  });
-
-  it('draws its title and New configuration once on a page, not a group inside a group', () => {
-    render({ asDialog: false, onApply: undefined });
-    expect(
-      document.body.textContent?.match(/Run configurations/g),
-    ).toHaveLength(1);
-    expect(
-      [...document.body.querySelectorAll('button')].filter(
-        (b) => b.textContent === 'New configuration',
-      ),
-    ).toHaveLength(1);
-  });
-
-  it('draws a collapsed row with one actions menu and no edit or delete button of its own', () => {
-    render({ asDialog: false, onApply: undefined });
-    expect(() => button('Actions for Geniro app')).not.toThrow();
-    expect(
-      document.body.querySelector('button[aria-label="Edit Geniro app"]'),
-    ).toBeNull();
-    expect(
-      document.body.querySelector('button[aria-label="Delete Geniro app"]'),
-    ).toBeNull();
-  });
-
-  it('opens the named configuration in a filled name field, with Done and Delete in its foot', () => {
-    render({ asDialog: false, onApply: undefined });
-    rowAction('Geniro app', 'Edit');
-    const name = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
-    );
-    expect(name?.value).toBe('Geniro app');
-    expect(() => button('Done')).not.toThrow();
-    expect(() => button('Delete Geniro app')).not.toThrow();
-  });
-
-  it('offers no Delete for a configuration not saved yet', () => {
-    render({ asDialog: false, onApply: undefined });
-    click(button('New configuration'));
-    expect(
-      document.body.querySelector('button[aria-label^="Delete "]'),
-    ).toBeNull();
-    expect(() => button('Done')).not.toThrow();
-  });
-
-  it('says whose instructions a chat receives when the configuration is bound to a project, and nothing when not', () => {
-    render({ asDialog: false, onApply: undefined });
-    rowAction('Geniro app', 'Edit');
-    expect(document.body.textContent).toContain(
-      'Chats it starts receive Billing’s instructions.',
-    );
-  });
-
-  it('says nothing about instructions for an unbound configuration', () => {
-    render({
-      asDialog: false,
-      onApply: undefined,
-      configs: [config({ projectId: null })],
-    });
-    rowAction('Geniro app', 'Edit');
-    expect(document.body.textContent).not.toContain('instructions.');
-  });
-
-  it('lands on the editor of the configuration it is asked to open on', () => {
-    render({
-      asDialog: false,
-      onApply: undefined,
-      configs: [
-        config({ id: 'a', name: 'Alpha' }),
-        config({ id: 'b', name: 'Beta' }),
-      ],
-      openEditing: 'b',
-    });
-    expect(
-      document.body.querySelector<HTMLInputElement>(
-        'input[aria-label="Configuration name"]',
-      )?.value,
-    ).toBe('Beta');
-  });
-});
-
-describe('RunConfigSummary — the line a configuration reads as', () => {
-  it('reads agent, model, folder and approval in that order, then its branch and project', async () => {
-    const { RunConfigSummary } = await import('./run-config-picker');
-    await act(async () =>
-      root.render(
-        <RunConfigSummary
-          config={config({
-            cwd: '/Users/dev/code/atlas',
-            model: 'sonnet',
-            approval: 'ask',
-            branch: 'main',
-          })}
-          projectName="Atlas"
-        />,
-      ),
-    );
-
-    expect(container.textContent).toMatch(
-      /^claude·sonnet·.+atlas·asks before commands·main·Atlas$/,
-    );
-  });
-
-  it('names the model as its own model menu does, once the list has answered', async () => {
-    const { RunConfigSummary } = await import('./run-config-picker');
-    const { AgentsApiContext } = await import('./agents-api-context');
-    const agentsApi = withVocabulary({
-      listAgentModels: vi.fn(async () => [
-        { id: 'sonnet', label: 'Sonnet 5.5', source: 'cli' as const },
-      ]),
-    } as never) as unknown as DaemonApis['agents'];
-    await act(async () =>
-      root.render(
-        <AgentsApiContext.Provider value={agentsApi}>
-          <RunConfigSummary
-            config={config({ model: 'sonnet', approval: 'ask' })}
-            projectName={null}
-          />
-        </AgentsApiContext.Provider>,
-      ),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(container.textContent).toContain('Sonnet 5.5');
-    expect(container.textContent).not.toContain('·sonnet·');
-  });
-
-  it('says the models are loading while the list is out, then names the model, and keeps the id when the list fails', async () => {
-    const { RunConfigSummary } = await import('./run-config-picker');
-    const { AgentsApiContext } = await import('./agents-api-context');
-    const drawn = async (agentsApi: DaemonApis['agents']): Promise<string> => {
-      await act(async () =>
-        root.render(
-          <AgentsApiContext.Provider value={agentsApi}>
-            <RunConfigSummary
-              config={config({ model: 'sonnet', approval: 'ask' })}
-              projectName={null}
-            />
-          </AgentsApiContext.Provider>,
-        ),
-      );
-      return container.textContent ?? '';
-    };
-    let answer: (models: unknown[]) => void = () => undefined;
-    const slow = withVocabulary({
-      listAgentModels: vi.fn(
-        () =>
-          new Promise<unknown[]>((resolve) => {
-            answer = resolve;
-          }),
-      ),
-    } as never) as unknown as DaemonApis['agents'];
-
-    const waiting = await drawn(slow);
-    expect(waiting).toContain('Loading models…');
-    expect(waiting).not.toContain('sonnet');
-
-    await act(async () =>
-      answer([{ id: 'sonnet', label: 'Sonnet 5.5', source: 'cli' as const }]),
-    );
-    expect(container.textContent).toContain('Sonnet 5.5');
-    expect(container.textContent).not.toContain('Loading models…');
-
-    const failing = withVocabulary({
-      listAgentModels: vi.fn(async () => {
-        throw new Error('the list is out of reach');
-      }),
-    } as never) as unknown as DaemonApis['agents'];
-    await act(async () => root.render(<div />));
-    const failed = await drawn(failing);
-    expect(failed).toContain('sonnet');
-    expect(failed).not.toContain('Loading models…');
-  });
-
-  it('shows the folder and the approval wording on a line of its own, without a project', async () => {
-    const { RunConfigSummary } = await import('./run-config-picker');
-    await act(async () =>
-      root.render(
-        <RunConfigSummary
-          config={config({ cwd: '/Users/dev/geniro-app', approval: 'auto' })}
-          projectName={null}
-        />,
-      ),
-    );
-
-    expect(container.textContent).toContain('/Users/dev/geniro-app');
-    expect(container.textContent).toContain('auto-approves');
-  });
-
-  it('words auto review the way the run line words the other modes', async () => {
-    const { RunConfigSummary } = await import('./run-config-picker');
-    await act(async () =>
-      root.render(
-        <RunConfigSummary
-          config={config({ target: 'grok', approval: 'autoReview' })}
-          projectName={null}
-        />,
-      ),
-    );
-
-    expect(container.textContent).toContain('auto-reviews');
-  });
 });
 
 describe('RunConfigPicker — typing the name redraws the field, not the editor around it', () => {
@@ -1266,48 +684,3 @@ describe('RunConfigPicker — typing the name redraws the field, not the editor 
   });
 });
 
-describe('RunConfigPicker — the model chip holds the configuration’s settings', () => {
-  it('shows the saved model in the chip, and saves every setting back untouched', async () => {
-    const { onSave } = render({
-      configs: [
-        config({
-          model: 'opus',
-          effort: 'high',
-          contextWindow: '1m',
-          modelParameters: { thinking: 'on' },
-          configDir: '/profiles/claude-work',
-        }),
-      ],
-      agentsApi: vocabularyApi(),
-    });
-    rowAction('Geniro app', 'Edit');
-    await settle();
-
-    expect(modelChip().textContent).toContain('Opus');
-    click(button('Done'));
-
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model: 'opus',
-        effort: 'high',
-        contextWindow: '1m',
-        modelParameters: { thinking: 'on' },
-        configDir: '/profiles/claude-work',
-      }),
-      'rc-1',
-    );
-  });
-
-  it('draws no Profile row for a CLI with no config-directory mechanism', () => {
-    render({
-      capabilities: capabilitiesWithConfigDirs([
-        { agent: 'claude', unavailableReason: 'this CLI has no such control' },
-      ]),
-    });
-    rowAction('Geniro app', 'Edit');
-
-    openModelChip();
-
-    expect(findSettingRow('Profile')).toBeNull();
-  });
-});

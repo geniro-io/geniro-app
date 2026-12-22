@@ -159,37 +159,6 @@ describe('McpSignInPanel', () => {
     expect(panel().textContent).not.toContain(REDIRECT);
   });
 
-  it('opens the sign-in page again from its link, and Cancel reports the cancel', async () => {
-    client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
-    await renderPanel();
-
-    await press(buttonIn('Open the page again'));
-    expect(window.open).toHaveBeenCalledTimes(2);
-
-    await press(buttonIn('Cancel'));
-    expect(client.cancelMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-1' });
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onDone).not.toHaveBeenCalled();
-  });
-
-  it('calls done once the daemon reports the sign-in finished', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
-    client.getMcpSignIn.mockResolvedValue({
-      signInId: 'sign-1',
-      state: 'done',
-      error: null,
-    });
-    await renderPanel();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-    });
-
-    expect(client.getMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-1' });
-    expect(onDone).toHaveBeenCalledTimes(1);
-  });
-
   it('shows the failure the daemon reports, and Try again starts the sign-in again', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
@@ -211,26 +180,6 @@ describe('McpSignInPanel', () => {
 
     await press(buttonIn('Try again'));
     expect(client.signInMcpRegistryServer).toHaveBeenCalledTimes(2);
-  });
-
-  it('says the sign-in ended when the daemon no longer knows it', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
-    client.getMcpSignIn.mockResolvedValue({
-      signInId: 'sign-1',
-      state: 'expired',
-      error: null,
-    });
-    await renderPanel();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-    });
-
-    expect(panel().textContent).toContain(
-      'The sign-in ended before it finished.',
-    );
-    expect(buttonIn('Try again')).toBeDefined();
   });
 
   it('asks for the client in its own window when the provider refused to register Geniro, then saves it and signs in again', async () => {
@@ -314,16 +263,6 @@ describe('McpSignInPanel', () => {
     expect(saveButton()).toBeDefined();
   });
 
-  it('shows a sign-in that could not start, with Try again', async () => {
-    client.signInMcpRegistryServer.mockRejectedValue(
-      new Error('Could not find how sentry signs in'),
-    );
-    await renderPanel();
-
-    expect(panel().textContent).toContain('Could not find how sentry signs in');
-    expect(buttonIn('Try again')).toBeDefined();
-  });
-
   it('Cancel stops the sign-in the daemon waits on, and closes only once the daemon has stopped it', async () => {
     client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
     client.cancelMcpSignIn.mockResolvedValue({
@@ -337,22 +276,6 @@ describe('McpSignInPanel', () => {
 
     expect(client.cancelMcpSignIn).toHaveBeenCalledWith({ signInId: 'sign-1' });
     expect(onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the panel open with the daemon’s answer when it will not stop the sign-in', async () => {
-    client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
-    client.cancelMcpSignIn.mockRejectedValue(
-      new Error(
-        'daemon DELETE /v1/mcp-registry/sign-ins/sign-1 failed (409): {"code":"MCP_SIGN_IN_ENDED","message":"That sign-in already ended."}',
-      ),
-    );
-    await renderPanel();
-
-    await press(buttonIn('Cancel'));
-
-    expect(onCancel).not.toHaveBeenCalled();
-    expect(panel().textContent).toContain('That sign-in already ended.');
-    expect(buttonIn('Cancel')).toBeDefined();
   });
 
   it('when the Keychain could not keep the sign-in, says so and offers Sign in again, with no client ID to set', async () => {

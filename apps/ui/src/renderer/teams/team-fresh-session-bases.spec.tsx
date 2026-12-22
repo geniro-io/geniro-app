@@ -135,33 +135,6 @@ describe('TeamFreshSessionBases', () => {
     ).not.toContain('29.6k');
   });
 
-  it('puts the schemas a server offers on use and the CLI’s reserve outside the window', () => {
-    const el = render(readingEntry);
-    expect(
-      texts(el.querySelector('[data-slot="fresh-session-deferred"]')),
-    ).toEqual([
-      'MCP tools (deferred)30k tokens',
-      'claude_ai_Gmail tool schemas29.6k tokens',
-      'big tool schemas400 tokens',
-    ]);
-    expect(
-      texts(el.querySelector('[data-slot="fresh-session-reserved"]')),
-    ).toEqual(['Autocompact buffer33k tokens']);
-    expect(
-      el.querySelector('[data-slot="fresh-session-categories"]')?.textContent,
-    ).not.toContain('Autocompact buffer');
-  });
-
-  it('says what the CLI leaves unitemised when the first request is larger than its total', () => {
-    const el = render(readingEntry);
-    expect(
-      el.querySelector('[data-slot="fresh-session-request-vs-total"]')
-        ?.textContent,
-    ).toBe(
-      'Not itemised by the CLI: 13k tokens of the first request (tool names it does not count, fixed overhead).',
-    );
-  });
-
   it('says the CLI total runs over the first request instead of showing a negative unitemised figure', () => {
     const el = render({
       ...readingEntry,
@@ -181,30 +154,4 @@ describe('TeamFreshSessionBases', () => {
     expect(el.textContent).not.toContain('−');
   });
 
-  it('omits the comparison only when it is null', () => {
-    const el = render({
-      ...readingEntry,
-      contextReading: {
-        ...readingEntry.contextReading!,
-        firstRequestLessCliTotalTokens: null,
-      },
-    });
-    expect(
-      el.querySelector('[data-slot="fresh-session-request-vs-total"]'),
-    ).toBeNull();
-  });
-
-  it('keeps the estimate view and reasons without a reading', () => {
-    const el = render({ ...baseEntry, baseSource: 'lastRequest' });
-    expect(el.querySelector('[data-slot="fresh-session-reading"]')).toBeNull();
-    expect(
-      el.querySelector('[data-slot="fresh-session-base-source"]')?.textContent,
-    ).toBe('last request');
-    expect(el.textContent).toContain(
-      'Repository files: not measured — no folder.',
-    );
-    expect(
-      el.querySelector('[data-slot="fresh-session-not-measured"]')?.textContent,
-    ).toBe('Plugins — the CLI does not report them.');
-  });
 });

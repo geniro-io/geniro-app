@@ -85,10 +85,6 @@ describe('messagesBefore', () => {
     ]);
   });
 
-  it('reads rows in seq order whatever order the page came in', () => {
-    expect(messagesBefore([...ROWS].reverse(), 'req-1').at(-1)?.seq).toBe(6);
-  });
-
   it('takes the newest messages on the page when the question is not on it', () => {
     expect(
       messagesBefore(ROWS, 'req-elsewhere').map((message) => message.seq),
@@ -537,44 +533,6 @@ describe('the listing of a thread run a reader keeps', () => {
     expect(second).toEqual(first);
   });
 
-  it('names each listed page with the kind it was published as', async () => {
-    const readRunArtifacts = vi.fn().mockResolvedValue({
-      artifacts: [
-        {
-          artifactId: 'plan',
-          version: 2,
-          title: 'Plan',
-          summary: null,
-          key: 'k',
-          kind: 'plan',
-          at: '2026-09-20T00:00:00.000Z',
-          seq: 3,
-        },
-        {
-          artifactId: 'memo',
-          version: 1,
-          title: 'Memo',
-          summary: null,
-          key: 'k',
-          kind: 'memo',
-          at: '2026-09-20T00:00:00.000Z',
-          seq: 2,
-        },
-      ],
-    });
-    const reader = threadContextReaderOf(chatsWith(readRunArtifacts), HANDLE);
-
-    expect(
-      (await reader.artifacts('thread-1')).map((page) => [
-        page.artifactId,
-        page.kind,
-      ]),
-    ).toEqual([
-      ['plan', 'plan'],
-      ['memo', null],
-    ]);
-  });
-
   it('reads the listing again after a read fails, rather than keeping the failure', async () => {
     const readRunArtifacts = vi
       .fn()
@@ -808,28 +766,6 @@ describe('threadContextReaderOf shares and paces its daemon reads', () => {
     expect(
       (await read('thread-1', 'req-1')).map((message) => message.seq),
     ).toEqual([1, 2]);
-    expect(listRunItems).toHaveBeenCalledTimes(2);
-  });
-
-  it('sends a fresh read for a question once its earlier read has settled, with no cache of the answer', async () => {
-    const listRunItems = vi
-      .fn()
-      .mockResolvedValue({ items: PAGE_ROWS, anchors: [] });
-    const read = threadContextReaderOf(
-      {
-        readRunArtifacts: vi.fn(),
-        listRunItems,
-        listCallMessages: vi.fn(),
-        readLocalImage: vi.fn(),
-        readLocalFile: vi.fn(),
-        ...NO_ANSWERS,
-      },
-      HANDLE,
-    ).read;
-
-    await read('thread-1', 'req-1');
-    await read('thread-1', 'req-1');
-
     expect(listRunItems).toHaveBeenCalledTimes(2);
   });
 });

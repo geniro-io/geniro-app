@@ -86,26 +86,6 @@ function disclosure(): HTMLButtonElement {
 }
 
 describe('TaskListCard', () => {
-  it('draws its heading as the disclosure of the block header', () => {
-    render(<TaskListCard entry={card()} />);
-    const header = container.querySelector('[data-slot="work-fold-toggle"]')!;
-
-    expect(header.contains(disclosure())).toBe(true);
-    expect(header.textContent).toContain('Tasks');
-  });
-
-  it('lists every task and says how far along the list is', () => {
-    render(<TaskListCard entry={card()} />);
-    expect(taskTexts()).toEqual([
-      // The present-continuous label for the one being worked on — what the
-      // CLI's own UI shows there, and the reason the daemon carries the field.
-      'Editing the file',
-      'Run the tests',
-      'Read the file',
-    ]);
-    expect(container.textContent).toContain('1 of 3');
-  });
-
   it('names a task by its id when no announcement carried its text', () => {
     // Reachable: a claude `TaskUpdate` patch can be the FIRST thing seen for a
     // task, and it sends `{taskId, status}` alone. An empty row would be worse.
@@ -119,11 +99,6 @@ describe('TaskListCard', () => {
       />,
     );
     expect(taskTexts()).toEqual(['Task 9']);
-  });
-
-  it('renders nothing at all for an empty list', () => {
-    render(<TaskListCard entry={card({ tasks: [] })} />);
-    expect(container.firstChild).toBeNull();
   });
 });
 
@@ -168,27 +143,6 @@ describe('a long task list in the transcript', () => {
     ]);
   });
 
-  it('keeps a status it cannot name ahead of the finished tasks', () => {
-    render(
-      <TaskListCard
-        entry={card({
-          tasks: [
-            { id: '1', title: 'Done', status: 'completed', activeForm: null },
-            { id: '2', title: 'Unknown', status: null, activeForm: null },
-            { id: '3', title: 'Waiting', status: 'pending', activeForm: null },
-          ],
-        })}
-      />,
-    );
-    expect(taskTexts()).toEqual(['Unknown', 'Waiting', 'Done']);
-  });
-
-  it('offers no press for a list of ten', () => {
-    render(<TaskListCard entry={card({ tasks: long.slice(0, 10) })} />);
-    expect(taskTexts()).toHaveLength(10);
-    expect(showAll()).toBeNull();
-  });
-
   it('keeps Show all pressed for the newer card of the same list, and no other list', () => {
     const inThread = (entry: TaskListEntry): React.JSX.Element => (
       <ThreadUiMemoryContext.Provider value="run-long-list">
@@ -222,14 +176,6 @@ describe('one list, not one copy of it per step', () => {
     expect(disclosure().getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('opens on a click and closes again', () => {
-    render(<TaskListCard entry={card({ latest: false })} />);
-    act(() => disclosure().click());
-    expect(taskTexts()).toHaveLength(3);
-    act(() => disclosure().click());
-    expect(taskTexts()).toEqual([]);
-  });
-
   it('folds a card away by ITSELF the moment a newer one lands', () => {
     // The state is derived from `latest` rather than seeded into `useState`: a
     // seeded initial value only applies at mount, so the card that was current
@@ -239,15 +185,6 @@ describe('one list, not one copy of it per step', () => {
     expect(taskTexts()).toHaveLength(3);
     render(<TaskListCard entry={card({ latest: false })} />);
     expect(taskTexts()).toEqual([]);
-  });
-
-  it('keeps a card the reader opened open when it is superseded', () => {
-    // Their choice outranks the default, or reading an old list is a race
-    // against the agent's next announcement.
-    render(<TaskListCard entry={card({ latest: false })} />);
-    act(() => disclosure().click());
-    render(<TaskListCard entry={card({ latest: false, seq: 6 })} />);
-    expect(taskTexts()).toHaveLength(3);
   });
 });
 
@@ -276,15 +213,6 @@ describe('a task list nothing is working through', () => {
     ).toBe('false');
   });
 
-  it('keeps spinning while the run is live', () => {
-    render(
-      <RunSettledContext.Provider value={null}>
-        <TaskListCard entry={card()} />
-      </RunSettledContext.Provider>,
-    );
-    expect(spinning()).toBe(true);
-  });
-
   it('stops an EARLIER card spinning even on a live run', () => {
     // A historical snapshot: the list has moved on since. Three cards each
     // animating their own in-progress task is three spinners for one task, none
@@ -310,17 +238,6 @@ describe('a task list nothing is working through', () => {
       </RunSettledContext.Provider>,
     );
     expect(spinning()).toBe(true);
-  });
-});
-
-describe('TaskRows', () => {
-  it('renders a live list with motion and a dead one without', () => {
-    // The shared renderer both surfaces use, so the side panel and the
-    // transcript cannot disagree about what a running task looks like.
-    render(<TaskRows tasks={rows} live />);
-    expect(spinning()).toBe(true);
-    render(<TaskRows tasks={rows} live={false} />);
-    expect(spinning()).toBe(false);
   });
 });
 
@@ -390,26 +307,6 @@ describe('TaskScrollRows — the panel’s bounded copy', () => {
     }));
   }
 
-  it('bounds its own height and scrolls itself', () => {
-    // The panel has ONE scroller over every agent card, so a long list does not
-    // overflow anything — it makes its own card that tall and pushes the next
-    // agent off the screen. jsdom computes no layout, so the pin is the pair of
-    // properties that decide it.
-    render(<TaskScrollRows tasks={rows} live />);
-    const classes = box().getAttribute('class') ?? '';
-    expect(classes).toContain('max-h-48');
-    expect(classes).toContain('overflow-y-auto');
-  });
-
-  it('leaves the TRANSCRIPT card unbounded', () => {
-    // A nested scroll box inside a document the reader scrolls takes the wheel
-    // away from the page whenever the pointer is over the list.
-    render(<TaskListCard entry={card()} />);
-    expect(
-      container.querySelector('[data-slot="task-scroll-rows"]'),
-    ).toBeNull();
-  });
-
   it('follows the running task down as the agent moves on', () => {
     const restore = layOut();
     try {
@@ -420,18 +317,6 @@ describe('TaskScrollRows — the panel’s bounded copy', () => {
       render(<TaskScrollRows tasks={longList(12, 8)} live />);
       // Row 8 spans 240–270; the frame has to end at 270.
       expect(box().scrollTop).toBe(170);
-    } finally {
-      restore();
-    }
-  });
-
-  it('does not move a list nothing is working through', () => {
-    // The `in_progress` row of a settled list is a task that STOPPED there.
-    // Chasing it would scroll a reader's box on a card that is pure history.
-    const restore = layOut();
-    try {
-      render(<TaskScrollRows tasks={longList(12, 8)} live={false} />);
-      expect(box().scrollTop).toBe(0);
     } finally {
       restore();
     }

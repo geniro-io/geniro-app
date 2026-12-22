@@ -230,23 +230,6 @@ describe('parseCursorMcpList', () => {
     expect(names).toEqual(['linear', 'sentry']);
   });
 
-  it('accepts the cost of that rule: prose shaped like a row IS listed', () => {
-    // Stated as a test rather than left as a surprise. A cursor row carries no
-    // structural marker — unlike claude's ` - ` — so a banner is indistinguish-
-    // able from a server row, and keeping unreadable rows means keeping this
-    // too. A visible bogus row beats an invisible missing one; if cursor ever
-    // does print banners here, the fix is to recognise THEM, not to start
-    // dropping servers again.
-    const servers = parseCursorMcpList(
-      ['sentry: ready', 'Note: a new version is available: 2026.08.01'].join(
-        '\n',
-      ),
-    );
-
-    expect(servers.map((server) => server.name)).toEqual(['sentry', 'Note']);
-    expect(servers[1]?.status).toBe('unknown');
-  });
-
   it('skips a line that names nothing', () => {
     expect(parseCursorMcpList('just some banner text\n\n   \n')).toEqual([]);
     expect(parseCursorMcpList(': ready')).toEqual([]);

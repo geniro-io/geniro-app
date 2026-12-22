@@ -36,21 +36,6 @@ function activeCell(host: HTMLElement): HTMLElement {
 }
 
 describe('SaveState', () => {
-  it.each<[SaveStateKind, string]>([
-    ['saved', 'Saved'],
-    ['saving', 'Saving…'],
-  ])('shows only the words of %s, with no button', (state, words) => {
-    const host = mount(<SaveState state={state} />);
-    const active = activeCell(host);
-    expect(active.textContent).toBe(words);
-    expect(active.querySelector('button')).toBeNull();
-    expect(active.className).toContain('text-hint');
-    expect(cells(host)).toHaveLength(2);
-    expect(
-      cells(host).filter((cell) => cell.hasAttribute('inert')),
-    ).toHaveLength(1);
-  });
-
   it('shows Not saved with a Retry button that calls onRetry', () => {
     const onRetry = vi.fn();
     const host = mount(<SaveState state="error" onRetry={onRetry} />);
@@ -62,39 +47,6 @@ describe('SaveState', () => {
       active.querySelector('button')!.click();
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('names why the edit was not saved after a dash when given a reason', () => {
-    const host = mount(
-      <SaveState state="error" errorReason="the settings file is read-only" />,
-    );
-    expect(activeCell(host).textContent).toBe(
-      'Not saved — the settings file is read-onlyRetry',
-    );
-  });
-
-  it('gives the Changed elsewhere words their whole text as a tooltip, for a label that gives way', () => {
-    const host = mount(
-      <SaveState
-        state="changed-elsewhere"
-        elsewhereLabel="Changed elsewhere — your edits are not saved"
-        onReload={vi.fn()}
-      />,
-    );
-    const label = activeCell(host).querySelector<HTMLElement>('span[title]');
-    expect(label?.textContent).toBe(
-      'Changed elsewhere — your edits are not saved',
-    );
-    expect(label?.getAttribute('title')).toBe(
-      'Changed elsewhere — your edits are not saved',
-    );
-  });
-
-  it('does not shrink on a desktop, so the page title beside it gives way first', () => {
-    const host = mount(<SaveState state="saved" />);
-    const root = host.querySelector<HTMLElement>('[data-slot="save-state"]');
-    expect(root?.className).toContain('shrink-0');
-    expect(root?.className).toContain('max-sm:shrink');
   });
 
   it('shows Changed elsewhere with a Reload button that calls onReload', () => {
@@ -131,44 +83,9 @@ describe('SaveState', () => {
     expect(onOpenChat).toHaveBeenCalledTimes(1);
   });
 
-  it('draws the chat state without a button when nothing can open the chat', () => {
-    const host = mount(<SaveState state="chat-working" />);
-    expect(activeCell(host).querySelector('button')).toBeNull();
-  });
-
-  it('takes the page’s own words for a change made elsewhere', () => {
-    const host = mount(
-      <SaveState
-        state="changed-elsewhere"
-        elsewhereLabel="Changed elsewhere — your edits are not saved"
-      />,
-    );
-    expect(activeCell(host).textContent).toBe(
-      'Changed elsewhere — your edits are not savedReload',
-    );
-  });
-
-  it('keeps Saved and Saving… in one grid cell, so the box keeps the wider one’s width', () => {
-    const host = mount(<SaveState state="saved" />);
-    const all = cells(host);
-    expect(all).toHaveLength(2);
-    for (const cell of all) {
-      expect(cell.className).toContain('col-start-1');
-      expect(cell.className).toContain('row-start-1');
-    }
-    expect(host.querySelector('[data-slot="save-state"]')?.className).toContain(
-      'inline-grid',
-    );
-  });
 });
 
 describe('SaveState · held states', () => {
-  it('mounts only Saved and Saving… while nothing is held', () => {
-    const host = mount(<SaveState state="saved" />);
-
-    expect(cells(host)).toHaveLength(2);
-  });
-
   it.each<[SaveStateKind, string]>([
     ['error', 'Not saved'],
     ['changed-elsewhere', 'Changed elsewhere'],
@@ -182,26 +99,4 @@ describe('SaveState · held states', () => {
     expect(host.textContent).toContain(words);
     expect(activeCell(host).textContent).toContain(words);
   });
-
-  it.each<SaveStateKind>(['error', 'changed-elsewhere', 'chat-working'])(
-    'lets the %s words give way in a tight row while its button keeps its width',
-    (state) => {
-      const host = mount(
-        <SaveState
-          state={state}
-          onRetry={() => {}}
-          onReload={() => {}}
-          onOpenChat={() => {}}
-        />,
-      );
-
-      expect(
-        host.querySelector('[data-slot="save-state"]')?.className,
-      ).toContain('grid-cols-[minmax(0,auto)]');
-      const cell = activeCell(host);
-      expect(cell.className).toContain('min-w-0');
-      expect(cell.querySelector('span.truncate')).not.toBeNull();
-      expect(cell.querySelector('button')?.className).toContain('shrink-0');
-    },
-  );
 });

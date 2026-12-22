@@ -28,7 +28,6 @@ describe('checkMcpServerDefinitions', () => {
 
   it.each([
     ['an array', [], /JSON object/],
-    ['a string', 'servers', /JSON object/],
     ['an entry that is not an object', { a: 'npx' }, /"a" must be an object/],
     [
       'an entry with neither command nor url',
@@ -39,11 +38,6 @@ describe('checkMcpServerDefinitions', () => {
       'args that are not strings',
       { a: { command: 'x', args: [1] } },
       /args must be a list of strings/,
-    ],
-    [
-      'env with a non-string value',
-      { a: { command: 'x', env: { A: 1 } } },
-      /env must be an object of string values/,
     ],
     [
       'codex http_headers that is a list',

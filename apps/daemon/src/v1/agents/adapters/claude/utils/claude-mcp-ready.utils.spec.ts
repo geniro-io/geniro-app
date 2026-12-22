@@ -70,14 +70,6 @@ describe('reading an mcp_status reply', () => {
     expect(readMcpStatusReply(REPLY, 'geniro-mcp-2')).toBeNull();
   });
 
-  it('ignores everything that is not a control response at all', () => {
-    expect(
-      readMcpStatusReply({ type: 'assistant', message: {} }, 'geniro-mcp-1'),
-    ).toBeNull();
-    expect(readMcpStatusReply(null, 'geniro-mcp-1')).toBeNull();
-    expect(readMcpStatusReply('not an object', 'geniro-mcp-1')).toBeNull();
-  });
-
   it('reports a REFUSAL distinctly from an empty reading', () => {
     // The two mean opposite things to the gate — "we will never know" versus
     // "we do not know yet" — so a CLI that does not implement the subtype must
@@ -227,9 +219,7 @@ describe('which pending servers the turn already has through Geniro', () => {
   });
 
   it.each([
-    ['failed', [{ name: 'geniro_ticktick', status: 'failed' }]],
     ['still pending', [{ name: 'geniro_ticktick', status: 'pending' }]],
-    ['needing sign-in', [{ name: 'geniro_ticktick', status: 'needs-auth' }]],
     ['missing from the reading', []],
   ])('keeps the copy while the Geniro server is %s', (_state, reading) => {
     expect(

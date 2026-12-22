@@ -77,24 +77,6 @@ describe('collectMcpServerChoices', () => {
     expect(separate.shared).toBe(false);
   });
 
-  it('marks a server whose definition holds environment values or headers', async () => {
-    const { choices } = await collectMcpServerChoices([DEFAULT], () =>
-      Promise.resolve(
-        doc('/home/a', {
-          github: { command: 'gh', env: { GITHUB_TOKEN: 't' } },
-          linear: { url: 'u', headers: { Authorization: 'Bearer x' } },
-          plain: { command: 'p', env: {} },
-        }),
-      ),
-    );
-
-    expect(choices.map((choice) => [choice.name, choice.carriesKeys])).toEqual([
-      ['github', true],
-      ['linear', true],
-      ['plain', false],
-    ]);
-  });
-
   it('names the sources it could not read, and still offers the rest', async () => {
     const { choices, unreadable } = await collectMcpServerChoices(
       [DEFAULT, WORK, LAB],

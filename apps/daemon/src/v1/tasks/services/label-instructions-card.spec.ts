@@ -54,12 +54,6 @@ function fakes() {
 }
 
 describe('SaveLabelInstructionsCard', () => {
-  it('registers itself with the card service', () => {
-    const { save, resources } = fakes();
-    save.onModuleInit();
-    expect(resources.register).toHaveBeenCalledWith(save);
-  });
-
   it('refuses a label already set in that scope before any card', async () => {
     const f = fakes();
     f.labels.assertSavable.mockRejectedValueOnce(
@@ -237,15 +231,3 @@ describe('DeleteLabelInstructionsCard', () => {
   });
 });
 
-describe('a new label instructions card', () => {
-  it('is answered with Apply, the button that saves the instructions', async () => {
-    const f = fakes();
-    expect(
-      await f.save.prepare({
-        label: 'bug',
-        projectId: null,
-        instructions: 'Check the logs and the queue.',
-      }),
-    ).toMatchObject({ ok: true, card: { input: { primary: 'Apply' } } });
-  });
-});

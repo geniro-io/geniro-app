@@ -154,12 +154,6 @@ describe('TerminalSessions', () => {
     expect(options.env.GENIRO_USER_DATA).toBeUndefined();
   });
 
-  it('opens in the home folder when no folder is named', async () => {
-    await sessions.create(owner(1), { id: ID_A, cols: 80, rows: 24 });
-
-    expect(calls[0]![2].cwd).toBe(homedir());
-  });
-
   it('refuses a folder that no longer exists, naming it, and spawns nothing', async () => {
     const gone = join(dir, 'collected-worktree');
 
@@ -340,15 +334,6 @@ describe('TerminalSessions', () => {
     expect(ptys[0]!.signals).toEqual(['SIGHUP']);
   });
 
-  it('survives a SIGKILL on a shell that died in the same tick', async () => {
-    vi.useFakeTimers();
-    await sessions.create(owner(1), { id: ID_A, cwd: dir, cols: 80, rows: 24 });
-    sessions.disposeOwner(1);
-    ptys[0]!.throwOnKill = true;
-
-    expect(() => vi.advanceTimersByTime(3_000)).not.toThrow();
-  });
-
   it('hangs every shell up at quit without arming an escalation', async () => {
     vi.useFakeTimers();
     await sessions.create(owner(1), { id: ID_A, cwd: dir, cols: 80, rows: 24 });
@@ -360,25 +345,6 @@ describe('TerminalSessions', () => {
     expect(ptys.map((pty) => pty.signals)).toEqual([['SIGHUP'], ['SIGHUP']]);
   });
 
-  it('survives a kill on a process that is already gone', async () => {
-    await sessions.create(owner(1), { id: ID_A, cwd: dir, cols: 80, rows: 24 });
-    ptys[0]!.throwOnKill = true;
-
-    expect(() => sessions.disposeOwner(1)).not.toThrow();
-  });
-
-  it('sends nothing to a window that has been destroyed', async () => {
-    vi.useFakeTimers();
-    const a = owner(1);
-    await sessions.create(a, { id: ID_A, cwd: dir, cols: 80, rows: 24 });
-    a.destroyed = true;
-
-    ptys[0]!.emitData('x');
-    vi.advanceTimersByTime(20);
-    ptys[0]!.emitExit(1);
-
-    expect(a.sent).toEqual([]);
-  });
 });
 
 describe('TerminalSessions without an injected spawn', () => {

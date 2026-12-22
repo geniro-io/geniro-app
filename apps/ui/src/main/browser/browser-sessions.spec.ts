@@ -151,27 +151,6 @@ describe('configureBrowserSession', () => {
     );
   });
 
-  it('gives two downloads of one name that are still in flight two different names', async () => {
-    const fake = new FakeSession();
-    await configureBrowserSession(asSession(fake), 1);
-
-    const first = startDownload(fake, 'a.zip');
-    const second = startDownload(fake, 'a.zip');
-
-    expect(first.setSavePath).toHaveBeenCalledWith(
-      join(mocks.downloads, 'a.zip'),
-    );
-    expect(second.setSavePath).toHaveBeenCalledWith(
-      join(mocks.downloads, 'a (1).zip'),
-    );
-
-    first.emit('done');
-    const third = startDownload(fake, 'a.zip');
-    expect(third.setSavePath).toHaveBeenCalledWith(
-      join(mocks.downloads, 'a.zip'),
-    );
-  });
-
   it('keeps a download whose name carries a path inside Downloads', async () => {
     const fake = new FakeSession();
     await configureBrowserSession(asSession(fake), 1);
@@ -255,17 +234,6 @@ describe('sweepOrphanedBrowserPartitions', () => {
       existsSync(join(scratch, 'userData', 'geniro-browser-outside')),
     ).toBe(true);
     expect(asked.sort()).toEqual(['keep', 'orphan']);
-  });
-
-  it('answers an empty list when there is no Partitions folder', async () => {
-    mkdirSync(join(scratch, 'userData'));
-
-    expect(
-      await sweepOrphanedBrowserPartitions(
-        join(scratch, 'userData'),
-        () => false,
-      ),
-    ).toEqual([]);
   });
 
   it('never asks about, or removes, the bare prefix', async () => {

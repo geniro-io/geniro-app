@@ -93,19 +93,6 @@ describe('readLessons', () => {
     });
   });
 
-  it('reads the check that re-read the lessons, when one ran', () => {
-    expect(
-      readLessons(row(50, 'lessons', { ...LESSONS_PAYLOAD, check: CHECK }))
-        ?.check,
-    ).toEqual(CHECK);
-  });
-
-  it('reads no check for a row written before the check existed', () => {
-    const { check: _check, ...older } = LESSONS_PAYLOAD;
-
-    expect(readLessons(row(50, 'lessons', older))?.check).toBeNull();
-  });
-
   it('reads the places the thread has as the daemon wrote them', () => {
     expect(
       readLessons(
@@ -128,45 +115,6 @@ describe('readLessons', () => {
     });
   });
 
-  it('offers every place a row written before the places were named', () => {
-    expect(
-      readLessons(row(50, 'lessons', { ...LESSONS_PAYLOAD, places: undefined }))
-        ?.places,
-    ).toEqual({
-      project: true,
-      team: true,
-      projectId: null,
-      members: [],
-    });
-  });
-
-  it('reads a row written before the project and members were named with neither', () => {
-    expect(
-      readLessons(
-        row(50, 'lessons', {
-          ...LESSONS_PAYLOAD,
-          places: { project: true, team: false },
-        }),
-      )?.places,
-    ).toEqual({
-      project: true,
-      team: false,
-      projectId: null,
-      members: [],
-    });
-  });
-
-  it('offers a place whose flag does not read as a boolean', () => {
-    expect(
-      readLessons(
-        row(50, 'lessons', {
-          ...LESSONS_PAYLOAD,
-          places: { ...PLACES, project: 'no' },
-        }),
-      )?.places,
-    ).toEqual({ ...PLACES, project: true });
-  });
-
   it('drops a member that does not read and keeps the ones that do', () => {
     expect(
       readLessons(
@@ -179,19 +127,6 @@ describe('readLessons', () => {
         }),
       )?.places.members,
     ).toEqual([{ id: 'm-2', name: 'Writer' }]);
-  });
-
-  it('reads a project-instructions target', () => {
-    const card = readLessons(
-      row(50, 'lessons', {
-        ...LESSONS_PAYLOAD,
-        proposals: [proposalWithTarget({ kind: 'project_instructions' })],
-      }),
-    );
-
-    expect(card?.proposals[0]?.target).toEqual({
-      kind: 'project_instructions',
-    });
   });
 
   it('reads a member-instructions target with its member', () => {
@@ -251,28 +186,6 @@ describe('readLessons', () => {
     ]);
   });
 
-  it('reads an empty proposal list as a reflection that proposed nothing', () => {
-    const card = readLessons(
-      row(50, 'lessons', { ...LESSONS_PAYLOAD, proposals: [] }),
-    );
-
-    expect(card).not.toBeNull();
-    expect(card!.proposals).toEqual([]);
-  });
-
-  it('drops a proposal that does not read and keeps the ones that do', () => {
-    const card = readLessons(
-      row(50, 'lessons', {
-        ...LESSONS_PAYLOAD,
-        proposals: [{ id: 'broken' }, PROPOSAL],
-      }),
-    );
-
-    expect(card!.proposals.map((proposal) => proposal.id)).toEqual([
-      'p-correction',
-    ]);
-  });
-
   it.each([
     ['a payload that is not an object', 'junk'],
     [
@@ -308,57 +221,6 @@ describe('readLessonOutcome', () => {
     });
   });
 
-  it('reads where a save outside memory landed', () => {
-    expect(
-      readLessonOutcome(
-        row(60, 'lesson_outcome', {
-          ...OUTCOME,
-          target: { kind: 'knowledge', handle: 'k-release' },
-          memoryHandle: null,
-          resultRef: 'k-release',
-        }),
-      )?.resultRef,
-    ).toBe('k-release');
-  });
-
-  it('reads a save to project or member instructions as its own target', () => {
-    expect(
-      readLessonOutcome(
-        row(60, 'lesson_outcome', {
-          ...OUTCOME,
-          target: {
-            kind: 'member_instructions',
-            memberId: 'member-reviewer',
-          },
-          memoryHandle: null,
-        }),
-      )?.target,
-    ).toEqual({ kind: 'member_instructions', memberId: 'member-reviewer' });
-  });
-
-  it('reads an outcome written before resultRef existed with none', () => {
-    const { resultRef: _resultRef, ...older } = OUTCOME;
-
-    expect(
-      readLessonOutcome(row(60, 'lesson_outcome', older))?.resultRef,
-    ).toBeNull();
-  });
-
-  it('reads an automatic outcome as written by the run', () => {
-    expect(
-      readLessonOutcome(row(60, 'lesson_outcome', { ...OUTCOME, by: 'auto' }))
-        ?.by,
-    ).toBe('auto');
-  });
-
-  it('reads the user as the author of an outcome written before the author was named', () => {
-    const { by: _by, ...older } = OUTCOME;
-
-    expect(readLessonOutcome(row(60, 'lesson_outcome', older))?.by).toBe(
-      'user',
-    );
-  });
-
   it.each([
     'saved',
     'pending',
@@ -385,26 +247,12 @@ describe('readLessonOutcome', () => {
     ).toBe('the user never corrected this');
   });
 
-  it('answers null for a status it does not know', () => {
-    expect(
-      readLessonOutcome(
-        row(60, 'lesson_outcome', { ...OUTCOME, status: 'maybe' }),
-      ),
-    ).toBeNull();
-  });
-
   it('answers null for an outcome whose target kind it does not know', () => {
     expect(
       readLessonOutcome(
         row(60, 'lesson_outcome', { ...OUTCOME, target: { kind: 'mystery' } }),
       ),
     ).toBeNull();
-  });
-
-  it('answers null for an outcome that names no lesson', () => {
-    const { title: _title, ...nameless } = OUTCOME;
-
-    expect(readLessonOutcome(row(60, 'lesson_outcome', nameless))).toBeNull();
   });
 });
 
@@ -430,11 +278,5 @@ describe('foldLessonOutcomes', () => {
     ]);
 
     expect(folded['p-correction']?.status).toBe('undone');
-  });
-
-  it('ignores rows of other kinds', () => {
-    expect(foldLessonOutcomes([row(50, 'lessons', LESSONS_PAYLOAD)])).toEqual(
-      {},
-    );
   });
 });

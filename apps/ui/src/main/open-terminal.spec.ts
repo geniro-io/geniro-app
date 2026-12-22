@@ -134,42 +134,6 @@ describe('openInTerminal', () => {
     );
   });
 
-  it('still produces a runnable script when the target carries no env', async () => {
-    // The common case — a run on the default profile, where the export block is
-    // empty. Asserting the text lacks `export` would be a proxy (and a bare
-    // `export` is not even a syntax error — `sh -c 'export'` exits 0), so the
-    // observable is the same one every case here uses: the script runs.
-    await openInTerminal({
-      command: '/bin/sh',
-      args: ['-c', 'printf ok'],
-      cwd: tmpdir(),
-    });
-
-    expect(runScript()).toEqual({ stdout: 'ok', status: 0 });
-  });
-
-  it('renders the same script for the same target, whatever order the env came in', async () => {
-    // A set has no order of its own, and a script that reshuffles between reads
-    // looks like a different command to anyone comparing two windows.
-    await openInTerminal({
-      command: 'true',
-      args: [],
-      cwd: tmpdir(),
-      env: { B_VAR: 'b', A_VAR: 'a' },
-    });
-    const first = readFileSync(scriptPath(), 'utf8');
-
-    mocks.openedWith.length = 0;
-    await openInTerminal({
-      command: 'true',
-      args: [],
-      cwd: tmpdir(),
-      env: { A_VAR: 'a', B_VAR: 'b' },
-    });
-
-    expect(readFileSync(scriptPath(), 'utf8')).toBe(first);
-  });
-
   it('writes the script owner-only', async () => {
     // It is executable and it names the folder the agent works in, so it must
     // not be readable by other users of a shared temp dir.

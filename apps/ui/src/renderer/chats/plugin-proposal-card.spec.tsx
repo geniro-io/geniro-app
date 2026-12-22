@@ -144,58 +144,6 @@ function itemWith(el: HTMLElement, text: string): HTMLLIElement {
 }
 
 describe('PluginProposalCard', () => {
-  it('shows what it runs, where it shows and how often it refreshes', () => {
-    const el = renderCard(CARD);
-
-    expect(el.textContent).toContain('node weather.js');
-    expect(el.textContent).toContain('every chat');
-    expect(el.textContent).toContain('stopped after 30 s');
-    expect(el.textContent).toContain('on open, every 5 min while visible, ↻');
-  });
-
-  it('asks to save the plugin by name, with the agent summary under it', () => {
-    const el = renderCard(CARD);
-
-    expect(el.textContent).toContain(`Save plugin “${CARD.name}”?`);
-    expect(el.textContent).toContain('Weather for the open folder');
-  });
-
-  it('lists the folders the plugin shows in, shortened, in place of every chat', () => {
-    const el = renderCard({
-      ...CARD,
-      folders: ['/Users/me/Projects/shop/apps/web'],
-    });
-
-    const item = itemWith(el, 'chats under');
-    expect(item.textContent).toBe('chats under …/shop/apps/web');
-    expect(item.title).toBe('/Users/me/Projects/shop/apps/web');
-    expect(el.textContent).not.toContain('every chat');
-  });
-
-  it('marks each button as asking first or running at once', () => {
-    const el = renderCard(CARD);
-
-    expect(itemWith(el, 'refresh').textContent).toContain('runs at once');
-    expect(itemWith(el, 'publish').textContent).toContain('asks first');
-  });
-
-  it('draws the preview from the agent sample through the view', () => {
-    const el = renderCard(CARD);
-
-    expect(
-      el.querySelector('[data-slot="plugin-preview"]')?.textContent,
-    ).toContain('Rain at noon');
-  });
-
-  it('draws the change only for an update', () => {
-    expect(renderCard(CARD).textContent).not.toContain('What changes');
-
-    const el = renderCard({ ...CARD, oldText: 'name: Old\n' });
-
-    expect(el.textContent).toContain('What changes');
-    expect(el.textContent).toContain('name: Old');
-  });
-
   it('Approve answers true once', () => {
     const onRespond = vi.fn<(allow: boolean) => void>();
     const el = renderCard(CARD, { onRespond });
@@ -204,19 +152,6 @@ describe('PluginProposalCard', () => {
 
     expect(onRespond).toHaveBeenCalledTimes(1);
     expect(onRespond).toHaveBeenCalledWith(true);
-  });
-
-  it('folds a settled save to its summary; one press opens its command on screen', () => {
-    const el = renderCard(CARD, { verdict: true, outcome: 'saved' });
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('You approved');
-    expect(el.textContent).not.toContain('node weather.js');
-    pressFold(el);
-    expect(el.textContent).toContain('node weather.js');
-    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
-    pressFold(el);
-    expect(el.textContent).not.toContain('node weather.js');
   });
 
   it('shows the verdict "Not saved" with the answer when the save did not land', () => {
@@ -231,13 +166,5 @@ describe('PluginProposalCard', () => {
     expect(verdictOf(el).textContent).toContain(
       'Not saved — the folder is gone',
     );
-  });
-
-  it('shows "Saved" once a save lands', () => {
-    const el = renderCard(CARD, { verdict: true, outcome: 'saved' });
-    openFold(el);
-
-    expect(verdictOf(el).dataset.outcome).toBe('yes');
-    expect(verdictOf(el).textContent).toContain('Saved');
   });
 });

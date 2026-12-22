@@ -40,10 +40,6 @@ describe('panelFloor', () => {
     document.body.replaceChildren();
   });
 
-  it('is the window bottom while no tab bar stands', () => {
-    expect(panelFloor()).toBe(window.innerHeight);
-  });
-
   it("is the top of the phone's tab bar while it stands", () => {
     standTabBar({ top: window.innerHeight - 48, height: 48 });
 

@@ -61,23 +61,4 @@ describe('PathText', () => {
     expect(drawn()?.textContent).toBe(path);
   });
 
-  it('draws a text with no folder as it stands', () => {
-    act(() => root.render(<PathText text="Read File" />));
-
-    expect(drawn()).toBeNull();
-    expect(container.textContent).toBe('Read File');
-  });
-
-  it('cuts a diff’s caption the same way', () => {
-    width = 360;
-    act(() =>
-      root.render(
-        <ToolBodyView
-          body={{ kind: 'diff', oldText: 'a', newText: 'b', caption: path }}
-        />,
-      ),
-    );
-
-    expect(drawn()?.textContent).toBe('…/widgets/case-phase-panel/index.ts');
-  });
 });

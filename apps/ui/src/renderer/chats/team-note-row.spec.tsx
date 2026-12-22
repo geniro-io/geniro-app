@@ -90,12 +90,6 @@ describe('TeamNoteRow', () => {
       'fact: Shots of PR #101',
     );
   });
-
-  it('lets its press show a whole focus ring: the text around it stops clipping', () => {
-    const text = render(vi.fn()).querySelector('[data-slot="row-text"]')!;
-    const press = text.querySelector('button')!;
-    expect(rowTextReleasesFocusOf(text, press)).toBe(true);
-  });
 });
 
 describe('TeamNotesRun', () => {

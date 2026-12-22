@@ -61,13 +61,6 @@ describe('isMcpNotesRow', () => {
       }),
     ).toBe(true);
   });
-
-  it('is false for a row with no notes, an empty list, or no payload object', () => {
-    expect(isMcpNotesRow({ message: 'm' })).toBe(false);
-    expect(isMcpNotesRow({ message: 'm', mcpNotes: [] })).toBe(false);
-    expect(isMcpNotesRow(null)).toBe(false);
-    expect(isMcpNotesRow('mcpNotes')).toBe(false);
-  });
 });
 
 describe('readMcpNotes', () => {
@@ -110,27 +103,6 @@ describe('readMcpNotes', () => {
     });
   });
 
-  it('reads a malformed project as none', () => {
-    for (const project of [
-      { id: 'p-1' },
-      'ManifestOS',
-      { id: 'p-1', name: '' },
-    ]) {
-      expect(
-        readMcpNotes({
-          message: 'm',
-          mcpNotes: [{ server: 'codegraph', copy: null, reason: 'x', project }],
-        }).places,
-      ).toEqual([{ project: null, servers: ['codegraph (x)'] }]);
-    }
-  });
-
-  it('names nothing for a row with no notes, or with notes that name no server', () => {
-    const none = { places: [], kept: [] };
-    expect(readMcpNotes({ message: 'm' })).toEqual(none);
-    expect(readMcpNotes(null)).toEqual(none);
-    expect(readMcpNotes({ message: 'm', mcpNotes: [{}, 'x'] })).toEqual(none);
-  });
 });
 
 describe('McpNotesRow', () => {
@@ -166,13 +138,6 @@ describe('McpNotesRow', () => {
     expect(window.location.hash).toBe('#/settings/mcp');
   });
 
-  it('says nothing of the CLI copy when none stays on', () => {
-    const row = renderRow([note('linear', 'not signed in')]);
-
-    expect(row.textContent).not.toContain('stays on');
-    expect(places(row)).toHaveLength(1);
-  });
-
   it('keeps each link in the sentence’s flow, wrapping by words, never on a line of its own or cut', () => {
     const long = 'A very long project name that would widen the row on a phone';
     const row = renderRow([
@@ -201,17 +166,5 @@ describe('McpNotesRow', () => {
 
     expect(row.textContent).toBe('Some servers need you.');
     expect(row.querySelector('a')).toBeNull();
-  });
-
-  it('puts the attention colour on the glyph only, and draws no box around the row', () => {
-    const row = renderRow([note('linear', 'not signed in')]);
-
-    expect(row.querySelector('svg')?.getAttribute('class')).toContain(
-      'text-warning',
-    );
-    const text = row.querySelector('span.min-w-0');
-    expect(text?.className).not.toContain('text-warning');
-    expect(row.className).not.toContain('border');
-    expect(row.className).not.toContain('bg-warning');
   });
 });

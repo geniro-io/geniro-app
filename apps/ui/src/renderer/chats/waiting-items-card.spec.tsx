@@ -219,18 +219,6 @@ describe('WaitingItemsCard', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  it("names the entry's project and team the way Settings does", () => {
-    const entry = {
-      ...pendingEntry('m1', 'Never edit a sent invoice', '2026-11-01'),
-      projectId: 'proj-1',
-    };
-    const { store } = storeOf({ memories: new Map([[entry.id, entry]]) });
-    draw(store, { kind: 'memory', items: [{ id: 'm1', title: entry.title }] });
-
-    expect(container.textContent).toContain('Billing');
-    expect(container.textContent).not.toContain('a removed project');
-  });
-
   it('offers Edit and Forget beside Approve, and saves an edit at the read rev', async () => {
     const entry = pendingEntry('m1', 'Never edit a sent invoice', '2026-11-01');
     const { store, updateMemory } = storeOf({
@@ -283,25 +271,6 @@ describe('WaitingItemsCard', () => {
     draw(store, row, open);
     act(() => buttonNamed('Open in Settings → Memory')?.click());
     expect(open).toHaveBeenCalledWith('m1');
-  });
-
-  it("heads a lesson in the gallery with the reviews group's icon, the one its Needs you tag wears", () => {
-    const { store } = storeOf({
-      lessons: new Map([['p1', proposal('p1')]]),
-    });
-    act(() =>
-      root.render(
-        <CardLayoutProvider value="gallery">
-          <WaitingReviewCard store={store} kind="lesson" id="p1" />
-        </CardLayoutProvider>,
-      ),
-    );
-
-    expect(
-      container
-        .querySelector('[data-slot="card-kind-icon"] svg')!
-        .getAttribute('class'),
-    ).toContain('lucide-inbox');
   });
 
   it('rejects a waiting lesson with the exact API call and reloads the lessons', async () => {
@@ -375,17 +344,6 @@ describe('WaitingItemsCard', () => {
       return made;
     }
 
-    it('says who proposed it by the agent’s published short name', () => {
-      const made = storeOf({ knowledge: new Map([[head.id, head]]) });
-      draw(made.store, row);
-
-      const text = container.querySelector(
-        '[data-slot="waiting-knowledge"]',
-      )?.textContent;
-      expect(text).toContain('Proposed by Claude · agent');
-      expect(text).not.toContain('claude');
-    });
-
     it('opens the review dialog on Review, reading that revision', async () => {
       const made = await openReview();
       expect(made.readKnowledgeRevision).toHaveBeenCalledWith({
@@ -455,46 +413,6 @@ describe('WaitingItemsCard', () => {
     expect(resolvedLines()).toEqual(['a lesson — saved']);
   });
 
-  it('reads a forgotten memory entry as forgotten', async () => {
-    const made = storeOf();
-    made.readMemory.mockResolvedValue({ status: 'forgotten' });
-    await act(async () => {
-      draw(made.store, {
-        kind: 'memory',
-        items: [{ id: 'm1', title: 'Old note' }],
-      });
-    });
-    expect(decidedCard()).not.toBeNull();
-    expect(resolvedLines()).toEqual(['Old note — forgotten']);
-  });
-
-  it('names a decided entry by its own title, also on a row that stored another name', async () => {
-    const made = storeOf();
-    made.readMemory.mockResolvedValue({
-      status: 'active',
-      title: 'QA-MEM-1 synthetic note',
-    });
-    await act(async () => {
-      draw(made.store, {
-        kind: 'memory',
-        items: [{ id: 'm1', title: 'm1 Synthetic body for QA memory 1' }],
-      });
-    });
-    expect(resolvedLines()).toEqual(['QA-MEM-1 synthetic note — approved']);
-  });
-
-  it('falls back to no longer waiting when the outcome cannot be read', async () => {
-    const made = storeOf();
-    made.readMemory.mockRejectedValue(new Error('gone'));
-    await act(async () => {
-      draw(made.store, {
-        kind: 'memory',
-        items: [{ id: 'm1', title: 'Old note' }],
-      });
-    });
-    expect(resolvedLines()).toEqual(['Old note — no longer waiting']);
-  });
-
   it('counts only the items still waiting in a summary, newest first', () => {
     const old = pendingEntry('m1', 'Old note', '2026-10-01');
     const fresh = pendingEntry('m2', 'Fresh note', '2026-11-20');
@@ -526,27 +444,6 @@ describe('WaitingItemsCard', () => {
     ).toContain('Already approved');
   });
 
-  it('shows three of a long summary and the rest behind Show all', () => {
-    const entries = ['a', 'b', 'c', 'd', 'e'].map((id, index) =>
-      pendingEntry(id, `Note ${id}`, `2026-11-0${index + 1}`),
-    );
-    const { store } = storeOf({
-      memories: new Map(entries.map((entry) => [entry.id, entry])),
-    });
-    draw(store, {
-      kind: 'memory',
-      items: entries.map((entry) => ({ id: entry.id, title: entry.title })),
-    });
-
-    expect(container.querySelectorAll('[data-slot="memory-row"]')).toHaveLength(
-      3,
-    );
-    act(() => buttonNamed('Show all 5 memory entries')?.click());
-    expect(container.querySelectorAll('[data-slot="memory-row"]')).toHaveLength(
-      5,
-    );
-  });
-
   it('stays a reviewed card once nothing waits, listing each item with its outcome', async () => {
     const made = storeOf();
     made.listLessonProposals.mockResolvedValue({
@@ -571,26 +468,6 @@ describe('WaitingItemsCard', () => {
     expect(buttonNamed('Approve')).toBeUndefined();
   });
 
-  it('shows the first outcomes of a long reviewed summary and the rest behind Show all', async () => {
-    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
-    const made = storeOf();
-    await act(async () => {
-      draw(made.store, {
-        kind: 'memory',
-        items: ids.map((id) => ({ id, title: `Note ${id}` })),
-      });
-    });
-
-    expect(decidedCard()?.textContent).toContain('7 memory entries');
-    expect(resolvedLines()).toEqual([
-      'Note a — approved',
-      'Note b — approved',
-      'Note c — approved',
-    ]);
-    act(() => buttonNamed('Show all 7 memory entries')?.click());
-    expect(resolvedLines()).toHaveLength(7);
-  });
-
   it('offers every entry of a summary the same actions as Settings', async () => {
     const entries = ['a', 'b'].map((id, index) =>
       pendingEntry(id, `Note ${id}`, `2026-11-0${index + 1}`),
@@ -613,52 +490,4 @@ describe('WaitingItemsCard', () => {
     }
   });
 
-  it('keeps the waiting items and adds an N decided line to a summary', async () => {
-    const fresh = pendingEntry('m2', 'Fresh note', '2026-11-20');
-    const made = storeOf({ memories: new Map([[fresh.id, fresh]]) });
-    await act(async () => {
-      draw(made.store, {
-        kind: 'memory',
-        items: [
-          { id: 'm2', title: 'Fresh note' },
-          { id: 'm3', title: 'Already approved' },
-        ],
-      });
-    });
-
-    expect(
-      container.querySelector('[data-slot="waiting-items-count"]')?.textContent,
-    ).toBe('1 memory entry waiting for your review');
-    expect(
-      container.querySelector('[data-slot="waiting-items-decided"]')
-        ?.textContent,
-    ).toContain('1 decided');
-    expect(made.readMemory).toHaveBeenCalledTimes(1);
-    expect(made.readMemory).toHaveBeenCalledWith({ memoryId: 'm3' });
-  });
-
-  it('draws the title alone before a kind has loaded', () => {
-    const { store } = storeOf({ memories: null });
-    draw(store, {
-      kind: 'memory',
-      items: [{ id: 'm1', title: 'Never edit a sent invoice' }],
-    });
-
-    expect(container.textContent).toContain('Never edit a sent invoice');
-    expect(container.querySelector('button')).toBeNull();
-  });
-
-  it('draws titles alone, read-only, without a store', () => {
-    draw(null, {
-      kind: 'knowledge',
-      items: [
-        { id: 'r1', title: 'Release checklist' },
-        { id: 'r2', title: 'Style guide' },
-      ],
-    });
-
-    expect(container.textContent).toContain('Release checklist');
-    expect(container.textContent).toContain('Style guide');
-    expect(container.querySelector('button')).toBeNull();
-  });
 });

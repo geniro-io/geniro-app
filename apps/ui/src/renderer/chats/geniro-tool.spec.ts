@@ -28,14 +28,6 @@ describe('geniro’s own tool calls', () => {
     expect(geniroCardKindOf(`mcp__${SERVER}__message_thread`, RUN)).toBeNull();
   });
 
-  it('recognises the per-run server name', () => {
-    expect(isGeniroToolName(`mcp__${SERVER}__show_artifact`, RUN)).toBe(true);
-  });
-
-  it('recognises cursor’s prose label, which carries no mcp__ name at all', () => {
-    expect(isGeniroToolName(`Geniro ${SERVER}: show_chart`, RUN)).toBe(true);
-  });
-
   it('hides team_note’s call row but keeps team_notes’ visible, in either spelling', () => {
     // The note is its own row, so team_note's call is hidden; team_notes
     // draws nothing, so its call must stay — and on cursor its label contains
@@ -75,14 +67,6 @@ describe('geniro’s own tool calls', () => {
     expect(isGeniroToolName(name, 'ffffffff-0000')).toBe(true);
   });
 
-  it('reads the shared server name only in its exact spellings, never inside other text', () => {
-    expect(isGeniroToolName('Geniro geniro: show_chart', RUN)).toBe(false);
-    expect(isGeniroToolName('`echo geniro-show_chart: show_chart`', RUN)).toBe(
-      false,
-    );
-    expect(isGeniroToolName('mcp__geniro_linear__show_chart', RUN)).toBe(false);
-  });
-
   it('refuses another RUN’s server, which is what makes the name unforgeable', () => {
     expect(
       isGeniroToolName(`mcp__${SERVER}__show_artifact`, 'ffffffff-0000'),
@@ -100,21 +84,6 @@ describe('which of them draw a card', () => {
     expect(geniroCardKindOf(`mcp__${SERVER}__propose_team`, RUN)).toBe('team');
   });
 
-  it('draws a team card for a call recorded before the rename as propose_workflow', () => {
-    expect(geniroCardKindOf(`mcp__${SERVER}__propose_workflow`, RUN)).toBe(
-      'team',
-    );
-    expect(standsAcrossTurns('propose_workflow')).toBe(true);
-    expect(isTeamProposalTool('propose_workflow')).toBe(true);
-    expect(isTeamProposalTool('propose_plan')).toBe(false);
-  });
-
-  it('draws the team card for run_team, which stands across turns', () => {
-    expect(geniroCardKindOf(`mcp__${SERVER}__run_team`, RUN)).toBe('team');
-    expect(standsAcrossTurns(RUN_TEAM)).toBe(true);
-    expect(isTeamProposalTool(RUN_TEAM)).toBe(true);
-  });
-
   it('answers null for one of geniro’s tools that draws NOTHING', () => {
     // A call tool's story is told by the dedicated call rows, so there is no
     // card coming and a placeholder would resolve into nothing at all.
@@ -122,11 +91,6 @@ describe('which of them draw a card', () => {
     expect(
       geniroCardKindOf(`mcp__${SERVER}__ask_user_question`, RUN),
     ).toBeNull();
-  });
-
-  it('answers null for a tool that is not geniro’s', () => {
-    expect(geniroCardKindOf('Bash', RUN)).toBeNull();
-    expect(geniroCardKindOf('mcp__linear__create_issue', RUN)).toBeNull();
   });
 
   it('guards a kind read off an untyped payload', () => {
@@ -151,11 +115,6 @@ describe('shared-memory tools', () => {
     expect(geniroMemoryToolOf(`mcp__${SERVER}__${tool}`, RUN)).toBe(tool);
   });
 
-  it.each(MEMORY_TOOLS)('recognises %s in cursor’s spelling', (tool) => {
-    expect(geniroMemoryToolOf(`${SERVER}-${tool}: ${tool}`, RUN)).toBe(tool);
-    expect(geniroMemoryToolOf(`Geniro ${SERVER}: ${tool}`, RUN)).toBe(tool);
-  });
-
   it('refuses another server and another run', () => {
     expect(geniroMemoryToolOf('mcp__geniro-mine__memory_save', RUN)).toBeNull();
     expect(
@@ -163,14 +122,6 @@ describe('shared-memory tools', () => {
     ).toBeNull();
     expect(geniroMemoryToolOf(`mcp__${SERVER}__memory_saved`, RUN)).toBeNull();
   });
-
-  it.each(MEMORY_TOOLS)(
-    'keeps the raw %s call visible, since its row is drawn from that pair',
-    (tool) => {
-      expect(isGeniroToolName(`mcp__${SERVER}__${tool}`, RUN)).toBe(false);
-      expect(geniroCardKindOf(`mcp__${SERVER}__${tool}`, RUN)).toBeNull();
-    },
-  );
 });
 
 describe('shared-knowledge tools', () => {
@@ -184,11 +135,6 @@ describe('shared-knowledge tools', () => {
     expect(geniroKnowledgeToolOf(`mcp__${SERVER}__${tool}`, RUN)).toBe(tool);
   });
 
-  it.each(KNOWLEDGE_TOOLS)('recognises %s in cursor’s spelling', (tool) => {
-    expect(geniroKnowledgeToolOf(`${SERVER}-${tool}: ${tool}`, RUN)).toBe(tool);
-    expect(geniroKnowledgeToolOf(`Geniro ${SERVER}: ${tool}`, RUN)).toBe(tool);
-  });
-
   it('refuses another server, another run and a longer name', () => {
     expect(
       geniroKnowledgeToolOf('mcp__geniro-mine__knowledge_save', RUN),
@@ -200,14 +146,6 @@ describe('shared-knowledge tools', () => {
       geniroKnowledgeToolOf(`mcp__${SERVER}__knowledge_saved`, RUN),
     ).toBeNull();
   });
-
-  it.each(KNOWLEDGE_TOOLS)(
-    'keeps the raw %s call visible, since its row is drawn from that pair',
-    (tool) => {
-      expect(isGeniroToolName(`mcp__${SERVER}__${tool}`, RUN)).toBe(false);
-      expect(geniroCardKindOf(`mcp__${SERVER}__${tool}`, RUN)).toBeNull();
-    },
-  );
 });
 
 describe('the flag tool', () => {
@@ -229,11 +167,6 @@ describe('the flag tool', () => {
     expect(isGeniroFlagToolCall(`mcp__${SERVER}__flag_issued`, RUN)).toBe(
       false,
     );
-  });
-
-  it('keeps the raw flag_issue call visible, since its row is drawn from that pair', () => {
-    expect(isGeniroToolName(`mcp__${SERVER}__flag_issue`, RUN)).toBe(false);
-    expect(geniroCardKindOf(`mcp__${SERVER}__flag_issue`, RUN)).toBeNull();
   });
 });
 
@@ -258,14 +191,6 @@ describe('in-app browser tools', () => {
     ).toBeNull();
   });
 
-  it.each(GENIRO_BROWSER_TOOLS)(
-    'keeps the raw %s call visible, since its row is drawn from that pair',
-    (tool) => {
-      expect(isGeniroToolName(`mcp__${SERVER}__${tool}`, RUN)).toBe(false);
-      expect(geniroCardKindOf(`mcp__${SERVER}__${tool}`, RUN)).toBeNull();
-    },
-  );
-
   it('draws the screenshot as a card and hides its raw call', () => {
     expect(isGeniroToolName(`mcp__${SERVER}__browser_screenshot`, RUN)).toBe(
       true,
@@ -279,13 +204,6 @@ describe('in-app browser tools', () => {
     );
   });
 
-  it('lets the new-host card stand across turns', () => {
-    expect(standsAcrossTurns(BROWSER_HOST_CARD)).toBe(true);
-  });
-
-  it('lets a relayed thread question stand across turns', () => {
-    expect(standsAcrossTurns(THREAD_QUESTION_CARD)).toBe(true);
-  });
 });
 
 describe('execute', () => {

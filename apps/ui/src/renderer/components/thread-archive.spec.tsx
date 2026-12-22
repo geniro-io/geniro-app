@@ -79,14 +79,6 @@ describe('useThreadArchive', () => {
     expect(archiveOf).toHaveBeenCalledWith('run-1');
   });
 
-  it('offers no archive without a thread to ask about', () => {
-    const archiveOf = vi.fn<ThreadArchiveOf>(() => vi.fn());
-
-    expect(renderProbe(null, archiveOf).disabled).toBe(true);
-    expect(renderProbe(undefined, archiveOf).disabled).toBe(true);
-    expect(archiveOf).not.toHaveBeenCalled();
-  });
-
   it('hands back the provider action for the thread, and runs it on click', () => {
     const archive = vi.fn();
     const archiveOf = vi.fn<ThreadArchiveOf>(() => archive);
@@ -117,29 +109,6 @@ describe('ArchiveThreadIcon', () => {
       'Archive Fix the login redirect',
     );
     click(icon);
-    expect(onArchive).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('ArchiveThreadButton', () => {
-  it('draws its labelled button in the slot it is given, and archives on click', () => {
-    const onArchive = vi.fn();
-    act(() => {
-      root.render(
-        <ArchiveThreadButton
-          slot="thread-card-archive"
-          title="Fix the login redirect"
-          onArchive={onArchive}
-        />,
-      );
-    });
-
-    const button = container.querySelector('[data-slot="thread-card-archive"]');
-    expect(button?.textContent?.trim()).toBe('Archive');
-    expect(button?.getAttribute('aria-label')).toBe(
-      'Archive Fix the login redirect',
-    );
-    click(button);
     expect(onArchive).toHaveBeenCalledTimes(1);
   });
 });

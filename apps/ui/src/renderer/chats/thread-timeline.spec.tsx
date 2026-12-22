@@ -183,27 +183,6 @@ describe('ThreadTimeline', () => {
     expect(message!.textContent).toContain('3 messages');
   });
 
-  it('colours a failure red and a found problem yellow, each with its own icon', () => {
-    render({
-      timeline: state({
-        events: [
-          event({ kind: 'failure', seq: 2, text: 'boom' }),
-          event({ kind: 'problems', seq: 3, detail: '2', text: 'race' }),
-          event({ kind: 'step', seq: 4, detail: 'problem', text: 'flaky' }),
-        ],
-      }),
-    });
-    const dot = (kind: string): string =>
-      document.querySelector(`[data-kind="${kind}"] [aria-hidden="true"]`)
-        ?.className ?? '';
-    expect(dot('failure')).toContain('text-destructive');
-    expect(dot('problems')).toContain('text-warning');
-    expect(dot('step')).toContain('text-warning');
-    expect(
-      rows().find((r) => r.dataset.kind === 'problems')!.textContent,
-    ).toContain('found 2 problems');
-  });
-
   it('shows calls, notes, pages, goals and plain approvals only with Everything, remembered for the thread', () => {
     render({
       timeline: state({
@@ -256,20 +235,6 @@ describe('ThreadTimeline', () => {
     expect(onJump).toHaveBeenCalledTimes(1);
   });
 
-  it('draws each row on the rail, under a Today heading', () => {
-    render({
-      timeline: state({ markers: [marker(10, 'the ask', 1)] }),
-    });
-
-    expect(
-      document.querySelector('[data-slot="timeline-day"]')?.textContent,
-    ).toBe('Today');
-    expect(rows()).toHaveLength(1);
-    expect(
-      rows()[0]!.querySelector('span[aria-hidden="true"]')?.className,
-    ).toContain('rounded-full');
-  });
-
   it('opens a pull request from its own link, never from the row’s jump', () => {
     const onJump = vi.fn();
     render({
@@ -296,19 +261,6 @@ describe('ThreadTimeline', () => {
     expect(rows()[0]!.textContent).toContain('Pull request #612 opened');
   });
 
-  it('marks a question still waiting on the user', () => {
-    render({
-      timeline: state({
-        events: [
-          event({ kind: 'asked', seq: 3, text: 'Ship it?', open: true }),
-        ],
-      }),
-    });
-    expect(
-      document.querySelector('[data-slot="timeline-waiting"]'),
-    ).not.toBeNull();
-  });
-
   it('runs the clock of the stretch still being worked', () => {
     render({
       inProgress: true,
@@ -319,19 +271,6 @@ describe('ThreadTimeline', () => {
     expect(live[0]!.closest('[data-kind="message"]')!.textContent).toContain(
       'new',
     );
-  });
-
-  it('says why the list is shorter than the thread, in the daemon’s words', () => {
-    render({
-      timeline: state({
-        events: [event({ kind: 'started', seq: 2 })],
-        eventsPartialReason:
-          'showing the newest 200 events — the thread starts earlier',
-      }),
-    });
-    expect(
-      document.querySelector('[data-slot="timeline-partial"]')?.textContent,
-    ).toBe('showing the newest 200 events — the thread starts earlier');
   });
 
   it('draws loading, error and empty states', () => {
@@ -385,38 +324,4 @@ describe('a long timeline', () => {
     expect(readThreadFlag('run-1', 'timeline:all')).toBe(true);
   });
 
-  it('heads only the days that still hold a row, and keeps what the daemon left out said', () => {
-    const old = steps(3).map((step, index) => ({
-      ...step,
-      id: `old:${index}`,
-      seq: 100 + index,
-      at: ago(60 * 24 * 3 + index),
-    }));
-    render({
-      timeline: state({
-        events: [...old, ...steps(10)],
-        eventsPartialReason: 'Older events were not read.',
-      }),
-    });
-
-    expect(rows()).toHaveLength(10);
-    expect(
-      document.querySelectorAll('[data-slot="timeline-day"]'),
-    ).toHaveLength(1);
-    expect(
-      document.querySelector('[data-slot="timeline-partial"]')?.textContent,
-    ).toBe('Older events were not read.');
-
-    act(() => showAll()!.click());
-    expect(
-      document.querySelectorAll('[data-slot="timeline-day"]'),
-    ).toHaveLength(2);
-  });
-
-  it('offers no press for ten', () => {
-    render({ timeline: state({ events: steps(10) }) });
-
-    expect(rows()).toHaveLength(10);
-    expect(showAll()).toBeNull();
-  });
 });

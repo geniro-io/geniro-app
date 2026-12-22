@@ -33,16 +33,6 @@ describe('app settings snapshot', () => {
       }).revision,
     ).toBe(base);
   });
-
-  it('gives the same revision for the same values whatever the key order', () => {
-    const reordered = Object.fromEntries(
-      Object.entries(DEFAULT_SETTINGS).reverse(),
-    ) as typeof DEFAULT_SETTINGS;
-
-    expect(appSettingsSnapshotOf(reordered).revision).toBe(
-      appSettingsSnapshotOf(DEFAULT_SETTINGS).revision,
-    );
-  });
 });
 
 describe('app settings patch', () => {

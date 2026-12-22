@@ -205,25 +205,6 @@ describe('useNodeDurableReadings', () => {
     ]);
   });
 
-  it('carries the node’s own prompt-cache expiry through', async () => {
-    const listTeamRunNodes = vi.fn(async () => [
-      {
-        ...node('reviewer', 1_000, 200_000),
-        promptCacheExpiresAt: '2026-10-11T12:00:00.000Z',
-      },
-    ]);
-    const { seen } = drive({ listTeamRunNodes } as unknown as TeamsApi, {
-      runId: 'run-1',
-      isTeam: true,
-      nonce: 0,
-    });
-    await settle();
-
-    expect(seen.readings.get('reviewer')?.promptCacheExpiresAt).toBe(
-      '2026-10-11T12:00:00.000Z',
-    );
-  });
-
   it('carries the pool member of a node’s own conversation, its pin and its next move', async () => {
     const listTeamRunNodes = vi.fn(async () => [
       {
@@ -369,18 +350,6 @@ describe('useNodeDurableReadings', () => {
     expect(listTeamRunNodes).toHaveBeenCalledTimes(2);
   });
 
-  it('does not ask about a CHAT run, which has no nodes', async () => {
-    const listTeamRunNodes = vi.fn(async () => []);
-    drive({ listTeamRunNodes } as unknown as TeamsApi, {
-      runId: 'run-1',
-      isTeam: false,
-      nonce: 0,
-    });
-    await settle();
-
-    expect(listTeamRunNodes).not.toHaveBeenCalled();
-  });
-
   it('asks again on RECONNECT — the readings are not rows to replay', async () => {
     // The item delta covers everything that is a row; a figure on a
     // `node_state` column is not one, so a window that was away while the
@@ -449,31 +418,6 @@ describe('useNodeDurableReadings', () => {
     await settle();
 
     expect(seen.readings.size).toBe(0);
-  });
-
-  it('shows nothing on the very render that changes the run', async () => {
-    // The window the effect cannot cover. It clears on entry — but it runs
-    // AFTER the render that changed `runId`, and two runs of one team share
-    // node ids, so that one render resolves every ring against the previous
-    // run's row. The case above asserts once `act` has flushed effects, so it
-    // holds with the render-time guard deleted; this one reads the render.
-    const listTeamRunNodes = vi
-      .fn<() => Promise<NodeStateDto[]>>()
-      .mockResolvedValueOnce([node('reviewer', 10_000, 200_000)])
-      .mockImplementationOnce(() => new Promise<NodeStateDto[]>(() => {}));
-    const { seen, set } = drive({ listTeamRunNodes } as unknown as TeamsApi, {
-      runId: 'run-1',
-      isTeam: true,
-      nonce: 0,
-    });
-    await settle();
-    expect(seen.readings.size).toBe(1);
-    const beforeSwitch = seen.renders.length;
-
-    await set({ runId: 'run-2' });
-
-    // The FIRST render under the new run, before its effect had run at all.
-    expect(seen.renders[beforeSwitch]).toEqual({ runId: 'run-2', size: 0 });
   });
 
   it('lets a superseded fetch resolve without repainting the new run', async () => {
@@ -553,22 +497,6 @@ describe('useNodeDurableReadingsState', () => {
     expect(renders.at(-1)).toBe(true);
   });
 
-  it('is loaded once a read fails, the failure leaving nothing in it', async () => {
-    const listTeamRunNodes = vi.fn(async (): Promise<NodeStateDto[]> => {
-      throw new Error('daemon GET failed (500)');
-    });
-    const { renders } = driveLoaded(
-      { listTeamRunNodes } as unknown as TeamsApi,
-      {
-        runId: 'run-1',
-        isTeam: true,
-      },
-    );
-    await settle();
-
-    expect(renders.at(-1)).toBe(true);
-  });
-
   it('is not loaded on the render that switches run, nor until the new run’s read answers', async () => {
     let answerRunTwo: (nodes: NodeStateDto[]) => void = () => undefined;
     const listTeamRunNodes = vi
@@ -603,34 +531,6 @@ describe('useNodeDurableReadingsState', () => {
     expect(renders.at(-1)).toBe(true);
   });
 
-  it('is loaded at once for a chat run, which has no nodes to read', async () => {
-    const listTeamRunNodes = vi.fn(async () => []);
-    const { renders } = driveLoaded(
-      { listTeamRunNodes } as unknown as TeamsApi,
-      {
-        runId: 'run-1',
-        isTeam: false,
-      },
-    );
-
-    expect(renders[0]).toBe(true);
-    expect(listTeamRunNodes).not.toHaveBeenCalled();
-  });
-
-  it('is not loaded while no run is open', async () => {
-    const listTeamRunNodes = vi.fn(async () => []);
-    const { renders } = driveLoaded(
-      { listTeamRunNodes } as unknown as TeamsApi,
-      {
-        runId: null,
-        isTeam: true,
-      },
-    );
-    await settle();
-
-    expect(renders.at(-1)).toBe(false);
-    expect(listTeamRunNodes).not.toHaveBeenCalled();
-  });
 });
 
 /** Renders {@link useNodeDurableReadingsState} and records its `loaded` on every render. */

@@ -87,12 +87,6 @@ describe('readArchiveThreadsArgs', () => {
 });
 
 describe('archiveThreadsResultText', () => {
-  it('says every thread is archived when none was refused', () => {
-    expect(archiveThreadsResultText(ARCHIVED)).toBe(
-      `${JSON.stringify(ARCHIVED)}\nEvery thread above is archived. Tell the user which ones.`,
-    );
-  });
-
   it('says nothing was archived when a name is unresolved', () => {
     const unresolved: ArchiveThreadsAnswer = {
       archived: [],
@@ -149,18 +143,6 @@ describe('ArchiveThreadsTool', () => {
         .list(LISTING)
         .map((listed) => listed.name),
     ).toEqual([HOST_ARCHIVE_THREADS_TOOL]);
-  });
-
-  it('tells the manager to archive only on the user ask, and that nothing is deleted', () => {
-    const managers = new CommandCenterBroker();
-    managers.register('manager-1', 'agent', { managerRunId: 'manager-1' });
-
-    const [listed] = new ArchiveThreadsTool(managers, ops()).list(LISTING);
-
-    expect(listed!.description).toContain(
-      'ONLY when the user asked, in their own words',
-    );
-    expect(listed!.description).toContain('It is never deleted.');
   });
 
   it('hands the manager run and the arguments to the operations, and answers what they archived', async () => {

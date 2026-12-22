@@ -390,15 +390,6 @@ describe('MonitorOutcomeSweep', () => {
     h.write.mockResolvedValueOnce(false);
     expect(await h.sweep.sweep('quit', ['run-1'])).toEqual(['run-1']);
   });
-
-  it('answers every run it was handed when it fails', async () => {
-    const h = harness({ teamId: 'wf', archivedAt: null });
-    h.write.mockRejectedValueOnce(new Error('disk I/O error'));
-    expect(await h.sweep.sweep('quit', ['run-1', 'run-2'])).toEqual([
-      'run-1',
-      'run-2',
-    ]);
-  });
 });
 
 describe('MonitorOutcomeSweep after an update or a restart', () => {

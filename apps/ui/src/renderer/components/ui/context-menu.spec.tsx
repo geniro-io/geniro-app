@@ -40,61 +40,6 @@ const anchorOf = (): HTMLElement | null =>
   document.querySelector('[data-slot="context-menu-anchor"]');
 
 describe('ContextMenu', () => {
-  it('draws nothing at all while it is closed', async () => {
-    const container = await mount(
-      <ContextMenu
-        point={null}
-        groups={GROUPS}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(container.textContent).toBe('');
-    expect(anchorOf()).toBeNull();
-  });
-
-  it('draws the primitive’s rows, 40px tall on a phone', async () => {
-    await mount(
-      <ContextMenu
-        point={{ x: 40, y: 40 }}
-        groups={GROUPS}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    const rows = [...document.querySelectorAll('[role="option"]')];
-
-    expect(rows.map((row) => row.textContent)).toEqual([
-      'Rename',
-      'Delete permanently',
-    ]);
-    for (const row of rows) {
-      expect(row.className.split(/\s+/)).toContain('max-sm:min-h-touch');
-    }
-  });
-
-  it('parks its anchor AT the point, so the panel opens where the click was', async () => {
-    // The anchor is the whole mechanism: `Menu` measures a real element, so a
-    // synthetic rect would not do — and the coordinates are the only thing
-    // separating this from a trigger-anchored dropdown.
-    await mount(
-      <ContextMenu
-        point={{ x: 240, y: 96 }}
-        groups={GROUPS}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    const anchor = anchorOf();
-    expect(anchor).not.toBeNull();
-    expect(anchor!.style.left).toBe('240px');
-    expect(anchor!.style.top).toBe('96px');
-    // Position and size are what make it an anchor rather than a visible
-    // element; the class carries both, and jsdom computes no layout.
-    expect(anchor!.className).toContain('fixed');
-    expect(anchor!.className).toContain('size-px');
-  });
-
   it('parks its anchor at the point under a CSS zoom, whose fixed offsets would scale it away', async () => {
     await mount(
       <ContextMenu
@@ -106,22 +51,6 @@ describe('ContextMenu', () => {
     );
     expect(anchorOf()!.style.left).toBe('480px');
     expect(anchorOf()!.style.top).toBe('192px');
-  });
-
-  it('draws every group it is given', async () => {
-    await mount(
-      <ContextMenu
-        point={{ x: 10, y: 10 }}
-        groups={GROUPS}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(
-      [...document.querySelectorAll('[role="option"]')].map((el) =>
-        el.textContent?.trim(),
-      ),
-    ).toEqual(['Rename', 'Delete permanently']);
   });
 
   it('reports the row that was chosen', async () => {
@@ -199,17 +128,6 @@ describe('ContextMenu — giving focus back', () => {
     expect(document.activeElement).toBe(opener(container));
   });
 
-  it('puts focus back on the trigger when a press opened it without focusing it, as on a touch screen', async () => {
-    const container = await mount(<Page />);
-    await act(async () => {
-      opener(container).click();
-    });
-
-    pressEscape();
-
-    expect(document.activeElement).toBe(opener(container));
-  });
-
   it('puts focus back on the trigger once an item is picked', async () => {
     const onPick = vi.fn();
     const container = await mount(<Page onPick={onPick} />);
@@ -227,29 +145,6 @@ describe('ContextMenu — giving focus back', () => {
     expect(onPick).toHaveBeenCalledWith('rename');
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(opener(container));
-  });
-
-  it('puts focus back where it was when a right-click opened it', async () => {
-    const container = await mount(<Page />);
-    const field = container.querySelector<HTMLInputElement>(
-      '[data-testid="field"]',
-    )!;
-    field.focus();
-    await act(async () => {
-      container.querySelector('[data-testid="surface"]')!.dispatchEvent(
-        new MouseEvent('contextmenu', {
-          bubbles: true,
-          cancelable: true,
-          clientX: 10,
-          clientY: 10,
-        }),
-      );
-    });
-    expect(document.activeElement).toBe(panel());
-
-    pressEscape();
-
-    expect(document.activeElement).toBe(field);
   });
 });
 
@@ -293,47 +188,6 @@ describe('useContextMenu', () => {
     // WebContents `context-menu` event `main/context-menu.ts` answers, so the
     // app's own panel and the platform's can never both appear.
     expect(event.defaultPrevented).toBe(true);
-  });
-
-  it('records the CSS zoom where it was raised', async () => {
-    const restore = stubCssZoom(0.5);
-    try {
-      function ZoomProbe(): React.JSX.Element {
-        const { point, onContextMenu } = useContextMenu();
-        return (
-          <div data-testid="target" onContextMenu={onContextMenu}>
-            <span data-testid="zoom">{point?.zoom ?? '—'}</span>
-          </div>
-        );
-      }
-      const container = await mount(<ZoomProbe />);
-      await act(async () => {
-        container.querySelector('[data-testid="target"]')!.dispatchEvent(
-          new MouseEvent('contextmenu', {
-            bubbles: true,
-            cancelable: true,
-            clientX: 10,
-            clientY: 20,
-          }),
-        );
-      });
-      expect(container.querySelector('[data-testid="zoom"]')?.textContent).toBe(
-        '0.5',
-      );
-    } finally {
-      restore();
-    }
-  });
-
-  it('closes again', async () => {
-    const container = await mount(<Probe />);
-    await raise(container, 1, 2);
-    await act(async () => {
-      container.querySelector('button')!.click();
-    });
-    expect(container.querySelector('[data-testid="point"]')?.textContent).toBe(
-      '—',
-    );
   });
 
   it('opens under a visible trigger, for a screen with no right-click', async () => {

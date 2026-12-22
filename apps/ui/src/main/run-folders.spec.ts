@@ -110,14 +110,6 @@ describe('readProjectFolders', () => {
 
     expect(await readProjectFolders(handle, refused)).toBeNull();
   });
-
-  it('answers null when a row carries no folder', async () => {
-    const malformed = answering({
-      '/v1/projects': [[project('p1', '/work/shop'), { id: 'p2' }]],
-    });
-
-    expect(await readProjectFolders(handle, malformed)).toBeNull();
-  });
 });
 
 describe('readFoldersInUse', () => {

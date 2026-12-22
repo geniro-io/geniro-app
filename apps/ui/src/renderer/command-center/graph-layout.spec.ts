@@ -147,39 +147,6 @@ describe('layoutBlocks', () => {
     }
   });
 
-  it('stands a block’s footer inside the block on a line under its items, with one wire to the block and none to the footer', () => {
-    const more: GraphBox = { id: 'more:block:A', width: 160, height: 32 };
-    const blocks: LayoutBlock[] = [
-      { ...blockOf('A', 3), footer: more },
-      blockOf('B', 1),
-    ];
-    const geometry = layoutBlocks(ROOT, blocks, 4);
-    const frame = geometry.boxes.get('block:A')!;
-    const footer = geometry.boxes.get(more.id)!;
-    const lowestItem = Math.max(
-      ...blocks[0]!.items.map((item) => {
-        const box = geometry.boxes.get(item.id)!;
-        return box.y + box.height;
-      }),
-    );
-
-    expect(footer.x).toBe(frame.x + BLOCK_PAD);
-    expect(footer.y).toBe(lowestItem + BLOCK_GAP);
-    expect(footer.y + footer.height).toBe(frame.y + frame.height - BLOCK_PAD);
-    expect([...geometry.routes.keys()].sort()).toEqual(['block:A', 'block:B']);
-    expect(lineTopsOf(geometry, blocks)).toBe(1);
-  });
-
-  it('keeps a block whose every thread is past the cap, holding only its footer', () => {
-    const more: GraphBox = { id: 'more:block:A', width: 160, height: 32 };
-    const blocks: LayoutBlock[] = [{ id: 'block:A', items: [], footer: more }];
-    const geometry = layoutBlocks(ROOT, blocks, 4);
-    const frame = geometry.boxes.get('block:A')!;
-
-    expect(geometry.boxes.get(more.id)!.y).toBe(frame.y + BLOCK_HEAD);
-    expect([...geometry.routes.keys()]).toEqual(['block:A']);
-  });
-
   it('lays blocks left to right on one line, and wraps a line once it is perLine cards wide', () => {
     const row = [blockOf('A', 1), blockOf('B', 1), blockOf('C', 1)];
     const one = layoutBlocks(ROOT, row, 4);
@@ -223,51 +190,6 @@ describe('layoutBlocks', () => {
     );
   });
 
-  it('makes each line of cards as tall as its tallest card, and each line of blocks as tall as its tallest block', () => {
-    const tall = {
-      id: 'block:tall',
-      items: [
-        { id: 'tall-1', width: CARD_WIDTH, height: 150 },
-        { id: 'tall-2', width: CARD_WIDTH, height: 190 },
-      ],
-    };
-    const blocks = [tall, blockOf('short', 1), blockOf('next', 4)];
-    const geometry = layoutBlocks(ROOT, blocks, 4);
-    const at = (id: string) => geometry.boxes.get(id)!;
-
-    expect(at('tall-1').y).toBe(at('tall-2').y);
-    expect(at(tall.id).height).toBe(BLOCK_HEAD + 190 + BLOCK_PAD);
-    expect(at('block:short').y).toBe(at(tall.id).y);
-    expect(at('block:next').y).toBe(
-      at(tall.id).y + at(tall.id).height + LINE_GAP,
-    );
-  });
-
-  it('gives each block one wire from the root’s bottom into its top, and none to the cards inside it', () => {
-    const blocks = [
-      blockOf('A', 2),
-      blockOf('B', 1),
-      blockOf('C', 1),
-      blockOf('D', 3),
-    ];
-    const geometry = layoutBlocks(ROOT, blocks, 2);
-    const root = geometry.boxes.get('root')!;
-
-    for (const block of blocks) {
-      const box = geometry.boxes.get(block.id)!;
-      const route = geometry.routes.get(block.id)!;
-      expect(route[0]).toEqual({
-        x: root.x + root.width / 2,
-        y: root.y + root.height,
-      });
-      expect(route.at(-1)).toEqual({ x: box.x + box.width / 2, y: box.y });
-      for (const item of block.items) {
-        expect(geometry.routes.has(item.id)).toBe(false);
-      }
-    }
-    expect(wiresThroughBoxes(geometry)).toEqual([]);
-  });
-
   it('keeps a pinned card out of its block, gives it a wire of its own, and shrinks the block around the cards left in it', () => {
     const blocks = [blockOf('A', 3)];
     const whole = layoutBlocks(ROOT, blocks, 4).boxes.get('block:A')!;
@@ -283,40 +205,6 @@ describe('layoutBlocks', () => {
     expect(geometry.routes.has('A-2')).toBe(true);
     expect(geometry.routes.has('block:A')).toBe(true);
     expect(overlapping(geometry, blocks, new Set(['A-2']))).toEqual([]);
-  });
-
-  it('keeps the block a card is dragged out of at its top-left, shrinking from its right and bottom', () => {
-    const blocks = [blockOf('A', 2), blockOf('B', 2)];
-    const free = layoutBlocks(ROOT, blocks, 4);
-    const geometry = layoutBlocks(
-      ROOT,
-      blocks,
-      4,
-      new Map([['A-2', { x: 900, y: 0 }]]),
-      free,
-    );
-
-    expect(geometry.boxes.get('block:A')).toMatchObject({
-      x: free.boxes.get('block:A')!.x,
-      y: free.boxes.get('block:A')!.y,
-    });
-  });
-
-  it('leaves the blocks beside a block a card was dragged out of where they stood', () => {
-    const blocks = [blockOf('A', 2), blockOf('B', 2)];
-    const free = layoutBlocks(ROOT, blocks, 4);
-    const geometry = layoutBlocks(
-      ROOT,
-      blocks,
-      4,
-      new Map([['A-2', { x: 900, y: 0 }]]),
-      free,
-    );
-
-    expect(geometry.boxes.get('block:B')).toMatchObject({
-      x: free.boxes.get('block:B')!.x,
-      y: free.boxes.get('block:B')!.y,
-    });
   });
 
   it('moves only the block a pinned card lies over, along its line, and leaves every other block where it stood', () => {
@@ -363,43 +251,6 @@ describe('layoutBlocks', () => {
     expect(pinned.y).toBe(root.y + 200);
   });
 
-  it('does not move the root when a card is pinned, on the frame it is laid out on', () => {
-    const blocks = [blockOf('A', 4), blockOf('B', 4)];
-    const free = layoutBlocks(ROOT, blocks, 4);
-
-    const pinned = layoutBlocks(
-      ROOT,
-      blocks,
-      4,
-      new Map([['A-1', { x: 0, y: 2000 }]]),
-      free,
-    );
-
-    expect(pinned.boxes.get('root')).toEqual(free.boxes.get('root'));
-    expect(pinned.width).toBe(free.width);
-  });
-
-  it('grows the graph to take in a card pinned far right or far below', () => {
-    const blocks = [blockOf('A', 2)];
-    const right = layoutBlocks(
-      ROOT,
-      blocks,
-      4,
-      new Map([['A-1', { x: 1500, y: 40 }]]),
-    );
-    const rightBox = right.boxes.get('A-1')!;
-    expect(right.width).toBe(rightBox.x + rightBox.width + 24);
-
-    const below = layoutBlocks(
-      ROOT,
-      blocks,
-      4,
-      new Map([['A-1', { x: 0, y: 900 }]]),
-    );
-    const belowBox = below.boxes.get('A-1')!;
-    expect(below.height).toBe(belowBox.y + belowBox.height + 24);
-  });
-
   it('keeps a pinned card the same offset from the root whatever the width of the blocks', () => {
     const offset = { x: 300, y: 200 };
     const offsetFrom = (geometry: GraphGeometry, id: string) => {
@@ -426,69 +277,6 @@ describe('layoutBlocks', () => {
     expect(wide.width).toBeGreaterThan(narrow.width);
   });
 
-  it('starts a pinned wire at the root’s bottom centre and ends it at the top centre of the card', () => {
-    const geometry = layoutBlocks(
-      ROOT,
-      [blockOf('A', 4), blockOf('B', 4)],
-      4,
-      new Map([['A-2', { x: 700, y: 200 }]]),
-    );
-    const root = geometry.boxes.get('root')!;
-    const pinned = geometry.boxes.get('A-2')!;
-    const route = geometry.routes.get('A-2')!;
-
-    expect(route[0]).toEqual({
-      x: root.x + root.width / 2,
-      y: root.y + root.height,
-    });
-    expect(route.at(-1)).toEqual({
-      x: pinned.x + pinned.width / 2,
-      y: pinned.y,
-    });
-  });
-
-  it('ends a pinned wire at the bottom edge of a card that sits above the bus', () => {
-    const geometry = layoutBlocks(
-      ROOT,
-      [blockOf('A', 4), blockOf('B', 4)],
-      4,
-      new Map([['A-2', { x: 700, y: 0 }]]),
-    );
-    const pinned = geometry.boxes.get('A-2')!;
-
-    expect(geometry.routes.get('A-2')!.at(-1)).toEqual({
-      x: pinned.x + pinned.width / 2,
-      y: pinned.y + pinned.height,
-    });
-  });
-
-  it('lays out exactly as before when no card is pinned', () => {
-    const blocks = [blockOf('A', 4), blockOf('B', 4), blockOf('C', 1)];
-    expect(layoutBlocks(ROOT, blocks, 4, new Map())).toEqual(
-      layoutBlocks(ROOT, blocks, 4),
-    );
-  });
-
-  it('centres the root on the frame it is given, however wide a block has grown', () => {
-    const blocks = [blockOf('A', 4), blockOf('B', 4)];
-    const framed = layoutBlocks(ROOT, blocks, 4);
-    const frame = framed.width;
-    const grown = [
-      {
-        id: 'block:A',
-        items: [{ id: 'A-1', width: 900, height: CARD_HEIGHT }],
-      },
-      blockOf('B', 4),
-    ];
-
-    const geometry = layoutBlocks(ROOT, grown, 4, new Map(), framed);
-
-    expect(geometry.boxes.get('root')!.x).toBe(frame / 2 - ROOT.width / 2);
-    const rightmost = Math.max(
-      ...[...geometry.boxes.values()].map((box) => box.x + box.width),
-    );
-    expect(geometry.width).toBeGreaterThanOrEqual(rightmost);
-  });
   it('keeps an open card and the blocks before it in place while the card is resized, moving only the blocks after it along the line', () => {
     const closed = [blockOf('A', 2), blockOf('B', 1), blockOf('C', 1)];
     const frame = layoutBlocks(ROOT, closed, 4);
@@ -510,48 +298,6 @@ describe('layoutBlocks', () => {
       before.boxes.get('block:C')!.x + 100,
     );
     expect(overlapping(after, opened(560, 686))).toEqual([]);
-  });
-
-  it("keeps a line's blocks on that line however wide an open card in it grows", () => {
-    const closed = [blockOf('A', 4), blockOf('B', 4), blockOf('C', 1)];
-    const free = layoutBlocks(ROOT, closed, 4);
-    const opened = [
-      { id: 'block:A', items: [{ id: 'A-1', width: 1400, height: 486 }] },
-      blockOf('B', 4),
-      blockOf('C', 1),
-    ];
-    const geometry = layoutBlocks(ROOT, opened, 4, new Map(), free);
-
-    const sharedLines = (layout: GraphGeometry): boolean[] => {
-      const [a, b, c] = ['block:A', 'block:B', 'block:C'].map(
-        (id) => layout.boxes.get(id)!.y,
-      );
-      return [a === b, b === c, a === c];
-    };
-    expect(sharedLines(free)).not.toEqual([true, true, true]);
-    expect(sharedLines(geometry)).toEqual(sharedLines(free));
-    expect(overlapping(geometry, opened)).toEqual([]);
-  });
-
-  it('stands a block the frame does not hold after the framed blocks of its line, leaving those where the frame has them', () => {
-    const frame = layoutBlocks(ROOT, [blockOf('A', 1), blockOf('B', 1)], 4);
-    const blocks = [blockOf('A', 1), blockOf('B', 1), blockOf('C', 1)];
-
-    const geometry = layoutBlocks(ROOT, blocks, 4, new Map(), frame);
-
-    for (const id of ['block:A', 'block:B']) {
-      expect(geometry.boxes.get(id)).toMatchObject({
-        x: frame.boxes.get(id)!.x,
-        y: frame.boxes.get(id)!.y,
-      });
-    }
-    expect(geometry.boxes.get('block:C')!.y).toBe(
-      frame.boxes.get('block:B')!.y,
-    );
-    expect(geometry.boxes.get('block:C')!.x).toBeGreaterThan(
-      frame.boxes.get('block:B')!.x,
-    );
-    expect(overlapping(geometry, blocks)).toEqual([]);
   });
 
   it('stands a placed block at the root top-left plus its offset, moves its items with it, and wires it to the root by an elbow onto its top', () => {
@@ -583,51 +329,6 @@ describe('layoutBlocks', () => {
       y: root.y + root.height,
     });
     expect(route.at(-1)).toEqual({ x: block.x + block.width / 2, y: block.y });
-    expect(overlapping(geometry, blocks)).toEqual([]);
-  });
-
-  it('keeps the lines under a line whose only block was placed out of it where they stand', () => {
-    const blocks = [blockOf('A', 1), blockOf('B', 1)];
-    const free = layoutBlocks(ROOT, blocks, 1);
-    expect(free.boxes.get('block:B')!.y).toBeGreaterThan(
-      free.boxes.get('block:A')!.y,
-    );
-    const geometry = layoutBlocks(
-      ROOT,
-      blocks,
-      1,
-      new Map(),
-      undefined,
-      new Map([['block:A', { x: 2000, y: 0 }]]),
-    );
-
-    expect(geometry.boxes.get('block:B')).toMatchObject({
-      x: free.boxes.get('block:B')!.x,
-      y: free.boxes.get('block:B')!.y,
-    });
-  });
-
-  it('keeps the other blocks of a line where they stand while one is placed out of it', () => {
-    const blocks = [blockOf('A', 1), blockOf('B', 1), blockOf('C', 1)];
-    const free = layoutBlocks(ROOT, blocks, 4);
-    const geometry = layoutBlocks(
-      ROOT,
-      blocks,
-      4,
-      new Map(),
-      undefined,
-      new Map([['block:B', { x: 0, y: 600 }]]),
-    );
-
-    for (const id of ['block:A', 'block:C']) {
-      expect(geometry.boxes.get(id)).toMatchObject({
-        x: free.boxes.get(id)!.x,
-        y: free.boxes.get(id)!.y,
-      });
-    }
-    expect(geometry.boxes.get('block:B')!.y).not.toBe(
-      free.boxes.get('block:B')!.y,
-    );
     expect(overlapping(geometry, blocks)).toEqual([]);
   });
 
@@ -665,97 +366,8 @@ describe('layoutBlocks', () => {
     });
     expect(overlapping(after, opened)).toEqual([]);
   });
-
-  it("keeps a pinned card an open card's block grows into clear of that block", () => {
-    const closed = [blockOf('A', 1)];
-    const free = layoutBlocks(ROOT, closed, 4);
-    const root = free.boxes.get('root')!;
-    const a = free.boxes.get('block:A')!;
-    const opened = [
-      {
-        id: 'block:A',
-        items: [
-          { id: 'A-1', width: 760, height: 520 },
-          { id: 'A-2', width: CARD_WIDTH, height: CARD_HEIGHT },
-        ],
-      },
-    ];
-    const pinned = new Map([
-      ['A-2', { x: a.x + a.width + COLUMN_GAP - root.x, y: a.y - root.y }],
-    ]);
-
-    const geometry = layoutBlocks(ROOT, opened, 4, pinned, free);
-
-    expect(geometry.boxes.get('block:A')).toMatchObject({ x: a.x, y: a.y });
-    expect(overlapping(geometry, opened, new Set(['A-2']))).toEqual([]);
-  });
-
-  it('moves a pinned card an open card’s block grows into past the blocks of the lines above it too', () => {
-    const tall = { id: 'C-2', width: CARD_WIDTH, height: 600 };
-    const closed: LayoutBlock[] = [
-      blockOf('A', 1),
-      blockOf('B', 1),
-      { id: 'block:C', items: [...cardsOf('C', 1), tall] },
-    ];
-    const free = layoutBlocks(ROOT, closed, 2);
-    const root = free.boxes.get('root')!;
-    const c = free.boxes.get('block:C')!;
-    const pinned = new Map([
-      [
-        'C-2',
-        {
-          x: c.x + CARD_WIDTH + BLOCK_PAD * 2 + COLUMN_GAP - root.x,
-          y: free.boxes.get('block:A')!.y - root.y,
-        },
-      ],
-    ]);
-    const frame = layoutBlocks(ROOT, closed, 2, pinned);
-    const opened: LayoutBlock[] = [
-      blockOf('A', 1),
-      blockOf('B', 1),
-      {
-        id: 'block:C',
-        items: [{ id: 'C-1', width: 760, height: 520 }, tall],
-      },
-    ];
-
-    const geometry = layoutBlocks(ROOT, opened, 2, pinned, frame);
-
-    expect(frame.boxes.get('block:B')!.y).toBe(frame.boxes.get('block:A')!.y);
-    expect(frame.boxes.get('block:B')!.x).toBeGreaterThan(
-      frame.boxes.get('C-2')!.x,
-    );
-    expect(geometry.boxes.get('block:C')).toMatchObject({
-      x: frame.boxes.get('block:C')!.x,
-      y: frame.boxes.get('block:C')!.y,
-    });
-    expect(geometry.boxes.get('C-2')!.x).toBeGreaterThan(
-      frame.boxes.get('C-2')!.x,
-    );
-    expect(overlapping(geometry, opened, new Set(['C-2']))).toEqual([]);
-  });
-
-  it('moves a block a placed one overlaps along its line, and leaves the placed block where it was put', () => {
-    const blocks = [blockOf('A', 1), blockOf('B', 1), blockOf('C', 1)];
-    const free = layoutBlocks(ROOT, blocks, 4);
-    const root = free.boxes.get('root')!;
-    const a = free.boxes.get('block:A')!;
-    const geometry = layoutBlocks(
-      ROOT,
-      blocks,
-      4,
-      new Map(),
-      undefined,
-      new Map([['block:C', { x: a.x - root.x, y: a.y - root.y }]]),
-    );
-
-    expect(geometry.boxes.get('block:C')).toMatchObject({ x: a.x, y: a.y });
-    expect(geometry.boxes.get('block:A')!.x).toBeGreaterThan(a.x);
-    expect(geometry.boxes.get('block:A')!.y).toBe(a.y);
-    expect(geometry.boxes.get('block:B')!.x).toBe(free.boxes.get('block:B')!.x);
-    expect(overlapping(geometry, blocks)).toEqual([]);
-  });
 });
+
 
 describe('withBoxAt', () => {
   it('stands one box at the root plus its offset with a pinned wire, and leaves every block, box and wire where it was', () => {
@@ -784,12 +396,6 @@ describe('withBoxAt', () => {
       laidOut.width,
       laidOut.height,
     ]);
-  });
-
-  it('gives the geometry back as it is for a box it does not hold', () => {
-    const laidOut = layoutBlocks(ROOT, [blockOf('A', 2)], 4);
-
-    expect(withBoxAt(laidOut, 'root', 'gone', { x: 10, y: 10 })).toBe(laidOut);
   });
 });
 

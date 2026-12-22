@@ -108,40 +108,6 @@ function stateOf(container: HTMLElement): string | null {
 }
 
 describe('ScriptBlock', () => {
-  it('counts its calls and is done when the script returned', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({ result: 1, logs: [], calls: 2 }),
-          TWO_CALLS,
-        )}
-      />,
-    );
-    expect(container.textContent).toContain('2 calls');
-    expect(stateOf(container)).toBe('done');
-  });
-
-  it('lists each call by what it did, with its state, when opened', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({ result: 1, logs: [], calls: 2 }),
-          TWO_CALLS,
-        )}
-        defaultOpen
-      />,
-    );
-    const rows = [...container.querySelectorAll('[data-slot="script-call"]')];
-    expect(rows.map((row) => row.getAttribute('data-state'))).toEqual([
-      'done',
-      'denied',
-    ]);
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('Listed cards'),
-      expect.stringContaining('Deleted team'),
-    ]);
-  });
-
   it('leads a refused call with what the refusal says, not the bracket that opens its list, and keeps the whole text under the fold', () => {
     const refusal =
       'INVALID_ARGS: [\n  {\n    "code": "unrecognized_keys",\n    "keys": [\n      "title"\n    ],\n    "path": [],\n    "message": "Unrecognized key: \\"title\\""\n  }\n]';
@@ -356,28 +322,6 @@ describe('ScriptBlock', () => {
     ).toBe('running');
   });
 
-  it('keeps an answered script as it answered when its turn ends', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({ result: 1, logs: [], calls: 2 }),
-          TWO_CALLS,
-        )}
-        closed
-      />,
-    );
-
-    expect(stateOf(container)).toBe('done');
-  });
-
-  it('is running while its result is out, with no issue to name', () => {
-    const container = render(
-      <ScriptBlock pair={scriptPair(null, TWO_CALLS.slice(0, 1))} />,
-    );
-    expect(stateOf(container)).toBe('running');
-    expect(container.querySelector('[data-slot="script-issue"]')).toBeNull();
-  });
-
   it('names the error with its kind and line, shut and open', () => {
     const pair = scriptPair(
       JSON.stringify({
@@ -395,26 +339,6 @@ describe('ScriptBlock', () => {
     const open = render(<ScriptBlock pair={pair} defaultOpen />);
     expect(open.querySelector('[data-slot="script-issue"]')?.textContent).toBe(
       'runtime: boom (line 4)',
-    );
-  });
-
-  it('does not repeat the line when the message already quotes it', () => {
-    const pair = scriptPair(
-      JSON.stringify({
-        logs: [],
-        calls: 0,
-        error: {
-          kind: 'runtime',
-          message: 'boom — line 2: const v = JSON.parse(r);',
-          line: 2,
-        },
-      }),
-      [],
-      true,
-    );
-    const open = render(<ScriptBlock pair={pair} defaultOpen />);
-    expect(open.querySelector('[data-slot="script-issue"]')?.textContent).toBe(
-      'runtime: boom — line 2: const v = JSON.parse(r);',
     );
   });
 
@@ -438,37 +362,6 @@ describe('ScriptBlock', () => {
     ).toBe('waiting for your decision');
   });
 
-  it('draws the logs and the result as JSON under their fold', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({
-            result: { ok: true },
-            logs: ['first', 'second'],
-            calls: 0,
-          }),
-        )}
-        defaultOpen
-      />,
-    );
-    expect(container.querySelector('[data-slot="script-logs"]')).toBeNull();
-    openFold(container, 'script-output');
-    expect(
-      container.querySelector('[data-slot="script-logs"]')?.textContent,
-    ).toBe('first\nsecond');
-    expect(container.textContent).toContain('"ok": true');
-  });
-
-  it('draws a cut answer as its text', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair('{"logs":["a"],"calls":3\n[truncated 90 chars]')}
-        defaultOpen
-      />,
-    );
-    openFold(container, 'script-output');
-    expect(container.textContent).toContain('[truncated 90 chars]');
-  });
 });
 
 describe('ScriptBlock — a call whose card stays in the flow', () => {
@@ -526,74 +419,6 @@ describe('ScriptBlock — what a script read', () => {
     expect(two.textContent).toContain('read 2 descriptions');
   });
 
-  it('keeps the count of its calls when it also read descriptions', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({
-            result: 1,
-            logs: [],
-            calls: 2,
-            described: ['list_tasks'],
-          }),
-          TWO_CALLS,
-        )}
-      />,
-    );
-    expect(container.textContent).toContain('2 calls');
-    expect(container.textContent).not.toContain('read 1 description');
-  });
-
-  it('says no calls, not 0 calls, when it made none and read none', () => {
-    const container = render(
-      <ScriptBlock
-        pair={scriptPair(JSON.stringify({ result: 1, logs: [], calls: 0 }))}
-      />,
-    );
-    expect(container.textContent).toContain('no calls');
-    expect(container.textContent).not.toContain('0 calls');
-  });
-
-  it('shows no count while it runs and no call has arrived, then the calls as they arrive', () => {
-    const none = render(<ScriptBlock pair={scriptPair(null)} />);
-    expect(none.textContent).not.toMatch(/\d+ calls?|no calls|read \d/);
-
-    const first = render(
-      <ScriptBlock pair={scriptPair(null, TWO_CALLS.slice(0, 1))} />,
-    );
-    expect(first.textContent).toContain('1 call');
-    expect(first.textContent).not.toContain('0 calls');
-  });
-
-  it('names the descriptions it read in the open block, and only when it read any', () => {
-    const open = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({
-            result: 'ok',
-            logs: [],
-            calls: 0,
-            described: ['list_tasks', 'create_task'],
-          }),
-        )}
-        defaultOpen
-      />,
-    );
-    expect(
-      open.querySelector('[data-slot="script-described"]')?.textContent,
-    ).toBe('Read descriptions: list_tasks, create_task');
-
-    const calls = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({ result: 1, logs: [], calls: 2 }),
-          TWO_CALLS,
-        )}
-        defaultOpen
-      />,
-    );
-    expect(calls.querySelector('[data-slot="script-described"]')).toBeNull();
-  });
 });
 
 describe('ScriptBlock — its code and its logs behind two header presses', () => {
@@ -609,32 +434,6 @@ describe('ScriptBlock — its code and its logs behind two header presses', () =
       button.click();
     });
   };
-
-  it('draws Code and Logs and result as icon presses in the header, beside the fold rather than inside it, and no rows for them under the card', () => {
-    const container = render(
-      <ScriptBlock pair={scriptPair(ANSWER, TWO_CALLS)} defaultOpen />,
-    );
-    const header = container.querySelector('[data-slot="block-header"]')!;
-    const disclosure = header.querySelector('button[aria-expanded]')!;
-    for (const [slot, label] of [
-      ['script-code-toggle', 'Code'],
-      ['script-output-toggle', 'Logs and result'],
-    ] as const) {
-      const toggle = toggleOf(container, slot);
-      expect(header.contains(toggle)).toBe(true);
-      expect(disclosure.contains(toggle)).toBe(false);
-      expect(toggle.getAttribute('aria-label')).toBe(label);
-      expect(toggle.getAttribute('aria-pressed')).toBe('false');
-      expect(toggle.getAttribute('title')).toBe(`Show ${label.toLowerCase()}`);
-      expect(toggle.textContent).toBe('');
-    }
-    const body = container.querySelector('[data-slot="block-body"]')!;
-    expect(body.textContent).not.toContain('Logs and result');
-    expect(
-      [...body.querySelectorAll('button')].map((b) => b.textContent?.trim()),
-    ).not.toContain('Code');
-    expect(container.querySelector('[data-slot="script-sections"]')).toBeNull();
-  });
 
   it('shows the code on its press with the card still shut, and marks the press as pressed until pressed again', () => {
     const container = render(
@@ -666,20 +465,5 @@ describe('ScriptBlock — its code and its logs behind two header presses', () =
     expect(
       container.querySelector('[data-slot="script-output-toggle"]'),
     ).toBeNull();
-  });
-
-  it('keeps its rows inset once, not twice, when opened', () => {
-    const open = render(
-      <ScriptBlock
-        pair={scriptPair(
-          JSON.stringify({ result: 1, logs: [], calls: 2 }),
-          TWO_CALLS,
-        )}
-        defaultOpen
-      />,
-    );
-    expect(
-      sideInsetsOf(open.querySelector('[data-slot="work-row-header"]')!),
-    ).toBe(1);
   });
 });

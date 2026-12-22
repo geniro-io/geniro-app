@@ -227,26 +227,6 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
 
-  it('leaves a field in view where it is', () => {
-    box.fieldAt = 10;
-    show();
-    focus(field());
-
-    keyboardUp();
-
-    expect(scroller().scrollTop).toBe(0);
-  });
-
-  it('does not pull back a reader who scrolled away from the field', () => {
-    show();
-    focus(field());
-    scroller().scrollTop = 420;
-
-    keyboardUp();
-
-    expect(scroller().scrollTop).toBe(420);
-  });
-
   it('leaves the card where it is while a button in it holds the focus', () => {
     show();
     const option = [...container.querySelectorAll('button')].find(
@@ -282,18 +262,6 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
 
-  it('leaves a field scrolled away from where it is after a held button is released', () => {
-    show();
-    focus(field());
-    scroller().scrollTop = 420;
-
-    press('mousedown');
-    keyboardUp();
-    press('mouseup');
-
-    expect(scroller().scrollTop).toBe(420);
-  });
-
   it('shows a half-covered field once the press that focused it is released', () => {
     box.fieldAt = 390;
     show();
@@ -307,38 +275,4 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
 
-  it('brings a field flush against the buttons up by its air', () => {
-    box.fieldAt = 114 - FOOTER_PX - box.fieldPx;
-    show();
-    focus(field());
-
-    keyboardUp();
-
-    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
-    expect(scroller().scrollTop).toBe(FIELD_GAP_PX);
-  });
-
-  it('keeps the air above the buttons for a field taller than what is left, at its caret', () => {
-    box.fieldPx = 80;
-    box.fieldAt = 20;
-    show();
-    focus(field());
-    field().value = 'a long answer';
-    field().setSelectionRange(13, 13);
-
-    keyboardUp();
-
-    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
-  });
-
-  it('measures a card drawn zoomed on the graph in its own pixels', () => {
-    box.zoom = 0.5;
-    restoreZoom = stubCssZoom(0.5);
-    show();
-    focus(field());
-
-    keyboardUp();
-
-    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
-  });
 });

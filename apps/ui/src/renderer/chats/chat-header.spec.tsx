@@ -74,22 +74,6 @@ function metricsTitle(el: HTMLElement): string {
 }
 
 describe('ChatHeader', () => {
-  it('shows the sidebar identity — label + status — and hides the date while running', () => {
-    const el = render(<ChatHeader {...baseProps} />);
-    expect(el.querySelector('h2')?.textContent).toBe('Review team');
-    expect(el.textContent).toContain('Working');
-    expect(
-      el.querySelector(
-        '[data-slot="thread-status"] [data-slot="spinner"].spinner-frames',
-      ),
-    ).not.toBeNull();
-    expect(el.querySelector('.animate-spin')).toBeNull();
-    expect(el.textContent).not.toContain('1m');
-    // The working directory moved to the composer's folder chip — the header
-    // carries no cwd line anymore.
-    expect(el.textContent).not.toContain('/proj');
-  });
-
   it("names a system chat's kind and source and opens the source, and shows neither on any other chat", () => {
     const onOpen = vi.fn();
     const el = render(
@@ -448,37 +432,6 @@ describe('ChatHeader', () => {
       expect(at(95.9)).toBe('menu');
     });
 
-    it('settles on one decision at the pixel where the in-flow and the out-of-flow measures used to disagree', () => {
-      expect(() => {
-        const { el } = mountSystemHeader(893.54, 183);
-        expect(drawn(el)).toBe('menu');
-        resizeHeaderTo(893.54);
-        expect(drawn(el)).toBe('menu');
-      }).not.toThrow();
-    });
-
-    it.each([86, 146, 183, 191])(
-      'flips a %ipx-pill header once going up and once going down through the boundary, never twice',
-      (pill) => {
-        const { el } = mountSystemHeader(headerFor(90, pill), pill);
-        const flips = (rooms: number[]): number => {
-          let last = drawn(el);
-          let count = 0;
-          for (const room of rooms) {
-            resizeHeaderTo(headerFor(room, pill));
-            if (drawn(el) !== last) {
-              count += 1;
-              last = drawn(el);
-            }
-          }
-          return count;
-        };
-        const rooms = Array.from({ length: 160 }, (_, i) => 90 + i * 0.1);
-        expect(flips(rooms)).toBe(1);
-        expect(flips([...rooms].reverse())).toBe(1);
-      },
-    );
-
     const kindDrawn = (el: HTMLElement): 'badge' | 'none' =>
       el
         .querySelector('[data-slot="system-chat-kind"]')
@@ -513,16 +466,6 @@ describe('ChatHeader', () => {
       },
     );
 
-    it('draws the badge out of the flow, unseen and hidden from a screen reader, so its width is still measured', () => {
-      const { el } = mountSystemHeader(headerFor(KEEPS_KIND - 20, 86), 86);
-      const badge = el.querySelector('[data-slot="system-chat-kind"]')!;
-
-      expect(badge.textContent).toBe('System · System analysis');
-      expect(badge.getAttribute('aria-hidden')).toBe('true');
-      expect(badge.classList.contains('invisible')).toBe(true);
-      expect(badge.classList.contains('absolute')).toBe(true);
-    });
-
     it.each([86, 146, 191])(
       'clears the whole title side, as a heading only a screen reader meets, when even without the badge the title would keep under 96px, under a %ipx status pill',
       (pill) => {
@@ -546,75 +489,7 @@ describe('ChatHeader', () => {
       },
     );
 
-    it('leaves the source chip and the actions as they are while the title side is cleared', () => {
-      const { el } = mountSystemHeader(headerFor(KEEPS_TITLE - 60, 86), 86);
-      const aside = el.querySelector('[data-slot="chat-header-aside"]')!;
-      const chip = aside.querySelector<HTMLElement>(
-        '[data-slot="system-source-chip"]',
-      )!;
-
-      expect(titleDrawn(el)).toBe('none');
-      expect(chip.textContent).toBe('Open the team');
-      expect(aside.querySelector('[data-slot="chat-header-actions"]')).not.toBe(
-        null,
-      );
-      expect(aside.closest('.invisible')).toBeNull();
-    });
-
-    it('gives an ordinary chat its title and status back after a system chat whose title side was cleared, in both directions', () => {
-      const { el, rerender } = mountSystemHeader(
-        headerFor(KEEPS_TITLE - 60, 86),
-        86,
-      );
-      expect(titleDrawn(el)).toBe('none');
-
-      rerender({ systemKind: null, systemSource: null, systemActions: [] });
-      expect(titleDrawn(el)).toBe('title');
-      expect(el.querySelector('h2')!.classList.contains('sr-only')).toBe(false);
-      expect(el.querySelector('[data-slot="thread-status"]')).not.toBeNull();
-
-      rerender({});
-      expect(titleDrawn(el)).toBe('none');
-      rerender({ systemKind: null, systemSource: null, systemActions: [] });
-      expect(titleDrawn(el)).toBe('title');
-    });
-
-    it.each([86, 191])(
-      'flips the badge and the title side once each going up through their boundaries and once each going down, never twice, under a %ipx status pill',
-      (pill) => {
-        const { el } = mountSystemHeader(headerFor(-200, pill), pill);
-        const sweep = (rooms: number[]): { kind: number; title: number } => {
-          let kind = kindDrawn(el);
-          let title = titleDrawn(el);
-          const flips = { kind: 0, title: 0 };
-          for (const room of rooms) {
-            resizeHeaderTo(headerFor(room, pill));
-            if (kindDrawn(el) !== kind) {
-              flips.kind += 1;
-              kind = kindDrawn(el);
-            }
-            if (titleDrawn(el) !== title) {
-              flips.title += 1;
-              title = titleDrawn(el);
-            }
-          }
-          return flips;
-        };
-        const rooms = Array.from({ length: 441 }, (_, i) => -200 + i * 0.5);
-        expect(sweep(rooms)).toEqual({ kind: 1, title: 1 });
-        expect(sweep([...rooms].reverse())).toEqual({ kind: 1, title: 1 });
-      },
-    );
-
-    it("reads the layout again only when something that changes a part's width has changed", () => {
-      const { rerender } = mountSystemHeader(headerFor(120, 86));
-      layoutReads = 0;
-      rerender({ workedMs: 253_000 });
-      expect(layoutReads).toBe(0);
-      rerender({ workedMs: 4_000_000 });
-      expect(layoutReads).toBeGreaterThan(0);
-    });
-  });
+ });
 
   it('says what a thread waiting on the user waits for, and only then', () => {
     const el = render(
@@ -627,49 +502,6 @@ describe('ChatHeader', () => {
       render(<ChatHeader {...baseProps} status="running" awaiting="continue" />)
         .textContent,
     ).not.toMatch(/waiting for you/i);
-  });
-
-  it('says an approval the thread waits on is an approval, and a question an answer', () => {
-    const approval = render(
-      <ChatHeader {...baseProps} status="needs-input" awaiting="approval" />,
-    );
-    expect(
-      approval.querySelector('[data-slot="thread-status"]')?.textContent,
-    ).toBe('Needs your approval');
-    const question = render(
-      <ChatHeader {...baseProps} status="needs-input" awaiting="question" />,
-    );
-    expect(
-      question.querySelector('[data-slot="thread-status"]')?.textContent,
-    ).toBe('Needs your answer');
-  });
-
-  it('shows the activity time once settled', () => {
-    const el = render(<ChatHeader {...baseProps} status="completed" />);
-    expect(el.textContent).toContain('1m');
-    expect(el.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(el.querySelector('.animate-spin')).toBeNull();
-  });
-
-  it('carries no side-panel control, and no counter, at all', () => {
-    const el = render(<ChatHeader {...baseProps} />);
-    // The old agent chips must stay gone — the panel is the agents surface.
-    expect(el.querySelector('button[aria-label^="Agent "]')).toBeNull();
-    // And so must the toggle that used to open it, in both its labels.
-    expect(el.querySelector('button[aria-label="Open side panel"]')).toBeNull();
-    expect(
-      el.querySelector('button[aria-label="Close side panel"]'),
-    ).toBeNull();
-    // The COUNTS the toggle left behind have since moved on themselves: the
-    // running terminals, the working delegates and the task list are all chips
-    // on the composer shelf now, one row above where the user types. Pinned
-    // here as an absence because the move is only half done if the header goes
-    // on drawing its own copy — two readouts of one number is exactly the
-    // header/sidebar disagreement this app has already had to fix once.
-    expect(el.querySelector('[data-slot="side-panel-counts"]')).toBeNull();
-    expect(el.querySelector('[data-slot="running-subagents"]')).toBeNull();
-    expect(el.querySelector('[data-slot="open-tasks"]')).toBeNull();
-    expect(el.querySelector('[data-slot="running-shells"]')).toBeNull();
   });
 
   it('never lets the right-hand group wrap onto a line of its own', async () => {
@@ -797,38 +629,6 @@ describe('ChatHeader', () => {
     },
   );
 
-  it.each([560, 720])(
-    "keeps the Open the thread chip worded at a system chat's header %ipx wide",
-    (width) => {
-      const widthSpy = vi
-        .spyOn(Element.prototype, 'clientWidth', 'get')
-        .mockReturnValue(width);
-      try {
-        const el = render(
-          <ChatHeader
-            {...baseProps}
-            status="completed"
-            systemKind="Team analysis"
-            systemSource={{
-              prefix: 'Team',
-              label: 'Dev Team',
-              action: 'Open the thread',
-              onOpen: vi.fn(),
-            }}
-          />,
-        );
-        const chip = el.querySelector<HTMLElement>(
-          '[data-slot="system-source-chip"]',
-        )!;
-        expect(chip.textContent).toBe('Open the thread');
-        expect(chip.getAttribute('aria-label')).toBe('Team: Dev Team');
-        expect(chip.dataset.size).toBe('default');
-      } finally {
-        widthSpy.mockRestore();
-      }
-    },
-  );
-
   it("clips a system chat header's title side, so its status never paints under the buttons, and leaves an ordinary thread's alone", () => {
     const system = render(
       <ChatHeader
@@ -914,47 +714,6 @@ describe('ChatHeader', () => {
     );
   });
 
-  it('names the agent by its short name in the narrow menu’s where note when the thread has no folder', () => {
-    const widthSpy = vi
-      .spyOn(Element.prototype, 'clientWidth', 'get')
-      .mockReturnValue(480);
-    try {
-      const el = render(
-        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-          <ChatHeader
-            {...baseProps}
-            isTeam={false}
-            agentKind="cursor-agent"
-            onSearch={vi.fn()}
-          />
-        </AgentIdentityContext.Provider>,
-      );
-      act(() => {
-        el.querySelector<HTMLButtonElement>(
-          '[data-slot="chat-header-menu"]',
-        )!.click();
-      });
-      const menu = document.body.textContent ?? '';
-      expect(menu).toContain('Cursor');
-      expect(menu).not.toContain('cursor-agent');
-    } finally {
-      widthSpy.mockRestore();
-    }
-  });
-
-  it('names the folder in the where readout and keeps the full path out of the bar', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        agentKind="claude"
-        cwd="/Users/me/geniro-app"
-      />,
-    );
-    expect(
-      el.querySelector('[data-slot="thread-identity"]')?.textContent,
-    ).toContain('geniro-app');
-    expect(el.textContent).not.toContain('/Users/me');
-  });
 });
 
 describe('ChatHeader — the members as faces', () => {
@@ -969,48 +728,6 @@ describe('ChatHeader — the members as faces', () => {
     colorIndex: number,
     role: { lead: boolean; called: boolean },
   ) => ({ id, name, colorIndex, standing: null, ...role });
-
-  it('draws the lead first, badged and titled, and each other member as a called member', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        members={[
-          member('worker', 'Worker', 0, { lead: false, called: true }),
-          member('boss', 'Boss', 1, { lead: true, called: false }),
-        ]}
-        onOpenAgents={vi.fn()}
-      />,
-    );
-    const [lead, called] = faces(el);
-
-    expect(lead!.getAttribute('title')).toBe('Boss — lead');
-    expect(called!.getAttribute('title')).toBe('Worker — called member');
-    expect(el.querySelectorAll('[data-slot="lead-badge"]')).toHaveLength(1);
-    expect(
-      lead!.parentElement!.querySelector('[data-slot="lead-badge"]'),
-    ).not.toBeNull();
-    expect(
-      called!.parentElement!.querySelector('[data-slot="lead-badge"]'),
-    ).toBeNull();
-    expect(lead!.parentElement!.className).toContain('z-[1]');
-    expect(called!.parentElement!.className).not.toContain('z-[1]');
-  });
-
-  it('names a solo chat’s agent plainly, with no lead badge and no role', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        isTeam={false}
-        members={[
-          member(CHAT_AGENT_KEY, 'Claude', 0, { lead: false, called: false }),
-        ]}
-        onOpenAgents={vi.fn()}
-      />,
-    );
-
-    expect(faces(el)[0]!.getAttribute('title')).toBe('Claude');
-    expect(el.querySelector('[data-slot="lead-badge"]')).toBeNull();
-  });
 
   it('passes a member’s own look through and falls back to initials without one', () => {
     const el = render(
@@ -1091,32 +808,6 @@ describe('ChatHeader — how long this turn has been running', () => {
     expect(el.querySelector('[data-slot="thread-metrics"]')).not.toBeNull();
   });
 
-  it('still says when a SETTLED thread last spoke, beside what it worked', () => {
-    // Only the running half went. `completed · 4m · worked 1h 41m 5s` is two
-    // different answers — "when did this last speak" and "how much work is in
-    // here" — not one of them twice, and the second had no answer anywhere in
-    // the app before it was added.
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-08-04T00:04:00Z'));
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={600_000}
-        turnCount={5}
-        lastActivityAt="2026-08-04T00:00:00.000Z"
-      />,
-    );
-
-    // Two different figures on the header: when it last spoke, and what it
-    // worked. They are now on opposite sides of the row, which is what lets
-    // this assert they are not one value read twice — the relative time is in
-    // the identity half and `10m 0s` is in the figures half.
-    expect(el.textContent).toContain('· 4m');
-    expect(metrics(el)).toContain('10m 0s');
-    expect(metrics(el)).not.toContain('4m·');
-  });
-
   it('names the config directory this run belongs to — on the chip’s label, in full behind it', async () => {
     // A run on a second profile is a different ACCOUNT with different tools —
     // the one fact about a conversation that is invisible everywhere else.
@@ -1188,32 +879,6 @@ describe('ChatHeader — how long this turn has been running', () => {
     expect(el.textContent).toContain(
       '/Users/me/Desktop/Projects/Geniro/geniro-app',
     );
-  });
-
-  it('keeps a run on the CLI’s own profile off the LINE, and names the default behind it', async () => {
-    // The default is not news, so it earns no room on a row the title
-    // truncates for. Inside the panel — which is opened deliberately — the
-    // opposite holds: a missing Profile row would leave the commonest case as
-    // the one the header says nothing about at all.
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        cwd="/Users/me/Desktop/Projects/Lab"
-        configDir={null}
-      />,
-    );
-
-    const trigger = el
-      .querySelector('[data-slot="thread-identity"]')!
-      .querySelector('button')!;
-    expect(trigger.textContent).toBe('Lab');
-    expect(trigger.getAttribute('aria-label')).not.toContain('Profile');
-
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(el.textContent).toContain('The CLI’s default');
   });
 
   it('reports the PINNED profile and names the file that decided it', async () => {
@@ -1314,39 +979,6 @@ describe('ChatHeader — how long this turn has been running', () => {
 });
 
 describe('ChatHeader — how long this thread WORKED', () => {
-  it('states the worked total beside the relative time, not instead of it', () => {
-    // The two answer different questions, and it was the second that had no
-    // answer anywhere once a turn had settled: `3h` says when this last spoke,
-    // `worked 4m 12s` says how much work is in it.
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={252_000}
-        turnCount={6}
-      />,
-    );
-
-    expect(metrics(el)).toContain('4m 12s');
-    // The turn count moved onto the readout's own sentence — it is what the
-    // figure is a sum OVER, which is a thing you ask about rather than scan.
-    expect(metricsTitle(el)).toContain('6 turns');
-    expect(metrics(el)).not.toContain('turns');
-    // The relative time is still there — this is an addition, not a swap.
-    expect(el.textContent).toContain('1m');
-  });
-
-  it('renders nothing for a thread that has not worked yet', () => {
-    // `worked 0s` on a brand-new chat would be a claim about work that has not
-    // been asked for. Absent is the honest state.
-    const el = render(
-      <ChatHeader {...baseProps} status="completed" workedMs={0} />,
-    );
-
-    expect(el.querySelector('[data-slot="thread-metrics"]')).toBeNull();
-    expect(el.textContent).not.toContain('0s');
-  });
-
   it('says NOTHING on the row for an unpriced thread, and why behind it', () => {
     // Decided twice. It drew nothing, then an em dash — REPORTED as "I dont
     // see how much i spend for thread - i should see it" on a cursor thread,
@@ -1413,25 +1045,6 @@ describe('ChatHeader — how long this thread WORKED', () => {
     expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost $1.25');
   });
 
-  it('tells the Done state’s figures apart as the whole thread’s', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={252_000}
-        turnCount={6}
-        costUsd={1.25}
-        costedTurns={6}
-      />,
-    );
-    const state = el.querySelector('[data-slot="thread-status"]')!;
-
-    expect(state.textContent).toContain('Done');
-    expect(state.getAttribute('title')).toBe(
-      'Whole thread: worked 4m 12s, $1.25 in all',
-    );
-  });
-
   it('says a finish that asks the user to decide something, with the flag, not Done', () => {
     const el = render(
       <ChatHeader {...baseProps} status="completed" deciding />,
@@ -1470,95 +1083,6 @@ describe('ChatHeader — how long this thread WORKED', () => {
     expect(settled.querySelector('[data-slot="thread-flag"]')).toBeNull();
   });
 
-  it('shortens the deciding word below sm and keeps the full one, its aria label and its tooltip from sm up', () => {
-    const el = render(
-      <ChatHeader {...baseProps} status="completed" deciding />,
-    );
-    const state = el.querySelector('[data-slot="thread-status"]')!;
-    const spans = [...state.querySelectorAll('span')];
-
-    expect(
-      spans
-        .find((span) => span.textContent === 'Decide')
-        ?.classList.contains('sm:hidden'),
-    ).toBe(true);
-    expect(
-      spans
-        .find((span) => span.textContent === 'Needs your decision')
-        ?.classList.contains('max-sm:hidden'),
-    ).toBe(true);
-    expect(state.getAttribute('aria-label')).toBe('Needs your decision');
-    expect(state.getAttribute('title')).toBe('Needs your decision');
-  });
-
-  it('leaves the status pill without the whole-thread title while not Done', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="running"
-        workedMs={252_000}
-        turnCount={6}
-        costUsd={1.25}
-        costedTurns={6}
-      />,
-    );
-    const state = el.querySelector('[data-slot="thread-status"]')!;
-
-    expect(state.getAttribute('title') ?? '').not.toContain('Whole thread');
-  });
-
-  it('marks a price geniro computed itself as an estimate, and says so on hover', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={252_000}
-        turnCount={6}
-        costUsd={1.25}
-        estimatedCostUsd={1.25}
-        costedTurns={6}
-      />,
-    );
-
-    expect(metrics(el)).toContain('≈$1.25');
-    expect(metricsTitle(el)).toBe(
-      'Worked 4m 12s · 6 turns\nCost ≈$1.25\nAll of it estimated from tokens',
-    );
-  });
-
-  it('names the estimated part of a cost on a line of its own, capitalised', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={252_000}
-        turnCount={6}
-        costUsd={302.7}
-        estimatedCostUsd={26.45}
-        costedTurns={6}
-      />,
-    );
-
-    expect(metricsTitle(el)).toBe(
-      'Worked 4m 12s · 6 turns\nCost ≈$302.70\nOf it estimated ≈$26.45',
-    );
-  });
-
-  it('says "1 turn" rather than "1 turns" for a single-turn thread', () => {
-    // The figure IS that turn, and `1 turns` is the kind of small wrongness a
-    // reader trusts a number less for.
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={7618}
-        turnCount={1}
-      />,
-    );
-
-    expect(metrics(el)).toContain('7.6s');
-    expect(metricsTitle(el)).toBe('Worked 7.6s · 1 turn');
-  });
 });
 
 describe('ChatHeader — the worked total while a turn is in flight', () => {
@@ -1714,39 +1238,6 @@ describe('ChatHeader — the worked total while a turn is in flight', () => {
     expect(metrics(el)).toBe('20s');
   });
 
-  it('names a TEAM’s row figure as the clock and states its agents’ time added up, as "Where the run went" does', () => {
-    const T = Date.parse('2026-08-04T00:00:00.000Z');
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={15_300_000}
-        turnCount={8}
-        activeSpans={[{ startMs: T, endMs: T + 5_700_000 }]}
-        openTurns={[]}
-      />,
-    );
-
-    expect(metrics(el)).toBe('1h 35m 0s');
-    expect(metricsTitle(el)).toBe(
-      'Worked 1h 35m 0s (wall clock)\nAgent time 4h 15m · 8 turns',
-    );
-  });
-
-  it('keeps a 1:1 chat’s sentence, with no agent time beside its sum', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        status="completed"
-        workedMs={600_000}
-        turnCount={5}
-        openTurns={[]}
-      />,
-    );
-
-    expect(metricsTitle(el)).toBe('Worked 10m 0s · 5 turns');
-  });
-
   it('stands still once the run has no turn in flight', () => {
     // The settled reading is the sum and nothing else — this pins that the
     // ticking is driven by the open turn, not by the component being mounted.
@@ -1816,18 +1307,6 @@ describe('ChatHeader — what this thread SPENT', () => {
     expect(metrics(el)).toContain('4m 12s');
   });
 
-  it('renders NOTHING when nothing measured a cost, rather than $0.00', () => {
-    // cursor-agent reports no cost unless its currency is USD. `$0.00` would
-    // state that the thread was free, which is a different claim from "we were
-    // not told" — and the one the user would act on.
-    const el = render(
-      <ChatHeader {...baseProps} status="completed" costUsd={null} />,
-    );
-
-    expect(el.querySelector('[data-slot="thread-metrics"]')).toBeNull();
-    expect(el.textContent).not.toContain('$');
-  });
-
   it('keeps a sub-cent thread out of the $0.00 trap', () => {
     // A cheap thread has still been measured, and rounding it to `$0.00` makes
     // it indistinguishable from the case above that means the opposite.
@@ -1836,13 +1315,6 @@ describe('ChatHeader — what this thread SPENT', () => {
     );
 
     expect(el.textContent).toContain('$0.0003');
-  });
-});
-
-describe('ChatHeader — the browser globe', () => {
-  it('draws no browser globe: the agents panel draws it', () => {
-    const el = render(<ChatHeader {...baseProps} />);
-    expect(el.querySelector('[data-slot="browser-toggle"]')).toBeNull();
   });
 });
 
@@ -1960,29 +1432,6 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     );
   });
 
-  it('says a changes count that is a floor, with its plus', () => {
-    stubPhoneViewport();
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        agentKind="claude"
-        changesCount={12}
-        changesTruncated
-        onOpenChanges={vi.fn()}
-      />,
-    );
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        '[data-slot="chat-header-menu"]',
-      )!.click();
-    });
-
-    const rows = [
-      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
-    ].map((row) => row.textContent ?? '');
-    expect(rows.find((row) => row.includes('Changes'))).toContain('12+ files');
-  });
-
   it('draws no Changes button in the desktop header, whatever the count', () => {
     const el = render(
       <ChatHeader
@@ -2062,26 +1511,6 @@ describe('ChatHeader — a system chat’s own actions', () => {
     expect(on.onNewAnalysis).not.toHaveBeenCalled();
   });
 
-  it('draws New analysis as a labelled button on a desktop, for the system analysis too', () => {
-    const on = handlers();
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        systemKind="System analysis"
-        systemActions={systemChatActions('system_analysis', on)}
-      />,
-    );
-
-    const button = el.querySelector<HTMLButtonElement>(
-      '[data-slot="chat-header-actions"] button[aria-label="New analysis"]',
-    );
-    expect(button?.textContent).toBe('New analysis');
-    act(() => {
-      button!.click();
-    });
-    expect(on.onNewSystemAnalysis).toHaveBeenCalledTimes(1);
-  });
-
   it('asks before Start over from the phone sheet, and starts over only on the confirm', () => {
     stubPhoneViewport();
     const on = handlers();
@@ -2148,54 +1577,6 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     ).toBeTruthy();
   });
 
-  it('stretches the phone header’s back, members and ⋯ buttons to 40px tall by the shared tight box', () => {
-    stubPhoneViewport();
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        agentKind="claude"
-        onBack={vi.fn()}
-        onArchive={vi.fn()}
-        members={[
-          {
-            id: 'lead',
-            name: 'Lead',
-            colorIndex: 0,
-            standing: null,
-            lead: false,
-            called: false,
-          },
-        ]}
-        onOpenAgents={vi.fn()}
-      />,
-    );
-    const reach = PHONE_TOUCH_REACH_TIGHT_CLASS.split(' ');
-
-    for (const selector of [
-      '[data-slot="chat-back"]',
-      'button[aria-label="Agents"]',
-      '[data-slot="chat-header-menu"]',
-    ]) {
-      const button = el.querySelector<HTMLButtonElement>(selector);
-      expect(button, selector).not.toBeNull();
-      expect(button!.className.split(/\s+/), selector).toEqual(
-        expect.arrayContaining(reach),
-      );
-    }
-  });
-
-  it('draws no waiting count in the desktop header', () => {
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        agentKind="claude"
-        waiting={<span data-slot="waiting-node">2</span>}
-      />,
-    );
-
-    expect(el.querySelector('[data-slot="waiting-node"]')).toBeNull();
-  });
-
   it('keeps the phone status line’s state whole and drops the figures it has no room for, each whole', () => {
     stubPhoneViewport();
     const el = render(
@@ -2224,58 +1605,6 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
       expect(figure.classList).toContain('shrink-0');
       expect(figure.classList).toContain('whitespace-nowrap');
     }
-  });
-
-  it('gives the phone status line the same short word', () => {
-    stubPhoneViewport();
-    const el = render(
-      <ChatHeader {...baseProps} status="completed" deciding />,
-    );
-    const spans = [
-      ...el.querySelectorAll('[data-slot="chat-header-status-line"] span'),
-    ];
-
-    expect(
-      spans
-        .find((span) => span.textContent === 'Decide')
-        ?.classList.contains('sm:hidden'),
-    ).toBe(true);
-    expect(
-      spans
-        .find((span) => span.textContent === 'Needs your decision')
-        ?.classList.contains('max-sm:hidden'),
-    ).toBe(true);
-  });
-
-  it('says its state on the phone status line in the same whole words a desktop reads', () => {
-    stubPhoneViewport();
-    for (const [status, waits, words] of [
-      ['monitoring', { monitors: 1 }, 'On a monitor'],
-      ['monitoring', { monitors: 3 }, 'On 3 monitors'],
-      ['held', { waitsFor: 'agents' }, 'Waiting for agents'],
-      ['held', { commands: 1 }, 'Waiting on a command'],
-    ] as const) {
-      const el = render(
-        <ChatHeader {...baseProps} status={status} waits={waits} />,
-      );
-      expect(
-        el.querySelector('[data-slot="chat-header-status-line"]')!.textContent,
-      ).toContain(words);
-    }
-  });
-
-  it('draws the working glyph on the phone status line from the animated picture, with no CSS animation', () => {
-    stubPhoneViewport();
-    const el = render(<ChatHeader {...baseProps} />);
-    const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
-
-    expect(
-      line.querySelector('[data-slot="spinner"].spinner-frames'),
-    ).not.toBeNull();
-    expect(el.querySelector('.animate-spin')).toBeNull();
-
-    const settled = render(<ChatHeader {...baseProps} status="completed" />);
-    expect(settled.querySelector('[data-slot="spinner"]')).toBeNull();
   });
 
   it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {

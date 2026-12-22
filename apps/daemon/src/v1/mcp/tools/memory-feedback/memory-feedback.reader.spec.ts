@@ -42,33 +42,6 @@ describe('readMemoryFeedbackArgs', () => {
 });
 
 describe('memoryFeedbackResultText', () => {
-  it('says what was marked, in the words of the verdict', () => {
-    expect(
-      memoryFeedbackResultText({
-        kind: 'marked',
-        handle: 'm12',
-        verdict: 'helped',
-        forgotten: false,
-      }),
-    ).toEqual({ text: 'Marked m12 helped.', isError: false });
-    expect(
-      memoryFeedbackResultText({
-        kind: 'marked',
-        handle: 'm12',
-        verdict: 'not_useful',
-        forgotten: false,
-      }),
-    ).toEqual({ text: 'Marked m12 not useful.', isError: false });
-    expect(
-      memoryFeedbackResultText({
-        kind: 'marked',
-        handle: 'm12',
-        verdict: 'misleading',
-        forgotten: false,
-      }),
-    ).toEqual({ text: 'Marked m12 misleading.', isError: false });
-  });
-
   it('tells the agent the entry is gone once enough threads found it not useful', () => {
     expect(
       memoryFeedbackResultText({

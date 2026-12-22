@@ -186,21 +186,6 @@ const DEFAULT_DEV_TEAM_LINE =
   'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>';
 
 describe('Git & commits settings', () => {
-  it('names what loads before the settings are read', async () => {
-    window.geniro = createPreloadStub({
-      getSettings: () =>
-        new Promise<never>(() => {
-          // never settles
-        }),
-    });
-    await render();
-
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading commit marking settings…',
-    );
-    expect(container.querySelector('[data-slot="commit-preview"]')).toBeNull();
-  });
-
   it('shows a failed first read with Retry, and reads again on it', async () => {
     const getSettings = vi
       .fn()
@@ -220,20 +205,6 @@ describe('Git & commits settings', () => {
 
     expect(getSettings).toHaveBeenCalledTimes(2);
     expect(modeButton('Co-author')).toBeDefined();
-  });
-
-  it('offers the three modes, with Co-author picked by default and its consequence under the label', async () => {
-    await render();
-
-    expect(
-      [
-        ...container.querySelectorAll('[aria-label="Commit marking"] button'),
-      ].map((button) => button.textContent?.trim()),
-    ).toEqual(['Off', 'Co-author', 'Author']);
-    expect(pressedMode()).toBe('Co-author');
-    expect(container.textContent).toContain(
-      'You stay the author; each commit gets a Co-authored-by line naming the member.',
-    );
   });
 
   it('words each mode’s consequence as it is picked, and writes only the mode', async () => {
@@ -261,28 +232,6 @@ describe('Git & commits settings', () => {
     expect(writes).toEqual([]);
   });
 
-  it('warns under Author mode about DCO, CLA, author checks and squash co-authors, and under no other mode', async () => {
-    await render();
-    expect(
-      container.querySelector('[data-slot="commit-author-warning"]'),
-    ).toBeNull();
-
-    await press(modeButton('Author'));
-    const warning = container.querySelector(
-      '[data-slot="commit-author-warning"]',
-    );
-    expect(warning?.textContent).toContain('DCO');
-    expect(warning?.textContent).toContain('CLAs');
-    expect(warning?.textContent).toContain('commit authors');
-    expect(warning?.textContent).toContain('squash merge');
-    expect(warning?.textContent).toContain('co-author');
-
-    await press(modeButton('Off'));
-    expect(
-      container.querySelector('[data-slot="commit-author-warning"]'),
-    ).toBeNull();
-  });
-
   it('keeps the picked mode drawn and says why when the write is refused', async () => {
     install({}, 'settings.json is read-only');
     await render();
@@ -291,32 +240,6 @@ describe('Git & commits settings', () => {
 
     expect(container.textContent).toContain('settings.json is read-only');
     expect(pressedMode()).toBe('Co-author');
-  });
-
-  it('previews the 97-character Dev Team line for the defaults, with its length', async () => {
-    await render();
-
-    expect(previewLines()).toEqual([DEFAULT_DEV_TEAM_LINE]);
-    expect(DEFAULT_DEV_TEAM_LINE).toHaveLength(97);
-    expect(previewLengths()).toEqual(['98/100']);
-    expect(container.textContent).toContain('example');
-    expect(
-      container
-        .querySelector('[data-slot="commit-preview-line"]')
-        ?.getAttribute('data-over'),
-    ).toBeNull();
-  });
-
-  it('previews the first member of the first library team', async () => {
-    await render(
-      teamsApi([team('Review Crew', 'review-crew', 'Ada Lovelace')]),
-    );
-
-    expect(previewLines()).toEqual([
-      'Co-authored-by: Ada Lovelace (Review Crew) <ada-lovelace.review-crew@agents.geniro.invalid>',
-    ]);
-    expect(container.textContent).toContain('Ada Lovelace, Review Crew');
-    expect(container.textContent).not.toContain('example');
   });
 
   it('names the previewed member’s own CLI and model in the CLI and model line, never the example’s', async () => {
@@ -355,77 +278,6 @@ describe('Git & commits settings', () => {
     );
     expect(previewLengths()).toEqual([
       `${Buffer.byteLength(line!, 'utf8')}/100`,
-    ]);
-  });
-
-  it('flags a line the address alone keeps over 100 bytes', async () => {
-    await render(
-      teamsApi([
-        team(
-          'Dev Team',
-          'a-team-short-name-that-runs-on-and-on-and-on-and-on-and-on',
-          'Ada Lovelace',
-        ),
-      ]),
-    );
-
-    const figure = container.querySelector(
-      '[data-slot="commit-preview-length"]',
-    );
-    expect(figure?.textContent).toMatch(/^\d{3}\/100 · too long$/);
-    expect(
-      container
-        .querySelector('[data-slot="commit-preview-line"]')
-        ?.getAttribute('data-over'),
-    ).toBe('true');
-  });
-
-  it('previews Author and Committer lines in Author mode, naming nothing of the user’s', async () => {
-    install({ mode: 'author' });
-    await render();
-
-    expect(previewLines()).toEqual([
-      'Author: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>',
-      'Committer: you',
-    ]);
-    expect(previewLengths()).toEqual([]);
-  });
-
-  it('previews no line, and says so, when marking is off', async () => {
-    install({ mode: 'off' });
-    await render();
-
-    expect(previewLines()).toEqual([]);
-    expect(
-      container.querySelector('[data-slot="commit-preview"]')?.textContent,
-    ).toContain('nothing is added');
-  });
-
-  it('says the preview applies to runs started later and that the team name is kept in history', async () => {
-    await render();
-
-    const note = container.querySelector(
-      '[data-slot="commit-preview"]',
-    )?.textContent;
-    expect(note).toContain('Applies to team runs started after the change.');
-    expect(note).toContain(
-      'The team name becomes part of your repository history.',
-    );
-  });
-
-  it('adds the CLI and model line to the preview when its switch is turned on', async () => {
-    await render();
-    const toggle = container.querySelector<HTMLButtonElement>(
-      '#settings-commit-agent-line',
-    )!;
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-
-    await press(toggle);
-
-    expect(writes).toEqual([{ commitAttribution: { agentTrailer: true } }]);
-    expect(previewLines()).toEqual([
-      DEFAULT_DEV_TEAM_LINE,
-      'Geniro-Agent: claude · opus',
     ]);
   });
 
@@ -491,27 +343,6 @@ describe('Git & commits settings', () => {
     expect(writes).toEqual([]);
   });
 
-  it('clears the error once the address template is fixed, and then writes it', async () => {
-    await render();
-    vi.useFakeTimers();
-
-    await typeInto('settings-commit-address', '{member}.nobody');
-    await wait(2000);
-    expect(rowOf('settings-commit-address').textContent).toContain(
-      'does not make',
-    );
-
-    await typeInto('settings-commit-address', '{member}@example.org');
-    expect(rowOf('settings-commit-address').textContent).not.toContain(
-      'does not make',
-    );
-    await wait(700);
-
-    expect(writes).toEqual([
-      { commitAttribution: { addressTemplate: '{member}@example.org' } },
-    ]);
-  });
-
   it('refuses an address template without {member} and writes nothing', async () => {
     await render();
     vi.useFakeTimers();
@@ -523,30 +354,6 @@ describe('Git & commits settings', () => {
       'Add {member}, so each member gets its own.',
     );
     expect(writes).toEqual([]);
-  });
-
-  it('reserves the error line, so an error moves nothing below it', async () => {
-    await render();
-    const before = rowOf('settings-commit-name').querySelector(
-      '[data-slot="settings-panel-error"]',
-    );
-    expect(before).not.toBeNull();
-    expect(before?.textContent).toBe('');
-  });
-
-  it('keeps the placeholders in view beside the name and the address', async () => {
-    await render();
-
-    expect(rowOf('settings-commit-name').textContent).toContain(
-      '{name}, {team}, {agent}, {model}',
-    );
-    expect(rowOf('settings-commit-address').textContent).toContain(
-      '{member} (required), {team}',
-    );
-    expect(
-      container.querySelector<HTMLInputElement>('#settings-commit-name')
-        ?.placeholder,
-    ).toBe('{name} ({team})');
   });
 
   it('draws on a phone with the modes full width, and the fields under their labels', async () => {

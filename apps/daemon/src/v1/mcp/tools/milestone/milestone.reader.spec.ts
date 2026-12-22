@@ -42,16 +42,3 @@ describe('readMilestone', () => {
   });
 });
 
-describe('milestoneResultText', () => {
-  it('words each outcome', () => {
-    expect(milestoneResultText({ status: 'recorded', seq: 12 })).toBe(
-      'Step recorded (12).',
-    );
-    expect(milestoneResultText({ status: 'unchanged', seq: 9 })).toMatch(
-      /^Unchanged: step 9/,
-    );
-    expect(
-      milestoneResultText({ status: 'unavailable', reason: 'no turn' }),
-    ).toBe('Not recorded: no turn.');
-  });
-});

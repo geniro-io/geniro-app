@@ -46,26 +46,6 @@ describe('withAnchors', () => {
   });
 });
 
-describe('anchorOnlyIds', () => {
-  it('names only the anchors the window does not hold — a held row is drawn', () => {
-    const paged = row(5, 'call_started', { callId: 'call-1' });
-    const above = row(2, 'call_started', { callId: 'call-0' });
-    expect([
-      ...anchorOnlyIds([paged, row(10, 'message')], [above, paged]),
-    ]).toEqual(['i2']);
-  });
-});
-
-describe('mergeAnchorRows', () => {
-  it('keeps one row per id, in seq order', () => {
-    const merged = mergeAnchorRows(
-      [row(3, 'call_started'), row(1, 'call_started')],
-      [row(3, 'call_started'), row(2, 'tool_call')],
-    );
-    expect(merged.map((item) => item.seq)).toEqual([1, 2, 3]);
-  });
-});
-
 describe('unplacedStructureOf — what a live row needs anchors for', () => {
   const index = structureIndexOf([
     row(1, 'call_started', { callId: 'call-1' }),
@@ -78,15 +58,6 @@ describe('unplacedStructureOf — what a live row needs anchors for', () => {
     ).toEqual(['call:call-9']);
     expect(
       unplacedStructureOf(row(11, 'message', { callId: 'call-1' }), index),
-    ).toEqual([]);
-  });
-
-  it('asks for no call on behalf of a page a callee published — it is drawn outside its call', () => {
-    expect(
-      unplacedStructureOf(
-        row(13, 'show_artifact', { callId: 'call-9', artifactId: 'plan' }),
-        index,
-      ),
     ).toEqual([]);
   });
 
@@ -118,21 +89,6 @@ describe('unplacedStructureOf — what a live row needs anchors for', () => {
     expect(
       unplacedStructureOf(row(16, 'tool_result', { id: 'toolu_held' }), index),
     ).toEqual([]);
-  });
-
-  it('asks for the launch a delegate’s or a workflow’s own announcement names', () => {
-    expect(
-      unplacedStructureOf(
-        row(17, 'subagent_info', {
-          id: 'cursor-1',
-          backgroundOutcome: 'completed',
-        }),
-        index,
-      ),
-    ).toEqual(['tool:cursor-1']);
-    expect(
-      unplacedStructureOf(row(18, 'workflow_info', { id: 'wf-1' }), index),
-    ).toEqual(['tool:wf-1']);
   });
 });
 

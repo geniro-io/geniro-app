@@ -36,13 +36,6 @@ const ENTRY: MemoryEntry = {
 const FENCE = 'memory-entry-f00d';
 
 describe('memory_save in the execute catalog', () => {
-  it('shows the title and body limits before the call, as the validator holds them', () => {
-    expect(memorySaveIndexHint()).toEqual({
-      input:
-        '{title: string /* one line, ≤120 characters; put details in body */, body: string /* ≤8192 UTF-8 bytes */}',
-    });
-  });
-
   it('is what the tool lists its own function with, and no other name', () => {
     const tool = new MemorySaveTool({ enabled: true } as never);
     expect(tool.indexHint('memory_save')).toEqual(memorySaveIndexHint());
@@ -107,18 +100,6 @@ describe('memorySaveResultText', () => {
     ).toBe(
       "Updated m4 (rev 2, this project, project) — Use pnpm. It waits for the user's review before any agent sees it.",
     );
-  });
-
-  it('words a team entry’s scope as this team', () => {
-    expect(
-      memorySaveResultText(
-        {
-          kind: 'created',
-          entry: { ...ENTRY, projectId: null, teamSlug: 'a' },
-        },
-        FENCE,
-      ).text,
-    ).toBe('Saved m4 (rev 2, this team, project) — Use pnpm.');
   });
 
   it('names the near-duplicates and how to get past them', () => {

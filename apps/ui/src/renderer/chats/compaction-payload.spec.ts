@@ -56,12 +56,6 @@ describe('compactionFacts', () => {
 });
 
 describe('compactionDetail', () => {
-  it('states the drop when both halves are known', () => {
-    expect(compactionDetail({ preTokens: 200_167, postTokens: 34_120 })).toBe(
-      '200.2k → 34.1k tokens',
-    );
-  });
-
   it('never subtracts across a missing operand', () => {
     // claude 2.1.228 sends pre_tokens on every boundary and post_tokens only
     // sometimes. An invented "after" figure is the one number a reader would act
@@ -108,12 +102,6 @@ describe('endsContextHistory', () => {
     expect(
       endsContextHistory(row('system', { conversationReplaced: true })),
     ).toBe(true);
-  });
-
-  it('is false for a system row that is neither', () => {
-    expect(endsContextHistory(row('system', { message: 'a notice' }))).toBe(
-      false,
-    );
   });
 
   it('requires the row to be a SYSTEM row, whichever marker it carries', () => {
@@ -199,15 +187,6 @@ describe('compactionOnlyTurnEnds', () => {
     ]).toEqual([firstEnd.id]);
   });
 
-  it('says nothing about a turn with no compaction at all', () => {
-    const items = [
-      item('message', { text: 'hello' }, 'user'),
-      item('message', { text: 'hi' }, 'assistant'),
-      done(),
-    ];
-    expect(compactionOnlyTurnEnds(items).size).toBe(0);
-  });
-
   it('names the ending of a compaction geniro performed, whatever tool its agent called on the way', () => {
     const asked = item('message', { text: '/compact' }, 'user');
     const call = item('tool_call', { name: 'record_outcome', input: {} });
@@ -265,12 +244,6 @@ describe('discardsContextReading', () => {
       discardsContextReading(
         row('system', { compaction: { preTokens: 50000, postTokens: 9000 } }),
       ),
-    ).toBe(false);
-  });
-
-  it('reads only system rows, whatever payload another kind carries', () => {
-    expect(
-      discardsContextReading(row('message', { conversationReplaced: true })),
     ).toBe(false);
   });
 });

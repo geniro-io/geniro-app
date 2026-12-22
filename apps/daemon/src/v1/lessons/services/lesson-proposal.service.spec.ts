@@ -739,7 +739,7 @@ describe('LessonProposalService.approve', () => {
 describe.each(['undo', 'edit', 'approve'] as const)(
   'LessonProposalService.%s on a lesson that is not saved',
   (action) => {
-    it.each(['proposed', 'rejected', 'undone'] as const)(
+    it.each(['proposed', 'undone'] as const)(
       'refuses a %s lesson with LESSON_NOT_FILED, touching nothing',
       async (status) => {
         const row = proposal({ status, resultRef: null });

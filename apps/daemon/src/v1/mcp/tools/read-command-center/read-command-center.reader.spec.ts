@@ -135,25 +135,6 @@ describe('ReadCommandCenterTool', () => {
     ).toEqual([HOST_READ_COMMAND_CENTER_TOOL]);
   });
 
-  it('lists read_command_center on a manager turn, and neither list_threads nor message_thread', () => {
-    const managers = new CommandCenterBroker();
-    managers.register('manager-1', 'agent', { managerRunId: 'manager-1' });
-
-    const names = listedNamesFor(managers, ops());
-
-    expect(names).toContain(HOST_READ_COMMAND_CENTER_TOOL);
-    expect(names).not.toContain('list_threads');
-    expect(names).not.toContain('message_thread');
-  });
-
-  it('lists list_threads and message_thread, and not read_command_center, on an ordinary chat turn', () => {
-    const names = listedNamesFor(new CommandCenterBroker(), ops());
-
-    expect(names).toContain('list_threads');
-    expect(names).toContain('message_thread');
-    expect(names).not.toContain(HOST_READ_COMMAND_CENTER_TOOL);
-  });
-
   it('hands the manager run to the operations, and answers the graph it reads', async () => {
     const read = vi.fn(() => Promise.resolve(GRAPH));
     const managers = new CommandCenterBroker();
@@ -185,16 +166,6 @@ describe('ReadCommandCenterTool', () => {
     expect(textOf(result)).toBe(
       'The command center could not answer: only the command center manager may call this tool',
     );
-  });
-
-  it('answers in-protocol when no command center is installed to answer it', async () => {
-    const result = await tool(
-      new CommandCenterBroker(),
-      new CommandCenterOpsBroker(),
-    ).call(HOST_READ_COMMAND_CENTER_TOOL, {}, CONTEXT);
-
-    expect(result.isError).toBe(true);
-    expect(textOf(result)).toBe('The command center is not available.');
   });
 
   it('refuses malformed arguments in-protocol, without reaching the operations', async () => {

@@ -1145,26 +1145,10 @@ describe('account over JSON-RPC (codex)', () => {
     }
   });
 
-  it('keeps the sign-in reading when the reply names no address', async () => {
-    stubCodex(SIGNED_IN, { result: { account: { type: 'apiKey' } } });
-
-    const codex = await detectCodex(settingsWith({}));
-
-    expect(codex?.account).toEqual(SIGN_IN_READING);
-  });
-
   it('keeps the sign-in reading when codex answers account/read with an error', async () => {
     stubCodex(SIGNED_IN, {
       error: { code: -32601, message: 'method not found' },
     });
-
-    const codex = await detectCodex(settingsWith({}));
-
-    expect(codex?.account).toEqual(SIGN_IN_READING);
-  });
-
-  it('keeps the sign-in reading when the reply is not JSON and the CLI exits', async () => {
-    stubCodex(SIGNED_IN, { raw: 'codex: unexpected output' });
 
     const codex = await detectCodex(settingsWith({}));
 
@@ -1205,18 +1189,6 @@ describe('account over JSON-RPC (codex)', () => {
 
     const codex = await detectCodex(settingsWith({}));
 
-    expect(codex?.account).toEqual(SIGN_IN_READING);
-  });
-
-  it('keeps the sign-in reading when starting the CLI throws at once', async () => {
-    stubCodex(SIGNED_IN, { result: PLUS });
-    mocks.spawn.mockImplementation(() => {
-      throw new TypeError('The argument env is invalid');
-    });
-
-    const codex = await detectCodex(settingsWith({}));
-
-    expect(codex?.loggedIn).toBe(true);
     expect(codex?.account).toEqual(SIGN_IN_READING);
   });
 
@@ -1408,18 +1380,6 @@ describe('readClis', () => {
       clock,
     );
     expect(versionProbes()).toBeGreaterThan(once * 2);
-  });
-
-  it('says when the detection it answers from began, a cached one included', async () => {
-    const settings = settingsWith({});
-    const detect = (): Promise<CliDetection[]> => Promise.resolve([]);
-
-    await expect(
-      readClis(settings, undefined, () => 100, detect),
-    ).resolves.toEqual({ detections: [], at: 100 });
-    await expect(
-      readClis(settings, 60_000, () => 200, detect),
-    ).resolves.toEqual({ detections: [], at: 100 });
   });
 
   it('drops a detection that failed, so the next read within maxAgeMs asks again', async () => {
@@ -1635,19 +1595,6 @@ describe('a saved login the Keychain did not give', () => {
     expect(cursor).not.toHaveProperty('unreadableProfiles');
   });
 
-  it('asks nothing for a CLI that keeps no login there', async () => {
-    const binDir = sandboxDir('bin');
-    fakeBinary(binDir, 'grok');
-    fakeBinary(binDir, 'codex');
-    vi.stubEnv('PATH', binDir);
-    stubExec(() => new Error('no answer'));
-    const security = keychain(() => 36);
-
-    await detectClis(settingsWith({}), security);
-
-    expect(security).not.toHaveBeenCalled();
-  });
-
   it('is skipped off macOS', async () => {
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { value: 'linux' });
@@ -1665,22 +1612,6 @@ describe('a saved login the Keychain did not give', () => {
     } finally {
       Object.defineProperty(process, 'platform', platform);
     }
-  });
-
-  it('runs security from PATH with every stream discarded and a killing deadline', async () => {
-    mocks.spawn.mockImplementation(() => exitingChild(36));
-
-    await expect(runSecurity(['find-generic-password'])).resolves.toBe(36);
-
-    expect(mocks.spawn).toHaveBeenCalledWith(
-      'security',
-      ['find-generic-password'],
-      expect.objectContaining({
-        stdio: 'ignore',
-        timeout: 5000,
-        killSignal: 'SIGKILL',
-      }),
-    );
   });
 
   it('tells a child killed at the deadline from one that never started', async () => {

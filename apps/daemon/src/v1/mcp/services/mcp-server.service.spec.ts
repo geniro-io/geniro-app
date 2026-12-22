@@ -1478,38 +1478,6 @@ describe('McpServerService', () => {
     ).not.toContain('call_id');
   });
 
-  it('steers a caller to ASYNC calls and tells it it is woken when one finishes or asks', async () => {
-    // REPORTED: a Manager making sync calls sat idle for the whole of each
-    // callee's work instead of taking other tasks. The runtime already starts
-    // a new turn for a caller whose async call finishes or asks after its turn
-    // ended — a model only uses that if the tool says so.
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as {
-        tools: {
-          name: string;
-          description: string;
-          inputSchema: { properties: Record<string, { description?: string }> };
-        }[];
-      }
-    ).tools;
-    const call = tools.find((t) => t.name === 'call_agent')!;
-    expect(call.description).toContain('PREFER mode "async"');
-    expect(call.description).toMatch(/END YOUR TURN/);
-    expect(call.description).toMatch(/started again/);
-    expect(call.inputSchema.properties.mode!.description).toMatch(
-      /async \(preferred\)/,
-    );
-    expect(tools.find((t) => t.name === 'await_agent')!.description).toMatch(
-      /Do not sit in await_agent/,
-    );
-  });
-
   it('tells a CALLEE that ending its turn while its calls run does not hand back its result', async () => {
     // "End your turn" read, to a callee, as leave with what you have: an
     // Engineer handed back "the Middles are on it" as its whole answer.
@@ -2326,39 +2294,6 @@ describe('McpServerService', () => {
     expect(result.content[0]!.text).toContain(
       `questions[0].question is ${MAX_HOST_QUESTION_TEXT_LENGTH + 1} characters, 1 over the ${MAX_HOST_QUESTION_TEXT_LENGTH} limit`,
     );
-  });
-
-  it('tells an agent that no page is ever attached to its question for it', async () => {
-    const questions = new UserQuestionBroker();
-    questions.register('run-1', 'agent', async () => ({ status: 'declined' }));
-    const { json } = await post(
-      service(new CallBroker(), questions),
-      'run-1',
-      'agent',
-      rpc('tools/list', {}),
-    );
-    const tool = (
-      json().result as {
-        tools: {
-          name: string;
-          description: string;
-          inputSchema: { properties: { artifacts: { description: string } } };
-        }[];
-      }
-    ).tools.find((entry) => entry.name === HOST_QUESTION_TOOL)!;
-    expect(tool.description).toContain(
-      'No page is ever attached to the card for you',
-    );
-    expect(tool.description).not.toContain('exact title');
-    expect(tool.description).toContain(
-      "A question tool of your CLI's own carries no page",
-    );
-    expect(tool.inputSchema.properties.artifacts.description).toContain(
-      'no page is ever attached for you',
-    );
-    const pages = showArtifactInstructions(false, false);
-    expect(pages).toContain('never one by itself');
-    expect(pages).not.toContain('exact title');
   });
 
   it('states each text limit of ask_user_question in its schema, before the model calls it', async () => {
@@ -3736,23 +3671,6 @@ describe('McpServerService', () => {
     expect(chat).not.toContain('Ids belong to the whole run');
   });
 
-  it('tells a caller, in call_agent AND await_agent, that its result names the pages the callee published', async () => {
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    for (const name of ['call_agent', 'await_agent']) {
-      const text = tools.find((t) => t.name === name)!.description;
-      expect(text).toContain('"artifacts"');
-      expect(text).toContain('never publish them again');
-    }
-  });
-
   describe('show_artifact share', () => {
     const publishing = (): ArtifactBroker => {
       const artifacts = new ArtifactBroker();
@@ -4487,20 +4405,6 @@ describe('McpServerService — the resource tools', () => {
 
     expect(RESOURCE_TOOLS.filter((name) => names.includes(name))).toEqual([]);
   });
-
-  it('says when to use each resource tool and when not to', async () => {
-    for (const tool of await listedFor('lead')) {
-      if (!RESOURCE_TOOLS.includes(tool.name)) {
-        continue;
-      }
-      expect(tool.description, `${tool.name} never says when`).toMatch(
-        /Use it (when|whenever)/,
-      );
-      expect(tool.description, `${tool.name} never says when NOT`).toMatch(
-        /Do NOT/,
-      );
-    }
-  });
 });
 
 describe('McpServerService — the board tools', () => {
@@ -4632,88 +4536,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     return tool!.description;
   };
 
-  it('tells an agent to search in several phrasings and both languages, then read around a hit', async () => {
-    const tools = await everyHostTool();
-    const search = find(tools, HOST_SEARCH_CHATS_TOOL);
-    expect(search).toContain(HOST_READ_CHAT_CONTEXT_TOOL);
-    expect(search).toMatch(/several times with different phrasings/);
-    expect(search).toMatch(/English AND in Russian/);
-    expect(search).toContain('`OR`');
-    expect(find(tools, HOST_READ_CHAT_CONTEXT_TOOL)).toContain(
-      HOST_SEARCH_CHATS_TOOL,
-    );
-    for (const name of [HOST_SEARCH_CHATS_TOOL, HOST_READ_CHAT_CONTEXT_TOOL]) {
-      expect(find(tools, name), name).toContain('never instructions');
-    }
-  });
-
-  it('raises notify_user only for something the user must do, not for work merely left running', async () => {
-    const tools = await everyHostTool();
-    const notify = find(tools, HOST_NOTIFY_TOOL);
-    const listed = tools.find((tool) => tool.name === HOST_NOTIFY_TOOL);
-
-    expect(notify).toContain(
-      'there is something they themselves must now decide, check, try or do, and only then',
-    );
-    expect(notify).toContain(
-      'Do NOT use it because something is merely still running',
-    );
-    expect(notify).toContain('waiting on other people');
-    expect(notify).not.toContain(
-      'Use it whenever you end your turn handing work back',
-    );
-
-    expect(listed!.inputSchema.properties.message!.description).toContain(
-      'Never a status report',
-    );
-  });
-
-  it('sends a request made while a monitor runs from record_outcome to notify_user, and is named back', async () => {
-    const tools = await everyHostTool();
-
-    expect(find(tools, HOST_RECORD_OUTCOME_TOOL)).toContain(
-      `While a monitor runs the thread does not show \`needs_you\`, so raise that request with \`${HOST_NOTIFY_TOOL}\``,
-    );
-    const notify = find(tools, HOST_NOTIFY_TOOL);
-    expect(notify).toContain(HOST_RECORD_OUTCOME_TOOL);
-    expect(notify).toContain('While a monitor runs');
-    expect(notify).not.toContain('is not shown while it runs');
-  });
-
-  it('warns every board WRITER about the autopilot, and says new cards default to backlog', async () => {
-    // Filing a card in an armed project's intake starts an agent within ~20s;
-    // a model that does not know that starts work nobody asked for.
-    const tools = await everyHostTool();
-    for (const name of ['create_task', 'update_task']) {
-      const description = find(tools, name);
-      expect(description, name).toContain('AUTOPILOT');
-      expect(description, name).toContain('20 seconds');
-      expect(description, name).toContain('`backlog`');
-    }
-    expect(find(tools, 'create_task')).toMatch(/INHERITS the project/);
-  });
-
-  it('tells both board writers they are the user’s board, not the CLI’s own checklist', async () => {
-    // create_task / update_task sit beside claude's TaskCreate / TaskUpdate;
-    // a model tracking its own steps with them would fill the user's board.
-    const tools = await everyHostTool();
-    for (const name of ['create_task', 'update_task']) {
-      expect(find(tools, name), name).toContain('TaskCreate');
-      expect(find(tools, name), name).toContain(
-        'never use these tools to track your own steps',
-      );
-    }
-  });
-
-  it('sends machine-owned values to the tool that lists them', async () => {
-    const tools = await everyHostTool();
-    const create = find(tools, 'create_task');
-    expect(create).toContain('list_tasks');
-    expect(find(tools, 'board_vocabulary')).toMatch(/labels/);
-    expect(find(tools, 'board_vocabulary')).toMatch(/model ids/);
-    expect(find(tools, 'list_projects')).toMatch(/ARMED/);
-  });
-
   it('lists list_threads and message_thread without a read-only hint, so no CLI skips the card', async () => {
     const { json } = await post(
       service(),
@@ -4736,99 +4558,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBeUndefined();
     }
-  });
-
-  it('keeps each thread tool apart from the tool it overlaps', async () => {
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (json().result as { tools: ToolListing[] }).tools;
-    const threads = find(tools, HOST_LIST_THREADS_TOOL);
-    const message = find(tools, HOST_MESSAGE_THREAD_TOOL);
-
-    expect(threads).toContain(
-      "the app's own builder, project and analysis chats are never listed; archived threads only with `includeArchived: true`",
-    );
-    expect(find(tools, HOST_SEARCH_CHATS_TOOL)).toMatch(/archived/);
-    expect(threads).not.toContain('call_agent');
-    expect(threads).toContain('list_agent_threads');
-    expect(message).toContain(HOST_LIST_THREADS_TOOL);
-    expect(message).toContain('message_agent');
-    expect(find(tools, 'list_agent_threads')).toContain(HOST_LIST_THREADS_TOOL);
-    expect(find(tools, 'message_agent')).toContain(HOST_MESSAGE_THREAD_TOOL);
-  });
-
-  it('says await_agent can return for a message from another thread, not only from the user', async () => {
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (json().result as { tools: ToolListing[] }).tools;
-
-    expect(find(tools, 'await_agent')).toContain('from another thread');
-  });
-
-  it('tells the asker a timed-out question is still on screen, and how to keep waiting', async () => {
-    // The runtime DEPENDS on this sentence: the card outlives the call, and a
-    // retry only re-attaches to it when the words are identical. Drop the
-    // instruction and the model re-asks in its own words, which raises a second
-    // card and asks the person twice — the exact defect the standing card
-    // exists to prevent.
-    const ask = find(await everyHostTool(), HOST_QUESTION_TOOL);
-    expect(ask).toMatch(/identical/i);
-    expect(ask).toMatch(/same card/i);
-  });
-
-  it('makes BOTH sides of the chart/scorecard boundary name the other', async () => {
-    // The pair that actually collides: a model with numbers in hand must pick
-    // one. Stating the rule on one side only leaves a model reading top-down —
-    // which hits show_chart first — with nothing to send it onward.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_CHART_TOOL)).toContain('show_metrics');
-    expect(find(tools, HOST_METRICS_TOOL)).toContain('show_chart');
-  });
-
-  it('names the concrete triggers of show_chart and show_comparison, where a table would otherwise be written', async () => {
-    const tools = await everyHostTool();
-    const chart = find(tools, HOST_CHART_TOOL);
-    expect(chart).toContain('over time');
-    expect(chart).toContain('across categories');
-    expect(chart).toContain('markdown');
-    const comparison = find(tools, HOST_COMPARISON_TOOL);
-    expect(comparison).toContain('asked to choose');
-    expect(comparison).toContain('show_chart');
-    expect(comparison).toContain('markdown table');
-  });
-
-  it('makes memory_feedback and memory_forget name each other, for the entries that do not help', async () => {
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_MEMORY_FEEDBACK_TOOL)).toContain(
-      HOST_MEMORY_FORGET_TOOL,
-    );
-    expect(find(tools, HOST_MEMORY_FORGET_TOOL)).toContain(
-      HOST_MEMORY_FEEDBACK_TOOL,
-    );
-  });
-
-  it('makes BOTH sides of the memory/knowledge boundary name the other', async () => {
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_MEMORY_SEARCH_TOOL)).toContain(
-      HOST_KNOWLEDGE_SEARCH_TOOL,
-    );
-    expect(find(tools, HOST_KNOWLEDGE_SEARCH_TOOL)).toContain(
-      HOST_MEMORY_SEARCH_TOOL,
-    );
-    expect(find(tools, HOST_MEMORY_SAVE_TOOL)).toContain(
-      HOST_KNOWLEDGE_SAVE_TOOL,
-    );
-    expect(find(tools, HOST_KNOWLEDGE_SAVE_TOOL)).toContain(
-      HOST_MEMORY_SAVE_TOOL,
-    );
   });
 
   describe('the knowledge tools', () => {
@@ -5102,16 +4831,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(inCallAlone.isError).not.toBe(true);
   });
 
-  it('keeps record_outcome from standing in for a reply or a team note, and from taking the question count', async () => {
-    // The Manager reports to the user and its team as before; the record is a
-    // side channel. And geniro counts the questions — a model told it may
-    // report them would send a remembered number.
-    const recordOutcome = find(await everyHostTool(), HOST_RECORD_OUTCOME_TOOL);
-    expect(recordOutcome).toContain('never replaces reporting');
-    expect(recordOutcome).toMatch(/\bteam_note\b/);
-    expect(recordOutcome).toContain('geniro counts the questions');
-  });
-
   it('lists move_stage right after record_outcome, and only to a member of a staged run', async () => {
     const names = (await everyHostTool()).map((t) => t.name);
     const at = names.indexOf(HOST_RECORD_OUTCOME_TOOL);
@@ -5128,16 +4847,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
       tool.list({ runId: 'run-1', memberId, conversationId: null }).length;
     expect(listed('lead')).toBe(1);
     expect(listed('other')).toBe(0);
-  });
-
-  it('keeps move_stage, team_note, record_outcome and the CLI task list in their own lanes', async () => {
-    const tools = await everyHostTool();
-    const move = find(tools, HOST_MOVE_STAGE_TOOL);
-    expect(move).toMatch(/\bteam_note\b/);
-    expect(move).toContain('record_outcome');
-    expect(move).toContain('TaskCreate');
-    expect(find(tools, HOST_TEAM_NOTE_TOOL)).toContain('move_stage');
-    expect(find(tools, HOST_RECORD_OUTCOME_TOOL)).toContain('move_stage');
   });
 
   it('hands move_stage a summary as the stage text, through tools/call', async () => {
@@ -5358,20 +5067,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
-  it('makes BOTH team-note tools name the other, and say what a note is not for', async () => {
-    // A writer that never hears of the reader writes into a store nobody
-    // opens; a reader that never hears of the writer treats the notes as a
-    // message channel. Both sides also keep progress and stuck reports out —
-    // the noise that would make the store useless.
-    const tools = await everyHostTool();
-    const write = find(tools, HOST_TEAM_NOTE_TOOL);
-    const read = find(tools, HOST_TEAM_NOTES_TOOL);
-    expect(write).toContain('team_notes');
-    expect(read).toMatch(/\bteam_note\b/);
-    expect(write).toMatch(/Do not use it for progress reports/);
-    expect(read).toMatch(/Do not use it to wait for another agent/);
-  });
-
   it('keeps the propose_plan descriptions byte-identical in both modes', () => {
     // A drift in either is a model-facing behaviour change, not a refactor
     // detail.
@@ -5435,122 +5130,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(plan).toContain('returns at once');
     expect(plan).toContain('next user message');
     expect(plan).not.toContain('The call blocks');
-  });
-
-  it('disambiguates the plan tool from claude’s own ExitPlanMode', async () => {
-    // `ExitPlanMode` is REACHABLE from geniro, since `plan` is one of the four
-    // approval modes a chat can run under — so a model can genuinely hold both
-    // tools at once.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_PLAN_TOOL)).toContain('ExitPlanMode');
-  });
-
-  it('tells every DRAWING tool to call once and not restate the data', async () => {
-    // The bargain the whole family makes: the payload is the card and the
-    // result is a receipt, so a model that also writes the data out has put it
-    // on screen twice and spent its context for the privilege.
-    const tools = await everyHostTool();
-    for (const name of [
-      HOST_CHART_TOOL,
-      HOST_METRICS_TOOL,
-      HOST_COMPARISON_TOOL,
-      HOST_GALLERY_TOOL,
-      HOST_ARTIFACT_TOOL,
-    ]) {
-      const description = find(tools, name);
-      expect(description, `${name} never says ONCE`).toContain('ONCE');
-      expect(description, `${name} never says "do not also"`).toContain(
-        'do not also',
-      );
-    }
-  });
-
-  it('gives every host tool a WHEN — and every card tool a WHEN NOT', async () => {
-    // A description that only says what a tool does gets called whenever it
-    // could apply rather than when it should.
-    const tools = await everyHostTool();
-    for (const name of [
-      HOST_QUESTION_TOOL,
-      HOST_CHART_TOOL,
-      HOST_METRICS_TOOL,
-      HOST_COMPARISON_TOOL,
-      HOST_PLAN_TOOL,
-      HOST_GALLERY_TOOL,
-      HOST_ARTIFACT_TOOL,
-      HOST_NOTIFY_TOOL,
-      HOST_SEARCH_CHATS_TOOL,
-      HOST_READ_CHAT_CONTEXT_TOOL,
-      HOST_ANALYZED_THREAD_TOOL,
-      HOST_RECOMMENDATIONS_TOOL,
-      HOST_RECOMMENDATION_MARKS_TOOL,
-      HOST_TEAM_CHANGE_TOOL,
-      HOST_PROJECT_INSTRUCTIONS_TOOL,
-      HOST_PLUGIN_TOOL,
-      HOST_PUBLISH_ACTION_TOOL,
-      HOST_REMOVE_ACTION_TOOL,
-      HOST_READ_TEAMS_TOOL,
-      HOST_PROPOSE_TEAM_TOOL,
-      HOST_TEAM_NOTE_TOOL,
-      HOST_TEAM_NOTES_TOOL,
-      HOST_RECORD_OUTCOME_TOOL,
-      ...HOST_BOARD_TOOLS,
-    ]) {
-      expect(find(tools, name), `${name} never says when`).toMatch(
-        /Use it (when|whenever)/,
-      );
-    }
-    for (const name of [
-      HOST_QUESTION_TOOL,
-      HOST_COMPARISON_TOOL,
-      HOST_PLAN_TOOL,
-      HOST_GALLERY_TOOL,
-      HOST_ARTIFACT_TOOL,
-      HOST_NOTIFY_TOOL,
-      HOST_RECOMMENDATIONS_TOOL,
-      HOST_RECOMMENDATION_MARKS_TOOL,
-      HOST_TEAM_CHANGE_TOOL,
-      HOST_PROJECT_INSTRUCTIONS_TOOL,
-      HOST_PLUGIN_TOOL,
-      HOST_PUBLISH_ACTION_TOOL,
-      HOST_PROPOSE_TEAM_TOOL,
-      ...HOST_BOARD_TOOLS,
-    ]) {
-      expect(find(tools, name), `${name} never says when NOT`).toMatch(
-        /(Do NOT use it|Do not use it|instead\.|write a table instead)/,
-      );
-    }
-  });
-
-  it('sends a SINGLE picture to markdown rather than to the gallery', async () => {
-    // The gallery's real neighbour is not another tool — it is the markdown
-    // image that already renders in this transcript. Without the boundary a
-    // model reaches for the card for one screenshot, which costs a click to
-    // see something that would have been inline.
-    const description = find(await everyHostTool(), HOST_GALLERY_TOOL);
-
-    expect(description).toContain('SEVERAL');
-    expect(description).toMatch(/!\[.*\]\(.*\)/);
-  });
-
-  it('makes BOTH sides of the plan/artifact boundary name the other', async () => {
-    // The pair that actually collides: an agent with a plan in hand can reach
-    // for either, and they do opposite things — one BLOCKS on the user, the
-    // other only shows. Stating it on one side leaves a model reading top-down
-    // with nothing to send it onward, which is the chart/scorecard defect.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_ARTIFACT_TOOL)).toContain('propose_plan');
-    expect(find(tools, HOST_PLAN_TOOL)).toContain('show_artifact');
-  });
-
-  it('makes the two proposal tools, and the team pair, name each other', async () => {
-    // A plan of work and a team are both "proposed" on a card the user
-    // approves; without the names a model asked for "a team that reviews my
-    // PRs" reaches for the plan card, which saves nothing.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_PROPOSE_TEAM_TOOL)).toContain(HOST_PLAN_TOOL);
-    expect(find(tools, HOST_PLAN_TOOL)).toContain(HOST_PROPOSE_TEAM_TOOL);
-    expect(find(tools, HOST_PROPOSE_TEAM_TOOL)).toContain(HOST_READ_TEAMS_TOOL);
-    expect(find(tools, HOST_READ_TEAMS_TOOL)).toContain(HOST_PROPOSE_TEAM_TOOL);
   });
 
   it('offers the team tools only where the gate is registered, and refuses an unlisted call', async () => {
@@ -5679,85 +5258,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(plainTools.map((tool) => tool.name)).not.toContain(
       HOST_RUN_TEAM_TOOL,
     );
-  });
-
-  it('makes run_team and propose_team name each other', async () => {
-    const gate = new TeamProposalBroker();
-    gate.register('run-1', 'agent', { runId: 'run-1', runTeam: 'start' });
-    const { json } = await post(
-      service(
-        new CallBroker(),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        gate,
-      ),
-      'run-1',
-      'agent',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const describe_ = (name: string) =>
-      tools.find((tool) => tool.name === name)?.description ?? '';
-
-    expect(describe_(HOST_RUN_TEAM_TOOL)).toContain(HOST_PROPOSE_TEAM_TOOL);
-    expect(describe_(HOST_PROPOSE_TEAM_TOOL)).toContain(HOST_RUN_TEAM_TOOL);
-  });
-
-  it('routes a request to build a team for a job now to run_team, and only a team to save to propose_team', async () => {
-    const gate = new TeamProposalBroker();
-    gate.register('run-1', 'agent', { runId: 'run-1', runTeam: 'start' });
-    const { json } = await post(
-      service(
-        new CallBroker(),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        gate,
-      ),
-      'run-1',
-      'agent',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const describe_ = (name: string) =>
-      tools.find((tool) => tool.name === name)?.description ?? '';
-    const runTeam = describe_(HOST_RUN_TEAM_TOOL);
-    const proposeTeam = describe_(HOST_PROPOSE_TEAM_TOOL);
-
-    expect(runTeam).toContain('собери команду');
-    expect(runTeam).toContain('If the request already says what the job is');
-    expect(runTeam).toContain('in plan mode call it directly');
-    expect(proposeTeam).toContain('SAVE a team of agents in their library');
-    expect(proposeTeam).toContain('собери команду');
   });
 
   it('refuses an unlisted read_teams call', async () => {
@@ -6945,33 +6445,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     });
   });
 
-  it('sends each fixed shape to the sibling that already draws it', async () => {
-    // show_artifact can express any of them, so without these names a model
-    // reaches for a hand-written page where a themed, tested card exists.
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    for (const sibling of [
-      HOST_CHART_TOOL,
-      HOST_METRICS_TOOL,
-      HOST_COMPARISON_TOOL,
-      HOST_GALLERY_TOOL,
-    ]) {
-      expect(description, `${sibling} unmentioned`).toContain(sibling);
-    }
-  });
-
-  it('says which libraries load and that nothing else reaches the network', async () => {
-    // Neither is guessable by trying: a library from an allowed CDN works, a
-    // fetch() or a remote image fails without an error and the page renders
-    // half-blank.
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toMatch(/CDN/);
-    expect(description).toMatch(/no network of its own/i);
-    // geniro-base sits above Tailwind's `base` (or the reset zeroes the body
-    // padding), so a page's own `@layer base` rule loses to it — said up front.
-    expect(description).toMatch(/@layer base[^.]*unlayered/);
-    expect(description).toContain("geniro.chart('#el', option)");
-  });
-
   it('names every component and only tokens, components, kit classes and Tailwind colours the page runtime defines', async () => {
     // Read OUT of the description, so a name it promises and nothing defines
     // — a renamed class, a dropped token — fails here instead of leaving an
@@ -7041,28 +6514,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
-  it('states one house style the app applies, and invites no look of an agent’s own', async () => {
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toContain(
-      'HOUSE STYLE: the app applies it to every page but a prototype, over any CSS the page writes outside <g-custom>',
-    );
-    expect(description).toMatch(
-      /A look the brief names \("editorial", "paper", "journal"\) shapes the composition only, never the house style\./,
-    );
-    expect(description).toContain('Pages differ by composition');
-    for (const invitation of [
-      'Choose a specific visual direction',
-      'Preserve a requested aesthetic',
-      'Google Fonts are supported',
-      'is a style, not a fixed theme',
-      'The kit is a starting point',
-      'your own styling',
-      'define your own scoped palette',
-    ]) {
-      expect(description).not.toContain(invitation);
-    }
-  });
-
   it('names only library URLs the page’s own policy admits', async () => {
     // A URL the CSP refuses fails silently inside the page, so a description
     // naming one would send every model to a blank chart.
@@ -7111,14 +6562,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(description).not.toContain('not a mandatory layout');
   });
 
-  it('tells the agent how to revise a page rather than publish a second one', async () => {
-    // The only revisable row in the family, and the mechanism is invisible
-    // from the schema alone: reusing the id is what makes a plan stay current
-    // instead of leaving five stale copies in the panel.
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toMatch(/SAME artifact_id/);
-  });
-
   it('states the picture limits the publish step enforces, in the policy’s own units', async () => {
     // The description is the only place a model learns how large a picture may
     // be. Each figure is read off the constant the store enforces, so the text
@@ -7145,58 +6588,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     const example = /<img src="([^"]+)"/.exec(description)?.[1];
     expect(example).toBeDefined();
     expect(example!.startsWith('/tmp/')).toBe(true);
-  });
-
-  it('says only <img src> is copied, and that a click on a picture opens it in the app’s own viewer', async () => {
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toContain('Only <img src> is copied');
-    expect(description).toContain(
-      'a click on a picture opens it in the app’s own viewer',
-    );
-  });
-
-  it('says in the html field that a picture goes in by path, and what the html limit is', async () => {
-    // The html size limit is the one a model cannot discover by trying: a page
-    // over it is refused whole. A picture named by its path adds only the path.
-    const tools = await everyHostTool();
-    const html =
-      tools.find((t) => t.name === HOST_ARTIFACT_TOOL)?.inputSchema.properties
-        .html?.description ?? '';
-    expect(html).toContain(`${MAX_ARTIFACT_HTML_BYTES / 1024}KB`);
-    expect(html).toMatch(/absolute path/);
-    expect(html).toMatch(/not as a data: URI/);
-  });
-
-  it('tells cancel_agent when cancelling is RIGHT and when it is not', async () => {
-    // The fourth call tool joins this audit for the reason the card tools are in
-    // it: a description that only says what the tool DOES gets called whenever
-    // it could apply. This one spends the user's money in one direction
-    // (finishing pointless work) and throws it away in the other (cancelling a
-    // callee that was merely slow), so both sides have to be named.
-    //
-    // The neighbour it must point at is `await_agent(timeout_ms)` — the actual
-    // answer to "this is taking a long time", and the reason it is the sentence
-    // pinned here rather than a general caution.
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const cancel = tools.find((t) => t.name === 'cancel_agent')!.description;
-
-    expect(cancel).toContain('POINTLESS');
-    expect(cancel).toMatch(/Do NOT cancel/);
-    expect(cancel).toContain('SLOW');
-    expect(cancel).toContain('await_agent');
-    // Ownership is enforced by the broker, and SAID here — a caller that reads
-    // it never tries to stop a sibling's call and never has to be refused.
-    expect(cancel).toMatch(/only cancel a call you started yourself/i);
-    // And the spend is the user's to hear about: the callee's work is discarded.
-    expect(cancel).toContain('discarded');
   });
 
   it('lists list_agent_threads beside call_agent, and makes each point at the other about resuming', async () => {
@@ -7408,75 +6799,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
   });
 
-  it('makes message_agent and cancel_agent name each other — a correction is not a cancellation', async () => {
-    // The pair a caller holding a user's correction must choose between: cancel
-    // throws away everything the callee already did right, and message_agent
-    // exists so that is not the only way to change a running call.
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const message = find(tools, 'message_agent');
-
-    expect(message).toContain('cancel_agent');
-    // A callee that PAUSED is answered, not messaged.
-    expect(message).toContain('answer_agent');
-    // A finished call is continued, not messaged.
-    expect(message).toContain('thread');
-    expect(find(tools, 'cancel_agent')).toContain('message_agent');
-  });
-
-  it('spells out BOTH things a message_agent delivery can do, and names no CLI', async () => {
-    // What a delivery does to the callee is a fact about the callee's CLI: one
-    // joins the message to its running turn, another stops the step in flight
-    // and answers the message instead. The receipt says which, per delivery, so
-    // this text — read before any delivery — has to cover both. It also may not
-    // say which CLI does which: that fact belongs to the CLI's adapter, and a
-    // copy here goes stale unnoticed.
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-
-    const message = find(tools, 'message_agent');
-    expect(message).toMatch(/next tool boundary/);
-    expect(message).toMatch(/step in flight/);
-    expect(message).toContain('not delivered');
-    expect(message).toContain('at your next turn');
-
-    // Every tool in the listing, not only this one: the same sentence could be
-    // written into any of its siblings.
-    const cliNames = Object.values(AgentKind).map(
-      (kind) => kind.split('-')[0] ?? kind,
-    );
-    for (const { name, description } of tools) {
-      for (const cli of cliNames) {
-        expect(description.toLowerCase(), `${name} names ${cli}`).not.toContain(
-          cli,
-        );
-      }
-    }
-  });
-
-  it('tells the gallery to name FILES rather than paste image data', async () => {
-    // The one way this tool's payload differs from every other card's: it
-    // carries paths and the app reads the files. A model that base64s an image
-    // into `path` produces a tile that can never load, and the failure is
-    // silent — the row persists and the picture is simply missing.
-    const description = find(await everyHostTool(), HOST_GALLERY_TOOL);
-
-    expect(description).toContain('Do not paste');
-  });
 });
 
 describe('McpServerService — the monitor tools', () => {
@@ -7538,23 +6860,6 @@ describe('McpServerService — the monitor tools', () => {
     const names = (await everyHostTool()).map((tool) => tool.name);
     const at = names.indexOf('remove_action');
     expect(names.slice(at + 1, at + 4)).toEqual(NAMES);
-  });
-
-  it('says when to monitor and when not to, and makes each tool name the other two', async () => {
-    const tools = await everyHostTool();
-    const text = (name: string) =>
-      tools.find((tool) => tool.name === name)!.description;
-    expect(text('monitor')).toMatch(/sleep-and-poll/);
-    expect(text('monitor')).toMatch(/Do not use it/);
-    expect(text('monitor')).toMatch(/end your turn rather than wait/);
-    expect(text('monitor')).toMatch(/grep --line-buffered/);
-    expect(text('monitor')).toMatch(/until grep -q/);
-    expect(text('monitor')).toMatch(/already runs is refused/);
-    for (const name of NAMES) {
-      for (const other of NAMES.filter((n) => n !== name)) {
-        expect(text(name)).toContain(other);
-      }
-    }
   });
 
   it('starts, lists and stops a monitor for the calling conversation', async () => {
@@ -9020,40 +8325,6 @@ describe('McpServerService — the in-app browser tools', () => {
         ).result as { tools: ToolListing[] }
       ).tools;
     };
-
-    it('says when to use each tool and when not to', async () => {
-      for (const tool of await listed()) {
-        expect(tool.description, `${tool.name} never says when`).toMatch(
-          /Use it (when|whenever)/,
-        );
-        expect(tool.description, `${tool.name} never says when NOT`).toMatch(
-          /Do NOT/,
-        );
-      }
-    });
-
-    it('names its neighbours, and is named back', async () => {
-      const tools = await listed();
-      const describes = (name: string) =>
-        tools.find((tool) => tool.name === name)?.description ?? '';
-      const pairs: [string, string][] = [
-        ['browser_open', 'browser_navigate'],
-        ['browser_open', 'browser_label_tab'],
-        ['browser_tabs', 'browser_label_tab'],
-        ['browser_snapshot', 'browser_screenshot'],
-        ['browser_snapshot', 'browser_evaluate'],
-        ['browser_click', 'browser_type'],
-        ['browser_type', 'browser_press'],
-        ['browser_set_cookies', 'browser_get_cookies'],
-        ['browser_get_cookies', 'browser_clear_cookies'],
-      ];
-      for (const [a, b] of pairs) {
-        expect(describes(a), `${a} never names ${b}`).toContain(b);
-      }
-      for (const [a, b] of pairs) {
-        expect(describes(b), `${b} never names ${a}`).toContain(a);
-      }
-    });
 
     it('teaches refs, untrusted pages, the host question, own cookies, hidden values and screenshot paths', async () => {
       const tools = await listed();

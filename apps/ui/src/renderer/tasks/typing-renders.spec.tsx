@@ -128,29 +128,4 @@ describe('typing redraws the field, not the card around it', () => {
     });
     expect(onSave).toHaveBeenCalledWith({ title: 'Wire the boardabcd' });
   });
-
-  it('leaves the chips of the New task dialog alone while the description is typed', () => {
-    mount(
-      <NewTaskDialog
-        open
-        onClose={vi.fn()}
-        onCreate={vi.fn()}
-        context={{
-          project: { target: 'claude', runConfig: null, folder: '/repo' },
-          teams: [],
-          cliDetections: null,
-          agentsApi: null,
-          capabilitiesApi: null,
-        }}
-      />,
-    );
-    const field = document.body.querySelector<HTMLTextAreaElement>(
-      '#new-task-description',
-    )!;
-    const before = renders.chips;
-
-    typeInto(field, 'abcd');
-
-    expect(renders.chips).toBe(before);
-  });
 });

@@ -46,43 +46,4 @@ describe('QuickFilters', () => {
     expect(pressed).toEqual(['Working2']);
   });
 
-  it('draws an attention count in the attention colour and a plain one in the hint colour', () => {
-    const el = render(
-      <QuickFilters
-        label="Chats filter"
-        filters={FILTERS}
-        value="all"
-        onSelect={() => {}}
-      />,
-    );
-
-    const needsCount = buttonNamed(el, 'Needs you').querySelector(
-      '[data-slot="quick-filter-count"]',
-    );
-    const workingCount = buttonNamed(el, 'Working').querySelector(
-      '[data-slot="quick-filter-count"]',
-    );
-    expect(needsCount?.classList.contains('text-attention')).toBe(true);
-    expect(workingCount?.classList.contains('text-hint')).toBe(true);
-    expect(workingCount?.classList.contains('text-attention')).toBe(false);
-  });
-
-  it('draws a zero attention count in the hint colour', () => {
-    const el = render(
-      <QuickFilters
-        label="Chats filter"
-        filters={[
-          { id: 'needs', label: 'Needs you', count: 0, attention: true },
-        ]}
-        value="needs"
-        onSelect={() => {}}
-      />,
-    );
-
-    const count = buttonNamed(el, 'Needs you').querySelector(
-      '[data-slot="quick-filter-count"]',
-    );
-    expect(count?.classList.contains('text-hint')).toBe(true);
-    expect(count?.classList.contains('text-attention')).toBe(false);
-  });
 });

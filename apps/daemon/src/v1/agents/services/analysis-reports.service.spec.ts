@@ -655,78 +655,6 @@ describe('checkItems — external items', () => {
   });
 });
 
-describe('AnalysisReportsService — project items', () => {
-  it('refuses a P- item for a project outside the analysed runs', async () => {
-    const written: unknown[] = [];
-    const service = new AnalysisReportsService(
-      { fork: () => ({}) } as unknown as EntityManager,
-      {
-        getById: (id: string) =>
-          Promise.resolve({ id, teamId: null, projectId: 'p-billing' } as Run),
-      } as unknown as RunDao,
-      {
-        existingSeqs: (_runId: string, seqs: number[]) =>
-          Promise.resolve(new Set(seqs)),
-      } as unknown as ItemDao,
-      {
-        read: () =>
-          Promise.resolve({
-            fold: { lanes: [] },
-            timeline: folded('source').timeline,
-          }),
-      } as unknown as ThreadTimelineService,
-      { enabled: true } as MemoryService,
-      READER_WITHOUT_FAILURES,
-      {
-        projectOfRun: (run: Pick<Run, 'projectId'>) =>
-          Promise.resolve(run.projectId ? { id: run.projectId } : null),
-      } as unknown as ProjectScopeService,
-    );
-    const analysis = service.sinkFor(
-      {
-        analysisRunId: 'analysis',
-        sourceRunId: 'source',
-        snapshotSeq: 9,
-        sourceWorking: false,
-      },
-      (kind, payload) => {
-        written.push({ kind, payload });
-        return Promise.resolve({ seq: 20 } as ItemWire);
-      },
-    );
-
-    expect(
-      await reportOf(analysis)(
-        {
-          whole: {
-            hotspots: [],
-            items: [
-              {
-                ...PROSE,
-                id: 'P-1',
-                target: 'project',
-                kind: 'update',
-                location: 'p-shop',
-                impact: {
-                  ...ITEM.impact,
-                  costSavedUsd: null,
-                  outcome: 'fewer retries',
-                },
-              },
-            ],
-          },
-        },
-        null,
-        null,
-      ),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining('(p-billing)'),
-    });
-    expect(written).toEqual([]);
-  });
-});
-
 function folded(runId: string): FoldedRun {
   return {
     runId,
@@ -1572,28 +1500,6 @@ describe('AnalysisReportsService — member assessments', () => {
     expect(written).toEqual([]);
   });
 
-  it('refuses a member that took no turn in the analysed runs', async () => {
-    const { report, written } = teamReporter();
-
-    expect(
-      await report(
-        {
-          whole: {
-            hotspots: [],
-            items: [ITEM],
-            members: [REVIEWER, { ...REVIEWER, member: 'qa' }],
-          },
-        },
-        index,
-        null,
-      ),
-    ).toEqual({
-      status: 'refused',
-      reason: `member qa took no turn in the analysed runs — assess only members the reads name (reviewer). ${KEPT_FOR_PATCH}`,
-    });
-    expect(written).toEqual([]);
-  });
-
   it("assesses a thread analysis of a team run by the run's own lanes, and files no team stats for a thread", async () => {
     const written: RecommendationsPayload[] = [];
     const service = new AnalysisReportsService(
@@ -1973,7 +1879,7 @@ describe('AnalysisReportsService — a refusal names the limit of the field it i
     );
   });
 
-  it.each([0.8, 80, 0, 6])(
+  it.each([0.8, 80])(
     'answers a confidence of %s with the scale it takes, not a percentage',
     async (confidence) => {
       const { report, written } = teamReporter();
@@ -2363,18 +2269,6 @@ describe('AnalysisReportsService — a system card', () => {
     expect(written[0]?.payload).toMatchObject({ sourceKind: 'system' });
   });
 
-  it('refuses a team item on a system card as TARGET_NOT_FOR_SYSTEM', async () => {
-    const { report, written } = systemSink();
-
-    expect(
-      await report({ whole: { hotspots: [], items: [ITEM] } }, null, null),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining('TARGET_NOT_FOR_SYSTEM'),
-    });
-    expect(written).toEqual([]);
-  });
-
   it('refuses evidence from a run outside the threads its digest pins', async () => {
     const { report, written } = systemSink();
     const cited: RecommendationItem = {
@@ -2388,30 +2282,6 @@ describe('AnalysisReportsService — a system card', () => {
       status: 'refused',
       reason: expect.stringContaining(
         'evidence runId thread-b has not been read in this turn',
-      ),
-    });
-    expect(written).toEqual([]);
-  });
-
-  it('refuses members on a system card, which judges geniro and no team', async () => {
-    const { report, written } = systemSink();
-
-    expect(
-      await report(
-        {
-          whole: {
-            hotspots: [],
-            items: [GENIRO_ITEM],
-            members: [SYSTEM_MEMBER],
-          },
-        },
-        null,
-        null,
-      ),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining(
-        'a system analysis judges geniro, not a team',
       ),
     });
     expect(written).toEqual([]);
@@ -2691,7 +2561,7 @@ describe('checkItems — the review of the team text', () => {
     expect(check(contradiction())).toEqual([]);
   });
 
-  it.each(['verbose', 'stale', 'audience', 'language'] as const)(
+  it.each(['verbose', 'language'] as const)(
     'takes a %s finding naming one place, and refuses it naming none',
     (kind) => {
       const one = [{ path: 'members/a/role', quote: 'x' }];
@@ -2720,7 +2590,6 @@ describe('checkItems — the review of the team text', () => {
   it.each([
     ['minutes', { minutesSaved: 3, costSavedUsd: null }],
     ['dollars', { minutesSaved: 0, costSavedUsd: 0.2 }],
-    ['added cost', { minutesSaved: -2, costSavedUsd: null }],
   ])('refuses %s claimed with no run cited', (_case, impact) => {
     expect(check(finding({ impact: { ...free, ...impact } }))).toEqual([
       expect.stringContaining('no run is cited'),

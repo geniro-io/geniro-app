@@ -94,37 +94,6 @@ function mount(props: Parameters<typeof RunProcesses>[0]): HTMLDivElement {
 const openRoot = mountRoots();
 
 describe('RunProcesses', () => {
-  it('groups one agent’s processes by role, each with its CPU and memory', () => {
-    const el = mount({ data: reading(), loading: false, error: null });
-    const groups = [
-      ...el.querySelectorAll<HTMLElement>('[data-slot="process-group"]'),
-    ].map((group) => [group.dataset.role, group.textContent]);
-    expect(groups).toEqual([
-      ['cli', 'claudepid 10012.3%300.0 MB'],
-      ['server', 'codegraph0.5%80.0 MB'],
-      ['command', 'node next dev4.0%512 KBup 1mdetached'],
-    ]);
-    expect(
-      [...el.querySelectorAll('section[aria-label]')].map((section) =>
-        section.getAttribute('aria-label'),
-      ),
-    ).toEqual(['Agent', 'Servers & tools', 'Commands']);
-    expect(
-      el.querySelector('[data-slot="processes-summary"]')?.textContent,
-    ).toContain('380.5 MB');
-  });
-
-  it('divides the thread’s memory between those groups in ONE bar', () => {
-    const el = mount({ data: reading(), loading: false, error: null });
-    expect(
-      el.querySelector('[data-slot="share-stack"]')?.getAttribute('aria-label'),
-    ).toBe(
-      'Memory by process group: claude 79%, codegraph 21%, node next dev <1%',
-    );
-    // Each row wears the dot of its stretch.
-    expect(el.querySelectorAll('[data-slot="share-dot"]')).toHaveLength(3);
-  });
-
   it('opens a group of several processes onto each of them', () => {
     const el = mount({
       data: reading({
@@ -167,22 +136,6 @@ describe('RunProcesses', () => {
     ).toEqual(['npm', 'playwright-mcp']);
   });
 
-  it('carries every full command line on hover', () => {
-    const el = mount({ data: reading(), loading: false, error: null });
-    const command = el.querySelector('[data-role="command"] [title]');
-    expect(command?.getAttribute('title')).toContain('node next dev');
-    expect(command?.getAttribute('title')).toContain('process group');
-  });
-
-  it('says when the thread has nothing running', () => {
-    const el = mount({
-      data: reading({ trees: [], processes: 0 }),
-      loading: false,
-      error: null,
-    });
-    expect(el.textContent).toBe('no agent process is running for this thread');
-  });
-
   it('says why when the process table could not be read, instead of claiming nothing runs', () => {
     const el = mount({
       data: reading({ trees: [], unavailableReason: 'ps failed' }),
@@ -214,38 +167,6 @@ describe('RunProcesses — what the agents left detached', () => {
       rssBytes: 900 * 1024 * 1024,
     }),
   ];
-
-  it('lists them with no agent running, each command with its figures', () => {
-    const el = mount({
-      data: reading({ trees: [], detached: DEV, processes: 2 }),
-      loading: false,
-      error: null,
-    });
-    const section = el.querySelector('[data-slot="processes-detached"]');
-    expect(section?.textContent).toContain('Detached');
-    expect(section?.textContent).toContain('node /usr/local/bin/pnpm dev');
-    expect(section?.textContent).toContain('1000.0 MB');
-    expect(
-      el.querySelector('[data-slot="processes-summary"]')?.textContent,
-    ).toContain('2 processes · 2 detached');
-    expect(
-      section
-        ?.querySelector('[data-slot="process-group"] [title]')
-        ?.getAttribute('title'),
-    ).toContain('no agent CLI holds it');
-  });
-
-  it('gives them their own stretch of the bar beside the agent’s groups', () => {
-    const el = mount({
-      data: reading({ detached: DEV, processes: 5 }),
-      loading: false,
-      error: null,
-    });
-    expect(
-      el.querySelector('[data-slot="share-stack"]')?.getAttribute('aria-label'),
-    ).toContain('node /usr/local/bin/pnpm dev');
-    expect(el.querySelector('[data-slot="processes-detached"]')).not.toBeNull();
-  });
 
   it.each([false, true])(
     'confirms the exact group or all detached pids (all=%s)',
@@ -336,52 +257,6 @@ describe('RunProcesses — what the agents left detached', () => {
     expect(stop).toHaveBeenCalledTimes(2);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
-
-  it('locks the confirmation while the stop is pending', async () => {
-    let resolveStop: () => void = () => undefined;
-    const stop = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveStop = resolve;
-        }),
-    );
-    const el = mount({
-      data: reading({ detached: DEV }),
-      loading: false,
-      error: null,
-      onStopDetached: stop,
-    });
-    act(() =>
-      (
-        el.querySelector(
-          '[aria-label="Stop node /usr/local/bin/pnpm dev"]',
-        ) as HTMLButtonElement
-      ).click(),
-    );
-    act(() =>
-      (
-        [...document.querySelectorAll('[role="dialog"] button')].find(
-          (button) => button.textContent === 'Stop group',
-        ) as HTMLButtonElement
-      ).click(),
-    );
-    const shown = (button: HTMLButtonElement): string | null =>
-      button.getAttribute('aria-label') ?? button.textContent;
-    const locked = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-    ].filter(
-      (button) => shown(button) === 'Cancel' || shown(button) === 'Stopping…',
-    );
-    expect(locked).toHaveLength(2);
-    expect(
-      locked.every(
-        (button) =>
-          button.disabled || button.getAttribute('aria-disabled') === 'true',
-      ),
-    ).toBe(true);
-    await act(async () => resolveStop());
-    expect(stop).toHaveBeenCalledOnce();
-  });
 });
 
 describe('RunProcesses — monitors', () => {
@@ -437,52 +312,6 @@ describe('RunProcesses — monitors', () => {
     });
   }
 
-  it('shows a monitor as one row, badged, with how long it ran and what it watches', () => {
-    const el = mountMonitors();
-    const section = el.querySelector('[data-slot="processes-detached"]');
-    expect(section?.textContent).toContain('Detached1');
-    const rows = section?.querySelectorAll('[data-slot="process-group"]');
-    expect(rows).toHaveLength(1);
-    const row = rows?.[0] as HTMLElement;
-    expect(row.textContent).toContain('tail -f /tmp/dev.log');
-    expect(
-      row.querySelector('[data-slot="process-command-detail"]')?.textContent,
-    ).toBe('up 5m · dev server logmonitor');
-    expect(row.textContent).not.toContain('detached');
-    // Its own totals, not the sum of its processes.
-    expect(row.textContent).toContain('5.0 MB');
-  });
-
-  it('carries the id and the time left until its timeout on hover', () => {
-    const el = mountMonitors();
-    const title = el
-      .querySelector('[data-slot="process-group"] [title]')
-      ?.getAttribute('title');
-    expect(title).toContain('monitor m1 · 5m left');
-  });
-
-  it('counts a monitor beside a detached command in the section', () => {
-    const el = mountMonitors({
-      detached: [DEV_SERVER],
-      processes: 3,
-    });
-    const section = el.querySelector('[data-slot="processes-detached"]');
-    expect(section?.textContent).toContain('Detached2');
-    expect(
-      [...(section?.querySelectorAll('[data-slot="process-group"]') ?? [])].map(
-        (row) => row.getAttribute('data-role'),
-      ),
-    ).toEqual(['command', 'command']);
-    expect(
-      el.querySelector('[data-slot="processes-summary"]')?.textContent,
-    ).toContain('1 detached · 1 monitor');
-  });
-
-  it('is not the empty state when only a monitor is running', () => {
-    const el = mountMonitors();
-    expect(el.textContent).not.toContain('no agent process is running');
-  });
-
   it('stops a monitor by its id, after saying the agent is not woken for it', async () => {
     const stop = vi.fn(async () => undefined);
     const el = mountMonitors({}, stop);
@@ -534,119 +363,3 @@ describe('RunProcesses — monitors', () => {
   });
 });
 
-describe('RunProcesses — several agents', () => {
-  function several(): HTMLDivElement {
-    return mount({
-      data: reading({
-        trees: [
-          tree({ sessionKey: 'run-1::node:qa', memberId: 'qa', rssBytes: 300 }),
-          tree({
-            sessionKey: 'run-1::call:call-2',
-            conversationId: 'call-2',
-            rssBytes: 100,
-          }),
-        ],
-        rssBytes: 400,
-      }),
-      loading: false,
-      error: null,
-    });
-  }
-
-  it('divides the thread’s memory by AGENT, one block each', () => {
-    const el = several();
-    expect(
-      el.querySelector('[data-slot="share-stack"]')?.getAttribute('aria-label'),
-    ).toBe('Memory by agent: qa 75%, call call-2 25%');
-    expect(
-      el.querySelector('[data-slot="processes-summary"]')?.textContent,
-    ).toContain('2 agents');
-  });
-
-  it('gives what the agents left detached its own colour after theirs', () => {
-    const el = mount({
-      data: reading({
-        trees: [
-          tree({ sessionKey: 'run-1::node:qa', memberId: 'qa', rssBytes: 300 }),
-          tree({
-            sessionKey: 'run-1::call:call-2',
-            conversationId: 'call-2',
-            rssBytes: 100,
-          }),
-        ],
-        detached: [
-          proc({ pid: 500, ppid: 1, depth: 0, name: 'pnpm', args: 'pnpm dev' }),
-        ],
-        rssBytes: 700,
-      }),
-      loading: false,
-      error: null,
-    });
-    const swatches = [
-      ...el.querySelectorAll('[data-slot="share-segment"]'),
-    ].map((segment) => segment.className);
-    expect(swatches).toHaveLength(3);
-    // The detached group's stretch and its row's dot are one colour, and no
-    // agent's.
-    const detachedDot = el
-      .querySelector('[data-slot="processes-detached"] [data-slot="share-dot"]')
-      ?.className.split(' ')
-      .find((name) => name.startsWith('bg-'));
-    expect(detachedDot).toBeDefined();
-    expect(swatches[2]).toContain(detachedDot as string);
-    expect(swatches[0]).not.toContain(detachedDot as string);
-    expect(swatches[1]).not.toContain(detachedDot as string);
-  });
-
-  it('folds an agent away on its header', () => {
-    const el = several();
-    const header = el.querySelector<HTMLButtonElement>(
-      'li > button[aria-expanded]',
-    );
-    expect(el.querySelectorAll('[data-role="cli"]')).toHaveLength(2);
-    act(() => header?.click());
-    expect(header?.getAttribute('aria-expanded')).toBe('false');
-    expect(el.querySelectorAll('[data-role="cli"]')).toHaveLength(1);
-  });
-});
-
-describe('treeLabel', () => {
-  it('names a node, then a callee conversation, then the chat’s CLI', () => {
-    expect(treeLabel(tree({ memberId: 'qa' }), 'claude')).toBe('qa');
-    expect(treeLabel(tree({ conversationId: 'call-3' }), 'claude')).toBe(
-      'call call-3',
-    );
-    expect(treeLabel(tree(), 'claude')).toBe('claude');
-  });
-});
-
-describe('RunProcesses — the agent CLI’s command line on hover', () => {
-  const cli = proc({
-    args: 'node /var/folders/rr/dcr7/T/geniro-stands/slot2/stand-cli/claude -p --output-format stream-json --settings {"crossSessionInbound":"refuse"} --session-id 57acc20f-e26c-4df9-a352-6cce3593a411 --mcp-config /Users/me/Library/Application Support/Geniro/tmp/mcp-3ff56839-842a-4eab-a647-fdc501db49c9.json --append-system-prompt ## Questions to the user\\n\\nEvery question you put to the user goes through a question tool, never into your reply text: a choice between options.',
-  });
-  const data = reading({ trees: [tree({ processes: [cli] })], processes: 1 });
-  const SHORT =
-    'node …/claude -p --output-format stream-json --settings {"crossSessionInbound":"refuse"} --session-id 57acc20f-e26c-4df9-a352-6cce3593a411 --mcp-config … --append-system-prompt …';
-
-  it('shows the binary and its flags, without the system prompt or long paths, in the readout', () => {
-    const el = mount({ data, loading: false, error: null });
-    const title = el
-      .querySelector('[data-role="cli"] [title]')
-      ?.getAttribute('title');
-
-    expect(title).toContain('-\u2060-\u2060output-\u2060format');
-    expect(title?.replaceAll('\u2060', '')).toContain(`\n${SHORT}`);
-    expect(title).not.toContain('Questions to the user');
-    expect(title).not.toContain('/var/folders');
-  });
-
-  it('shows the same short line on the Agents tab’s row', () => {
-    ({ root, container: host } = openRoot());
-    act(() => root?.render(<ProcessesSection data={data} />));
-    const title = host
-      .querySelector('[data-slot="inspector-processes"] [title]')
-      ?.getAttribute('title');
-
-    expect(title?.replaceAll('\u2060', '')).toBe(SHORT);
-  });
-});

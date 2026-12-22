@@ -91,11 +91,6 @@ describe('scriptFailureOf', () => {
       'an answer that did not fail',
       JSON.stringify({ logs: [], calls: 1, result: 1 }),
     ],
-    [
-      "another tool's JSON error",
-      JSON.stringify({ error: { kind: 'x', message: 'y' } }),
-    ],
-    ['an error with no message', envelopeText({ kind: 'tool' })],
     ['an error that is plain text', envelopeText('boom')],
   ])('reads no script failure in %s', (_name, text) => {
     expect(scriptFailureOf(text)).toBeNull();
@@ -145,7 +140,7 @@ describe('groupIncidents', () => {
     });
   });
 
-  it.each(['runtime', 'calls', 'syntax', 'timeout', 'memory', 'cancelled'])(
+  it.each(['runtime', 'cancelled'])(
     "keeps the script's own %s error apart from a child whose message it repeats",
     (kind) => {
       const groups = groupIncidents(

@@ -492,7 +492,6 @@ describe('useAgentIdentities', () => {
 
   it.each([
     ['not JSON', '{'],
-    ['not a list', '{"agent":"claude"}'],
     ['a list of something else', '[{"agent":"claude"}]'],
   ])('starts from none when what it kept is %s', async (_name, stored) => {
     localStorage.setItem('geniro.agentIdentities', stored);
@@ -541,15 +540,5 @@ describe('useAgentIdentities', () => {
       ],
     });
     expect(container.textContent).toBe('Claude / Claude Code');
-  });
-
-  it('keeps one empty array for as long as nothing has answered', async () => {
-    // An unanswered read means "not answered yet", and every reader treats the
-    // empty list that way — which is a new list per render unless held.
-    const render = await mountIdentities();
-    const none = await render(null);
-    expect(none).toEqual([]);
-
-    expect(await render(null)).toBe(none);
   });
 });

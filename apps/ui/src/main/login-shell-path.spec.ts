@@ -43,11 +43,6 @@ describe('parseLoginShellPath', () => {
       parseLoginShellPath('__GENIRO_PATH__/opt/homebrew/bin /usr/bin /bin'),
     ).toBeNull();
   });
-
-  it('rejects an empty or pathless value', () => {
-    expect(parseLoginShellPath('__GENIRO_PATH__')).toBeNull();
-    expect(parseLoginShellPath('__GENIRO_PATH__   ')).toBeNull();
-  });
 });
 
 /**

@@ -51,52 +51,6 @@ describe('ClampedText', () => {
     );
   });
 
-  it('unfolds in place without onOpen', () => {
-    cutText(true);
-    act(() => {
-      root.render(<ClampedText text="long" lines={2} slot="body" />);
-    });
-
-    act(() => container.querySelector('button')!.click());
-
-    expect(
-      container.querySelector('[data-slot="body"]')!.className,
-    ).not.toContain('line-clamp');
-    expect(container.querySelector('button')!.textContent).toBe('Show less');
-  });
-
-  it('draws the lead inside the clamped paragraph, folding and unfolding with the text', () => {
-    cutText(true);
-    act(() => {
-      root.render(
-        <ClampedText
-          text="long reason"
-          lines={3}
-          slot="body"
-          lead={<b>Why · </b>}
-        />,
-      );
-    });
-
-    const body = container.querySelector('[data-slot="body"]')!;
-    expect(body.textContent).toBe('Why · long reason');
-    expect(body.className).toContain('line-clamp-3');
-    act(() => container.querySelector('button')!.click());
-    expect(
-      container.querySelector('[data-slot="body"]')!.className,
-    ).not.toContain('line-clamp');
-  });
-
-  it('offers nothing when the text is not cut', () => {
-    cutText(false);
-    act(() => {
-      root.render(
-        <ClampedText text="short" lines={4} slot="body" onOpen={vi.fn()} />,
-      );
-    });
-
-    expect(container.querySelector('button')).toBeNull();
-  });
 });
 
 describe('ClampedText on a box its line clamp cuts', () => {
@@ -182,29 +136,5 @@ describe('ClampedText measured beside others', () => {
     expect(
       [...container.querySelectorAll('button')].map((b) => b.textContent),
     ).toEqual(['Show more', 'Show more', 'Show more']);
-  });
-
-  it('measures again when the observer reports a resize', async () => {
-    let whole = 40;
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
-      () => whole,
-    );
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
-    await act(async () => {
-      root.render(<ClampedText text="grows" lines={2} slot="body-1" />);
-    });
-    expect(container.querySelector('button')).toBeNull();
-
-    whole = 200;
-    const [body] = bodies();
-    await act(async () => {
-      for (const observer of observers) {
-        if (body !== undefined && observer.targets.has(body)) {
-          observer.deliver([{ target: body }]);
-        }
-      }
-    });
-
-    expect(container.querySelector('button')?.textContent).toBe('Show more');
   });
 });

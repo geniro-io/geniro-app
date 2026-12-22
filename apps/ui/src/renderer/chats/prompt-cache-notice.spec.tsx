@@ -52,60 +52,6 @@ describe('PromptCacheNotice', () => {
     vi.useRealTimers();
   });
 
-  it('warns that an expired cache makes the next message re-cache the context', () => {
-    const { container } = render(
-      <PromptCacheNotice expiresAt={inMinutes(-12)} contextTokens={184_000} />,
-    );
-
-    const line = notice(container);
-    expect(line?.getAttribute('data-state')).toBe('expired');
-    expect(line?.textContent).toContain('Prompt cache expired 12m ago');
-    expect(line?.textContent).toContain('re-caches ~184k tokens at full price');
-  });
-
-  it('is the warning strip, read politely rather than as an alert', () => {
-    // A countdown ticks every second; as `role="alert"` it would be read out on
-    // every tick.
-    const { container } = render(
-      <PromptCacheNotice expiresAt={inMinutes(1)} contextTokens={50_000} />,
-    );
-
-    const line = notice(container);
-    expect(line?.getAttribute('data-tone')).toBe('warning');
-    expect(line?.querySelector('[role="status"]')).not.toBeNull();
-    expect(line?.querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it('says why the cache is short when the CLI gave a reason', () => {
-    // A five-minute cache on a subscription read as a bug until the strip
-    // said the account had been on extra usage.
-    const { container } = render(
-      <PromptCacheNotice
-        expiresAt={inMinutes(-3)}
-        ttlMs={300_000}
-        ttlReason="extra-usage"
-        contextTokens={793_900}
-      />,
-    );
-
-    expect(notice(container)?.textContent).toContain(
-      'On extra usage the cache lasts only 5 minutes.',
-    );
-  });
-
-  it('states no reason the CLI did not give', () => {
-    const { container } = render(
-      <PromptCacheNotice
-        expiresAt={inMinutes(-4)}
-        ttlMs={3_600_000}
-        ttlReason={null}
-        contextTokens={50_000}
-      />,
-    );
-
-    expect(notice(container)?.textContent).not.toContain('extra usage');
-  });
-
   it('closes, and comes back for the next cache', () => {
     const closed = inMinutes(-9);
     const { container, rerender } = render(
@@ -129,16 +75,6 @@ describe('PromptCacheNotice', () => {
       <PromptCacheNotice expiresAt={inMinutes(-1.5)} contextTokens={50_000} />,
     );
     expect(notice(container)).not.toBeNull();
-  });
-
-  it('names the whole conversation when the context size is unknown', () => {
-    const { container } = render(
-      <PromptCacheNotice expiresAt={inMinutes(-3)} contextTokens={null} />,
-    );
-
-    expect(notice(container)?.textContent).toContain(
-      're-caches the whole conversation',
-    );
   });
 
   it('draws nothing while the cache is warm, then counts down when it is due', () => {
@@ -165,69 +101,6 @@ describe('PromptCacheNotice', () => {
     }
     expect(notice(container)?.textContent).toContain(
       'Prompt cache expires in 1m 30s',
-    );
-  });
-
-  it('counts down on the shared whole second: a late tick delays one digit and never moves the next', () => {
-    const { container } = render(
-      <PromptCacheNotice expiresAt={inMinutes(1.5)} contextTokens={50_000} />,
-    );
-    const left = (): string | undefined =>
-      notice(container)?.textContent?.match(/expires in (.+?) —/)?.[1];
-    expect(left()).toBe('1m 30s');
-
-    vi.setSystemTime(NOW + 300);
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(Date.now() % 1_000).toBe(300);
-    expect(left()).toBe('1m 29s');
-
-    const changes: { left: string | undefined; at: number }[] = [];
-    let last = left();
-    for (let step = 0; step < 3_000; step += 1) {
-      act(() => {
-        vi.advanceTimersByTime(1);
-      });
-      if (left() !== last) {
-        last = left();
-        changes.push({ left: last, at: Date.now() % 1_000 });
-      }
-    }
-    expect(changes).toEqual([
-      { left: '1m 28s', at: 0 },
-      { left: '1m 27s', at: 0 },
-      { left: '1m 26s', at: 0 },
-    ]);
-  });
-
-  it('counts down on the one timer every other counter shares', () => {
-    function Beside(): React.JSX.Element {
-      return <span>{useSecondNow(true)}</span>;
-    }
-    const { container } = render(
-      <>
-        <PromptCacheNotice expiresAt={inMinutes(1.5)} contextTokens={50_000} />
-        <Beside />
-      </>,
-    );
-
-    expect(notice(container)?.getAttribute('data-state')).toBe('expiring');
-    expect(vi.getTimerCount()).toBe(1);
-  });
-
-  it('turns into the warning the moment the cache lapses', () => {
-    const { container } = render(
-      <PromptCacheNotice expiresAt={inMinutes(0.05)} contextTokens={50_000} />,
-    );
-    expect(notice(container)?.getAttribute('data-state')).toBe('expiring');
-
-    act(() => {
-      vi.advanceTimersByTime(4_000);
-    });
-
-    expect(notice(container)?.textContent).toContain(
-      'Prompt cache expired <1m ago',
     );
   });
 

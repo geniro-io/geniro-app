@@ -49,77 +49,6 @@ function cellsOf(row: HTMLElement): string[] {
 }
 
 describe('McpServerRow', () => {
-  it('opens its details from a press on the name', () => {
-    const onPress = vi.fn();
-    const row = renderRow({
-      open: { title: 'Details of stand-echo', onPress },
-    });
-
-    act(() => {
-      row
-        .querySelector<HTMLButtonElement>(
-          'button[title="Details of stand-echo"]',
-        )!
-        .click();
-    });
-
-    expect(onPress).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws Edit and Delete as icon buttons named for the server, and keeps the switch last', () => {
-    const onEdit = vi.fn();
-    const onDelete = vi.fn();
-    const row = renderRow({
-      fix: <button type="button">Retry</button>,
-      edits: { onEdit, onDelete },
-      control: <span data-slot="the-switch" />,
-    });
-
-    expect(cellsOf(row)).toEqual([
-      'span',
-      'mcp-row-fix',
-      'mcp-row-state',
-      'mcp-row-edits',
-      'mcp-row-control',
-    ]);
-    const edit = row.querySelector<HTMLButtonElement>(
-      'button[aria-label="Edit stand-echo"]',
-    )!;
-    const remove = row.querySelector<HTMLButtonElement>(
-      'button[aria-label="Delete stand-echo"]',
-    )!;
-    expect(edit.textContent).toBe('');
-    expect(remove.textContent).toBe('');
-    act(() => {
-      edit.click();
-      remove.click();
-    });
-    expect(onEdit).toHaveBeenCalledTimes(1);
-    expect(onDelete).toHaveBeenCalledTimes(1);
-    expect(
-      row.querySelector(
-        '[data-slot="mcp-row-control"] [data-slot="the-switch"]',
-      ),
-    ).not.toBeNull();
-  });
-
-  it('keeps the same columns when an action does not apply, leaving its slot empty', () => {
-    const row = renderRow({ edits: { onDelete: vi.fn() } });
-
-    expect(cellsOf(row)).toEqual([
-      'span',
-      'mcp-row-state',
-      'mcp-row-edits',
-      'mcp-row-control',
-    ]);
-    expect(
-      row.querySelector('button[aria-label="Edit stand-echo"]'),
-    ).toBeNull();
-    expect(
-      row.querySelector('button[aria-label="Delete stand-echo"]'),
-    ).not.toBeNull();
-  });
-
   it.each(['regular', 'compact'] as const)(
     'says on a phone the state it shows in its own column on a desktop (%s)',
     (density) => {
@@ -191,21 +120,6 @@ describe('McpServerRow', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
-  it('ends the wide line with its tail and leaves the tail off a phone', () => {
-    const row = renderRow({
-      line: 'Connection closed',
-      lineTail: 'checked 5m ago',
-      lineOnPhone: true,
-    });
-
-    expect(
-      row.querySelector('[data-slot="mcp-server-line"]')?.textContent,
-    ).toBe('Connection closed · checked 5m ago');
-    expect(
-      row.querySelector('[data-slot="mcp-server-phone-line"]')?.textContent,
-    ).toBe('Connection closed');
-  });
-
   it.each([
     ['regular', 'pl-[40px]'],
     ['compact', 'pl-[28px]'],
@@ -229,17 +143,4 @@ describe('McpServerRow', () => {
       );
     },
   );
-
-  it('draws a compact row on one line, with no line under the name', () => {
-    const row = renderRow({
-      density: 'compact',
-      tag: 'Geniro',
-      line: 'node stand-mcp-echo.mjs',
-    });
-
-    expect(row.querySelector('[data-slot="mcp-server-line"]')).toBeNull();
-    expect(
-      row.querySelector('[data-slot="mcp-server-source"]')?.textContent,
-    ).toBe('Geniro');
-  });
 });

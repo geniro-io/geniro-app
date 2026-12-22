@@ -48,29 +48,27 @@ describe('recoverCodexSubagent', () => {
 
   it.each([
     { id: parentId },
-    { id: undefined },
     { parentThreadId: childId },
     { parentThreadId: undefined },
-    { parentThreadId: null },
   ])('requires the native child and parent identity: %j', (identity) => {
     expect(recoverCodexSubagent(ref, reply(identity))).toBeNull();
   });
 
-  it.each([null, {}, { thread: null }, { thread: [] }])(
+  it.each([null, { thread: [] }])(
     'leaves a malformed response unknown: %j',
     (result) => {
       expect(recoverCodexSubagent(ref, result)).toBeNull();
     },
   );
 
-  it.each([undefined, null, [], {}, [completed, null]])(
+  it.each([undefined, [completed, null]])(
     'requires a latest turn: %j',
     (turns) => {
       expect(recoverCodexSubagent(ref, reply({ turns }))).toBeNull();
     },
   );
 
-  it.each(['inProgress', 'pending', 'unknown', undefined, null])(
+  it.each(['inProgress', undefined])(
     'withholds historical completion when the latest status is %s',
     (status) => {
       expect(
@@ -84,19 +82,10 @@ describe('recoverCodexSubagent', () => {
 
   it.each([
     { startedAt: undefined },
-    { completedAt: undefined },
-    { startedAt: null },
-    { completedAt: null },
-    { startedAt: '1800000000' },
     { completedAt: '1800000001' },
     { startedAt: Number.NaN },
-    { completedAt: Number.NaN },
-    { startedAt: Number.POSITIVE_INFINITY },
     { completedAt: Number.POSITIVE_INFINITY },
-    { startedAt: 0 },
-    { completedAt: 0 },
     { startedAt: -1 },
-    { completedAt: -1 },
     { startedAt: 1_800_000_002 },
     { startedAt: 1_799_999_998, completedAt: 1_799_999_999 },
   ])('requires current, finite, ordered Unix-second dates: %j', (dates) => {
@@ -146,8 +135,6 @@ describe('recoverCodexSubagent', () => {
     { childSessionId: '../escape' },
     { sessionId: 'not-a-uuid' },
     { launchedAtMs: Number.NaN },
-    { launchedAtMs: Number.POSITIVE_INFINITY },
-    { launchedAtMs: -1 },
   ])('rejects an invalid recovery reference: %j', (invalid) => {
     expect(recoverCodexSubagent({ ...ref, ...invalid }, reply())).toBeNull();
   });

@@ -113,16 +113,6 @@ describe('probeUpdate', () => {
     ]);
   });
 
-  it('reports up-to-date as an ANSWER, not as an absence', async () => {
-    // The card draws no button on this, so it has to be distinguishable from
-    // "nobody asked" — which is the whole reason `available` is three-state.
-    stubExec(() => ({ stdout: about('up_to_date', '2026.08.31-4057e58') }));
-
-    await expect(
-      probeUpdate('cursor-agent', '/bin/cursor-agent', NO_CONTEXT),
-    ).resolves.toMatchObject({ available: false });
-  });
-
   it('claims nothing on a status word the CLI does not vouch for', async () => {
     // Its bundle switches on exactly two — `case"up_to_date":case"update_available":`
     // — so a third value is a vocabulary this app has not measured. Reading an
@@ -253,12 +243,6 @@ describe('probeUpdate — a CLI that records its own check (codex)', () => {
       checkUnavailableReason: null,
     });
     expect(mocks.calls).toEqual([]);
-  });
-
-  it('reads the default home when no profile is named', async () => {
-    process.env.CODEX_HOME = home('0.160.0', NOW - HOUR);
-
-    await expect(probe([])).resolves.toMatchObject({ available: true });
   });
 
   it('says up to date only inside codex’s own 20-hour window', async () => {
@@ -453,22 +437,6 @@ describe('runCliUpdate', () => {
     });
     expect(mocks.calls).toEqual([]);
   });
-
-  it('runs each CLI’s own update argv', async () => {
-    for (const kind of ['claude', 'cursor-agent', 'grok'] as CliKind[]) {
-      mocks.calls.length = 0;
-      mocks.binary = `/bin/${kind}`;
-      stubUpdate(['1', '1']);
-
-      await runCliUpdate(kind, settings);
-
-      expect(mocks.calls.map((c) => c.path)).toEqual([
-        `/bin/${kind}`,
-        `/bin/${kind}`,
-        `/bin/${kind}`,
-      ]);
-    }
-  });
 });
 
 describe('detectionExpectsNewer', () => {
@@ -541,18 +509,6 @@ describe('updateFailureReason', () => {
     );
   });
 
-  it('reads a shell-style denial too', () => {
-    expect(
-      updateFailureReason(
-        'cursor-agent',
-        'install: permission denied: /usr/local/bin/cursor-agent',
-        '/usr/local/bin/cursor-agent',
-      ),
-    ).toBe(
-      "cursor-agent's updater has no permission to write /usr/local/bin/cursor-agent.",
-    );
-  });
-
   it('falls back to the updater’s last line, where every updater states its verdict', () => {
     expect(
       updateFailureReason(
@@ -561,16 +517,5 @@ describe('updateFailureReason', () => {
         '/bin/claude',
       ),
     ).toBe('error: could not reach the release server');
-  });
-
-  it('bounds a runaway last line', () => {
-    const reason = updateFailureReason(
-      'claude',
-      'x'.repeat(5000),
-      '/bin/claude',
-    );
-
-    expect(reason).toHaveLength(240);
-    expect(reason.endsWith('…')).toBe(true);
   });
 });

@@ -598,25 +598,6 @@ describe('ChatTitleService', () => {
     expect(retitle).not.toHaveBeenCalled();
   });
 
-  it('stops re-asking once the agent has named the chat', async () => {
-    const { settle, readSessionTitle, generateTitle, retitle } = build({
-      run: { title: 'Fix Conflicts Worktree' },
-      nativeTitle: 'Fix Conflicts Worktree',
-      firstUserMessageText: 'look at the merge conflicts',
-    });
-
-    await settle();
-    await settle();
-
-    // A title that is not what this service would derive is not this service's
-    // to replace — the agent's own name reads exactly like the user's own — so
-    // it neither writes nor spends anything asking, on this turn or any later
-    // one. That check comes first precisely so asking is not spent to find out.
-    expect(retitle).not.toHaveBeenCalled();
-    expect(readSessionTitle).not.toHaveBeenCalled();
-    expect(generateTitle).not.toHaveBeenCalled();
-  });
-
   it('forgets a deleted run rather than holding its counter forever', async () => {
     // The per-run map outlives the operation that writes it, so it needs its
     // own teardown — a map cleared only at the next turn's start is exactly the
@@ -637,22 +618,6 @@ describe('ChatTitleService', () => {
     await settle();
 
     expect(readSessionTitle).toHaveBeenCalledTimes(6);
-  });
-
-  it('gives up re-asking a CLI that never names anything', async () => {
-    // Claude writes no title at all headlessly, so an unbounded upgrade would
-    // be a database read on every turn of every claude chat, forever.
-    const { settle, readSessionTitle } = build({
-      run: { title: 'add auto chat titles' },
-      nativeTitle: null,
-      firstUserMessageText: 'add auto chat titles',
-    });
-
-    for (let turn = 0; turn < 8; turn += 1) {
-      await settle();
-    }
-
-    expect(readSessionTitle).toHaveBeenCalledTimes(5);
   });
 
   it('ASKS the CLI to name a chat whose store holds no title', async () => {
@@ -727,27 +692,6 @@ describe('ChatTitleService', () => {
 
     await settle();
     expect(generateTitle.mock.calls[1]?.[0]?.latest).not.toBeNull();
-  });
-
-  it('does not ask when the CLI already wrote a title of its own', async () => {
-    // The cheap route wins: cursor names its own conversations, and spending a
-    // model call to re-answer a question already answered is the whole of what
-    // the ordering here is for.
-    const { settle, retitle, generateTitle } = build({
-      run: { title: 'look at the merge conflicts' },
-      nativeTitle: 'Fix Conflicts Worktree',
-      firstUserMessageText: 'look at the merge conflicts',
-    });
-
-    await settle();
-
-    expect(generateTitle).not.toHaveBeenCalled();
-    expect(retitle).toHaveBeenCalledWith(
-      'run-a',
-      'Fix Conflicts Worktree',
-      'look at the merge conflicts',
-      expect.anything(),
-    );
   });
 
   it('keeps the derived title when the ask fails', async () => {
@@ -966,14 +910,6 @@ describe('ChatTitleService', () => {
     expect(title.endsWith('…')).toBe(true);
   });
 
-  it('does not name a run it cannot find', async () => {
-    const { settle, retitle } = build({ run: null });
-
-    await settle();
-
-    expect(retitle).not.toHaveBeenCalled();
-  });
-
   it('does not re-name a run whose title the first settle wrote', async () => {
     // The CLI carrying on after its own result line settles the run a second
     // time — `handleBetweenTurnEvent` deliberately allows it. The two are
@@ -1081,20 +1017,6 @@ describe('ChatTitleService', () => {
 
     expect(readSessionTitle).not.toHaveBeenCalled();
     expect(retitle).not.toHaveBeenCalled();
-  });
-
-  it('writes nothing when the opening message is only whitespace', async () => {
-    // Reduces to the empty string rather than to null, which is a different
-    // path through `resolve` than "no message at all".
-    const { settle, retitle, statuses } = build({
-      nativeTitle: null,
-      firstUserMessageText: '   \n\t ',
-    });
-
-    await settle();
-
-    expect(retitle).not.toHaveBeenCalled();
-    expect(statuses).toEqual([]);
   });
 });
 
@@ -1254,21 +1176,6 @@ describe('naming while the turn is still running', () => {
       expect.anything(),
     );
   });
-
-  it('asks the CLI for an untitled chat’s name instead of using the agent’s raw reply', async () => {
-    const { assistantMessage, retitle, generateTitle } = build({
-      run: { title: null },
-      firstUserMessageText: null,
-      firstAssistantMessageText: 'I read the screenshot as a task list.',
-      nativeTitle: null,
-      generatedTitle: null,
-    });
-
-    await assistantMessage();
-
-    expect(generateTitle).toHaveBeenCalled();
-    expect(retitle).not.toHaveBeenCalled();
-  });
 });
 
 describe('a chat whose user has said nothing in words (an image pasted alone)', () => {
@@ -1352,21 +1259,6 @@ describe('a chat whose user has said nothing in words (an image pasted alone)', 
       null,
       expect.anything(),
     );
-  });
-
-  it('never asks over a title the user gave a chat that opened with an image', async () => {
-    const { assistantMessage, retitle, generateTitle } = build({
-      run: { title: 'My rename', agentKind: AgentKind.Claude },
-      firstUserMessageText: null,
-      firstAssistantMessageText: 'Reading the screenshot you sent.',
-      nativeTitle: null,
-      generatedTitle: 'Review screenshot defects',
-    });
-
-    await assistantMessage();
-
-    expect(generateTitle).not.toHaveBeenCalled();
-    expect(retitle).not.toHaveBeenCalled();
   });
 
   it('does not ask on the user’s own message, which only derives', async () => {

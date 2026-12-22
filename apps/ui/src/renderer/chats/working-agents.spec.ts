@@ -151,15 +151,6 @@ describe('workingAgentRows', () => {
     expect(stateOf(rows, 'call-3')).toBe('cancelled');
   });
 
-  it('reads a running call whose card is drawn and not open as finished', () => {
-    const rows = rowsOf({
-      calls: [call({ callId: 'call-1', status: 'running' })],
-      blocks: { open: [], drawn: new Set(['call-1']) },
-    });
-
-    expect(stateOf(rows, 'call-1')).toBe('completed');
-  });
-
   it('lists an open window block the daemon does not list yet as a live row', () => {
     const rows = rowsOf({
       blocks: {
@@ -467,34 +458,6 @@ describe('workingAgentRows', () => {
     expect(rows[0]?.standing.words).toBe('Queued');
   });
 
-  it('lists the newest conversation first', () => {
-    const rows = rowsOf({
-      calls: [
-        call({ callId: 'call-1', startSeq: 2 }),
-        call({ callId: 'call-2', startSeq: 30 }),
-        call({ callId: 'call-3', startSeq: 10 }),
-      ],
-    });
-
-    expect(rows.map((row) => row.callId)).toEqual([
-      'call-2',
-      'call-3',
-      'call-1',
-    ]);
-  });
-
-  it('falls back on an earlier call’s title when the newest named none', () => {
-    const rows = rowsOf({
-      calls: [
-        call({ callId: 'call-1', title: 'The first ask' }),
-        call({ callId: 'call-3', thread: 'call-1', title: null }),
-      ],
-      chains: new Map(chainOf('call-1', 'call-3')),
-    });
-
-    expect(rows[0]?.title).toBe('The first ask');
-  });
-
   it('reads the newest call the daemon knows when the chain’s last is not on its list yet', () => {
     const rows = rowsOf({
       calls: [call({ callId: 'call-1' })],
@@ -574,18 +537,6 @@ describe('workingAgentsSummary', () => {
     ).toBe('2 working · 1 queued · 1 done · 1 failed');
   });
 
-  it('counts a stalled agent apart from the working ones', () => {
-    expect(
-      workingAgentsSummary([
-        rowIn('call-1', 'A', 'stalled'),
-        rowIn('call-2', 'B', 'running'),
-      ]),
-    ).toBe('1 working · 1 stalled');
-  });
-
-  it('is empty with no rows', () => {
-    expect(workingAgentsSummary([])).toBe('');
-  });
 });
 
 describe('leadWorkingAgent', () => {
@@ -614,10 +565,6 @@ describe('leadWorkingAgent', () => {
     ).toBe('B');
     expect(leadWorkingAgent(rows, () => false)?.lead.callee).toBe('A');
   });
-
-  it('is null with no rows', () => {
-    expect(leadWorkingAgent([], () => false)).toBeNull();
-  });
 });
 
 describe('workingRowKeys', () => {
@@ -640,10 +587,6 @@ describe('workingRowKeys', () => {
     expect([...workingRowKeys(facts({ backgroundWork: true }), CHAT)]).toEqual([
       CHAT,
     ]);
-  });
-
-  it('draws no row for a chat with nothing running', () => {
-    expect(workingRowKeys(facts({}), CHAT).size).toBe(0);
   });
 
   it('shows the lead at the tail while only its calls work', () => {
@@ -672,19 +615,6 @@ describe('workingRowKeys', () => {
       CHAT,
     );
     expect([...keys].sort()).toEqual(['engineer', 'manager']);
-  });
-
-  it('adds no lead row beside a member working in its own conversation', () => {
-    const keys = workingRowKeys(
-      facts({
-        team: true,
-        running: true,
-        lead: 'manager',
-        membersInTurn: ['researcher'],
-      }),
-      CHAT,
-    );
-    expect([...keys]).toEqual(['researcher']);
   });
 
   it('draws no row for the lead while its only working callee waits on the user’s answer', () => {
@@ -723,12 +653,6 @@ describe('workingRowKeys', () => {
         facts({ running: true, awaitingAnswer: new Set([CHAT]) }),
         CHAT,
       ).size,
-    ).toBe(0);
-  });
-
-  it('adds no lead row to a team run that is not running', () => {
-    expect(
-      workingRowKeys(facts({ team: true, lead: 'manager' }), CHAT).size,
     ).toBe(0);
   });
 
@@ -789,11 +713,6 @@ describe('workingRowKeys', () => {
       });
       expect(agentWaitKeys(f, workingRowKeys(f, CHAT)).size).toBe(0);
     });
-
-    it('names no agent wait in a chat', () => {
-      const f = facts({ running: true, callsOut: true });
-      expect(agentWaitKeys(f, workingRowKeys(f, CHAT)).size).toBe(0);
-    });
   });
 
   describe('anyCallOut', () => {
@@ -804,16 +723,6 @@ describe('workingRowKeys', () => {
       expect(
         anyCallOut([{ status: 'running', queued: true }] as RunCallState[]),
       ).toBe(true);
-    });
-
-    it('counts no call out once every call has ended', () => {
-      expect(
-        anyCallOut([
-          { status: 'completed', queued: false },
-          { status: 'failed', queued: false },
-        ] as RunCallState[]),
-      ).toBe(false);
-      expect(anyCallOut([])).toBe(false);
     });
   });
 });

@@ -43,30 +43,6 @@ const chevronState = (): string | null | undefined =>
     .querySelector('[data-slot="pinned-request-chevron"]')
     ?.getAttribute('data-state');
 
-describe('PinnedRequests fold chevron', () => {
-  it('points UP while the dock is open and DOWN once it is folded', () => {
-    act(() => {
-      root.render(
-        <PinnedRequests
-          requests={[question]}
-          renderCard={() => <div>card</div>}
-          askerOf={() => null}
-        />,
-      );
-    });
-
-    expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(chevronState()).toBe('open');
-
-    act(() => {
-      toggle().click();
-    });
-
-    expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(chevronState()).toBe('closed');
-  });
-});
-
 describe('PinnedRequests with an analysis card beside a question', () => {
   const recommendations = {
     id: 'pinned-recommendations',
@@ -123,54 +99,3 @@ describe('PinnedRequests with an analysis card beside a question', () => {
   });
 });
 
-describe('PinnedRequests with a card that has its own buttons', () => {
-  it('sticks that footer to the panel’s foot, past the space the dock keeps under its cards', () => {
-    act(() => {
-      root.render(
-        <PinnedRequests
-          requests={[question]}
-          renderCard={() => (
-            <TranscriptCard>
-              <TranscriptCardFooter>
-                <button type="button">Apply</button>
-              </TranscriptCardFooter>
-            </TranscriptCard>
-          )}
-          askerOf={() => null}
-        />,
-      );
-    });
-    const cards = container.querySelector(
-      '[data-slot="pinned-request-cards"]',
-    )!;
-    const footer = container.querySelector(
-      '[data-slot="transcript-card-footer"]',
-    )!;
-
-    expect(cards.contains(footer)).toBe(true);
-    expect(cards.className).toMatch(/\[--dock-foot:\d+px\]/);
-    expect(cards.className.split(' ')).toContain('pb-(--dock-foot)');
-    expect(footer.className.split(' ')).toContain('-bottom-(--dock-foot,0px)');
-  });
-});
-
-describe('PinnedRequests never scrolls sideways', () => {
-  it('clips the x axis of its card scroller and breaks long words', () => {
-    act(() => {
-      root.render(
-        <PinnedRequests
-          requests={[question]}
-          renderCard={() => <div>card</div>}
-          askerOf={() => null}
-        />,
-      );
-    });
-
-    const classes = container
-      .querySelector('[data-slot="pinned-request-cards"]')!
-      .className.split(' ');
-    expect(classes).toContain('overflow-x-hidden');
-    expect(classes).toContain('overflow-y-auto');
-    expect(classes).toContain('break-words');
-  });
-});

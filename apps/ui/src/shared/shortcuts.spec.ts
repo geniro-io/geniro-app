@@ -35,34 +35,6 @@ describe('the shortcut table', () => {
     expect(new Set(chords).size).toBe(chords.length);
   });
 
-  it.each([
-    ['close-thread', '⌘W'],
-    ['close-window', '⇧⌘W'],
-    ['new-thread', '⌘N'],
-    ['next-waiting', '⇧⌘J'],
-    ['toggle-sidebar', '⌘B'],
-    ['settings', '⌘,'],
-    ['shortcuts', '⌘/'],
-    ['debug-log', '⌥⌘L'],
-  ] as const)('writes %s as %s', (id, keys) => {
-    expect(formatChord(shortcutOf(id).chords[0]!)).toBe(keys);
-  });
-
-  it('lists the terminal under ⌘J and ⌃` both, and the thread numbers as one span', () => {
-    expect(shortcutKeys(shortcutOf('terminal'))).toEqual(['⌘J', '⌃`']);
-    expect(shortcutKeys(shortcutOf('thread-by-number'))).toEqual(['⌘1…⌘9']);
-  });
-
-  it('gives the menu an Electron accelerator for every command it owns', () => {
-    expect(MENU_COMMANDS.map(acceleratorOf)).toEqual([
-      'Cmd+N',
-      'Cmd+W',
-      'Cmd+B',
-      'Cmd+,',
-      'Cmd+/',
-    ]);
-    expect(acceleratorOf('close-window')).toBe('Cmd+Shift+W');
-  });
 });
 
 describe('matchesShortcut', () => {

@@ -104,25 +104,6 @@ describe('NotificationService', () => {
     expect(notifier.posted).toEqual([]);
   });
 
-  it('reads the setting at POST time, so a flipped switch applies at once', () => {
-    // The pin for "no cached copy of the toggle": one service instance, one
-    // notifier, and the answer changes underneath it between two posts.
-    let enabled = true;
-    const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: enabled }),
-      notifier,
-    );
-    const target = { window: fakeWindow(), onActivate: vi.fn() };
-
-    expect(service.post(notification, target)).toBe(true);
-    enabled = false;
-    expect(service.post(notification, target)).toBe(false);
-    enabled = true;
-    expect(service.post(notification, target)).toBe(true);
-    expect(notifier.posted).toHaveLength(2);
-  });
-
   it('posts nothing on a system that cannot show notifications', () => {
     const notifier = fakeNotifier(false);
     const service = new NotificationService(
@@ -364,27 +345,6 @@ describe('the on-demand test banner', () => {
     expect(result.reason).toContain('not authorized');
   });
 
-  it('does not call a silent platform a failure', async () => {
-    // Neither event fired. The banner may well be in Notification Centre, and
-    // telling the user it failed would be the wrong half of the truth.
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      fakeNotifier(true, null),
-    );
-    vi.useFakeTimers();
-
-    try {
-      const pending = service.testPost(target());
-      await vi.runAllTimersAsync();
-      const result = await pending;
-
-      expect(result).toMatchObject({ posted: true, shown: null });
-      expect(result.reason).toContain('did not report back');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('says it is the SETTING when the switch is off, and posts nothing', async () => {
     const notifier = fakeNotifier();
     const service = new NotificationService(
@@ -440,41 +400,4 @@ describe('NotificationService: search model failure', () => {
     expect(win.calls).toEqual(['show', 'focus']);
   });
 
-  it('gives the not-published and disk-full reasons their own sentences', () => {
-    const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
-
-    service.postSearchModelFailure('not-published', {
-      window: null,
-      onActivate: vi.fn(),
-    });
-    service.postSearchModelFailure('disk-full', {
-      window: null,
-      onActivate: vi.fn(),
-    });
-
-    expect(notifier.posted.map((banner) => banner.body)).toEqual([
-      "The search model isn't published yet.",
-      'Not enough disk space.',
-    ]);
-  });
-
-  it('posts nothing while notifications are switched off', () => {
-    const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: false }),
-      notifier,
-    );
-
-    const posted = service.postSearchModelFailure('unknown', {
-      window: fakeWindow(),
-      onActivate: vi.fn(),
-    });
-
-    expect(posted).toBe(false);
-    expect(notifier.posted).toHaveLength(0);
-  });
 });

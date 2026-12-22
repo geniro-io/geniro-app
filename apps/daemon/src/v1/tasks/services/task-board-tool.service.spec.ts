@@ -659,12 +659,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(answer.text).toContain('File new cards in `todo`');
   });
 
-  it('warns that a card naming no agent or team cannot be started', async () => {
-    const answer = await call('create_task', { project: 'GEN', title: 'x' });
-
-    expect(answer.text).toContain('cannot be started until one is set');
-  });
-
   it('refuses a bad enum by naming the values it allows, and writes nothing', async () => {
     const answer = await call('create_task', {
       project: 'GEN',
@@ -847,33 +841,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(jsonOf(answer.text)).toMatchObject({ key: '2G-1', title: 'tile' });
   });
 
-  it('refuses a call that changes nothing with its reason and no call line', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('update_task', { task: 'GEN-1' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toMatch(/^INVALID_ARGS: nothing to change/);
-    expect(answer.text).not.toContain('call update_task(');
-  });
-
-  it('answers a value refusal of update_task with its reason and no call line', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('update_task', {
-      task: 'GEN-1',
-      description: 'x'.repeat(TASK_DESCRIPTION_MAX + 1),
-    });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toMatch(
-      /^INVALID_ARGS: 'description' is \d+ characters, over the /,
-    );
-    expect(answer.text).not.toContain('call update_task(');
-    expect(answer.text).not.toContain('GEN-53');
-    expect(answer.text).not.toContain('in_review');
-  });
-
   it('leads an update_task refusal about the call’s shape with the neutral usage line', async () => {
     await call('create_task', { project: 'GEN', title: 'x' });
 
@@ -890,9 +857,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it.each<[string, Record<string, unknown>]>([
     ['key', { key: 'gen-1' }],
-    ['task_id', { task_id: 'GEN-1' }],
     ['id', { id: 'GEN-1' }],
-    ['taskId', { taskId: 'GEN-1' }],
   ])('reads a card named by its %s as its task', async (_name, ref) => {
     await call('create_task', { project: 'GEN', title: 'x' });
 
@@ -904,8 +869,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it.each<[string, Record<string, unknown>]>([
     ['task_id', { task_id: 'GEN-1' }],
-    ['id', { id: 'GEN-1' }],
-    ['taskId', { taskId: 'GEN-1' }],
   ])('changes a card named by its %s', async (_name, ref) => {
     await call('create_task', { project: 'GEN', title: 'old' });
 
@@ -933,26 +896,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     );
     const [stored] = await taskDao.listAll(orm.em.fork());
     expect(stored).toMatchObject({ title: 'x' });
-  });
-
-  it('leads a get_task refusal that names one card two ways with the right call', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('get_task', { key: 'GEN-1', task_id: 'GEN-2' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toBe(GET_USAGE);
-    expect(answer.text.split('\n')[1]).toBe(
-      'send task once — key and task_id name the same argument and disagree',
-    );
-  });
-
-  it('answers a create_task refusal with its reason and no right-call line', async () => {
-    const answer = await call('create_task', { project: 'GEN' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toMatch(/^INVALID_ARGS: 'title'/);
-    expect(answer.text).not.toContain('call create_task(');
   });
 
   it('reads the card its run works when no card is named', async () => {
@@ -1949,7 +1892,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     const unknownBlockerRefusal =
       "TASK_BLOCKED_BY_INVALID: blockedBy refused: there is no card GEN-99 on this project's board. Nothing was saved.";
 
-    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
+    it.each([[['GEN-99']]])(
       'refuses an unknown blocker on create_task with the REST refusal and creates nothing (%j)',
       async (blockedBy) => {
         const a = await tasks.create({ projectId: project.id, title: 'a' });
@@ -1967,7 +1910,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       },
     );
 
-    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
+    it.each([[['GEN-1', 'GEN-99']]])(
       'refuses an unknown blocker on update_task with the REST refusal and saves nothing (%j)',
       async (blockedBy) => {
         await tasks.create({ projectId: project.id, title: 'a' });

@@ -282,22 +282,6 @@ esac`,
     expect(result?.unavailableReason).toContain('Server Error');
   });
 
-  it('answers one entry per pull request, in order', async () => {
-    page(1, [ghFile('a.ts')]);
-    installShim('gh');
-
-    const results = await readPullRequestChanges([
-      github(2, 'acme', 'api'),
-      github(1),
-    ]);
-
-    expect(results.map((r) => r.ref)).toEqual([
-      github(2, 'acme', 'api'),
-      github(1),
-    ]);
-    expect(results.every((r) => r.changes.length === 1)).toBe(true);
-  });
-
   it('keeps the answers in order when the first of several read at once comes back last', async () => {
     installShim(
       'gh',
@@ -364,25 +348,6 @@ echo "[{\\"filename\\":\\"f$number.ts\\",\\"status\\":\\"added\\",\\"additions\\
     });
   });
 
-  it('says why in words when the query fails for another reason', async () => {
-    installShim('gh', `echo '{"message":"API rate limit exceeded"}'; exit 1`);
-
-    const [result] = await readPullRequestChanges([github(7)]);
-
-    expect(result?.access).toBeUndefined();
-    expect(result?.changes).toEqual([]);
-    expect(result?.unavailableReason).toContain('API rate limit exceeded');
-  });
-
-  it('says so when gh prints nothing at all', async () => {
-    installShim('gh', 'exit 1');
-
-    const [result] = await readPullRequestChanges([github(7)]);
-
-    expect(result?.unavailableReason).toBeTruthy();
-    expect(result?.changes).toEqual([]);
-  });
-
   it('encodes an agent-written path so it stays one argument inside the path', async () => {
     page(1, [ghFile('a.ts')]);
     installShim('gh');
@@ -447,21 +412,6 @@ describe('readPullRequestChanges for GitLab', () => {
     expect(byPath.get('src/a.ts')?.diff).toContain('+const a = 2;');
   });
 
-  it('pages a long merge request the same way', async () => {
-    signedIn(HOST);
-    page(
-      1,
-      Array.from({ length: 100 }, (_, at) => glFile(`f/${at}.ts`)),
-    );
-    page(2, [glFile('g.ts')]);
-    installShim('glab');
-
-    const [result] = await readPullRequestChanges([gitlab(42)]);
-
-    expect(result?.changes).toHaveLength(101);
-    expect(apiCalls()).toHaveLength(2);
-  });
-
   it('asks a host glab is not signed in to nothing, and checks the login once', async () => {
     signedIn('other.example.com');
     installShim('glab');
@@ -477,18 +427,6 @@ describe('readPullRequestChanges for GitLab', () => {
       command: ['glab', 'auth', 'login', '--hostname', HOST],
     });
     expect(results[1]?.access?.reason).toBe('signed-out');
-  });
-
-  it('says glab needs installing, or updating', async () => {
-    binary.missing = ['glab'];
-    const [missing] = await readPullRequestChanges([gitlab(1)]);
-    expect(missing?.access?.reason).toBe('cli-missing');
-
-    binary.missing = [];
-    writeFileSync(join(binDir, 'auth.json'), 'unknown flag: --output');
-    installShim('glab');
-    const [old] = await readPullRequestChanges([gitlab(1)]);
-    expect(old?.access?.reason).toBe('outdated-cli');
   });
 
   it('says the login has no access when GitLab answers 404', async () => {

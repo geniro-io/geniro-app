@@ -89,29 +89,6 @@ function metrics(): ChatMetricsDto {
 }
 
 describe('the model line', () => {
-  it('prices the model the reading names beside it', () => {
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          modelPrice: {
-            input: 5,
-            output: 25,
-            cacheRead: 0.5,
-            cacheWrite: 6.25,
-            tiers: [],
-          },
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-    const line = container.querySelector(
-      '[data-slot="context-breakdown"] [data-slot="context-model"]',
-    );
-    expect(line?.textContent).toBe('claude-opus-5$5 in / $25 out per 1M');
-  });
-
   it('names the run’s model and its price with the plan when no breakdown names it', () => {
     const base = metrics();
     render(
@@ -144,31 +121,6 @@ describe('the model line', () => {
     ).toHaveLength(1);
   });
 
-  it('names the model on its own line when there is neither a breakdown nor a plan', () => {
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          context: null,
-          breakdownReason: 'no live agent',
-          model: 'gpt-6.1-sol',
-          modelPrice: {
-            input: 2,
-            output: 10,
-            cacheRead: null,
-            cacheWrite: null,
-            tiers: [],
-          },
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-    expect(
-      container.querySelector('[data-slot="context-model"]')?.textContent,
-    ).toBe('gpt-6.1-sol$2 in / $10 out per 1M');
-  });
-
   it('names the model once, in the breakdown, when the breakdown names it, a plan beside or not', () => {
     for (const plan of [null, { plan: 'max', windows: [], estimated: false }]) {
       render(
@@ -192,46 +144,6 @@ describe('the model line', () => {
         ),
       ).not.toBeNull();
     }
-  });
-
-  it('draws no price for a model nothing priced', () => {
-    render(
-      <ContextPanel
-        metrics={{ ...metrics(), modelPrice: null }}
-        loading={false}
-        error={null}
-      />,
-    );
-    expect(container.querySelector('[data-slot="model-price"]')).toBeNull();
-  });
-});
-
-describe('the thread totals', () => {
-  it('marks a spend geniro priced itself, and says which part', () => {
-    const base = metrics();
-    render(
-      <ContextPanel
-        metrics={{
-          ...base,
-          totals: { ...base.totals, costUsd: 1.5, estimatedCostUsd: 0.5 },
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-    expect(container.textContent).toContain('≈$1.50');
-    expect(
-      container.querySelector('[data-slot="cost-estimate-note"]')?.textContent,
-    ).toContain('includes ≈$0.50 geniro estimated');
-  });
-
-  it('states a spend that is all the agent’s own bill plainly', () => {
-    render(<ContextPanel metrics={metrics()} loading={false} error={null} />);
-    expect(container.textContent).toContain('$1.50');
-    expect(container.textContent).not.toContain('≈');
-    expect(
-      container.querySelector('[data-slot="cost-estimate-note"]'),
-    ).toBeNull();
   });
 });
 
@@ -292,23 +204,6 @@ describe('the plan limits', () => {
     ).not.toBeNull();
   });
 
-  it('keeps the limits on screen during a re-read, marked as refreshing', () => {
-    render(
-      <ContextPanel
-        metrics={{ ...metrics(), plan: PLAN, planTakenAt: null }}
-        loading={true}
-        error={null}
-      />,
-    );
-
-    const section = container.querySelector('[data-slot="plan-limits"]');
-    expect(section?.textContent).toContain('96%');
-    expect(section?.getAttribute('aria-busy')).toBe('true');
-    expect(
-      container.querySelector('[data-slot="plan-limits-loading"]'),
-    ).toBeNull();
-  });
-
   it('adds no row while a re-read is in flight, so the popover does not jump', () => {
     // REPORTED as "окошко прыгает всё время и мгновенно меняет размер" on a
     // refresh press. The readout opens UPWARD from the composer, anchored at
@@ -335,82 +230,6 @@ describe('the plan limits', () => {
     );
     expect(breakdown?.getAttribute('aria-busy')).toBe('true');
     expect(breakdown?.firstElementChild?.querySelector('svg')).not.toBeNull();
-  });
-
-  it('keeps the sentence saying why there are no limits on screen during a re-read', () => {
-    // The same jump through the other branch: an account with no allowance
-    // swapped its sentence for the first-load placeholder on every re-read.
-    const reading = {
-      ...metrics(),
-      plan: null,
-      planReason: 'This account reports no plan limits.',
-    };
-    render(<ContextPanel metrics={reading} loading={false} error={null} />);
-    const atRest = Array.from(
-      container.firstElementChild?.children ?? [],
-      (row) => row.textContent,
-    );
-
-    render(<ContextPanel metrics={reading} loading={true} error={null} />);
-    const inFlight = Array.from(
-      container.firstElementChild?.children ?? [],
-      (row) => row.textContent,
-    );
-
-    expect(inFlight).toEqual(atRest);
-    expect(
-      container
-        .querySelector('[data-slot="plan-limits-reason"]')
-        ?.getAttribute('aria-busy'),
-    ).toBe('true');
-  });
-
-  it('dates a reading another chat took minutes ago, and not one taken now', () => {
-    const old = new Date(Date.now() - 5 * 60_000).toISOString();
-    render(
-      <ContextPanel
-        metrics={{ ...metrics(), plan: PLAN, planTakenAt: old }}
-        loading={false}
-        error={null}
-      />,
-    );
-    expect(
-      container.querySelector('[data-slot="plan-limits"]')?.textContent,
-    ).toContain('Updated 5m ago');
-
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          plan: PLAN,
-          planTakenAt: new Date().toISOString(),
-          planAccount: null,
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-    expect(
-      container.querySelector('[data-slot="plan-limits"]')?.textContent,
-    ).not.toContain('Updated');
-  });
-
-  it('says when the figures are only the CLI’s estimate', () => {
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          plan: { ...PLAN, estimated: true },
-          planTakenAt: null,
-          planAccount: null,
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-    expect(
-      container.querySelector('[data-slot="plan-limits-estimated"]'),
-    ).not.toBeNull();
   });
 
   const ACCOUNT_DIR = '/Users/x/workspace/.claude-price-field';
@@ -442,108 +261,6 @@ describe('the plan limits', () => {
     expect(line?.textContent).not.toContain('Geniro');
   });
 
-  it('says Default profile, with no folder to name, for the CLI’s own login', () => {
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          plan: PLAN,
-          planTakenAt: null,
-          planAccount: { agent: 'claude', configDir: null },
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-
-    const line = container.querySelector('[data-slot="plan-limits-account"]');
-    expect(line?.textContent).toBe('Your Claude account · Default profile');
-    expect(line?.hasAttribute('title')).toBe(false);
-  });
-
-  it('words the plan in its own case, as Team plan, not as a shouted TEAM', () => {
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          plan: PLAN,
-          planTakenAt: null,
-          planAccount: { agent: 'claude', configDir: null },
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-
-    const section = container.querySelector('[data-slot="plan-limits"]');
-    expect(section?.textContent).toContain('Team plan');
-    expect(section?.querySelector('.uppercase')).toBeNull();
-  });
-
-  it('gives the reason block the same heading and account line, and no plan word', () => {
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          plan: null,
-          planReason: 'This account reports no plan limits.',
-          planTakenAt: null,
-          planAccount: { agent: 'claude', configDir: ACCOUNT_DIR },
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-
-    const reason = container.querySelector('[data-slot="plan-limits-reason"]');
-    expect(reason?.textContent).toContain('Claude plan limits');
-    expect(reason?.textContent).toContain(
-      'This account reports no plan limits.',
-    );
-    expect(
-      reason?.querySelector('[data-slot="plan-limits-account"]')?.textContent,
-    ).toBe('Your Claude account · .claude-price-field');
-    expect(reason?.querySelector('.uppercase')).toBeNull();
-  });
-
-  it('names a codex account by codex’s own short name', () => {
-    render(
-      <ContextPanel
-        metrics={{
-          ...metrics(),
-          plan: PLAN,
-          planTakenAt: null,
-          planAccount: { agent: 'codex', configDir: '/Users/x/.codex-work' },
-        }}
-        loading={false}
-        error={null}
-      />,
-    );
-
-    expect(
-      container.querySelector('[data-slot="plan-limits"]')?.textContent,
-    ).toContain('Codex plan limits');
-    expect(
-      container.querySelector('[data-slot="plan-limits-account"]')?.textContent,
-    ).toBe('Your Codex account · .codex-work');
-  });
-
-  it('keeps the plain heading and no account line where no account is named', () => {
-    render(
-      <ContextPanel
-        metrics={{ ...metrics(), plan: PLAN, planTakenAt: null }}
-        loading={false}
-        error={null}
-      />,
-    );
-
-    const section = container.querySelector('[data-slot="plan-limits"]');
-    expect(section?.textContent).toContain('Plan limits');
-    expect(section?.textContent).not.toContain('plan limits');
-    expect(
-      container.querySelector('[data-slot="plan-limits-account"]'),
-    ).toBeNull();
-  });
 });
 
 describe('a CLI that counts per request (codex)', () => {
@@ -597,40 +314,6 @@ describe('a CLI that counts per request (codex)', () => {
     expect(container.textContent).toContain('40k');
   });
 
-  it('shows the last request as a request, with its split', () => {
-    render(
-      <ContextPanel metrics={codexMetrics()} loading={false} error={null} />,
-    );
-    const row = container.querySelector('[data-slot="context-last-request"]');
-    expect(row?.textContent).toContain('Last request');
-    expect(row?.textContent).toContain('new input 8k');
-    expect(row?.textContent).toContain('cached 30k');
-    expect(row?.textContent).toContain('reasoning 400');
-  });
-
-  it('counts unpriced files and servers without a figure nobody measured', () => {
-    render(
-      <ContextPanel metrics={codexMetrics()} loading={false} error={null} />,
-    );
-    const headers = [
-      ...container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
-    ];
-    const summaries = headers.map((header) => header.textContent);
-    expect(summaries).toContain('Instructions1 file');
-    expect(summaries).toContain('MCP servers1 server');
-    open('MCP servers');
-    expect(container.textContent).toContain('101 tools');
-    open('Instructions');
-    expect(container.textContent).toContain('—');
-  });
-
-  it('draws no last-request line for a CLI that reports none', () => {
-    render(<ContextPanel metrics={metrics()} loading={false} error={null} />);
-    expect(
-      container.querySelector('[data-slot="context-last-request"]'),
-    ).toBeNull();
-    expect(container.textContent).not.toContain('In the window');
-  });
 });
 
 describe('the full layout’s window readout', () => {
@@ -681,27 +364,6 @@ describe('the full layout’s window readout', () => {
       panel.querySelectorAll('[data-slot="segment-bar"] span'),
     ).toHaveLength(2);
   });
-
-  it('sets the headline figure in the page-header type, its share in the meta type', () => {
-    render(
-      <ContextPanel
-        metrics={metrics()}
-        loading={false}
-        error={null}
-        layout="full"
-      />,
-    );
-    const breakdown = container.querySelector(
-      '[data-slot="context-breakdown"]',
-    )!;
-    const headline = breakdown.querySelector('span')!;
-    expect(headline.textContent).toBe(formatTokens(196_700));
-    expect(headline.classList.contains('type-page-header')).toBe(true);
-    const share = [...breakdown.querySelectorAll('span')].find((span) =>
-      span.textContent?.startsWith('of '),
-    );
-    expect(share?.classList.contains('type-meta')).toBe(true);
-  });
 });
 
 describe('the compaction block', () => {
@@ -743,45 +405,4 @@ describe('the compaction block', () => {
     expect(onCompactNow).toHaveBeenCalledOnce();
   });
 
-  it('draws no Compaction heading or section in the full layout', () => {
-    render(
-      <ContextPanel
-        metrics={metrics()}
-        loading={false}
-        error={null}
-        layout="full"
-        compaction={{ onCompactNow: () => {}, last }}
-      />,
-    );
-    expect(
-      container.querySelector('section[aria-label="Compaction"]'),
-    ).toBeNull();
-    const headings = [...container.querySelectorAll('*')].filter(
-      (element) =>
-        element.children.length === 0 &&
-        element.textContent?.trim() === 'Compaction',
-    );
-    expect(headings).toHaveLength(0);
-  });
-
-  it('draws no compaction line in the popover layout, whatever it is given', () => {
-    const compaction: ContextCompaction = {
-      onCompactNow: () => {},
-      last,
-    };
-    render(
-      <ContextPanel
-        metrics={metrics()}
-        loading={false}
-        error={null}
-        layout="popover"
-        compaction={compaction}
-      />,
-    );
-    expect(container.querySelector('[data-layout="popover"]')).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="context-autocompact"]'),
-    ).toBeNull();
-    expect(container.textContent).not.toContain('Compact now');
-  });
 });

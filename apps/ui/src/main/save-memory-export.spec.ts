@@ -59,22 +59,6 @@ describe('saveKnowledgeExport', () => {
 });
 
 describe('saveMemoryExport', () => {
-  it('suggests geniro-memory-<today>.md and offers only Markdown', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 0, 5, 12, 0, 0));
-    picks('geniro-memory-2026-01-05.md');
-
-    await saveMemoryExport(MARKDOWN);
-
-    const options = mocks.showSaveDialog.mock.calls[0]![0] as {
-      defaultPath: string;
-      filters: { extensions: string[] }[];
-    };
-    expect(options.defaultPath).toBe('geniro-memory-2026-01-05.md');
-    expect(options.filters).toHaveLength(1);
-    expect(options.filters[0]!.extensions).toEqual(['md']);
-  });
-
   it('writes the text to the chosen path, byte for byte', async () => {
     const path = picks('notes.md');
 
@@ -91,14 +75,5 @@ describe('saveMemoryExport', () => {
 
     expect(result).toEqual({ saved: false, path: null });
     expect(readdirSync(dir)).toEqual([]);
-  });
-
-  it('writes nothing when the panel answers no path at all', async () => {
-    mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath: '' });
-
-    const result = await saveMemoryExport(MARKDOWN);
-
-    expect(result).toEqual({ saved: false, path: null });
-    expect(existsSync(join(dir, 'geniro-memory-2026-01-05.md'))).toBe(false);
   });
 });

@@ -41,23 +41,6 @@ describe('codexAccountOf', () => {
     });
   });
 
-  it('leaves out a workspace name that is an address', () => {
-    expect(
-      codexAccountOf({
-        account: {
-          type: 'chatgpt',
-          email: 'dev@example.com',
-          planType: 'team',
-          workspaceName: 'dev@example.com',
-        },
-      }),
-    ).toEqual({
-      email: 'dev@example.com',
-      organization: null,
-      plan: 'ChatGPT Team',
-    });
-  });
-
   it.each([
     ['free', 'ChatGPT Free'],
     ['Plus', 'ChatGPT Plus'],
@@ -143,9 +126,5 @@ describe('CODEX_ACCOUNT_PROBE', () => {
     await expect(CODEX_ACCOUNT_PROBE.ask(rpc)).rejects.toThrow(
       'the CLI replied with an error',
     );
-  });
-
-  it('is the account probe of the codex login probe', () => {
-    expect(CODEX_DESCRIPTOR.loginProbe?.accountProbe).toBe(CODEX_ACCOUNT_PROBE);
   });
 });

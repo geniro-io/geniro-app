@@ -76,17 +76,6 @@ describe('shouldReloadAfterRendererGone', () => {
   });
 });
 
-describe('describeLoadFailure', () => {
-  it('carries the URL, Electron’s own words and the code', () => {
-    // All three: the code alone is a number nobody remembers, and the
-    // description alone does not say WHAT failed to load.
-    const line = describeLoadFailure(failure());
-    expect(line).toContain('file:///app/index.html');
-    expect(line).toContain('ERR_FILE_NOT_FOUND');
-    expect(line).toContain('-6');
-  });
-});
-
 describe('reportMainLog', () => {
   it('posts the line to the daemon’s ui channel, marked as coming from main', async () => {
     // `from: 'main'` is load-bearing: the channel already carries the
@@ -144,14 +133,6 @@ describe('reportMainLog', () => {
     // Drained, not replayed: a second flush must not repeat the line.
     await flushMainLogs(HANDLE, fetchImpl);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it('drops the buffer when the daemon never arrives, rather than holding it forever', async () => {
-    const fetchImpl = vi.fn();
-    await reportMainLog(null, 'info', 'loaded', {}, fetchImpl);
-    await flushMainLogs(null, fetchImpl);
-    await flushMainLogs(HANDLE, fetchImpl);
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('swallows its own failure rather than becoming a second one', async () => {

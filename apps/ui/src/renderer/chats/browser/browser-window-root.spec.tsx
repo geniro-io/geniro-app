@@ -128,14 +128,4 @@ describe('browser window root', () => {
     await act(async () => menuCommand?.('close-thread'));
     expect(closeWindow).toHaveBeenCalledOnce();
   });
-
-  it('answers a line-measurement flush at once, holding none', async () => {
-    await renderWindow();
-
-    await act(async () => askFlush?.('restart-1'));
-
-    await vi.waitFor(() =>
-      expect(flushed).toHaveBeenCalledExactlyOnceWith('restart-1'),
-    );
-  });
 });

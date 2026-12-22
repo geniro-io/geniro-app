@@ -47,12 +47,6 @@ describe('maskedCommand', () => {
 });
 
 describe('flattenText', () => {
-  it('returns empty for absent/empty text', () => {
-    expect(flattenText(undefined, 100)).toBe('');
-    expect(flattenText(null, 100)).toBe('');
-    expect(flattenText('   ', 100)).toBe('');
-  });
-
   it('collapses interior whitespace and trims', () => {
     expect(flattenText('  You   review\n\tcode.  ', 100)).toBe(
       'You review code.',

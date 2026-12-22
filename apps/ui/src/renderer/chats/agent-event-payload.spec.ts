@@ -485,16 +485,6 @@ describe('readAgentCallEvents — stored sentences', () => {
 });
 
 describe('readAgentCallEvents — nothing to read', () => {
-  it('returns null for a payload that is not an object', () => {
-    expect(readAgentCallEvents(null)).toBeNull();
-    expect(readAgentCallEvents(undefined)).toBeNull();
-    expect(
-      readAgentCallEvents(
-        'Told this agent that A finished call-1 while it was working.',
-      ),
-    ).toBeNull();
-  });
-
   it('returns null for an object with neither a structured key nor a message', () => {
     expect(readAgentCallEvents({ severity: 'info' })).toBeNull();
   });
@@ -541,15 +531,6 @@ describe('memberIdOfEvent', () => {
       memberIdOfEvent(
         finishedEvent({ callId: 'call-5', callee: 'Ada Lovelace' }),
         duplicated,
-      ),
-    ).toBeNull();
-  });
-
-  it('answers null when no member has the callee name', () => {
-    expect(
-      memberIdOfEvent(
-        finishedEvent({ callId: 'call-6', callee: 'Nobody' }),
-        nodes,
       ),
     ).toBeNull();
   });

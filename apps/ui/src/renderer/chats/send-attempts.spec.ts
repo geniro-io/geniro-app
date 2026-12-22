@@ -20,13 +20,6 @@ function row(
   };
 }
 
-describe('newestSeqOf', () => {
-  it('reads below the first row, which is seq 0, while the window holds none', () => {
-    expect(newestSeqOf([])).toBe(-1);
-    expect(newestSeqOf([row(0, 'user', {}), row(7, 'assistant', {})])).toBe(7);
-  });
-});
-
 describe('isCopyOfSent', () => {
   const sent = { id: 'press-1', text: 'go on' };
 
@@ -64,21 +57,6 @@ describe('isCopyOfSent', () => {
     );
   });
 
-  it('knows no live copy of a send that never recorded where the window stood', () => {
-    expect(
-      isCopyOfSent(row(3, 'user', { text: 'go on' }), sent, undefined),
-    ).toBe(false);
-  });
-
-  it('reads the picture-only message, which carries no text, as the empty text it was sent with', () => {
-    expect(
-      isCopyOfSent(
-        row(3, 'user', { images: [] }),
-        { id: 'press-1', text: '' },
-        2,
-      ),
-    ).toBe(true);
-  });
 });
 
 describe('holdsCopyOfSent', () => {

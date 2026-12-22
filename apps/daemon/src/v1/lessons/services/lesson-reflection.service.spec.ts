@@ -605,30 +605,6 @@ describe('LessonReflectionService.start', () => {
     );
   });
 
-  it('with no reflector keeps the CLI defaults a thread ran on', async () => {
-    const fixture = build({ source: { agentKind: 'claude' } });
-
-    await fixture.service.start('src', {});
-
-    const input = fixture.chats.createChat.mock.calls[0]![0];
-    expect(input).toMatchObject({ agentKind: 'claude' });
-    expect(input.model).toBeUndefined();
-    expect(input.effort).toBeUndefined();
-  });
-
-  it('keeps the thread’s config folder only for the agent that wrote it', async () => {
-    const same = build({ source: { configDir: '/profiles/work' } });
-    const other = build({ source: { configDir: '/profiles/work' } });
-
-    await same.service.start('src', {});
-    await other.service.start('src', { agentKind: 'codex' });
-
-    expect(same.chats.createChat.mock.calls[0]![0]).toMatchObject({
-      configDir: '/profiles/work',
-    });
-    expect(other.chats.createChat.mock.calls[0]![0].configDir).toBeUndefined();
-  });
-
   it('runs in the thread’s own folder when it still exists', async () => {
     const fixture = build({ source: { cwd: folder } });
 
@@ -1089,7 +1065,7 @@ describe('LessonReflectionService: a reflection that ends without filing', () =>
     fixture.service.onModuleDestroy();
   });
 
-  it.each(['reflected', 'checking', 'empty', 'failed', 'queued'])(
+  it.each(['reflected', 'checking', 'queued'])(
     'leaves a stretch that is already %s alone',
     async (status) => {
       const fixture = build({

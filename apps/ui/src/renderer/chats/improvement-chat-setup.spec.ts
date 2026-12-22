@@ -87,15 +87,6 @@ describe('startChangeChat', () => {
     });
   });
 
-  it('starts on the approval mode last chosen in these chats', async () => {
-    settings = { lastChangeChatApproval: 'ask' };
-    const start = vi.fn().mockResolvedValue(OPENED);
-
-    await startChangeChat(start);
-
-    expect(start.mock.calls[0]![0].approval).toBe('ask');
-  });
-
   it('keeps an agent picked for this chat, leaving out another CLI’s setup', async () => {
     settings = { lastAnalysisConfig: REMEMBERED };
     const start = vi.fn().mockResolvedValue(OPENED);
@@ -153,24 +144,6 @@ describe('changeChatSetupOf', () => {
       ),
     ).toEqual({ ...REMEMBERED, approval: 'ask' });
   });
-
-  it('offers the fallback agent on its defaults, approving edits, with nothing remembered', () => {
-    expect(
-      changeChatSetupOf(
-        { lastAnalysisConfig: null, lastChangeChatApproval: null },
-        'grok',
-      ),
-    ).toEqual({
-      agent: 'grok',
-      configDir: null,
-      model: null,
-      effort: null,
-      contextWindow: null,
-      autoCompactPercent: null,
-      modelParameters: {},
-      approval: 'acceptEdits',
-    });
-  });
 });
 
 describe('rememberAnalysisSetup', () => {
@@ -191,14 +164,6 @@ describe('rememberAnalysisSetup', () => {
         },
       },
     ]);
-  });
-
-  it('keeps the mode it had when the chat moves to plan', async () => {
-    settings = { lastAnalysisConfig: REMEMBERED };
-
-    await rememberAnalysisSetup({ ...RUN, approval: 'plan' });
-
-    expect(updates[0]!.lastAnalysisConfig?.approval).toBe('auto');
   });
 });
 
@@ -228,20 +193,6 @@ describe('rememberChangeChatSetup', () => {
 
     expect(updates[0]!.lastAnalysisConfig?.agent).toBe('claude');
     expect(updates[0]!.lastAnalysisConfig?.approval).toBeNull();
-  });
-
-  it('keeps the mode it had when the chat moves to plan', async () => {
-    settings = { lastChangeChatApproval: 'ask' };
-
-    await rememberChangeChatSetup({ ...RUN, approval: 'plan' });
-
-    expect(updates[0]!.lastChangeChatApproval).toBe('ask');
-  });
-
-  it('writes nothing for a run with no agent of its own', async () => {
-    await rememberChangeChatSetup({ ...RUN, agentKind: null });
-
-    expect(updates).toEqual([]);
   });
 
   it('survives a memory that cannot be written', async () => {

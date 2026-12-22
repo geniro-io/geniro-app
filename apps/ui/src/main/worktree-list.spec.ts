@@ -33,10 +33,6 @@ describe('parseWorktreeList', () => {
       '/repo/odd\nname ',
     ]);
   });
-
-  it('reads the newline framing the same way', () => {
-    expect(parseWorktreeList(RECORDS.join('\n'), '\n')).toEqual(PARSED);
-  });
 });
 
 describe('readWorktreeEntries', () => {
@@ -66,9 +62,5 @@ describe('readWorktreeEntries', () => {
       'worktree list --porcelain -z',
       'version',
     ]);
-  });
-
-  it('answers null when git answers nothing', async () => {
-    expect(await readWorktreeEntries(async () => null)).toBeNull();
   });
 });

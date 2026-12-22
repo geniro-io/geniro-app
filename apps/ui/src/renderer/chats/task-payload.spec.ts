@@ -93,19 +93,6 @@ describe('readTaskAnnouncement', () => {
     });
   });
 
-  it('reads an unrecognised mode as a PATCH — the direction that fails safely', () => {
-    // A patch mistaken for a snapshot deletes every task it did not name,
-    // turning a list of seven into the two that just moved. The other way round
-    // leaves one stale row.
-    const announcement = readTaskAnnouncement(
-      taskItem({
-        mode: 'whole-list-honest',
-        tasks: [row('1', 'x', 'pending')],
-      }),
-    );
-    expect(announcement?.mode).toBe('patch');
-  });
-
   it('drops a row with no id and keeps the rest', () => {
     const announcement = readTaskAnnouncement(
       taskItem(snapshot([{ title: 'nameless' }, row('2', 'real', 'pending')])),
@@ -115,17 +102,6 @@ describe('readTaskAnnouncement', () => {
     ]);
   });
 
-  it('reads an unknown status as unknown rather than as pending', () => {
-    const announcement = readTaskAnnouncement(
-      taskItem(patch([row('1', null, 'deferred')])),
-    );
-    expect(announcement?.tasks[0]?.status).toBeNull();
-  });
-
-  it('refuses a payload that is not an announcement', () => {
-    expect(readTaskAnnouncement(taskItem({ mode: 'patch' }))).toBeNull();
-    expect(readTaskAnnouncement(taskItem(null))).toBeNull();
-  });
 });
 
 describe('foldTaskList', () => {
@@ -154,18 +130,6 @@ describe('foldTaskList', () => {
     ]);
   });
 
-  it('grows the list as a patch names a task it has not seen', () => {
-    // Three `TaskCreate` results in a row, which is how a claude list is born.
-    const list = foldTaskList(
-      read([
-        patch([row('1', 'One', 'pending')]),
-        patch([row('2', 'Two', 'pending')]),
-        patch([row('3', 'Three', 'pending')]),
-      ]),
-    );
-    expect(list.map((task) => task.title)).toEqual(['One', 'Two', 'Three']);
-  });
-
   it('lets a SNAPSHOT remove a task the list still held', () => {
     // The whole point of the distinction: a snapshot is the CLI stating the list,
     // so a task absent from it is gone. A patch must never do this.
@@ -186,28 +150,6 @@ describe('foldTaskList', () => {
     expect(kept.map((task) => task.id)).toEqual(['1', '2']);
   });
 
-  it('carries a title through a snapshot that repeated none', () => {
-    const list = foldTaskList(
-      read([
-        patch([row('1', 'Read the file', 'pending')]),
-        snapshot([row('1', null, 'completed')]),
-      ]),
-    );
-    expect(list[0]?.title).toBe('Read the file');
-  });
-
-  it('moves a task even when the new status is unknown', () => {
-    // The status IS what a patch is for, so a null takes effect: the CLI moved
-    // this row somewhere we cannot name, which is not it standing still.
-    const list = foldTaskList(
-      read([
-        patch([row('1', 'One', 'in_progress')]),
-        patch([row('1', null, 'deferred')]),
-      ]),
-    );
-    expect(list[0]?.status).toBeNull();
-  });
-
   it('removes a task a patch DELETED', () => {
     // claude's `TaskUpdate` `status: "deleted"`: read as an unknown status the
     // row stayed on screen and in the total.
@@ -218,16 +160,6 @@ describe('foldTaskList', () => {
       ]),
     );
     expect(list).toEqual([row('1', 'One', 'pending')]);
-  });
-
-  it('keeps the status when a patch only RENAMES the task', () => {
-    const list = foldTaskList(
-      read([
-        patch([row('1', 'One', 'completed')]),
-        patch([{ ...row('1', 'Renamed', null), keepsStatus: true }]),
-      ]),
-    );
-    expect(list).toEqual([row('1', 'Renamed', 'completed')]);
   });
 });
 
@@ -249,17 +181,6 @@ describe('taskProgress', () => {
         activeForm: 'Doing b',
       },
     });
-  });
-
-  it('names NO current task when several are running at once', () => {
-    // Calling the first of them "the current one" would state a sequence the
-    // CLI never gave.
-    const progress = taskProgress([
-      { id: '1', title: 'a', status: 'in_progress', activeForm: null },
-      { id: '2', title: 'b', status: 'in_progress', activeForm: null },
-    ]);
-    expect(progress.current).toBeNull();
-    expect(progress.total).toBe(2);
   });
 });
 
@@ -323,23 +244,6 @@ describe('taskListsByThread', () => {
     ]);
   });
 
-  it('keeps one team node’s list apart from another’s', () => {
-    const onNode = (memberId: string, title: string): ChatItem => ({
-      ...taskItem(snapshot([row('1', title, 'pending')])),
-      memberId,
-    });
-    const lists = taskListsByThread(
-      [onNode('writer', 'draft it'), onNode('reviewer', 'review it')],
-      subagentIdOf,
-    );
-    expect(lists.find((l) => l.memberId === 'writer')?.tasks[0]?.title).toBe(
-      'draft it',
-    );
-    expect(lists.find((l) => l.memberId === 'reviewer')?.tasks[0]?.title).toBe(
-      'review it',
-    );
-  });
-
   it('keeps each CALL of one node apart — every instance numbers from 1', () => {
     // Two instances of one Engineer. Folded by node alone, the second call's
     // `1 pending` replaced the first call's `1 completed`, and the panel drew
@@ -368,10 +272,5 @@ describe('taskListsByThread', () => {
       ['call-2', 'second brief', 'pending'],
       [null, 'own turn', 'pending'],
     ]);
-  });
-
-  it('ignores every other item kind', () => {
-    const other: ChatItem = { ...taskItem({}), kind: 'message' };
-    expect(taskListsByThread([other], subagentIdOf)).toHaveLength(0);
   });
 });

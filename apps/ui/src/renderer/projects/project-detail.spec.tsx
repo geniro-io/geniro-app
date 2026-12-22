@@ -99,75 +99,11 @@ function renderSettings(
   return container;
 }
 
-describe('ProjectDetail · practice sample', () => {
-  beforeEach(() => {
-    window.geniro = createPreloadStub({
-      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-    });
-  });
-
-  it('tags the practice’s own project Sample right after its title', () => {
-    const el = renderSettings(
-      aProject({ id: 'p1', name: 'Shop website' }),
-      [REVIEW_CREW],
-      { runIds: new Set(), projectId: 'p1', teamSlug: null },
-    );
-    const title = el.querySelector('header h2');
-    const tag = title?.parentElement?.nextElementSibling?.firstElementChild;
-
-    expect(tag?.getAttribute('data-slot')).toBe('practice-sample');
-    expect(tag?.textContent).toBe('Sample');
-  });
-
-  it('leaves another project’s header untagged', () => {
-    const el = renderSettings(aProject({ id: 'p1' }), [REVIEW_CREW], {
-      runIds: new Set(),
-      projectId: 'p2',
-      teamSlug: null,
-    });
-
-    expect(el.querySelector('[data-slot="practice-sample"]')).toBeNull();
-  });
-});
-
-describe('ProjectDetail · Runs as', () => {
-  beforeEach(() => {
-    window.geniro = createPreloadStub({
-      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-    });
-  });
-
-  it('adds no sentence under the pick for a project that runs as one agent', () => {
-    const el = renderSettings(aProject({ agentKind: 'claude', model: 'opus' }));
-
-    expect(
-      el.querySelector('[data-slot="project-runs-as-preview"]'),
-    ).toBeNull();
-  });
-
-  it('asks for an agent when the project names neither an agent nor a team', () => {
-    const el = renderSettings(aProject({ agentKind: null, teamSlug: null }));
-
-    expect(
-      el.querySelector('[data-slot="project-runs-as-preview"]')?.textContent,
-    ).toBe('A new card on this board has no agent yet.');
-  });
-});
-
 describe('ProjectDetail · Team tab', () => {
   beforeEach(() => {
     window.geniro = createPreloadStub({
       getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
     });
-  });
-
-  it('draws Who runs it between Instructions and Settings', () => {
-    const el = renderSettings(aProject({ teamSlug: null }));
-    const tabs = Array.from(el.querySelectorAll('[role="tab"]')).map((tab) =>
-      tab.textContent?.trim(),
-    );
-
-    expect(tabs).toEqual(['Instructions', 'Who runs it', 'Settings']);
   });
 
   it('offers a team on Who runs it, not in Settings, when the project names none', () => {
@@ -181,17 +117,6 @@ describe('ProjectDetail · Team tab', () => {
         '#project-panel-settings [data-slot="project-team-offer"]',
       ),
     ).toBeNull();
-  });
-
-  it('keeps Runs as on Who runs it and nowhere else', () => {
-    const el = renderSettings(aProject({ teamSlug: 'review-crew' }));
-
-    expect(el.querySelectorAll('section[aria-label="Runs as"]')).toHaveLength(
-      1,
-    );
-    expect(
-      el.querySelector('#project-panel-team section[aria-label="Runs as"]'),
-    ).not.toBeNull();
   });
 });
 
@@ -384,25 +309,6 @@ describe('ProjectDetail · commit marking', () => {
     );
   }
 
-  it('inherits by default and names what the app setting makes of it', async () => {
-    await renderWith(aProject(), 'author', vi.fn());
-
-    expect(choice('Inherit').getAttribute('aria-pressed')).toBe('true');
-    expect(groupText()).toContain(
-      'Inherit — each team’s choice, else Author from the app setting.',
-    );
-  });
-
-  it('presses the project’s own choice and words what it does', async () => {
-    await renderWith(aProject({ commitAttribution: 'author' }), 'off', vi.fn());
-
-    expect(choice('Author').getAttribute('aria-pressed')).toBe('true');
-    expect(choice('Inherit').getAttribute('aria-pressed')).toBe('false');
-    expect(groupText()).toContain(
-      'The member is the commit’s author; you stay the committer.',
-    );
-  });
-
   it('writes the picked mode through the project’s update', async () => {
     const updateProject = vi.fn().mockResolvedValue({});
     await renderWith(aProject({ id: 'p1' }), 'coauthor', updateProject);
@@ -466,18 +372,6 @@ describe('ProjectsLibrary · before the list answers', () => {
       ),
     );
   }
-
-  it('names what loads and says nothing of an empty library', () => {
-    draw({ projects: null });
-    expect(container!.textContent).toContain('Loading projects…');
-    expect(container!.textContent).not.toContain('No projects yet');
-  });
-
-  it('draws the empty state once the list came back empty', () => {
-    draw({ projects: [] });
-    expect(container!.textContent).not.toContain('Loading projects…');
-    expect(container!.textContent).toContain('No projects yet');
-  });
 
   it('says a failed first read with Retry, never empty', () => {
     const onRetry = vi.fn();

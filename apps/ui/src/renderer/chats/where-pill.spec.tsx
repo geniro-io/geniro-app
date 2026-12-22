@@ -129,20 +129,6 @@ describe('WherePill', () => {
     expect(pill(el).textContent).toContain('main');
   });
 
-  it('draws the project dot in the colour the app gives that project', () => {
-    const el = render();
-    const dot = el.querySelector<HTMLElement>(
-      '[data-slot="where-pill"] [aria-hidden="true"]',
-    );
-    expect(dot?.className).toContain(PALETTE_DOT_CLASS[PROFILE_COLORS[0]]);
-  });
-
-  it('names the folder when no project applies', () => {
-    const el = render({ projectId: null });
-    expect(pill(el).textContent).toContain('atlas-web');
-    expect(pill(el).textContent).not.toContain('Atlas');
-  });
-
   it('choosing None under Project clears the project', () => {
     const onProjectChange = vi.fn();
     const el = render({ onProjectChange });

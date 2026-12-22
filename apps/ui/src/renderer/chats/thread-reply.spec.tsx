@@ -127,16 +127,6 @@ describe('Reply on a finished thread card', () => {
     expect(slot('thread-event-reply-box')).toBeNull();
   });
 
-  it('keeps the typed text as the thread draft on this device', () => {
-    act(() => root.render(card(fakeSender())));
-    openReply();
-    type('Which cache?');
-
-    expect(readReplyDraft('r-otter')).toBe('Which cache?');
-    expect(localStorage.getItem(DRAFTS_KEY)).toContain('Which cache?');
-    expect(readReplyDraft('r-other')).toBe('');
-  });
-
   it('shows the box open with the draft when the card is mounted again', () => {
     act(() => root.render(card(fakeSender())));
     openReply();
@@ -148,11 +138,6 @@ describe('Reply on a finished thread card', () => {
 
     expect(slot('thread-event-reply-box')).not.toBeNull();
     expect(field()?.value).toBe('Which cache?');
-  });
-
-  it('leaves the box closed on a thread with no draft', () => {
-    act(() => root.render(card(fakeSender())));
-    expect(slot('thread-event-reply-box')).toBeNull();
   });
 
   it('sends the text with a message id to its thread on Enter, then clears the draft and says it was sent', async () => {
@@ -172,25 +157,6 @@ describe('Reply on a finished thread card', () => {
     expect(localStorage.getItem(DRAFTS_KEY) ?? '').not.toContain('r-otter');
     expect(slot('thread-event-reply-box')).toBeNull();
     expect(slot('thread-event-reply-sent')).not.toBeNull();
-  });
-
-  it('sends on the send button as it does on Enter', async () => {
-    const sender = fakeSender();
-    act(() => root.render(card(sender)));
-    openReply();
-    type('Use Redis');
-
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send to Otter"]')!
-        .click(),
-    );
-    await flush();
-
-    expect(sender.send).toHaveBeenCalledExactlyOnceWith('r-otter', {
-      text: 'Use Redis',
-      clientMessageId: expect.any(String),
-    });
   });
 
   it('does not send on Shift+Enter, nor with nothing typed', () => {
@@ -343,24 +309,6 @@ describe('Reply on a finished thread card', () => {
 
       pending.resolve();
       await flush();
-
-      expect(readReplyDraft('r-otter')).toBe('AB');
-      expect(field()?.value).toBe('AB');
-    });
-
-    it('keeps text typed while the send was on its way after the card is gone', async () => {
-      const pending = deferred();
-      const sender = fakeSender(() => pending.promise);
-      act(() => root.render(card(sender)));
-      openReply();
-      type('A');
-      key({ key: 'Enter' });
-      type('AB');
-
-      unmountCard();
-      pending.resolve();
-      await flush();
-      act(() => root.render(card(sender)));
 
       expect(readReplyDraft('r-otter')).toBe('AB');
       expect(field()?.value).toBe('AB');

@@ -47,15 +47,6 @@ describe('readClaudeConfigDirPin', () => {
     expect(readClaudeConfigDirPin(cwd)?.effective).toBe('/profiles/shared');
   });
 
-  it('answers null for a folder whose settings say nothing about the profile', () => {
-    write('settings.json', {
-      permissions: {},
-      env: { TURBO_CONCURRENCY: '12' },
-    });
-
-    expect(readClaudeConfigDirPin(cwd)).toBeNull();
-  });
-
   it('answers null for a folder with no settings at all', () => {
     expect(readClaudeConfigDirPin(cwd)).toBeNull();
   });

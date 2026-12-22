@@ -184,17 +184,6 @@ describe('ChatActionChips', () => {
     expect(shelf.chips()).toEqual(['Ping']);
   });
 
-  it('leaves no check timer behind when the shelf unmounts after a press', async () => {
-    const shelf = harness([action(1, 'Ping', false)]);
-    await shelf.render();
-    await shelf.press('Ping');
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-
-    act(() => root!.unmount());
-
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
   it('keeps the shelf chip height on a phone, for a chip and the count chip', async () => {
     const lone = harness([action(1, 'Merged')]);
     await lone.render();

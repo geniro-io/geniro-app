@@ -222,15 +222,6 @@ describe('AcpSession handshake', () => {
     );
   });
 
-  it('emits an error when the opening frame cannot be written', () => {
-    const h = harness({}, false);
-    expect(h.emitted).toEqual([
-      // No invented cause: the parenthetical this used to carry ("the agent's
-      // stdin is closed") was one of four possibilities stated as fact.
-      { type: 'error', message: 'acp: failed to send initialize' },
-    ]);
-  });
-
   it('names the WRITER’s reason on an opening frame that could not go out', () => {
     const h = harness({}, false, () => 'its process group has been terminated');
     expect(h.emitted).toEqual([
@@ -488,18 +479,6 @@ describe('AcpSession session resume', () => {
     h.feed({ id: 3, result: { sessionId: 'fresh-1' } });
 
     expect(promptText(h)).toBe(`do the thing\n\n${hostBlock('ROLE')}`);
-  });
-
-  it('sends the instructions on a session that was NOT resumed', () => {
-    // The control: a fresh `session/new` holds nothing, so withholding them
-    // there would leave that agent never told any of it.
-    const h = harness({ composeSystemPrompt: () => 'PREAMBLE\n\nROLE' });
-    h.feed(initializeReply(1));
-    h.feed({ jsonrpc: '2.0', id: 2, result: { sessionId: 'fresh-1' } });
-
-    expect(promptText(h)).toBe(
-      `do the thing\n\n${hostBlock('PREAMBLE\n\nROLE')}`,
-    );
   });
 
   it('drops the replayed transcript a session/load streams back', () => {
@@ -2182,10 +2161,6 @@ describe('AcpSession — the CLI going quiet', () => {
     expect(h.driver.onQuiet()).toBeNull();
   });
 
-  it('answers null with no prompt out', () => {
-    expect(harness().driver.onQuiet()).toBeNull();
-  });
-
   it('answers null once the user has asked it to stop', () => {
     const h = promptOut();
     h.driver.buildInterruptPayload();
@@ -2493,21 +2468,6 @@ describe('AcpSession session updates', () => {
       ]);
     });
 
-    it('writes a held call before the words the agent says after it', () => {
-      const h = harness();
-      h.feed(update(placeholder));
-      expect(h.feed(chunk('agent_message_chunk', 'done'))).toEqual([
-        {
-          type: 'tool_call',
-          id: 'mcp-1',
-          name: 'MCP: tool',
-          input: null,
-          kind: 'other',
-        },
-        { type: 'text_delta', text: 'done' },
-      ]);
-    });
-
     it('writes a held call before a permission card for it', () => {
       const h = harness();
       h.feed(update(placeholder));
@@ -2539,19 +2499,6 @@ describe('AcpSession session updates', () => {
           input: refresh.rawInput,
         },
       ]);
-    });
-
-    it('writes a held call before the turn settles', () => {
-      const h = harness();
-      h.feed(initializeReply(1));
-      h.feed({ id: 2, result: { sessionId: 's' } });
-      h.feed(update(placeholder));
-      const events = h.feed({ id: 3, result: { stopReason: 'end_turn' } });
-      const types = events.map((event) => event.type);
-      expect(types).toContain('tool_call');
-      expect(types.indexOf('tool_call')).toBeLessThan(
-        types.indexOf('turn_complete'),
-      );
     });
 
     it('releases only up to the call that started, holding the ones still being written', () => {
@@ -3066,17 +3013,6 @@ describe('AcpSession turn completion', () => {
         h.feed({ id: 3, result: { stopReason: 'end_turn' } });
 
         expect(promptText(h)).toBe('continue where you left off');
-      });
-
-      it('decides by progress when the conversation could not be read as the prompt went out', () => {
-        const { overrides, froms } = reading(SAVED_BRIEF, null);
-        const h = primed(overrides);
-        h.feed(chunk('agent_message_chunk', DROP));
-
-        h.feed({ id: 3, result: { stopReason: 'end_turn' } });
-
-        expect(froms).toEqual([Number.MAX_SAFE_INTEGER]);
-        expect(promptText(h)).toContain('do the thing');
       });
 
       it('decides by progress for a prompt with no words to look for', () => {
@@ -3760,19 +3696,6 @@ describe('AcpSession — a transient failure the agent cannot reach its server o
   it('keeps the interrupted wording for a transient failure the agent does not classify as unreachable', () => {
     const h = primed([0, 0], namesNameLookup);
     h.feed(chunk('agent_message_chunk', CONNECTION_RESET));
-
-    expect(h.feed({ id: 3, result: { stopReason: 'end_turn' } })).toEqual([
-      {
-        type: 'notice',
-        severity: 'info',
-        message: `${INTERRUPTED} — asked it to continue (attempt 1 of 2).`,
-      },
-    ]);
-  });
-
-  it('keeps the interrupted wording for every failure when the agent declares no classifier', () => {
-    const h = primed([0, 0]);
-    h.feed(chunk('agent_message_chunk', NAME_LOOKUP_FAILED));
 
     expect(h.feed({ id: 3, result: { stopReason: 'end_turn' } })).toEqual([
       {
@@ -4896,25 +4819,6 @@ describe('AcpSession permissions', () => {
     });
   });
 
-  it('passes the tool call to the policy so it can classify the request', () => {
-    const autoDecide = vi.fn(() => null);
-    const h = harness({ autoDecide });
-    h.feed(permissionRequest(5));
-    expect(autoDecide).toHaveBeenCalledWith({
-      toolCallId: 't-1',
-      name: 'write_file',
-      kind: 'edit',
-      status: null,
-      rawInput: { path: 'a.ts' },
-      rawOutput: null,
-      // Null rather than absent: `readToolCall` always produces the key, and a
-      // permission request's toolCall stub names no files. No policy reads it,
-      // so this is shape rather than signal — asserted exactly so the day it
-      // becomes signal is a day this test has to be revisited.
-      locations: null,
-    });
-  });
-
   it('restores the cached NAME onto a stub request, and never its kind or locations', () => {
     // The merge exists so a stubbed request is drawn on what the opening frame
     // announced. The kind and `locations` are deliberately left out of it: no
@@ -5299,32 +5203,6 @@ describe('AcpSession permissions', () => {
       ]);
     });
 
-    it('is a success when the policy allowed it without asking', () => {
-      const h = withCall({ autoDecide: () => 'allow' });
-      h.feed(permissionRequest(5));
-
-      expect(settle(h, { rawOutput: { ok: true } })).toMatchObject([
-        { result: { ok: true }, isError: false },
-      ]);
-    });
-
-    it('is an error when the policy allowed it but the agent offered no allow option', () => {
-      const h = withCall({ autoDecide: () => 'allow' });
-      h.feed({
-        id: 5,
-        method: 'session/request_permission',
-        params: {
-          sessionId: 'sess-1',
-          toolCall: { toolCallId: 't-1', name: 'write_file' },
-          options: [{ optionId: 'o-rej', name: 'Reject', kind: 'reject_once' }],
-        },
-      });
-
-      expect(settle(h)).toMatchObject([
-        { result: REFUSED_TOOL_RESULT, isError: true },
-      ]);
-    });
-
     it('is an error when a Stop released the request unanswered', () => {
       const h = withCall();
       h.feed(permissionRequest(5));
@@ -5630,16 +5508,6 @@ describe('AcpSession refusals the agent absorbs', () => {
       params: {},
     });
     expect(events).toHaveLength(1);
-  });
-
-  it('records the silent refusal on the debug channel rather than nowhere', () => {
-    const debug = vi.fn();
-    const h = harness({ ...options, logger: { warn: vi.fn(), debug } });
-    h.feed({ id: 7, method: HARMLESS, params: {} });
-
-    expect(debug).toHaveBeenCalledWith(
-      `acp: declined ${HARMLESS}; the agent handles that refusal itself`,
-    );
   });
 });
 

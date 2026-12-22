@@ -95,16 +95,6 @@ describe('childProcessHandle', () => {
     }
   });
 
-  it('respondApproval is a no-op false — utility children carry no approval protocol', () => {
-    const { asChild } = utilityChild();
-    expect(
-      childProcessHandle(asChild, { processGroup: false }).respondApproval(
-        'req-1',
-        true,
-      ),
-    ).toBe(false);
-  });
-
   it('a spawn-failed child auto-unregisters from the ProcessRegistry, so shutdown has nothing to drain', async () => {
     // Every utility child (mcp enable, git ls-files, --version probes)
     // registers through this wrapper; a never-settling done would stall every

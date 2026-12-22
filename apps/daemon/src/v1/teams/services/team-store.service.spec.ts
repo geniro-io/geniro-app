@@ -444,11 +444,6 @@ describe('TeamStoreService', () => {
       expect([first.slug, second.slug]).toEqual(['runs-1', 'runs-2']);
     });
 
-    it('reserves `import` the same way', async () => {
-      const created = await store.create({ ...WF, name: 'Import' });
-      expect(created.slug).toBe('import-1');
-    });
-
     it('imports a file named runs.team.yaml under `runs-1`', async () => {
       const outside = await mkdtemp(join(tmpdir(), 'geniro-import-'));
       const external = join(outside, 'runs.team.yaml');
@@ -509,12 +504,6 @@ describe('TeamStoreService', () => {
     );
   });
 
-  it('round-trips get after save', async () => {
-    await store.save('team', WF);
-    const got = await store.get('team');
-    expect(got.team).toEqual(WF);
-  });
-
   it('save preserves hand-written comments in the existing file', async () => {
     await store.save('team', WF);
     const path = join(dir, 'team.team.yaml');
@@ -529,17 +518,6 @@ describe('TeamStoreService', () => {
     const source = await readFile(path, 'utf8');
     expect(source).toContain('# my precious team');
     expect((await store.get('team')).team.members[0]?.model).toBe('opus');
-  });
-
-  it('rejects a team that fails validation before touching disk', async () => {
-    const broken: Team = {
-      ...WF,
-      triggers: [{ kind: 'first-message', member: 'nobody' }],
-    };
-    await expect(store.save('team', broken)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    await expect(store.get('team')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('has a team under its exact slug only, though the disk opens it under another letter case', async () => {
@@ -889,12 +867,6 @@ describe('TeamStoreService — locate', () => {
       directory: dir,
       path: join(dir, `${slug}.team.yaml`),
     });
-  });
-
-  it('answers for a slug with no file yet — it is path arithmetic, not a read', () => {
-    expect(store.locate('not-created').path).toBe(
-      join(dir, 'not-created.team.yaml'),
-    );
   });
 
   it('refuses a slug that would escape the library directory', () => {

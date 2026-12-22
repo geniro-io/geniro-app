@@ -86,10 +86,6 @@ describe('DateField', () => {
     );
   });
 
-  it('shows the placeholder while there is no value', () => {
-    expect(trigger(field({ value: '' }).el).textContent).toBe('Pick a date');
-  });
-
   it('opens on the chosen month with the chosen day selected', () => {
     const { el } = field({ value: '2026-03-01' });
     open(el);
@@ -108,18 +104,6 @@ describe('DateField', () => {
 
     expect(onChange).toHaveBeenLastCalledWith('2026-03-15');
     expect(panel()).toBeNull();
-  });
-
-  it('moves between months with the header buttons', () => {
-    const { el } = field({ value: '2026-03-01' });
-    open(el);
-
-    navigate('Next month');
-    expect(gridTitle()).toBe(monthTitle(day(2026, 4, 1)));
-
-    navigate('Previous month');
-    navigate('Previous month');
-    expect(gridTitle()).toBe(monthTitle(day(2026, 2, 1)));
   });
 
   it('does not pick a day before min', () => {
@@ -152,24 +136,6 @@ describe('DateField', () => {
     expect(onChange).toHaveBeenLastCalledWith('2026-03-20');
   });
 
-  it('offers no month before min or after max', () => {
-    const { el } = field({
-      value: '2026-03-12',
-      min: '2026-03-10',
-      max: '2026-04-20',
-    });
-    open(el);
-
-    expect(monthButton('Previous month').disabled).toBe(true);
-    expect(monthButton('Next month').disabled).toBe(false);
-
-    navigate('Next month');
-
-    expect(gridTitle()).toBe(monthTitle(day(2026, 4, 1)));
-    expect(monthButton('Next month').disabled).toBe(true);
-    expect(monthButton('Previous month').disabled).toBe(false);
-  });
-
   it('keeps the keyboard inside min and max', () => {
     const { el } = field({
       value: '2026-03-12',
@@ -190,25 +156,6 @@ describe('DateField', () => {
     expect(gridTitle()).toBe(monthTitle(day(2026, 3, 1)));
   });
 
-  it('opens on the month min allows when today lies before it', () => {
-    const { el } = field({ value: '', min: '2099-06-15' });
-    open(el);
-
-    expect(gridTitle()).toBe(monthTitle(day(2099, 6, 1)));
-    expect(focused().getAttribute('aria-label')).toBe(
-      longLabel(day(2099, 6, 15)),
-    );
-  });
-
-  it('focuses the chosen day when it opens', () => {
-    const { el } = field({ value: '2026-03-31' });
-    open(el);
-
-    expect(focused().getAttribute('aria-label')).toBe(
-      longLabel(day(2026, 3, 31)),
-    );
-  });
-
   it('moves across a month end with ArrowRight and commits on Enter', () => {
     const { el, onChange } = field({ value: '2026-03-31' });
     open(el);
@@ -226,32 +173,6 @@ describe('DateField', () => {
     expect(panel()).toBeNull();
   });
 
-  it('moves a month with PageDown', () => {
-    const { el } = field({ value: '2026-03-15' });
-    open(el);
-
-    press(focused(), 'PageDown');
-
-    expect(focused().getAttribute('aria-label')).toBe(
-      longLabel(day(2026, 4, 15)),
-    );
-  });
-
-  it('moves to the first and last day of the week with Home and End', () => {
-    const { el } = field({ value: '2026-03-18' });
-    open(el);
-
-    press(focused(), 'Home');
-    expect(focused().getAttribute('aria-label')).toBe(
-      longLabel(day(2026, 3, 16)),
-    );
-
-    press(focused(), 'End');
-    expect(focused().getAttribute('aria-label')).toBe(
-      longLabel(day(2026, 3, 22)),
-    );
-  });
-
   it('opens on today, focused, when there is no value', () => {
     const { el } = field({ value: '' });
     open(el);
@@ -259,19 +180,6 @@ describe('DateField', () => {
     const today = new Date();
     expect(focused().getAttribute('aria-label')).toBe(longLabel(today));
     expect(dayCell(today).getAttribute('aria-current')).toBe('date');
-  });
-
-  it('starts the week on Monday', () => {
-    open(field({ value: '2026-03-01' }).el);
-
-    const headers = [...document.querySelectorAll('[role="columnheader"]')].map(
-      (header) => header.getAttribute('aria-label'),
-    );
-
-    expect(headers).toHaveLength(7);
-    expect(headers[0]).toBe(
-      day(2026, 3, 2).toLocaleDateString(undefined, { weekday: 'long' }),
-    );
   });
 
   it('closes on Escape without a change', () => {

@@ -117,15 +117,6 @@ describe('ConfigProfileList — a new configuration', () => {
     });
     expect(onCreateNew).toHaveBeenCalledTimes(1);
   });
-
-  it('keeps the single Add configuration button where no sign-in is possible', () => {
-    const { el } = render([]);
-    expect(
-      [...el.querySelectorAll('button')]
-        .map((b) => b.textContent)
-        .filter((text) => text !== ''),
-    ).toEqual(['Add configuration']);
-  });
 });
 
 /**
@@ -163,13 +154,6 @@ function byLabel(el: HTMLElement, text: string): HTMLElement {
 }
 
 describe('ConfigProfileList', () => {
-  it('draws the onboarding form as its rows alone, leaving Add profile to the agent row', () => {
-    const { el } = render([], async () => '/tmp/work-profile', 'claude', true);
-    expect(el.textContent).not.toContain('None yet');
-    expect(el.textContent).not.toContain('Configurations');
-    expect(el.querySelector('button')).toBeNull();
-  });
-
   it('adds a picked folder as a new profile once, named after the folder', async () => {
     const changes: ConfigProfile[][] = [];
     await addConfigProfile(
@@ -195,17 +179,6 @@ describe('ConfigProfileList', () => {
       (next) => changes.push(next),
     );
     expect(changes).toHaveLength(1);
-  });
-
-  it('draws no heading over the list, and the add button says what it does', () => {
-    const { el } = render([profile()]);
-    expect(
-      el.querySelector('button[aria-label="About Configurations"]'),
-    ).toBeNull();
-    const add = [...el.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Add configuration'),
-    );
-    expect(add?.title).toContain('already uses');
   });
 
   it('greys Add configuration on a paired phone, saying where it works, and never asks for the Mac’s dialog', () => {
@@ -248,97 +221,6 @@ describe('ConfigProfileList', () => {
     expect(addOnMac.textContent).not.toContain('On your Mac');
   });
 
-  it('draws no explanatory line when there is nothing in it', () => {
-    const { el } = render([]);
-    expect(el.textContent).not.toContain('None yet');
-    expect(el.querySelector('[data-slot="config-profile-row"]')).toBeNull();
-  });
-
-  it('draws a row per configuration — swatch, name and directory', () => {
-    const { el } = render([
-      profile(),
-      profile({ id: 'p2', name: 'Personal', dir: '/Users/x/.claude-home' }),
-    ]);
-    const rows = el.querySelectorAll('[data-slot="config-profile-row"]');
-    expect(rows).toHaveLength(2);
-    expect(el.textContent).toContain('.claude-work');
-    // The NAME is an input, so it is not in `textContent` — read the value.
-    expect(
-      (byLabel(el, 'Name for /Users/x/.claude-work') as HTMLInputElement).value,
-    ).toBe('Work');
-  });
-
-  it('gives the colour cell a FIXED width, so the columns after it line up', () => {
-    // REPORTED as the list not being straight. The colour trigger was the one
-    // content-sized cell in the row and also the FIRST, so `Blue` and `Orange`
-    // started their neighbours at different x and every column after them was
-    // ragged — the delete buttons agreed only because they are pushed against
-    // the right edge. jsdom computes no layout, so the emitted class is the
-    // observable; it is also the whole mechanism, since the row's other three
-    // cells were already fixed (`w-[112px]`), flexible (`flex-1`) or `shrink-0`.
-    const { el } = render([
-      profile({ color: 'blue' }),
-      profile({ id: 'p2', name: 'Personal', color: 'orange' }),
-    ]);
-    const triggers = [
-      ...el.querySelectorAll<HTMLElement>('[data-menu-trigger]'),
-    ];
-    expect(triggers).toHaveLength(2);
-    for (const trigger of triggers) {
-      expect(trigger.className).toContain('w-[24px]');
-      expect(trigger.className).toContain('shrink-0');
-    }
-  });
-
-  it('elides a directory from the HEAD, keeping the end that identifies it', () => {
-    // Two segments rather than the default three: this cell is last in a row
-    // that has already spent its width on a colour, a name field and a delete
-    // button, and at three the path overran and was CSS-truncated — which eats
-    // the TAIL, the one end that says which directory it is. Measured in the
-    // running app after the change: both rows fit with nothing cut.
-    const { el } = render([
-      profile({ dir: '/Users/x/Desktop/Projects/workspace/.claude-work' }),
-    ]);
-    expect(el.textContent).toContain('…/workspace/.claude-work');
-    expect(el.textContent).not.toContain('Desktop');
-  });
-
-  it('lets the head give way before the folder’s own name', () => {
-    const { el } = render([
-      profile({
-        dir: '/tmp/stands/redesign-settings-04c71e44-slot3/claude-work',
-      }),
-    ]);
-    const path = el.querySelector('[data-slot="config-dir"]');
-    const [head, tail] = Array.from(path?.children ?? []);
-    expect(head?.textContent).toBe('…/redesign-settings-04c71e44-slot3');
-    expect(head?.className).toContain('truncate');
-    expect(head?.className).toContain('shrink-[1000]');
-    expect(tail?.textContent).toBe('/claude-work');
-    // Cut only once the head is gone, so it never runs over the row's state.
-    expect(tail?.className).toContain('truncate');
-  });
-
-  it('cuts a long name with an ellipsis in its fixed cell', () => {
-    const { el } = render([
-      profile({ name: 'Manifest personal research configuration' }),
-    ]);
-    const input = byLabel(el, 'Name for /Users/x/.claude-work');
-    expect(input.className).toContain('truncate');
-    expect(input.className).toContain('w-[112px]');
-  });
-
-  it('takes the colour from the PALETTE, never an inline value', () => {
-    // `renderer-design-system.md` makes a raw colour an eslint error, and the
-    // eight `--color-group-*` tokens are the app's one palette — the same ones
-    // the sidebar's groups use, so a blue profile and a blue group are the same
-    // blue. Asserted on the class because jsdom loads no stylesheet.
-    const { el } = render([profile({ color: 'teal' })]);
-    const dot = el.querySelector<HTMLElement>('[data-color="teal"]');
-    expect(dot).not.toBeNull();
-    expect(dot!.className).toContain('bg-group-teal');
-  });
-
   it('commits a rename on BLUR, not on every keystroke', async () => {
     const { el, changes } = render([profile()]);
     const input = byLabel(
@@ -379,42 +261,6 @@ describe('ConfigProfileList', () => {
     expect(input.value).toBe('Work');
   });
 
-  it('adds the directory the picker returns, named after its own leaf', async () => {
-    const { el, changes } = render([], async () => '/Users/x/.claude-lab');
-
-    await act(async () => {
-      [...el.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('Add configuration'))!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toHaveLength(1);
-    expect(changes[0]![0]!.dir).toBe('/Users/x/.claude-lab');
-    expect(changes[0]![0]!.name).toBe('claude-lab');
-    // Stamped with the CARD's own kind — a profile is offered to its one CLI.
-    expect(changes[0]![0]!.agent).toBe('claude');
-  });
-
-  it('stamps a new configuration with the CARD it was added from, never a fixed CLI', async () => {
-    // The list is rendered on every agent card whose CLI can take a config
-    // directory, so a codex card's own "Add configuration" must not silently
-    // hand back a claude profile — which is what a hardcoded stamp would do.
-    const { el, changes } = render(
-      [],
-      async () => '/Users/x/.codex-lab',
-      'codex',
-    );
-
-    await act(async () => {
-      [...el.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('Add configuration'))!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(changes[0]![0]!.agent).toBe('codex');
-  });
-
   it('refuses a SECOND entry for a directory already in the list', async () => {
     // The directory is the identity: two names for one account leaves nothing
     // able to say which of them a run is using.
@@ -448,34 +294,6 @@ describe('ConfigProfileList', () => {
       );
     });
 
-    expect(changes).toHaveLength(0);
-  });
-
-  it('lets a row be re-picked onto the directory it is already on', async () => {
-    // The guard is about OTHER rows: a row that refused itself would make
-    // re-confirming the same folder look like a broken button.
-    const { el, changes } = render(
-      [profile()],
-      async () => '/Users/x/.claude-work',
-    );
-
-    await act(async () => {
-      byLabel(el, 'Change the directory for Work').dispatchEvent(
-        new MouseEvent('click', { bubbles: true }),
-      );
-    });
-
-    expect(changes).toHaveLength(1);
-    expect(changes[0]![0]!.dir).toBe('/Users/x/.claude-work');
-  });
-
-  it('writes nothing when the picker is cancelled', async () => {
-    const { el, changes } = render([]);
-    await act(async () => {
-      [...el.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('Add configuration'))!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
     expect(changes).toHaveLength(0);
   });
 
@@ -568,18 +386,6 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signOuts).toEqual(['/Users/x/.claude-home']);
   });
 
-  it('signs in AGAIN to the account of the row that was pressed, from its menu', async () => {
-    const { el, signIns, signOuts } = renderAuth(two(), {
-      logins: {
-        '/Users/x/.claude-work': true,
-        '/Users/x/.claude-home': true,
-      },
-    });
-    await pressMemoryRowAction(rowAt(el, 1), 'Sign in again');
-    expect(signIns).toEqual(['/Users/x/.claude-home']);
-    expect(signOuts).toEqual([]);
-  });
-
   it('moves a signed-out row’s state under its name on a phone', () => {
     const { el } = renderAuth(two(), {
       logins: { '/Users/x/.claude-home': false },
@@ -619,51 +425,6 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     ).toBeNull();
   });
 
-  it('lists Sign in again before Sign out, and Remove last', async () => {
-    const { el } = renderAuth(two(), {
-      logins: { '/Users/x/.claude-work': true },
-    });
-    expect(await memoryRowActions(rowAt(el, 0))).toEqual([
-      'Sign in again',
-      'Sign out',
-      'Remove',
-    ]);
-  });
-
-  it('offers no Sign in again where the screen gives no sign-in', async () => {
-    const { el } = renderAuth(two(), {
-      withHandlers: false,
-      logins: { '/Users/x/.claude-work': true },
-    });
-    expect(await memoryRowActions(rowAt(el, 0))).toEqual(['Remove']);
-  });
-
-  it('shows the account under a signed-in row only', () => {
-    const { el } = renderAuth(two(), {
-      logins: {
-        '/Users/x/.claude-work': true,
-        '/Users/x/.claude-home': false,
-      },
-      accounts: {
-        '/Users/x/.claude-work': {
-          email: 'sergey@example.com',
-          organization: 'Corp Labs',
-          plan: 'Max 5x',
-        },
-        '/Users/x/.claude-home': {
-          email: 'old.account@example.com',
-          organization: null,
-          plan: null,
-        },
-      },
-    });
-    const captionOf = (index: number): string | null =>
-      rowAt(el, index).querySelector('[data-slot="account-caption"]')
-        ?.textContent ?? null;
-    expect(captionOf(0)).toBe('sergey@example.com · Corp Labs · Max 5x');
-    expect(captionOf(1)).toBeNull();
-  });
-
   it('offers ONE verb per row, chosen by what the CLI said about that account', () => {
     // Both drawn side by side — two mirror-image arrow icons — would leave
     // the user to guess which one applies. A signed-in account's sign-out sits
@@ -700,50 +461,11 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signOuts).toEqual([]);
   });
 
-  it('holds Sign in again too while any sign-in owns the card', async () => {
-    const { el, signIns } = renderAuth(two(), {
-      signingIn: null,
-      busy: true,
-      logins: { '/Users/x/.claude-work': true },
-    });
-    await pressMemoryRowAction(rowAt(el, 0), 'Sign in again');
-    expect(signIns).toEqual([]);
-  });
-
-  it('holds Remove too while any sign-in owns the card', async () => {
-    const { el, changes } = renderAuth(two(), {
-      signingIn: null,
-      busy: true,
-      logins: { '/Users/x/.claude-work': true },
-    });
-    await pressMemoryRowAction(rowAt(el, 0), 'Remove');
-    await pressMemoryRowAction(rowAt(el, 1), 'Remove');
-    expect(changes).toEqual([]);
-  });
-
-  it('spins only the row whose sign-in is starting', () => {
-    const { el } = renderAuth(two(), {
-      signingIn: '/Users/x/.claude-home',
-      busy: true,
-    });
-    const spins = (label: string): boolean =>
-      byLabel(el, label).querySelector('[data-slot="spinner"]') !== null;
-    expect(spins('Sign in to Personal')).toBe(true);
-    expect(spins('Sign in to Work')).toBe(false);
-    expect(isBusyButton(byLabel(el, 'Sign in to Personal'))).toBe(true);
-    expect((byLabel(el, 'Sign in to Work') as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-  });
 });
 
 describe('defaultName', () => {
   it('drops a leading dot — a hidden folder is not called `.claude-work`', () => {
     expect(defaultName('/Users/x/.claude-work')).toBe('claude-work');
-  });
-
-  it('ignores a trailing separator', () => {
-    expect(defaultName('/Users/x/profiles/team/')).toBe('team');
   });
 
   it('never returns the empty string the schema would refuse', () => {

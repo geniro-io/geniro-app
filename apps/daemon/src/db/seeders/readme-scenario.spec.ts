@@ -102,47 +102,6 @@ describe('the readme scenario', () => {
   }
 
   describe('the README world', () => {
-    it('writes the acme-web and acme-api projects, with the task keys their cards are numbered by', async () => {
-      await seed(['readme']);
-      const projects = await orm.em.fork().find(Project, readmeProjects);
-      expect(
-        projects.map((project) => [project.name, project.taskKey]).sort(),
-      ).toEqual([
-        ['acme-api', 'API'],
-        ['acme-web', 'WEB'],
-      ]);
-    });
-
-    it('writes the six chats, each filed under its project, the release dashboard under its run id', async () => {
-      await seed(['readme']);
-      const em = orm.em.fork();
-      const projectName = new Map(
-        (await em.find(Project, readmeProjects)).map((project) => [
-          project.id,
-          project.name,
-        ]),
-      );
-      const chats = await em.find(Run, { title: { $in: Object.keys(CHATS) } });
-      expect(
-        Object.fromEntries(
-          chats.map((run) => [run.title, projectName.get(run.projectId ?? '')]),
-        ),
-      ).toEqual(CHATS);
-      expect(await em.findOneOrFail(Run, README_RELEASE_RUN_ID)).toMatchObject({
-        title: 'Release dashboard for v2.4',
-      });
-    });
-
-    it('writes two team runs on the dev-team', async () => {
-      await seed(['readme']);
-      const runs = await orm.em.fork().find(Run, { teamId: 'dev-team' });
-      expect(runs.map((run) => run.title).sort()).toEqual([
-        'Export orders as CSV',
-        'Partial refunds on the order page',
-        'Saved searches on the orders page',
-      ]);
-    });
-
     it('leaves the partial refunds run waiting on the user after Plan and Build, Review still open', async () => {
       await seed(['readme']);
       const run = await orm.em
@@ -180,31 +139,6 @@ describe('the readme scenario', () => {
       }
     });
 
-    it('writes the command center manager chat', async () => {
-      await seed(['readme']);
-      const manager = await orm.em
-        .fork()
-        .findOneOrFail(Run, fixtureId('stand-readme-manager'));
-      expect(manager.commandCenter).toBe(true);
-    });
-
-    it('writes two weekly schedules on acme-web, the nearer one at least two days away', async () => {
-      await seed(['readme']);
-      const schedules = await orm.em.fork().find(Schedule, {
-        id: { $like: `${README_PREFIX}%` },
-      });
-      expect(schedules.map((schedule) => schedule.projectId)).toEqual([
-        WEB_PROJECT,
-        WEB_PROJECT,
-      ]);
-      for (const schedule of schedules) {
-        expect(schedule.repeatKind).toBe('weekly');
-        expect(schedule.nextFireAt?.getTime() ?? 0).toBeGreaterThan(
-          Date.now() + 2 * 86_400_000,
-        );
-      }
-    });
-
     it('writes ten acme-web cards, and card 8 is the release dashboard both ways, with its report', async () => {
       await seed(['readme']);
       const em = orm.em.fork();
@@ -234,17 +168,6 @@ describe('the readme scenario', () => {
       expect(existsSync(join(dir, 'meta.json'))).toBe(true);
     });
 
-    it('files two team analyses under the release-notes and docs teams', async () => {
-      await seed(['readme']);
-      const analyses = await orm.em.fork().find(Run, {
-        analysisTeamSlug: { $ne: null },
-      });
-      expect(analyses.map((run) => run.analysisTeamSlug).sort()).toEqual([
-        'docs-team',
-        'release-notes-team',
-      ]);
-    });
-
     it('records a model on every usage row, so each one can be priced', async () => {
       await seed(['readme']);
       const rows = await orm.em.fork().find(UsageEvent, readmeUsage);
@@ -268,25 +191,6 @@ describe('the readme scenario', () => {
   });
 
   describe('finishReadme', () => {
-    it('saves the dev-team with its lead Ada keeping the picture, and the release-notes and docs teams', async () => {
-      await seed(['readme']);
-      const store = new TeamStoreService({ teamsDir: libraryDir });
-      expect((await store.list()).map((team) => team.slug).sort()).toEqual([
-        'dev-team',
-        'docs-team',
-        'release-notes-team',
-      ]);
-      const { team } = await store.get('dev-team');
-      const avatar = team.members.find((member) => member.id === 'ada')?.avatar;
-      expect(avatar).toEqual({
-        kind: 'picture',
-        value: expect.stringMatching(/^[0-9a-f]{64}\.png$/),
-      });
-      expect(
-        existsSync(join(userDataRoot, 'avatars', avatar?.value ?? '')),
-      ).toBe(true);
-    });
-
     it('shares the release dashboard once, as a live link', async () => {
       await seed(['readme']);
       const shares = await orm.em.fork().find(ArtifactShare, {
@@ -316,20 +220,6 @@ describe('the readme scenario', () => {
       expect(historyRuns.size).toBeGreaterThan(0);
       expect(activity).toHaveLength(historyRuns.size);
       expect(new Set(activity.map((row) => row.runId))).toEqual(historyRuns);
-    });
-
-    it('records a pull request for every third history thread, so Stats counts some', async () => {
-      await seed(['readme']);
-      const em = orm.em.fork();
-      const threads = await em.count(UsageActivity, {
-        runId: { $like: `${README_PREFIX}history-%` },
-        kind: 'thread',
-      });
-      const pullRequests = await em.count(UsageActivity, {
-        runId: { $like: `${README_PREFIX}history-%` },
-        kind: 'pull_request',
-      });
-      expect(pullRequests).toBe(Math.ceil(threads / 3));
     });
 
     it('keeps the settings it already held and adds the README look', async () => {

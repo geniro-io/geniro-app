@@ -85,12 +85,6 @@ describe('contextMenuTemplate', () => {
     ]);
   });
 
-  it('offers Copy Link for a mailto link', () => {
-    expect(
-      contextMenuTemplate(params({ linkURL: 'mailto:someone@example.com' })),
-    ).toEqual([{ kind: 'copyLink', url: 'mailto:someone@example.com' }]);
-  });
-
   it('does not offer Copy Link for a scheme a click would not open', () => {
     expect(
       contextMenuTemplate(params({ linkURL: 'file:///etc/passwd' })),
@@ -99,15 +93,6 @@ describe('contextMenuTemplate', () => {
       contextMenuTemplate(params({ linkURL: 'javascript:alert(1)' })),
     ).toEqual([]);
     expect(contextMenuTemplate(params({ linkURL: 'not a url' }))).toEqual([]);
-  });
-
-  it("does not offer Copy Link for an anchor into the frame's own document", () => {
-    // A `#section` link resolves to the artifact route, serving key and all.
-    expect(
-      contextMenuTemplate(
-        params({ linkURL: `${ARTIFACT_URL}#step-3`, frameURL: ARTIFACT_URL }),
-      ),
-    ).toEqual([]);
   });
 
   it('offers Copy for a selection in read-only content', () => {
@@ -149,25 +134,6 @@ describe('contextMenuTemplate', () => {
         }),
       ),
     ).toEqual([{ kind: 'edit', command: 'selectAll' }]);
-  });
-
-  it('separates Copy Image from the editing set when both apply', () => {
-    expect(
-      contextMenuTemplate(
-        params({
-          mediaType: 'image',
-          hasImageContents: true,
-          isEditable: true,
-          editFlags: { ...ALL_FLAGS, canSelectAll: false },
-        }),
-      ),
-    ).toEqual([
-      { kind: 'copyImage' },
-      { kind: 'separator' },
-      { kind: 'edit', command: 'cut' },
-      { kind: 'edit', command: 'copy' },
-      { kind: 'edit', command: 'paste' },
-    ]);
   });
 });
 

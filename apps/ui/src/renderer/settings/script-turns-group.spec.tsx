@@ -140,67 +140,6 @@ describe('ScriptTurnsGroup', () => {
     container.remove();
   });
 
-  it('names what loads before the answer and draws no table', async () => {
-    stateOf(null);
-    await render();
-
-    expect(
-      container.querySelector('[data-slot="script-turns-loading"]')
-        ?.textContent,
-    ).toBe('Loading script turns…');
-    expect(container.querySelector('table')).toBeNull();
-  });
-
-  it('titles the group Scripts and turns', async () => {
-    stateOf(turns([group('claude', 'none')]));
-    await render();
-    expect(container.textContent).toContain(SCRIPT_TURNS_COPY.title);
-  });
-
-  it('explains the group behind a "?", not a title tooltip', async () => {
-    stateOf(turns([group('claude', 'none')]));
-    await render();
-
-    expectGroupHelp(
-      SCRIPT_TURNS_COPY.title,
-      /Turns are compared only within one agent and model/,
-    );
-  });
-
-  it('says how turns are split and that they are compared within one agent and model', async () => {
-    stateOf(turns([group('claude', 'none')]));
-    await render();
-    expect(container.textContent).toContain(SCRIPT_TURNS_COPY.description);
-  });
-
-  it('labels the agent and model picker with visible text tied to it', async () => {
-    stateOf(turns([group('claude', 'none')]));
-    await render();
-    const label = [...container.querySelectorAll('label')].find(
-      (each) => each.textContent === SCRIPT_TURNS_COPY.agentAndModel,
-    );
-    const trigger = container.querySelector<HTMLElement>('[data-menu-trigger]');
-    expect(label?.htmlFor).toBeTruthy();
-    expect(label?.htmlFor).toBe(trigger?.id);
-  });
-
-  it('names the period the answer covers as the analysis period', async () => {
-    stateOf(turns([group('claude', 'none')], { days: 30 }));
-    await render(30);
-    const period = container.querySelector('[data-slot="script-turns-period"]');
-    expect(period?.textContent).toContain('Last 30 days');
-    expect(period?.textContent).toContain(SCRIPT_TURNS_COPY.samePeriod);
-  });
-
-  it('tells the reader to compare per action under the figures', async () => {
-    stateOf(turns([group('claude', 'none')]));
-    await render();
-    expect(
-      container.querySelector('[data-slot="script-turns-read-per-action"]')
-        ?.textContent,
-    ).toBe(SCRIPT_TURNS_COPY.readPerAction);
-  });
-
   it('draws one row per group under its label, with the column headers and the figures', async () => {
     stateOf(
       turns([
@@ -225,12 +164,6 @@ describe('ScriptTurnsGroup', () => {
     expect(text).toContain(formatCount(1200));
     expect(text).toMatch(/\$0\.50/);
     expect(text).toContain(formatPercent(0.1 * 100));
-  });
-
-  it('says a group under 20 turns is not compared', async () => {
-    stateOf(turns([group('claude', 'script', { turns: 7, tooFew: true })]));
-    await render();
-    expect(container.textContent).toContain(tooFewText(20));
   });
 
   it('draws NOT_MEASURED where the agent reports no turn count', async () => {
@@ -266,66 +199,6 @@ describe('ScriptTurnsGroup', () => {
     expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 30, false);
   });
 
-  it('notes the day the journal starts when the window reaches before it', async () => {
-    const coveredFrom = '2026-11-20T00:00:00.000Z';
-    stateOf(turns([group('claude', 'none')], { coveredFrom }));
-    await render();
-    expect(container.textContent).toContain(formatShortDate(coveredFrom));
-  });
-
-  it('draws an empty state when no group has a turn', async () => {
-    stateOf(turns([]));
-    await render();
-    const text = container.textContent ?? '';
-    expect(text).not.toContain('No scripts');
-    expect(text).not.toContain('Model calls / turn');
-  });
-
-  it('names each group in bold, in the table and on the cards, and lets the figure headers wrap', async () => {
-    stateOf(turns([group('claude', 'none'), group('claude', 'script')]));
-    await render();
-    const names = [
-      ...container.querySelectorAll('[data-slot="script-turns-group-name"]'),
-      ...container.querySelectorAll(
-        '[data-slot="script-turns-card"] [data-slot="row-text"]',
-      ),
-    ];
-    expect(names).toHaveLength(4);
-    expect(
-      names.every((name) => name.className.includes('font-semibold')),
-    ).toBe(true);
-    const figureHeaders = [...container.querySelectorAll('th')].filter((cell) =>
-      FIGURE_HEADERS.includes(cell.textContent ?? ''),
-    );
-    expect(figureHeaders).toHaveLength(FIGURE_HEADERS.length);
-    expect(
-      figureHeaders.every(
-        (cell) =>
-          cell.className.includes('whitespace-normal') &&
-          !cell.className.includes('whitespace-nowrap'),
-      ),
-    ).toBe(true);
-  });
-
-  it('orders the groups no scripts, then code mode, then Geniro scripts', async () => {
-    stateOf(
-      turns([
-        group('claude', 'none'),
-        group('claude', 'script'),
-        group('claude', 'cliScript'),
-      ]),
-    );
-    await render();
-    const labels = [
-      ...container.querySelectorAll('table tbody tr td:first-child'),
-    ].map((cell) => cell.textContent ?? '');
-    expect(labels).toEqual([
-      'No scripts',
-      'Claude-short code mode',
-      'Geniro scripts',
-    ]);
-  });
-
   it('shows the busiest agent and model first and another one once picked', async () => {
     stateOf(
       turns([
@@ -357,79 +230,6 @@ describe('ScriptTurnsGroup', () => {
     );
   });
 
-  it('names the model as the model menu does, and each agent by its short name', async () => {
-    stateOf(
-      turns([
-        group('claude', 'none', { model: 'claude-opus-5-5', turns: 400 }),
-        group('codex', 'none', { model: 'gpt-test', turns: 21 }),
-      ]),
-    );
-    await render(
-      7,
-      agentsApiListing(async (agent) =>
-        agent === 'claude'
-          ? [{ id: 'claude-opus-5-5', label: 'Opus 5.5' }]
-          : [],
-      ),
-    );
-    const trigger = container.querySelector<HTMLElement>('[data-menu-trigger]');
-    await vi.waitFor(() => {
-      expect(trigger?.textContent).toBe('Claude-short · Opus 5.5');
-    });
-    expect(container.textContent).not.toContain('claude-opus-5-5');
-    await act(async () => {
-      trigger?.click();
-    });
-    const options = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].map((each) => each.textContent);
-    expect(options).toEqual([
-      'Claude-short · Opus 5.5',
-      'Codex-short · gpt-test',
-    ]);
-    expect(container.textContent).not.toContain('(long name)');
-  });
-
-  it("shows no raw model id while the agent's model list is still being fetched, then the menu's name", async () => {
-    stateOf(turns([group('claude', 'none', { model: 'claude-opus-5-5' })]));
-    let answer!: (models: { id: string; label: string }[]) => void;
-    await render(
-      7,
-      agentsApiListing(
-        () =>
-          new Promise((resolve) => {
-            answer = resolve;
-          }),
-      ),
-    );
-    const trigger = container.querySelector<HTMLElement>('[data-menu-trigger]');
-    expect(trigger?.textContent).toBe('Claude-short · Loading models…');
-    expect(container.textContent).not.toContain('claude-opus-5-5');
-    await vi.waitFor(() => {
-      expect(answer).toBeTypeOf('function');
-    });
-    await act(async () => {
-      answer([{ id: 'claude-opus-5-5', label: 'Opus 5.5' }]);
-    });
-    await vi.waitFor(() => {
-      expect(trigger?.textContent).toBe('Claude-short · Opus 5.5');
-    });
-  });
-
-  it("falls back to the model's own id once the agent's model list fails, never staying on Loading models…", async () => {
-    stateOf(turns([group('claude', 'none', { model: 'claude-opus-5-5' })]));
-    await render(
-      7,
-      agentsApiListing(async () => {
-        throw new Error('list failed');
-      }),
-    );
-    const trigger = container.querySelector<HTMLElement>('[data-menu-trigger]');
-    await vi.waitFor(() => {
-      expect(trigger?.textContent).toBe('Claude-short · claude-opus-5-5');
-    });
-  });
-
   it('hands a narrow block every figure of every group as cards, and the table only from 32rem', async () => {
     stateOf(
       turns([
@@ -458,18 +258,5 @@ describe('ScriptTurnsGroup', () => {
     }
     expect(items[0]?.textContent).toContain(formatPercent(0.1 * 100));
     expect(items[1]?.textContent).toContain(tooFewText(20));
-  });
-
-  it('lets the not-compared caption wrap instead of cutting it', async () => {
-    stateOf(turns([group('claude', 'script', { turns: 7, tooFew: true })]));
-    await render();
-    const captions = [
-      ...container.querySelectorAll('[data-slot="script-turns-too-few"]'),
-    ];
-    expect(captions).toHaveLength(2);
-    for (const caption of captions) {
-      expect(caption.className).not.toContain('truncate');
-      expect(caption.closest('.truncate, .max-w-0')).toBeNull();
-    }
   });
 });

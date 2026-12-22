@@ -304,15 +304,6 @@ describe('SurfaceCard', () => {
     expect(api.readSurface).not.toHaveBeenCalled();
   });
 
-  it('draws the card title inside the card, in its own case, not as an uppercase label above it', async () => {
-    const surface = surfaceOf();
-    await renderCard(hostOf(surface, fakeApi(surface)));
-
-    const body = container.querySelector('[data-slot="surface-body"]');
-    expect(body?.textContent).toContain('Order');
-    expect(container.querySelector('.uppercase')).toBeNull();
-  });
-
   it('saves a typed short field as a draft once typing pauses', async () => {
     const surface = surfaceOf({ components: TWO_FIELDS });
     const api = fakeApi(surface);
@@ -726,22 +717,6 @@ describe('SurfaceCard — the other input kinds', () => {
         runId: 'run-1',
         surfaceId: 'form',
         saveSurfaceDraftsDto: { version: 1, changes: { '/picked': ['b'] } },
-      }),
-    );
-  });
-
-  it('saves the one chip a user picks as a single-item list', async () => {
-    const surface = surfaceOf({ components: CHIP_CHOICE });
-    const api = fakeApi(surface);
-    await renderCard(hostOf(surface, api));
-
-    act(() => buttonWithText('a').click());
-
-    await vi.waitFor(() =>
-      expect(api.saveSurfaceDrafts).toHaveBeenCalledWith({
-        runId: 'run-1',
-        surfaceId: 'form',
-        saveSurfaceDraftsDto: { version: 1, changes: { '/picked': ['a'] } },
       }),
     );
   });

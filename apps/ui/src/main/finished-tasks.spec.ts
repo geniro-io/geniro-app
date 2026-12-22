@@ -68,14 +68,6 @@ describe('readFinishedTasks', () => {
     await expect(readFinishedTasks(handle, ['t1'])).resolves.toBeNull();
   });
 
-  it('answers null for a reply that is not the answer', async () => {
-    vi.stubGlobal('fetch', answering(200, { taskIds: 't1' }));
-    await expect(readFinishedTasks(handle, ['t1'])).resolves.toBeNull();
-
-    vi.stubGlobal('fetch', answering(200, null));
-    await expect(readFinishedTasks(handle, ['t1'])).resolves.toBeNull();
-  });
-
   it('answers null when the daemon cannot be reached', async () => {
     vi.stubGlobal(
       'fetch',

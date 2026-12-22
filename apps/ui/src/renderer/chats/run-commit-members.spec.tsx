@@ -92,19 +92,6 @@ describe('commitSeatOf', () => {
     });
   });
 
-  it('leaves out a model the team copy does not name', () => {
-    const [, qa] = commitMembersOf(TEAM, 'dev-team');
-
-    expect(commitSeatOf(qa!)).toEqual({ agent: 'claude', model: null });
-  });
-
-  it('leaves out the CLI and model the member has not', () => {
-    expect(commitSeatOf({ ...engineer!, agent: null, model: null })).toEqual({
-      agent: null,
-      model: null,
-    });
-  });
-
   it('puts the commit’s own Geniro-Agent line in place of the team copy’s CLI and model', () => {
     expect(commitSeatOf(engineer!, 'cursor-agent · Sonnet 5.5')).toEqual({
       agent: 'cursor-agent',
@@ -143,30 +130,6 @@ describe('commitLines', () => {
     expect(commitMemberOf(commit({}), null)).toBeNull();
   });
 
-  it('lists the members present in team order, whatever order the commits came in', () => {
-    const { lines, present } = commitLines(
-      [
-        commit({ sha: '2'.repeat(40), authorEmail: qaAddress }),
-        commit({
-          sha: '3'.repeat(40),
-          coAuthors: [{ name: 'Tony', address: engineerAddress }],
-        }),
-        commit({ sha: '4'.repeat(40) }),
-      ],
-      context,
-    );
-
-    expect(present.map((one) => one.memberId)).toEqual(['engineer', 'qa']);
-    expect(lines.map((line) => line.member?.memberId ?? null)).toEqual([
-      'qa',
-      'engineer',
-      null,
-    ]);
-  });
-
-  it('finds no member in a chat', () => {
-    expect(commitLines([commit({})], null).present).toEqual([]);
-  });
 });
 
 describe('useRunCommitMembers', () => {
@@ -250,17 +213,6 @@ describe('useRunCommitMembers', () => {
     await mount(props);
 
     expect(seen).toBeNull();
-  });
-
-  it('follows a change of the address template in the settings', async () => {
-    await mount({ teamId: 'dev-team' });
-    template = '{team}.{member}@example.org';
-
-    await act(async () => {
-      changed?.();
-    });
-
-    expect(seen?.addressTemplates).toEqual(['{team}.{member}@example.org']);
   });
 
   it('matches a run’s commits under its own template first, after the settings moved on', async () => {

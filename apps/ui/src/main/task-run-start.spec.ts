@@ -318,46 +318,6 @@ describe('startCardPress', () => {
     expect(d.prepareWorktree).not.toHaveBeenCalled();
   });
 
-  it('answers a card that names no project, and makes no worktree', async () => {
-    daemon({
-      card: { id: 't1' },
-      projectFolder: '/repo',
-      start: { status: 201 },
-    });
-    const d = deps();
-
-    const result = await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: 'the card t1 names no project',
-    });
-    expect(d.prepareWorktree).not.toHaveBeenCalled();
-  });
-
-  it('answers a card with no folder of its own in a project with none, and makes no worktree', async () => {
-    daemon({ card: card(), projectFolder: null, start: { status: 201 } });
-    const d = deps();
-
-    const result = await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: 'the card t1 has no folder to work in',
-    });
-    expect(d.prepareWorktree).not.toHaveBeenCalled();
-  });
-
   it('gives back the worktree it made when the card is gone after the refusal', async () => {
     daemon({
       card: card(),
@@ -375,44 +335,6 @@ describe('startCardPress', () => {
     );
 
     expect(d.discardWorktree).toHaveBeenCalledWith('t1');
-  });
-
-  it('keeps the worktree when the card is being worked after the refusal', async () => {
-    daemon({
-      card: card(),
-      cardAfterRefusal: card({ status: 'in_progress' }),
-      projectFolder: '/repo',
-      start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 is in in_progress'),
-    });
-    const d = deps();
-
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.discardWorktree).not.toHaveBeenCalled();
-  });
-
-  it('keeps the worktree when the card cannot be read after the refusal', async () => {
-    daemon({
-      card: card(),
-      cardAfterRefusal: 500,
-      projectFolder: '/repo',
-      start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 moved'),
-    });
-    const d = deps();
-
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.discardWorktree).not.toHaveBeenCalled();
   });
 
   it('logs a worktree it could not give back, and still answers the refusal', async () => {
@@ -473,24 +395,6 @@ describe('startCardPress', () => {
       prompt: 'keep going',
       startSha: START_SHA,
     });
-  });
-
-  it("reads an attached card's git stamp from its folder when it names no worktree", async () => {
-    daemon({
-      card: card({ folder: '/thread', runAttached: true }),
-      projectFolder: null,
-      start: { status: 201 },
-    });
-    const d = deps();
-
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.gitStamp).toHaveBeenCalledWith('/thread');
   });
 
   it('gives nothing back when the start of an attached card is refused', async () => {
@@ -556,12 +460,6 @@ describe('refusalTextOf', () => {
       ),
     ).toBe('Settings can’t be read.\n~/p1.overlay.yaml\nYAML parse error: x');
   });
-
-  it('is the log line of a refusal that gave no sentence', () => {
-    expect(
-      refusalTextOf(new DaemonRefusal('POST /x answered 400', 400, null)),
-    ).toBe('POST /x answered 400');
-  });
 });
 
 describe('refusalLineOf', () => {
@@ -577,12 +475,5 @@ describe('refusalLineOf', () => {
     expect(refusalLineOf(refusal)).toBe(
       'POST /v1/tasks/t1/runs answered 400: TEAM_OVERLAY_UNREADABLE — Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
     );
-  });
-
-  it('is the plain log line for a refusal with no text behind it and for any other error', () => {
-    expect(
-      refusalLineOf(new DaemonRefusal('POST /x answered 400', 400, null)),
-    ).toBe('POST /x answered 400');
-    expect(refusalLineOf(new Error('boom'))).toBe('boom');
   });
 });

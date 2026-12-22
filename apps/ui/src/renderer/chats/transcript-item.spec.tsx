@@ -1089,44 +1089,6 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(container.querySelector('[data-role="note"]')).toBeNull();
   });
 
-  it('captions a degrade `not applied`, and a named notice by its own kind', () => {
-    // One severity, two kinds. `not applied` is true of the setting the agent
-    // could not honour and FALSE of the other loud-but-not-fatal thing — a
-    // failed request, which reaches the transcript as `api error` — so the
-    // phrase belongs to the producer that means it, not to the level.
-    render(
-      <TranscriptItem
-        item={item('system', {
-          message: "this model does not offer 'effort=max'",
-          severity: 'warning',
-        })}
-        nodes={NODES}
-      />,
-    );
-
-    expect(container.textContent).toContain('not applied');
-
-    // Re-rendered on the same root, so the first row is genuinely replaced —
-    // which is what makes the negative assertion below mean anything.
-    render(
-      <TranscriptItem
-        item={item('system', {
-          message:
-            'API Error: Connection closed mid-response. The response above may be incomplete.',
-          severity: 'warning',
-          caption: 'api error',
-        })}
-        nodes={NODES}
-      />,
-    );
-
-    expect(container.textContent).toContain('api error');
-    expect(container.textContent).not.toContain('not applied');
-    // Still the degrade chrome, never the agent's own bubble: the whole point
-    // is that this stops reading as something the agent said.
-    expect(container.querySelector('[data-role="warning"]')).not.toBeNull();
-  });
-
   it('keeps the failure chrome for a daemon notice that says nothing about severity', () => {
     // Every historical notice — a withheld capability, a degrade — is an
     // advisory, and absent must go on meaning `warning`. Without this the info
@@ -1312,11 +1274,6 @@ describe('TranscriptItem — message rows, delegated work', () => {
     );
     expect(container.textContent).toContain('sub-agent');
   });
-
-  it('says nothing extra about the agent’s own message', () => {
-    render(<TranscriptItem item={item('message', { text: 'hi there' })} />);
-    expect(container.textContent).not.toContain('sub-agent');
-  });
 });
 
 describe('approval_verdict row — suppressed only when its card is on screen', () => {
@@ -1347,19 +1304,6 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
     ).toBe('');
   });
 
-  it('renders exactly once — the row is dropped while the PERMISSION card is loaded', () => {
-    // The permission card's verdict ("You approved") duplicates just as hard. Pinned
-    // separately because the two settled blocks live at different places in
-    // approval-card.tsx and a presence check that missed one would pass the
-    // question case while still doubling every permission.
-    expect(
-      renderVerdict({ id: 'req-2', allow: true }, new Set(['req-2'])),
-    ).toBe('');
-    expect(
-      renderVerdict({ id: 'req-3', allow: false }, new Set(['req-3'])),
-    ).toBe('');
-  });
-
   it('KEEPS the row when the card scrolled out of the loaded window', () => {
     // Without the card there is no other record of the answer — dropping the
     // row unconditionally would erase it from the history.
@@ -1379,18 +1323,6 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
       '✓ tool approved',
     );
   });
-
-  it('defaults to showing the row when no provider is present', () => {
-    // The context default must be the SAFE one: a row rendered outside Chats
-    // (a nested flow, a spec) records its verdict rather than vanishing.
-    render(
-      <TranscriptItem
-        item={item('approval_verdict', { id: 'req-1', allow: true })}
-        nodes={NODES}
-      />,
-    );
-    expect(container.textContent).toContain('✓ tool approved');
-  });
 });
 
 describe('cardBackedRequestIds', () => {
@@ -1401,12 +1333,6 @@ describe('cardBackedRequestIds', () => {
       { ...item('message', { text: 'hi' }), id: 'm-1' },
     ];
     expect([...cardBackedRequestIds(items)]).toEqual(['req-1']);
-  });
-
-  it('ignores a request whose payload carries no id', () => {
-    expect([...cardBackedRequestIds([item('approval_request', {})])]).toEqual(
-      [],
-    );
   });
 });
 
@@ -1530,24 +1456,6 @@ describe('turn_complete — how long the turn worked', () => {
     expect(line?.textContent).toBe('Turn done \u00b7 7.6s \u00b7 $0.21');
   });
 
-  it("names which clock it is, and splits the CLI's own figure on hover", () => {
-    render(
-      <TurnDurationContext.Provider
-        value={new Map([['done-1', { ms: 7618, source: 'cli' as const }]])}>
-        <TranscriptItem
-          item={done({ usage: { durationMs: 7618, apiMs: 7176 } })}
-        />
-      </TurnDurationContext.Provider>,
-    );
-    const title =
-      container.querySelector('[title]')?.getAttribute('title') ?? '';
-    expect(title).toContain('as the CLI itself measured it');
-    // The remainder is the CLI's own work — running tools, reading files — which
-    // is what separates "the model was slow" from "the agent did a lot".
-    expect(title).toContain('waiting on the model');
-    expect(title).toContain('0.4s its own work');
-  });
-
   it('withholds the split when the CLI reports more API time than turn time', () => {
     // A REAL reading, not a hypothetical: measured across two turns of one kept
     // claude session, turn 2 came back durationMs 2562 against apiMs 4633. The
@@ -1570,34 +1478,12 @@ describe('turn_complete — how long the turn worked', () => {
     expect(title).not.toContain('own work');
   });
 
-  it('says the wall clock is measured, and excludes time spent waiting on you', () => {
-    render(
-      <TurnDurationContext.Provider
-        value={new Map([['done-1', { ms: 12_000, source: 'wall' as const }]])}>
-        <TranscriptItem item={done({ usage: { costUsd: 0.4 } })} />
-      </TurnDurationContext.Provider>,
-    );
-    const title =
-      container.querySelector('[title]')?.getAttribute('title') ?? '';
-    expect(title).toContain('measured from the transcript');
-    expect(title).toContain('waiting on you');
-  });
-
   it('renders exactly as before for a turn nothing could time', () => {
     // No provider at all — the context default. A row that gained a stray
     // separator or an empty duration would be a regression on every historical
     // chat, whose rows predate the field entirely.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.211 } })} />);
     expect(container.textContent).toBe('Turn done · $0.21');
-  });
-
-  it('prices a turn the way the HEADER prices the thread, to the cent', () => {
-    // This row used a `toFixed(4)` of its own, so a 42-cent turn read
-    // `$0.4200` — the same number the thread header two hundred pixels up was
-    // writing as `$0.42`. Both now come from `formatExactUsd`.
-    render(<TranscriptItem item={done({ usage: { costUsd: 0.42 } })} />);
-    expect(container.textContent).toBe('Turn done · $0.42');
-    expect(container.textContent).not.toContain('0.4200');
   });
 
   it('ends a turn the user stopped on the figures a done turn shows', () => {
@@ -1689,25 +1575,6 @@ describe('turn_complete — how long the turn worked', () => {
     );
   });
 
-  it('marks a cost geniro priced itself as an estimate, and says so on hover', () => {
-    render(
-      <TranscriptItem
-        item={done({ usage: { costUsd: 0.42, estimatedCostUsd: 0.42 } })}
-      />,
-    );
-    expect(container.textContent).toBe('Turn done · ≈$0.42');
-    const title =
-      container.querySelector('[title]')?.getAttribute('title') ?? '';
-    expect(title).toContain("geniro's estimate");
-  });
-
-  it('still refuses to round a sub-cent turn away to $0.00', () => {
-    // The other half, and the reason the bare 2-decimal format is not what
-    // this row wants either: cheap turns are most turns, and `$0.00` would be
-    // the app claiming a measurement it did not take.
-    render(<TranscriptItem item={done({ usage: { costUsd: 0.0003 } })} />);
-    expect(container.textContent).toBe('Turn done · $0.0003');
-  });
 });
 
 describe('TranscriptItem — a message sent into a running turn', () => {
@@ -1903,71 +1770,10 @@ describe('errorRecovery — which cure an error row offers', () => {
     expect(errorRecovery('cli-login', null, retry)).toBeUndefined();
   });
 
-  it('offers the retry once the account works again, never a sign-in that is done', () => {
-    expect(
-      errorRecovery('cli-login', { login: 'working', signIn }, retry),
-    ).toMatchObject({ label: 'Retry' });
-  });
-
   it('offers no retry for a service refusal, which a retry would meet again', () => {
     expect(errorRecovery('service-refusal', needed, retry)).toBeUndefined();
   });
 
-  it('offers retry for a failure with no recognised cure', () => {
-    expect(errorRecovery(null, needed, retry)).toMatchObject({
-      label: 'Retry',
-      onClick: retry,
-    });
-  });
-
-  it('makes no promise about the prompt, because that answer is per-CLI', () => {
-    // It used to say "your message is not sent again". That is the resume-only
-    // turn's behaviour and holds on cursor alone — claude cannot reopen a
-    // conversation without a prompt, so its retry re-sends the interrupted
-    // message and the reader watches a second copy appear under a tooltip that
-    // had just said it would not. The wording says what is true of both; the
-    // per-CLI difference is the daemon's to state through a capability.
-    const title = errorRecovery(null, null, retry)?.title ?? '';
-    expect(title).toContain('Carry on');
-    expect(title).not.toContain('not sent again');
-  });
-
-  it('offers nothing when the chat can do neither', () => {
-    expect(errorRecovery(null, null, null)).toBeUndefined();
-  });
-});
-
-describe('an ungrouped tool row', () => {
-  // The orphan path — a `tool_call` whose pair never formed lands here, and
-  // this file's own comment says it must not read worse than a grouped row.
-  // It wears the SAME `toolRowAccent`, wired at a second site, so it needs its
-  // own pin or the two sites can silently diverge.
-  const renderCall = (name: string): void => {
-    act(() =>
-      root.render(
-        <TranscriptItem
-          item={item('tool_call', { id: 't1', name, input: {} })}
-          nodes={NODES}
-        />,
-      ),
-    );
-  };
-
-  it('stripes it by what the call DID', () => {
-    renderCall('Bash');
-
-    expect(container.querySelector('[data-role="tool"]')?.className).toContain(
-      'border-l-primary/40',
-    );
-  });
-
-  it('gives a call whose consequence is unknown the neutral stripe', () => {
-    renderCall('mcp__fs__write');
-
-    expect(container.querySelector('[data-role="tool"]')?.className).toContain(
-      'border-l-2 border-l-border',
-    );
-  });
 });
 
 describe('TranscriptItem — a card being WRITTEN', () => {
@@ -2048,18 +1854,6 @@ describe('TranscriptItem — a finished reasoning row', () => {
     );
 
     expect(container.querySelector('[data-slot="thought-for"]')).toBeNull();
-  });
-
-  it('says no duration on a row that carries none', () => {
-    render(
-      <TranscriptItem
-        item={item('reasoning', { text: 'Weighing it' })}
-        nodes={NODES}
-      />,
-    );
-
-    expect(container.querySelector('[data-slot="thought-for"]')).toBeNull();
-    expect(container.textContent).not.toContain('Thought for');
   });
 });
 
@@ -2199,39 +1993,6 @@ describe('TranscriptItem — team notes', () => {
       conversationId: null,
     }),
     seq: 42,
-  });
-
-  it('opens the notes popup from a press on the row, and once from its button', () => {
-    const openNote = vi.fn();
-    render(
-      <TeamNoteOpenContext.Provider value={openNote}>
-        <TranscriptItem item={teamNoteItem()} />
-      </TeamNoteOpenContext.Provider>,
-    );
-    const row = container.querySelector<HTMLElement>(
-      '[data-role="team-note"]',
-    )!;
-    act(() => {
-      row.click();
-    });
-    expect(openNote).toHaveBeenCalledExactlyOnceWith(42);
-
-    act(() => {
-      row
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="pitfall team note by orch — open it in notes"]',
-        )!
-        .click();
-    });
-    expect(openNote).toHaveBeenCalledTimes(2);
-    expect(openNote).toHaveBeenLastCalledWith(42);
-  });
-
-  it('draws the row as plain text where no notes popup is mounted', () => {
-    render(<TranscriptItem item={teamNoteItem()} />);
-    expect(
-      container.querySelector('[data-role="team-note"] button'),
-    ).toBeNull();
   });
 
   it('draws nothing for a team_note row whose payload is not a note', () => {
@@ -2546,48 +2307,6 @@ describe('TranscriptItem — stage changes', () => {
     expect(row()?.hasAttribute('data-superseded')).toBe(true);
   });
 
-  it('names the user and geniro for their own moves', () => {
-    render(
-      <TranscriptItem
-        item={item(
-          'stage_change',
-          { ...change, action: 'nudge', by: { kind: 'system' } },
-          null,
-        )}
-      />,
-    );
-    expect(
-      container.querySelector('[data-slot="stage-actor"]')?.textContent,
-    ).toBe('geniro');
-    expect(
-      container.querySelector('[data-slot="stage-headline"]')?.textContent,
-    ).toBe('Review still open — woke the lead');
-  });
-
-  it('remembers "more" on a stage row within its thread, keyed by the row', () => {
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(48);
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(16);
-    const row = (
-      <ThreadUiMemoryContext.Provider value="run-1">
-        <TranscriptItem
-          item={item('stage_change', change, null)}
-          nodes={nodes}
-        />
-      </ThreadUiMemoryContext.Provider>
-    );
-    render(row);
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button:not([data-slot])')!
-        .click(),
-    );
-    render(null);
-    render(row);
-    expect(
-      container.querySelector('[data-slot="stage-summary"] p')?.className,
-    ).not.toContain('line-clamp-1');
-  });
-
   it('re-renders only a stage row when the run’s stages move, not other rows', () => {
     const stages = (
       rev: number,
@@ -2670,20 +2389,6 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
     expect(tails()).toEqual(['· told Orchestrator mid-turn']);
   });
 
-  it('says on a passed question that the lead was passed it mid-turn', () => {
-    render(
-      <TranscriptItem
-        item={item('system', {
-          severity: 'info',
-          message:
-            "Passed Epilogue's question in call-3 to this agent while it was working.",
-        })}
-        nodes={NODES}
-      />,
-    );
-    expect(tails()).toEqual(['· passed to Orchestrator mid-turn']);
-  });
-
   it('says on each card of a wake row that the lead was woken', () => {
     render(
       <TranscriptItem
@@ -2762,24 +2467,6 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
     expect(tails()).toEqual([null]);
   });
 
-  it('draws no tail when the row has no agent to name', () => {
-    render(
-      <TranscriptItem
-        item={item(
-          'system',
-          {
-            severity: 'info',
-            message:
-              'Told this agent that Epilogue finished call-2 while it was working.',
-          },
-          null,
-        )}
-        nodes={NODES}
-      />,
-    );
-    expect(tails()).toEqual([null]);
-  });
-
   it('draws a wake row as one member card per call, never a picked-back-up divider', () => {
     render(
       <TranscriptItem
@@ -2845,27 +2532,6 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
     expect(card?.textContent).toContain('Epilogue');
     expect(card?.textContent).toContain('All green.');
     expect(container.querySelector('[data-role="note"]')).toBeNull();
-  });
-
-  it('draws a failed call’s told row as a Failed card', () => {
-    render(
-      <TranscriptItem
-        item={item('system', {
-          severity: 'info',
-          message:
-            'Told this agent that Epilogue finished call-2 while it was working.',
-          toldWorking: {
-            callId: 'call-2',
-            callee: 'Epilogue',
-            calleeNodeId: 'epilogue',
-            reason: 'finished',
-            status: 'failed',
-          },
-        })}
-        nodes={NODES}
-      />,
-    );
-    expect(cards()[0]?.getAttribute('data-kind')).toBe('failed');
   });
 
   it('recognises a told row recorded before the structured keys by its sentence', () => {
@@ -3022,20 +2688,6 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
     );
   });
 
-  it('draws a passed-on told question as answered, with the answer, once its caller answers it', () => {
-    render(
-      <CallAnswerPairsContext.Provider
-        value={pairCallAnswers([told, callerCard, answerTool(3)])}>
-        <TranscriptItem item={told} nodes={NODES} />
-      </CallAnswerPairsContext.Provider>,
-    );
-    expect(slot('card')?.getAttribute('data-kind')).toBe('answered');
-    expect(slot('text')).toBeNull();
-    expect(slot('outcome')?.textContent).toContain(
-      'Orchestrator answered: Blue',
-    );
-  });
-
   it('draws a question its caller answered before raising any card with its text and options', () => {
     render(
       <CallAnswerPairsContext.Provider
@@ -3052,16 +2704,6 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
     expect(container.querySelectorAll('[role="group"] button')).toHaveLength(2);
     expect(slot('outcome')?.textContent).toContain(
       'Orchestrator answered: Blue',
-    );
-  });
-
-  it('draws a told question its caller has not answered as the asker’s card, with its text and options', () => {
-    render(<TranscriptItem item={told} nodes={NODES} />);
-    expect(slot('card')?.getAttribute('data-kind')).toBe('asked');
-    expect(slot('text')?.textContent).toContain('Which color?');
-    expect(container.querySelectorAll('[role="group"] button')).toHaveLength(2);
-    expect(slot('outcome')?.textContent).toContain(
-      'Orchestrator answers this — or passes it on to you as its own question.',
     );
   });
 

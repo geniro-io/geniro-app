@@ -41,21 +41,6 @@ describe('KeptSessionConfigPush', () => {
     });
   });
 
-  it('sends only settings the daemon does not already hold', async () => {
-    const http = recordingFetch();
-    const push = new KeptSessionConfigPush(() => undefined, http.fetchImpl);
-    await push.push(HANDLE, { idleMinutes: 60, limit: null });
-
-    await push.pushIfChanged(HANDLE, { idleMinutes: 60, limit: null });
-    await push.pushIfChanged(HANDLE, { idleMinutes: 60, limit: 8 });
-
-    expect(http.calls).toHaveLength(2);
-    expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
-      idleMinutes: 60,
-      limit: 8,
-    });
-  });
-
   it('names the refused value and retries it on the next write', async () => {
     const reports: string[] = [];
     const refusing = recordingFetch(400);

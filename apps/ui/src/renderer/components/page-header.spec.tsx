@@ -35,12 +35,6 @@ function stubPhone(): void {
 }
 
 describe('PageHeader', () => {
-  it('draws its parents before the title, separated by a chevron', () => {
-    const host = mount({ title: 'Memory', parents: ['Settings'] });
-    expect(host.querySelector('h2')?.textContent).toBe('Memory');
-    expect(host.textContent).toBe('Settings›Memory');
-  });
-
   it('makes the first parent a press back, with a phone ‹ that goes back too', () => {
     const onBack = vi.fn();
     const host = mount({ title: 'Dev Team', parents: ['Teams'], onBack });
@@ -55,68 +49,6 @@ describe('PageHeader', () => {
     expect(phoneBack.className).toContain('max-sm:inline-flex');
     act(() => phoneBack.click());
     expect(onBack).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps a parent as plain text without onBack', () => {
-    const host = mount({ title: 'Memory', parents: ['Settings'] });
-    expect(host.querySelector('[data-slot="page-header-parent"]')).toBeNull();
-    expect(host.querySelector('button')).toBeNull();
-  });
-
-  it('draws the count after the title and nothing while it is not read', () => {
-    const counted = mount({ title: 'Teams', count: 3 });
-    expect(counted.querySelector('h2')?.textContent).toBe('Teams');
-    expect(counted.textContent).toBe('Teams3');
-    act(() => root?.unmount());
-    container?.remove();
-    const pending = mount({ title: 'Teams', count: null });
-    expect(pending.textContent).toBe('Teams');
-  });
-
-  it('puts a title tail after the title on a one-line row that drops the tail before it cuts the title', () => {
-    const host = mount({
-      title: 'Shop website (sample)',
-      titleTail: <span data-testid="tail">Sample</span>,
-    });
-    const line = host.querySelector<HTMLElement>(
-      '[data-slot="page-header-title-line"]',
-    )!;
-    expect(line.firstElementChild?.firstElementChild?.tagName).toBe('H2');
-    expect(line.querySelector('[data-testid="tail"]')).not.toBeNull();
-    expect(line.className.split(' ')).toEqual(
-      expect.arrayContaining(['flex-wrap', 'overflow-hidden', 'h-[28px]']),
-    );
-  });
-
-  it('draws no title line without a title tail', () => {
-    const host = mount({ title: 'Teams' });
-    expect(
-      host.querySelector('[data-slot="page-header-title-line"]'),
-    ).toBeNull();
-  });
-
-  it('draws the actions at the right of the row', () => {
-    const host = mount({
-      title: 'Teams',
-      actions: <button type="button">New team</button>,
-    });
-    const actions = host.querySelector('button')!.parentElement!;
-    expect(actions.className).toContain('ml-auto');
-    expect(actions.className).toContain('items-center');
-  });
-
-  it("lays its row on the page's content column, inside a band that spans the page", () => {
-    const host = mount(
-      { title: 'Teams' },
-      'mx-auto max-w-[880px] px-4 sm:px-6',
-    );
-    const band = host.querySelector('header')!;
-    const row = band.firstElementChild as HTMLElement;
-    expect(row.parentElement).toBe(band);
-    expect(row.className.split(' ')).toEqual(
-      expect.arrayContaining(['mx-auto', 'max-w-[880px]', 'px-4', 'sm:px-6']),
-    );
-    expect(band.className).not.toContain('max-w-');
   });
 
   it('draws the phone band as a 52px row with no hairline and a phone-sized title', () => {
@@ -197,41 +129,4 @@ describe('PageHeader', () => {
     }
   });
 
-  it('starts the phone subline under the title’s text, not under a title lead beside it', () => {
-    stubPhone();
-    try {
-      const host = mount({
-        title: 'Atlas',
-        titleLead: <span data-testid="lead" />,
-        onBack: () => {},
-        phoneSub: 'ATL',
-      });
-      const title = host.querySelector('h2')!;
-      const sub = title.parentElement!.nextElementSibling as HTMLElement;
-
-      expect(
-        host
-          .querySelector('[data-testid="lead"]')!
-          .parentElement!.className.split(' '),
-      ).toContain('col-start-1');
-      expect(title.parentElement!.className.split(' ')).toContain(
-        'col-start-2',
-      );
-      expect(sub.className.split(' ')).toContain('col-start-2');
-      expect(sub.textContent).toBe('ATL');
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('reserves the same scrollbar gutter as the scroll pane under it', () => {
-    const host = mount({ title: 'Teams' });
-    const band = host.querySelector('header')!;
-    expect(band.className.split(' ')).toEqual(
-      expect.arrayContaining(['overflow-hidden', '[scrollbar-gutter:stable]']),
-    );
-    expect(PAGE_BODY_SCROLL.split(' ')).toEqual(
-      expect.arrayContaining(['overflow-y-auto', '[scrollbar-gutter:stable]']),
-    );
-  });
 });

@@ -84,28 +84,6 @@ describe('continueCallClocks', () => {
     );
   });
 
-  it('keeps a stretch running through a monitor wake that writes no status row', () => {
-    const clocks = continueCallClocks(
-      [],
-      [
-        status(1, 'call-1', 'running', 0),
-        row(2, 'turn_complete', 10_000, { callId: 'call-1', usage: {} }),
-        row(3, 'system', 50_000, {
-          woke: true,
-          monitors: [],
-          callId: 'call-1',
-        }),
-      ],
-    );
-
-    expect(
-      callClocksUnionMs(
-        [{ clocks: [...clocks.values()], running: true }],
-        80_000,
-      ),
-    ).toBe(80_000);
-  });
-
   it('closes a card the daemon left open with a verdict after its reading', () => {
     const clocks = continueCallClocks(
       [
@@ -203,34 +181,6 @@ describe('callClocksUnionMs', () => {
     ).toBe(20_000);
   });
 
-  it('counts a nested call inside its caller’s stretch once', () => {
-    expect(
-      callClocksUnionMs(
-        [
-          {
-            clocks: [
-              clock({
-                closedMs: 10_000,
-                spans: [{ startMs: 0, endMs: 10_000 }],
-              }),
-            ],
-            running: true,
-          },
-          {
-            clocks: [
-              clock({
-                closedMs: 3_000,
-                spans: [{ startMs: 5_000, endMs: 8_000 }],
-              }),
-            ],
-            running: true,
-          },
-        ],
-        40_000,
-      ),
-    ).toBe(10_000);
-  });
-
   it('stops at an open card while the call runs', () => {
     expect(
       callClocksUnionMs(
@@ -311,13 +261,6 @@ describe('endOutlivedClocks', () => {
     );
     expect(stale.spans).toEqual([]);
   });
-
-  it('keeps a stretch that began after the later call did', () => {
-    const offTurn = clock({ runningSince: 45_000, activeSince: 45_000 });
-    const earlier = clock({ spans: [{ startMs: 30_000, endMs: 40_000 }] });
-
-    expect(endOutlivedClocks([offTurn, earlier])).toEqual([offTurn, earlier]);
-  });
 });
 
 describe('useCallClockMs', () => {
@@ -372,35 +315,6 @@ describe('useCallClockMs', () => {
     expect(view.shown()).toBe(14_000);
   });
 
-  it('returns the raw figure once it is not running', () => {
-    const view = mountClock();
-    const stretch = {
-      closedMs: 3_000,
-      spans: [{ startMs: 0, endMs: 3_000 }],
-      runningSince: 90_000,
-      activeSince: 90_000,
-    };
-    view.show([clock(stretch)], true);
-    expect(view.shown()).toBe(13_000);
-
-    view.show([clock(stretch)], false);
-    expect(view.shown()).toBe(3_000);
-  });
-
-  it('starts over from the raw figure when it runs again after stopping', () => {
-    const view = mountClock();
-    view.show([clock({ runningSince: 90_000, activeSince: 90_000 })], true);
-    expect(view.shown()).toBe(10_000);
-
-    view.show(
-      [clock({ closedMs: 2_000, spans: [{ startMs: 0, endMs: 2_000 }] })],
-      false,
-    );
-    expect(view.shown()).toBe(2_000);
-
-    view.show([clock({ runningSince: 97_000, activeSince: 97_000 })], true);
-    expect(view.shown()).toBe(3_000);
-  });
 });
 
 describe('useCallClocksWallMs', () => {

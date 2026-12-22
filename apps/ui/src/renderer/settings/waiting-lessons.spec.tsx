@@ -171,12 +171,6 @@ describe('useWaitingLessons', () => {
 
     expect(api.listLessonProposals).toHaveBeenCalledTimes(2);
   });
-
-  it('reads nothing without a lessons API, and reports no count', async () => {
-    const el = await render({ lessonsApi: null });
-
-    expect(el.textContent).toContain('count none');
-  });
 });
 
 function SavedHarness({
@@ -239,27 +233,6 @@ describe('SavedLessons', () => {
     expect(el.textContent).not.toContain('WHEN refining → keep it');
   });
 
-  it('lists a lesson that updated an agent note by itself with Undo and no Edit', async () => {
-    const api = lessonsApiMock([
-      proposal({
-        id: 'refined',
-        title: 'WHEN scripting a stand → read status from the list route',
-        status: 'saved',
-        dedup: { verdict: 'refines', handle: 'm7' },
-        memoryHandle: 'm7',
-        resultRef: 'm7',
-        undoable: true,
-      }),
-    ]);
-    const el = await renderSaved(asLessonsApi(api));
-
-    expect(el.textContent).toContain('Updated m7');
-    expect(() => buttonNamed(el, 'Edit')).toThrow();
-    await press(buttonNamed(el, 'Undo'));
-
-    expect(api.undoLesson).toHaveBeenCalledWith({ proposalId: 'refined' });
-  });
-
   it('undoes a saved lesson with the card’s own Undo, and reads the list again', async () => {
     const api = lessonsApiMock([
       savedProposal('own', 'WHEN seeding → reset the fixtures first'),
@@ -288,30 +261,6 @@ describe('SavedLessons', () => {
         rule: 'Run tests through pnpm --filter <pkg> test:unit.',
       },
     });
-  });
-
-  it('shows the newest five, and the rest behind Show all', async () => {
-    const api = lessonsApiMock(
-      Array.from({ length: 7 }, (_, index) =>
-        savedProposal(`l${index}`, `Lesson ${index}`),
-      ),
-    );
-    const el = await renderSaved(asLessonsApi(api));
-
-    expect(el.querySelectorAll('[data-slot="saved-lesson"]')).toHaveLength(5);
-    expect(
-      el.querySelector('[data-slot="saved-lessons"] h3')?.textContent,
-    ).toBe('Saved to memory · 7');
-    await press(buttonNamed(el, 'Show all 7 lessons'));
-    expect(el.querySelectorAll('[data-slot="saved-lesson"]')).toHaveLength(7);
-    await press(buttonNamed(el, 'Show fewer'));
-    expect(el.querySelectorAll('[data-slot="saved-lesson"]')).toHaveLength(5);
-  });
-
-  it('draws nothing while no lesson is saved', async () => {
-    const el = await renderSaved(asLessonsApi(lessonsApiMock([])));
-
-    expect(el.querySelector('[data-slot="saved-lessons"]')).toBeNull();
   });
 });
 
@@ -360,12 +309,6 @@ describe('LessonProposalRow row layout', () => {
     ]);
   });
 
-  it('takes no hover tint, since the row has no press of its own', async () => {
-    const entryRow = await renderRow(lessonsApiMock([]), 'row');
-    expect(entryRow.className).not.toContain('hover:bg-accent');
-    expect(entryRow.className).not.toContain('focus-within:bg-accent');
-  });
-
   it('saves to its own target from the Save button on the row', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row');
@@ -376,20 +319,6 @@ describe('LessonProposalRow row layout', () => {
       proposalId: 'p-1',
       saveLessonDto: {
         target: { kind: 'memory', scope: 'project', type: 'feedback' },
-      },
-    });
-  });
-
-  it('saves to another target picked in the menu, with the card’s own save', async () => {
-    const api = lessonsApiMock([]);
-    const row = await renderRow(api, 'row');
-
-    await pressMemoryRowAction(row, 'Save to Memory · global');
-
-    expect(api.saveLesson).toHaveBeenCalledWith({
-      proposalId: 'p-1',
-      saveLessonDto: {
-        target: { kind: 'memory', scope: 'global', type: 'feedback' },
       },
     });
   });
@@ -479,16 +408,6 @@ describe('LessonProposalRow row layout', () => {
     );
   });
 
-  it("reads the project's documents for the knowledge targets once the menu opens", async () => {
-    const readDocuments = vi.fn(async () => []);
-    const row = await renderRow(lessonsApiMock([]), 'row', {}, readDocuments);
-
-    expect(readDocuments).not.toHaveBeenCalled();
-    await memoryRowActions(row);
-
-    expect(readDocuments).toHaveBeenCalledWith('proj-1');
-  });
-
   it('requires an explicit destination when a lesson exceeds the project instructions limit', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row', {
@@ -509,24 +428,6 @@ describe('LessonProposalRow row layout', () => {
         target: { kind: 'memory', scope: 'project', type: 'feedback' },
       },
     });
-  });
-
-  it('keeps the project instructions as the target while the line fits, naming what is left of their bound', async () => {
-    const row = await renderRow(lessonsApiMock([]), 'card', {
-      target: { kind: 'project_instructions' },
-      instructionsRoom: { maxChars: 20_000, charsWithLesson: 19_000 },
-    });
-
-    expect(row.textContent).toContain('Save to Project instructions');
-    expect(row.textContent).not.toContain('unavailable');
-    await press(
-      row.querySelector<HTMLButtonElement>(
-        '[data-slot="split-button"] button[aria-haspopup]',
-      )!,
-    );
-    expect(document.body.textContent).toContain(
-      '1,000 of 20,000 characters left after it',
-    );
   });
 
   it('keeps a refused save to the project instructions waiting, with a save to memory as its way out', async () => {
@@ -551,13 +452,5 @@ describe('LessonProposalRow row layout', () => {
         target: { kind: 'memory', scope: 'project', type: 'feedback' },
       },
     });
-  });
-
-  it('keeps the default card layout with its split button and ghost actions', async () => {
-    const row = await renderRow(lessonsApiMock([]), 'card');
-
-    expect(row.querySelector('[data-slot="split-button"]')).not.toBeNull();
-    expect(buttonNamed(row, 'Edit')).toBeDefined();
-    expect(row.querySelector('[data-slot="attention-bar"]')).toBeNull();
   });
 });

@@ -149,15 +149,6 @@ describe('snippetAround', () => {
     expect(snippetAround(line, 'needle', 60)).toContain('needle');
   });
 
-  it('keeps roughly a third of the budget ahead of the term', () => {
-    // So the quote reads as a sentence rather than starting abruptly on the
-    // match.
-    const line = `${'a '.repeat(100)}needle tail`;
-    const snippet = snippetAround(line, 'needle', 60);
-
-    expect(snippet.indexOf('needle')).toBeGreaterThan(10);
-  });
-
   it('marks both cut ends with an ellipsis', () => {
     const line = `${'x'.repeat(200)} needle ${'y'.repeat(200)}`;
     const snippet = snippetAround(line, 'needle', 60);

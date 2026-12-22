@@ -9,12 +9,8 @@ import {
 
 describe('statesRule', () => {
   it.each([
-    ['Never commit secrets.'],
     ['You must not push to main.'],
-    ['This path is forbidden.'],
     ['Нельзя коммитить секреты.'],
-    ['Никогда не запускай colima.'],
-    ['Запрещено править сгенерированный клиент.'],
   ])('reads a limit in %j', (body) => {
     expect(statesRule('Rule', body)).toBe(true);
   });

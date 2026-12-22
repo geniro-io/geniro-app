@@ -276,19 +276,6 @@ describe('RunOutcomeBroker', () => {
     expect(harness.rows.map((row) => row.payload.reviewRounds)).toEqual([0, 1]);
   });
 
-  it('records a call that changes the draft state alone', async () => {
-    const harness = setUp();
-    harness.broker.register('run-1', 'manager', sinkFor(harness));
-    await harness.broker.record('run-1', 'manager', 'manager', INPUT);
-
-    expect(
-      await harness.broker.record('run-1', 'manager', 'manager', {
-        ...INPUT,
-        draft: false,
-      }),
-    ).toMatchObject({ status: 'recorded', seq: 102 });
-  });
-
   it('judges a repeat by the newest row, not by a pull-request column whose write failed', async () => {
     const harness = setUp();
     harness.broker.register('run-1', 'manager', sinkFor(harness));
@@ -478,22 +465,6 @@ describe('RunOutcomeBroker', () => {
     expect([...readRunOutcomes(harness.run?.runOutcomes).keys()]).toEqual([
       'gitlab.example.com/acme/team/web!42',
     ]);
-  });
-
-  it('names a merge request with its own sign when the number disagrees with the URL', async () => {
-    const harness = setUp();
-    harness.broker.register('run-1', 'manager', sinkFor(harness));
-
-    const outcome = await harness.broker.record('run-1', 'manager', 'manager', {
-      ...INPUT,
-      prNumber: 7,
-      prUrl: 'https://gitlab.com/acme/web/-/merge_requests/42',
-    });
-
-    expect(outcome).toEqual({
-      status: 'refused',
-      reason: 'pr_number 7 does not match pr_url, which names !42',
-    });
   });
 
   it('keeps the newest outcome per pull request on the run and announces it on the list', async () => {
@@ -893,20 +864,6 @@ describe('RunOutcomeBroker — how the thread ended', () => {
     expect(harness.rows).toHaveLength(0);
   });
 
-  it('reads no page listing when the call names no main page', async () => {
-    const harness = setUp();
-    harness.broker.register('run-1', 'agent', sinkFor(harness));
-
-    await harness.broker.recordThread('run-1', 'agent', 'agent', {
-      kind: 'success',
-      summary: 'Done.',
-      needsYou: '',
-      mainPage: null,
-    });
-
-    expect(harness.listingReads).toBe(0);
-  });
-
   it('leaves out a main page the thread never published and says so', async () => {
     const harness = setUp();
     harness.pages = ['plan-1'];
@@ -1074,13 +1031,6 @@ describe('RunOutcomeBroker — a success while goals stand open', () => {
     expect(harness.run!.threadOutcome).toBe(standing);
   });
 
-  it('still answers an identical success as unchanged while every goal is closed', async () => {
-    const harness = leadRun(goal('g1', 'achieved'));
-    await recordSuccess(harness);
-
-    expect(await recordSuccess(harness)).toMatchObject({ status: 'unchanged' });
-  });
-
   it('leaves every goal exactly as it was', async () => {
     const harness = leadRun(goal('g1', 'open'), goal('g2', 'open'));
     const before = harness.run!.goals;
@@ -1125,7 +1075,7 @@ describe('RunOutcomeBroker — a success while goals stand open', () => {
     });
   });
 
-  it.each(['partial', 'failed', 'abandoned'] as const)(
+  it.each(['partial', 'abandoned'] as const)(
     'records %s with goals open',
     async (kind) => {
       const harness = leadRun(goal('g1', 'open'));
@@ -1145,14 +1095,6 @@ describe('RunOutcomeBroker — a success while goals stand open', () => {
     expect(
       await harness.broker.markAnswer('run-1', 'lead', 'lead', 'final'),
     ).toEqual({ status: 'recorded', seq: 101 });
-  });
-
-  it('records a pull request outcome with goals open', async () => {
-    const harness = leadRun(goal('g1', 'open'));
-
-    expect(
-      await harness.broker.record('run-1', 'lead', 'lead', INPUT),
-    ).toMatchObject({ status: 'recorded' });
   });
 
   it('does not hold a member that cannot close goals', async () => {

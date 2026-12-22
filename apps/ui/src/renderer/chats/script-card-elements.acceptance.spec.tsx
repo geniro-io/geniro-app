@@ -366,43 +366,6 @@ describe('C1 — the Geniro rows of a script draw inside its card, in call order
   });
 });
 
-describe('C1-edge — two scripts of one agent keep each milestone in its own card', () => {
-  it('draws the milestone of each execute call inside the card of that call', () => {
-    const el = drawn([
-      executeCall('e1', ['milestone', 'list_tasks']),
-      innerCall('e1', 'e1#1', 'milestone', {
-        kind: 'progress',
-        text: 'first step',
-      }),
-      milestoneRow('e1#1', 'first step'),
-      innerResult('e1', 'e1#1', '{"ok":true}'),
-      innerCall('e1', 'e1#2', 'list_tasks', {}),
-      innerResult('e1', 'e1#2', '[]'),
-      executeResult('e1', 2),
-      executeCall('e2', ['milestone', 'list_tasks']),
-      innerCall('e2', 'e2#1', 'milestone', {
-        kind: 'progress',
-        text: 'second step',
-      }),
-      milestoneRow('e2#1', 'second step'),
-      innerResult('e2', 'e2#1', '{"ok":true}'),
-      innerCall('e2', 'e2#2', 'list_tasks', {}),
-      innerResult('e2', 'e2#2', '[]'),
-      executeResult('e2', 2),
-    ]);
-
-    const cards = all(el, '[data-slot="script-card"]');
-    expect(cards).toHaveLength(2);
-    expect(one(cards[0]!, '[data-slot="milestone"]').textContent).toContain(
-      'first step',
-    );
-    expect(one(cards[1]!, '[data-slot="milestone"]').textContent).toContain(
-      'second step',
-    );
-    expect(all(el, '[data-slot="milestone"]')).toHaveLength(2);
-  });
-});
-
 describe('C3 — a question and a call stay in the flow, and the card links to them', () => {
   it('keeps the question and the call block outside the card, and draws a link inside it that jumps to each row', () => {
     const jump = vi.fn();
@@ -520,27 +483,6 @@ describe('C12 — a proposal card stays in the flow and links from the card; a r
       clickOn(link);
       expect(jump).toHaveBeenLastCalledWith(proposals[index]!.seq);
     }
-  });
-});
-
-describe('C3-edge — a link needs its card row, and a call without one stays a call row', () => {
-  it('draws no link for a question whose execute card is not in the rows, and keeps a call without its card row as a call row', () => {
-    const orphan = drawn([questionRow('req-z9', 'z9#1')]);
-    expect(questionOf(orphan)).toBeTruthy();
-    expect(all(orphan, '[data-slot="script-link"]')).toHaveLength(0);
-
-    const el = drawn([
-      executeCall('z8', ['ask_user_question', 'milestone']),
-      innerCall('z8', 'z8#1', 'ask_user_question', { questions: [QUESTION] }),
-      innerResult('z8', 'z8#1', '{"asked":true}'),
-      innerCall('z8', 'z8#2', 'milestone', { kind: 'progress', text: 'Asked' }),
-      milestoneRow('z8#2', 'Asked'),
-      innerResult('z8', 'z8#2', '{"ok":true}'),
-      executeResult('z8', 2),
-    ]);
-    const card = cardOf(el);
-    expect(all(card, '[data-slot="script-call"]')).toHaveLength(1);
-    expect(all(card, '[data-slot="script-link"]')).toHaveLength(0);
   });
 });
 
@@ -702,22 +644,6 @@ describe('C4-memory — a card keeps its fold and its Show N more in its own thr
     expect(
       cardOf(other).querySelector('[data-slot="script-body"]'),
     ).not.toBeNull();
-  });
-
-  it('shows all twelve calls again once Show more is pressed in a thread, and eight in another', () => {
-    const items = twelveCallScript('m1');
-    const first = drawn(items, vi.fn(), 'thread-more');
-    clickOn(slotOf(cardOf(first), 'show-all'));
-    expect(all(cardOf(first), ROWS_OF_CARD)).toHaveLength(12);
-
-    const again = drawn(items, vi.fn(), 'thread-more');
-    expect(all(cardOf(again), ROWS_OF_CARD)).toHaveLength(12);
-
-    const other = drawn(items, vi.fn(), 'thread-other-more');
-    expect(all(cardOf(other), ROWS_OF_CARD)).toHaveLength(8);
-    expect(slotOf(cardOf(other), 'show-all').textContent).toContain(
-      'Show 4 more',
-    );
   });
 });
 

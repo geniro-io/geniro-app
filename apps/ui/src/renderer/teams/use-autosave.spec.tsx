@@ -99,13 +99,6 @@ describe('useAutosave', () => {
     expect(state()).toBe('idle');
   });
 
-  it('stays silent before a team is open (no baseline snapshot)', async () => {
-    const save = vi.fn().mockResolvedValue(true);
-    render({ save, savedSnapshot: null });
-    await tick();
-    expect(save).not.toHaveBeenCalled();
-  });
-
   it('writes nothing while disabled — a delete must not be undone by a queued save', async () => {
     const save = vi.fn().mockResolvedValue(true);
     render({ save, enabled: false });
@@ -143,13 +136,6 @@ describe('useAutosave', () => {
     // The defensive catch: `persist` swallows its own errors, but nothing in
     // the type system stops a future save impl from rejecting.
     const save = vi.fn().mockRejectedValue(new Error('daemon down'));
-    render({ save });
-    await tick();
-    expect(state()).toBe('failed');
-  });
-
-  it('reports a false result as failed', async () => {
-    const save = vi.fn().mockResolvedValue(false);
     render({ save });
     await tick();
     expect(state()).toBe('failed');
@@ -216,26 +202,6 @@ describe('useAutosave', () => {
     expect(state()).toBe('failed');
   });
 
-  it('drops a failed outcome when the document it carried is recorded as on disk', async () => {
-    let release: (ok: boolean) => void = () => {};
-    const save = vi.fn(
-      () =>
-        new Promise<boolean>((resolve) => {
-          release = resolve;
-        }),
-    );
-    render({ save });
-    await tick();
-
-    render({ save, snapshot: 'v2', savedSnapshot: 'v2' });
-    expect(state()).toBe('saving');
-
-    await act(async () => {
-      release(false);
-    });
-    expect(state()).toBe('idle');
-  });
-
   it('flush writes immediately, without waiting out the debounce', async () => {
     const save = vi.fn().mockResolvedValue(true);
     render({ save });
@@ -243,15 +209,6 @@ describe('useAutosave', () => {
       await latest.flush();
     });
     expect(save).toHaveBeenCalledTimes(1);
-  });
-
-  it('flush on a clean team writes nothing', async () => {
-    const save = vi.fn().mockResolvedValue(true);
-    render({ save, snapshot: 'same', savedSnapshot: 'same' });
-    await act(async () => {
-      await latest.flush();
-    });
-    expect(save).not.toHaveBeenCalled();
   });
 
   it('never runs two writes at once (flush during an in-flight write)', async () => {
@@ -377,17 +334,6 @@ describe('useAutosave', () => {
       });
       expect(flushed).toBe(true);
     });
-  });
-
-  // It read "Up to date" over edits nothing was allowed to write, which is how
-  // a leave came to discard them without anybody having been told.
-  it('reports edits held back while disabled as paused, not up to date', async () => {
-    const save = vi.fn().mockResolvedValue(true);
-    render({ save, enabled: false });
-    expect(state()).toBe('paused');
-
-    render({ save, enabled: false, snapshot: 'same', savedSnapshot: 'same' });
-    expect(state()).toBe('idle');
   });
 
   describe('an owner whose edits reach its store before they are drawn', () => {

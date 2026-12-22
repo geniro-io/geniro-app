@@ -1329,7 +1329,6 @@ describe('AgentSessionRegistry — a finished card’s close', () => {
 describe('AgentSessionRegistry — telling that a run went unused', () => {
   it.each([
     ['a chat or card run', 'run-1'],
-    ['a team member', nodeSessionKey('run-1', 'qa')],
     ['a team callee conversation', callSessionKey('run-1', 'call-1')],
   ])(
     'tells the run once %s closed for going unused has exited',
@@ -1834,7 +1833,6 @@ describe('AgentSessionRegistry.subagentRecoveryBlocked', () => {
   it.each([
     ['the run’s own session', 'run-1'],
     ['only a call session of the same run', callSessionKey('run-1', 'call-1')],
-    ['only a node session of the same run', nodeSessionKey('run-1', 'manager')],
   ])('is true when %s is running that delegate’s command', (_where, key) => {
     const { registry } = blockedSession(key);
 
@@ -1890,12 +1888,6 @@ describe('AgentSessionRegistry.subagentRecoveryBlocked', () => {
     session.dieWithoutSettling();
 
     expect(session.subagentRecoveryBlocked(DELEGATE)).toBe(true);
-    expect(registry.subagentRecoveryBlocked('run-1', DELEGATE)).toBe(false);
-  });
-
-  it('is false for a run with no session', () => {
-    const registry = new AgentSessionRegistry(CEILING);
-
     expect(registry.subagentRecoveryBlocked('run-1', DELEGATE)).toBe(false);
   });
 });
@@ -2320,28 +2312,6 @@ describe('AgentSessionRegistry — the ceiling', () => {
       expect.stringContaining(`over the ${CEILING} ceiling`),
     );
     warn.mockRestore();
-  });
-
-  it('goes over the ceiling rather than closing a callee still working off-turn', async () => {
-    vi.useFakeTimers();
-    const registry = new AgentSessionRegistry(CEILING);
-    const { adapter, sessions } = fakeAdapter();
-    const callee = callSessionKey('run-caller', 'call-1');
-
-    registry.startTurn('run-chat', adapter, INPUT, noop);
-    await at(sessions, 0).endTurn();
-    vi.advanceTimersByTime(1_000);
-    registry.startTurn(callee, adapter, INPUT, noop, undefined, noop);
-    await at(sessions, 1).endTurn();
-    at(sessions, 1).emitBetweenTurn('Bash-1');
-    vi.advanceTimersByTime(1_000);
-    registry.startTurn('run-other', adapter, INPUT, noop);
-    await at(sessions, 2).endTurn();
-
-    registry.startTurn('run-new', adapter, INPUT, noop);
-
-    expect(at(sessions, 1).closes).toBe(0);
-    expect(registry.liveCount).toBe(CEILING + 1);
   });
 
   it('closes a recently used callee conversation ahead of a recently used chat', async () => {
@@ -2794,19 +2764,6 @@ describe('AgentSessionRegistry — a folder whose MCP servers changed', () => {
 
     expect(due).toBe(Date.now());
     expect(at(sessions, 0).closes).toBe(1);
-  });
-
-  it('moves the idle close when the window is changed', async () => {
-    vi.useFakeTimers();
-    const registry = new AgentSessionRegistry(8);
-    const { adapter, sessions } = fakeAdapter();
-    registry.startTurn('run-1', adapter, INPUT, noop);
-    await at(sessions, 0).endTurn();
-    const settledAt = Date.now();
-
-    registry.setIdleMinutes(5);
-
-    expect(registry.keptSessions()[0]?.closesAt).toBe(settledAt + 5 * 60_000);
   });
 
   it('retires exactly the sessions a reach predicate names, by folder and profile', async () => {

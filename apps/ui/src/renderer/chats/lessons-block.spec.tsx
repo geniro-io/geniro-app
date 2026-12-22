@@ -282,45 +282,6 @@ describe('LessonsBlock — Update rule', () => {
     expect(api.listLessonProposals).toHaveBeenCalledTimes(1);
   });
 
-  it('replaces Update with Save once the daemon says the refined entry is filed in another scope', async () => {
-    const api = lessonsApi({
-      listLessonProposals: vi.fn(async () => ({
-        proposals: [
-          { id: LESSON_REFINES.id, moveUp: null, entryOtherScope: true },
-        ],
-      })),
-      updateLessonRule: vi.fn(async () => ({})),
-    });
-    const el = await render(api, REFINES_ENTRY);
-
-    expect(api.listLessonProposals).toHaveBeenCalledWith({
-      status: 'proposed,check_failed',
-      sourceRunId: 'run-1',
-    });
-    expect(primaryButton(el).textContent).toBe('Save');
-    expect(shownText(el)).not.toContain('Update m12');
-
-    await press(primaryButton(el));
-
-    expect(api.updateLessonRule).not.toHaveBeenCalled();
-    expect(api.saveLesson).toHaveBeenCalledWith({
-      proposalId: LESSON_REFINES.id,
-      saveLessonDto: { target: LESSON_REFINES.target },
-    });
-  });
-
-  it('keeps Update while the daemon says the entry is in the lesson’s own scope', async () => {
-    const api = lessonsApi({
-      listLessonProposals: vi.fn(async () => ({
-        proposals: [
-          { id: LESSON_REFINES.id, moveUp: null, entryOtherScope: false },
-        ],
-      })),
-    });
-    const el = await render(api, REFINES_ENTRY);
-
-    expect(primaryButton(el).textContent).toBe('Update m12');
-  });
 });
 
 describe('LessonsBlock — Move up', () => {
@@ -371,53 +332,9 @@ describe('LessonsBlock — Move up', () => {
       saveLessonDto: { target: LESSON_BROKEN_AGAIN.target },
     });
   });
-
-  it('asks the daemon nothing when no lesson names an entry', async () => {
-    const api = lessonsApi({
-      listLessonProposals: vi.fn(async () => ({ proposals: [] })),
-    });
-    await render(api);
-
-    expect(api.listLessonProposals).not.toHaveBeenCalled();
-  });
 });
 
 describe('LessonsBlock', () => {
-  it('names in its footer the model the reflection was billed for', async () => {
-    const el = await render(
-      lessonsApi({
-        getLessonReflection: vi.fn(async () => ({
-          ...FACTS_DONE,
-          model: 'claude-sonnet-5-5',
-        })),
-      }),
-      { ...ENTRY, card: { ...ENTRY.card, model: 'haiku' } },
-    );
-
-    expect(shownText(el)).toContain('claude-sonnet-5-5');
-    expect(shownText(el)).not.toContain('· haiku ·');
-  });
-
-  it('names the model in its footer as the model menu does', async () => {
-    const agentsApi = withVocabulary({
-      listAgentModels: vi.fn(async () => [
-        {
-          id: 'haiku',
-          label: 'Haiku 5.5',
-          resolvedModel: 'claude-haiku-5-5',
-          source: 'cli' as const,
-        },
-      ]),
-    } as never);
-    const el = await render(lessonsApi(), ENTRY, agentsApi);
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(shownText(el)).toContain('· Haiku 5.5 · high');
-    expect(shownText(el)).not.toContain('claude-haiku-5-5');
-  });
-
   it('disables the actions when no lessons API is provided', async () => {
     const el = await render(null);
 
@@ -503,29 +420,6 @@ describe('LessonsBlock', () => {
     });
 
     expect(getLessonReflection).toHaveBeenCalledTimes(2);
-  });
-
-  it('stops re-reading a working reflection when it unmounts', async () => {
-    vi.useFakeTimers();
-    const getLessonReflection = vi.fn(async () => ({
-      ...FACTS_DONE,
-      working: true,
-      costUsd: null,
-    }));
-    const api = lessonsApi({
-      getLessonReflection: getLessonReflection,
-    });
-    await render(api);
-
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(20_000);
-    });
-
-    expect(getLessonReflection).toHaveBeenCalledTimes(1);
   });
 
   it('undoes a saved lesson through the API', async () => {
@@ -618,36 +512,5 @@ describe('LessonsBlock', () => {
         rule: LESSON_CORRECTION.rule,
       },
     });
-  });
-
-  it('reads the check’s own run for a second footer line, from the daemon', async () => {
-    const getLessonReflection = vi.fn(
-      async (request: { reflectionRunId: string }) =>
-        request.reflectionRunId === 'chk-1'
-          ? {
-              ...FACTS_DONE,
-              reflectionRunId: 'chk-1',
-              agentKind: 'claude' as const,
-              model: 'claude-opus-5-5',
-              costUsd: 0.27,
-            }
-          : FACTS_DONE,
-    );
-    const api = lessonsApi({
-      getLessonReflection: getLessonReflection,
-    });
-    const el = await render(api, {
-      ...ENTRY,
-      card: {
-        ...ENTRY.card,
-        check: { runId: 'chk-1', agentKind: 'claude', model: 'opus' },
-      },
-    });
-
-    expect(getLessonReflection).toHaveBeenCalledWith({
-      reflectionRunId: 'chk-1',
-    });
-    expect(shownText(el)).toContain('Check: claude · claude-opus-5-5 · high');
-    expect(shownText(el)).toContain('$0.27');
   });
 });

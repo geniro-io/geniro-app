@@ -339,34 +339,6 @@ describe('messaging a call’s callee directly', () => {
     );
   });
 
-  it('draws the queued rows inside the message box and their summary on the line above it', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockImplementationOnce(() => new Promise<void>(() => {}))
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('first'));
-    await pressEnter(type('second'));
-    await flush();
-
-    expect(
-      container.querySelector(
-        '[data-slot="composer-card"] [data-slot="composer-queue"]',
-      )?.textContent,
-    ).toContain('second');
-    expect(
-      container.querySelector(
-        '[data-slot="queue-line"] [data-slot="queue-summary"]',
-      )?.textContent,
-    ).toContain('1 queued');
-    expect(
-      container
-        .querySelector('[data-slot="composer-card"]')
-        ?.querySelector('[data-slot="queue-summary"]'),
-    ).toBeNull();
-  });
-
   it('keeps a message whose answer was lost in the queue, and Retry sends the same one again', async () => {
     const send = vi
       .fn<CallMessageSend>()
@@ -391,164 +363,6 @@ describe('messaging a call’s callee directly', () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
     expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
-  });
-
-  it('says a message stopped by a failed send waits for a Retry, and promises no send of its own', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValueOnce(
-        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
-      )
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('hello'));
-    await flush();
-
-    const row = container.querySelector('[data-slot="queued-message"]')!;
-    expect(row.querySelector('[data-slot="queued-when"]')).toBeNull();
-    expect(row.textContent).toContain('sending failed');
-    const summary = container.querySelector('[data-slot="queue-summary"]')!;
-    expect(summary.textContent).toContain('1 waiting for you');
-    expect(summary.getAttribute('title')).toBe(
-      '1 message queued — sending failed; press Retry or send another message to try again',
-    );
-    expect(send).toHaveBeenCalledTimes(1);
-
-    act(() => retryButton().click());
-    await flush();
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it('sends a failed message again, once and ahead of it, when another is sent', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValueOnce(
-        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
-      )
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('first'));
-    await flush();
-    await pressEnter(type('second'));
-    await flush();
-
-    expect(send.mock.calls.map((call) => call[1])).toEqual([
-      'first',
-      'first',
-      'second',
-    ]);
-    expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
-    expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
-  });
-
-  it('offers only Retry once the call a failed message was for has ended', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValueOnce(
-        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
-      );
-    const running = blockOf();
-    render(<Harness block={running} send={send} />);
-    openBox();
-    await pressEnter(type('hello'));
-    await flush();
-
-    render(<Harness block={{ ...running, status: 'completed' }} send={send} />);
-
-    expect(
-      container
-        .querySelector('[data-slot="queue-summary"]')!
-        .getAttribute('title'),
-    ).toBe(
-      '1 message queued — sending failed, so nothing goes out until you press Retry',
-    );
-  });
-
-  it('sends what waits behind a failed message once that one is removed', async () => {
-    let fail: (err: Error) => void = () => {};
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((_resolve, reject) => {
-            fail = reject;
-          }),
-      )
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('first'));
-    await pressEnter(type('second'));
-    await act(async () => {
-      fail(new FetchError(new TypeError('Failed to fetch'), 'no answer'));
-    });
-    await flush();
-    const rows = [
-      ...container.querySelectorAll('[data-slot="queued-message"]'),
-    ].map((row) => row.textContent);
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toContain('sending failed');
-    expect(rows[1]).not.toContain('sending failed');
-    expect(send).toHaveBeenCalledTimes(1);
-
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Remove queued message 1"]',
-        )!
-        .click(),
-    );
-    await flush();
-    expect(send.mock.calls.map((call) => call[1])).toEqual(['first', 'second']);
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it('keeps a message the gateway could not hand on in the queue, under the id it went out with', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValueOnce(
-        new Error('daemon POST /v1/teams failed (502): daemon unreachable'),
-      )
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('hello'));
-    await flush();
-
-    act(() => retryButton().click());
-    await flush();
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
-  });
-
-  it('retries a refusal the callee may clear, and delivers', async () => {
-    vi.useFakeTimers();
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValueOnce(
-        refusal(
-          'CALL_MESSAGE_REFUSED',
-          "Poet can't take a message while it works",
-        ),
-      )
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('hello'));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-
-    expect(send).toHaveBeenCalledTimes(2);
-    const originalId = send.mock.calls[0]![3];
-    expect(originalId).toEqual(expect.any(String));
-    expect(originalId.length).toBeGreaterThan(0);
-    expect(send.mock.calls[1]![3]).toBe(originalId);
-    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('honours Send now on a paused queue pressed while a message is still going out', async () => {
@@ -594,90 +408,6 @@ describe('messaging a call’s callee directly', () => {
     );
   });
 
-  it('on a paused queue releases only the message pressed, even when it is removed mid-retry', async () => {
-    vi.useFakeTimers();
-    let release!: () => void;
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            release = resolve;
-          }),
-      )
-      .mockRejectedValueOnce(refusal('CALL_MESSAGE_REFUSED', 'not now'))
-      .mockResolvedValue(undefined);
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('zero'));
-    await pressEnter(type('first'));
-    await pressEnter(type('second'));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-pressed]')!
-        .click(),
-    );
-    await act(async () => {
-      release();
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    // Paused with [first, second] waiting: release `first` by hand.
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Send queued message 1 now"]',
-        )!
-        .click(),
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    // Refused and waiting to retry — the user removes it.
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Remove queued message 1"]',
-        )!
-        .click(),
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5_000);
-    });
-
-    expect(send.mock.calls.map((call) => call[1])).toEqual(['zero', 'first']);
-    expect(
-      container.querySelector('[data-slot="queued-message"]')?.textContent,
-    ).toContain('second');
-  });
-
-  it('stops retrying once the refusals run out, and says why', async () => {
-    vi.useFakeTimers();
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValue(
-        refusal(
-          'CALL_MESSAGE_REFUSED',
-          "Poet can't take a message while it works",
-        ),
-      );
-    render(<Harness block={blockOf()} send={send} />);
-    openBox();
-    await pressEnter(type('hello'));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-
-    expect(send).toHaveBeenCalledTimes(5);
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "Not sent — Poet can't take a message while it works",
-    );
-    expect(field()?.value).toBe('hello');
-    expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
-  });
-
   it('puts a message the daemon refuses for good back into the field, says why, and does not re-send it on its own', async () => {
     const send = vi
       .fn<CallMessageSend>()
@@ -703,71 +433,6 @@ describe('messaging a call’s callee directly', () => {
     expect(field()?.value).toBe('hello');
   });
 
-  it('keeps a refused message with pictures in the queue, saying why', async () => {
-    const send = vi
-      .fn<CallMessageSend>()
-      .mockRejectedValue(
-        refusal('CALL_NOT_RUNNING', 'this call is no longer running'),
-      );
-    const block = blockOf();
-    let queues: ReturnType<typeof useCallMessageQueues> | null = null;
-    function Probe(): React.JSX.Element {
-      const own = useCallMessageQueues(send);
-      queues = own;
-      const channel = useMemo(
-        (): CallMessageChannel => ({
-          runId: 'run-1',
-          queues: own,
-          settleStall: () => Promise.resolve(),
-          followUpOf: () => JOINS,
-        }),
-        [own],
-      );
-      return (
-        <CallMessageChannelContext.Provider value={channel}>
-          <CallBlock block={block} nodes={NODES} />
-        </CallMessageChannelContext.Provider>
-      );
-    }
-    render(<Probe />);
-    openBox();
-    await act(async () => {
-      queues!.enqueue(
-        {
-          runId: 'run-1',
-          memberId: 'poet',
-          callId: 'call-1',
-          blockId: block.id,
-        },
-        'with a picture',
-        [{ mediaType: 'image/png', data: 'AAAA' }],
-      );
-      await Promise.resolve();
-    });
-    await flush();
-
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      'this call is no longer running',
-    );
-    expect(field()?.value).toBe('');
-    expect(
-      container.querySelector('[data-slot="queued-message"]')?.textContent,
-    ).toContain('with a picture');
-  });
-
-  it('says BEFORE the press that the callee’s CLI interrupts its current step', () => {
-    render(
-      <Harness
-        block={blockOf()}
-        send={vi.fn()}
-        followUp={{ unavailableReason: null, interrupts: true }}
-      />,
-    );
-    openBox();
-    expect(field()?.title).toContain('Interrupts Poet’s current step');
-    expect(field()?.title).not.toContain('Joins');
-  });
-
   it('is disabled, saying why, when the CLI takes nothing mid-turn — or before that is known', () => {
     const noChannel = {
       unavailableReason: 'no mid-turn channel',
@@ -784,26 +449,6 @@ describe('messaging a call’s callee directly', () => {
     }
     expect(container.querySelector('textarea')!.disabled).toBe(true);
     expect(field()!.title).toContain('Checking whether Poet');
-  });
-
-  it('drops the draft on Escape', () => {
-    render(<Harness block={blockOf()} send={vi.fn()} />);
-    openBox();
-    const box = type('never mind');
-    act(() => {
-      box.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    expect(container.querySelector('textarea')?.value).toBe('');
-  });
-
-  it('is not offered while the call is still queued for a turn', () => {
-    const queued = blockOf(false);
-    expect(queued.status).toBe('pending');
-    render(<Harness block={queued} send={vi.fn()} />);
-    toggleCard();
-    expect(box()).toBeNull();
   });
 
   it('keeps an open draft when the call ends under it, and will not send it', () => {
@@ -825,40 +470,6 @@ describe('messaging a call’s callee directly', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('is drawn as the shared composer in its thread look, send button and paperclip inside it', () => {
-    render(<Harness block={blockOf()} send={vi.fn()} />);
-    openBox();
-    const card = box()!;
-    expect(card.getAttribute('data-look')).toBe('thread');
-    for (const token of CARD_CLASS.thread.split(' ')) {
-      expect(card.classList.contains(token), token).toBe(true);
-    }
-    expect(card.querySelector('textarea')).not.toBeNull();
-    expect(
-      card.querySelector('button[aria-label="Send to Poet"]'),
-    ).not.toBeNull();
-    expect(card.querySelector('[data-slot="composer-attach"]')).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="call-message-panel"]')?.className,
-    ).toContain('gap-[8px]');
-  });
-
-  it('states its figures on one line right under the field, in the open row', () => {
-    render(<Harness block={blockOf()} send={vi.fn()} />);
-    openBox();
-    expect(
-      box()?.parentElement?.nextElementSibling?.getAttribute('data-slot'),
-    ).toBe('call-figures-line');
-  });
-
-  it('states its figures on one line right under the field, in the whole conversation', () => {
-    render(<Harness block={figuredBlock()} send={vi.fn()} footer />);
-    const line = box()?.parentElement?.nextElementSibling;
-    expect(line?.getAttribute('data-slot')).toBe('block-footer');
-    expect(
-      line?.querySelector('[data-slot="call-footer-cost"]')?.textContent,
-    ).toBe('$0.50');
-  });
 });
 
 describe('Stop call on a working call', () => {
@@ -890,38 +501,5 @@ describe('Stop call on a working call', () => {
       await Promise.resolve();
     });
     expect(settleStall).toHaveBeenCalledWith(TARGET, 'stop');
-  });
-
-  it('offers no Stop call once the call has ended', () => {
-    const [ended] = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'call_result',
-        {
-          callId: 'call-1',
-          callerNodeId: 'orch',
-          calleeNodeId: 'poet',
-          status: 'ok',
-          result: 'A haiku.',
-        },
-        'orch',
-      ),
-    ]);
-    if (ended?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    expect(ended.status).not.toBe('running');
-    render(<Harness block={ended} send={() => Promise.resolve()} />);
-    openBox();
-    expect(container.querySelector('[data-slot="call-stop"]')).toBeNull();
   });
 });

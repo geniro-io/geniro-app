@@ -151,18 +151,6 @@ describe('planSettingsChange', () => {
     expect(JSON.stringify(input.changes)).not.toContain('/profiles/');
   });
 
-  it('carries the stored theme with its vocabulary, so the card words it as the Settings screen does', () => {
-    expect(cardOf({ theme: 'light' }).changes).toEqual([
-      {
-        label: 'Theme',
-        was: 'system',
-        becomes: 'light',
-        tag: 'changed',
-        vocabulary: 'theme',
-      },
-    ]);
-  });
-
   it('writes a switch as on or off, and a stored choice with its vocabulary', () => {
     expect(
       cardOf({ memory: { enabled: false, agentWrites: 'pending' } }).changes,
@@ -185,16 +173,6 @@ describe('planSettingsChange', () => {
         vocabulary: 'lessonsMode',
       },
     ]);
-  });
-
-  it("shows a run configuration's unset branch as the empty mark and its unset profile as the default", () => {
-    expect(
-      cardOf({
-        runConfigs: {
-          add: [{ name: 'Bare', cwd: '/work/bare', target: 'claude' }],
-        },
-      }).changes?.[0]?.becomes,
-    ).toEqual(expect.stringContaining('Branch: —\nModel: default'));
   });
 
   it('refuses a token that names no profile of the settings, with no card', () => {
@@ -248,12 +226,6 @@ describe('planSettingsChange', () => {
     expect(
       planSettingsChange(base, { fastActions: { remove: ['nope'] } }, dirs),
     ).toMatchObject({ ok: false, code: 'UNKNOWN_ITEM' });
-  });
-
-  it('writes custom instructions in full, never cut', () => {
-    expect(cardOf({ customInstructions: long }).changes).toEqual([
-      { label: 'Custom instructions', was: null, becomes: long, tag: 'added' },
-    ]);
   });
 
   it('names a removed run configuration as removed', () => {

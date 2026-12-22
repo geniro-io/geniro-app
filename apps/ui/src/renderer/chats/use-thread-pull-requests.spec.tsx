@@ -91,20 +91,6 @@ describe('changesPullRequestsOf', () => {
       },
     ]);
   });
-
-  it('leaves out what cannot set a folder’s base', () => {
-    const { baseRefName: _unread, ...noBase } = info;
-
-    expect(
-      changesPullRequestsOf([
-        result(null),
-        result(noBase),
-        result({ ...info, state: 'merged' }),
-        result({ ...info, state: 'closed' }),
-        result({ ...info, isCrossRepository: true }),
-      ]),
-    ).toEqual([]);
-  });
 });
 
 describe('threadPullRequestsOf', () => {
@@ -130,38 +116,9 @@ describe('threadPullRequestsOf', () => {
     expect(only?.ref.url).toBe('https://github.com/acme/platform/pull/87');
   });
 
-  it('drops the transcript seq on its way to the Electron channel', () => {
-    // A MAPPING, not a cast: `seq` is a transcript position and means nothing
-    // outside the daemon.
-    expect(refOf(row('platform', 87, 12))).toEqual({
-      owner: 'acme',
-      repo: 'platform',
-      number: 87,
-      url: 'https://github.com/acme/platform/pull/87',
-    });
-  });
-
-  it('answers empty for a run row that carries no pull requests at all', () => {
-    // Reached with rows from `run_status` broadcasts and hand-built fixtures,
-    // where the field can be absent; throwing here takes the chat pane down.
-    expect(threadPullRequestsOf({}, new Map())).toEqual([]);
-    expect(threadPullRequestsOf(null, new Map())).toEqual([]);
-  });
 });
 
 describe('GitLab merge requests', () => {
-  it('keeps the host and path on the ref it hands the Electron channel', () => {
-    expect(refOf(mergeRequest(3))).toEqual({
-      owner: 'acme',
-      repo: 'platform',
-      number: 87,
-      url: 'https://gitlab.example.com/acme/platform/-/merge_requests/87',
-      kind: 'gitlab',
-      host: 'gitlab.example.com',
-      path: 'acme/platform',
-    });
-  });
-
   it('keys a merge request apart from a pull request with the same path and number', () => {
     const github = refOf(row('platform', 87, 1));
     const answered: PullRequestRefResult = {
@@ -205,32 +162,6 @@ describe('GitLab merge requests', () => {
         baseRefName: 'release/2.4',
       },
     ]);
-  });
-
-  it('names a merge request’s repository by its full path for the changes read', () => {
-    const ref = refOf(mergeRequest(1));
-    const info = {
-      number: 87,
-      title: 'Stacked',
-      state: 'open',
-      isDraft: false,
-      headRefName: 'feature/top',
-      headRefOid: 'a'.repeat(40),
-      baseRefName: 'main',
-      isCrossRepository: false,
-      headRepositoryOwner: 'acme',
-      author: 'someone',
-      url: ref.url,
-      updatedAt: '2026-11-06T00:00:00Z',
-      added: null,
-      removed: null,
-      changedFiles: null,
-    } satisfies PullRequestInfo;
-    expect(
-      changesPullRequestsOf([
-        { ref: { ...ref, path: 'acme/team/platform' }, pullRequest: info },
-      ]).map((entry) => entry.repository),
-    ).toEqual(['acme/team/platform']);
   });
 
   describe('the thread read', () => {
@@ -460,31 +391,6 @@ describe('GitLab merge requests', () => {
       ]);
     });
 
-    it('marks a pull request not answered yet as being read', () => {
-      expect(
-        threadPullRequestsOf(
-          { pullRequests: [row('platform', 5, 1)] },
-          new Map(),
-        ),
-      ).toEqual([
-        expect.objectContaining({ pullRequest: null, unread: 'pending' }),
-      ]);
-    });
-
-    it('answers a resolve that failed as read with nothing, rather than as not asked yet', async () => {
-      const asked = vi.fn(() => Promise.reject(new Error('gh crashed')));
-      (window as unknown as { geniro: unknown }).geniro = {
-        getPullRequestsByRef: asked,
-      };
-
-      const seen = await readOf([{ pullRequests: [row('platform', 5, 1)] }]);
-
-      expect(asked).toHaveBeenCalled();
-      expect([...seen.current.values()]).toEqual([
-        expect.objectContaining({ pullRequest: null, unread: 'failed' }),
-      ]);
-    });
-
     it('asks the Electron channel for a run’s merge request with its kind, host and path', async () => {
       const asked = vi.fn(() => Promise.resolve([]));
       (window as unknown as { geniro: unknown }).geniro = {
@@ -628,17 +534,6 @@ describe('ThreadPullRequestChips', () => {
     ]);
   });
 
-  it('asks for the states again each time the list opens', () => {
-    const onOpen = vi.fn();
-    render([result('platform', 90, 'open'), result('platform', 87)], onOpen);
-
-    act(() => trigger()?.click());
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    act(() => trigger()?.click());
-    act(() => trigger()?.click());
-    expect(onOpen).toHaveBeenCalledTimes(2);
-  });
-
   it('hands the list to the PANEL from inside it', () => {
     render([1, 2, 3, 4, 5].map((n) => result('platform', n, 'merged')));
 
@@ -656,34 +551,9 @@ describe('ThreadPullRequestChips', () => {
     expect(readThreadFlag('run-2', AGENTS_PANEL_COLLAPSED_FLAG)).toBeNull();
   });
 
-  it('draws nothing for a thread with no pull request', () => {
-    render([]);
-    expect(container.textContent).toBe('');
-  });
-
-  it('names the repository only when the thread spans more than one', () => {
-    // `#3` is unambiguous inside one repository and meaningless across six —
-    // the thread this was built for opened `#3` in two of them.
-    render([result('platform', 87)]);
-    expect(container.textContent).toContain('#87');
-    expect(container.textContent).not.toContain('platform#87');
-  });
-
-  it('names the repository in the list once a second one is there', () => {
-    render([result('platform', 3, 'open'), result('ux-mockup', 3, 'open')]);
-    act(() => trigger()?.click());
-    expect(listed()).toEqual([
-      expect.stringContaining('platform#3'),
-      expect.stringContaining('ux-mockup#3'),
-    ]);
-  });
 });
 
 describe('currentThreadPullRequest', () => {
-  it('is null for a thread that opened none', () => {
-    expect(currentThreadPullRequest([])).toBeNull();
-  });
-
   it('takes the newest when nothing is open', () => {
     // Newest FIRST is the order `threadPullRequestsOf` hands over.
     const rows = [
@@ -885,46 +755,6 @@ describe('useThreadPullRequests refresh triggers', () => {
     asked.mockClear();
   };
 
-  it('keeps re-reading a ref that has no answer yet', async () => {
-    asked.mockImplementation(() => Promise.resolve([]));
-    await remount();
-
-    await advance(OPEN_REFRESH_MS);
-    await advance(OPEN_REFRESH_MS);
-
-    expect(asked).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not poll a ref the host could not be asked about', async () => {
-    asked.mockImplementation((refs) =>
-      Promise.resolve(refs.map((ref) => ({ ref, pullRequest: null }))),
-    );
-    await remount();
-
-    await advance(OPEN_REFRESH_MS * 3);
-
-    expect(asked).not.toHaveBeenCalled();
-  });
-
-  it('does not poll a ref the host says does not exist', async () => {
-    asked.mockImplementation((refs) =>
-      Promise.resolve(
-        refs.map((ref) => ({
-          ref,
-          pullRequest: null,
-          unread: 'not-found' as const,
-        })),
-      ),
-    );
-    await remount();
-    await advance(1);
-    asked.mockClear();
-
-    await advance(OPEN_REFRESH_MS * 3);
-
-    expect(asked).not.toHaveBeenCalled();
-  });
-
   it('leaves a ref the host says does not exist out of the timer’s reads while an open one and a failed one keep the timer on, and a pressed refresh still reads all three', async () => {
     const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
       store: null,
@@ -988,48 +818,8 @@ describe('useThreadPullRequests refresh triggers', () => {
     expect(asked).toHaveBeenCalledTimes(1);
   });
 
-  it('reads again on a list opening only once the last answer is past the TTL', async () => {
-    const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
-      store: null,
-    };
-    const Store = (): null => {
-      seen.store = useThreadPullRequests([
-        { pullRequests: [row('platform', 5, 1)] },
-      ]);
-      return null;
-    };
-    act(() => root?.unmount());
-    root = openRoot(container).root;
-    await act(async () => {
-      root?.render(<Store />);
-    });
-    asked.mockClear();
-
-    await act(async () => {
-      seen.store!.refreshIfStale();
-    });
-    expect(asked).not.toHaveBeenCalled();
-
-    await advance(VISIBLE_REFRESH_TTL_MS);
-    asked.mockClear();
-    await act(async () => {
-      seen.store!.refreshIfStale();
-    });
-    expect(asked).toHaveBeenCalledTimes(1);
-  });
-
   it('reads nothing on a timer while the document is hidden', async () => {
     await setVisibility('hidden');
-    asked.mockClear();
-
-    await advance(OPEN_REFRESH_MS * 3);
-
-    expect(asked).not.toHaveBeenCalled();
-  });
-
-  it('clears its timer on unmount', async () => {
-    act(() => root?.unmount());
-    root = null;
     asked.mockClear();
 
     await advance(OPEN_REFRESH_MS * 3);

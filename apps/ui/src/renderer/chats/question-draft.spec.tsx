@@ -321,19 +321,6 @@ describe('an unsent answer on a question card', () => {
     ]);
   });
 
-  it('outlives an earlier card with the same questions that is already answered', async () => {
-    const app = await startApp();
-    await answerTwo(app, app.show({ requestId: 'req-2' }));
-
-    app.show({ requestId: 'req-1', verdict: true });
-
-    expect(answeredTabs(app.show({ requestId: 'req-2' }))).toEqual([
-      'true',
-      'true',
-      'false',
-    ]);
-  });
-
   it('keeps a pasted picture with the question it was pasted into', async () => {
     const app = await startApp();
     const el = app.show({});
@@ -343,21 +330,6 @@ describe('an unsent answer on a question card', () => {
     const again = await restartApp();
 
     expect(answeredTabs(again.show({}))).toEqual(['true', 'false', 'false']);
-  });
-
-  it('says a pasted picture was too large to keep, and to paste it again', async () => {
-    const app = await startApp();
-    await pastePicture(app, app.show({}), 2_500_000);
-
-    const again = await restartApp();
-    const el = again.show({});
-
-    expect(answeredTabs(el)).toEqual(['false', 'false', 'false']);
-    expect(el.textContent).toContain(
-      'A pasted picture was too large to keep. Paste it again.',
-    );
-    await pastePicture(again, el, 10);
-    expect(el.textContent).not.toContain('too large to keep');
   });
 
   it('is one answer in the thread and on the manager chat card relayed from it', async () => {

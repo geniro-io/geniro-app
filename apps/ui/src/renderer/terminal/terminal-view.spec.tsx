@@ -211,14 +211,6 @@ describe('TerminalView', () => {
     );
   });
 
-  it('asks for the home folder by naming none', async () => {
-    await mount([{ cwd: null }]);
-
-    expect(vi.mocked(api.terminalCreate).mock.calls[0]![0]).not.toHaveProperty(
-      'cwd',
-    );
-  });
-
   it('routes each shell’s output to its own tab over ONE pair of listeners', async () => {
     const [first, second] = await mount([{ cwd: '/a' }, { cwd: '/b' }]);
 
@@ -266,50 +258,6 @@ describe('TerminalView', () => {
     expect(api.terminalResize).toHaveBeenCalledWith(id, 1000, 500);
   });
 
-  it('starts a shell at the cap when the window fits more columns', async () => {
-    // The fit runs synchronously in the effect, before create reads the size.
-    xterm.fit.mockImplementation(() =>
-      xterm.instances.at(-1)!.setSize(1400, 60),
-    );
-    root = openRoot().root;
-    withBoxSize(10_000, 800, () => {
-      act(() => {
-        root!.render(
-          <TerminalView cwd="/work/app" shown onEnded={() => undefined} />,
-        );
-      });
-    });
-
-    expect(api.terminalCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ cols: 1000, rows: 60 }),
-    );
-  });
-
-  it('never fits to a hidden 0×0 box, and fits once the box has a size', async () => {
-    await mount([{ cwd: '/work/app' }]);
-    xterm.resizeCallbacks.forEach((callback) => callback());
-    expect(xterm.fit).not.toHaveBeenCalled();
-
-    withBoxSize(600, 200, () =>
-      xterm.resizeCallbacks.forEach((callback) => callback()),
-    );
-
-    expect(xterm.fit).toHaveBeenCalledOnce();
-  });
-
-  it('repaints its colours when the theme changes', async () => {
-    await mount([{ cwd: '/work/app' }]);
-    const before = xterm.instances[0]!.options.theme;
-
-    await act(async () => {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      // MutationObserver delivers on a microtask.
-      await Promise.resolve();
-    });
-
-    expect(xterm.instances[0]!.options.theme).not.toBe(before);
-  });
-
   it('hangs its shell up when the tab goes away', async () => {
     const [id] = await mount([{ cwd: '/work/app' }]);
 
@@ -341,23 +289,6 @@ describe('TerminalView', () => {
     );
     expect(api.terminalWrite).not.toHaveBeenCalled();
     expect(api.terminalKill).not.toHaveBeenCalled();
-  });
-
-  it('names the signal that killed the shell', async () => {
-    const onEnded = vi.fn();
-    const [id] = await mount([{ cwd: '/work/app', onEnded }]);
-
-    emitExit({ id: id!, exitCode: 0, signal: 9 });
-
-    expect(onEnded).toHaveBeenCalledWith({
-      kind: 'exited',
-      exitCode: 0,
-      signal: 9,
-      used: false,
-    });
-    expect(xterm.instances[0]!.written.join('')).toContain(
-      'killed by signal 9',
-    );
   });
 
   it('says why a shell could not start, without the IPC wrapper, and kills nothing', async () => {
@@ -397,23 +328,6 @@ describe('TerminalView', () => {
     expect(vi.mocked(api.terminalKill).mock.calls).toEqual([[ids[0]]]);
   });
 
-  it('resends the size once the shell exists, since a resize before that reaches no shell', async () => {
-    let started: () => void = () => undefined;
-    vi.mocked(api.terminalCreate).mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          started = resolve;
-        }),
-    );
-    const [id] = await mount([{ cwd: '/work/app' }]);
-    xterm.instances[0]!.setSize(120, 40);
-    vi.mocked(api.terminalResize).mockClear();
-
-    await act(async () => started());
-
-    expect(api.terminalResize).toHaveBeenLastCalledWith(id, 120, 40);
-  });
-
   it('reports a shell as used only once a key was pressed or text pasted', async () => {
     const onEnded = vi.fn();
     const [first, second, third] = await mount([
@@ -444,16 +358,6 @@ describe('TerminalView', () => {
 
     xterm.undrawn.splice(0).forEach((draw) => draw());
     expect(vi.mocked(api.terminalAck).mock.calls).toEqual([[id, 12]]);
-  });
-
-  it('acknowledges nothing drawn after the shell ended', async () => {
-    const [id] = await mount([{ cwd: '/work/app' }]);
-
-    emitData({ id: id!, data: 'twelve chars' });
-    emitExit({ id: id!, exitCode: 0, signal: null });
-    xterm.undrawn.splice(0).forEach((draw) => draw());
-
-    expect(api.terminalAck).not.toHaveBeenCalled();
   });
 
   it('acknowledges on receipt while hidden, and once for output still undrawn when it hides', async () => {

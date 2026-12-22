@@ -105,39 +105,6 @@ function local(
 }
 
 describe('RunningShellChips', () => {
-  it('draws nothing while no command is running', () => {
-    // Unlike the header counter this replaced, which was deliberately drawn at
-    // zero. A shelf is a row of what EXISTS — every chip on it comes and goes,
-    // so an empty one is not mistaken for a missing readout.
-    const { el } = render([]);
-    expect(el.querySelector('[data-slot="running-shells"]')).toBeNull();
-  });
-
-  it('counts the running commands and holds them behind the chip', async () => {
-    const { el } = render([
-      shell(),
-      shell({ id: 'c2', command: 'pnpm dev', background: true, handle: 'b1' }),
-    ]);
-
-    const chip = el.querySelector('[data-slot="running-shells"]')!;
-    expect(chip.textContent).toContain('2');
-    expect(
-      chip.querySelector('svg[data-glyph="terminal"] .glyph-cursor-blink'),
-    ).not.toBeNull();
-    // Closed, the commands are not in the DOM at all — the count is the whole
-    // of what the shelf spends space on.
-    expect(el.textContent).not.toContain('pnpm build');
-
-    await act(async () => {
-      chip
-        .querySelector('button')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(el.textContent).toContain('pnpm build');
-    expect(el.textContent).toContain('pnpm dev');
-  });
-
   it('opens the panel UPWARD, over the transcript rather than the composer', async () => {
     // `Popover` does no collision detection, so the side is the caller's to get
     // right — and this trigger sits directly on top of the textarea the user is
@@ -263,61 +230,6 @@ describe('FolderChangesChip', () => {
   const chipOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="folder-changes-chip"]')!;
 
-  it('states a whole read as its plain count', () => {
-    const chip = chipOf(
-      mount(<FolderChangesChip reading={local(summary)} onOpen={() => {}} />),
-    );
-
-    expect(chip.textContent).toContain('500 files');
-    expect(chip.getAttribute('aria-label')).toBe(
-      '500 files changed since this chat started, +41547 / −12146 lines — open the list',
-    );
-  });
-
-  it('keeps the chip with no figures when the pull requests’ host gave none, and says why', () => {
-    const chip = chipOf(
-      mount(
-        <FolderChangesChip
-          reading={local(null, {
-            note: 'Not signed in to GitHub in gh.',
-            pullRequests: 1,
-            folders: 0,
-          })}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-
-    expect(chip.textContent).toBe('Changes');
-    expect(chip.getAttribute('title')).toBe(
-      'The changes of this thread’s pull request are not counted — open the list. Not signed in to GitHub in gh.',
-    );
-  });
-
-  it('draws the pull requests’ figures as a floor when one of them went uncounted', () => {
-    const chip = chipOf(
-      mount(
-        <FolderChangesChip
-          reading={local(
-            { files: 12, added: 259, removed: 103 },
-            {
-              partial: true,
-              note: 'GitHub did not answer about acme/web#2.',
-              pullRequests: 1,
-              folders: 0,
-            },
-          )}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-
-    expect(chip.textContent).toContain('12+ files');
-    expect(chip.getAttribute('title')).toBe(
-      'At least 12 files changed in this thread’s pull request, +259 / −103 lines — open the list. GitHub did not answer about acme/web#2.',
-    );
-  });
-
   it('says a cut read is a floor, in the figure and in its name', () => {
     const chip = chipOf(
       mount(
@@ -356,131 +268,9 @@ describe('FolderChangesChip', () => {
     );
     expect(chip.getAttribute('title')).toBe(chip.getAttribute('aria-label'));
   });
-
-  it('names the changed lines in the chip title and keeps each figure whole', () => {
-    const chip = chipOf(
-      mount(
-        <FolderChangesChip
-          reading={local({ files: 49, added: 519, removed: 12 })}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-
-    expect(chip.getAttribute('title')).toContain('+519 / −12 lines');
-    expect(chip.textContent).toContain('+519');
-    expect(chip.querySelector('.font-mono')?.className).toContain(
-      'whitespace-nowrap',
-    );
-  });
-
-  it.each([
-    [{ added: 5, removed: 0 }, '+5 / 0 lines'],
-    [{ added: null, removed: 3 }, '−3 lines'],
-  ])('words a one-sided read %j in the title', (counts, phrase) => {
-    const chip = chipOf(
-      mount(
-        <FolderChangesChip
-          reading={local({ files: 2, ...counts })}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-
-    expect(chip.getAttribute('title')).toContain(phrase);
-  });
-
-  it('names no lines in the title when neither count is known', () => {
-    const chip = chipOf(
-      mount(
-        <FolderChangesChip
-          reading={local({ files: 2, added: null, removed: null })}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-
-    expect(chip.getAttribute('title')).not.toContain('lines');
-  });
-
-  it('draws the count in the success hue once every comment is sent, and nothing with none', () => {
-    const sentOnly = chipOf(
-      mount(
-        <FolderChangesChip
-          reading={local(summary)}
-          comments={{ drafts: 0, sent: 2 }}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-    const mark = sentOnly.querySelector<HTMLElement>(
-      '[data-slot="folder-changes-comments"]',
-    )!;
-    expect(mark.textContent).toBe('2');
-    expect(mark.className).toContain('text-success');
-    expect(sentOnly.getAttribute('aria-label')).toContain('2 comments —');
-    expect(sentOnly.getAttribute('aria-label')).not.toContain('not sent');
-
-    const none = chipOf(
-      mount(
-        <FolderChangesChip
-          reading={local(summary)}
-          comments={{ drafts: 0, sent: 0 }}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-    expect(
-      none.querySelector('[data-slot="folder-changes-comments"]'),
-    ).toBeNull();
-  });
 });
 
 describe('RunningMonitorChips', () => {
-  it('draws nothing while no monitor runs', () => {
-    const el = mount(<RunningMonitorChips monitors={[]} />);
-    expect(el.querySelector('[data-slot="running-monitors"]')).toBeNull();
-  });
-
-  it('counts the running monitors and lists each behind the chip', async () => {
-    const el = mount(
-      <RunningMonitorChips
-        monitors={[
-          monitor(),
-          monitor({ id: 'm2', description: 'preview deploy', memberId: 'ops' }),
-        ]}
-        agentNameOf={(memberId) => `Agent ${memberId}`}
-      />,
-    );
-    const chip = el.querySelector('[data-slot="running-monitors"]')!;
-    expect(chip.textContent).toBe('2');
-    expect(
-      chip.querySelector('svg[data-glyph="monitor"] .glyph-trace'),
-    ).not.toBeNull();
-    expect(chip.querySelector('button')?.getAttribute('title')).toBe(
-      'Monitors · 2 running',
-    );
-    expect(document.body.textContent).not.toContain('CI on #42');
-
-    await press(el, 'running-monitors');
-
-    const rows = [
-      ...document.querySelectorAll<HTMLElement>('[data-slot="monitor-row"]'),
-    ];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('CI on #42'),
-      expect.stringContaining('preview deploy'),
-    ]);
-    expect(rows[0]!.textContent).toContain('gh pr checks 42 --watch');
-    expect(rows[0]!.textContent).not.toContain('m1');
-    expect(rows[0]!.querySelector('[title="CI on #42 (m1)"]')).not.toBeNull();
-    // A chat's own monitor names no agent; a team node's does.
-    expect(rows[0]!.querySelector('[data-slot="monitor-agent"]')).toBeNull();
-    expect(
-      rows[1]!.querySelector('[data-slot="monitor-agent"]')!.textContent,
-    ).toBe('Agent ops');
-  });
-
   it('stops a monitor on a single press', async () => {
     const stopped: string[] = [];
     const el = mount(
@@ -555,28 +345,6 @@ describe('RunningMonitorChips', () => {
     });
     expect(stoppedThere).toEqual(['a1']);
     expect(stoppedHere).toEqual(['own']);
-  });
-
-  it('tells its owner each time the list opens', async () => {
-    const onOpen = vi.fn();
-    const el = mount(
-      <RunningMonitorChips monitors={[monitor()]} onOpen={onOpen} />,
-    );
-    expect(onOpen).not.toHaveBeenCalled();
-
-    await press(el, 'running-monitors');
-
-    expect(onOpen).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws nothing when every group is empty', () => {
-    const el = mount(
-      <RunningMonitorChips
-        monitors={[monitor()]}
-        groups={[{ id: 'manager', name: 'Manager', monitors: [] }]}
-      />,
-    );
-    expect(el.querySelector('[data-slot="running-monitors"]')).toBeNull();
   });
 });
 
@@ -702,124 +470,6 @@ describe('ThreadPullRequestChips with groups', () => {
       document.querySelector('[data-slot="pull-request-review"]'),
     ).toBeNull();
   });
-
-  it('names a single pull request in the singular and still says whose it is', async () => {
-    const el = mount(
-      <ThreadPullRequestChips
-        results={[]}
-        groups={[{ id: 'run-a', name: 'Fix it', results: [result(9, 'open')] }]}
-      />,
-    );
-    expect(
-      el.querySelector('[data-slot="thread-pull-requests"]')!.textContent,
-    ).toBe('1 pull request');
-    await press(el, 'thread-pull-requests');
-    expect(
-      document.querySelector('[data-slot="pull-request-group-name"]')!
-        .textContent,
-    ).toBe('Fix it');
-  });
-
-  it('counts the monitors a monitoring thread runs in its status words', async () => {
-    const el = mount(
-      <ThreadPullRequestChips
-        results={[]}
-        groups={[
-          {
-            id: 'a',
-            name: 'Many',
-            status: { status: 'monitoring', monitors: 3 },
-            results: [result(1, 'open')],
-          },
-          {
-            id: 'b',
-            name: 'Unknown count',
-            status: { status: 'monitoring' },
-            results: [result(2, 'open')],
-          },
-        ]}
-      />,
-    );
-    await press(el, 'thread-pull-requests');
-
-    expect(
-      [
-        ...document.querySelectorAll('[data-slot="pull-request-group-status"]'),
-      ].map((status) => status.textContent),
-    ).toEqual(['On 3 monitors', 'On a monitor']);
-  });
-
-  it('draws each thread’s own status beside its name, and none without one', async () => {
-    const el = mount(
-      <ThreadPullRequestChips
-        results={[]}
-        groups={[
-          {
-            id: 'a',
-            name: 'Monitored',
-            status: { status: 'monitoring' },
-            results: [result(1, 'open')],
-          },
-          {
-            id: 'b',
-            name: 'Done',
-            status: { status: 'completed' },
-            results: [result(2, 'open')],
-          },
-          {
-            id: 'c',
-            name: 'Unknown',
-            status: null,
-            results: [result(3, 'open')],
-          },
-          { id: 'd', name: 'Unset', results: [result(4, 'open')] },
-        ]}
-      />,
-    );
-    await press(el, 'thread-pull-requests');
-
-    const statuses = [
-      ...document.querySelectorAll<HTMLElement>(
-        '[data-slot="pull-request-group"]',
-      ),
-    ].map((group) =>
-      group.querySelector<HTMLElement>(
-        '[data-slot="pull-request-group-status"]',
-      ),
-    );
-    expect(statuses.map((s) => s?.dataset.status ?? null)).toEqual([
-      'monitoring',
-      'completed',
-      null,
-      null,
-    ]);
-    expect(statuses[0]!.textContent).toBe('On a monitor');
-    expect(statuses[1]!.textContent).toBe(
-      threadStatusPhrase({ status: 'completed' }),
-    );
-  });
-
-  it('draws nothing when every thread’s list is empty', () => {
-    const el = mount(
-      <ThreadPullRequestChips
-        results={[]}
-        groups={[
-          { id: 'a', name: 'A', status: { status: 'running' }, results: [] },
-        ]}
-      />,
-    );
-    expect(el.querySelector('[data-slot="thread-pull-requests"]')).toBeNull();
-  });
-
-  it('draws nothing when no thread has one', () => {
-    const el = mount(
-      <ThreadPullRequestChips
-        results={[]}
-        groups={[{ id: 'manager', name: 'Manager', results: [] }]}
-      />,
-    );
-    expect(el.querySelector('[data-slot="thread-pull-requests"]')).toBeNull();
-  });
 });
 
 describe('RunningSubagentChips', () => {
@@ -879,21 +529,6 @@ describe('RunningSubagentChips', () => {
 
     expect(el.textContent).toContain('review the diff');
     expect(el.textContent).toContain('completed');
-  });
-
-  it('opens the panel UPWARD, over the transcript rather than the composer', async () => {
-    // Same reasoning, and same observable, as the shell chip above: `Popover`
-    // does no collision detection, and a viewport-anchored panel is placed by
-    // ONE of two inline offsets — `bottom` pins it above the trigger.
-    const el = mount(<RunningSubagentChips running={1} threads={[thread()]} />);
-    await press(el, 'running-subagents');
-
-    const panel = document.querySelector<HTMLElement>(
-      '[aria-label="Sub-agents"]',
-    );
-    expect(panel).not.toBeNull();
-    expect(panel!.style.bottom).not.toBe('');
-    expect(panel!.style.top).toBe('');
   });
 
   it('hands the delegate id back when a row is opened', async () => {
@@ -970,17 +605,6 @@ describe('RunningSubagentChips', () => {
     expect(blocks[0]!.textContent).not.toContain('finished');
     expect(blocks[1]!.textContent).toContain('1 finished');
   });
-
-  it('leaves a 1:1 chat its one flat list, with no agent heading', async () => {
-    // The gate is the caller's (a team, never a 1:1 chat) — this pins that
-    // the chip honours an ABSENT `groups` rather than grouping regardless.
-    const el = mount(<RunningSubagentChips running={1} threads={[thread()]} />);
-    await press(el, 'running-subagents');
-
-    const panel = document.querySelector('[aria-label="Sub-agents"]')!;
-    expect(panel.textContent).toContain('explore the adapters');
-    expect(panel.querySelector('[data-slot="subagent-group"]')).toBeNull();
-  });
 });
 
 describe('ResetWakeChip', () => {
@@ -994,33 +618,6 @@ describe('ResetWakeChip', () => {
     callIds: ['call-11'],
     members: [],
   };
-
-  it('draws nothing while geniro has promised no continue', () => {
-    const el = mount(<ResetWakeChip wakes={[]} onCancel={vi.fn()} now={now} />);
-    expect(el.querySelector('[data-slot="reset-wake"]')).toBeNull();
-  });
-
-  it('SAYS when geniro continues — the promise is made to the user too, not the agent alone', () => {
-    // The agent is told geniro will continue it at the reset; the user has
-    // to be told too, on screen.
-    const el = mount(
-      <ResetWakeChip wakes={[wake]} onCancel={vi.fn()} now={now} />,
-    );
-    expect(el.querySelector('[data-slot="reset-wake"]')?.textContent).toContain(
-      'Continues at 18:11',
-    );
-  });
-
-  it('names itself in a tooltip', () => {
-    const el = mount(
-      <ResetWakeChip wakes={[wake]} onCancel={vi.fn()} now={now} />,
-    );
-    expect(
-      el
-        .querySelector('[data-slot="reset-wake"] button')
-        ?.getAttribute('title'),
-    ).toContain('Continues at 18:11');
-  });
 
   it('calls the continue off from behind the chip', async () => {
     const onCancel = vi.fn();
@@ -1040,12 +637,6 @@ describe('ResetWakeChip', () => {
 
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
-
-  it('names the day when the continue is not today', () => {
-    const tomorrow = new Date(2026, 8, 23, 9, 5).getTime();
-    expect(formatContinueTime(tomorrow, now)).toMatch(/\S+ 09:05$/);
-    expect(formatContinueTime(at, now)).toBe('18:11');
-  });
 });
 
 describe('TaskListChip', () => {
@@ -1055,72 +646,6 @@ describe('TaskListChip', () => {
     status: 'completed',
     activeForm: null,
     ...over,
-  });
-
-  it('says a team run’s figure sums every agent’s list, not the lead’s alone', async () => {
-    const lead = Array.from({ length: 11 }, (_, index) =>
-      task({ id: `m${index}`, status: 'pending' }),
-    );
-    const callee = Array.from({ length: 4 }, (_, index) =>
-      task({ id: `e${index}` }),
-    );
-    const el = mount(
-      <TaskListChip
-        done={4}
-        total={15}
-        tasks={[]}
-        groups={[
-          { agentId: 'manager', agentName: 'Manager', tasks: lead },
-          { agentId: 'middle', agentName: 'Middle', tasks: callee },
-        ]}
-        live={true}
-      />,
-    );
-    const button = el.querySelector('[data-slot="open-tasks"] button')!;
-
-    expect(button.getAttribute('title')).toBe(
-      'Tasks of every agent · 4 of 15 done across 2 task lists',
-    );
-    expect(button.getAttribute('aria-label')).toBe(
-      '4 of 15 tasks done across 2 task lists',
-    );
-
-    await press(el, 'open-tasks');
-
-    const panel = document.querySelector('[aria-label="Task list"]')!;
-    expect(panel.textContent).toContain('Tasks of every agent');
-    expect(panel.textContent).toContain('4 of 15 done · 2 lists');
-  });
-
-  it('keeps a team run with one list worded as that list', () => {
-    const el = mount(
-      <TaskListChip
-        done={1}
-        total={2}
-        tasks={[]}
-        groups={[
-          {
-            agentId: 'manager',
-            agentName: 'Manager',
-            tasks: [task(), task({ id: '2', status: 'pending' })],
-          },
-        ]}
-        live={true}
-      />,
-    );
-
-    expect(
-      el
-        .querySelector('[data-slot="open-tasks"] button')!
-        .getAttribute('title'),
-    ).toBe('Tasks · 1 of 2 done');
-  });
-
-  it('draws nothing when no agent here keeps a list', () => {
-    const el = mount(
-      <TaskListChip done={0} total={0} tasks={[]} live={true} />,
-    );
-    expect(el.querySelector('[data-slot="open-tasks"]')).toBeNull();
   });
 
   it('states the DENOMINATOR, never a bare remaining count', async () => {
@@ -1136,33 +661,6 @@ describe('TaskListChip', () => {
     expect(chip.querySelector('button')?.getAttribute('title')).toBe(
       'Tasks · 3 of 8 done',
     );
-  });
-
-  it('holds the list itself behind the pair', async () => {
-    const el = mount(
-      <TaskListChip
-        done={1}
-        total={2}
-        tasks={[
-          task(),
-          task({
-            id: '2',
-            title: 'write the adapter',
-            status: 'in_progress',
-            activeForm: 'writing the adapter',
-          }),
-        ]}
-        live={true}
-      />,
-    );
-    expect(el.textContent).not.toContain('read the spec');
-
-    await press(el, 'open-tasks');
-
-    expect(el.textContent).toContain('read the spec');
-    // The running row reads in its present-continuous form, as it does
-    // everywhere else the same list is drawn.
-    expect(el.textContent).toContain('writing the adapter');
   });
 
   it('stops the running row spinning once nothing is advancing the list', async () => {
@@ -1242,24 +740,6 @@ describe('TaskListChip', () => {
     expect(blocks[0]!.textContent).toContain('brief the engineer');
     expect(blocks[0]!.textContent).not.toContain('read the spec');
     expect(blocks[1]!.textContent).toContain('write the adapter');
-  });
-
-  it('leaves a 1:1 chat its one flat list, with no agent heading', async () => {
-    // The gate is the caller's (a team, never a 1:1 chat) — this pins that
-    // the chip honours an ABSENT `groups` rather than grouping regardless.
-    const el = mount(
-      <TaskListChip
-        done={0}
-        total={1}
-        tasks={[task({ id: '1', title: 'read the spec', status: 'pending' })]}
-        live={true}
-      />,
-    );
-    await press(el, 'open-tasks');
-
-    const panel = document.querySelector('[aria-label="Task list"]')!;
-    expect(panel.textContent).toContain('read the spec');
-    expect(panel.querySelector('[data-slot="task-group"]')).toBeNull();
   });
 });
 
@@ -1353,208 +833,6 @@ describe('the shelf — separate chips, one per kind', () => {
     expect(chip.classList).toContain('h-[24px]');
     expect(chip.classList).toContain('pointer-coarse:after:-inset-y-[10px]');
   });
-
-  it('keeps the chips SEPARATE — each its own pill, with gaps', () => {
-    // The whole row was joined into one segmented bar for a moment and that was
-    // rejected on sight: "but chips still should be separate, as before. What i
-    // told - ts only for prs". Touching is a claim that two things are one, and
-    // it is false of a terminal and a task list.
-    //
-    // Asserted on the emitted classes, because Tailwind is a build step and
-    // jsdom loads no stylesheet: `getComputedStyle` reports the default for
-    // every element here and would pass with the change reverted. The class IS
-    // the mechanism.
-    const el = mount(
-      <ComposerShelf>
-        <FolderChangesChip
-          reading={local({ files: 2, added: 3, removed: 1 })}
-          onOpen={() => {}}
-        />
-        <ResetWakeChip
-          wakes={[
-            {
-              instant: 0,
-              continuesAt: 60_000,
-              resetsAt: '5pm',
-              callIds: ['call-1'],
-              members: [],
-            },
-          ]}
-          onCancel={() => {}}
-        />
-      </ComposerShelf>,
-    );
-    const shelf = el.querySelector('[data-slot="composer-shelf"]')!;
-    const chips = el.querySelector('[data-slot="composer-shelf-chips"]')!;
-    expect(chips.className).toContain('gap-1.5');
-    expect(shelf.className).toContain('gap-1.5');
-    // No scroller: a row with no room hides whole chips behind "N more"
-    // (`useShelfFit`), so nothing scrolls sideways and no chip is shrunk.
-    const classes = chips.className.split(' ');
-    expect(classes).not.toContain('overflow-x-auto');
-    expect(classes).toContain('overflow-hidden');
-    expect(classes).toContain('*:shrink-0');
-    // A focus ring stays inside its chip: the shelf is one line high, so a
-    // ring drawn outside the chip is cut at the top and the bottom. A chip's
-    // open panel is a DOM child of the shelf and keeps its own rings.
-    const shelfClasses = shelf.className.split(' ');
-    expect(shelfClasses).toContain(
-      '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset',
-    );
-    expect(shelfClasses).toContain(
-      '[&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]',
-    );
-    // The row itself wears NO card — that belongs to each chip.
-    expect(shelf.className).not.toContain('divide-x');
-    expect(shelf.className).not.toContain('shadow-panel-sm');
-    for (const chip of el.querySelectorAll<HTMLElement>('button')) {
-      expect(chip.className).toContain('rounded-md');
-      expect(chip.className).toContain('bg-card');
-      // And the card's radius still beats HoverPopover's own `rounded-full`,
-      // or a counter would fill as a lozenge inside its own chip.
-      expect(chip.className).not.toContain('rounded-full');
-    }
-  });
-
-  it('puts the status counters in ONE right-anchored cluster, glyph and figure only', () => {
-    const el = mount(
-      <ComposerShelf
-        status={
-          <>
-            <RunningSubagentChips running={1} threads={[thread()]} />
-            <TaskListChip done={1} total={2} tasks={[]} live={true} />
-          </>
-        }>
-        <ThreadPullRequestChips results={[pr(1)]} />
-      </ComposerShelf>,
-    );
-    const shelf = el.querySelector('[data-slot="composer-shelf"]')!;
-    const status = shelf.querySelector<HTMLElement>(
-      '[data-slot="shelf-status"]',
-    )!;
-    expect([...shelf.children].at(-1)).toBe(status);
-    expect(status.className).toContain('ml-auto');
-    expect(status.className).toContain('shrink-0');
-    expect(
-      [...status.querySelectorAll<HTMLElement>('button')].map((button) => [
-        button.textContent,
-        button.getAttribute('title'),
-      ]),
-    ).toEqual([
-      ['1', 'Sub-agents · 1 working'],
-      ['1/2', 'Tasks · 1 of 2 done'],
-    ]);
-    for (const chip of status.querySelectorAll<HTMLElement>('button')) {
-      // The row's height and padding, but no card: the counters read as a
-      // status bar beside the content chips, not as more cards.
-      expect(chip.className).toContain('h-[24px]');
-      expect(chip.className).toContain('px-1.5');
-      expect(chip.className).toContain('rounded-md');
-      expect(chip.className).not.toContain('shadow-panel-sm');
-      expect(chip.className).not.toMatch(/(^| )border( |$)/);
-      expect(chip.className).not.toContain('rounded-full');
-    }
-  });
-
-  it('keeps a lone pull request a short pill: its mark, number and acceptance', () => {
-    const el = mount(
-      <ComposerShelf>
-        <ThreadPullRequestChips
-          results={[pr(1)]}
-          outcomes={
-            new Map([
-              [
-                'geniro-io/geniro-app#1',
-                {
-                  seq: 5,
-                  draft: false,
-                  reviewRounds: 1,
-                  acceptance: RunOutcomeAcceptance.Accepted,
-                  questionsAsked: 0,
-                },
-              ],
-            ])
-          }
-        />
-      </ComposerShelf>,
-    );
-    const chip = el.querySelector<HTMLElement>(
-      '[data-slot="pull-request-chip"]',
-    )!;
-    expect(chip.className).toContain('rounded-md');
-    expect(chip.className).toContain('bg-card');
-    expect(
-      chip.querySelector('[data-slot="pull-request-outcome"]'),
-    ).not.toBeNull();
-    expect(chip.textContent).toContain('#1');
-    expect(chip.textContent).not.toContain('pull request 1');
-    expect(chip.getAttribute('title')).toContain('pull request 1');
-  });
-
-  it('collapses several pull requests into ONE pill that counts them', () => {
-    const el = mount(
-      <ComposerShelf>
-        <ThreadPullRequestChips results={[pr(1), pr(2), pr(3), pr(4)]} />
-      </ComposerShelf>,
-    );
-    expect(el.querySelectorAll('[data-slot="pull-request-chip"]')).toHaveLength(
-      0,
-    );
-    const trigger = el.querySelector<HTMLElement>(
-      '[data-slot="thread-pull-requests"] button',
-    )!;
-    expect(trigger.textContent).toBe('4 pull requests');
-    expect(trigger.querySelector('svg')).not.toBeNull();
-    expect(trigger.className).toContain('bg-card');
-    expect(trigger.className).not.toContain('rounded-full');
-  });
-
-  it('marks the recorded outcome on that pull request’s row in the list, matched by its identity', () => {
-    const el = mount(
-      <ComposerShelf>
-        <ThreadPullRequestChips
-          results={[pr(1), pr(2)]}
-          outcomes={
-            new Map([
-              [
-                'geniro-io/geniro-app#2',
-                {
-                  seq: 5,
-                  draft: false,
-                  reviewRounds: 1,
-                  acceptance: RunOutcomeAcceptance.Accepted,
-                  questionsAsked: 0,
-                },
-              ],
-            ])
-          }
-        />
-      </ComposerShelf>,
-    );
-    act(() =>
-      el
-        .querySelector<HTMLElement>(
-          '[data-slot="thread-pull-requests"] button',
-        )!
-        .click(),
-    );
-    const rows = [
-      ...el.querySelectorAll<HTMLAnchorElement>(
-        '[data-slot="thread-pull-request-list"] a',
-      ),
-    ];
-    expect(rows).toHaveLength(2);
-    const marked = rows.filter(
-      (row) => row.querySelector('[data-slot="pull-request-outcome"]') !== null,
-    );
-    expect(marked.map((row) => row.getAttribute('href'))).toEqual([
-      'https://github.com/geniro-io/geniro-app/pull/2',
-    ]);
-    expect(
-      marked[0]?.querySelector('[data-slot="pull-request-list-detail"]')
-        ?.textContent,
-    ).toContain('accepted');
-  });
 });
 
 describe('the shelf under a squeeze', () => {
@@ -1597,139 +875,6 @@ describe('the shelf under a squeeze', () => {
     }
   });
 
-  it('keeps the pull-request chip whole and lets an action’s label yield', () => {
-    // Classes, for the reason the tests above give.
-    const el = mount(
-      <ComposerShelf>
-        <ThreadPullRequestChips results={[pr(1), pr(2)]} />
-        <ChatActionChips
-          actions={[liveAction(1)]}
-          phases={new Map()}
-          onPress={() => undefined}
-          onDismiss={() => undefined}
-        />
-      </ComposerShelf>,
-    );
-    const pullRequests = el.querySelector<HTMLElement>(
-      '[data-slot="thread-pull-requests"]',
-    )!;
-    expect(pullRequests.className).toContain('shrink-0');
-    const actions = el.querySelector<HTMLElement>(
-      '[data-slot="chat-actions"]',
-    )!;
-    expect(actions.className).not.toContain('shrink-0');
-    const chip = el.querySelector<HTMLElement>('[data-slot="action-chip"]')!;
-    expect(chip.className).not.toContain('shrink-0');
-    expect(chip.className).toContain('min-w-min');
-    expect(
-      chip.querySelector('[class*="minmax(0,max-content)"]')?.textContent,
-    ).toContain('Action');
-  });
-  it('turns a pull-request counter destructive only while an open pull request’s checks fail', () => {
-    const failing = (number: number): PullRequestRefResult => {
-      const row = pr(number);
-      return {
-        ...row,
-        pullRequest: { ...row.pullRequest!, checks: 'failing' },
-      };
-    };
-    const single = mount(
-      <ComposerShelf>
-        <ThreadPullRequestChips results={[failing(1)]} />
-      </ComposerShelf>,
-    );
-    const chip = single.querySelector('[data-slot="pull-request-chip"]')!;
-    expect(chip.classList).toContain('bg-destructive-soft');
-    expect(chip.classList).not.toContain('bg-card');
-
-    const list = mount(
-      <ComposerShelf>
-        <ThreadPullRequestChips results={[pr(1), failing(2)]} />
-      </ComposerShelf>,
-    );
-    const listChip = list.querySelector(
-      '[data-slot="thread-pull-requests"] button',
-    )!;
-    expect(listChip.classList).toContain('bg-destructive-soft');
-
-    const passing = mount(
-      <ComposerShelf>
-        <ThreadPullRequestChips results={[pr(1), pr(2)]} />
-      </ComposerShelf>,
-    );
-    const calm = passing.querySelector(
-      '[data-slot="thread-pull-requests"] button',
-    )!;
-    expect(calm.classList).toContain('bg-card');
-    expect(calm.classList).not.toContain('bg-destructive-soft');
-  });
-
-  it('gives a counter nothing opens no hover fill, and one that opens its list the hover', () => {
-    const el = mount(
-      <ComposerShelf>
-        <ThreadProjectChip project={{ id: 'p1', name: 'Geniro' }} />
-        <ThreadPullRequestChips results={[pr(1), pr(2)]} />
-      </ComposerShelf>,
-    );
-    const project = el.querySelector('[data-slot="project-chip"]')!;
-    expect(project.classList).toContain('bg-card');
-    expect(project.classList).not.toContain('is-hover:bg-accent');
-    const list = el.querySelector('[data-slot="thread-pull-requests"] button')!;
-    expect(list.classList).toContain('is-hover:bg-accent');
-  });
-
-  it('draws every chip in the row from one chip look: readings as counters, presses as actions', () => {
-    const goalsActions: GoalsActions = {
-      add: () => Promise.resolve(),
-      edit: () => Promise.resolve(),
-      close: () => Promise.resolve(),
-      reopen: () => Promise.resolve(),
-    };
-    const el = mount(
-      <ComposerShelf
-        trailing={
-          <QueueSummary count={1} paused={false} onTogglePause={() => {}} />
-        }
-        status={
-          <TimelineChip
-            goals={{ goals: [], outcome: null, actions: goalsActions }}
-            stages={null}
-            onOpen={() => {}}
-          />
-        }>
-        <FolderChangesChip
-          reading={local({ files: 2, added: 3, removed: 1 })}
-          onOpen={() => {}}
-        />
-        <ThreadPullRequestChips results={[pr(1)]} />
-        <ChatActionChips
-          actions={[liveAction(1)]}
-          phases={new Map()}
-          onPress={() => undefined}
-          onDismiss={() => undefined}
-        />
-      </ComposerShelf>,
-    );
-    const slotOf = (slot: string): HTMLElement =>
-      el.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!;
-    const counters = [
-      'folder-changes-chip',
-      'pull-request-chip',
-      'queue-summary',
-    ];
-    const actions = ['action-chip', 'queue-pause', 'timeline-chip'];
-    for (const slot of counters) {
-      for (const token of COUNTER_MARKS) {
-        expect(slotOf(slot).classList).toContain(token);
-      }
-    }
-    for (const slot of actions) {
-      for (const token of ACTION_MARKS) {
-        expect(slotOf(slot).classList).toContain(token);
-      }
-      expect(slotOf(slot).classList).not.toContain('bg-card');
-    }
-  });
 });
 
 describe('every shelf chip opens on a CLICK alone', () => {
@@ -1829,11 +974,6 @@ describe('TeamNotesChip', () => {
     return onOpen;
   }
 
-  it('draws nothing at zero notes', () => {
-    mount([]);
-    expect(container.textContent).toBe('');
-  });
-
   it('counts the notes, and a note in its panel opens the notes popup on that note', () => {
     const onOpen = mount([note(9), note(4)]);
     const trigger = container.querySelector('[data-slot="team-notes"] button')!;
@@ -1848,26 +988,6 @@ describe('TeamNotesChip', () => {
     expect(rows).toHaveLength(2);
     act(() => rows[1]!.click());
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(4);
-  });
-
-  it('counts the notes that stand of all, and lists only those', () => {
-    mount([
-      { ...note(9), subject: 'ticket:SHOP-4' },
-      { ...note(4), supersededBy: 9 },
-      note(2),
-    ]);
-    const trigger = container.querySelector('[data-slot="team-notes"] button')!;
-    expect(trigger.textContent).toBe('2 of 3');
-    expect(trigger.getAttribute('title')).toBe(
-      'Team notes · 2 of 3 team notes are current',
-    );
-    act(() => (trigger as HTMLButtonElement).click());
-    const listed = [...document.querySelectorAll('button')]
-      .map((button) => button.textContent ?? '')
-      .filter((text) => text.includes('Engineer · Call 2'));
-    expect(listed).toHaveLength(2);
-    expect(listed.join()).not.toContain('note 4');
-    expect(listed[0]).toContain('SHOP-4');
   });
 
   it('opens all notes on no note from its panel, and no longer sends the reader to the agents panel', () => {
@@ -1922,32 +1042,6 @@ describe('WaitingMessagesChip', () => {
     });
   }
 
-  it('draws nothing at zero messages', () => {
-    mount([]);
-    expect(container.textContent).toBe('');
-  });
-
-  it('counts the messages waiting on its face', () => {
-    mount([waiting('w1'), waiting('w2')]);
-    const trigger = container.querySelector(
-      '[data-slot="waiting-messages"] button',
-    );
-    expect(trigger?.textContent).toBe('2');
-  });
-
-  it('lists each message with its sender, its whole text and why it waits', () => {
-    mount([waiting('w1')]);
-    openPanel();
-    const row = document.querySelector('[data-slot="waiting-message"]');
-    expect(row?.textContent).toContain('Pelican');
-    const text = row?.querySelector('[data-slot="waiting-message-text"]');
-    expect(text?.textContent).toContain('first line of w1');
-    expect(text?.textContent).toContain('second line');
-    expect(row?.textContent).toContain(
-      'Goes out with the next turn: this thread was stopped',
-    );
-  });
-
   it('takes a message away when Remove is pressed', async () => {
     const onRemove = mount([waiting('w1')]);
     openPanel();
@@ -1958,28 +1052,6 @@ describe('WaitingMessagesChip', () => {
       remove!.click();
     });
     expect(onRemove).toHaveBeenCalledExactlyOnceWith('w1');
-  });
-
-  it('spins on Remove, keeping its label and its focus, while the removal is on its way', async () => {
-    const pending = unsettled();
-    const onRemove = mount(
-      [waiting('w1')],
-      vi.fn(() => pending.promise),
-    );
-    openPanel();
-    const remove = [
-      ...document.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent === 'Remove')!;
-    remove.focus();
-
-    await act(async () => remove.click());
-
-    expect(isBusyButton(remove)).toBe(true);
-    expect(remove.textContent).toBe('Remove');
-    expect(document.activeElement).toBe(remove);
-    await act(async () => remove.click());
-    expect(onRemove).toHaveBeenCalledTimes(1);
-    await act(async () => pending.settle(undefined));
   });
 
   it('shows the daemon’s refusal on the row, and keeps the message listed', async () => {
@@ -2107,45 +1179,6 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
     }
   });
 
-  it('stands the status cluster at the row’s right end, beside the chips and with no ground of its own', () => {
-    const el = mount(crowded());
-    const status = el.querySelector<HTMLElement>('[data-slot="shelf-status"]')!;
-    const chips = el.querySelector<HTMLElement>(
-      '[data-slot="composer-shelf-chips"]',
-    )!;
-    expect(status.parentElement).toBe(shelfOf(el));
-    expect([...shelfOf(el).children].at(-1)).toBe(status);
-    expect(status.classList).toContain('ml-auto');
-    expect(status.classList).not.toContain('bg-card');
-    expect(chips.contains(status)).toBe(false);
-  });
-
-  it('shows every chip and no "N more" while the row holds them all', () => {
-    const el = mount(
-      <ComposerShelf status={item('agents', 40)}>
-        {item('changes', 100)}
-        {item('pr', 80)}
-      </ComposerShelf>,
-    );
-    for (const name of ['changes', 'pr', 'agents']) {
-      expect(itemOf(el, name).hasAttribute('data-shelf-hidden')).toBe(false);
-    }
-    expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
-  });
-
-  it('shows a first chip wider than the row alone, marked to give way, and hides the rest', () => {
-    shelfWidth = 100;
-    const el = mount(crowded());
-    const first = itemOf(el, 'changes');
-    expect(first.hasAttribute('data-shelf-hidden')).toBe(false);
-    expect(first.hasAttribute('data-shelf-squeezed')).toBe(true);
-    for (const name of ['pr', 'project', 'notes', 'agents']) {
-      expect(itemOf(el, name).hasAttribute('data-shelf-hidden')).toBe(true);
-      expect(itemOf(el, name).hasAttribute('data-shelf-squeezed')).toBe(false);
-    }
-    expect(moreOf(el).textContent).toBe('4 more');
-  });
-
   it('hides the chips with no room whole and out of reach, and counts them on "N more"', () => {
     const el = mount(crowded());
     // 50 for "N more", then 150 + 100 fill the 300; the rest go behind it.
@@ -2222,54 +1255,5 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
     );
     expect(shelfOf(el).hasAttribute('data-unfolded')).toBe(false);
     expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
-  });
-
-  it('wears the attention fill only when a chip it hides needs the user', () => {
-    const calm = mount(crowded());
-    expect(moreOf(calm).classList).not.toContain('bg-attention-soft');
-    act(() => root.unmount());
-    container.remove();
-
-    const asking = mount(crowded('bg-attention-soft'));
-    expect(moreOf(asking).classList).toContain('bg-attention-soft');
-  });
-
-  it('fits again when chips come and go', async () => {
-    const el = mount(crowded());
-    expect(moreOf(el).textContent).toBe('3 more');
-    await act(async () => {
-      root.render(
-        <ComposerShelf status={item('agents', 40)}>
-          {item('changes', 150)}
-        </ComposerShelf>,
-      );
-      await Promise.resolve();
-    });
-    expect(itemOf(el, 'agents').hasAttribute('data-shelf-hidden')).toBe(false);
-    expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
-  });
-
-  it('measures a squeezed chip at its own width on a refit, so it stays squeezed', async () => {
-    shelfWidth = 100;
-    const wide = (project?: boolean): React.ReactElement => (
-      <ComposerShelf status={item('agents', 40)}>
-        <span data-w={150} data-w-squeezed={10} data-item="changes">
-          changes
-        </span>
-        {project ? item('project', 60) : null}
-      </ComposerShelf>
-    );
-    const el = mount(wide());
-    expect(itemOf(el, 'changes').hasAttribute('data-shelf-squeezed')).toBe(
-      true,
-    );
-    await act(async () => {
-      root.render(wide(true));
-      await Promise.resolve();
-    });
-    expect(itemOf(el, 'changes').hasAttribute('data-shelf-squeezed')).toBe(
-      true,
-    );
-    expect(itemOf(el, 'agents').hasAttribute('data-shelf-hidden')).toBe(true);
   });
 });

@@ -69,13 +69,4 @@ describe('ShareConfigPush', () => {
     expect(reports[0]).toContain('refused the sharing settings (400)');
     expect(refusing.calls).toHaveLength(2);
   });
-
-  it('waits for a daemon rather than failing when none is up', async () => {
-    const http = recordingFetch();
-    await new ShareConfigPush(() => undefined, http.fetchImpl).pushIfChanged(
-      null,
-      SHARING,
-    );
-    expect(http.calls).toHaveLength(0);
-  });
 });

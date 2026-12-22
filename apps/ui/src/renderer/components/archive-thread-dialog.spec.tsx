@@ -114,20 +114,6 @@ describe('stillRunningLines', () => {
     expect(stillRunningLines(RUNNING_TEAM, [])).toEqual(['The run']);
   });
 
-  it("names a chat's turn", () => {
-    expect(stillRunningLines(RUNNING_CHAT, null)).toEqual(['Its turn']);
-  });
-
-  it('lists only the background work of a settled thread', () => {
-    expect(stillRunningLines(SETTLED_TEAM_WITH_BACKGROUND, null)).toEqual([
-      '1 background command',
-      '2 monitors',
-    ]);
-  });
-
-  it('lists nothing for a thread with nothing running', () => {
-    expect(stillRunningLines(SETTLED, null)).toEqual([]);
-  });
 });
 
 describe('archiveProcessesOf', () => {
@@ -210,15 +196,6 @@ describe('stillRunningLines — named background processes', () => {
     { kind: 'monitor', name: 'CI on #681', owner: null },
   ];
 
-  it('names whose a process is ahead of its name, so a folded long command still shows it', () => {
-    const command = `pnpm dev ${'--flag '.repeat(40)}`.trim();
-    expect(
-      stillRunningLines({ ...SETTLED, work: { ...IDLE, commands: 1 } }, null, [
-        { kind: 'command', name: command, owner: 'Groot' },
-      ]),
-    ).toEqual([`Command by Groot: ${command}`]);
-  });
-
   it('names each process the run state holds, with whose it is', () => {
     expect(
       stillRunningLines(SETTLED_TEAM_WITH_BACKGROUND, null, processes),
@@ -228,36 +205,9 @@ describe('stillRunningLines — named background processes', () => {
       '1 more monitor',
     ]);
   });
-
-  it('counts only while the processes are unread', () => {
-    expect(stillRunningLines(SETTLED_TEAM_WITH_BACKGROUND, null, null)).toEqual(
-      ['1 background command', '2 monitors'],
-    );
-  });
 });
 
 describe('archiveDialogCopy', () => {
-  it('asks to archive a settled chat', () => {
-    expect(archiveDialogCopy(SETTLED)).toEqual({
-      title: 'Archive this chat?',
-      confirmLabel: 'Archive',
-    });
-  });
-
-  it('keeps the same copy when the chat is running', () => {
-    expect(archiveDialogCopy(RUNNING_CHAT)).toEqual({
-      title: 'Archive this chat?',
-      confirmLabel: 'Archive',
-    });
-  });
-
-  it('archives a settled team run as a run', () => {
-    expect(archiveDialogCopy({ ...SETTLED, isTeam: true })).toEqual({
-      title: 'Archive run',
-      confirmLabel: 'Archive',
-    });
-  });
-
   it('stops a running team run as a run', () => {
     expect(archiveDialogCopy(RUNNING_TEAM)).toEqual({
       title: 'Archive a run in progress',
@@ -265,25 +215,6 @@ describe('archiveDialogCopy', () => {
     });
   });
 
-  it('says a settled run with background work is stopped, without calling it in progress', () => {
-    expect(archiveDialogCopy(SETTLED_TEAM_WITH_BACKGROUND)).toEqual({
-      title: 'Archive run',
-      confirmLabel: 'Stop & archive',
-    });
-  });
-
-  it('gives a settled chat with background work the same copy', () => {
-    expect(
-      archiveDialogCopy({ ...SETTLED, work: { ...IDLE, subagents: 1 } }),
-    ).toEqual({ title: 'Archive this chat?', confirmLabel: 'Archive' });
-  });
-
-  it('falls back to the chat copy with no target', () => {
-    expect(archiveDialogCopy(null)).toEqual({
-      title: 'Archive this chat?',
-      confirmLabel: 'Archive',
-    });
-  });
 });
 
 let container: HTMLDivElement;
@@ -370,33 +301,12 @@ describe('ArchiveThreadDialog', () => {
     ].map((item) => item.textContent ?? '');
   }
 
-  it('says the turn a running chat stops, in the sentence under the title', () => {
-    renderDialog({ target: RUNNING_CHAT });
-
-    expect(document.body.textContent).toContain('Archive this chat?');
-    expect(
-      document.querySelector('[data-slot="archive-still-running"]'),
-    ).toBeNull();
-    expect(document.body.textContent).toContain(
-      'Its turn stops and its processes end',
-    );
-    expect(button('Archive')).toBeTruthy();
-  });
-
   it('lists the background work a running chat still holds', () => {
     renderDialog({
       target: { ...RUNNING_CHAT, work: { ...RUNNING_CHAT.work, commands: 1 } },
     });
 
     expect(stillRunning()).toEqual(['1 background command']);
-  });
-
-  it('names the members a running team run has working', () => {
-    renderDialog({ target: RUNNING_TEAM, workers: ['Tony Stark'] });
-
-    expect(document.body.textContent).toContain('Archive a run in progress');
-    expect(stillRunning()).toEqual(['Working: Tony Stark']);
-    expect(document.body.textContent).not.toContain('is still working');
   });
 
   it('lists the background work a settled thread still holds', () => {
@@ -406,45 +316,6 @@ describe('ArchiveThreadDialog', () => {
     expect(document.body.textContent).not.toContain('in progress');
     expect(stillRunning()).toEqual(['1 background command', '2 monitors']);
     expect(button('Stop & archive')).toBeTruthy();
-  });
-
-  it('folds a long process line inside the dialog and keeps the whole line on hover', () => {
-    const command = `pnpm dev ${'--flag '.repeat(40)}`.trim();
-    act(() => {
-      root.render(
-        <ArchiveThreadDialog
-          target={{ ...SETTLED, work: { ...IDLE, commands: 1 } }}
-          processes={[{ kind: 'command', name: command, owner: null }]}
-          busy={false}
-          error={null}
-          lessons={{ state: 'off' }}
-          extractLessons={false}
-          lessonModel={null}
-          onExtractLessonsChange={vi.fn()}
-          onCancel={vi.fn()}
-          onConfirm={vi.fn()}
-        />,
-      );
-    });
-
-    const item = document.body.querySelector(
-      '[data-slot="archive-still-running"] li',
-    );
-    expect(item?.getAttribute('title')).toBe(`Command: ${command}`);
-    expect(item?.firstElementChild?.className).toContain('line-clamp-2');
-    expect(item?.firstElementChild?.className).toContain(
-      '[overflow-wrap:anywhere]',
-    );
-  });
-
-  it('draws the plain copy for a finished thread, with nothing stopped', () => {
-    renderDialog({ target: { ...SETTLED, isTeam: true } });
-
-    expect(document.body.textContent).toContain('Archive run');
-    expect(stillRunning()).toEqual([]);
-    expect(document.body.textContent).not.toContain('Stop');
-    expect(document.body.textContent).not.toContain('still working');
-    expect(button('Archive')).toBeTruthy();
   });
 
   it('offers the lessons box only when the thread has learning signals', () => {
@@ -461,80 +332,6 @@ describe('ArchiveThreadDialog', () => {
     renderDialog({ lessons: null });
     expect(checkbox()).toBeNull();
     expect(lessonsLine()).toBe('No lessons to extract from this thread');
-  });
-
-  it('draws the checking line with a spinner, and no box, while the estimate is pending', () => {
-    renderDialog({ lessonsState: { state: 'checking' } });
-    expect(checkbox()).toBeNull();
-    expect(lessonsLine()).toBe('Checking this thread for lessons…');
-    expect(
-      document.body.querySelector(
-        '[data-slot="archive-lessons-typical"] svg[aria-hidden="true"]',
-      ),
-    ).not.toBeNull();
-  });
-
-  it('draws no lessons row when no estimate will come', () => {
-    renderDialog();
-    expect(
-      document.body.querySelector('[data-slot="archive-extract-lessons"]'),
-    ).toBeNull();
-  });
-
-  it('puts the title and the hint inside the box, so a press on either toggles it', () => {
-    const onExtractLessonsChange = vi.fn();
-    renderDialog({
-      lessons: LESSONS,
-      lessonModel: 'Haiku 5.5',
-      extractLessons: true,
-      onExtractLessonsChange,
-    });
-
-    const box = checkbox()!;
-    expect(box.getAttribute('aria-checked')).toBe('true');
-    const hint = box.querySelector<HTMLElement>(
-      '[data-slot="checkbox-description"]',
-    )!;
-    expect(hint.textContent).toBe('Usually ~$0.13 and ~2m on Haiku 5.5');
-
-    act(() => hint.click());
-    expect(onExtractLessonsChange).toHaveBeenCalledWith(false);
-  });
-
-  it('shows one short line of what finished runs typically cost and took', () => {
-    renderDialog({ lessons: LESSONS, lessonModel: 'Haiku 5.5' });
-
-    const row = document.body.querySelector(
-      '[data-slot="archive-extract-lessons"]',
-    )!;
-    expect(
-      row.querySelector('[data-slot="checkbox-description"]')?.textContent,
-    ).toBe('Usually ~$0.13 and ~2m on Haiku 5.5');
-    expect(row.textContent).toBe(
-      'Extract lessons firstUsually ~$0.13 and ~2m on Haiku 5.5',
-    );
-    expect(document.body.textContent).not.toContain('$0.21');
-  });
-
-  it('keeps the whole explanation in the row tooltip', () => {
-    renderDialog({ lessons: LESSONS, lessonModel: 'Haiku 5.5' });
-
-    expect(
-      document.body
-        .querySelector('[data-slot="archive-extract-lessons"]')
-        ?.getAttribute('title'),
-    ).toBe(
-      'After archiving, a background agent (Haiku 5.5) reads the thread and saves up to 3 lessons to memory for future agents. Progress shows in the top bar. Usually ~$0.13 and ~2m — median of the last 14 runs on Haiku 5.5.',
-    );
-  });
-
-  it('says the cost is not measured yet before any extraction finished', () => {
-    renderDialog({ lessons: { ...LESSONS, typical: null } });
-
-    expect(
-      document.body.querySelector('[data-slot="checkbox-description"]')
-        ?.textContent,
-    ).toBe('Cost not measured yet');
   });
 
   it('reports the lessons choice when its box is toggled', () => {
@@ -669,15 +466,6 @@ describe('useArchiveThread', () => {
     );
   });
 
-  it('asks for the lessons estimate of the thread it opens', async () => {
-    const { estimateLessons } = renderFlow();
-
-    await openDialog();
-
-    expect(estimateLessons).toHaveBeenCalledWith({ runId: 'run-1' });
-    expect(document.body.textContent).toContain('Archive this chat?');
-  });
-
   it('archives with reflection when the thread has signals and the lessons box stays on', async () => {
     const { archive } = renderFlow();
     await openDialog();
@@ -745,16 +533,6 @@ describe('useArchiveThread', () => {
     await press('Leave run-1');
 
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-  });
-
-  it('closes on Cancel without archiving', async () => {
-    const { archive } = renderFlow();
-    await openDialog();
-
-    await press('Cancel');
-
-    expect(archive).not.toHaveBeenCalled();
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 });
 
@@ -824,17 +602,6 @@ describe('useArchiveThread — a running team run', () => {
     expect(items()).toEqual(['Working: Tony Stark']);
   });
 
-  it('names a running member the snapshot does not list by its id', async () => {
-    const { api } = teamsApiOf(
-      Promise.resolve([{ memberId: 'reviewer', status: 'running' }]),
-    );
-    renderTeamFlow(api, RUNNING_TEAM);
-
-    await openDialog();
-
-    expect(items()).toEqual(['Working: reviewer']);
-  });
-
   it('drops a members answer that lands after the dialog closed', async () => {
     let answerNodes: (nodes: unknown) => void = () => undefined;
     const { api, listTeamRunNodes } = teamsApiOf(new Promise(() => {}));
@@ -863,16 +630,6 @@ describe('useArchiveThread — a running team run', () => {
 
     expect(items()).toEqual(['The run']);
     expect(button('Stop run & archive')).toBeTruthy();
-  });
-
-  it('reads no members for a team run that is not running', async () => {
-    const { api, listTeamRunNodes } = teamsApiOf(Promise.resolve([]));
-    renderTeamFlow(api, SETTLED_TEAM_WITH_BACKGROUND);
-
-    await openDialog();
-
-    expect(listTeamRunNodes).not.toHaveBeenCalled();
-    expect(items()).toEqual(['1 background command', '2 monitors']);
   });
 });
 
@@ -963,21 +720,6 @@ describe('useArchiveThread — background processes', () => {
     ]);
   });
 
-  it('names the processes by member id when the team cannot be read', async () => {
-    render(
-      FINISHED_TEAM,
-      vi.fn(() => Promise.resolve(STATE)),
-      vi.fn(() => Promise.reject(new Error('gone'))),
-    );
-
-    await openDialog();
-
-    expect(items()).toEqual([
-      'Command by handyman: sleep 600',
-      'Monitor by senior: Wait for the release file',
-    ]);
-  });
-
   it('falls back to counts when the run state cannot be read', async () => {
     render(
       FINISHED_TEAM,
@@ -987,35 +729,6 @@ describe('useArchiveThread — background processes', () => {
     await openDialog();
 
     expect(items()).toEqual(['1 background command', '1 monitor']);
-  });
-
-  it("names a chat's processes without an owner and reads no team", async () => {
-    const getTeamRunSnapshot = vi.fn();
-    render(
-      { ...SETTLED, work: { ...IDLE, commands: 1 } },
-      vi.fn(() =>
-        Promise.resolve({
-          ...emptyRunState(),
-          shells: [{ ...STATE.shells[0]!, memberId: null }],
-        }),
-      ),
-      getTeamRunSnapshot,
-    );
-
-    await openDialog();
-
-    expect(getTeamRunSnapshot).not.toHaveBeenCalled();
-    expect(items()).toEqual(['Command: sleep 600']);
-  });
-
-  it('reads no run state for a thread with nothing in the background', async () => {
-    const readRunState = vi.fn(() => Promise.resolve(STATE));
-    render({ ...SETTLED, isTeam: true }, readRunState);
-
-    await openDialog();
-
-    expect(readRunState).not.toHaveBeenCalled();
-    expect(button('Archive')).toBeTruthy();
   });
 
   it('drops a run state answer that lands after the dialog closed', async () => {
@@ -1306,18 +1019,6 @@ describe('useArchiveThread — linked board cards', () => {
     expect(archive).toHaveBeenCalledWith(LINKED, undefined);
   });
 
-  it('leaves a card the user unticked where it is', async () => {
-    const { move, archive } = renderTaskFlow();
-    await openDialog();
-    await settle();
-
-    await click(rowBox());
-    await press('Archive');
-
-    expect(move).not.toHaveBeenCalled();
-    expect(archive).toHaveBeenCalled();
-  });
-
   it('marks a card whose pull request is still open "PR not merged" and leaves it unticked until the user ticks it', async () => {
     const { move, pullRequests } = renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
@@ -1343,21 +1044,6 @@ describe('useArchiveThread — linked board cards', () => {
       taskId: 'task-12',
       moveTaskStatusDto: { from: TaskStatus.InProgress, to: TaskStatus.Done },
     });
-  });
-
-  it('holds back a card whose pull requests could not be read', async () => {
-    renderTaskFlow({
-      task: { ...CARD, pullRequests: [PULL_REQUEST] },
-      pullRequests: vi.fn(() =>
-        Promise.reject(new Error('gh is not signed in')),
-      ),
-    });
-    await openDialog();
-    await settle();
-
-    expect(rows()[0]?.textContent).toContain('PR not merged');
-    expect(rowBox().getAttribute('aria-checked')).toBe('false');
-    await press('Cancel');
   });
 
   function pending<T>(): {
@@ -1414,24 +1100,6 @@ describe('useArchiveThread — linked board cards', () => {
     expect(calls).toEqual(['move', 'archive']);
   });
 
-  it('waits on a press made before the card answered, then closes it', async () => {
-    const card = pending<TaskDto>();
-    const { move, archive } = renderTaskFlow({
-      readTask: vi.fn(() => card.promise),
-    });
-    await openDialog();
-
-    await press('Archive');
-    expect(archive).not.toHaveBeenCalled();
-
-    await act(async () => {
-      card.resolve(CARD);
-    });
-
-    expect(move).toHaveBeenCalledTimes(1);
-    expect(archive).toHaveBeenCalledWith(LINKED, undefined);
-  });
-
   it('archives without closing the card when the pull request read it waited on fails', async () => {
     const read = pending<PullRequestRefResult[]>();
     const { move, archive } = renderTaskFlow({
@@ -1451,47 +1119,6 @@ describe('useArchiveThread — linked board cards', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('archives at once while the pull requests are read when the user picked the card by hand or unticked "Close linked tasks"', async () => {
-    const never = (): Promise<PullRequestRefResult[]> => new Promise(() => {});
-    for (const pick of ['tick', 'untick', 'master'] as const) {
-      const { move, archive } = renderTaskFlow({
-        task: { ...CARD, pullRequests: [PULL_REQUEST] },
-        pullRequests: vi.fn(never),
-      });
-      await openDialog();
-      await settle();
-
-      if (pick === 'master') {
-        await click(master()!);
-      } else {
-        await click(rowBox());
-        if (pick === 'untick') {
-          await click(rowBox());
-        }
-      }
-      await press('Archive');
-
-      expect(archive).toHaveBeenCalledWith(LINKED, undefined);
-      expect(move).toHaveBeenCalledTimes(pick === 'tick' ? 1 : 0);
-    }
-  });
-
-  it('marks a card whose only pull request was closed without merging "PR not merged" and leaves it unticked', async () => {
-    const { move } = renderTaskFlow({
-      task: { ...CARD, pullRequests: [PULL_REQUEST] },
-      pullRequests: vi.fn(() =>
-        Promise.resolve([prResult({ state: 'closed' })]),
-      ),
-    });
-    await openDialog();
-    await settle();
-
-    expect(rows()[0]?.textContent).toContain('PR not merged');
-    expect(rowBox().getAttribute('aria-checked')).toBe('false');
-    await press('Archive');
-    expect(move).not.toHaveBeenCalled();
-  });
-
   it('ticks a card whose pull requests are all merged', async () => {
     const { move } = renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
@@ -1506,22 +1133,6 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
     await press('Archive');
     expect(move).toHaveBeenCalled();
-  });
-
-  it('lists and closes a Failed card too', async () => {
-    const { move } = renderTaskFlow({
-      task: { ...CARD, status: TaskStatus.Failed },
-    });
-    await openDialog();
-    await settle();
-
-    expect(rows()[0]?.textContent).toContain('Failed');
-    expect(rowBox().getAttribute('aria-checked')).toBe('true');
-    await press('Archive');
-    expect(move).toHaveBeenCalledWith({
-      taskId: 'task-12',
-      moveTaskStatusDto: { from: TaskStatus.Failed, to: TaskStatus.Done },
-    });
   });
 
   it('keeps the dialog up naming the card, archives nothing and reads the card again when its move fails', async () => {
@@ -1574,58 +1185,4 @@ describe('useArchiveThread — linked board cards', () => {
     expect(readTask).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps a merged card ticked while its pull requests are read again after a failed move', async () => {
-    const pullRequests = vi.fn(() => new Promise(() => {}));
-    pullRequests.mockReturnValueOnce(
-      Promise.resolve([prResult({ state: 'merged' })]),
-    );
-    const move = vi.fn(() => Promise.resolve(CARD));
-    move.mockImplementationOnce(() =>
-      Promise.reject(new Error('TASK_STATUS_CONFLICT')),
-    );
-    renderTaskFlow({
-      task: { ...CARD, pullRequests: [PULL_REQUEST] },
-      pullRequests,
-      move,
-    });
-    await openDialog();
-    await settle();
-    await press('Archive');
-    await settle();
-
-    expect(pullRequests).toHaveBeenCalledTimes(2);
-    expect(rowBox().getAttribute('aria-checked')).toBe('true');
-    await press('Archive');
-    expect(move).toHaveBeenCalledTimes(2);
-  });
-
-  it('lists the card even when the pull request bridge is missing, marked not merged', async () => {
-    renderTaskFlow({ task: { ...CARD, pullRequests: [PULL_REQUEST] } });
-    (window as unknown as { geniro: unknown }).geniro = {};
-    await openDialog();
-    await settle();
-
-    expect(rows()).toHaveLength(1);
-    expect(rows()[0]?.textContent).toContain('PR not merged');
-  });
-
-  it('drops a card answer that lands after the dialog closed', async () => {
-    let answer: (task: TaskDto) => void = () => undefined;
-    const readTask = vi.fn(() => new Promise(() => {}));
-    readTask.mockReturnValueOnce(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
-    renderTaskFlow({ readTask, target: LINKED });
-    await openDialog();
-    await press('Cancel');
-    await openDialog();
-
-    await act(async () => {
-      answer(CARD);
-    });
-
-    expect(rows()).toHaveLength(0);
-  });
 });

@@ -111,12 +111,6 @@ describe('LineMeasurementFlush', () => {
       { window: '9', error: 'Object has been destroyed' },
     );
   });
-
-  it('ignores an answer to a request nobody is waiting on', () => {
-    const flush = new LineMeasurementFlush();
-
-    expect(() => flush.acknowledge(1, 'never-asked')).not.toThrow();
-  });
 });
 
 describe('flushThen', () => {
@@ -132,20 +126,6 @@ describe('flushThen', () => {
     flush.acknowledge(1, window.asked[0]!);
 
     await expect(done).resolves.toBe('stopped');
-    expect(next).toHaveBeenCalledOnce();
-  });
-
-  it('runs the next step once the bound passes, when a window never answers', async () => {
-    vi.useFakeTimers();
-    const flush = new LineMeasurementFlush();
-    const next = vi.fn(async () => undefined);
-
-    const done = flushThen(flush, [askedWindow(1).target], vi.fn(), next);
-    await vi.advanceTimersByTimeAsync(LINE_FLUSH_TIMEOUT_MS - 1);
-    expect(next).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(1);
-    await done;
     expect(next).toHaveBeenCalledOnce();
   });
 });

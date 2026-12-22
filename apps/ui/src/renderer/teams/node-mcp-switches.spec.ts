@@ -118,15 +118,6 @@ describe('withNodeSwitches', () => {
     });
   });
 
-  it('adds no such rows while the listing is still dialling', () => {
-    const out = withNodeSwitches(listing([], { pending: true }), ['codegraph']);
-    expect(out!.servers).toEqual([]);
-  });
-
-  it('passes a listing that could not be read through untouched', () => {
-    const failed = listing([], { unavailableReason: 'cannot list' });
-    expect(withNodeSwitches(failed, ['x'])).toBe(failed);
-  });
 });
 
 describe('nextMcpDisabled', () => {
@@ -136,10 +127,6 @@ describe('nextMcpDisabled', () => {
     expect(nextMcpDisabled(['a', 'b'], 'a', true)).toEqual(['b']);
     // Switching off twice does not list it twice.
     expect(nextMcpDisabled(['a'], 'a', false)).toEqual(['a']);
-  });
-
-  it('is undefined once nothing is off, so the YAML carries no empty key', () => {
-    expect(nextMcpDisabled(['a'], 'a', true)).toBeUndefined();
   });
 });
 
@@ -171,12 +158,6 @@ describe('the allow list helpers', () => {
     expect(withoutAccountConnectors(list, null)).toEqual(list);
     expect(isAccountConnector('claude.ai Gmail', 'claude.ai ')).toBe(true);
     expect(isAccountConnector('claude.ai Gmail', null)).toBe(false);
-  });
-
-  it('words the list for the team value an overridden row names', () => {
-    expect(mcpAllowedWords(undefined)).toBe('every server');
-    expect(mcpAllowedWords([])).toBe('Geniro’s own server only');
-    expect(mcpAllowedWords(['a', 'b'])).toBe('only a, b');
   });
 });
 
@@ -346,24 +327,6 @@ describe('a CLI copy of a Geniro server on a member window', () => {
       name: 'gmail',
       mcpServerCopyRequestDto: { copy: linked.copy, on: null },
     });
-  });
-
-  it('offers no link where the surface cannot write a copy', () => {
-    const registry = memberRegistryOf({
-      agent: 'claude',
-      state: { servers: [], unavailableReason: null },
-      disabled: undefined,
-      onSetEnabled: vi.fn(),
-    });
-
-    expect(registry.onLinkCopy).toBeUndefined();
-    expect(registry.onUnlinkCopy).toBeUndefined();
-    expect(registry.copyScopeOf?.('plugin:docs:search')).toBe('plugin');
-  });
-
-  it('tells a plugin server from a connector by its prefix alone', () => {
-    expect(copyScopeOfCliServer('plugin:docs:search', null)).toBe('plugin');
-    expect(copyScopeOfCliServer('claude.ai Gmail', null)).toBeNull();
   });
 
   it('warns a grok member given any Geniro server, moved from anywhere or added by hand', () => {

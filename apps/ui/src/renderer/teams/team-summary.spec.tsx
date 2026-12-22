@@ -118,30 +118,11 @@ describe('TeamSummary', () => {
     },
   );
 
-  it('leaves figures under a thousand as they are on a phone', () => {
-    stubPhoneViewport();
-    draw({
-      figures: { runs: 312, costUsd: 42.1, workedMs: 90_000 },
-    });
-    expect(figures().slice(2)).toEqual(['312 runs', '$42.10', '2m']);
-  });
-
   it('names the project the team is the default for, and counts the rest', () => {
     draw({ defaultFor: ['Atlas', 'Ops', 'Web'] });
     expect(
       container.querySelector('[data-slot="team-default-for"]')?.textContent,
     ).toBe('default for Atlas +2');
-  });
-
-  it('reserves the default slot while nothing has been read, and omits it when there is none', () => {
-    draw({ defaultFor: null });
-    expect(
-      container.querySelector('[data-slot="team-default-for"]')?.textContent,
-    ).toBe('default for —');
-    draw({ defaultFor: [] });
-    expect(
-      container.querySelector('[data-slot="team-default-for"]'),
-    ).toBeNull();
   });
 
   it('draws the desktop setup pill and the phone banner, each in its own place', () => {

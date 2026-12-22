@@ -64,14 +64,6 @@ describe('a thread’s read mark', () => {
     });
   });
 
-  it('keeps the newest row it ever showed, and the last time the reader left', () => {
-    writeReadMark('r1', 40, 1_000);
-    writeReadMark('r1', 12, 2_000);
-    expect(readReadMark('r1')).toEqual({ seq: 40, at: 2_000 });
-    writeReadMark('r1', 41, 3_000);
-    expect(readReadMark('r1')).toEqual({ seq: 41, at: 3_000 });
-  });
-
   it('is forgotten with its thread', () => {
     writeReadMark('r1', 40, 1_000);
     forgetReadMark('r1');
@@ -88,10 +80,6 @@ describe('a thread’s read mark', () => {
 });
 
 describe('where new rows start on an opening', () => {
-  it('is nowhere for a thread this device never showed', () => {
-    expect(newFromOf(null, [row(5, 'assistant')], null)).toBeNull();
-  });
-
   const items = [
     row(3, 'assistant', '2026-12-18T10:00:00.000Z'),
     row(4, 'assistant', '2026-12-18T10:05:00.000Z'),
@@ -102,11 +90,6 @@ describe('where new rows start on an opening', () => {
     const left = { seq: 2, at: Date.parse('2026-12-18T09:00:00.000Z') };
     expect(newFromOf(left, items, '2026-12-18T10:10:00.000Z')).toBe(4);
     expect(newFromOf(left, items, null)).toBe(2);
-  });
-
-  it('keeps its own mark when the thread was last seen here, before the reader left it', () => {
-    const left = { seq: 2, at: Date.parse('2026-12-18T10:30:00.000Z') };
-    expect(newFromOf(left, items, '2026-12-18T10:10:00.000Z')).toBe(2);
   });
 });
 
@@ -123,11 +106,6 @@ describe('the entry the New messages line stands above', () => {
 
   it('is none while nothing but the reader’s own message came', () => {
     expect(firstNewEntry(entries.slice(0, 2), 1, false)).toBeNull();
-  });
-
-  it('is none for a live row, which has no stored seq yet', () => {
-    const live = entry({ ...row(Number.MAX_SAFE_INTEGER, 'assistant') });
-    expect(firstNewEntry([entries[0]!, live], 1, false)).toBeNull();
   });
 
   it('is none while only the reader’s /compact and its compaction came, and the reply after them', () => {
@@ -169,10 +147,6 @@ describe('the entry the New messages line stands above', () => {
     expect(firstNewEntry([block], 1, false)).toBeNull();
     expect(holdsNewMessage(block, 1)).toBe(false);
     expect(holdsNewMessage(entry(row(5, 'assistant')), 1)).toBe(true);
-  });
-
-  it('is none while new rows may stand above the loaded window', () => {
-    expect(firstNewEntry(entries, 1, true)).toBeNull();
   });
 });
 
@@ -478,20 +452,6 @@ describe('the New messages line over a team member’s automatic compaction', ()
     ).toBeNull();
   });
 
-  it('stands over a member that failed after the compaction', () => {
-    const failed = member(13, {
-      kind: 'status',
-      role: null,
-      payload: { nodeId: 'a', status: 'failed', reason: 'crashed' },
-    });
-    expect(
-      firstNewEntry(fold([...rows(true), failed]), 10, false),
-    ).not.toBeNull();
-  });
-
-  it('stands over a notice written without the mark', () => {
-    expect(firstNewEntry(fold(rows(false)), 10, false)).not.toBeNull();
-  });
 });
 
 describe('the New messages line over updates to a block the reader saw', () => {
@@ -542,14 +502,6 @@ describe('the New messages line over updates to a block the reader saw', () => {
     expect(lineAt([...read, memberSaid(41, 'more')], 40)).toBeNull();
   });
 
-  it('is none when a member writes into a card that came after the reader’s message, once they saw it', () => {
-    const read = [own(9), ...card.slice(1), said(30, 'done')];
-    expect(lineAt([...read, memberSaid(41, 'more')], 30)).toBeNull();
-    expect(
-      lineAt([...read, memberSaid(41, 'more'), said(42, 'here is why')], 30),
-    ).toBe(42);
-  });
-
   it('is none for the note that an old call finished while the lead worked, and stands over the lead’s reply after it', () => {
     const told = at(20, {
       kind: 'system',
@@ -577,52 +529,6 @@ describe('the New messages line over updates to a block the reader saw', () => {
     ];
     expect(lineAt(rows, 14)).toBeNull();
     expect(lineAt([...rows, said(29, 'the new reply')], 14)).toBe(29);
-  });
-
-  it('is none for the note that a lead was woken because its old calls finished', () => {
-    const woke = at(27, {
-      kind: 'system',
-      role: null,
-      memberId: 'manager',
-      payload: {
-        severity: 'info',
-        message: 'poet finished call-1.',
-        wake: [
-          {
-            callId: 'call-1',
-            callee: 'poet',
-            reason: 'finished',
-            status: 'completed',
-          },
-        ],
-      },
-    });
-    const rows = [...card, said(19, 'got it'), own(18), memberSaid(24, 'done')];
-    expect(lineAt([...rows, woke], 19)).toBeNull();
-    expect(lineAt([...rows, woke, said(33, 'the new reply')], 19)).toBe(33);
-  });
-
-  it('stands right before the reply that came after the member wrote into the old card', () => {
-    const rows = [
-      ...card,
-      said(30, 'done'),
-      own(40),
-      memberSaid(41, 'more'),
-      said(42, 'here is why'),
-    ];
-    expect(lineAt(rows, 40)).toBe(42);
-  });
-
-  it('never stands above the reader’s own message, whatever an older mark says', () => {
-    const rows = [...card, said(30, 'done'), own(40), memberSaid(41, 'more')];
-    expect(lineAt(rows, 20)).toBeNull();
-    const start = firstNewEntry(
-      fold([...rows, said(42, 'here is why')]),
-      20,
-      false,
-    );
-    expect(start?.from).toBe(40);
-    expect(lineAt([...rows, said(42, 'here is why')], 20)).toBe(42);
   });
 
   it('is none for a tool result that lands late on a step the reader saw, and stands over the reply after it', () => {

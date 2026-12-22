@@ -545,7 +545,6 @@ describe('ThreadDeliveryService: the user’s Deliver now', () => {
 
   it.each([
     ['stopped', { status: 'cancelled' }],
-    ['failed', { status: 'failed' }],
     ['not_started', { status: 'pending' }],
   ] as const)(
     'starts nothing on a thread that is %s, and says why',

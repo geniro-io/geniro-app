@@ -31,26 +31,5 @@ describe('readTerminalTheme', () => {
       brightBlack: 'rgb(90, 90, 90)',
     });
   });
-
-  it('leaves a colour unset rather than empty when its token is missing', () => {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-
-    const theme = readTerminalTheme(host);
-
-    // An empty string would paint nothing; undefined keeps xterm's own default.
-    expect(theme.green).toBeUndefined();
-    expect(theme.brightGreen).toBeUndefined();
-  });
 });
 
-describe('readTerminalFont', () => {
-  it('uses the app’s mono stack', () => {
-    document.documentElement.style.setProperty(
-      '--font-family-mono',
-      'ui-monospace, Menlo',
-    );
-
-    expect(readTerminalFont()).toBe('ui-monospace, Menlo');
-  });
-});

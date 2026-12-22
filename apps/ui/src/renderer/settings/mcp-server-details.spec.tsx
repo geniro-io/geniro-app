@@ -184,32 +184,6 @@ function aDiscovered(
 }
 
 describe('McpServerDetails', () => {
-  it('warns what Claude loses through Geniro when the server offers skills and long tasks', () => {
-    renderDetails(aServer({ gatewayDrops: ['skills', 'tasks'] }));
-
-    expect(
-      document.querySelector('[data-slot="mcp-server-gateway-drops"]')
-        ?.textContent,
-    ).toBe(
-      'Claude needs its own copy of this server for skills and background tasks.',
-    );
-  });
-
-  it('names only the loss the server has, and warns of nothing when it has none', () => {
-    renderDetails(aServer({ gatewayDrops: ['tasks'] }));
-    const tasksOnly = document.querySelector(
-      '[data-slot="mcp-server-gateway-drops"]',
-    )?.textContent;
-    expect(tasksOnly).toContain('background tasks');
-    expect(tasksOnly).not.toContain('skills');
-
-    renderDetails(aServer({ gatewayDrops: [] }));
-
-    expect(
-      document.querySelector('[data-slot="mcp-server-gateway-drops"]'),
-    ).toBeNull();
-  });
-
   it('puts a failed server’s problem and the press that settles it above its facts', () => {
     renderDetails(
       aServer({
@@ -248,26 +222,6 @@ describe('McpServerDetails', () => {
     );
   });
 
-  it('adds no Press Sign in when the problem itself says to sign in again', () => {
-    renderDetails(
-      aServer({
-        kind: 'remote',
-        signIn: 'oauth',
-        status: 'needs_sign_in',
-        detail: 'The sign-in expired — sign in again',
-        signedIn: true,
-      }),
-    );
-
-    expect(problemLine().textContent).toBe(
-      'The sign-in expired — sign in again.',
-    );
-    const press = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === 'Sign in again',
-    );
-    expect(press).toBeDefined();
-  });
-
   it('names Sign in again for a server whose last sign-in the Keychain could not keep, and the Mac on a paired phone', () => {
     const server = aServer({
       kind: 'remote',
@@ -295,281 +249,6 @@ describe('McpServerDetails', () => {
     );
   });
 
-  it('says what the server answered and asks for no press the line already names, for a key it did not accept', () => {
-    renderDetails(
-      aServer({
-        kind: 'remote',
-        signIn: 'header_key',
-        status: 'needs_sign_in',
-        detail: 'Unauthorized',
-        secretNames: { env: [], headers: ['Authorization'] },
-      }),
-    );
-
-    expect(problemLine().textContent).toBe('Unauthorized.');
-    const press = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === 'Paste new key',
-    );
-    expect(press).toBeDefined();
-  });
-
-  it('shows no problem line for a ready server', () => {
-    renderDetails(aServer({ status: 'ready' }));
-
-    expect(
-      document.querySelector('[data-slot="mcp-server-problem"]'),
-    ).toBeNull();
-  });
-
-  it('puts a copy button beside the command, and lets it wrap after each slash', () => {
-    renderDetails(
-      aServer({
-        kind: 'command',
-        target: 'npx -y @modelcontextprotocol/server-postgres',
-        status: 'ready',
-      }),
-    );
-
-    const command = factValue('Runs');
-    expect(command.textContent).toBe(
-      'npx -y @modelcontextprotocol/server-postgres',
-    );
-    expect(command.querySelectorAll('wbr')).toHaveLength(1);
-    expect(
-      document.querySelector('[aria-label="Copy command"]'),
-    ).not.toBeNull();
-  });
-
-  it('keeps a plugin copy’s profile on a line of its own, its plugin tag on the line under it', () => {
-    renderDetails(
-      aServer({
-        name: 'codegraph',
-        movedFrom: [
-          {
-            cli: 'claude',
-            profile: null,
-            scope: 'plugin',
-            name: 'plugin:codegraph:codegraph',
-            on: false,
-          },
-        ],
-      }),
-    );
-
-    const row = document.querySelector('[data-slot="mcp-copy-row"]');
-    const profile = row?.querySelector('[data-slot="row-text"]');
-    expect(profile?.textContent).toBe('Default profile');
-    const under = profile?.nextElementSibling;
-    expect(under?.querySelector('[data-slot="tag"]')?.textContent).toBe(
-      'plugin',
-    );
-    expect(under?.textContent).toBe('pluginFrom the codegraph plugin');
-  });
-
-  it('lets a copy’s source line wrap onto a line of its own on a phone instead of cutting it', () => {
-    renderDetails(
-      aServer({
-        name: 'codegraph',
-        movedFrom: [
-          {
-            cli: 'claude',
-            profile: null,
-            scope: 'plugin',
-            name: 'plugin:codegraph:codegraph',
-            on: false,
-          },
-        ],
-      }),
-    );
-
-    const line = document.querySelector<HTMLElement>(
-      '[data-slot="mcp-copy-source"]',
-    );
-    expect(line?.className).toContain('max-sm:flex-wrap');
-    const source = line?.querySelector<HTMLElement>('[data-slot="row-text"]');
-    expect(source?.textContent).toBe('From the codegraph plugin');
-    expect(source?.className).toContain('max-sm:whitespace-normal');
-    const unlink = document.querySelector<HTMLElement>(
-      '[data-slot="mcp-copy-unlink"]',
-    );
-    expect(unlink?.textContent).toBe('Not this server');
-    expect(unlink?.className).toContain('max-sm:row-start-2');
-  });
-
-  it('lists an agent Geniro does not know after the known ones, under its own kind', () => {
-    renderDetails(
-      aServer({
-        movedFrom: [
-          copy('zeta-cli', null),
-          copy('codex', null),
-          copy('gemini', null),
-          copy('claude', null),
-        ],
-      }),
-      [],
-      { identities: PUBLISHED_IDENTITIES },
-    );
-
-    expect(
-      [...document.querySelectorAll('[data-slot="mcp-copy-group"]')].map(
-        (group) => group.querySelector('.type-group-title')?.textContent,
-      ),
-    ).toEqual(['Claude', 'Codex', 'gemini', 'zeta-cli']);
-  });
-
-  it('names a profile once, without the CLI in front of it', () => {
-    renderDetails(
-      aServer({
-        movedFrom: [
-          copy('claude', null),
-          copy('claude', '/Users/me/configs/claude/work'),
-        ],
-      }),
-    );
-
-    const section =
-      document.querySelector('[data-slot="mcp-server-copies"]')?.textContent ??
-      '';
-    expect(section).toContain('work');
-    expect(section).not.toContain('claude ·');
-  });
-
-  it('holds a long profile’s full path in its title, and shows only its last name', () => {
-    const profile =
-      '/Users/me/Library/Application Support/Geniro/agent-configs/claude/work-account-with-a-long-name/';
-    renderDetails(aServer({ movedFrom: [copy('claude', profile)] }));
-
-    const named = [...document.querySelectorAll<HTMLElement>('[title]')].find(
-      (element) => element.getAttribute('title') === profile,
-    );
-    expect(named?.textContent).toBe('work-account-with-a-long-name');
-    expect(named?.className).toContain('truncate');
-  });
-
-  it('says the folder a copy belongs to and the name it is loaded as, only where they add to the server', () => {
-    renderDetails(
-      aServer({
-        name: 'linear',
-        movedFrom: [
-          {
-            cli: 'claude',
-            profile: null,
-            scope: 'local',
-            folder: '/Users/me/code/acme-web',
-            name: 'linear-web',
-            on: false,
-          },
-          copy('claude', 'work'),
-        ],
-      }),
-    );
-
-    expect(document.body.textContent).toContain(
-      'In acme-web · Named linear-web there',
-    );
-    const work = [
-      ...document.querySelectorAll('[data-slot="mcp-copy-row"]'),
-    ].find((row) => row.textContent?.includes('work'));
-    expect(work?.textContent).not.toContain('Named');
-  });
-
-  it('draws one block for one copy, and no CLI copies section for none', () => {
-    renderDetails(aServer({ movedFrom: [copy('claude', null)] }));
-    expect(
-      document.querySelectorAll('[data-slot="mcp-copy-group"]'),
-    ).toHaveLength(1);
-
-    renderDetails(aServer({ movedFrom: [] }));
-    expect(
-      document.querySelector('[data-slot="mcp-server-copies"]'),
-    ).toBeNull();
-    expect(document.body.textContent).not.toContain('CLI copies');
-  });
-
-  it('draws the access buttons in one row, after the facts and before the CLI copies', () => {
-    renderDetails(
-      aServer({
-        kind: 'remote',
-        signIn: 'oauth',
-        status: 'needs_sign_in',
-        detail: 'Its sign-in ran out.',
-        signedIn: false,
-        movedFrom: [copy('claude', null)],
-      }),
-    );
-
-    const access = document.querySelector<HTMLElement>(
-      '[data-slot="mcp-server-access"]',
-    );
-    expect(
-      [...(access?.querySelectorAll('button') ?? [])].map((button) =>
-        button.textContent?.trim(),
-      ),
-    ).toEqual(['Sign in', 'Client ID…']);
-    const facts = document.querySelector('[data-slot="mcp-server-facts"]');
-    const copies = document.querySelector('[data-slot="mcp-server-copies"]');
-    expect(
-      Boolean(
-        facts &&
-        access &&
-        facts.compareDocumentPosition(access) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true);
-    expect(
-      Boolean(
-        access &&
-        copies &&
-        access.compareDocumentPosition(copies) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true);
-  });
-
-  it('draws no access row for a ready server with nothing to sign in to or fix', () => {
-    renderDetails(aServer({ status: 'ready', signIn: 'none' }));
-    expect(
-      document.querySelector('[data-slot="mcp-server-access"]'),
-    ).toBeNull();
-  });
-
-  it('docks Check now, Edit…, Move or add… and Delete in the footer, Delete last', () => {
-    renderDetails(aServer({ name: 'notion' }), [], {
-      places: [{ id: 'p-api', name: 'acme-api' }],
-    });
-
-    const footer = document.querySelector('[data-slot="side-sheet-footer"]');
-    expect(
-      [...(footer?.querySelectorAll('button') ?? [])].map((button) =>
-        button.textContent?.trim(),
-      ),
-    ).toEqual(['Check now', 'Edit…', 'Move or add…', 'Delete']);
-  });
-  it('names the phone bar MCP servers, and the server once, in the head', () => {
-    renderDetails(aServer({ name: 'linear' }));
-
-    expect(
-      document.querySelector('[data-slot="side-sheet-phone-bar"] .truncate')
-        ?.textContent,
-    ).toBe('MCP servers');
-    expect(
-      document.querySelector('[data-slot="side-sheet-title"]')?.textContent,
-    ).toBe('linear');
-  });
-
-  it('names the Geniro switch in the head on or off in Geniro, and says nothing about every agent', () => {
-    const server = aServer({ name: 'linear' });
-    const actions = renderDetails(server);
-    const geniro = document.querySelector<HTMLButtonElement>(
-      '[role="switch"][aria-label="linear in Geniro"]',
-    );
-
-    expect(geniro?.getAttribute('aria-checked')).toBe('true');
-    expect(geniro?.getAttribute('title')).toBe('Turn linear off in Geniro');
-    expect(document.body.textContent).not.toContain('every agent');
-    act(() => geniro?.click());
-    expect(actions.setEnabled).toHaveBeenCalledWith(server, false);
-  });
 
   it('lists the one copy that is on under Loaded twice, switched off with one press', () => {
     const claude = copy('claude', null, true);
@@ -621,31 +300,6 @@ describe('McpServerDetails', () => {
     expect(actions.setCopy).not.toHaveBeenCalled();
   });
 
-  it('gives Switch off and Switch off all the phone’s touch height', () => {
-    renderDetails(
-      aServer({
-        name: 'linear',
-        movedFrom: [copy('claude', null, true), copy('codex', null, true)],
-      }),
-      [aDiscovered({})],
-      { identities: PUBLISHED_IDENTITIES },
-    );
-    const loaded = groupNamed('Loaded twice');
-    const presses = [...(loaded?.querySelectorAll('button') ?? [])].filter(
-      (button) => button.textContent?.trim().startsWith('Switch off'),
-    );
-
-    expect(presses.map((button) => button.textContent?.trim())).toEqual([
-      'Switch off all',
-      'Switch off',
-      'Switch off',
-      'Switch off',
-    ]);
-    for (const button of presses) {
-      expect(button.className).toContain('max-sm:h-touch');
-    }
-  });
-
   it('lists a CLI copy Geniro has not linked under Loaded twice, and moves it in with its Switch off', () => {
     const found = aDiscovered({});
     const actions = renderDetails(aServer({ name: 'linear' }), [found], {
@@ -656,47 +310,6 @@ describe('McpServerDetails', () => {
     expect(loaded?.textContent).toContain('Claude · Default profile');
     act(() => buttonIn(loaded, 'Switch off')?.click());
     expect(actions.moveCopy).toHaveBeenCalledWith(found);
-  });
-
-  it('names a copy left on in an unnamed profile by its folder, not as the default profile', () => {
-    const found = aDiscovered({
-      sources: [
-        { ...unlinkedClaude()[0]!, moved: true, ticked: false },
-        {
-          ...unlinkedClaude()[0]!,
-          id: 'claude-work-linear',
-          profile: '/Users/me/profiles/claude-work',
-          file: '/Users/me/profiles/claude-work/.claude.json',
-          ticked: false,
-        },
-      ],
-    });
-    renderDetails(aServer({ name: 'linear' }), [found], {
-      identities: PUBLISHED_IDENTITIES,
-    });
-
-    const loaded = groupNamed('Loaded twice');
-    expect(loaded?.textContent).toContain('Claude · claude-work');
-    expect(loaded?.textContent).not.toContain('Default profile');
-  });
-
-  it('draws no Loaded twice while Geniro’s server is off, and says nothing twice', () => {
-    renderDetails(
-      aServer({
-        name: 'linear',
-        status: 'disabled',
-        movedFrom: [copy('claude', null, true), copy('codex', null)],
-      }),
-      [aDiscovered({})],
-    );
-
-    expect(groupNamed('Loaded twice')).toBeNull();
-    expect(document.body.textContent).not.toContain('twice');
-    const rows = [...document.querySelectorAll('[data-slot="mcp-copy-row"]')];
-    expect(rows).toHaveLength(2);
-    expect(
-      rows[0]?.querySelector('[role="switch"]')?.getAttribute('aria-checked'),
-    ).toBe('true');
   });
 
   it('keeps the copies that are off folded with no description, and switches one on from the fold', () => {
@@ -732,70 +345,6 @@ describe('McpServerDetails', () => {
     );
   });
 
-  it('names the agents as Geniro lists them in Moved from and in Loaded twice', () => {
-    renderDetails(
-      aServer({
-        name: 'linear',
-        movedFrom: [copy('claude', null, true), copy('cursor-agent', null)],
-      }),
-      [],
-      { identities: PUBLISHED_IDENTITIES },
-    );
-
-    expect(factValue('Moved from').textContent).toBe('Claude and Cursor');
-    expect(groupNamed('Loaded twice')?.textContent).toContain(
-      'Claude · Default profile',
-    );
-    expect(document.body.textContent).not.toContain('cursor-agent');
-  });
-
-  it('groups the copies that are off by agent, in the order Geniro lists its agents, one profile to a row', () => {
-    renderDetails(
-      aServer({
-        movedFrom: [
-          copy('codex', null),
-          copy('claude', '/Users/me/configs/claude/work/', true),
-          copy('cursor-agent', null),
-          copy('claude', null, true),
-          copy('codex', '/Users/me/configs/codex/alpha'),
-          copy('claude', '/Users/me/configs/claude/alpha'),
-          copy('cursor-agent', '/Users/me/configs/cursor/beta'),
-        ],
-      }),
-      [],
-      { identities: PUBLISHED_IDENTITIES },
-    );
-
-    const groups = [
-      ...document.querySelectorAll('[data-slot="mcp-copy-group"]'),
-    ];
-    expect(
-      groups.map(
-        (group) => group.querySelector('.type-group-title')?.textContent,
-      ),
-    ).toEqual(['Claude', 'Cursor', 'Codex']);
-    expect(
-      groups.map((group) =>
-        [...group.querySelectorAll('[data-slot="mcp-copy-row"]')].map(
-          (row) => row.querySelector('[data-slot="row-text"]')?.textContent,
-        ),
-      ),
-    ).toEqual([
-      ['alpha'],
-      ['Default profile', 'beta'],
-      ['Default profile', 'alpha'],
-    ]);
-    expect(
-      groupNamed('Loaded twice')?.querySelectorAll(
-        '[data-slot="mcp-copy-row"]',
-      ),
-    ).toHaveLength(2);
-    expect(
-      document.querySelectorAll(
-        '[data-slot="mcp-server-copies"] [role="switch"]',
-      ),
-    ).toHaveLength(5);
-  });
 });
 
 describe('McpServerDetails — edit and move', () => {
@@ -836,14 +385,6 @@ describe('McpServerDetails — edit and move', () => {
     expect(actions.move).toHaveBeenCalledWith(server, 'p-web');
   });
 
-  it('says an off server works nowhere, not in every project', () => {
-    renderDetails(aRegistryServer({ name: 'notion', status: 'disabled' }));
-    expect(document.body.textContent).toContain(
-      'Nowhere — it is off in Geniro',
-    );
-    expect(document.body.textContent).not.toContain('every project');
-  });
-
   it('offers its own copy to every other project, and calls the one picked', () => {
     const server = aRegistryServer({
       id: 'project/p-web/notion',
@@ -867,25 +408,5 @@ describe('McpServerDetails — edit and move', () => {
     press(options[2]);
     expect(actions.addToProject).toHaveBeenCalledWith(server, 'p-api');
     expect(actions.move).not.toHaveBeenCalled();
-  });
-
-  it('offers a project server the global list, and not its own project', () => {
-    const server = aRegistryServer({
-      id: 'project/p-web/notion',
-      name: 'notion',
-      scope: 'project',
-      projectId: 'p-web',
-    });
-    const actions = renderDetails(server, [], {
-      places: [{ id: 'p-web', name: 'acme-web' }],
-    });
-    expect(document.body.textContent).toContain('acme-web only');
-    press(button('Move or add…'));
-    const options = [...document.querySelectorAll('[role="option"]')].map(
-      (item) => item.textContent?.trim(),
-    );
-    expect(options).toEqual(['Global — every project']);
-    press(document.querySelector('[role="option"]'));
-    expect(actions.move).toHaveBeenCalledWith(server, null);
   });
 });

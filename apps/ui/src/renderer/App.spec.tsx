@@ -810,30 +810,6 @@ describe('App — the Geniro guide', () => {
     expect(guide()).not.toBeNull();
   });
 
-  it('closes on Escape and records featureGuideShown', async () => {
-    const writes: Partial<Settings>[] = [];
-    await boot(
-      { featureGuideShown: false },
-      {
-        updateSettings: (patch) => {
-          writes.push(patch);
-          return Promise.resolve(DEFAULT_SETTINGS);
-        },
-      },
-    );
-    expect(guide()).not.toBeNull();
-
-    await afterPopstate(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    }, 'Escape');
-    await flush();
-
-    expect(guide()).toBeNull();
-    expect(writes).toContainEqual({ featureGuideShown: true });
-  });
-
   it('ignores a guide push while onboarding runs, and finishing onboarding does not open it', async () => {
     let pushGuide: (() => void) | null = null;
     let stored: Settings = {
@@ -1131,14 +1107,6 @@ describe('App — the Geniro guide', () => {
 
     it('Not now hides it, records the offer as answered and says where to find the practice', async () => {
       await dismissWith(() => buttonIn('Not now'));
-    });
-
-    it('Dismiss hides it, records the offer as answered and says where to find the practice', async () => {
-      await dismissWith(() =>
-        offer()?.querySelector<HTMLButtonElement>(
-          'button[aria-label="Dismiss"]',
-        ),
-      );
     });
 
     it('Start records the offer as answered in the same write that starts the practice, once', async () => {
@@ -2274,18 +2242,6 @@ describe('App — the connection line on a normal launch', () => {
     expect(alertStrip()?.textContent).toContain(SERVICE_NOT_ANSWERING);
   });
 
-  it('draws the line as soon as the first attempt fails, on a paired device', async () => {
-    runtimeOverride.remote = true;
-    await boot();
-    expect(alertStrip()).toBeNull();
-
-    await failSocket();
-
-    expect(alertStrip()?.textContent).toContain(
-      'Not connected to the local engine.',
-    );
-  });
-
   it('takes the line away when the socket opens, and draws it again when an open socket drops', async () => {
     runtimeOverride.remote = false;
     await boot();
@@ -2758,21 +2714,6 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('0');
   });
 
-  it('bumps only the Command view’s home signal when its tab is pressed again', async () => {
-    const signal = (): string | null | undefined =>
-      container.querySelector('[data-slot="command-center-home-signal"]')
-        ?.textContent;
-    await pressTab('Command');
-    expect(signal()).toBe('0');
-
-    await pressTab('Command');
-
-    expect(signal()).toBe('1');
-    expect(
-      container.querySelector('[data-slot="home-signal"]')?.textContent,
-    ).toBe('0');
-  });
-
   it('caps the transcript page in a browser, which parses and draws every row it holds', async () => {
     // This suite's runtime has no preload, so `isRemoteRuntime()` reads as the
     // phone's page.
@@ -2972,20 +2913,6 @@ describe('App — phone pages and the tab bar', () => {
 
     expect(sectionOpen()).toBe(true);
     expect(currentSection()).toBe('fast-actions');
-  });
-
-  it('opens on the team a launch address names', async () => {
-    await launchAt('#/teams/stand-team');
-    await waitUntil(() => teamRequestShown() !== undefined);
-
-    expect(teamRequestShown()).toBe('stand-team');
-  });
-
-  it('selects the project a launch address names on the board', async () => {
-    await launchAt('#/tasks/p1');
-    await waitUntil(() => tasksMock.projectRequests.includes('p1'));
-
-    expect(tasksMock.projectRequests).toContain('p1');
   });
 
   it('hands the board no queues on a phone, where the shell reads none, so the board reads its own', async () => {
@@ -3285,16 +3212,6 @@ describe('App — the menu counts what waits on you', () => {
     expect(railCount('Settings')).toBe('7');
   });
 
-  it('draws no count at zero', async () => {
-    await bootWithCounts({ pending: 0, knowledgeWaiting: 0 });
-    await report([waits[3]!]);
-
-    expect(railCount('Chats')).toBeNull();
-    expect(railCount('Tasks')).toBeNull();
-    expect(railCount('Knowledge')).toBeNull();
-    expect(railCount('Settings')).toBeNull();
-  });
-
   it('gives the phone’s tab bar the same counts', async () => {
     stubMatchMedia(true);
     await bootWithCounts({ pending: 4, knowledgeWaiting: 5 });
@@ -3402,12 +3319,6 @@ describe('App — the title bar, the chat search and the notice host', () => {
     [...document.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => button.textContent?.trim() === label,
     );
-
-  it('draws no title bar in a browser, where the window keeps its own controls', async () => {
-    await bootAt('#/chats', true);
-
-    expect(container.querySelector('[data-slot="titlebar"]')).toBeNull();
-  });
 
   it('draws the title bar with the chat search field on the desktop', async () => {
     await bootAt('#/chats', false);

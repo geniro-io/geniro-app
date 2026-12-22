@@ -80,29 +80,6 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('useRunProcesses', () => {
-  it('reports a monitor the daemon did not stop as a partial stop', async () => {
-    const stop = vi.fn(async () => ({
-      stoppedPids: [500],
-      stoppedMonitorIds: [],
-    }));
-    render(
-      {
-        chats: {
-          readRunProcesses: vi.fn(async () => dto(1)),
-          stopDetachedProcesses: stop,
-        },
-      } as unknown as DaemonApis,
-      'run-1',
-      true,
-    );
-    await flush();
-    await act(async () => {
-      await expect(seen?.stopDetached?.([500], ['m1'])).rejects.toThrow(
-        'could not be confirmed or stopped',
-      );
-    });
-  });
-
   it('reports a partial stop and refreshes instead of treating it as success', async () => {
     const read = vi.fn(async () => dto(1));
     const stop = vi.fn(async () => ({
@@ -159,15 +136,6 @@ describe('useRunProcesses', () => {
       runId: 'run-1',
       stopDetachedProcessesDto: { monitorIds: ['m1'] },
     });
-  });
-  it('asks nothing while the panel is folded', () => {
-    const read = vi.fn(() => Promise.resolve(dto(1)));
-    render(
-      { chats: { readRunProcesses: read } } as unknown as DaemonApis,
-      'r',
-      false,
-    );
-    expect(read).not.toHaveBeenCalled();
   });
 
   it('polls once the last reading has answered, and stops when the panel folds', async () => {

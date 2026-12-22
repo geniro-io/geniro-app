@@ -199,14 +199,6 @@ describe('ArtifactsController', () => {
     expect(written.headers['cache-control']).toBe('no-store');
   });
 
-  it('asks the service for the version the query names', () => {
-    const { controller, reply, pageFor } = setup('<p>x</p>');
-
-    controller.page('run-1', 'plan', KEY, '4', undefined, reply);
-
-    expect(pageFor).toHaveBeenCalledWith('run-1', 'plan', 4, KEY);
-  });
-
   it('reads an omitted version as the first one', () => {
     const { controller, reply, pageFor } = setup('<p>x</p>');
 

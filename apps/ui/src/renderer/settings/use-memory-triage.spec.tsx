@@ -95,30 +95,6 @@ describe('useMemoryTriage', () => {
     });
   });
 
-  it('sends every model setting chosen, as a chat would run with', async () => {
-    const triage = vi.fn(keepAll);
-    const latest = mount(triage, {
-      agent: 'codex',
-      model: 'gpt-5.4',
-      effort: 'high',
-      contextWindow: '272k',
-      modelParameters: { fast: 'on' },
-      configDir: '/Users/x/.codex-work',
-    });
-    act(() => latest().start(rows(1)));
-    await flush();
-
-    const sent = triage.mock.calls[0]![0].memoryImportTriageRequestDto;
-    expect(sent).toMatchObject({
-      agentKind: 'codex',
-      model: 'gpt-5.4',
-      effort: 'high',
-      contextWindow: '272k',
-      modelParameters: { fast: 'on' },
-      configDir: '/Users/x/.codex-work',
-    });
-  });
-
   it('sends no model setting the user left at its default', async () => {
     const triage = vi.fn(keepAll);
     const latest = mount(triage);

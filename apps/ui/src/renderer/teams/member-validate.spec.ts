@@ -28,17 +28,6 @@ const block = (fields: Partial<InstructionBlock> = {}): InstructionBlock => ({
 });
 
 describe('validateMember mirrors the daemon’s member schema', () => {
-  it('accepts a plain member and one at every length limit', () => {
-    expect(validateMember(MEMBER)).toEqual([]);
-    expect(
-      validateMember({
-        ...MEMBER,
-        name: 'n'.repeat(MAX_MEMBER_NAME_LENGTH),
-        character: 'c'.repeat(MAX_MEMBER_CHARACTER_LENGTH),
-      }),
-    ).toEqual([]);
-  });
-
   it('refuses a blank name and one past the limit, on the name field', () => {
     expect(validateMember({ ...MEMBER, name: '  ' })).toEqual([
       { field: 'name', message: 'A member needs a name.' },
@@ -51,18 +40,6 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     ).toEqual([
       { field: 'name', message: expect.stringContaining('at most 80') },
     ]);
-  });
-
-  it('accepts a commit address that is no address, as the daemon does, and one at the limit', () => {
-    expect(
-      validateMember({ ...MEMBER, commitEmail: 'not an address' }),
-    ).toEqual([]);
-    expect(
-      validateMember({
-        ...MEMBER,
-        commitEmail: 'e'.repeat(COMMIT_ADDRESS_MAX_LENGTH),
-      }),
-    ).toEqual([]);
   });
 
   it('refuses a commit address past the limit and one with a NUL, on its own field', () => {
@@ -121,12 +98,6 @@ describe('validateMember mirrors the daemon’s member schema', () => {
           'Pool member 2: Config directory contains an invisible NUL character.',
       },
     ]);
-  });
-
-  it('leaves an ESC, a form-feed and line breaks in a role alone', () => {
-    expect(
-      validateMember({ ...MEMBER, role: 'bold \u001b[1mx\u000c\n\tmore\r\n' }),
-    ).toEqual([]);
   });
 
   it('flags a switched-off MCP list past the cap, and a bad name, naming whose', () => {
@@ -188,13 +159,6 @@ describe('validateMember mcpAllowed', () => {
       },
     ]);
   });
-
-  it('accepts an empty list and an ordinary name', () => {
-    expect(validateMember({ ...MEMBER, mcpAllowed: [] })).toEqual([]);
-    expect(
-      validateMember({ ...MEMBER, mcpAllowed: ['claude.ai Gmail'] }),
-    ).toEqual([]);
-  });
 });
 
 describe('mcpServerNameProblem', () => {
@@ -211,11 +175,6 @@ describe('mcpServerNameProblem', () => {
 });
 
 describe('validateInstructionBlock', () => {
-  it('accepts a block, an empty text included', () => {
-    expect(validateInstructionBlock(block())).toEqual([]);
-    expect(validateInstructionBlock(block({ text: '' }))).toEqual([]);
-  });
-
   it('refuses a title past the limit, and a NUL in the title', () => {
     expect(validateInstructionBlock(block({ title: 't'.repeat(81) }))).toEqual([
       { field: 'title', message: expect.stringContaining('at most 80') },

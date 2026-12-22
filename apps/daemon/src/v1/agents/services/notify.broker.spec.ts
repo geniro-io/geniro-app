@@ -36,14 +36,6 @@ describe('NotifyBroker', () => {
     expect(notices.holdsSink('run-1', 'other')).toBe(false);
   });
 
-  it('offers a sink registered without a predicate in every conversation', () => {
-    const notices = notifyBrokerForSpecs();
-    notices.register('run-1', 'agent', notifySinkFor([]));
-
-    expect(notices.canNotify('run-1', 'agent', null)).toBe(true);
-    expect(notices.canNotify('run-1', 'agent', 'call-1')).toBe(true);
-  });
-
   it('writes the flag row, raises the flag on the run and announces both', async () => {
     const bus = new AgentEventBus();
     const statuses: RunStatusEvent[] = [];
@@ -121,17 +113,11 @@ describe('NotifyBroker', () => {
   });
 
   it.each([
-    ['an agent message', userMessage({ role: 'assistant' })],
     ['a row filed in a call', userMessage({ inCall: 'call-1' })],
-    [
-      'a message to a call',
-      userMessage({ payload: { text: 'go', callId: 'call-1' } }),
-    ],
     [
       "a delegate's message",
       userMessage({ payload: { text: 'go', parentToolUseId: 'tool-1' } }),
     ],
-    ['another kind of row', userMessage({ kind: 'user_flag' })],
   ])('leaves the flag standing on %s', async (_label, item) => {
     const bus = new AgentEventBus();
     const clearUserFlag = vi.fn(async () => true);

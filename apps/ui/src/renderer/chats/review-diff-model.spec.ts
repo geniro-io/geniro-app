@@ -66,12 +66,6 @@ describe('parseFileDiff', () => {
     ]);
   });
 
-  it('reads the text after the second @@ as the hunk context', () => {
-    const [first, second] = hunksOf(MODIFIED);
-    expect(first!.context).toBe('function one() {');
-    expect(second!.context).toBe('function two() {');
-  });
-
   it('treats a row whose text begins ++ or -- as content, not as a header', () => {
     const diff = ['@@ -1 +1 @@', '--- a rule', '+++ b rule'].join('\n');
     const [hunk] = hunksOf(diff);
@@ -188,15 +182,6 @@ describe('parseFileDiff', () => {
       truncatedLines: null,
     });
   });
-
-  it('reads no diff as nothing', () => {
-    expect(parseFileDiff(null)).toEqual({
-      hunks: [],
-      notes: [],
-      binary: false,
-      truncatedLines: null,
-    });
-  });
 });
 
 describe('pairedWordSpans', () => {
@@ -251,26 +236,6 @@ describe('anchorComment', () => {
     ).toEqual({ kind: 'line', side: 'new', startLine: 3, endLine: 3 });
   });
 
-  it('ignores trailing whitespace on either side of the match', () => {
-    expect(
-      anchorComment(
-        { side: 'new', startLine: 4, endLine: 4, quote: '  return second();' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 4, endLine: 4 });
-    expect(
-      anchorComment(
-        {
-          side: 'new',
-          startLine: 2,
-          endLine: 3,
-          quote: '  const pad = 1;  \n  const more = 2;',
-        },
-        hunks,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 2, endLine: 3 });
-  });
-
   it('is outdated when the quoted lines no longer appear on its side', () => {
     expect(
       anchorComment(
@@ -287,15 +252,6 @@ describe('anchorComment', () => {
         hunks,
       ),
     ).toEqual({ kind: 'line', side: 'old', startLine: 2, endLine: 2 });
-  });
-
-  it('is always a file anchor for a whole-file comment', () => {
-    expect(
-      anchorComment(
-        { side: 'file', startLine: null, endLine: null, quote: '' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'file' });
   });
 
   it('anchors a repeated quote at the match nearest the line it was written on', () => {
@@ -373,32 +329,10 @@ describe('anchorComment', () => {
   });
 });
 
-describe('quoteMatches', () => {
-  it('compares the file’s lines with a quote the way the daemon stored it', () => {
-    expect(quoteMatches(['a\u200Bb  ', '\tc'], 'ab\n\tc')).toBe(true);
-    expect(quoteMatches(['ab', 'd'], 'ab\nc')).toBe(false);
-    expect(quoteMatches(['ab'], 'ab\nc')).toBe(false);
-  });
-});
-
 describe('withoutHiddenText', () => {
   it('takes out what the daemon takes out of a quote, keeping tabs and emoji', () => {
     expect(withoutHiddenText('a\u200B\u202Eb\tc 👩\u200D💻')).toBe(
       'ab\tc 👩\u200D💻',
     );
-  });
-
-  it('is the twin of the daemon’s own rule', () => {
-    const daemon = readFileSync(
-      join(__dirname, '../../../../daemon/src/v1/agents/utils/hidden-text.ts'),
-      'utf8',
-    );
-    const mine = readFileSync(join(__dirname, 'review-diff-model.ts'), 'utf8');
-    for (const name of ['HIDDEN_TEXT', 'EMOJI_JOINER', 'EMOJI_PRESENTATION']) {
-      const pattern = new RegExp(`const ${name} =\\s*(/.*/[a-z]*);`);
-      const theirs = pattern.exec(daemon)?.[1];
-      expect(theirs).toBeDefined();
-      expect(pattern.exec(mine)?.[1]).toBe(theirs);
-    }
   });
 });

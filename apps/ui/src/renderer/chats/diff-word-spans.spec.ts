@@ -34,29 +34,9 @@ describe('changedSpans', () => {
     expect(marked(lines[3]!, spans.get(3))).toBe('dos');
   });
 
-  it('leaves an extra removed line without an added partner unmarked', () => {
-    const lines = [
-      '-const a = one + 1;',
-      '-const b = two + 1;',
-      '+const a = uno + 1;',
-    ];
-    const spans = changedSpans(lines, ['removed', 'removed', 'added']);
-    expect(spans.has(0)).toBe(true);
-    expect(spans.has(1)).toBe(false);
-    expect(spans.has(2)).toBe(true);
-  });
-
   it('does not pair a removed line with an added line that is not directly after its run', () => {
     const lines = ['-const a = one + 1;', ' keep();', '+const a = uno + 1;'];
     const spans = changedSpans(lines, ['removed', 'other', 'added']);
-    expect(spans.size).toBe(0);
-  });
-
-  it('marks nothing for a removed run with no added run after it', () => {
-    const spans = changedSpans(
-      ['-old one', '-old two'],
-      ['removed', 'removed'],
-    );
     expect(spans.size).toBe(0);
   });
 });

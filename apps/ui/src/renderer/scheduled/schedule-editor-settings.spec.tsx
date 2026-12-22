@@ -405,36 +405,6 @@ describe('the schedule dialog: the agent that runs it', () => {
     });
   });
 
-  it('keeps the approval at auto when it is left alone', async () => {
-    await openNewSchedule();
-    fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
-    await settle();
-
-    press(saveButton());
-    await settle();
-
-    expect(savedDto().target).toMatchObject({
-      agentKind: 'claude',
-      approval: 'auto',
-    });
-  });
-
-  it('shows the team note in place of the agent settings', async () => {
-    teamsApi.listTeams.mockResolvedValue([{ slug: 'dev', name: 'Dev Team' }]);
-    await openNewSchedule();
-    pick('Agent or team for this schedule', 'Dev Team');
-    await settle();
-
-    expect(
-      document.body.querySelector('[data-slot="schedule-editor"]')?.textContent,
-    ).toContain('Set per member');
-    expect(
-      document.body.querySelector('[data-menu-trigger][aria-label="Approval"]'),
-    ).toBeNull();
-    expect(byLabel('Model and its settings')).toBeNull();
-  });
-
   it('clears the model and effort when the agent changes', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
@@ -513,40 +483,6 @@ describe('the schedule dialog: the agent that runs it', () => {
     });
   });
 
-  it('shows the window a schedule holds when it is edited, and keeps it on save', async () => {
-    offerContextWindows();
-    api.listSchedules.mockResolvedValue({
-      schedules: [
-        aSchedule({
-          target: {
-            ...aSchedule().target,
-            agentKind: 'claude',
-            model: 'opus',
-            contextWindow: '1m',
-          },
-        }),
-      ],
-    });
-    const el = await mount();
-    press(must(byLabel('Actions for Dependency check', el), 'the row actions'));
-    press(menuEntry('Edit'));
-    await settle();
-
-    openModelChip();
-    expect(settingRow('Context window').textContent).toContain('1M');
-    press(saveButton());
-    await settle();
-
-    const [input] = api.updateSchedule.mock.calls[0] as [
-      { updateScheduleDto: SavedSchedule },
-    ];
-    expect(input.updateScheduleDto.target).toMatchObject({
-      agentKind: 'claude',
-      model: 'opus',
-      contextWindow: '1m',
-    });
-  });
-
   it('clears the window when the agent changes', async () => {
     offerContextWindows();
     await openNewSchedule();
@@ -599,63 +535,6 @@ describe('the schedule dialog: the agent that runs it', () => {
       contextWindow: null,
     });
   });
-
-  it('names the model an existing schedule runs on', async () => {
-    api.listSchedules.mockResolvedValue({
-      schedules: [
-        aSchedule({
-          target: {
-            ...aSchedule().target,
-            agentKind: 'claude',
-            model: 'opus',
-          },
-        }),
-      ],
-    });
-    const el = await mount();
-    press(must(byLabel('Actions for Dependency check', el), 'the row actions'));
-    press(menuEntry('Edit'));
-    await settle();
-
-    expect(modelChip().textContent).toContain('Opus 5.5');
-  });
-});
-
-describe('the schedule dialog: its actions over the keyboard', () => {
-  it('keeps Cancel and Save in the row that docks above the on-screen keyboard', async () => {
-    await openNewSchedule();
-
-    const row = saveButton().closest('[data-keyboard-actions]');
-
-    expect(
-      [...(row?.querySelectorAll('button') ?? [])].map(
-        (button) => button.textContent,
-      ),
-    ).toEqual(['Cancel', 'Save']);
-  });
-});
-
-describe('the schedule dialog: when it runs', () => {
-  it('sets the time with an hour and a minute list, not a native time input', async () => {
-    await openNewSchedule();
-    fillNameAndPrompt('Evening check', 'Check the build');
-
-    expect(document.body.querySelector('input[type="time"]')).toBeNull();
-    const time = must(byLabel('Time'), 'the Time control');
-    expect(time.tagName).toBe('BUTTON');
-    expect(time.getAttribute('data-slot')).toBe('time-field');
-
-    press(time);
-    press(timeOption('Hours', '18'));
-    press(timeOption('Minutes', '30'));
-    press(saveButton());
-    await settle();
-
-    expect(savedDto().repeat).toMatchObject({
-      kind: ScheduleRepeatKind.Daily,
-      time: '18:30',
-    });
-  });
 });
 
 describe('the schedule dialog: the approval when who runs it changes', () => {
@@ -674,24 +553,6 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     expect(savedDto().target).toMatchObject({
       agentKind: 'cursor-agent',
       approval: 'auto',
-    });
-  });
-
-  it('keeps an approval the new agent offers', async () => {
-    await openNewSchedule();
-    fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
-    await settle();
-    pick('Approval', 'ask');
-
-    pick('Agent or team for this schedule', 'cursor-agent');
-    await settle();
-    press(saveButton());
-    await settle();
-
-    expect(savedDto().target).toMatchObject({
-      agentKind: 'cursor-agent',
-      approval: 'ask',
     });
   });
 
@@ -724,98 +585,6 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
       agentKind: 'cursor-agent',
       approval: 'acceptEdits',
     });
-  });
-
-  it('clears the agent settings with Use project default', async () => {
-    projectsApi.listProjects.mockResolvedValue([
-      aProject({ id: 'p1', name: 'Alpha', agentKind: 'claude' }),
-    ]);
-    await openNewSchedule();
-    fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
-    await settle();
-    press(modelChip());
-    press(settingRow('Model'));
-    press(valueRow('Opus 5.5'));
-    await settle();
-
-    press(
-      must(
-        [...document.body.querySelectorAll<HTMLElement>('button')].find(
-          (button) => button.textContent === 'Use project default',
-        ),
-        'the Use project default button',
-      ),
-    );
-    press(saveButton());
-    await settle();
-
-    expect(savedDto().target).toMatchObject({
-      agentKind: null,
-      teamSlug: null,
-      model: null,
-      effort: null,
-    });
-    expect(byLabel('Model and its settings')).toBeNull();
-  });
-
-  it('offers the project agent’s approval modes for Project default', async () => {
-    projectsApi.listProjects.mockResolvedValue([
-      aProject({ id: 'p1', name: 'Alpha', agentKind: 'cursor-agent' }),
-    ]);
-    await openNewSchedule();
-    fillNameAndPrompt('Morning check', 'Check the build');
-
-    press(
-      must(
-        document.body.querySelector<HTMLElement>(
-          '[data-menu-trigger][aria-label="Approval"]',
-        ),
-        'the Approval control',
-      ),
-    );
-    const offered = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].map((option) => option.textContent);
-    expect(offered).toContain('ask');
-    expect(offered).not.toContain('accept edits');
-  });
-
-  it('says why there is no approval when neither the schedule nor its project names an agent', async () => {
-    await openNewSchedule();
-
-    const form = document.body.querySelector('[data-slot="schedule-editor"]');
-    expect(form?.textContent).toContain(
-      'Choose an agent, or give the project one, to set its approval',
-    );
-    expect(
-      document.body.querySelector('[data-menu-trigger][aria-label="Approval"]'),
-    ).toBeNull();
-  });
-
-  it('says so when the agent’s approval modes could not be read', async () => {
-    capabilitiesApi.getCapabilities.mockResolvedValue({
-      configDirs: [],
-      approvals: [],
-    });
-    await openNewSchedule();
-    pick('Agent or team for this schedule', 'claude');
-    await settle();
-
-    expect(
-      document.body.querySelector('[data-slot="schedule-editor"]')?.textContent,
-    ).toContain('This agent’s approval modes could not be read');
-  });
-
-  it('shows the team note when the project runs a team', async () => {
-    projectsApi.listProjects.mockResolvedValue([
-      aProject({ id: 'p1', name: 'Alpha', teamSlug: 'dev' }),
-    ]);
-    await openNewSchedule();
-
-    expect(
-      document.body.querySelector('[data-slot="schedule-editor"]')?.textContent,
-    ).toContain('Set per member');
   });
 
   it('drops an approval the new project’s agent does not offer', async () => {

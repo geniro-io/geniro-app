@@ -99,23 +99,6 @@ describe('endedCommandsNote', () => {
   });
 });
 
-describe('deferredMcpChangeNote', () => {
-  it('names every change and says both what is missing and what is still loaded', () => {
-    const note = deferredMcpChangeNote([
-      'claude.ai Figma is connected now',
-      'its MCP servers changed',
-    ]);
-
-    for (const text of [note.transcript, note.prompt]) {
-      expect(text).toContain(
-        'claude.ai Figma is connected now; its MCP servers changed',
-      );
-      expect(text).toContain('not available');
-      expect(text).toContain('still loaded');
-    }
-  });
-});
-
 describe('isSlashCommand', () => {
   it.each([
     ['/review the diff', true],

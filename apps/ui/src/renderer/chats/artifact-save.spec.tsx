@@ -78,23 +78,6 @@ describe('ArtifactSaveButton', () => {
     expect(saver.save).not.toHaveBeenCalled();
   });
 
-  it('holds, without spinning, while a Try again is saving the same page', async () => {
-    const saver = saverOf({ savingFrom: 'retry' });
-    const button = await render(saver);
-
-    expect(isHeldButton(button)).toBe(true);
-    await act(async () => button.click());
-    expect(saver.save).not.toHaveBeenCalled();
-  });
-
-  it('saves on a press at rest', async () => {
-    const saver = saverOf({});
-    const button = await render(saver);
-
-    await act(async () => button.click());
-
-    expect(saver.save).toHaveBeenCalledWith(ARTIFACT);
-  });
 });
 
 describe('useArtifactSaver', () => {

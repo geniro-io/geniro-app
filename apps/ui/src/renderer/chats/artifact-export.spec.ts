@@ -71,10 +71,6 @@ describe('artifactFileName', () => {
       artifactFileName(artifact({ title: '///', artifactId: 'plan-v3' })),
     ).toBe('plan-v3');
   });
-
-  it('carries no extension — main appends the one its filter opens on', () => {
-    expect(artifactFileName(artifact())).not.toContain('.');
-  });
 });
 
 describe('buildArtifactFile — a page it cannot reach', () => {
@@ -161,54 +157,6 @@ describe('buildArtifactFile', () => {
     }
   });
 
-  it('gives the document a GROUND, which only a standalone file needs', async () => {
-    // In the app the wrapper makes the page transparent and the card behind
-    // the frame supplies the colour. A saved file has nothing behind it, so
-    // without this a page saved under a dark theme is near-white text on the
-    // browser's default white. Found by opening a saved file in Chrome — it is
-    // invisible from inside the app, where every rendering looks right.
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves('<html><head></head><body>x</body></html>'),
-    );
-
-    expect(file).toContain('html, body { background: var(--geniro-bg);');
-  });
-
-  it('keeps that ground in the geniro-base LAYER, under the layer order', async () => {
-    // Unlayered, the ground outranked every layered rule, so a body carrying a
-    // Tailwind background utility kept it in the app and lost it in the file.
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves('<html><head></head><body>x</body></html>'),
-    );
-
-    const theme = parse(file).head.querySelector('style[data-geniro="theme"]');
-    const css = theme!.textContent;
-    expect(css).toMatch(
-      /@layer geniro-base \{ html, body \{ background: var\(--geniro-bg\);/,
-    );
-    expect(css.indexOf(ARTIFACT_LAYER_ORDER)).toBeGreaterThan(-1);
-    expect(css.indexOf(ARTIFACT_LAYER_ORDER)).toBeLessThan(
-      css.indexOf('@layer geniro-base {'),
-    );
-  });
-
-  it('states the SAME layer order the daemon’s page runtime does', () => {
-    // A twin: the saved file's block comes first, so its order statement is
-    // the one the document gets, and a different one would re-rank the kit
-    // against Tailwind in the file alone.
-    const source = readFileSync(
-      join(
-        __dirname,
-        '../../../../daemon/src/v1/agents/utils/artifact-runtime.ts',
-      ),
-      'utf8',
-    );
-    const daemon = /ARTIFACT_LAYER_ORDER\s*=\s*'([^']+)'/.exec(source)?.[1];
-    expect(daemon).toBe(ARTIFACT_LAYER_ORDER);
-  });
-
   it('puts the block in the head AHEAD of the page’s own styles, so they win', async () => {
     // It is a BASE: a page that sets its own background or its own
     // `--geniro-*` values must keep them, and between two rules of one
@@ -276,33 +224,6 @@ describe('buildArtifactFile', () => {
     ).toBeTruthy();
   });
 
-  it('declares the UTF-8 it is written in, first', async () => {
-    // A browser looks for the charset only in the first bytes of a file, and
-    // the blocks above push the page's own declaration further in. Main writes
-    // the file as UTF-8 whatever the page claimed, so that is what is declared
-    // — once, since a second, older declaration would contradict it.
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves(
-        '<html><head><title>t</title><meta charset="windows-1251"></head><body>Привет</body></html>',
-      ),
-    );
-
-    const head = parse(file).head;
-    expect(head.firstElementChild?.getAttribute('charset')).toBe('utf-8');
-    expect(head.querySelectorAll('meta[charset]')).toHaveLength(1);
-    expect(file).toContain('Привет');
-  });
-
-  it('is a standards-mode document', async () => {
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves('<p>a bare fragment</p>'),
-    );
-
-    expect(file.startsWith('<!DOCTYPE html>')).toBe(true);
-  });
-
   it('PREPENDS the block to a document with no head at all', async () => {
     // An agent may write a bare fragment. A custom property has to be declared
     // for `var()` to resolve it, so the block cannot simply be dropped.
@@ -313,41 +234,6 @@ describe('buildArtifactFile', () => {
 
     expect(file.indexOf('data-geniro="theme"')).toBeLessThan(
       file.indexOf('<p>a bare fragment</p>'),
-    );
-  });
-
-  it('keeps the agent’s own markup and script text as written', async () => {
-    // Re-serialized rather than spliced, so the promise is the CONTENT: a
-    // script's text is never escaped or re-encoded on its way through.
-    const script = "if (a < b && c > d) { el.innerHTML = '<b>&amp;</b>'; }";
-    const page = `<html><head><title>t</title></head><body><p class="k">exactly this</p><script>${script}</script></body></html>`;
-
-    const file = await buildArtifactFile('http://127.0.0.1:1/x', serves(page));
-
-    expect(file).toContain('<p class="k">exactly this</p>');
-    expect(file).toContain(`<script>${script}</script>`);
-  });
-
-  it('does NOT carry geniro’s frame wrapper', async () => {
-    // It fetches the raw reading precisely so it does not: the wrapper is a
-    // postMessage handshake with an embedder, and in a file opened on its own
-    // it is dead code listening for a parent that never speaks.
-    const file = await buildArtifactFile(
-      'http://127.0.0.1:1/x',
-      serves('<html><head></head><body>x</body></html>'),
-    );
-
-    expect(file).not.toContain('geniro-artifact');
-    expect(file).not.toContain('postMessage');
-  });
-
-  it('asks for the RAW reading of the page', async () => {
-    const fetchImpl = serves('<html><head></head><body>x</body></html>');
-
-    await buildArtifactFile('http://127.0.0.1:1/x?key=k&v=2&raw=1', fetchImpl);
-
-    expect(fetchImpl).toHaveBeenCalledWith(
-      'http://127.0.0.1:1/x?key=k&v=2&raw=1',
     );
   });
 

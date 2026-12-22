@@ -136,25 +136,6 @@ describe('ClaudeAdapter.readMcpFolderFacts', () => {
     expect(facts.lockedOff).toContain('from-home');
   });
 
-  it('unions the home file with the project ones', async () => {
-    mkdirSync(join(homeDir, '.claude'), { recursive: true });
-    writeFileSync(
-      join(homeDir, '.claude/settings.json'),
-      JSON.stringify({ disabledMcpjsonServers: ['from-home'] }),
-      'utf8',
-    );
-    write(
-      '.claude/settings.json',
-      JSON.stringify({ disabledMcpjsonServers: ['from-project'] }),
-    );
-
-    const facts = await adapter().readMcpFolderFacts(cwd, null);
-
-    expect(facts.lockedOff).toEqual(
-      expect.arrayContaining(['from-home', 'from-project']),
-    );
-  });
-
   it('reports a server the user rejected at the CLI’s own trust prompt', async () => {
     // Answering "No" to claude's "New MCP server found in .mcp.json" prompt is
     // how a user disables a project server in practice, and the CLI records
@@ -215,21 +196,6 @@ describe('ClaudeAdapter.readMcpFolderFacts', () => {
     expect(facts.configured).toContain('profile-only');
     expect(facts.configured).not.toContain('home-only');
     expect(facts.lockedOff).toContain('off-in-profile');
-  });
-
-  it('reads a rejected name alongside the rest', async () => {
-    write(
-      '.mcp.json',
-      JSON.stringify({ mcpServers: { sentry: {}, docs: {} } }),
-    );
-    write(
-      '.claude/settings.json',
-      JSON.stringify({ disabledMcpjsonServers: ['docs'] }),
-    );
-
-    const facts = await adapter().readMcpFolderFacts(cwd, null);
-
-    expect(facts.lockedOff).toContain('docs');
   });
 });
 

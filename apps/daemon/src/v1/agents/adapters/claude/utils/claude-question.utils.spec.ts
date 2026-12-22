@@ -194,13 +194,6 @@ describe('claude question projections', () => {
     });
   });
 
-  it('every answer reaches the CLI on `response`, a lone question included', () => {
-    // A Code Mode script reads `response` on every card.
-    for (const input of [{ questions: [INPUT.questions[0]] }, INPUT]) {
-      expect(withResponse(input, 'Blue')).toMatchObject({ response: 'Blue' });
-    }
-  });
-
   it('a malformed lone-question payload still carries the answer somewhere', () => {
     // The card drops an entry with no question text, so this reads as ZERO
     // questions — the answer must not vanish with them.

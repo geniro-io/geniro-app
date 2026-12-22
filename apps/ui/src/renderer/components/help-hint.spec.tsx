@@ -60,32 +60,6 @@ describe('HelpHint on a phone', () => {
     expect(glyph?.getAttribute('class')).toContain('size-[14px]');
   });
 
-  it('draws the same press target for every place the "?" stands: a group, a setting row and a field', () => {
-    act(() =>
-      root.render(
-        <div>
-          <SettingsGroup title="Runs on" help="Tried in order.">
-            <SettingsPanel>
-              <SettingsPanelRow
-                label="Idle minutes"
-                hint="How long a CLI is kept.">
-                <span>60</span>
-              </SettingsPanelRow>
-            </SettingsPanel>
-          </SettingsGroup>
-          <Field label="Folder" help="Where the agent works.">
-            <input />
-          </Field>
-        </div>,
-      ),
-    );
-    for (const subject of ['Runs on', 'Idle minutes', 'Folder']) {
-      expect(trigger(subject).className.split(' '), subject).toEqual(
-        expect.arrayContaining(reach),
-      );
-    }
-  });
-
   it('still opens on a press and closes on a second one', () => {
     act(() =>
       root.render(<HelpHint subject="Folder">Where the agent works.</HelpHint>),

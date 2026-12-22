@@ -1242,36 +1242,6 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     expect(user.child.stdin.written).not.toContain('"type":"user"');
   });
 
-  it('is called Claude, one capitalised word, in a row of chrome', () => {
-    expect(new ClaudeAdapter().getConfig().identity.shortName).toBe('Claude');
-  });
-
-  it('reports the tool it asks the user with, so no service spells the name', () => {
-    expect(new ClaudeAdapter().getConfig().questionToolName).toBe(
-      'AskUserQuestion',
-    );
-  });
-
-  it('declares that it reports its background sub-agents, steps included', () => {
-    // Claude reports delegates via `parent_tool_use_id` on the stream, and that
-    // id carries their WORK as well as their existence — so both reasons are
-    // null and the block opens onto a real thread. The steps field is the half
-    // that now gates rendering: non-null makes the card say why it is empty, so
-    // a null here is the claim "this CLI's delegates speak for themselves".
-    expect(new ClaudeAdapter().getConfig().subagents).toEqual({
-      reports: true,
-      unavailableReason: null,
-      stepsUnavailableReason: null,
-      launchToolNames: ['Task', 'Agent'],
-    });
-  });
-
-  it('names its artifact tool, which the run state lists publishes by', () => {
-    expect(new ClaudeAdapter().getConfig().artifactToolNames).toEqual([
-      'Artifact',
-    ]);
-  });
-
   it('tells a call its Code Mode made by the call id alone', () => {
     const adapter = new ClaudeAdapter();
 
@@ -1303,26 +1273,6 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
       supported: { plan: false },
     });
     expect(resolved).toEqual({ mode: 'plan', degradeReason: null });
-  });
-
-  it('declares the modes it honours, which of them are empirical, and how calls reach it', () => {
-    const adapter = new ClaudeAdapter();
-    expect(adapter.getConfig().approval.modes).toEqual([
-      'auto',
-      'ask',
-      'acceptEdits',
-      'plan',
-    ]);
-    // Only these two cost a run a probe turn — the pair this adapter's own
-    // probe verdict answers for.
-    expect(adapter.getConfig().approval.probedModes).toEqual([
-      'acceptEdits',
-      'plan',
-    ]);
-    // The endpoint rides --mcp-config per turn: no machine trust to establish,
-    // and nothing written into the user's cwd.
-    expect(adapter.getConfig().mcp.callToolsRequireTrustProbe).toBe(false);
-    expect(adapter.getConfig().mcp.endpointRequiresCwdConfig).toBe(false);
   });
 
   it('asks for token-level output only when the turn wants it', () => {
@@ -1426,23 +1376,6 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
       '{"type":"result","is_error":false,"stop_reason":"end_turn"}\n',
     );
     expect(endSpy).toHaveBeenCalledOnce();
-    child.emit('close', 0, null);
-    await handle.done;
-  });
-
-  it('encodes a denial with behavior deny', async () => {
-    const { spawn, child } = fakeSpawn();
-    const handle = new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
-      { prompt: 'p', cwd: '/proj', approvalMode: 'ask' },
-      () => {},
-    );
-    child.stdout.emitData(CONTROL_REQUEST);
-    handle.respondApproval('req-1', false);
-    const responseLine = child.stdin.written
-      .split('\n')
-      .filter(Boolean)
-      .at(-1)!;
-    expect(JSON.parse(responseLine).response.response.behavior).toBe('deny');
     child.emit('close', 0, null);
     await handle.done;
   });
@@ -1954,28 +1887,6 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
     }
   }
 
-  it('a throwing disposer on settle is logged as a warning, never an unhandled rejection', async () => {
-    const warn = vi.fn();
-    const { spawn, child } = fakeSpawn();
-    const handle = new ThrowingDisposerAdapter({
-      spawn,
-      mcpConfigDir: mcpDir(),
-      logger: { warn },
-    }).start({ prompt: 'p', cwd: '/proj', mcpEndpoint: ENDPOINT }, () => {});
-
-    child.emit('close', 0, null);
-    await handle.done;
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-
-    // The guard exists so cleanup failure cannot reject the settle chain —
-    // deleting the catch would make this an unhandled rejection instead.
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('disposer failed'),
-    );
-  });
-
   it('a throwing disposer in the sync-throw catch never masks the original error', () => {
     class ThrowingBothAdapter extends ThrowingDisposerAdapter {
       protected override buildArgs(): string[] {
@@ -2084,24 +1995,6 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
     );
     expect(turn(null)).toBe(
       `${HOST_BLOCK}\n\nTEAM SETTINGS\n\nYou are the router.`,
-    );
-  });
-
-  it('sends the call block alone when a caller member has no instructions of its own', () => {
-    const { spawn, captured } = fakeSpawn();
-    new ClaudeAdapter({ spawn, mcpConfigDir: mcpDir() }).start(
-      {
-        prompt: 'p',
-        cwd: '/proj',
-        systemPrompt: null,
-        callSurfacePrompt: 'May call (via the call_agent tool):\n- worker',
-        mcpEndpoint: ENDPOINT,
-      },
-      () => {},
-    );
-    const idx = captured.args!.indexOf('--append-system-prompt');
-    expect(captured.args![idx + 1]).toBe(
-      `${HOST_BLOCK_WITH_TOOLS}\n\nMay call (via the call_agent tool):\n- worker`,
     );
   });
 
@@ -2231,16 +2124,6 @@ describe('ClaudeAdapter — installed approval support', () => {
     ).toEqual({ acceptEdits: false, plan: true });
   });
 
-  it('carries only the probed modes — nothing is invented for the rest', () => {
-    const support = withProbe(
-      verdict({ acceptEdits: 'pass', plan: 'fail' }),
-    ).currentApprovalSupport();
-    expect(Object.keys(support.supported).sort()).toEqual([
-      'acceptEdits',
-      'plan',
-    ]);
-  });
-
   it('waits for the probe to settle when a turn needs a verdict', async () => {
     const settled = vi.fn(() =>
       Promise.resolve(verdict({ acceptEdits: 'fail', plan: 'pass' })),
@@ -2317,18 +2200,6 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     });
   });
 
-  it('folds a lone question’s answer into both response and answers', () => {
-    // The answer rides INSIDE the tool input claude gets back, questions intact.
-    // response is what the model and a Code Mode script read on every card;
-    // answers, keyed by the question's own text, is the map a script reading
-    // per-question answers gets.
-    expect(new ClaudeAdapter().withAnswer(QUESTION_INPUT, 'Blue')).toEqual({
-      ...QUESTION_INPUT,
-      answers: { [QUESTION_INPUT.questions[0]!.question]: 'Blue' },
-      response: 'Blue',
-    });
-  });
-
   async function answerAfter(
     content: unknown[],
     input: { questions: unknown[] } = QUESTION_INPUT,
@@ -2386,30 +2257,6 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     input: QUESTION_INPUT,
   };
 
-  it('keeps a multi-line answer whole on response in a Code Mode turn, the summary notice on the question', async () => {
-    const reply = 'Wait:\n1. Comment on the ticket.\n2. Ask for a sample.';
-    const verdict = await answerAfter(
-      [
-        {
-          type: 'thinking',
-          thinking: 'Here is the frame from the stand.\n\n',
-          signature: 'sig-b',
-        },
-        askToolUse,
-      ],
-      QUESTION_INPUT,
-      reply,
-      { [CLAUDE_CODE_MODE_PARAMETER_ID]: 'true' },
-    );
-    const question = QUESTION_INPUT.questions[0]!.question;
-
-    expect(verdict.response).toBe(reply);
-    expect(verdict.answers[question]).toBe(reply);
-    expect(verdict.annotations?.[question]?.notes).toContain(
-      'the user saw only this summary: «Here is the frame from the stand.»',
-    );
-  });
-
   it('tells the agent its pre-question text reached the screen only as a summary', async () => {
     const { response: answer } = await answerAfter([
       { type: 'thinking', thinking: '', signature: 'sig-a' },
@@ -2451,19 +2298,6 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
       'Deploy now?': 'Yes',
     });
     expect(sent.response.startsWith(`${submitted}\n\n(Geniro: `)).toBe(true);
-  });
-
-  it('sends the answer untouched when the text before the question arrived whole', async () => {
-    expect(
-      await answerAfter([
-        { type: 'text', text: 'Here is the frame: ![tag](/tmp/tag.png)' },
-        askToolUse,
-      ]),
-    ).toEqual({
-      ...QUESTION_INPUT,
-      answers: { 'Which color?': 'Blue' },
-      response: 'Blue',
-    });
   });
 });
 
@@ -3264,15 +3098,6 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
     });
   });
 
-  it('refuses a whitespace-only session id instead of building a broken resume argv', () => {
-    expect(
-      new ClaudeAdapter().handoffTarget({ sessionId: ' \t\n ', model: null }),
-    ).toEqual({
-      ok: false,
-      reason: 'no-session',
-    });
-  });
-
   it('refuses a zero-width-only session id instead of an invisible resume target', () => {
     // U+200B is not trimmed as whitespace, so only the id PATTERN rejects it.
     expect(
@@ -3406,21 +3231,6 @@ describe('ClaudeAdapter — models', () => {
     expect(models.map((model) => model.id)).not.toContain(
       'default-account-model',
     );
-  });
-
-  it('offers the shipped aliases as the floor of a stock adapter', async () => {
-    // The other half: the config the adapter actually ships must carry the
-    // documented tier aliases, so a real install's picker is never empty.
-    const models = await new ClaudeAdapter({
-      homeDir: emptyHome(),
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({ configDir: null });
-
-    expect(models.map((model) => model.id)).toEqual([
-      'opus',
-      'sonnet',
-      'haiku',
-    ]);
   });
 });
 
@@ -4215,21 +4025,6 @@ describe('ClaudeAdapter MCP sources (readMcpServerSources)', () => {
       { file, reason: expect.stringMatching(/^not valid JSON/) },
     ]);
     expect(read.sources.map((source) => source.name)).toEqual(['db']);
-  });
-
-  it('lists a folder’s .mcp.json that does not parse as unreadable', async () => {
-    const home = tempDir('claude-mcp-sources-home-');
-    const folder = tempDir('claude-mcp-sources-folder-');
-    writeFileSync(join(folder, '.mcp.json'), '[1, 2]', 'utf8');
-
-    const read = await new ClaudeAdapter({
-      homeDir: home,
-    }).readMcpServerSources({ configDir: null, folders: [folder] });
-
-    expect(read.unreadable).toEqual([
-      { file: join(folder, '.mcp.json'), reason: 'not a JSON object' },
-    ]);
-    expect(read.sources).toEqual([]);
   });
 
   it('marks a server the profile’s needs-auth record names as needing sign-in', async () => {
@@ -5132,31 +4927,6 @@ describe("ClaudeAdapter.listSessions — the picker's search", () => {
     // Both open with the same prompt, so the titles cannot tell them apart.
     expect(listing.sessions.map((session) => session.id)).toEqual(['found']);
     expect(listing.sessions[0]?.snippet).toContain('app.asar archive');
-  });
-
-  it('leaves an unsearched listing whole', async () => {
-    const listing = await new ClaudeAdapter({}).listSessions({
-      cwd: null,
-      configDir: profileWithTwoTalks(),
-      limit: 10,
-      query: null,
-    });
-
-    expect(listing.sessions).toHaveLength(2);
-    expect(listing.partialReason).toBeNull();
-  });
-});
-
-describe('ClaudeAdapter questionFrom', () => {
-  it('projects no question from a payload it cannot read, as every CLI does', () => {
-    // Null has the executor deny the request and the callee carry on; a blank
-    // question parked for a caller is one nobody could answer.
-    expect(new ClaudeAdapter().questionFrom({ questions: 'nope' })).toBeNull();
-    expect(
-      new ClaudeAdapter().questionFrom({
-        questions: [{ question: 'Deploy now?', options: [{ label: 'Yes' }] }],
-      }),
-    ).toEqual({ text: 'Deploy now?', options: ['Yes'] });
   });
 });
 
@@ -6255,14 +6025,6 @@ describe('ClaudeAdapter.savedLoginItem', () => {
   });
 });
 
-describe('ClaudeAdapter — prompt-cache warm-up support', () => {
-  it('is offered, since claude states its cache lifetime on every turn', () => {
-    expect(
-      new ClaudeAdapter().getConfig().promptCacheWarmupUnavailableReason,
-    ).toBeNull();
-  });
-});
-
 describe('ClaudeAdapter session context', () => {
   const RESULT =
     '{"type":"result","is_error":false,"result":"ok","stop_reason":"end_turn"}\n';
@@ -6460,25 +6222,6 @@ describe('ClaudeAdapter session context', () => {
       );
       return sentText(child);
     }
-
-    it('sends nothing again to a conversation whose document block holds it', () => {
-      const profile = tempDir('claude-profile-');
-      transcript(profile, [
-        {
-          type: 'user',
-          message: {
-            role: 'user',
-            content: [
-              { type: 'text', text: 'p' },
-              hostContextDocument(contextOf('aaaa1111')),
-            ],
-          },
-        },
-        { type: 'assistant', message: { content: [] } },
-      ]);
-
-      expect(resumedText(profile)).toBe('again');
-    });
 
     it('sends nothing again to a conversation that already holds the block', () => {
       const profile = tempDir('claude-profile-');

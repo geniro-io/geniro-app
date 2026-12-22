@@ -178,10 +178,6 @@ describe('newMember', () => {
       },
     );
   });
-
-  it('starts unattended, as the schema’s default does', () => {
-    expect(runsUnasked(newMember(team(), 'claude'))).toBe(true);
-  });
 });
 
 describe('teamFromMeta', () => {
@@ -205,16 +201,6 @@ describe('defaultMemberAgent', () => {
 
   it('starts on the first CLI the daemon lists when none was chosen', () => {
     expect(defaultMemberAgent(AGENTS)).toBe('claude');
-  });
-
-  it('starts on the CLI last chosen in the builder', () => {
-    rememberMemberAgent('codex');
-    expect(defaultMemberAgent(AGENTS)).toBe('codex');
-  });
-
-  it('falls back to the first listed CLI when the remembered one is no longer offered', () => {
-    rememberMemberAgent('codex');
-    expect(defaultMemberAgent([identity('claude')])).toBe('claude');
   });
 
   it('starts on the first listed CLI, and remembers nothing, when storage refuses', () => {

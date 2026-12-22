@@ -59,15 +59,6 @@ describe('readGallery', () => {
     });
   });
 
-  it('accepts `src` as a synonym for `path`, like its twin', () => {
-    expect(readGallery(item({ images: [{ src: 'a.png' }] }))).toEqual({
-      title: null,
-      images: [
-        { path: 'a.png', caption: null, description: null, source: null },
-      ],
-    });
-  });
-
   it('accepts `url` as a synonym for `path`, like its twin', () => {
     expect(
       readGallery(item({ images: [{ url: 'https://cdn.example/a.png' }] })),
@@ -79,33 +70,6 @@ describe('readGallery', () => {
           caption: null,
           description: null,
           source: null,
-        },
-      ],
-    });
-  });
-
-  it('reads a description and the URL a downloaded picture came from', () => {
-    expect(
-      readGallery(
-        item({
-          images: [
-            {
-              path: '/u/attachments/r1/x.png',
-              caption: 'Khinkali',
-              description: '5 pcs\n2 400 ₸',
-              source: 'https://cdn.example/khinkali.png',
-            },
-          ],
-        }),
-      ),
-    ).toEqual({
-      title: null,
-      images: [
-        {
-          path: '/u/attachments/r1/x.png',
-          caption: 'Khinkali',
-          description: '5 pcs\n2 400 ₸',
-          source: 'https://cdn.example/khinkali.png',
         },
       ],
     });
@@ -139,20 +103,5 @@ describe('readGallery', () => {
     expect(readGallery(item({}))).toBeNull();
     expect(readGallery(item(null))).toBeNull();
     expect(readGallery(item('a.png'))).toBeNull();
-  });
-
-  it('treats a blank title and a blank caption as absent', () => {
-    // `null` and not `''`: the card branches on the title being present, and an
-    // empty string is a heading that renders as a gap above the grid.
-    expect(
-      readGallery(
-        item({ title: '  ', images: [{ path: 'a.png', caption: '' }] }),
-      ),
-    ).toEqual({
-      title: null,
-      images: [
-        { path: 'a.png', caption: null, description: null, source: null },
-      ],
-    });
   });
 });

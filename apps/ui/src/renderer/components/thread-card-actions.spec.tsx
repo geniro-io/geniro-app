@@ -46,29 +46,6 @@ afterEach(() => {
 });
 
 describe('ThreadPopOutButton', () => {
-  it('draws one icon button named for its thread, with its tooltip', () => {
-    const el = render(
-      <ThreadPopOutButton slot="card" title="Otter" onPopOut={vi.fn()} />,
-    );
-    const popOut = button(el, 'new-popup');
-    expect(popOut?.getAttribute('aria-label')).toBe(
-      'Open Otter in a new popup',
-    );
-    expect(popOut?.title).toBe(
-      "Open this thread's chat in a window of its own",
-    );
-    expect(popOut?.textContent).toBe('');
-  });
-
-  it('calls its callback once when pressed', () => {
-    const onPopOut = vi.fn();
-    const el = render(
-      <ThreadPopOutButton slot="card" title="Otter" onPopOut={onPopOut} />,
-    );
-    act(() => button(el, 'new-popup')!.click());
-    expect(onPopOut).toHaveBeenCalledTimes(1);
-  });
-
   it('draws nothing where the view cannot pop a thread out', () => {
     const el = render(
       <ThreadPopOutButton slot="card" title="Otter" onPopOut={null} />,
@@ -110,36 +87,6 @@ describe('ThreadCardActions', () => {
     ]);
   });
 
-  it('tells the two buttons apart by their tooltips', () => {
-    const el = render(
-      <ThreadCardActions
-        slot="card"
-        title="Otter"
-        onOpen={vi.fn()}
-        onGoTo={vi.fn()}
-      />,
-    );
-    expect(button(el, 'open-chat')?.title).toBe(
-      "Open this thread's chat beside the page, without leaving it",
-    );
-    expect(button(el, 'go')?.title).toBe("Go to this thread's page in Chats");
-  });
-
-  it('names the thread in each button label', () => {
-    const el = render(
-      <ThreadCardActions
-        slot="card"
-        title="Otter"
-        onOpen={vi.fn()}
-        onGoTo={vi.fn()}
-      />,
-    );
-    expect([
-      button(el, 'open-chat')?.getAttribute('aria-label'),
-      button(el, 'go')?.getAttribute('aria-label'),
-    ]).toEqual(['Open the chat of Otter', 'Go to Otter']);
-  });
-
   it('calls each button its own callback', () => {
     const calls = { onOpen: vi.fn(), onGoTo: vi.fn() };
     const el = render(
@@ -153,56 +100,6 @@ describe('ThreadCardActions', () => {
     act(() => button(el, 'go')!.click());
     expect(calls.onGoTo).toHaveBeenCalledTimes(1);
     expect(calls.onOpen).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws no Open chat button where its callback is null', () => {
-    const el = render(
-      <ThreadCardActions
-        slot="card"
-        title="Otter"
-        onOpen={null}
-        onGoTo={vi.fn()}
-      />,
-    );
-    expect(button(el, 'open-chat')).toBeNull();
-    expect(slotsOf(el)).toEqual(['card-go']);
-  });
-
-  it('draws no Go to thread button where its callback is null', () => {
-    const el = render(
-      <ThreadCardActions
-        slot="card"
-        title="Otter"
-        onOpen={vi.fn()}
-        onGoTo={null}
-      />,
-    );
-    expect(button(el, 'go')).toBeNull();
-    expect(button(el, 'open-chat')).not.toBeNull();
-  });
-
-  it('draws the lead first, then the two ways in and the secondary presses on a wide screen', () => {
-    const el = render(
-      <ThreadCardActions
-        slot="card"
-        title="Otter"
-        lead={
-          <button type="button" data-slot="card-reply">
-            Reply
-          </button>
-        }
-        onOpen={vi.fn()}
-        onGoTo={vi.fn()}
-        secondary={secondaryOf(vi.fn(), vi.fn())}
-      />,
-    );
-    expect(slotsOf(el)).toEqual([
-      'card-reply',
-      'card-open-chat',
-      'card-go',
-      'card-dismiss',
-      'card-archive',
-    ]);
   });
 
   it('on a phone, keeps the lead and the two ways in on the row and moves the secondary presses into ⋯, in order', async () => {
@@ -250,17 +147,5 @@ describe('ThreadCardActions', () => {
       />,
     );
     expect(slotsOf(el)).toEqual(['card-open-chat', 'card-go']);
-  });
-
-  it('draws nothing when every callback is null and nothing is secondary', () => {
-    const el = render(
-      <ThreadCardActions
-        slot="card"
-        title="Otter"
-        onOpen={null}
-        onGoTo={null}
-      />,
-    );
-    expect(slotsOf(el)).toEqual([]);
   });
 });

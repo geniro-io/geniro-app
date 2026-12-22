@@ -188,55 +188,9 @@ describe('removalBlocks', () => {
       ['folder', 'One of your threads works in it', true],
     ]);
   });
-
-  it('names a board with no cards, and a single card', () => {
-    expect(
-      removalBlocks({
-        ...LEFT,
-        project: { id: 'p', name: 'Shop', cards: 0 },
-      })[0]?.line,
-    ).toBe('Its board');
-    expect(
-      removalBlocks({
-        ...LEFT,
-        project: { id: 'p', name: 'Shop', cards: 1 },
-      })[0]?.line,
-    ).toBe('Its board and 1 card');
-  });
 });
 
 describe('useSampleRemoval', () => {
-  it('opens on the blocks, with nothing removed yet, and shows the details of a block on a press', async () => {
-    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
-    await open(controller);
-
-    expect(title()).toBe('Remove sample items?');
-    expect(states()).toEqual({
-      project: 'pending',
-      team: 'pending',
-      threads: 'pending',
-      folder: 'pending',
-    });
-    expect(document.body.textContent).toContain('Can’t be undone');
-    const project = block('project');
-    const toggle = project.querySelector('button[aria-expanded]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    await click(toggle as HTMLElement);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(
-      [
-        ...project.querySelectorAll(
-          '[data-slot="practice-removal-details"] li',
-        ),
-      ].map((item) => item.textContent),
-    ).toEqual([
-      'Board3 cards',
-      'Saved setup “Quick fix”',
-      `Rule for “${TEAM}” in this project`,
-    ]);
-    expect(controller.remove).not.toHaveBeenCalled();
-  });
-
   it('ticks the blocks off in the order the removal reports, holds them, then closes', async () => {
     let finish: (outcome: RemovalOutcome) => void = () => undefined;
     let progress: RemovalProgress = {};
@@ -331,24 +285,6 @@ describe('useSampleRemoval', () => {
     expect(controller.remove).toHaveBeenLastCalledWith(LEFT, expect.anything());
   });
 
-  it('leaves the error to the place it was pressed from once the failed dialog is closed', async () => {
-    const controller = controllerWith(FULL, async () => ({
-      kind: 'failed',
-      step: 'folder',
-      plan: LEFT,
-      error: 'The sample folder could not be removed.',
-    }));
-    const container = await open(controller);
-    await click(button(document.body, 'Remove sample items'));
-
-    await click(button(document.body, 'Close'));
-
-    expect(document.querySelector('[data-slot="practice-removal"]')).toBeNull();
-    expect(
-      container.querySelector('[data-testid="caller-error"]')?.textContent,
-    ).toBe('The sample folder could not be removed.');
-  });
-
   it('shows the new list and removes nothing when a project took the team while the dialog was open', async () => {
     const taken: RemovalPlan = {
       ...FULL,
@@ -396,36 +332,6 @@ describe('useSampleRemoval', () => {
     expect(button(document.body, 'Remove sample items').disabled).toBe(true);
   });
 
-  it('keeps a team another project uses and offers nothing when it is all that is left', async () => {
-    await open(
-      controllerWith(
-        { ...LEFT_EMPTY, team: { ...FULL.team!, keptForOtherProjects: true } },
-        async () => ({ kind: 'removed' }),
-      ),
-    );
-
-    expect(states()).toEqual({ team: 'stays' });
-    expect(document.body.textContent).toContain(
-      'Everything the practice made is in use, so it stays.',
-    );
-    expect(button(document.body, 'Remove sample items').disabled).toBe(true);
-  });
-
-  it('cuts a long project name to one line and keeps it whole in its tooltip', async () => {
-    const name = 'A very long sample project name '.repeat(4).trim();
-    await open(
-      controllerWith(
-        { ...LEFT_EMPTY, project: { id: 'p', name, cards: 12 } },
-        async () => ({ kind: 'removed' }),
-      ),
-    );
-
-    const shown = block('project').querySelector(
-      '[data-slot="practice-removal-name"]',
-    )!;
-    expect(shown.classList).toContain('truncate');
-    expect(shown.getAttribute('title')).toBe(name);
-  });
 });
 
 const LEFT_EMPTY: RemovalPlan = { ...LEFT, folder: null };

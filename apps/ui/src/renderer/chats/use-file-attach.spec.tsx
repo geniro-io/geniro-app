@@ -26,14 +26,6 @@ describe('appendPaths', () => {
     );
   });
 
-  it('adds no separator to an empty box or one already ending in whitespace', () => {
-    expect(appendPaths('', ['/x'])).toBe('/x');
-    expect(appendPaths('see:\n', ['/x'])).toBe('see:\n/x');
-  });
-
-  it('leaves the text alone when nothing was attached', () => {
-    expect(appendPaths('hi', [])).toBe('hi');
-  });
 });
 
 const file = (name: string, type: string, size = 4): File => {

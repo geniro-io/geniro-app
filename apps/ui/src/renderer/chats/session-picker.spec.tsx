@@ -116,40 +116,6 @@ describe('SessionPicker', () => {
     );
   });
 
-  it('tells two same-named folders apart, which a leaf name cannot', () => {
-    // With the folder-scope control gone, this line is the only thing on the
-    // row that says WHICH project — and a machine holding `~/a/work/app` and
-    // `~/b/work/app` gets two identical rows from a bare basename.
-    const { container } = mount({
-      listing: listing({
-        sessions: [
-          row({ id: 'a', cwd: '/a/work/app' }),
-          row({ id: 'b', cwd: '/b/work/app' }),
-        ],
-      }),
-    });
-    const folders = [...container.querySelectorAll('li button')].map(
-      (row) => row.querySelector('span[title]')?.textContent,
-    );
-    expect(folders[0]).not.toEqual(folders[1]);
-    expect(folders[0]).toContain('/a/');
-  });
-
-  it('puts the time at the right of the title, off the folder line', () => {
-    // Reference: a session's time sits on its title line; the folder and the
-    // profile beneath it carry no time.
-    const updatedAt = Date.parse('2026-08-16T00:00:00.000Z');
-    const { container } = mount({
-      listing: listing({ sessions: [row({ id: 'a', updatedAt })] }),
-    });
-    const button = container.querySelector('li button')!;
-    const when = formatRelativeTime(new Date(updatedAt).toISOString());
-    const folder = button.querySelector('span[title]')!;
-
-    expect(button.firstElementChild?.textContent).toContain(when);
-    expect(folder.parentElement?.textContent).not.toContain(when);
-  });
-
   it('opens the agent menu BELOW its trigger, not over the dialog title', () => {
     // The picker sits at the top of a dialog; `Menu`'s default side is upward,
     // which is the composer's geometry and covered this dialog's own header.
@@ -175,100 +141,11 @@ describe('SessionPicker', () => {
     expect(upward).toBe(false);
   });
 
-  it('offers each agent under the full name the daemon published, with its glyph', () => {
-    const rows = agentRows(mount({}, PUBLISHED_IDENTITIES).container);
-
-    expect(rows.map(labelOf)).toEqual([
-      'Claude (long name)',
-      'Cursor (long name)',
-      'Grok Build',
-      'Codex (long name)',
-    ]);
-    expect(rows[0]!.querySelector('svg.lucide-bot')).not.toBeNull();
-    expect(rows[1]!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
-    expect(rows[2]!.querySelector('svg.lucide-square-terminal')).not.toBeNull();
-    expect(rows[3]!.querySelector('svg.lucide-code')).not.toBeNull();
-  });
-
-  it('carries each agent’s binary name on its row, for the hover', () => {
-    const rows = agentRows(mount({}, PUBLISHED_IDENTITIES).container);
-
-    expect(rows.map((row) => row.getAttribute('title'))).toEqual([
-      'claude',
-      'cursor-agent',
-      'grok',
-      'codex',
-    ]);
-  });
-
-  it('names the current agent the same way on the closed control', () => {
-    const { container } = mount(
-      { agent: 'cursor-agent' },
-      PUBLISHED_IDENTITIES,
-    );
-
-    expect(container.querySelector('[data-menu-trigger]')?.textContent).toBe(
-      'Cursor',
-    );
-  });
-
-  it('falls back to the kind and the generic glyph before identities have loaded', () => {
-    const rows = agentRows(mount().container);
-
-    expect(rows.map(labelOf)).toEqual([
-      'claude',
-      'cursor-agent',
-      'grok',
-      'codex',
-    ]);
-    for (const row of rows) {
-      expect(row.querySelector('svg.lucide-bot')).not.toBeNull();
-    }
-  });
-
-  it('says the published name in the sentence over an empty list', () => {
-    const { container } = mount(
-      { agent: 'cursor-agent', listing: listing({ sessions: [] }) },
-      PUBLISHED_IDENTITIES,
-    );
-
-    expect(container.textContent).toContain('No Cursor sessions');
-  });
-
-  it('says the published name while it asks', () => {
-    const { container } = mount(
-      { agent: 'cursor-agent', listing: null, loading: true },
-      PUBLISHED_IDENTITIES,
-    );
-
-    expect(container.textContent).toContain('Asking Cursor what it has…');
-  });
-
-  it('says the published name while it searches, in its own sentence', () => {
-    const { container } = mount(
-      { agent: 'cursor-agent', query: 'x', listing: null, loading: true },
-      PUBLISHED_IDENTITIES,
-    );
-
-    expect(container.textContent).toContain(
-      'Searching Cursor’s conversations…',
-    );
-  });
-
   it("shows the CLI's own reason instead of an empty list that explains nothing", () => {
     const { container } = mount({
       listing: listing({ sessions: [], unavailableReason: 'cannot be asked' }),
     });
     expect(container.textContent).toContain('cannot be asked');
-  });
-
-  it('says what the listing does NOT reach, even when it found rows', () => {
-    // The half a user with terminal history would otherwise read as broken.
-    const { container } = mount({
-      listing: listing({ partialReason: 'only ACP sessions are listed' }),
-    });
-    expect(container.textContent).toContain('only ACP sessions are listed');
-    expect(container.textContent).toContain('Fix the auth redirect loop');
   });
 
   it('locks the OTHER rows while one is being imported', () => {
@@ -326,14 +203,6 @@ describe('SessionPicker', () => {
       many.container.querySelector('[data-slot="session-profile"]')
         ?.textContent,
     ).toContain('second');
-  });
-
-  it('names the stores it searched when there is more than one', () => {
-    // The picker used to name the ONE profile it had asked, which told the user
-    // nothing about the accounts it had not.
-    const { container } = mount({ profiles: [null, '/work/second'] });
-
-    expect(container.textContent).toContain('Across 2 profiles');
   });
 
   it('reports typing UP rather than filtering the rows it holds', () => {

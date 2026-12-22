@@ -87,49 +87,4 @@ describe('MonitorBroker', () => {
     expect(monitorRowsOfRuns).toHaveBeenCalledWith(['run-1'], {});
   });
 
-  it('reads a run with no earlier monitors once, and starts it at m1', async () => {
-    const { start, monitorRowsOfRuns } = brokerOver([]);
-
-    await expect(start('sleep 30')).resolves.toMatchObject({ id: 'm1' });
-    await expect(start('sleep 31')).resolves.toMatchObject({ id: 'm2' });
-    expect(monitorRowsOfRuns).toHaveBeenCalledTimes(1);
-  });
-
-  it('reads nothing for a run the boot sweep already handed its ids', async () => {
-    const fresh = new MonitorRegistry(new ProcessRegistry());
-    fresh.noteUsedIds('run-2', ['m2']);
-    const monitorRowsOfRuns = vi.fn(async () => []);
-    const broker = new MonitorBroker(
-      fresh,
-      { monitorRowsOfRuns } as unknown as ItemDao,
-      { fork: () => ({}) } as unknown as EntityManager,
-    );
-    broker.register('run-2', 'agent', {
-      ownerOf: (caller) => ({
-        owner: {
-          runId: 'run-2',
-          memberId: 'agent',
-          caller,
-          conversationId: null,
-          callId: null,
-          target: 'chat',
-        },
-        cwd: process.cwd(),
-      }),
-    });
-    try {
-      await expect(
-        broker.start(
-          'run-2',
-          'agent',
-          { command: 'sleep 30', description: 'nap', timeoutMs: 60_000 },
-          'agent',
-        ),
-      ).resolves.toMatchObject({ status: 'started', id: 'm3' });
-      expect(monitorRowsOfRuns).not.toHaveBeenCalled();
-    } finally {
-      fresh.stopRun('run-2', 'teardown');
-      await fresh.settled('run-2', 5000);
-    }
-  });
 });

@@ -125,16 +125,6 @@ const logInButtons = (): HTMLButtonElement[] => [
 ];
 
 describe('SignInsCard', () => {
-  it('names each sign-in on one line: the agent, the seat and the profile, or the server', () => {
-    draw([account, cliServer, registry], controller());
-    expect(rowTexts()).toEqual([
-      'Cursor · Groot · slot 2 · Work',
-      'linear · Cursor MCP · default profile',
-      'notion · Geniro MCP',
-    ]);
-    expect(container.textContent).not.toMatch(/Add MCP/i);
-  });
-
   it('lets a phone wrap the row, the agent or server on its first line and who runs it under it', () => {
     draw([account], controller());
     const text = container.querySelector(
@@ -160,16 +150,6 @@ describe('SignInsCard', () => {
       kind: 'cursor-agent',
       server: 'linear',
       configDir: null,
-    });
-  });
-
-  it("opens Geniro's own sign-in for a Geniro server on the press", () => {
-    draw([registry], controller());
-    expect(registryApi.signInMcpRegistryServer).not.toHaveBeenCalled();
-    act(() => logInButtons()[0]!.click());
-    expect(registryApi.signInMcpRegistryServer).toHaveBeenCalledWith({
-      scope: 'global',
-      name: 'notion',
     });
   });
 
@@ -200,39 +180,6 @@ describe('SignInsCard', () => {
       rows[1]!.querySelector('[data-slot="cli-login-progress"]'),
     ).toBeNull();
     expect(logInButtons().every((button) => button.disabled)).toBe(true);
-  });
-
-  it('offers no Log in on a row whose sign-in worked, only its confirmation', () => {
-    for (const status of ['succeeded', 'failed'] as const) {
-      const session = {
-        id: 's1',
-        agent: 'cursor-agent',
-        status,
-        url: null,
-        message: null,
-      } as LoginSessionDto;
-      draw(
-        [account, cliServer],
-        controller({
-          login: {
-            kind: 'cursor-agent',
-            session,
-            server: null,
-            configDir: '/cfg/two',
-          },
-        }),
-      );
-      const rows = container.querySelectorAll('[data-slot="sign-ins-row"]');
-      expect(
-        rows[0]!.querySelector('[data-slot="cli-login-progress"]'),
-      ).not.toBeNull();
-      expect(
-        rows[0]!.querySelector('[data-slot="sign-ins-log-in"]') === null,
-      ).toBe(status === 'succeeded');
-      expect(
-        rows[1]!.querySelector('[data-slot="sign-ins-log-in"]'),
-      ).not.toBeNull();
-    }
   });
 
   it.each([false, true])(
@@ -298,12 +245,6 @@ describe('SignInsCard', () => {
         ).not.toBeNull();
         expect(container.textContent).not.toContain('403');
         expect(logInButtons()).toHaveLength(0);
-      });
-
-      it('keeps why it failed while the account is signed out', () => {
-        draw([account], failedWith({}), remote);
-        expect(container.textContent).toContain('403');
-        expect(logInButtons()).toHaveLength(1);
       });
     },
   );

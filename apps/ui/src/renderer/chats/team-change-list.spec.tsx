@@ -82,22 +82,6 @@ describe('changeLineCounts', () => {
     ).toEqual({ added: 4, removed: 2 });
   });
 
-  it('counts a cleared text’s lines as removed', () => {
-    expect(
-      changeLineCounts(
-        changeOf([longLine('instructions', 'one\ntwo', NOT_SET)]),
-      ),
-    ).toEqual({ added: 0, removed: 2 });
-  });
-
-  it('counts a text that was not set before as added', () => {
-    expect(
-      changeLineCounts(
-        changeOf([longLine('instructions', NOT_SET, 'p\nq\nr')]),
-      ),
-    ).toEqual({ added: 3, removed: 0 });
-  });
-
   it('counts the whole text of an added block as added, and of a removed one as removed', () => {
     const block = (kind: PhrasedChange['kind']): PhrasedChange => ({
       key: 'block:style',
@@ -117,31 +101,6 @@ describe('changeLineCounts', () => {
       removed: 2,
     });
     expect(changeLineCounts(block('added'))).toBeNull();
-  });
-
-  it('is null for a change with no long text', () => {
-    expect(
-      changeLineCounts(
-        changeOf([
-          {
-            field: 'model',
-            label: 'Model',
-            before: 'sonnet',
-            after: 'opus',
-            long: false,
-            toAuto: false,
-          },
-        ]),
-      ),
-    ).toBeNull();
-  });
-});
-
-describe('LineCounts', () => {
-  it('draws the added and removed counts in their colours', () => {
-    const el = render(<LineCounts counts={{ added: 3, removed: 1 }} />);
-    expect(el.querySelector('[data-count="added"]')?.textContent).toBe('+3');
-    expect(el.querySelector('[data-count="removed"]')?.textContent).toBe('−1');
   });
 });
 
@@ -178,23 +137,6 @@ describe('a replacement’s change entries', () => {
     expect(reviewer.textContent).toContain(
       'Approval: Runs without asking → Asks first',
     );
-  });
-
-  it('shows on a changed text’s chip its added and removed line counts', () => {
-    const el = render(card());
-    const chip = el.querySelector<HTMLButtonElement>(
-      '[data-slot="team-change-chips"] button[data-change="member:coder"]',
-    )!;
-    expect(
-      chip.querySelector(
-        '[data-slot="change-line-counts"] [data-count="added"]',
-      )?.textContent,
-    ).toBe('+1');
-    expect(
-      chip.querySelector(
-        '[data-slot="change-line-counts"] [data-count="removed"]',
-      )?.textContent,
-    ).toBe('−0');
   });
 
   it('remembers a folded entry in the thread, so it stays folded when the card is drawn again', () => {

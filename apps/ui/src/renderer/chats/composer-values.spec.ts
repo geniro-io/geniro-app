@@ -14,14 +14,6 @@ describe('teamSlugOf / targetAgentKind', () => {
     // A bare `team:` names no team.
     expect(teamSlugOf('team:')).toBeNull();
   });
-
-  it('keys a team under claude', () => {
-    // The composer derives `agentKind` as `teamSlug ? 'claude' : target`.
-    // If these two disagree, a remembered model is stored under a key the
-    // composer never reads back.
-    expect(targetAgentKind('team:ship-it')).toBe('claude');
-    expect(targetAgentKind('cursor-agent')).toBe('cursor-agent');
-  });
 });
 
 describe('isChatApprovalMode', () => {

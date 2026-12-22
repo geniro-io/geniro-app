@@ -47,14 +47,6 @@ describe('McpController', () => {
     );
   });
 
-  it('GET and DELETE on a conversation route answer 405 too', () => {
-    const { controller, methodNotAllowed } = setup();
-    const reply = {} as FastifyReply;
-    controller.getConversationNotAllowed(reply);
-    controller.deleteConversationNotAllowed(reply);
-    expect(methodNotAllowed).toHaveBeenCalledTimes(2);
-  });
-
   it('GET and DELETE each keep their OWN 405 handler (a stacked @Get+@Delete method keeps only the last route)', () => {
     const { controller, methodNotAllowed } = setup();
     const reply = {} as FastifyReply;

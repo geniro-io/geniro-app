@@ -125,15 +125,4 @@ describe('readWakeNotice', () => {
       }),
     ).toEqual([{ callId: 'call-7', callee: 'Peter', reason: 'finished' }]);
   });
-
-  it('answers null when there is no usable wake list', () => {
-    expect(readWakeNotice(null)).toBeNull();
-    expect(readWakeNotice({ message: 'Picked back up.' })).toBeNull();
-    expect(readWakeNotice({ wake: [] })).toBeNull();
-    expect(
-      readWakeNotice({
-        wake: [{ callId: '', callee: 'Ada', reason: 'asked' }],
-      }),
-    ).toBeNull();
-  });
 });

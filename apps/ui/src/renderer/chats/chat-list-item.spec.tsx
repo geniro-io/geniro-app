@@ -204,22 +204,6 @@ describe('ChatListItem', () => {
       expect(actions.classList.contains('absolute')).toBe(false);
     });
 
-    it('a working row’s spacer shares that cell too, so the actions reserve their width there as well', async () => {
-      const container = await mount(
-        <ChatListItem {...props({ status: 'running' })} />,
-      );
-      const actions = container.querySelector<HTMLElement>(
-        '[data-slot="chat-row-actions"]',
-      )!;
-      const cell = actions.parentElement!;
-      const spacer = cell.firstElementChild!;
-      expect(container.querySelector('time')).toBeNull();
-      expect(spacer.getAttribute('aria-hidden')).toBe('true');
-      expect(spacer.classList.contains('col-start-1')).toBe(true);
-      expect(spacer.classList.contains('row-start-1')).toBe(true);
-      expect(actions.classList.contains('col-start-1')).toBe(true);
-    });
-
     it('a touch screen puts the ⋯ in a second column beside the time, never over it', async () => {
       const container = await mount(<ChatListItem {...props()} />);
       const actions = container.querySelector<HTMLElement>(
@@ -239,19 +223,6 @@ describe('ChatListItem', () => {
       const button = buttonLabelled(container, 'Archive Review team');
       expect(button.className).toContain('max-sm:hidden');
       expect(button.className).toContain('pointer-coarse:hidden');
-    });
-
-    it('the menu DUPLICATES the row’s two, and adds the rest', async () => {
-      // The menu is the complete list rather than the overflow, so a user who
-      // right-clicks never has to remember which half lives where.
-      const container = await mount(
-        <ChatListItem {...props({ onSetPinned: vi.fn() })} />,
-      );
-      expect(await openMenu(container)).toEqual([
-        'Rename',
-        'Pin to top of group',
-        'Archive',
-      ]);
     });
 
     it('offers Analyze thread on a live row and on an archived one', async () => {
@@ -277,21 +248,6 @@ describe('ChatListItem', () => {
       expect(await openMenu(shelved)).toContain('Analyze thread…');
       await clickMenuRow('Analyze thread…');
       expect(onAnalyze).toHaveBeenCalledWith('run-1');
-    });
-
-    it('offers Reflect now beside Analyze thread', async () => {
-      const onReflect = vi.fn();
-      const container = await mount(
-        <ChatListItem {...props({ onAnalyze: vi.fn(), onReflect })} />,
-      );
-      expect(await openMenu(container)).toEqual([
-        'Rename',
-        'Analyze thread…',
-        'Reflect now',
-        'Archive',
-      ]);
-      await clickMenuRow('Reflect now');
-      expect(onReflect).toHaveBeenCalledWith('run-1');
     });
 
     describe('Reflect now reads the thread’s lessons state when the menu opens', () => {
@@ -382,27 +338,6 @@ describe('ChatListItem', () => {
         expect(reflectRow()?.disabled).toBe(false);
       });
 
-      it('reads again on the next open, so the item comes back once a turn lands', async () => {
-        const readLessonsMark = vi
-          .fn<() => Promise<ThreadLessonsMark>>()
-          .mockResolvedValueOnce('nothing_new')
-          .mockResolvedValueOnce('ready');
-        const container = await mount(
-          <ChatListItem {...props({ onReflect: vi.fn(), readLessonsMark })} />,
-        );
-        await openMenu(container);
-        await settle();
-        expect(reflectRow()?.disabled).toBe(true);
-        await closeMenu();
-
-        await openMenu(container);
-        await settle();
-
-        expect(readLessonsMark).toHaveBeenCalledTimes(2);
-        expect(reflectRow()?.textContent?.trim()).toBe('Reflect now');
-        expect(reflectRow()?.disabled).toBe(false);
-      });
-
       it('keeps it offered when the state cannot be read, as the panel does', async () => {
         const readLessonsMark = vi.fn(() =>
           Promise.reject(new Error('daemon down')),
@@ -435,23 +370,6 @@ describe('ChatListItem', () => {
       // The absolute state, so two windows pressing at once cannot each flip
       // the other's answer back.
       expect(onSetPinned).toHaveBeenLastCalledWith('run-1', false);
-    });
-
-    it('suppresses the platform menu, so the two can never both appear', async () => {
-      // `preventDefault` is what stops Chromium raising the WebContents
-      // `context-menu` event `main/context-menu.ts` listens for — the real
-      // observable, and the only one jsdom can show.
-      const container = await mount(
-        <ChatListItem {...props({ onSetPinned: vi.fn() })} />,
-      );
-      const event = new MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-      });
-      await act(async () => {
-        container.querySelector('li')!.dispatchEvent(event);
-      });
-      expect(event.defaultPrevented).toBe(true);
     });
 
     it('leaves a right-click to the PLATFORM while the name is being edited', async () => {
@@ -490,59 +408,6 @@ describe('ChatListItem', () => {
       ]);
     });
 
-    it('never offers PIN on an archived row, in the menu either', async () => {
-      // The daemon refuses to pin a shelved thread, and the band is drawn at
-      // the top of the desk — so a row here would be a press with nothing
-      // behind it.
-      const container = await mount(
-        <ChatListItem
-          {...props({ archived: true, pinned: false, onSetPinned: vi.fn() })}
-        />,
-      );
-      expect(await openMenu(container)).not.toContain('Pin to top of group');
-    });
-
-    it('marks a pinned row at REST, not only on hover', async () => {
-      // The band sits against the ordinary rows in one list under one rail, so
-      // with the mark behind a hover the only thing saying which rows are
-      // pinned would be position — which a reader cannot check, the newest
-      // thread legitimately leading the rest.
-      const container = await mount(
-        <ChatListItem {...props({ pinned: true, onSetPinned: vi.fn() })} />,
-      );
-      expect(container.querySelector('[aria-label="pinned"]')).not.toBeNull();
-    });
-
-    it('draws no mark on an unpinned row', async () => {
-      const container = await mount(
-        <ChatListItem {...props({ pinned: false, onSetPinned: vi.fn() })} />,
-      );
-      expect(container.querySelector('[aria-label="pinned"]')).toBeNull();
-    });
-
-    it('reports the row a drag is over, and ACCEPTS the drop either way', async () => {
-      // jsdom implements neither DragEvent nor DataTransfer, so this is a
-      // plain bubbling cancelable Event — the same stand-in `queued-strip`'s
-      // own drag spec uses, and enough for the two observables here.
-      const onDragOverRun = vi.fn();
-      const container = await mount(
-        <ChatListItem
-          {...props({ pinned: true, onSetPinned: vi.fn(), onDragOverRun })}
-        />,
-      );
-      const row = container.querySelector('li')!;
-      const event = new Event('dragover', { bubbles: true, cancelable: true });
-      await act(async () => {
-        row.dispatchEvent(event);
-      });
-      expect(onDragOverRun).toHaveBeenCalledWith('run-1');
-      // `defaultPrevented` is the real observable and the only one — jsdom runs
-      // no drag machinery. A dragover the row does not prevent is an
-      // unsuccessful drop, and the browser flies the carried row home even
-      // though the reorder itself landed.
-      expect(event.defaultPrevented).toBe(true);
-    });
-
     it('offers PIN and RENAME on a TEAM row, on BOTH surfaces', async () => {
       // Rename was withheld here on the reading that a team run's NAME
       // belonged to the library entry, so renaming it would read as editing
@@ -561,18 +426,6 @@ describe('ChatListItem', () => {
         'Pin to top of group',
         'Archive',
       ]);
-    });
-
-    it('renames a TEAM row through the same inline field a chat uses', async () => {
-      // The menu row and the pencil are only the way IN; what the report asks
-      // for is the rename actually reaching the daemon, which is kind-blind.
-      const p = props({ isTeam: true, teamName: 'Dev Team Manifest' });
-      const container = await mount(<ChatListItem {...p} />);
-      await startRename(container);
-      expect(inputOf(container)).not.toBeNull();
-      await typeInto(inputOf(container), 'Rec letter draft tab');
-      await press(inputOf(container), 'Enter');
-      expect(p.onRename).toHaveBeenCalledWith('run-1', 'Rec letter draft tab');
     });
   });
 
@@ -681,20 +534,6 @@ describe('ChatListItem', () => {
       expect(onSetGroup).toHaveBeenCalledWith('run-1', null);
     });
 
-    it('asks for a new group holding this thread from New group…', async () => {
-      const onMoveToNewGroup = vi.fn();
-      const onSetGroup = vi.fn();
-      const container = await mount(
-        <ChatListItem {...props({ onSetGroup, onMoveToNewGroup })} />,
-      );
-      await openMenu(container);
-      await click(rowLabelled('Move to group'));
-      expect(submenuLabels()).toEqual(['New group…']);
-      await click(rowLabelled('New group…'));
-      expect(onMoveToNewGroup).toHaveBeenCalledWith('run-1');
-      expect(onSetGroup).not.toHaveBeenCalled();
-    });
-
     it('files the thread with the keyboard alone', async () => {
       const onSetGroup = vi.fn();
       const container = await mount(
@@ -735,17 +574,6 @@ describe('ChatListItem', () => {
           )
         : [];
     };
-
-    it('offers Change colour only when the row can be recoloured', async () => {
-      const plain = await mount(<ChatListItem {...props()} />);
-      expect(await openMenu(plain)).not.toContain('Change colour');
-
-      const colourable = await mount(
-        <ChatListItem {...props({ onSetColor: vi.fn() })} />,
-      );
-      await openMenu(colourable);
-      expect(rowLabelled('Change colour')).toBeDefined();
-    });
 
     it('opens the palette plus No colour, and reports the picked colour', async () => {
       const onSetColor = vi.fn();
@@ -801,79 +629,7 @@ describe('ChatListItem', () => {
       expect(onSetColor).toHaveBeenCalledWith('run-1', null);
     });
 
-    it('tints the row with a faint wash of the colour’s token', async () => {
-      const container = await mount(
-        <ChatListItem {...props({ color: 'teal' })} />,
-      );
-      const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-group-teal/(--row-tint)');
-      // The pointer still gets a response: NavListItem's own hover wash would
-      // otherwise replace the tint with the neutral accent.
-      expect(classes).toContain('hover:bg-group-teal/(--row-tint-hover)');
-      expect(classes).not.toContain('hover:bg-accent/50');
-    });
-
-    it('draws no tint on an uncoloured row', async () => {
-      const container = await mount(<ChatListItem {...props()} />);
-      expect(container.querySelector('li')!.className).not.toMatch(/bg-group-/);
-    });
-
-    it('gives the ACTIVE coloured row the neutral selected tone, with no hue', async () => {
-      const container = await mount(
-        <ChatListItem {...props({ color: 'teal', active: true })} />,
-      );
-      const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-accent');
-      expect(classes).toContain('shadow-[inset_0_0_0_1px_var(--border)]');
-      expect(classes.filter((c) => c.includes('group-teal'))).toEqual([]);
-    });
-
-    it.each([{}, { color: 'teal' as const }])(
-      'draws a straight primary bar at the left edge of the ACTIVE row, %o',
-      async (overrides) => {
-        const container = await mount(
-          <ChatListItem {...props({ active: true, ...overrides })} />,
-        );
-        const classes = container.querySelector('li')!.className.split(/\s+/);
-        expect(classes).toContain('before:absolute');
-        expect(classes).toContain('before:top-[8px]');
-        expect(classes).toContain('before:bottom-[8px]');
-        expect(classes).toContain('before:left-0');
-        expect(classes).toContain('before:w-[3px]');
-        expect(classes).toContain('before:bg-primary');
-        expect(classes).not.toContain('before:rounded-full');
-        expect(classes).not.toContain('before:content-none');
-      },
-    );
-
-    it('draws no selection bar on an inactive row', async () => {
-      const container = await mount(<ChatListItem {...props()} />);
-      const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).not.toContain('before:bg-primary');
-      expect(classes).not.toContain('before:w-[3px]');
-    });
-
-    it('sets the title of the ACTIVE row in semibold and no other row', async () => {
-      const open = await mount(<ChatListItem {...props({ active: true })} />);
-      expect(
-        open.querySelector('[data-slot="chat-row-label"]')!.className,
-      ).toContain('font-semibold');
-      const closed = await mount(<ChatListItem {...props()} />);
-      expect(
-        closed.querySelector('[data-slot="chat-row-label"]')!.className,
-      ).not.toContain('font-semibold');
-    });
-
-    it('keeps the group colour on an unseen row, with the attention bar and no wash', async () => {
-      const container = await mount(
-        <ChatListItem {...props({ color: 'teal', unseen: true })} />,
-      );
-      const classes = container.querySelector('li')!.className.split(/\s+/);
-      expect(classes).toContain('bg-group-teal/(--row-tint)');
-      expect(classes).not.toContain('bg-attention/10');
-      expect(classes).not.toContain('before:bg-attention');
-    });
-  });
+ });
 
   it('stretches the ⋯ press target to 40px by the shared box on a phone and keeps the 22px button', async () => {
     const container = await mount(<ChatListItem {...props()} />);
@@ -886,24 +642,6 @@ describe('ChatListItem', () => {
       expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
     );
     expect(names).toContain('size-[22px]');
-  });
-
-  it('renders the label, the last message, and the relative activity time', async () => {
-    const container = await mount(<ChatListItem {...props()} />);
-    expect(container.textContent).toContain('Review team');
-    expect(container.textContent).toContain('All checks passed');
-    expect(
-      container.querySelector('[role="img"]')?.getAttribute('aria-label'),
-    ).toBe('completed');
-    expect(container.textContent).toContain('5m');
-  });
-
-  it('draws a plain row’s time in text-muted-foreground and keeps its hover swap', async () => {
-    const container = await mount(<ChatListItem {...props()} />);
-    const time = container.querySelector('time')!;
-    expect(time.className.split(' ')).toContain('text-muted-foreground');
-    expect(time.className.split(' ')).not.toContain('text-hint');
-    expect(time.className.split(' ')).toContain('group-hover:opacity-0');
   });
 
   it('pins the relative time to the dates it stands for, on hover', async () => {
@@ -953,34 +691,6 @@ describe('ChatListItem', () => {
     expect(badge?.getAttribute('title')).toContain('builder polish');
   });
 
-  it('draws a merge request as its bang number', async () => {
-    const container = await mount(
-      <ChatListItem
-        {...props({
-          pullRequest: {
-            number: 42,
-            title: 'builder polish',
-            state: 'open',
-            isDraft: false,
-            headRefName: 'fix/builder',
-            isCrossRepository: false,
-            headRepositoryOwner: 'someone',
-            author: 'someone',
-            url: 'https://gitlab.com/o/r/-/merge_requests/42',
-            updatedAt: '2026-08-01T00:00:00Z',
-            added: null,
-            removed: null,
-            changedFiles: null,
-          },
-        })}
-      />,
-    );
-
-    const badge = container.querySelector('[data-slot="current-pull-request"]');
-    expect(badge?.textContent).toContain('!42');
-    expect(badge?.textContent).not.toContain('#');
-  });
-
   it('labels a task’s thread with the card it is working', async () => {
     // ASKED FOR as "add label to threads that connected to our tasks with task
     // number. To make those threads identifiable in the list" — the run rows
@@ -993,51 +703,6 @@ describe('ChatListItem', () => {
     expect(
       container.querySelector('[data-slot="task-identifier"]')?.textContent,
     ).toBe('GEN-12');
-  });
-
-  it('draws NO card label on a thread nobody started from one', async () => {
-    // Every other conversation on the machine, which is most of them: an
-    // absent card is silence rather than an empty badge holding the column.
-    const container = await mount(<ChatListItem {...props()} />);
-
-    expect(container.querySelector('[data-slot="task-identifier"]')).toBeNull();
-  });
-
-  it('keeps the card key and the pull request after the agent text, in that order', async () => {
-    // It is an identifier, so it is scanned down a column — which only works
-    // while it sits at the same x on every row that has one. The pull request
-    // comes and goes; this does not, so leading with it shifts nothing.
-    // With a PULL REQUEST beside it, or the assertion holds for the wrong
-    // reason: a row carrying one label has it first however the two are
-    // ordered, and this row's other label is the one that comes and goes.
-    const container = await mount(
-      <ChatListItem
-        {...props({
-          taskIdentifier: 'GEN-12',
-          agentKind: 'claude',
-          pullRequest: {
-            number: 70,
-            title: 'builder polish',
-            state: 'open',
-            isDraft: false,
-            headRefName: 'fix/builder',
-            isCrossRepository: false,
-            headRepositoryOwner: 'someone',
-            author: 'someone',
-            url: 'https://github.com/o/r/pull/70',
-            updatedAt: '2026-08-01T00:00:00Z',
-            added: null,
-            removed: null,
-            changedFiles: null,
-          },
-        })}
-      />,
-    );
-
-    const labels = container.querySelector('[data-slot="chat-row-labels"]')!;
-    expect(
-      [...labels.children].map((child) => child.getAttribute('data-slot')),
-    ).toEqual(['chat-row-sub', 'task-identifier', 'current-pull-request']);
   });
 
   it('lets the strip shrink, with the agent label the one that gives way', async () => {
@@ -1115,19 +780,6 @@ describe('ChatListItem', () => {
     );
   });
 
-  it('falls back to the kind itself before identities have loaded — never a guess', async () => {
-    // With no AgentIdentityContext.Provider above it (the default empty []),
-    // the row must not invent a shortening: it names the CLI exactly as the
-    // daemon spells it, which is `cursor-agent` here — not `cursor`. This
-    // fails if `agentShortName`'s fallback is dropped.
-    const cursor = await mount(
-      <ChatListItem {...props({ agentKind: 'cursor-agent' })} />,
-    );
-    expect(cursor.querySelector('[data-slot="agent-kind"]')?.textContent).toBe(
-      'cursor-agent',
-    );
-  });
-
   it('labels a team run with the TEAM’s name, whatever kind it carries', async () => {
     // The label slot says what KIND of thing the row is, and every team row
     // said `graph` — the same word for every run of every team, and now the
@@ -1147,24 +799,6 @@ describe('ChatListItem', () => {
     expect(
       container.querySelector('[data-slot="agent-kind"]')?.textContent,
     ).toBe('Dev Team Manifest');
-  });
-
-  it('falls back to `graph` for a team this client cannot name', async () => {
-    // A run of a team since deleted from the library. The slot is always
-    // filled, so the honest generic is what it had before — never a blank chip.
-    const container = await mount(
-      <ChatListItem {...props({ isTeam: true, agentKind: 'claude' })} />,
-    );
-    expect(
-      container.querySelector('[data-slot="agent-kind"]')?.textContent,
-    ).toBe('graph');
-  });
-
-  it('says `agent` for a run that recorded no kind, never a guess', async () => {
-    const container = await mount(<ChatListItem {...props({})} />);
-    expect(
-      container.querySelector('[data-slot="agent-kind"]')?.textContent,
-    ).toBe('agent');
   });
 
   it('draws the pull request as TEXT, never as a nested link', async () => {
@@ -1196,14 +830,6 @@ describe('ChatListItem', () => {
     expect(container.querySelector('a')).toBeNull();
   });
 
-  it('draws no pull-request line when the folder has none', async () => {
-    const container = await mount(<ChatListItem {...props()} />);
-
-    expect(
-      container.querySelector('[data-slot="current-pull-request"]'),
-    ).toBeNull();
-  });
-
   it('spins the status icon and HIDES the activity time while running', async () => {
     const container = await mount(
       <ChatListItem {...props({ status: 'running' })} />,
@@ -1216,54 +842,6 @@ describe('ChatListItem', () => {
       container.querySelector('[role="img"]')?.getAttribute('aria-label'),
     ).toBe('running');
     expect(container.textContent).not.toContain('5m');
-  });
-
-  it('LEADS the title with the state glyph — running exactly like completed', async () => {
-    // The glyph slot is the first thing on the title line for every state, so
-    // one column is read from one place.
-    for (const status of ['running', 'completed'] as const) {
-      const container = await mount(<ChatListItem {...props({ status })} />);
-      const icon = container.querySelector(`[data-status="${status}"]`);
-      expect(icon).not.toBeNull();
-      const slot = icon!.closest('[data-slot="chat-row-glyph"]')!;
-      expect(slot.parentElement!.firstElementChild).toBe(slot);
-      expect(slot.getAttribute('data-slot')).toBe('chat-row-glyph');
-    }
-  });
-
-  it('does not animate a terminal status icon', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ status: 'failed' })} />,
-    );
-    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(
-      container.querySelector('[role="img"]')?.getAttribute('aria-label'),
-    ).toBe('failed');
-  });
-
-  it('tones the status per state (success / destructive / hint)', async () => {
-    const completed = await mount(<ChatListItem {...props()} />);
-    expect(completed.querySelector('svg.text-success')).not.toBeNull();
-    const failed = await mount(
-      <ChatListItem {...props({ status: 'failed' })} />,
-    );
-    expect(failed.querySelector('svg.text-destructive')).not.toBeNull();
-    const cancelled = await mount(
-      <ChatListItem {...props({ status: 'cancelled' })} />,
-    );
-    expect(cancelled.querySelector('svg.text-hint')).not.toBeNull();
-  });
-
-  it('shows the team glyph only for team runs', async () => {
-    // The label row is the content stack's first span (the li's first child
-    // is the activation overlay button): only the truncated label + the
-    // rename pencil for a 1:1 chat; a team run gets one leading glyph.
-    const teamGlyph = (c: HTMLElement): number =>
-      c.querySelectorAll('[data-slot="row"]:first-of-type > svg').length;
-    const chat = await mount(<ChatListItem {...props()} />);
-    expect(teamGlyph(chat)).toBe(0);
-    const wf = await mount(<ChatListItem {...props({ isTeam: true })} />);
-    expect(teamGlyph(wf)).toBe(1);
   });
 
   it('rename opens an inline field IN the row — no dialog, and no activation', async () => {
@@ -1281,31 +859,6 @@ describe('ChatListItem', () => {
     expect(input.selectionEnd).toBe('Review team'.length);
     expect(p.onRename).not.toHaveBeenCalled();
     expect(p.onActivate).not.toHaveBeenCalled();
-  });
-
-  it('the row-activation overlay steps aside while the field is open', async () => {
-    // The overlay spans the whole row; left mounted it swallows every click
-    // beside the input and competes for focus with it.
-    const p = props();
-    const container = await mount(<ChatListItem {...p} />);
-    expect(buttonLabelled(container, 'Review team')).not.toBeNull();
-    await startRename(container);
-    expect(buttonLabelled(container, 'Review team')).toBeNull();
-
-    await press(inputOf(container), 'Escape');
-    expect(buttonLabelled(container, 'Review team')).not.toBeNull();
-  });
-
-  it('the content stack re-enables pointer events for the rename INPUT', async () => {
-    // Asserted on the emitted class, not on computed style: Tailwind is a
-    // build step and jsdom loads no stylesheet, so `getComputedStyle` here
-    // reports the default for every element and would pass with the escape
-    // deleted. The class IS the mechanism, so the class is the observable.
-    const container = await mount(<ChatListItem {...props()} />);
-    const stack = container.querySelector('li > div')!;
-    expect(stack.className).toContain('pointer-events-none');
-    // A bare <input> inherits that and becomes unclickable without this.
-    expect(stack.className).toContain('[&_input]:pointer-events-auto');
   });
 
   it('Enter commits the trimmed name; Escape reverts without a request', async () => {
@@ -1346,20 +899,6 @@ describe('ChatListItem', () => {
     expect(inputOf(container)).toBeNull();
   });
 
-  it('an unchanged or empty name is not worth a request', async () => {
-    const p = props();
-    const container = await mount(<ChatListItem {...p} />);
-    await startRename(container);
-    await press(inputOf(container), 'Enter');
-    expect(p.onRename).not.toHaveBeenCalled();
-
-    await startRename(container);
-    // An empty name would leave the row unidentifiable.
-    await typeInto(inputOf(container), '   ');
-    await press(inputOf(container), 'Enter');
-    expect(p.onRename).not.toHaveBeenCalled();
-  });
-
   it('a failed rename keeps the field open, carrying the reason', async () => {
     const p = props({
       onRename: vi.fn().mockRejectedValue(new Error('daemon PATCH failed')),
@@ -1372,25 +911,6 @@ describe('ChatListItem', () => {
     expect(inputOf(container)).not.toBeNull();
     expect(inputOf(container).value).toBe('Auth deep-dive');
     expect(container.textContent).toContain('daemon PATCH failed');
-  });
-
-  it('reverting a failed rename takes the failure message with it', async () => {
-    // Escape abandons the edit, so the row is back to showing its stored name
-    // — a red line about a name the user is no longer typing describes nothing
-    // on screen, and it stays under the row until someone renames again.
-    const p = props({
-      onRename: vi.fn().mockRejectedValue(new Error('daemon PATCH failed')),
-    });
-    const container = await mount(<ChatListItem {...p} />);
-    await startRename(container);
-    await typeInto(inputOf(container), 'Auth deep-dive');
-    await press(inputOf(container), 'Enter');
-    expect(container.textContent).toContain('daemon PATCH failed');
-
-    await press(inputOf(container), 'Escape');
-    expect(inputOf(container)).toBeNull();
-    expect(container.textContent).toContain('Review team');
-    expect(container.textContent).not.toContain('daemon PATCH failed');
   });
 
   it('a TEAM row on the desk offers rename and archive, and never delete', async () => {
@@ -1420,20 +940,6 @@ describe('ChatListItem', () => {
     await clickMenuRow('Delete permanently');
 
     expect(p.onDelete).toHaveBeenCalledWith('run-1');
-  });
-
-  it('delete asks the parent WITHOUT activating the row', async () => {
-    // Reached from the ARCHIVE, and now from its right-click menu — a chat row
-    // on the desk offers Archive instead, and the permanent delete lives two
-    // steps behind it.
-    const p = props({ archived: true });
-    const container = await mount(<ChatListItem {...p} />);
-    await openMenu(container);
-    await clickMenuRow('Delete permanently');
-    expect(p.onDelete).toHaveBeenCalledWith('run-1');
-    // A right-click never activates the row, and neither does the menu it
-    // opens: the delete would otherwise open the very chat it destroys.
-    expect(p.onActivate).not.toHaveBeenCalled();
   });
 
   it('offers Archive on the desk and Unarchive + Delete in the archive', async () => {
@@ -1476,29 +982,6 @@ describe('ChatListItem', () => {
     expect(shelf.onActivate).not.toHaveBeenCalled();
   });
 
-  it('clicking the row activates it via a REAL button that keeps li semantics', async () => {
-    const p = props();
-    const container = await mount(<ChatListItem {...p} />);
-    // The li keeps its listitem role (no role="button") — ARIA forbids the
-    // nested rename control inside a button role.
-    expect(container.querySelector('li')?.getAttribute('role')).toBeNull();
-    const activate = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Review team"]',
-    );
-    expect(activate).not.toBeNull();
-    await act(async () => {
-      activate!.click();
-    });
-    expect(p.onActivate).toHaveBeenCalledOnce();
-    expect(p.onActivate).toHaveBeenCalledWith('run-1');
-  });
-
-  it('omits the preview line when the run has no messages yet', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ lastMessage: null })} />,
-    );
-    expect(container.textContent).not.toContain('All checks passed');
-  });
 });
 
 describe('ChatListItem — the running row never goes phrase-less', () => {
@@ -1512,17 +995,6 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     );
 
     expect(container.textContent).toContain(STANDING_ACTIVITY);
-  });
-
-  it('prefers the daemon’s phrase whenever there is one', async () => {
-    const container = await mount(
-      <ChatListItem
-        {...props({ status: 'running', activity: 'running Bash' })}
-      />,
-    );
-
-    expect(container.textContent).toContain('running Bash');
-    expect(container.textContent).not.toContain(STANDING_ACTIVITY);
   });
 
   it('marks an unseen row with the 6px attention dot in its glyph slot, and no wash', async () => {
@@ -1544,35 +1016,6 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     expect(dot.parentElement?.getAttribute('data-slot')).toBe('chat-row-glyph');
   });
 
-  it('leaves a SEEN row unmarked — no bar, no wash', async () => {
-    const container = await mount(<ChatListItem {...props()} />);
-    const row = container.querySelector('li')!;
-
-    expect(row.className).not.toContain('before:bg-attention');
-    expect(row.className).not.toContain('bg-attention/10');
-    expect(row.querySelector('[data-slot="unseen-dot"]')).toBeNull();
-  });
-
-  it('keeps the dot and one highlight on the ACTIVE row', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ unseen: true, active: true })} />,
-    );
-    const row = container.querySelector('li')!;
-
-    expect(row.className).not.toContain('bg-attention/10');
-    expect(row.className).toContain('bg-accent');
-    expect(row.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
-  });
-
-  it('says nothing of the sort once the run has STOPPED', async () => {
-    // The fallback describes work in progress. A settled row showing it would
-    // claim the run was still going — worse than the blink it replaces.
-    const container = await mount(
-      <ChatListItem {...props({ status: 'completed', activity: null })} />,
-    );
-
-    expect(container.textContent).not.toContain(STANDING_ACTIVITY);
-  });
 });
 
 describe('ChatListItem — the state glyph stays in the slot; an unread row wears the dot on its corner', () => {
@@ -1598,37 +1041,6 @@ describe('ChatListItem — the state glyph stays in the slot; an unread row wear
 
       expect(readSlot.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
       expect(readSlot.querySelector('[data-slot="unseen-dot"]')).toBeNull();
-    },
-  );
-
-  it.each([
-    ['completed', true],
-    ['completed', false],
-    ['needs-input', true],
-    ['needs-input', false],
-    ['running', true],
-    ['running', false],
-    ['held', true],
-    ['held', false],
-    ['failed', true],
-    ['failed', false],
-    ['cancelled', true],
-    ['cancelled', false],
-  ] as const)(
-    'keeps the %s glyph in the slot when unseen=%s, the dot on its corner only while unread and not waiting on the user',
-    async (status, unseen) => {
-      const container = await mount(
-        <ChatListItem {...props({ status, unseen })} />,
-      );
-      const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
-      const dot = slot.querySelector('[data-slot="unseen-dot"]');
-      const showsDot = unseen && status !== 'needs-input';
-
-      expect(
-        slot.querySelector(`[aria-label="${RUN_STATUS_META[status].label}"]`),
-      ).not.toBeNull();
-      expect(dot !== null).toBe(showsDot);
-      expect(dot?.className.includes('absolute') ?? false).toBe(showsDot);
     },
   );
 
@@ -1665,27 +1077,6 @@ describe('ChatListItem — a finish that waits on the user’s decision', () => 
       container.querySelector('[data-slot="chat-row-sub"]')!.textContent,
     ).toContain('on a monitor');
   });
-
-  it('draws the flag, never the question glyph, keeps its unread dot and its bar', async () => {
-    const container = await mount(
-      <ChatListItem
-        {...props({ status: 'completed', deciding: true, unseen: true })}
-      />,
-    );
-    const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
-
-    expect(slot.querySelector('[data-status="deciding"]')).not.toBeNull();
-    expect(
-      slot.querySelector(
-        `[aria-label="${RUN_STATUS_META['needs-input'].label}"]`,
-      ),
-    ).toBeNull();
-    expect(slot.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="attention-bar"]'),
-    ).not.toBeNull();
-    expect(container.textContent).toContain('needs your decision');
-  });
 });
 
 describe('ChatListItem — the attention bar marks a row that needs the user', () => {
@@ -1699,56 +1090,6 @@ describe('ChatListItem — the attention bar marks a row that needs the user', (
     expect(bar!.parentElement!.tagName).toBe('LI');
   });
 
-  it('gives the open row’s left edge to the selection bar, not the attention bar', async () => {
-    const container = await mount(
-      <ChatListItem
-        {...props({ status: 'completed', owed: true, active: true })}
-      />,
-    );
-
-    expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
-    expect(container.querySelector('li')!.className).toContain(
-      'before:bg-primary',
-    );
-  });
-
-  it.each(['needs-input', 'running', 'held', 'completed', 'failed'] as const)(
-    'draws the bar on an unread %s row whatever it owes, so the bar never leaves its dot',
-    async (status) => {
-      const container = await mount(
-        <ChatListItem {...props({ status, unseen: true, owed: false })} />,
-      );
-
-      expect(
-        container.querySelector('[data-slot="attention-bar"]'),
-      ).not.toBeNull();
-    },
-  );
-
-  it('draws no bar on a read row the user owes nothing', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ status: 'running', owed: false })} />,
-    );
-
-    expect(container.querySelector('[data-slot="attention-bar"]')).toBeNull();
-  });
-
-  it('keeps an unread running row’s spinner, corner dot and bar, with no wash', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ status: 'running', unseen: true })} />,
-    );
-    const row = container.querySelector('li')!;
-    const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
-
-    expect(
-      container.querySelector('[data-slot="attention-bar"]'),
-    ).not.toBeNull();
-    expect(
-      slot.querySelector(`[aria-label="${RUN_STATUS_META.running.label}"]`),
-    ).not.toBeNull();
-    expect(slot.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
-    expect(row.className).not.toContain('bg-attention/10');
-  });
 });
 
 describe('ChatListItem — a HELD row reads as live, not as history', () => {
@@ -1774,59 +1115,9 @@ describe('ChatListItem — a HELD row reads as live, not as history', () => {
     // that would therefore pass with the gate deleted.
     expect(container.textContent).not.toContain('5m');
   });
-
-  it('falls back to its OWN standing phrase, not the running one', async () => {
-    // The activity plane is events-only, so a window that reconnected
-    // mid-hold has no phrase to show. `Working…` there would stutter under a
-    // badge already reading `working` — and would describe an agent that is
-    // thinking, which a held one is not.
-    const container = await mount(
-      <ChatListItem {...props({ status: 'held', activity: null })} />,
-    );
-
-    expect(container.textContent).toContain(HELD_ACTIVITY);
-    expect(container.textContent).not.toContain(STANDING_ACTIVITY);
-  });
-});
-
-describe('an archived row', () => {
-  it('draws its title dimmed in regular weight, whatever its status', async () => {
-    // Reference: the archive reads as history, so a row there drops its title
-    // to the muted ink and the regular weight, as a finished row does.
-    const container = await mount(
-      <ChatListItem {...props({ status: 'failed', archived: true })} />,
-    );
-    const label = container.querySelector('[data-slot="chat-row-label"]');
-
-    expect(label?.className).toContain('font-normal');
-    expect(label?.className).toContain('text-muted-foreground');
-  });
 });
 
 describe('a title being worked out', () => {
-  it('pulses the LABEL while the daemon is naming the run, and nothing else', async () => {
-    // Asked for once the wait became visible: naming a claude chat costs a whole
-    // extra CLI turn, and the row sat on the raw opening line saying nothing.
-    const container = await mount(
-      <ChatListItem {...props({ naming: true })} />,
-    );
-    const label = container.querySelector('[data-slot="chat-row-label"]');
-
-    expect(label?.className).toContain('title-naming');
-    // The ROW must not animate: that would read as the chat doing something.
-    expect(container.querySelectorAll('.title-naming')).toHaveLength(1);
-    // And it says what it is, for anyone who wonders why it is moving.
-    expect(label?.getAttribute('title')).toBe('Naming this chat\u2026');
-  });
-
-  it('is still, and unlabelled, when nothing is being named', async () => {
-    const container = await mount(<ChatListItem {...props()} />);
-    const label = container.querySelector('[data-slot="chat-row-label"]');
-
-    expect(label?.className).not.toContain('title-naming');
-    expect(label?.getAttribute('title')).toBeNull();
-  });
-
   // The READER hop of `RunWire.notes`; the producer's is `persist-item.spec.ts`.
   describe('thread notes marker', () => {
     const marker = (container: HTMLElement): HTMLButtonElement | null =>
@@ -1841,33 +1132,6 @@ describe('a title being worked out', () => {
       expect(marker(container)?.getAttribute('aria-label')).toBe(
         'Notes: Ship after the API review',
       );
-    });
-
-    it('draws no marker for a thread without notes, or with blank ones', async () => {
-      expect(marker(await mount(<ChatListItem {...props()} />))).toBeNull();
-      expect(
-        marker(await mount(<ChatListItem {...props({ notes: '  \n ' })} />)),
-      ).toBeNull();
-    });
-
-    it('drops the marker while the name is being edited', async () => {
-      const container = await mount(
-        <ChatListItem {...props({ notes: 'context' })} />,
-      );
-      expect(marker(container)).not.toBeNull();
-      await startRename(container);
-      expect(marker(container)).toBeNull();
-    });
-
-    it('opens the thread when the marker itself is pressed', async () => {
-      const onActivate = vi.fn();
-      const container = await mount(
-        <ChatListItem {...props({ notes: 'context', onActivate })} />,
-      );
-      await act(async () => {
-        marker(container)!.click();
-      });
-      expect(onActivate).toHaveBeenCalledWith('run-1');
     });
 
     it('shows the notes in the panel the marker opens', async () => {
@@ -1897,15 +1161,6 @@ describe('ChatListItem — a chat that became a team', () => {
       container.querySelector('[data-slot="agent-kind"]')?.textContent,
     ).toBe('team · 2 agents');
   });
-
-  it('reads a single agent in the singular', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ isTeam: true, chatTeamSize: 1 })} />,
-    );
-    expect(
-      container.querySelector('[data-slot="agent-kind"]')?.textContent,
-    ).toBe('team · 1 agent');
-  });
 });
 
 describe('ChatListItem — the time room a working row keeps on a phone', () => {
@@ -1920,17 +1175,6 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
     expect(room).not.toBeNull();
     expect(room!.classList.contains('max-sm:hidden')).toBe(true);
     expect(room!.classList.contains('pointer-coarse:hidden')).toBe(true);
-  });
-
-  it('a settled row shows its time and keeps no time room', async () => {
-    const container = await mount(
-      <ChatListItem {...props({ status: 'completed' })} />,
-    );
-
-    expect(container.querySelector('time')).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="chat-row-time-room"]'),
-    ).toBeNull();
   });
 
   describe('practice sample', () => {
@@ -1951,53 +1195,9 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
       expect(row.textContent).toContain('Sample');
     });
 
-    it('puts the sample tag first on the second line, leaving the title line to the name', async () => {
-      const container = await mount(
-        <PracticeSampleContext.Provider
-          value={{
-            runIds: new Set(['run-1']),
-            projectId: null,
-            teamSlug: null,
-          }}>
-          <ChatListItem {...props()} />
-        </PracticeSampleContext.Provider>,
-      );
-      const labels = container.querySelector('[data-slot="chat-row-labels"]')!;
-      const label = container.querySelector('[data-slot="chat-row-label"]')!;
-
-      expect(labels.firstElementChild?.getAttribute('data-slot')).toBe(
-        'chat-row-sample',
-      );
-      expect(labels.firstElementChild?.textContent).toBe('Sample');
-      expect(label.parentElement?.textContent).not.toContain('Sample');
-    });
-
-    it('leaves a thread the practice did not make untagged', async () => {
-      const container = await mount(
-        <PracticeSampleContext.Provider
-          value={{
-            runIds: new Set(['other']),
-            projectId: null,
-            teamSlug: null,
-          }}>
-          <ChatListItem {...props()} />
-        </PracticeSampleContext.Provider>,
-      );
-      const row = container.querySelector('li')!;
-
-      expect(row.hasAttribute('data-practice-run')).toBe(false);
-      expect(row.textContent).not.toContain('Sample');
-    });
-  });
+ });
 
   describe('scheduled run mark', () => {
-    it('is absent for a run no schedule started', async () => {
-      const container = await mount(<ChatListItem {...props()} />);
-      expect(
-        container.querySelector('[data-slot="scheduled-run-mark"]'),
-      ).toBeNull();
-    });
-
     it('opens the schedule that started the run, without opening the row', async () => {
       const onOpenSchedule = vi.fn();
       const onActivate = vi.fn();

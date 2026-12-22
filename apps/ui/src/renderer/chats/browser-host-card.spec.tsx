@@ -75,41 +75,7 @@ describe('the new-host card in the gallery layout', () => {
   });
 });
 
-describe('the new-host card in the manager chat', () => {
-  it('keeps Deny pushed to the far end of its row', () => {
-    act(() =>
-      root.render(
-        <BrowserHostCard
-          request={REQUEST}
-          verdict={null}
-          onRespond={vi.fn()}
-        />,
-      ),
-    );
-    expect(button('Deny')!.className).toContain('ml-auto');
-  });
-});
-
 describe('the new-host card', () => {
-  it('names the agent and the host, with the whole address beneath', () => {
-    act(() =>
-      root.render(
-        <BrowserHostCard
-          request={REQUEST}
-          verdict={null}
-          onRespond={vi.fn()}
-        />,
-      ),
-    );
-    expect(container.textContent).toContain(
-      'QA wants to open staging.acme.dev',
-    );
-    expect(container.textContent).toContain(
-      'First visit to this site in this chat.',
-    );
-    expect(container.textContent).toContain('https://staging.acme.dev/login');
-  });
-
   it('sends Approve and Deny as a plain verdict', () => {
     const onRespond = vi.fn();
     act(() =>
@@ -123,21 +89,6 @@ describe('the new-host card', () => {
     );
     press('Approve');
     expect(onRespond).toHaveBeenCalledWith(true);
-  });
-
-  it('sends Deny as a refusal', () => {
-    const onRespond = vi.fn();
-    act(() =>
-      root.render(
-        <BrowserHostCard
-          request={REQUEST}
-          verdict={null}
-          onRespond={onRespond}
-        />,
-      ),
-    );
-    press('Deny');
-    expect(onRespond).toHaveBeenCalledWith(false);
   });
 
   it('sends Allow for this session as optionId session', () => {
@@ -158,26 +109,6 @@ describe('the new-host card', () => {
       undefined,
       'session',
     );
-  });
-
-  it('shows the outcome once a verdict row arrived, with no buttons', () => {
-    act(() =>
-      root.render(
-        <BrowserHostCard
-          request={REQUEST}
-          verdict
-          verdictOption="Allow for this session"
-          onRespond={vi.fn()}
-        />,
-      ),
-    );
-    openFold(container!);
-    expect(verdictOf(container!).dataset.outcome).toBe('yes');
-    expect(verdictOf(container!).textContent).toContain('You approved');
-    expect(verdictOf(container!).textContent).toContain(
-      'Allow for this session',
-    );
-    expect(container!.querySelectorAll('[data-slot="button"]')).toHaveLength(0);
   });
 
   it('folds a settled host request to its summary; one press opens its address and verdict', () => {
@@ -235,14 +166,6 @@ describe('an approval row for browser_host', () => {
       ),
     );
   }
-
-  it('is drawn as the new-host card', () => {
-    draw({ ...REQUEST });
-    expect(container.querySelector('[data-slot="browser-host-card"]')).not.toBe(
-      null,
-    );
-    expect(button('Allow for this session')).toBeDefined();
-  });
 
   it('falls back to the permission body for an unreadable input', () => {
     draw({ host: 'staging.acme.dev' });

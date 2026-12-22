@@ -111,12 +111,6 @@ describe('a task list read off a tool CALL', () => {
     ).toBeNull();
   });
 
-  it('says nothing about the list for an ordinary tool call', () => {
-    expect(
-      claudeTaskEventFromToolUse('Bash', { command: 'ls' }, 't'),
-    ).toBeNull();
-  });
-
   it('reads `TodoWrite` as a full snapshot, numbering its rows by position', () => {
     // NOT a wire capture: this machine's 2.1.232 exposes the `Task*` family and
     // no `TodoWrite`, so this pins the published payload shape and the two

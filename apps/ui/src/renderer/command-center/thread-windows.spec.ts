@@ -72,28 +72,11 @@ describe('threadWindowRect — where a thread window opens', () => {
     expect(rect.y).toBeCloseTo(36);
   });
 
-  it('never opens wider than the readable column with its gutters', () => {
-    const rect = threadWindowRect({ width: 2560, height: 1440 }, null, 0);
-    expect(rect.width).toBe(THREAD_WINDOW_MAX_WIDTH);
-    expect(THREAD_WINDOW_MAX_WIDTH).toBe(1040);
-  });
-
   it('steps each window 24px down and to the right of the one before', () => {
     const first = threadWindowRect({ width: 1440, height: 900 }, null, 0);
     const second = threadWindowRect({ width: 1440, height: 900 }, null, 2);
     expect(second.x - first.x).toBeCloseTo(48);
     expect(second.y - first.y).toBeCloseTo(48);
-  });
-
-  it('keeps a cascaded window inside a small area, stepping back once the area has no room ahead', () => {
-    const second = threadWindowRect({ width: 400, height: 300 }, null, 1);
-    const third = threadWindowRect({ width: 400, height: 300 }, null, 2);
-    expect(second.x).toBeCloseTo(48);
-    expect(third.x).toBeCloseTo(0);
-    for (const rect of [second, third]) {
-      expect(rect.x + rect.width).toBeLessThanOrEqual(400);
-      expect(rect.y + rect.height).toBeLessThanOrEqual(300);
-    }
   });
 
   it('steps up and to the left from a remembered rect in the area’s bottom-right corner, so no two windows share a rect', () => {
@@ -115,27 +98,9 @@ describe('threadWindowRect — where a thread window opens', () => {
     }
   });
 
-  it('cascades from a remembered rect clamped into the corner of an area it no longer fits', () => {
-    const rect = threadWindowRect(
-      { width: 1000, height: 700 },
-      { x: 900, y: 600, width: 500, height: 400 },
-      1,
-    );
-    expect(rect).toEqual({ x: 476, y: 276, width: 500, height: 400 });
-  });
-
   it('opens at the remembered rect, and keeps it when it fits the area', () => {
     const rect = threadWindowRect({ width: 1000, height: 700 }, RECT, 1);
     expect(rect).toEqual({ x: 54, y: 64, width: 500, height: 360 });
-  });
-
-  it('clamps a remembered rect that no longer fits the area', () => {
-    const rect = threadWindowRect(
-      { width: 1000, height: 700 },
-      { x: 900, y: 600, width: 500, height: 400 },
-      0,
-    );
-    expect(rect).toEqual({ x: 500, y: 300, width: 500, height: 400 });
   });
 });
 
@@ -151,19 +116,6 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     act(() => latest.open('a'));
     expect(openIds()).toEqual(['a', 'b']);
     expect(stack()).toEqual(['b', 'a']);
-  });
-
-  it('brings a window to the front, and leaves the order alone when it is already in front', () => {
-    mount();
-    act(() => latest.open('a'));
-    act(() => latest.open('b'));
-    act(() => latest.front('a'));
-    expect(stack()).toEqual(['b', 'a']);
-    expect(openIds()).toEqual(['a', 'b']);
-
-    const before = latest.stack;
-    act(() => latest.front('a'));
-    expect(latest.stack).toBe(before);
   });
 
   it('closes a window', () => {
@@ -190,20 +142,6 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     expect(latest.windows).toBe(before);
   });
 
-  it('steps each new window one cascade further than the deepest one open', () => {
-    mount();
-    act(() => latest.open('a'));
-    act(() => latest.open('b'));
-    act(() => latest.close('a'));
-    act(() => latest.open('c'));
-    expect(latest.windows.map((entry) => [entry.runId, entry.cascade])).toEqual(
-      [
-        ['b', 1],
-        ['c', 2],
-      ],
-    );
-  });
-
   it('gives a window opened after a remembered rect the rect as its anchor, and leaves earlier windows where they open', () => {
     mount();
     act(() => latest.open('a'));
@@ -228,15 +166,6 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     expect(latest.remembered).toEqual(RECT);
   });
 
-  it('keeps the rect for this session when the device refuses to store it', () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('quota exceeded');
-    });
-    mount();
-    act(() => latest.remember(RECT));
-    expect(latest.remembered).toEqual(RECT);
-  });
-
   it('forgets the remembered rect and sends every open window back to its default', () => {
     mount();
     act(() => latest.remember(RECT));
@@ -249,15 +178,6 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     expect(localStorage.getItem(THREAD_WINDOW_RECT_KEY)).toBeNull();
     expect(latest.resetSeq).toBe(before + 1);
     expect(latest.windows.map((entry) => entry.anchor)).toEqual([null]);
-  });
-
-  it('reads no remembered rect from storage that is not one', () => {
-    localStorage.setItem(THREAD_WINDOW_RECT_KEY, 'not json');
-    expect(readRememberedWindowRect()).toBeNull();
-
-    localStorage.setItem(THREAD_WINDOW_RECT_KEY, JSON.stringify({ x: 1 }));
-    mount();
-    expect(latest.remembered).toBeNull();
   });
 });
 

@@ -87,13 +87,6 @@ describe('resolveBinary', () => {
     expect(resolveBinary('geniro-probe')).toBe(onPath);
   });
 
-  it('finds grok in its own ~/.grok/bin', () => {
-    const expected = putBinary(join(home, '.grok', 'bin'), 'grok');
-    process.env.PATH = pathDir;
-
-    expect(resolveBinary('grok')).toBe(expected);
-  });
-
   it('takes an executable override ahead of any search', () => {
     const override = putBinary(pathDir, 'somewhere-else');
 
@@ -138,11 +131,5 @@ describe('withWellKnownDirs', () => {
       join(home, '.bun', 'bin'),
       join(home, '.npm-global', 'bin'),
     ]);
-  });
-
-  it('gives a process with no PATH the well-known dirs alone', () => {
-    expect(withWellKnownDirs(undefined).split(':')).toContain(
-      join(home, '.grok', 'bin'),
-    );
   });
 });

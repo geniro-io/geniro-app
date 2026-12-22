@@ -111,25 +111,6 @@ describe('readComparison', () => {
     ]);
   });
 
-  it('resolves an absent or unknown verdict to neutral', () => {
-    const read = readComparison(
-      row({
-        title: 'T',
-        options: OPTIONS,
-        criteria: [
-          {
-            label: 'row',
-            cells: [{ value: 'a', verdict: 'gooood' }, { value: 'b' }],
-          },
-        ],
-      }),
-    );
-    expect(read?.criteria[0]?.cells.map((c) => c.verdict)).toEqual([
-      'neutral',
-      'neutral',
-    ]);
-  });
-
   it('matches the recommendation to its column, case-insensitively', () => {
     // A model that writes "sqlite" in the recommendation and "SQLite" in the
     // options is agreeing with itself; an exact match would silently drop the

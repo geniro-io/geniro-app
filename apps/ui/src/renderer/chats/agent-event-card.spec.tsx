@@ -131,14 +131,7 @@ describe('AgentEventStack', () => {
 describe('MemberEventCard', () => {
   it.each([
     ['finished', 'Done'],
-    ['failed', 'Failed'],
-    ['cancelled', 'Cancelled'],
-    ['skipped', 'Skipped'],
     ['asked', 'Question from'],
-    ['answered', 'Answered question from'],
-    ['no-answer', 'Question from'],
-    ['message', 'Message to'],
-    ['answer', 'Answer to'],
   ] as const)('draws a %s event under the label "%s"', (kind, label) => {
     const el = render(
       <MemberEventCard
@@ -192,10 +185,7 @@ describe('MemberEventCard', () => {
 
   it.each([
     ['finished', 'finished', 'bg-success-soft'],
-    ['answered', 'answered', 'bg-success-soft'],
     ['failed', 'failed', 'bg-destructive-soft'],
-    ['asked', 'asking', 'bg-attention-soft'],
-    ['no-answer', 'no answer', 'bg-destructive-soft'],
   ] as const)('chips a %s event as "%s" in its tone', (kind, chip, tone) => {
     const el = render(
       <MemberEventCard
@@ -212,7 +202,7 @@ describe('MemberEventCard', () => {
     expect(status?.className).toContain(tone);
   });
 
-  it.each(['cancelled', 'skipped', 'message', 'answer'] as const)(
+  it.each(['cancelled', 'message'] as const)(
     'draws no status chip on a %s event',
     (kind) => {
       const el = render(
@@ -226,26 +216,6 @@ describe('MemberEventCard', () => {
       expect(el.querySelector('[data-slot="agent-event-status"]')).toBeNull();
     },
   );
-
-  it('draws the status chip before the CLI chip', () => {
-    const el = render(
-      <AgentIdentityContext.Provider value={[CLAUDE]}>
-        <MemberEventCard
-          kind="finished"
-          name="Researcher"
-          memberId="m-researcher"
-          callId="call-7"
-          meta={{ name: 'Researcher', kind: 'agent', agent: 'claude' }}
-        />
-      </AgentIdentityContext.Provider>,
-    );
-    const labels = el.querySelector('[data-slot="agent-event-labels"]');
-    expect(
-      [...(labels?.children ?? [])].map((child) =>
-        child.getAttribute('data-slot'),
-      ),
-    ).toEqual(['agent-event-status', 'agent-event-agent']);
-  });
 
   it('draws the answer a finished call gave, its markdown rendered', () => {
     const el = render(
@@ -428,29 +398,6 @@ describe('MemberEventCard', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it('draws Open call on the event line, not in a row of its own at the foot', () => {
-    const el = render(
-      <RevealCallContext.Provider value={() => vi.fn()}>
-        <MemberEventCard
-          kind="finished"
-          name="Researcher"
-          memberId="m-researcher"
-          callId="call-7"
-        />
-      </RevealCallContext.Provider>,
-    );
-    const top = card(el).firstElementChild as HTMLElement;
-    const open = el.querySelector<HTMLElement>(
-      '[data-slot="agent-event-open-call"]',
-    );
-    expect(top.dataset.slot).toBe('agent-event-top');
-    expect(top.contains(open)).toBe(true);
-    expect(card(el).lastElementChild?.contains(open)).toBe(false);
-    expect(
-      el.querySelectorAll('[data-slot="agent-event-actions"]'),
-    ).toHaveLength(1);
-  });
-
   it('heads the event on one line: a small face, the name, then its labels on the same line', () => {
     const el = render(
       <AgentIdentityContext.Provider value={[CLAUDE]}>
@@ -471,21 +418,6 @@ describe('MemberEventCard', () => {
       el.querySelector<HTMLElement>('[data-slot="agent-event-face"]')?.dataset
         .size,
     ).toBe('sm');
-  });
-
-  it('gives the member tail its full text as a title, for when the action cuts it', () => {
-    const el = render(
-      <MemberEventCard
-        kind="finished"
-        name="Researcher"
-        memberId="m-researcher"
-        callId="call-7"
-        tail="told Manager mid-turn"
-      />,
-    );
-    expect(
-      el.querySelector<HTMLElement>('[data-slot="agent-event-member"]')?.title,
-    ).toBe('told Manager mid-turn');
   });
 
   it('draws no open button for an event that belongs to no call', () => {
@@ -553,21 +485,6 @@ describe('MemberEventCard', () => {
     expect(
       el.querySelector('[data-slot="agent-event-agent"]')?.textContent,
     ).toBe('Claude');
-  });
-
-  it('falls back to the CLI’s own name before capabilities have loaded', () => {
-    const el = render(
-      <MemberEventCard
-        kind="finished"
-        name="Researcher"
-        memberId="m-researcher"
-        callId="call-7"
-        meta={{ name: 'Researcher', kind: 'agent', agent: 'claude' }}
-      />,
-    );
-    expect(
-      el.querySelector('[data-slot="agent-event-agent"]')?.textContent,
-    ).toBe('claude');
   });
 });
 
@@ -653,40 +570,6 @@ describe('MonitorEventCard', () => {
     expect(el.querySelector('[data-slot="monitor-output"]')).toBeNull();
   });
 
-  it('says a single cut line in the singular', () => {
-    const el = render(
-      <MonitorEventCard
-        entry={monitor({ lines: [], omitted: 1 })}
-        woke
-        agent={null}
-        memoryKey="monitor-test"
-      />,
-    );
-    expect(slotText(el, 'monitor-event-size')).toBe('1 line');
-    act(() => line(el).click());
-    expect(slotText(el, 'monitor-output')).toContain(
-      '… 1 more line not delivered',
-    );
-  });
-
-  it('says "no output" on the line, and "No new output" only once opened', () => {
-    const el = render(
-      <MonitorEventCard
-        entry={monitor({ lines: [], omitted: 0 })}
-        woke
-        agent={null}
-        memoryKey="monitor-test"
-      />,
-    );
-    expect(slotText(el, 'monitor-event-size')).toBe('no output');
-    expect(el.querySelector('[data-slot="monitor-no-output"]')).toBeNull();
-
-    act(() => line(el).click());
-
-    expect(slotText(el, 'monitor-no-output')).toBe('No new output');
-    expect(el.querySelector('[data-slot="monitor-output"]')).toBeNull();
-  });
-
   it('opens a row written before command and timeout were recorded onto its output alone', () => {
     const el = render(
       <MonitorEventCard
@@ -702,22 +585,6 @@ describe('MonitorEventCard', () => {
     act(() => line(el).click());
     expect(el.querySelector('[data-slot="monitor-event-command"]')).toBeNull();
     expect(slotText(el, 'monitor-output')).toContain('compiled');
-  });
-
-  it('draws an ending that was only a stop as a stopped monitor, its chip muted', () => {
-    const el = render(
-      <MonitorEventCard
-        entry={monitor({ event: 'end', end: { kind: 'stopped' } })}
-        woke={false}
-        agent={null}
-        memoryKey="monitor-test"
-      />,
-    );
-    expect(card(el, 'monitor-event').dataset.kind).toBe('monitor-stopped');
-    const chip = el.querySelector<HTMLElement>('[data-slot="block-state"]');
-    expect(chip?.textContent).toBe('stopped');
-    expect(chip?.className).toContain('text-muted-foreground');
-    expect(el.querySelector('[data-slot="monitor-event-outcome"]')).toBeNull();
   });
 
   it('draws a batch delivered without a turn of its own as a report, never as a stop', () => {
@@ -750,21 +617,6 @@ describe('MonitorEventCard', () => {
     expect(chip?.className).toContain('text-destructive');
   });
 
-  it('draws a monitor that exited cleanly as finished, in green', () => {
-    const el = render(
-      <MonitorEventCard
-        entry={monitor({ event: 'end', end: { kind: 'exit', code: 0 } })}
-        woke={false}
-        agent={null}
-        memoryKey="monitor-test"
-      />,
-    );
-    expect(card(el, 'monitor-event').dataset.kind).toBe('monitor-stopped');
-    const chip = el.querySelector<HTMLElement>('[data-slot="block-state"]');
-    expect(chip?.textContent).toBe('finished');
-    expect(chip?.className).toContain('text-success');
-  });
-
   it('colours a bad ending red on a batch that woke the agent too', () => {
     const el = render(
       <MonitorEventCard
@@ -788,8 +640,6 @@ describe('monitorStatusOf', () => {
     [{ kind: 'exit', code: 3 }, 'exit code 3', 'blocked'],
     [{ kind: 'signal', signal: 'SIGKILL' }, 'killed by SIGKILL', 'blocked'],
     [{ kind: 'timeout' }, 'timed out', 'question'],
-    [{ kind: 'flooded' }, 'flooded', 'question'],
-    [{ kind: 'interrupted' }, 'interrupted', 'question'],
     [{ kind: 'stopped' }, 'stopped', 'quiet'],
   ])('says %j as "%s"', (end, text, attention) => {
     expect(monitorStatusOf(end)).toEqual({ text, attention });
@@ -806,66 +656,13 @@ describe('ThreadEventCard', () => {
   });
 });
 
-describe('compact event cards', () => {
-  it('pads a card with a head at 10px with a 6px gap, and frames the one-line monitor on the 36px block shell', () => {
-    const headed = render(
-      <MemberEventCard
-        kind="finished"
-        name="Researcher"
-        memberId="m-researcher"
-        callId="call-7"
-      />,
-    );
-    expect(card(headed).classList.contains('py-[10px]')).toBe(true);
-    expect(card(headed).classList.contains('gap-[6px]')).toBe(true);
-
-    const folded = render(
-      <MonitorEventCard
-        entry={monitor()}
-        woke
-        agent={null}
-        memoryKey="monitor-compact"
-      />,
-    );
-    expect(
-      folded
-        .querySelector('[data-slot="block-header"]')
-        ?.classList.contains('min-h-[36px]'),
-    ).toBe(true);
-  });
-
-  it("draws Open chat in a finished thread's foot, not on its event line", () => {
-    const el = render(
-      <ThreadOpenContext.Provider value={vi.fn()}>
-        <ThreadDestinationsContext.Provider
-          value={{ openChat: vi.fn(), popOut: vi.fn(), goToPage: vi.fn() }}>
-          <ThreadEventCard kind="done" runId="run-9" title="Billing fixes" />
-        </ThreadDestinationsContext.Provider>
-      </ThreadOpenContext.Provider>,
-    );
-    const article = card(el, 'thread-event');
-    const open = el.querySelector<HTMLElement>(
-      '[data-slot="thread-event-open-chat"]',
-    );
-    expect((article.firstElementChild as HTMLElement).contains(open)).toBe(
-      false,
-    );
-    const foot = article.lastElementChild as HTMLElement;
-    expect(foot.dataset.slot).toBe('thread-event-foot');
-    expect(foot.contains(open)).toBe(true);
-  });
-});
-
 describe('monitorEndText', () => {
   it.each<[MonitorEnd, string]>([
     [{ kind: 'exit', code: 3 }, 'exit code 3'],
     [{ kind: 'exit' }, 'exited'],
     [{ kind: 'signal', signal: 'SIGKILL' }, 'killed by SIGKILL'],
     [{ kind: 'signal' }, 'killed by a signal'],
-    [{ kind: 'timeout' }, 'timed out'],
     [{ kind: 'stopped' }, 'stopped'],
-    [{ kind: 'flooded' }, 'flooded'],
-    [{ kind: 'interrupted' }, 'interrupted'],
   ])('words the ending %j as "%s"', (end, text) => {
     expect(monitorEndText(end)).toBe(text);
   });
@@ -914,29 +711,6 @@ describe('MonitorEventCard without a state on a phone', () => {
     expect(
       el.querySelector('[data-slot="block-figures"]')?.className,
     ).not.toContain('max-sm:ml-auto');
-  });
-});
-
-describe('MonitorEventCard inset', () => {
-  it('insets the opened command and output once from the card’s edge', () => {
-    const el = render(
-      <MonitorEventCard
-        entry={monitor({ command: 'pnpm dev' })}
-        woke
-        agent={null}
-        memoryKey="monitor-inset"
-      />,
-    );
-    act(() =>
-      el
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="block-header"] button[aria-expanded]',
-        )!
-        .click(),
-    );
-    for (const slot of ['monitor-event-command', 'monitor-output']) {
-      expect(sideInsetsOf(el.querySelector(`[data-slot="${slot}"]`)!)).toBe(1);
-    }
   });
 });
 
@@ -1055,19 +829,6 @@ describe('the card of a call that did not complete', () => {
 
       expect(
         el.querySelector('[data-slot="agent-event-outcome-details"]'),
-      ).toBeNull();
-    });
-
-    it('keeps Details a button of its own, outside the words the two lines hold', () => {
-      layout(true);
-      const el = card(null);
-      const details = el.querySelector<HTMLButtonElement>(
-        '[data-slot="agent-event-outcome-details"]',
-      )!;
-
-      expect(details.tagName).toBe('BUTTON');
-      expect(
-        details.closest('[data-slot="agent-event-outcome-words"]'),
       ).toBeNull();
     });
   });

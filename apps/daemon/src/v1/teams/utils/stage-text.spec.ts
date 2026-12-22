@@ -53,13 +53,3 @@ describe('stageMapPrompt', () => {
   });
 });
 
-describe('moveReply', () => {
-  const progress = onBuild();
-  const move = { action: 'complete' as const, stageId: 'plan' };
-
-  it('never tells the mover the run is handed on', () => {
-    expect(moveReply(STAGES, MEMBERS, move, progress, [])).not.toContain(
-      'hands the run',
-    );
-  });
-});

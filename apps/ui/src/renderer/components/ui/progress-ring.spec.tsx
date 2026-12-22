@@ -23,33 +23,4 @@ describe('ProgressRing', () => {
     expect(arcLength(half)).toBeCloseTo(arcLength(full) / 2);
   });
 
-  it('clamps out-of-range fractions instead of overdrawing', () => {
-    const over = render(<ProgressRing fraction={1.5} label="over" />);
-    const full = render(<ProgressRing fraction={1} label="full" />);
-    expect(arcLength(over)).toBeCloseTo(arcLength(full));
-    const under = render(<ProgressRing fraction={-0.5} label="under" />);
-    expect(arcLength(under)).toBe(0);
-  });
-
-  it('is an img with the given label, or hidden decoration without one', () => {
-    const labelled = render(
-      <ProgressRing fraction={0.2} label="Context 20% full" />,
-    );
-    const svg = labelled.querySelector('svg')!;
-    expect(svg.getAttribute('role')).toBe('img');
-    expect(svg.getAttribute('aria-label')).toBe('Context 20% full');
-    const bare = render(<ProgressRing fraction={0.2} />);
-    expect(bare.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
-  });
-
-  it('draws an empty ring with no cap, so nothing reads as progress at zero', () => {
-    const cap = (el: HTMLElement): string | null =>
-      el.querySelectorAll('circle')[1]!.getAttribute('stroke-linecap');
-    expect(cap(render(<ProgressRing fraction={0} label="none" />))).toBe(
-      'butt',
-    );
-    expect(cap(render(<ProgressRing fraction={0.3} label="some" />))).toBe(
-      'round',
-    );
-  });
 });

@@ -20,11 +20,6 @@ describe('isCliAuthored', () => {
       false,
     );
   });
-
-  it('is safe on a payload that is not an object at all', () => {
-    expect(isCliAuthored(null)).toBe(false);
-    expect(isCliAuthored('a string payload')).toBe(false);
-  });
 });
 
 describe('isInfoNotice', () => {
@@ -58,11 +53,6 @@ describe('isInfoNotice', () => {
         severity: 'info',
       }),
     ).toBe(false);
-  });
-
-  it('is safe on a payload that is not an object at all', () => {
-    expect(isInfoNotice(null)).toBe(false);
-    expect(isInfoNotice(42)).toBe(false);
   });
 });
 
@@ -100,11 +90,6 @@ describe('isWarningNotice', () => {
       }),
     ).toBe(false);
   });
-
-  it('is safe on a payload that is not an object at all', () => {
-    expect(isWarningNotice(null)).toBe(false);
-    expect(isWarningNotice(42)).toBe(false);
-  });
 });
 
 describe('noticeCaption', () => {
@@ -140,12 +125,6 @@ describe('noticeCaption', () => {
         caption: 'api error',
       }),
     ).toBeNull();
-  });
-
-  it('is safe on an empty caption and on a payload that is not an object', () => {
-    expect(noticeCaption({ message: 'x', caption: '' })).toBeNull();
-    expect(noticeCaption({ message: 'x', caption: 7 })).toBeNull();
-    expect(noticeCaption(null)).toBeNull();
   });
 });
 

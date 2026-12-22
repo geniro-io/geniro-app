@@ -238,6 +238,8 @@ pnpm commit             # conventional commit via commitizen
 - React component tests put `// @vitest-environment jsdom` on line 1. Wrap module-scope spies used in a `vi.mock` factory in `vi.hoisted(() => ({ … }))`.
 - Never skip on a missing env or service; a missing prerequisite fails loudly.
 - No flaky tests: fix nondeterminism at the source, never retry around it. Surface any pre-existing failure you meet and propose a fix.
+- Which tests to write (`.claude/rules/testing.md`): one whose absence would let a real failure reach a user in a main flow (desktop or paired phone), lose data, open access, or break a migration, the release or a process boundary, with no other test catching it; one test per behaviour at the lowest level that shows it; a regression test for a fixed bug that meets this bar.
+- Which not to write: secondary UI details (menu placement, focus, labels, hover, ordering, tones), pins of copy, class names or markup (unless a rule names them as a contract), pins of prompt and tool-description text, mock-only assertions, the same behaviour again in a page or acceptance spec, implementation details, and true duplicates. A case with its own branch, or an input that once broke, is not a duplicate.
 - No false pins (`.claude/rules/testing.md`).
 
 ---

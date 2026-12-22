@@ -208,10 +208,12 @@ function MoveCheckBox({
             type="button"
             className={cn(TEXT_ACTION_CLASS, 'shrink-0 self-center')}
             onClick={() => setWhole(true)}>
-            {lineCount > 1 ? `Show all ${lineCount}` : 'Show all'}
-            {hidden === undefined ? null : (
-              <span className="max-sm:hidden">, with {hidden}</span>
-            )}
+            <span>
+              {lineCount > 1 ? `Show all ${lineCount}` : 'Show all'}
+              {hidden === undefined ? null : (
+                <span className="max-sm:hidden">, with {hidden}</span>
+              )}
+            </span>
           </button>
         ) : null}
       </Row>

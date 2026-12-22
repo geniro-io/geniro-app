@@ -20,6 +20,7 @@ import type {
   AnalysisPurpose,
   ProjectSource,
   RunStatus,
+  TaskRunPlace,
 } from '../runs.types';
 
 /** One execution of a team or a single-agent chat. */
@@ -608,6 +609,13 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'string', nullable: true })
   taskIdentifier: string | null = null;
+
+  /**
+   * Where the run was put to work for that card, written at its start and at
+   * every move; null for a run no card started. Read through `workplaceOf`.
+   */
+  @Property({ type: 'string', nullable: true })
+  workplace: TaskRunPlace | null = null;
 
   /**
    * The project this run belongs to, settled once at creation

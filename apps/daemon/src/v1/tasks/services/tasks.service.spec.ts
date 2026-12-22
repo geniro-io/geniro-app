@@ -779,6 +779,26 @@ describe('TasksService (in-memory sqlite)', () => {
     expect((await service.get(task.id)).workplace).toBe('worktree');
   });
 
+  it('says on the card what its run records, so the card and its thread never disagree', async () => {
+    const task = await service.create({ projectId, title: 'moved' });
+    const run = await new RunDao(em).create({
+      status: 'completed',
+      cwd: worktree,
+      taskId: task.id,
+      workplace: 'checkout',
+    });
+    await taskDao.updateById(
+      task.id,
+      { runId: run.id, worktreePath: join(taskWorktreesRoot(), task.id) },
+      em,
+    );
+
+    expect((await service.get(task.id)).workplace).toBe('checkout');
+    expect(
+      (await service.listForProject(projectId)).map((card) => card.workplace),
+    ).toContain('checkout');
+  });
+
   it('stores a card’s own answer about its worktree, and null as inheriting', async () => {
     const task = await service.create({ projectId, title: 'inherits' });
     expect(task.createWorktree).toBeNull();

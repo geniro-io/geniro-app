@@ -5226,6 +5226,12 @@ export interface CommandCenterCardRun {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {TaskRunPlace}
+     * @memberof CommandCenterCardRun
+     */
+    workplace: TaskRunPlace | null;
+    /**
+     * 
      * @type {string}
      * @memberof CommandCenterCardRun
      */
@@ -19926,6 +19932,12 @@ export interface RunDto {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {TaskRunPlace}
+     * @memberof RunDto
+     */
+    workplace: TaskRunPlace | null;
+    /**
+     * 
      * @type {string}
      * @memberof RunDto
      */
@@ -28116,6 +28128,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {TaskRunPlace}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    workplace: TaskRunPlace | null;
     /**
      * 
      * @type {string}

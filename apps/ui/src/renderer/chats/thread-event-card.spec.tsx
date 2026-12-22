@@ -37,6 +37,7 @@ const render = mountIntoDocument();
 
 const PELICAN: ThreadIdentity = {
   title: 'Pelican — fix the login redirect',
+  workplace: null,
   face: { kind: 'agent', icon: 'terminal', name: 'claude' },
   pullRequest: {
     number: 88,

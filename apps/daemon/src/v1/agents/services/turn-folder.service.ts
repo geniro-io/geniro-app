@@ -5,12 +5,14 @@ import { BadRequestException } from '@packages/common';
 import { environment } from '../../../environments';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
+import type { TaskRunPlace } from '../../runs/runs.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { existingDirectory } from '../utils/resolve-directory';
+import { workplaceOf } from '../utils/run-workplace';
 import {
   isFolderGone,
   movedFolderNote,
@@ -90,7 +92,7 @@ export class TurnFolderService {
     runId: string,
     folder: string,
     start: { startSha: string | null; startDirty: boolean | null },
-    kind: 'worktree' | 'checkout' = 'worktree',
+    kind: TaskRunPlace = 'worktree',
   ): Promise<void> {
     const target = existingDirectory(folder);
     if (target === null) {
@@ -102,7 +104,8 @@ export class TurnFolderService {
       if (run === null || run.cwd === null || run.cwd === target) {
         return;
       }
-      if (await this.runDao.rehome(runId, run.cwd, target, start, em)) {
+      const placed = { ...start, workplace: kind };
+      if (await this.runDao.rehome(runId, run.cwd, target, placed, em)) {
         await this.announceMove(
           runId,
           {
@@ -173,7 +176,11 @@ export class TurnFolderService {
       return back;
     }
     const from = run.cwd ?? gone;
-    const forgotten = { startSha: null, startDirty: null };
+    const forgotten = {
+      startSha: null,
+      startDirty: null,
+      workplace: workplaceOf(run) === null ? null : ('checkout' as const),
+    };
     if (!(await this.runDao.rehome(runId, from, folder, forgotten, em))) {
       const now = await this.runDao.getById(runId, this.em.fork());
       const current =

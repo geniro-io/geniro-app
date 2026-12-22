@@ -210,6 +210,7 @@ function cardOf(
       teamId: null,
       agentKind: 'claude',
       project: { id: projectId, name: projectId },
+      workplace: null,
       pullRequests: [],
     },
     column,
@@ -900,6 +901,30 @@ describe('CommandCenter — the Inbox gallery', () => {
         '[data-slot="command-center-thread-window"][aria-label="Thread run-b"]',
       ),
     ).not.toBeNull();
+  });
+});
+
+describe('CommandCenter — where a thread’s window says its card’s run works', () => {
+  it('says it in the window an Inbox card’s Open chat opens', async () => {
+    const card = cardOf('run-b', 'p2', 'done') as {
+      run: { workplace: 'checkout' | null };
+    };
+    card.run.workplace = 'checkout';
+    fakes.board = boardOf([card]);
+    await renderPage();
+    clickOn(
+      container.querySelector('[data-slot="command-center-needs-toggle"]'),
+    );
+    clickOn(
+      document.body.querySelector(
+        '[data-slot="attention-card"][data-kind="finished"] [data-slot="inbox-card-open-chat"]',
+      ),
+    );
+
+    expect(
+      container.querySelector('[data-slot="thread-window-workplace"]')
+        ?.textContent,
+    ).toBe('Checkout');
   });
 });
 

@@ -621,6 +621,26 @@ function ReadoutLine({
   );
 }
 
+/** A card's thread's workplace as the wide header says it: its glyph and its words. */
+function WorkplaceWords({
+  workplace,
+}: {
+  workplace: TaskRunPlace;
+}): React.JSX.Element {
+  const meta = WORKPLACE_META[workplace];
+  return (
+    <>
+      <meta.icon
+        aria-hidden="true"
+        className="size-[12px] shrink-0 text-hint"
+      />
+      <span data-slot="thread-workplace" className="shrink-0">
+        {meta.label}
+      </span>
+    </>
+  );
+}
+
 /**
  * Where the thread happens: the project (its colour dot and name) or, with no
  * project, the folder; then the branch. The whole reading is one press that
@@ -702,16 +722,10 @@ function ThreadIdentity({
               <span className="min-w-0 max-w-[10rem] truncate">{branch}</span>
             </>
           )}
-          {works === null ? null : (
+          {workplace === null ? null : (
             <>
               <span aria-hidden="true">·</span>
-              <works.icon
-                aria-hidden="true"
-                className="size-[12px] shrink-0 text-hint"
-              />
-              <span data-slot="thread-workplace" className="shrink-0">
-                {works.label}
-              </span>
+              <WorkplaceWords workplace={workplace} />
             </>
           )}
         </>
@@ -1144,7 +1158,7 @@ export function ChatHeader({
   waits?: ThreadWaits;
   /** The daemon's activity phrase for the run, which names a wait on sub-agents. */
   activity?: string | null;
-  /** An archived thread: no where, faces or panel buttons; an Unarchive button instead. */
+  /** An archived thread: of its where only `workplace`, no faces or panel buttons; an Unarchive button instead. */
   archived?: boolean;
   /** A decision waits on the user (`deciding`), as the Chats list and the Inbox read it: the pill alone once nothing runs, a flag beside the live pill while something does. */
   deciding?: boolean;
@@ -1258,17 +1272,22 @@ export function ChatHeader({
   };
 
   const surface = systemKind === null && !archived;
-  const whereShown = surface && !narrow;
+  const placeKept = systemKind === null && archived && workplace !== null;
+  const whereShown = (surface || placeKept) && !narrow;
   const metricsShown = !readoutInMenu;
   const panelShown = surface && !phone;
   const whereText = [
-    project?.name ??
-      (cwd === null
-        ? agentKind === null
-          ? null
-          : agentShortName(identities, agentKind)
-        : folderName(worktreeOf ?? cwd)),
-    branch,
+    ...(placeKept
+      ? []
+      : [
+          project?.name ??
+            (cwd === null
+              ? agentKind === null
+                ? null
+                : agentShortName(identities, agentKind)
+              : folderName(worktreeOf ?? cwd)),
+          branch,
+        ]),
     workplace === null ? null : WORKPLACE_META[workplace].label,
   ]
     .filter((part): part is string => part !== null && part !== undefined)
@@ -1375,7 +1394,7 @@ export function ChatHeader({
       actionGroups.push({ items });
     }
   }
-  const where = surface && whereText !== '' ? whereText : null;
+  const where = (surface || placeKept) && whereText !== '' ? whereText : null;
   const menuGroups: MenuGroup[] =
     actionGroups.length === 0 ||
     !readoutInMenu ||
@@ -1611,12 +1630,18 @@ export function ChatHeader({
           {surface ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}
-          {archived && onUnarchive !== undefined ? (
+          {!archived || onUnarchive === undefined ? null : placeKept ? (
+            <HeaderIconButton
+              icon={ArchiveRestore}
+              label="Unarchive"
+              onPress={onUnarchive}
+            />
+          ) : (
             <Button type="button" variant="secondary" onClick={onUnarchive}>
               <ArchiveRestore aria-hidden="true" />
               Unarchive
             </Button>
-          ) : null}
+          )}
           {menuButton}
         </div>
       ) : (
@@ -1637,17 +1662,23 @@ export function ChatHeader({
           )}
           {whereShown ? (
             <>
-              <ThreadIdentity
-                agentKind={agentKind}
-                cwd={cwd}
-                worktreeOf={worktreeOf}
-                configDir={configDir}
-                configDirPin={configDirPin}
-                project={project}
-                projectColor={projectColor}
-                branch={branch}
-                workplace={workplace}
-              />
+              {surface ? (
+                <ThreadIdentity
+                  agentKind={agentKind}
+                  cwd={cwd}
+                  worktreeOf={worktreeOf}
+                  configDir={configDir}
+                  configDirPin={configDirPin}
+                  project={project}
+                  projectColor={projectColor}
+                  branch={branch}
+                  workplace={workplace}
+                />
+              ) : workplace === null ? null : (
+                <span className="inline-flex items-center gap-[6px] text-[12px] whitespace-nowrap text-muted-foreground">
+                  <WorkplaceWords workplace={workplace} />
+                </span>
+              )}
               <span
                 aria-hidden="true"
                 className="h-[16px] w-px shrink-0 bg-border"

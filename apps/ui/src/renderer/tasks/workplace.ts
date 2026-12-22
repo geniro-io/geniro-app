@@ -49,18 +49,3 @@ export function cardWorkplace(
   }
   return project.createWorktree ? null : 'worktree';
 }
-
-/**
- * Where a card's thread works, read off its folder: geniro cuts every card's
- * worktree at `worktrees/<task id>`.
- *
- * TWIN: `taskIdOfWorktree` in `apps/daemon/src/v1/projects/utils/task-worktree.ts`.
- */
-export function threadWorkplace(
-  run: { taskId: string | null; cwd: string | null } | null,
-): TaskRunPlace | null {
-  if (run === null || run.taskId === null || run.cwd === null) {
-    return null;
-  }
-  return run.cwd.split('/').at(-2) === 'worktrees' ? 'worktree' : 'checkout';
-}

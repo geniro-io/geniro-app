@@ -1909,6 +1909,22 @@ describe('ChatService', () => {
     expect(runDao.runs.get(run.id)?.taskIdentifier).toBe('GEN-12');
   });
 
+  it('createChat records where the card’s run works, and serves the record rather than what its folder is called', async () => {
+    const { service, runDao } = setup();
+    const cwd = join(dir, 'worktrees', 'normal-project');
+    mkdirSync(cwd, { recursive: true });
+
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd,
+      taskId: 'task-1',
+      workplace: 'checkout',
+    });
+
+    expect(runDao.runs.get(run.id)?.workplace).toBe('checkout');
+    expect(run.workplace).toBe('checkout');
+  });
+
   it('createChat announces the new run once, from the row it persisted', async () => {
     // The Stats ledger files the thread under this `createdAt`. The fake stamps
     // every row epoch 0, so one read from the clock cannot match.

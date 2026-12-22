@@ -11,6 +11,7 @@ import {
   type AgentKind,
   AgentKindSchema,
   RunStatusSchema,
+  TaskRunPlaceSchema,
 } from '../runs/runs.types';
 
 /**
@@ -396,13 +397,9 @@ export const TaskWireSchema = z.object({
     .describe(
       "The folder the agent works in: the worktree that branch is checked out in, or the task's own folder when it runs in no worktree; null until one runs",
     ),
-  workplace: z
-    .enum(['worktree', 'checkout'])
-    .meta({ id: 'TaskRunPlace' })
-    .nullable()
-    .describe(
-      "Whether the card's run works in a worktree of its own or in the folder's current checkout; null until one runs, and for a card attached to a thread",
-    ),
+  workplace: TaskRunPlaceSchema.nullable().describe(
+    "Whether the card's run works in a worktree of its own or in the folder's current checkout; null until one runs, and for a card attached to a thread",
+  ),
   runId: z
     .string()
     .nullable()

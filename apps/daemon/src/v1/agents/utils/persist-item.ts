@@ -30,6 +30,7 @@ import { readRunGoals, readThreadOutcome, threadOutcomeOf } from './run-goals';
 import { readRunOutcomes } from './run-outcomes';
 import { runProjectRefOf } from './run-project-ref';
 import { readRunResetWakes } from './run-reset-wakes';
+import { workplaceOf } from './run-workplace';
 import { searchIndexText } from './searchable-text';
 import { readRunStageProgress } from './stage-progress';
 import { systemChatKindOf } from './system-chat-kind';
@@ -299,6 +300,7 @@ export function runToWire(
     groupId: run.groupId,
     taskId: run.taskId,
     taskIdentifier: run.taskIdentifier,
+    workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
     project: runProjectRefOf(run.projectId, projectName),
     analysisSourceRunId: run.analysisSourceRunId,

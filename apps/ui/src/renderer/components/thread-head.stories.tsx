@@ -10,6 +10,7 @@ const meta = {
     onOpen: () => undefined,
     identity: {
       title: 'NCDEX_IND: add agro commodities',
+      workplace: null,
       face: { kind: 'agent', icon: 'terminal', name: 'claude' },
       pullRequest: { number: 146, state: 'open', url: null },
       status: { attention: 'working', text: 'Working' },
@@ -40,6 +41,7 @@ export const TeamWaitingOnYou: Story = {
   args: {
     identity: {
       title: 'Stage 5 — the Elves batch',
+      workplace: null,
       face: {
         kind: 'team',
         total: 5,

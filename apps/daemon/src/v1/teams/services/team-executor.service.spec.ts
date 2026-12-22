@@ -12859,7 +12859,7 @@ describe('TeamExecutorService — agent calls', () => {
     expect(runDao.runs.size).toBe(0);
   });
 
-  it('startRunBySlug forwards taskId, taskIdentifier, title and an explicit groupId to the RUN ROW', async () => {
+  it('startRunBySlug forwards taskId, taskIdentifier, workplace, title and an explicit groupId to the RUN ROW', async () => {
     // The same hazard the customInstructions spec above pins:
     // `startRunBySlug`'s parameter is a `Pick`/`Omit` of `StartTeamRunInput`,
     // forwarded through `{ ...input, slug, team }` — a field the spread
@@ -12879,6 +12879,7 @@ describe('TeamExecutorService — agent calls', () => {
       prompt: 'go',
       taskId: 'task-1',
       taskIdentifier: 'GEN-12',
+      workplace: 'checkout',
       title: 'Fix the flaky test',
       groupId: 'grp-explicit',
     });
@@ -12887,6 +12888,7 @@ describe('TeamExecutorService — agent calls', () => {
     const row = runDao.runs.get(run.id);
     expect(row?.taskId).toBe('task-1');
     expect(row?.taskIdentifier).toBe('GEN-12');
+    expect(row?.workplace).toBe('checkout');
     expect(row?.title).toBe('Fix the flaky test');
     // The caller's own group wins over the auto-claim rule (`grp-auto` is
     // what the rule would have answered) — the other half of that contract,

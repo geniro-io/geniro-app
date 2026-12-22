@@ -1640,4 +1640,25 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     expect(flag.getAttribute('aria-label')).toBe('Needs your decision');
     expect(flag.textContent).toBe('');
   });
+
+  it.each([
+    ['checkout', 'In the current checkout'],
+    ['worktree', 'In a worktree'],
+  ] as const)(
+    'keeps saying on the desktop that an archived thread worked in a %s',
+    (workplace, words) => {
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          archived
+          onUnarchive={vi.fn()}
+          workplace={workplace}
+        />,
+      );
+
+      expect(
+        el.querySelector('[data-slot="thread-workplace"]')?.textContent,
+      ).toBe(words);
+    },
+  );
 });

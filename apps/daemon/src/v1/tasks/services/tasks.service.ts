@@ -22,6 +22,7 @@ import {
   type AgentKind,
   isTerminalRunStatus,
   type RunStatus,
+  type TaskRunPlace,
 } from '../../runs/runs.types';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
@@ -389,13 +390,14 @@ export class TasksService implements OnModuleInit {
     const blockers = await this.blockersOf(tasks, em);
     return tasks.map((task) =>
       task.runId === null
-        ? toWire(task, [], null, blockers, false)
+        ? toWire(task, [], null, blockers, false, null)
         : toWire(
             task,
             facts.pullRequests.get(task.runId) ?? [],
             facts.stages.get(task.runId) ?? null,
             blockers,
             facts.archived.has(task.runId),
+            facts.workplaces.get(task.runId) ?? null,
           ),
     );
   }
@@ -520,7 +522,7 @@ export class TasksService implements OnModuleInit {
   private async wireOf(task: Task, em: EntityManager): Promise<TaskWire> {
     const blockers = await this.blockersOf([task], em);
     if (task.runId === null) {
-      return toWire(task, [], null, blockers, false);
+      return toWire(task, [], null, blockers, false, null);
     }
     const facts = await this.runDao.boardFactsOf([task.runId], em);
     return toWire(
@@ -529,6 +531,7 @@ export class TasksService implements OnModuleInit {
       facts.stages.get(task.runId) ?? null,
       blockers,
       facts.archived.has(task.runId),
+      facts.workplaces.get(task.runId) ?? null,
     );
   }
 
@@ -983,6 +986,8 @@ function toWire(
   /** The live cards this card's blockers name; an id missing here is a deleted card. */
   blockers: ReadonlyMap<string, Task>,
   runArchived: boolean,
+  /** What its run records of where it works (`workplaceOf`). */
+  runPlace: TaskRunPlace | null,
 ): TaskWire {
   return {
     id: task.id,
@@ -1019,7 +1024,7 @@ function toWire(
     createWorktree: task.createWorktree,
     branch: task.branch,
     worktreePath: task.worktreePath,
-    workplace: runPlaceOf(task),
+    workplace: cardPlaceOf(task, runPlace),
     runId: task.runId,
     runAttached: isRunAttached(task, runArchived),
     attachedRunEnding: task.attachedRunEnding,
@@ -1042,10 +1047,16 @@ function toWire(
   };
 }
 
-/** Where the card's run works; a worktree already removed still reads as one. */
-function runPlaceOf(task: Task): TaskWire['workplace'] {
+/** Where the card's run works: its run's own record, else the folder the card kept. */
+function cardPlaceOf(
+  task: Task,
+  runPlace: TaskRunPlace | null,
+): TaskRunPlace | null {
   if (task.worktreePath === null || task.runAttachedAt !== null) {
     return null;
+  }
+  if (runPlace !== null) {
+    return runPlace;
   }
   return taskIdOfWorktree(task.worktreePath) === task.id
     ? 'worktree'

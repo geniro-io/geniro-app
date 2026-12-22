@@ -159,6 +159,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     id,
     status: 'pending',
     taskIdentifier: null,
+    workplace: null,
     scheduleId: null,
     project: null,
     analysisSourceRunId: null,
@@ -1055,7 +1056,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       'run-1',
       worktree,
       checkout,
-      { startSha: null, startDirty: null },
+      { startSha: null, startDirty: null, workplace: 'checkout' },
       orm.em.fork(),
     );
 
@@ -1077,7 +1078,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       'run-1',
       worktree,
       checkout,
-      { startSha: null, startDirty: null },
+      { startSha: null, startDirty: null, workplace: 'checkout' },
       orm.em.fork(),
     );
     let atSend: Run | null = null;
@@ -2456,6 +2457,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         async (input: {
           taskId?: string;
           cwd?: string;
+          workplace?: Run['workplace'];
           taskInstructions?: string;
         }) => {
           const run = await runDao.create({
@@ -2463,6 +2465,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
             agentKind: 'claude',
             cwd: input.cwd ?? null,
             taskId: input.taskId ?? null,
+            workplace: input.workplace ?? null,
             taskInstructions: input.taskInstructions ?? null,
           });
           return runWire(run.id);
@@ -2507,6 +2510,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         expect(createChat).toHaveBeenCalledWith(
           expect.objectContaining({
             cwd: repo,
+            workplace: 'checkout',
             taskInstructions: expect.stringContaining('create no git worktree'),
           }),
         );
@@ -2519,7 +2523,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       await service.start(task.id, inCheckout());
 
-      expect(JSON.stringify(startTeamRun.mock.calls[0])).toContain(repo);
+      expect(startTeamRun.mock.calls[0]![1]).toMatchObject({
+        cwd: repo,
+        workplace: 'checkout',
+      });
       expect(JSON.stringify(startTeamRun.mock.calls[0])).toContain(
         'create no git worktree',
       );
@@ -2691,7 +2698,21 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       const run = await runDao.getById(runId!, orm.em.fork());
       expect(run?.cwd).toBe(worktree);
+      expect(run?.workplace).toBe('worktree');
       expect(run?.taskInstructions).not.toContain('create no git worktree');
+    });
+
+    it('keeps saying where a past run worked once the option changes', async () => {
+      const task = await card();
+      const { runId } = await service.start(task.id, inCheckout());
+      await runDao.updateById(runId!, { status: 'completed' }, em);
+
+      await projectDao.updateById(projectId, { createWorktree: true }, em);
+
+      expect((await tasks.get(task.id)).workplace).toBe('checkout');
+      expect((await runDao.getById(runId!, orm.em.fork()))?.workplace).toBe(
+        'checkout',
+      );
     });
   });
 

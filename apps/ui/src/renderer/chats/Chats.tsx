@@ -147,7 +147,6 @@ import {
   type StripMessage,
   stripMessageOf,
 } from '../strip-failure';
-import { threadWorkplace } from '../tasks/workplace';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import { useTeamLibrary } from '../teams/use-team-library';
@@ -14391,7 +14390,7 @@ export function Chats({
                                   : null
                               }
                               branch={null}
-                              workplace={threadWorkplace(activeRun)}
+                              workplace={activeRun.workplace}
                               onRename={
                                 narrowViewport
                                   ? undefined

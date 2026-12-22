@@ -36,6 +36,7 @@ import {
   isTerminalRunStatus,
   type ItemKind,
   type RunStatus,
+  type TaskRunPlace,
 } from '../../runs/runs.types';
 import { isUnattendedApproval } from '../../teams/utils/unattended';
 import {
@@ -2827,6 +2828,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      * halves of it already. See `Run.taskIdentifier`.
      */
     taskIdentifier?: string;
+    /** Where that card's run was put to work. See `Run.workplace`. */
+    workplace?: TaskRunPlace;
     /** The autopilot or a schedule opens this chat, not the user. See `Run.startedUnattended`. */
     startedUnattended?: boolean;
     /**
@@ -2969,6 +2972,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         groupId,
         taskId: input.taskId ?? null,
         taskIdentifier: input.taskIdentifier ?? null,
+        workplace: input.workplace ?? null,
         startedUnattended: input.startedUnattended === true ? true : null,
         analysisSourceRunId: input.analysisSource?.runId ?? null,
         analysisSourceSeq: input.analysisSource?.seq ?? null,

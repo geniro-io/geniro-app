@@ -302,6 +302,7 @@ export function managerIdentityOf(
     title: MANAGER_TITLE,
     face: { kind: 'manager' },
     pullRequest: null,
+    workplace: null,
     status: {
       attention: working ? 'working' : 'quiet',
       text: working ? 'Working' : 'Idle',
@@ -453,6 +454,7 @@ export function threadCardViewOf(
             title: card.task.title,
             status: card.task.status,
           },
+    workplace: card.run.workplace,
     idleDays: idleDaysOf(lastAt, now),
     lastAt,
     now,

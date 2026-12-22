@@ -36,7 +36,7 @@ import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
 import { Run } from '../../runs/entity/run.entity';
-import { isTerminalRunStatus } from '../../runs/runs.types';
+import { isTerminalRunStatus, type TaskRunPlace } from '../../runs/runs.types';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TaskDao } from '../dao/task.dao';
@@ -91,6 +91,10 @@ type PlacedTaskRun = StartTaskRun & {
   inCheckout: CheckoutState | null;
 };
 
+function placeOf(placed: PlacedTaskRun): TaskRunPlace {
+  return placed.inCheckout === null ? 'worktree' : 'checkout';
+}
+
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
   cwd: string;
@@ -107,7 +111,9 @@ interface NewRunSpec {
   groupId: string | null;
   taskInstructions: (kind: 'agent' | 'team') => string | undefined;
   /** The card the run works, or the project a cardless run belongs to. */
-  owner: { taskId: string; taskIdentifier?: string } | { projectId: string };
+  owner:
+    | { taskId: string; taskIdentifier?: string; workplace: TaskRunPlace }
+    | { projectId: string };
   startedBy: TaskRunStarter;
 }
 
@@ -409,7 +415,11 @@ export class TaskRunsService implements OnModuleInit {
         groupId,
         taskInstructions: (kind) =>
           cardInstructions(labelInstructions, kind, placed),
-        owner: { taskId: task.id, ...identifierOf(task, project) },
+        owner: {
+          taskId: task.id,
+          ...identifierOf(task, project),
+          workplace: placeOf(placed),
+        },
         startedBy: input.startedBy ?? 'user',
       });
       runId = run.id;
@@ -689,7 +699,7 @@ export class TaskRunsService implements OnModuleInit {
         startSha: input.startSha ?? null,
         startDirty: input.startDirty ?? null,
       },
-      input.inCheckout === null ? 'worktree' : 'checkout',
+      placeOf(input),
     );
   }
 

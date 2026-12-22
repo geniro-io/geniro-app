@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cardWorkplace, threadWorkplace } from './workplace';
+import { cardWorkplace } from './workplace';
 
 describe('cardWorkplace', () => {
   const fresh = { createWorktree: null, workplace: null, runAttached: false };
@@ -41,16 +41,5 @@ describe('cardWorkplace', () => {
     expect(
       cardWorkplace({ ...fresh, runAttached: true }, { createWorktree: false }),
     ).toBeNull();
-  });
-});
-
-describe('threadWorkplace', () => {
-  it.each<[string | null, string | null, 'worktree' | 'checkout' | null]>([
-    ['t1', '/data/worktrees/t1', 'worktree'],
-    ['t1', '/Users/dev/acme', 'checkout'],
-    [null, '/Users/dev/acme', null],
-    ['t1', null, null],
-  ])('reads card %s in %s as %s', (taskId, cwd, expected) => {
-    expect(threadWorkplace({ taskId, cwd })).toBe(expected);
   });
 });

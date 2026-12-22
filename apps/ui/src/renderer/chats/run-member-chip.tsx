@@ -113,7 +113,8 @@ export function RunMemberChip({
     });
   };
   const applyPercent = (percent: number | null): void => {
-    if (offer === null || percent === shownPercent) {
+    // Not `shownPercent`: another pool slot may hold a different threshold.
+    if (offer === null || percent === pickedPercent) {
       return;
     }
     setPickedPercent(percent);
@@ -191,6 +192,7 @@ export function RunMemberChip({
       look={look}
       oneLine={oneLine}
       {...(note === undefined ? {} : { note })}
+      failure={offer.failureOf(memberId)}
       openRequest={openRequest}
       {...(trigger === undefined ? {} : { trigger })}
       className={className}

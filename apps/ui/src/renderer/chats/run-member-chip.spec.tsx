@@ -50,6 +50,7 @@ function offerOf(over: Partial<MemberSettingsOffer> = {}): MemberSettingsOffer {
     targetOf: (id) => (id === LEAD.id ? LEAD : null),
     apply: vi.fn(async () => true),
     applyAutoCompact: vi.fn(async () => true),
+    failureOf: () => null,
     agentsApi: null as unknown as DaemonApis['agents'],
     cliDetections: null,
     configDirReasonFor: () => null,
@@ -180,6 +181,21 @@ describe('RunMemberChip', () => {
     expect(offer.applyAutoCompact).toHaveBeenCalledWith('lead', 60);
     expect(offer.apply).not.toHaveBeenCalled();
     expect(props().settings?.autoCompactPercent).toBe(60);
+  });
+
+  it('sends the threshold already shown, which another pool slot may not hold', async () => {
+    const offer = offerOf();
+    await render(offer);
+    expect(props().settings?.autoCompactPercent).toBeNull();
+
+    await act(async () => {
+      props().settings!.onAutoCompactChange!(null);
+    });
+
+    expect(offer.applyAutoCompact).toHaveBeenCalledExactlyOnceWith(
+      'lead',
+      null,
+    );
   });
 
   it('shows the member’s own threshold again when the daemon refuses the new one', async () => {

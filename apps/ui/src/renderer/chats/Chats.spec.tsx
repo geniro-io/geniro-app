@@ -15705,6 +15705,21 @@ describe('Chats run composer chips', () => {
       memberId: 'a1',
       setRunMemberAutoCompactDto: { autoCompactPercent: 80 },
     });
+
+    teamApi.setTeamRunMemberAutoCompact.mockRejectedValueOnce(
+      new Error('no answer'),
+    );
+    await pickSetting(container, 'Auto-compact', 'at 60%');
+    await clickEl(modelTrigger(container));
+    const saidInMenu = (): string | undefined =>
+      container.querySelector('[data-slot="composer-panel-failure"]')
+        ?.textContent ?? undefined;
+    expect(saidInMenu()).toContain("Couldn't change the agent’s auto-compact");
+
+    await clickEl(modelTrigger(container));
+    await pickSetting(container, 'Auto-compact', 'at 70%');
+    await clickEl(modelTrigger(container));
+    expect(saidInMenu()).toBeUndefined();
   });
 
   it('a team run shows team + folder chips, and its send goes to the team', async () => {

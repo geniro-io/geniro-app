@@ -83,6 +83,11 @@ export function runMemberTargetOf(
   };
 }
 
+/** The screen error's source for a refused change of this member's settings. */
+export function memberSettingsSource(memberId: string): string {
+  return `member-settings:${memberId}`;
+}
+
 /** The change of one member's CLI settings, in a live team run. Null elsewhere. */
 export interface MemberSettingsOffer {
   /** The member as the run's copy holds it; null for one the run no longer has. */
@@ -94,6 +99,8 @@ export interface MemberSettingsOffer {
     memberId: string,
     percent: number | null,
   ) => Promise<boolean>;
+  /** Why the member's last change was refused, while the screen still says so; null for none. */
+  failureOf: (memberId: string) => string | null;
   agentsApi: DaemonApis['agents'];
   cliDetections: readonly CliDetection[] | null;
   configDirReasonFor: (agent: CliKind) => string | null;

@@ -441,6 +441,7 @@ import {
   type MemberCliSettings,
   memberRowSeqs,
   type MemberSettingsOffer,
+  memberSettingsSource,
   type RunMemberSettingsTarget,
   runMemberTargetOf,
 } from './run-member-settings';
@@ -8402,10 +8403,14 @@ export function Chats({
         if (activeRunIdRef.current === runId) {
           setNodeReadingsNonce((nonce) => nonce + 1);
         }
+        setError(clearFailureFrom(memberSettingsSource(memberId)));
         return true;
       } catch (err) {
         setError(
-          stripFailureOf(err, { action: 'change the agent’s settings' }),
+          stripFailureOf(err, {
+            action: 'change the agent’s settings',
+            source: memberSettingsSource(memberId),
+          }),
         );
         return false;
       }
@@ -8424,10 +8429,14 @@ export function Chats({
           memberId,
           setRunMemberAutoCompactDto: { autoCompactPercent: percent },
         });
+        setError(clearFailureFrom(memberSettingsSource(memberId)));
         return true;
       } catch (err) {
         setError(
-          stripFailureOf(err, { action: 'change the agent’s auto-compact' }),
+          stripFailureOf(err, {
+            action: 'change the agent’s auto-compact',
+            source: memberSettingsSource(memberId),
+          }),
         );
         return false;
       }
@@ -8441,6 +8450,12 @@ export function Chats({
             targetOf: memberTargetOf,
             apply: applyMemberSettings,
             applyAutoCompact: applyMemberAutoCompact,
+            failureOf: (memberId) =>
+              error !== null &&
+              typeof error !== 'string' &&
+              error.source === memberSettingsSource(memberId)
+                ? error.message
+                : null,
             agentsApi: apis.agents,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
@@ -8454,6 +8469,7 @@ export function Chats({
       memberTargetOf,
       applyMemberSettings,
       applyMemberAutoCompact,
+      error,
       apis.agents,
       cliDetections,
       configDirReasonFor,

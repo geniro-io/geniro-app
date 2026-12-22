@@ -573,6 +573,7 @@ describe('AgentsTab', () => {
       }),
       apply: vi.fn(async () => true),
       applyAutoCompact: vi.fn(async () => true),
+      failureOf: () => null,
       agentsApi: null as unknown as DaemonApis['agents'],
       cliDetections: null,
       configDirReasonFor: () => null,

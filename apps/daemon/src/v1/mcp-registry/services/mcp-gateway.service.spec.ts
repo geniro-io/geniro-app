@@ -1089,9 +1089,7 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
       }
       // One try is out at a time, so the three turns share it.
       expect(tries).toHaveBeenCalledTimes(1);
-      await vi.waitFor(() => expect(silent.requests()).toHaveLength(2), {
-        timeout: 4_000,
-      });
+      await vi.waitFor(() => expect(silent.requests()).toHaveLength(2));
     } finally {
       await silent.close();
     }

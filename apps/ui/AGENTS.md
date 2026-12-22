@@ -9,7 +9,6 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 - Phone is below `sm` (640px): pages under `components/bottom-tab-bar.tsx`; above it the rail, the list and the content. A phone surface fixed to the window stands over `visualViewport` while the keyboard is up (`components/use-visible-viewport.ts`): iOS keeps the window as tall under the keyboard and pans the page, Android shrinks the window, so check both. A script never focuses a field when that raises a keyboard nobody asked for (`focusRaisesKeyboard`).
 - Phone history: each detail page holds one marked entry (`components/use-phone-back-entry.ts`), and every way back goes through `history.back()` (`renderer-overlay-primitives.md` → _Phone history_). The shell's hash sync passes `history.state` through `replaceState`, never `null`.
 - The window never scrolls (`html, body, #root { overflow: clip }`). A full-screen view scrolls an outer pane and caps width with a separate inner column, never one element for both.
-- jsdom computes no layout: a spec pins the DOM fact that decides a layout (which element scrolls, the class, document order), never a measured position.
 - Keyboard shortcuts are rows of `shared/shortcuts.ts`, read by the menu, the matchers, the ⌘/ dialog and every `Kbd`; never spell a chord anywhere else. Window-wide chords go through `useGlobalChord`. A bare key never acts inside a text field, the terminal or the browser pane; Esc stops a turn only from the thread composer with nothing open above it.
 - In-app notices go through the one host (`useNotice`), never placed by a screen.
 - A Settings note under a control is one line: what flipping it does, plus the one consequence nobody would guess.
@@ -20,6 +19,11 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 - `TRAFFIC_LIGHT_*` and `TITLEBAR_CONTENT_INSET` live in `shared/contracts.ts` because main positions the buttons; `trafficLightPosition.y` and `h-titlebar` move together. Re-measure before changing them.
 - One alert line sits under it (`components/alert-strip.tsx`): the connection outranks resource alerts. It is the one banner that pushes the page down (user decision 2026-12-21), never an overlay. It never shows a socket's own words or an address, and stands only after a first failed attempt or drop. A surface drawn over it repeats it (`CoveredConnectionStrip`).
 - Background work is read on its announce and after a reconnect, never by polling; process figures are polled only while their panel is open.
+
+## Specs
+
+- `src/__tests__/setup.ts` gives each file Node's own globals, a new jsdom window (`fresh-globals.ts`) and a fresh module registry. Pin a time zone with `vi.stubEnv('TZ', …)`. A package that keeps state of its own between files (`refractor`'s grammars) goes into `server.deps.inline`. What a file must put back, and time limits: root `AGENTS.md` → _Testing conventions_.
+- jsdom computes no layout: a spec pins the DOM fact that decides a layout (which element scrolls, the class, document order), never a measured position.
 
 ## Projects and the board
 

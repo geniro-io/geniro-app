@@ -84,6 +84,12 @@ export const environment = () => {
     // due, and monitors a previous daemon left are not restored.
     standMode: getEnv('GENIRO_STAND', false),
 
+    // api docs
+    //
+    // The OpenAPI document costs a boot seconds of CPU. Off only for specs that
+    // boot a daemon and read no document.
+    apiDocs: getEnv('GENIRO_API_DOCS', true),
+
     // logging
     logLevel: getEnv('LOG_LEVEL', 'info') as LogLevel,
     prettyLog: getEnv('PRETTY_LOGS', false),

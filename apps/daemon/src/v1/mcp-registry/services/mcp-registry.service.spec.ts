@@ -1371,9 +1371,7 @@ describe('McpRegistryService — a server switched off under an open task', () =
         () => 'ended',
         () => 'ended',
       );
-    await expect
-      .poll(() => server.taskRequests().length, { timeout: 5_000 })
-      .toBeGreaterThan(0);
+    await expect.poll(() => server.taskRequests().length).toBeGreaterThan(0);
     return { ...harnessed, server, input, added, call };
   }
 

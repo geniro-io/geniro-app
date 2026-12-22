@@ -48,7 +48,7 @@ describe('a daemon whose output nobody reads any more', () => {
   it('serves, and notes the lost stream once in its debug log', async () => {
     const lost = () =>
       debugLogLines().filter((line) => line.includes('stdout can no longer'));
-    await vi.waitFor(() => expect(lost()).toHaveLength(1), { timeout: 5_000 });
+    await vi.waitFor(() => expect(lost()).toHaveLength(1));
 
     const { host, port } = daemon.info;
     const res = await fetch(`http://${host}:${port}/health/check`);

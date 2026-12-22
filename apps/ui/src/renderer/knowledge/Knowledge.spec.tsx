@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-process.env.TZ = 'UTC';
-
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +15,8 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type * as knowledgeDocHeadModule from './knowledge-doc-head';
+
+vi.stubEnv('TZ', 'UTC');
 
 const knowledgeApi = vi.hoisted(() => ({
   listKnowledge: vi.fn(),

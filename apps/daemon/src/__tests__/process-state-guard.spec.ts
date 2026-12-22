@@ -5,7 +5,7 @@ import { text } from 'node:stream/consumers';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { watchProcessState } from './process-state-guard';
+import { watchProcessState } from '../../../../vitest.process-state';
 
 const ADDED = 'GENIRO_GUARD_SPEC_ADDED';
 const CHANGED = 'GENIRO_GUARD_SPEC_CHANGED';

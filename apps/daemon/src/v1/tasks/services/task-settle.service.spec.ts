@@ -1391,9 +1391,7 @@ describe('TaskSettleService (in-memory sqlite)', () => {
 
     await vi.waitFor(() => expect(kept[0]?.alive).toBe(false));
     expect(signals).toEqual([]);
-    await vi.waitFor(() => expect(owed).toHaveBeenCalledTimes(1), {
-      timeout: 5_000,
-    });
+    await vi.waitFor(() => expect(owed).toHaveBeenCalledTimes(1));
     expect(
       signals.filter(([, sig]) => sig === 'SIGTERM').map(([pid]) => pid),
     ).toEqual([10]);

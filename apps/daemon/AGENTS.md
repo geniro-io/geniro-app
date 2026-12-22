@@ -27,7 +27,8 @@ The NestJS loopback daemon the Electron UI spawns and supervises: CLI agent exec
 
 ## Specs
 
-- They run without per-file isolation: files share a worker process and `src/__tests__/setup.ts` gives each a fresh module registry. A spec restores what it changes in the process (fake timers, `process.env`, the cwd), and mocks a built-in with a factory spreading `importOriginal`, never `{ spy: true }`, which patches the shared module. `process-state-guard.ts` fails the file that leaves anything behind.
+- `src/__tests__/setup.ts` gives each file a fresh module registry, so a `vi.mock` reaches every module the file loads. What a file must put back, and time limits: root `AGENTS.md` → _Testing conventions_.
+- A `*.boot.spec.ts` boots the real daemon (`src/__tests__/boot-daemon.ts`) from a copy of it and the workspace packages that `src/__tests__/compiled-daemon.ts` compiles once per run, before the first such spec and never from `dist/`. It renders no OpenAPI document (`GENIRO_API_DOCS=0`), over half of a boot's CPU, unless the spec passes `apiDocs`.
 
 ## Seeding
 

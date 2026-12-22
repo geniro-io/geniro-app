@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { afterAll, vi } from 'vitest';
 
 // `vi.mock(<built-in>, { spy: true })` patches the process-wide module object
 // itself, which outlives the file, unlike a factory mock.
@@ -83,6 +83,26 @@ const restoreMocks = (graph: Graph): string[] => {
     }
   }
   return restored;
+};
+
+/**
+ * For a suite whose files share one worker process (`isolate: false`): called
+ * from its setup file, it puts back what the file changed in the process once
+ * its tests are done, and fails a file that left something behind.
+ */
+export const failOnProcessStateLeftBehind = (): void => {
+  const stateLeftBehind = watchProcessState();
+  afterAll(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    const leaks = stateLeftBehind();
+    if (leaks.length > 0) {
+      throw new Error(
+        `This spec file left state behind for the next file in its worker: ${leaks.join('; ')}`,
+      );
+    }
+  });
 };
 
 export const watchProcessState = (): (() => string[]) => {

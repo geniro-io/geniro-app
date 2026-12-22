@@ -196,6 +196,8 @@ pnpm commit             # conventional commit via commitizen
 - React component tests put `// @vitest-environment jsdom` on line 1. Wrap module-scope spies used in a `vi.mock` factory in `vi.hoisted(() => ({ … }))`.
 - Never skip on a missing env or service; a missing prerequisite fails loudly.
 - No flaky tests: fix nondeterminism at the source, never retry around it. Surface any pre-existing failure you meet and propose a fix.
+- Time is their usual source, since the machine may be starved. In the daemon and UI suites a test's default limit counts its worker's own heartbeats, not the clock (`vitest.test-limit.ts`): 5 s on a free machine, longer on a busy one. `vi.waitFor` and `expect.poll` last as long as the test, not Vitest's one second. So a wait names no `timeout`, a hand-written one reads no clock, and a test names a limit only when it takes longer than 5 s on a free machine. A spec that reads the real process table drops the daemon's own deadline on it (`apps/daemon/src/__tests__/patient-ps.ts`).
+- The files of those two suites share worker processes (`isolate: false`). A file puts back what it changes in the process (fake timers, `process.env`, the cwd), and mocks a built-in (`node:fs`, …) with a factory spreading `importOriginal`, never `{ spy: true }`, which patches the shared module itself. `vitest.process-state.ts` fails the file that leaves any of it behind, and puts it back before the next one. What each file starts on: the _Specs_ section of its app's guide.
 - **Before you write, change or delete a test, read `.claude/rules/testing.md`**: which tests are worth having, which to leave out, when one may be deleted, and no false pins. It loads by itself only once a spec file is open, so read it before you plan one.
 
 ---

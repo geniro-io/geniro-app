@@ -522,7 +522,7 @@ Page `redesign-step-10` (file `step-10-stats.html`, screenshots `shots/step-10/`
 - At the bottom: "Cumulative spend" (a line) and "Tokens in vs out" (stacked, with a legend).
 - Colour rule in `chart-theme.tsx`: colour names the quantity — money is caramel, tokens are cool; breakdown bars use the warm ramp by position.
 
-### Kept (`run-statistics.md`, `daemon-stats.md`)
+### Kept (`daemon-stats.md`)
 
 Every figure is the daemon's, counted over every row; the five periods; a value not measured is "—" with its reason, never zero; the breakdowns by agent, model, project, team and thread; the Lessons spend line; tools and MCP tables; the per-day hover; chart colours come from one theme file.
 

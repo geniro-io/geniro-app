@@ -2679,8 +2679,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         expect(started).toMatchObject({
           branch: null,
           worktreePath: plain,
-          workplace: 'checkout',
+          workplace: 'folder',
         });
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ workplace: 'folder' }),
+        );
         const { taskInstructions } = createChat.mock.calls[0]![0] as {
           taskInstructions: string;
         };

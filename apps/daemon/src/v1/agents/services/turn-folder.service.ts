@@ -23,6 +23,24 @@ import { AgentSessionRegistry } from './agent-session.registry';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 
+const PLACE_WORDS: Record<
+  TaskRunPlace,
+  { transcript: string; prompt: string }
+> = {
+  worktree: {
+    transcript: "its card's worktree",
+    prompt: "the card's worktree",
+  },
+  checkout: {
+    transcript: 'the current checkout of',
+    prompt: "the user's own checkout",
+  },
+  folder: {
+    transcript: 'the folder itself,',
+    prompt: "the user's own folder, which is in no git repository",
+  },
+};
+
 /**
  * The folder every turn of a run starts in, chat and team alike.
  *
@@ -109,11 +127,8 @@ export class TurnFolderService {
         await this.announceMove(
           runId,
           {
-            transcript:
-              kind === 'worktree'
-                ? `This thread now works in its card's worktree ${target}.`
-                : `This thread now works in the current checkout of ${target}.`,
-            prompt: `You now work in ${JSON.stringify(target)}, ${kind === 'worktree' ? "the card's worktree" : "the user's own checkout"}; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
+            transcript: `This thread now works in ${PLACE_WORDS[kind].transcript} ${target}.`,
+            prompt: `You now work in ${JSON.stringify(target)}, ${PLACE_WORDS[kind].prompt}; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
           },
           em,
         );

@@ -201,6 +201,22 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     expect(onRun).toHaveBeenCalledWith('', true);
   });
 
+  it('says a card cut from a bare repository gets a worktree, not that it runs in that folder', async () => {
+    const { onRun } = await openOn(
+      async () => ({
+        ok: true,
+        place: { ...free, place: 'worktree', repository: false, branch: null },
+      }),
+      aTask({ createWorktree: true }),
+    );
+
+    expect(dialog().textContent).toContain('In a worktree');
+    expect(dialog().textContent).not.toContain('In the folder itself');
+    pressRun('Run task');
+
+    expect(onRun).toHaveBeenCalledWith('', false);
+  });
+
   it('never confirms for the presser when the folder of a card set to a worktree could not be read', async () => {
     const { onRun } = await openOn(
       async () => ({ ok: false, error: 'the daemon is not running' }),

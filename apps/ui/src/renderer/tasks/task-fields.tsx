@@ -259,6 +259,8 @@ function worktreeChoice(value: boolean | null): keyof typeof WORKTREE_WORDS {
 /** What both row groups need the daemon and the app to have answered. */
 export interface TaskFieldsContext {
   project: ProjectDefaults;
+  /** Whether the card's folder can hold worktrees; unset for a card not filed yet. */
+  cutsWorktrees?: boolean;
   /** The team library, for the Agent picker. Empty until it is read. */
   teams?: readonly TargetTeam[];
   /** Per-CLI detection, or null while the probe has not answered. */
@@ -502,6 +504,7 @@ export function TaskRunConfigRows({
 }): React.JSX.Element {
   const {
     project,
+    cutsWorktrees = true,
     teams = [],
     cliDetections = null,
     agentsApi = null,
@@ -777,37 +780,47 @@ export function TaskRunConfigRows({
       ) : null}
 
       <PropertyRow name="Worktree">
-        <Select
-          aria-label="Worktree for this task"
-          variant="ghost"
-          value={worktreeChoice(value.createWorktree)}
-          triggerLabel={
-            WORKTREE_WORDS[worktreeChoice(getsWorktree(value, project))]
-          }
-          groups={[
-            {
-              items: [
+        {cutsWorktrees ? (
+          <>
+            <Select
+              aria-label="Worktree for this task"
+              variant="ghost"
+              value={worktreeChoice(value.createWorktree)}
+              triggerLabel={
+                WORKTREE_WORDS[worktreeChoice(getsWorktree(value, project))]
+              }
+              groups={[
                 {
-                  value: 'project',
-                  label: 'Project default',
-                  hint: WORKTREE_WORDS[worktreeChoice(project.createWorktree)],
+                  items: [
+                    {
+                      value: 'project',
+                      label: 'Project default',
+                      hint: WORKTREE_WORDS[
+                        worktreeChoice(project.createWorktree)
+                      ],
+                    },
+                    { value: 'create', label: WORKTREE_WORDS.create },
+                    {
+                      value: 'skip',
+                      label: WORKTREE_WORDS.skip,
+                      hint: 'Current checkout',
+                    },
+                  ],
                 },
-                { value: 'create', label: WORKTREE_WORDS.create },
-                {
-                  value: 'skip',
-                  label: WORKTREE_WORDS.skip,
-                  hint: 'Current checkout',
-                },
-              ],
-            },
-          ]}
-          onValueChange={(next) => {
-            onChange({
-              createWorktree: next === 'project' ? null : next === 'create',
-            });
-          }}
-        />
-        {projectTag(value.createWorktree === null)}
+              ]}
+              onValueChange={(next) => {
+                onChange({
+                  createWorktree: next === 'project' ? null : next === 'create',
+                });
+              }}
+            />
+            {projectTag(value.createWorktree === null)}
+          </>
+        ) : (
+          <span className="min-w-0 text-muted-foreground">
+            None: the folder is not a git repository
+          </span>
+        )}
       </PropertyRow>
     </>
   );

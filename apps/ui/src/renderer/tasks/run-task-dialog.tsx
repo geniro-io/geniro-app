@@ -236,8 +236,8 @@ function placeWords(
   if (place.place === 'thread') {
     return 'in its attached thread';
   }
-  if (!place.repository) {
-    return 'In the folder itself, which is not a git repository';
+  if (place.place === 'checkout' && !place.repository) {
+    return `${WORKPLACE_META.folder.label}, which is not a git repository`;
   }
   return place.place === 'checkout' && place.branch !== null
     ? `${WORKPLACE_META.checkout.label} · ${place.branch}`

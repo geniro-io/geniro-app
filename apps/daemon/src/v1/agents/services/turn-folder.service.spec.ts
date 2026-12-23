@@ -145,6 +145,34 @@ describe('TurnFolderService (in-memory sqlite)', () => {
     expect(await folderNotices(run.id)).toEqual([]);
   });
 
+  it.each([
+    ['worktree', "its card's worktree"],
+    ['checkout', 'the current checkout of'],
+    ['folder', 'the folder itself,'],
+  ] as const)(
+    'records a move to a %s as the card says it, and names it in the transcript',
+    async (kind, words) => {
+      const from = folder(tempDir('turn-folder-service-'));
+      const to = folder(tempDir('turn-folder-service-'));
+      const run = await runDao.create({ status: 'completed', cwd: from });
+
+      await service.returnTo(
+        run.id,
+        to,
+        { startSha: null, startDirty: null },
+        kind,
+      );
+
+      expect(await runDao.getById(run.id, orm.em.fork())).toMatchObject({
+        cwd: to,
+        workplace: kind,
+      });
+      expect(await folderNotices(run.id)).toEqual([
+        `This thread now works in ${words} ${to}.`,
+      ]);
+    },
+  );
+
   it("moves a run whose task worktree was deleted to its card's folder, once, with an info row and a prompt line", async () => {
     const { runId, gone, repo } = await cardRunWithDeletedWorktree();
     const owed = vi.spyOn(sessions, 'oweKeyNote');

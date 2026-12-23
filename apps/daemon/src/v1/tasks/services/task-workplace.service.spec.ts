@@ -160,6 +160,7 @@ describe('TaskWorkplaceService', () => {
       place: 'checkout',
       folder: plain,
       repository: false,
+      cutsWorktrees: false,
       branch: null,
       workingThreads: [{ runId: chat, title: 'Chat' }],
     };

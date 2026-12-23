@@ -89,7 +89,7 @@ export class TaskWorkplaceService {
     }
     const folder = task.folder ?? project.folder;
     const checkout = await checkoutStateOf(folder);
-    const { root, cutsWorktrees: _, ...state } = checkout;
+    const { root, ...state } = checkout;
     const run =
       task.runId === null || task.runAttachedAt === null
         ? null

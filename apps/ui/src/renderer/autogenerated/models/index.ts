@@ -18649,12 +18649,23 @@ export interface ReportPrepareFailureDto {
     reason: string;
     /**
      * What was not ready; absent is the worktree
-     * @type {TaskRunPlace}
+     * @type {ReportPrepareFailureDtoTaskPrepareCause}
      * @memberof ReportPrepareFailureDto
      */
-    cause?: TaskRunPlace;
+    cause?: ReportPrepareFailureDtoTaskPrepareCause;
 }
 
+
+
+/**
+ * 
+ * @export
+ */
+export const ReportPrepareFailureDtoTaskPrepareCause = {
+    Worktree: 'worktree',
+    Checkout: 'checkout'
+} as const;
+export type ReportPrepareFailureDtoTaskPrepareCause = typeof ReportPrepareFailureDtoTaskPrepareCause[keyof typeof ReportPrepareFailureDtoTaskPrepareCause];
 
 /**
  * 
@@ -25857,7 +25868,8 @@ export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
  */
 export const TaskRunPlace = {
     Worktree: 'worktree',
-    Checkout: 'checkout'
+    Checkout: 'checkout',
+    Folder: 'folder'
 } as const;
 export type TaskRunPlace = typeof TaskRunPlace[keyof typeof TaskRunPlace];
 
@@ -25936,6 +25948,12 @@ export interface TaskWorkplaceDto {
      * @memberof TaskWorkplaceDto
      */
     repository: boolean;
+    /**
+     * Whether a git worktree can be cut from the folder; false for an existing folder in no repository, where createWorktree changes nothing
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    cutsWorktrees: boolean;
     /**
      * 
      * @type {string}

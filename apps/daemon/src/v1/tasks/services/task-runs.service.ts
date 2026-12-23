@@ -91,8 +91,11 @@ type PlacedTaskRun = StartTaskRun & {
   inCheckout: CheckoutState | null;
 };
 
-function placeOf(placed: PlacedTaskRun): TaskRunPlace {
-  return placed.inCheckout === null ? 'worktree' : 'checkout';
+function placeOf({ inCheckout }: PlacedTaskRun): TaskRunPlace {
+  if (inCheckout === null) {
+    return 'worktree';
+  }
+  return inCheckout.repository ? 'checkout' : 'folder';
 }
 
 /** What a new run is made with, whichever start makes it. */

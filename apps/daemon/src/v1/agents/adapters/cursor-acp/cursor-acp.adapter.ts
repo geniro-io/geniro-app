@@ -13,6 +13,7 @@ import type {
   HostToolResultLedger,
 } from '../../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../../services/model-vocabulary.store';
+import { absentAgentBinary } from '../../utils/agent-binary';
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { asNumber, asRecord, asString } from '../../utils/json-util';
 import { ModelVocabularyCache } from '../../utils/model-vocabulary-cache';
@@ -148,6 +149,7 @@ import {
   CURSOR_MCP_TOOLS_TIMEOUT_MS,
   CURSOR_MCP_USER_DISABLED_REASON,
   CURSOR_MODEL_PROBE_TIMEOUT_MS,
+  CURSOR_NOT_INSTALLED_MESSAGE,
   CURSOR_OWNED_PARAMETER_IDS,
   CURSOR_PERIOD_USAGE_METHOD,
   CURSOR_PLAN_INFO_METHOD,
@@ -236,7 +238,11 @@ import {
 } from './utils/cursor-question.utils';
 import { readCursorSessionTitle } from './utils/cursor-session-meta.utils';
 import { readSpawnedConversationIds } from './utils/cursor-spawned-conversations.utils';
-import { isSwitchedToGrok } from './utils/cursor-switched.utils';
+import {
+  isGrokHost,
+  isSwitchRecorded,
+  runsGrokHost,
+} from './utils/cursor-switched.utils';
 import {
   readCursorLaunchIsBackground,
   readCursorSubagentToolCallId,
@@ -396,6 +402,7 @@ export class CursorAcpAdapter extends AgentAdapter {
   getConfig(): AdapterConfig {
     return {
       kind: AgentKind.CursorAgent,
+      isForeignBinary: isGrokHost,
       userData: {
         conversations: [CURSOR_SESSION_STORE_DIR_NAME],
         caches: [CURSOR_PROFILE_DIR_NAME],
@@ -2437,9 +2444,15 @@ export class CursorAcpAdapter extends AgentAdapter {
     });
   }
 
-  /** A cursor-agent switched to Grok Build has no `acp` and would open Grok's terminal UI instead. */
+  /** Grok's binary under this name has no `acp` and would open its terminal UI instead. */
   protected override spawnRefusal(command: string): string | null {
-    return isSwitchedToGrok(command) ? CURSOR_SWITCHED_TO_GROK_MESSAGE : null;
+    const { kind } = this.getConfig();
+    if (command !== absentAgentBinary(kind) && !runsGrokHost(command)) {
+      return null;
+    }
+    return isSwitchRecorded()
+      ? CURSOR_SWITCHED_TO_GROK_MESSAGE
+      : CURSOR_NOT_INSTALLED_MESSAGE;
   }
 
   protected buildArgs(input: AgentTurnInput): string[] {

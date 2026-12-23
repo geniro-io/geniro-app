@@ -13,7 +13,6 @@ import {
   AUTOPILOT_PICKUP_SECONDS,
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
-  TASK_AGENT_OWN_STATUSES,
   TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
@@ -482,9 +481,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'pass change. Use it when you change or move any card, and, when this conversation is WORKING a card, to finish it: ' +
       'send `report` together with `status` (`in_review` when there is something for a person to review, `done` ' +
       'only when nothing is left to review, `failed` when you could not do the task). For the card you are working, ' +
-      '`task` may be omitted, and only ' +
-      `${TASK_AGENT_OWN_STATUSES.map((status) => `\`${status}\``).join(', ')} are allowed (sending it back to the ` +
-      'intake would make the autopilot re-run you). The run-owned fields — the run, branch, worktree, number and ' +
+      '`task` may be omitted, and it may go to any column except a `backlog` or `todo` an ARMED autopilot takes ' +
+      'work from (it would start the card again). Put it back in `backlog` or `todo` when the user asks or the ' +
+      'work is put off; it stays there until you or a person moves it, also while you go on working. The run-owned fields — the run, branch, worktree, number and ' +
       'project — cannot be changed. ' +
       AUTOPILOT_HAZARD +
       ' ' +

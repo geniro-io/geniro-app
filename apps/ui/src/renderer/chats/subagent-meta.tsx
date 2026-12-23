@@ -58,8 +58,10 @@ function DetailRow({
         'flex items-baseline justify-between gap-4',
         indent && 'pl-3',
       )}>
-      <span className="text-muted-foreground">{label}</span>
-      <span className="tabular-nums text-foreground">{value}</span>
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span className="min-w-0 text-right wrap-anywhere tabular-nums text-foreground">
+        {value}
+      </span>
     </div>
   );
 }
@@ -177,7 +179,7 @@ export function SubagentMetaChips({
       side="bottom"
       align="end"
       triggerClassName={cn('rounded-md', lead === null && 'compact:hidden')}
-      panelClassName="min-w-56"
+      panelClassName="min-w-56 max-w-[22rem]"
       trigger={
         <span
           data-slot="subagent-meta-chips"

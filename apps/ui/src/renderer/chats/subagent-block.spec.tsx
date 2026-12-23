@@ -1083,6 +1083,29 @@ describe('SubagentBlock figures', () => {
       expect(detail.querySelector('.sm\\:hidden')).toBeNull();
     });
 
+    it('wraps a long type inside a popover of bounded width', () => {
+      act(() =>
+        root.render(
+          <TranscriptEntryView entry={{ ...claude(), kind: type }} soloAgent />,
+        ),
+      );
+      act(() => {
+        container
+          .querySelector('[data-slot="subagent-meta"] button')!
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+
+      const panel = container.querySelector('[data-slot="popover-panel"]')!;
+      expect(panel.classList).toContain('max-w-[22rem]');
+      const [label, value] = Array.from(
+        panel.querySelectorAll('[data-slot="subagent-meta-detail"] > div'),
+      ).find((row) => row.firstElementChild?.textContent === 'Type')!.children;
+      expect(value!.textContent).toBe(type);
+      expect(value!.classList).toContain('wrap-anywhere');
+      expect(value!.classList).toContain('min-w-0');
+      expect(label!.classList).toContain('shrink-0');
+    });
+
     it('shows a fold chevron before the bot, turned while the row is open', () => {
       act(() =>
         root.render(<TranscriptEntryView entry={makeBlock()} soloAgent />),

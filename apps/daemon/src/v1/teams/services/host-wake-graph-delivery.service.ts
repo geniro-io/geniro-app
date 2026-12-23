@@ -99,6 +99,11 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       }
       this.held.set(key, merged);
     };
+    const started = (): void => {
+      for (const wake of wakes) {
+        wake.onStarted?.();
+      }
+    };
     const woke = this.executor.wakeConversation(
       runId,
       caller,
@@ -106,6 +111,7 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       row,
       handedBack,
       'host',
+      started,
     );
     if (woke === 'busy') {
       return;
@@ -120,10 +126,12 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       void this.executor
         .continueAsHost(runId, pressed.owner.memberId, prompt, { ...row })
         .then((continued) => {
-          if (!continued) {
-            this.inFlight.delete(key);
-            this.owe(wakes);
+          if (continued) {
+            started();
+            return;
           }
+          this.inFlight.delete(key);
+          this.owe(wakes);
         });
       return;
     }
@@ -140,6 +148,7 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       // Settled only when the note was kept: one dropped at shutdown leaves
       // the share owed, for the next boot to send.
       if (this.sessions.oweKeyNote(hostWakeSessionKey(wake.owner), wake.note)) {
+        wake.onStarted?.();
         wake.onDelivered();
       }
     }

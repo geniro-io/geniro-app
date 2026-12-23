@@ -22,7 +22,6 @@ function question(runId: string, requestId: string, text: string): OpenRequest {
   return {
     runId,
     title: `Thread ${runId}`,
-    isTeam: false,
     requestId,
     item: {
       id: `item-${requestId}`,
@@ -384,6 +383,29 @@ describe('AnswerPopover — the keyboard a tap on its field raises', () => {
 
     nextFrame();
     expect(place()).toEqual(painted);
+  });
+
+  it('shows the answer a refused card kept, above the buttons its reason made taller, until the user moves the card', () => {
+    setWidth(390);
+    const { field, place, shrinkTo } = layOutField({
+      fieldTop: 380,
+      fieldHeight: 60,
+    });
+    expect(place().bottom).toBe(440);
+
+    draw({ requests: [{ ...RETRY, refusal: 'Not sent: it closed' }] });
+    expect(document.activeElement).not.toBe(field);
+    expect(place().bottom).toBe(457 - FOOTER - 8);
+
+    // The messages above the question settle after the reason is drawn.
+    shrinkTo(430);
+    expect(place().bottom).toBe(430 - FOOTER - 8);
+
+    act(() => {
+      field.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    shrinkTo(400);
+    expect(place().bottom).toBe(430 - FOOTER - 8);
   });
 
   it('takes a long answer’s lines in that same frame, so its field does not come back down', () => {

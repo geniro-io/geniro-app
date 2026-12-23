@@ -1493,15 +1493,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       input: deferredCardInput(snapshot),
       question,
       deferred: true,
-      respond: (allow, answer) => {
-        // Fire-and-forget, and `true` regardless: the verdict channel is a
-        // synchronous WS ack, while delivering this answer is a database write
-        // and a new turn. What the ack means here is "accepted", which is the
-        // honest reading — the alternative is making the user wait on a CLI
-        // spawn to learn their click registered.
-        void this.deliverDeferredAnswer(runId, snapshot, allow, answer);
-        return true;
-      },
+      // Accepted at once: the verdict channel is a synchronous WS ack, while
+      // delivering this answer is a database write and a new turn. What the ack
+      // means here is "accepted", which is the honest reading — the alternative
+      // is making the user wait on a CLI spawn to learn their click registered.
+      respond: (allow, answer) =>
+        this.deliverDeferredAnswer(runId, snapshot, allow, answer),
     });
   }
 
@@ -5177,29 +5174,29 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // Answering IS acting in this thread, and the sidebar orders by the
           // row — see `noteUserActivity` for the jump this stops.
           void this.noteUserActivity(runId);
-          if (delivered) {
-            void (async () => {
-              await this.persist(
-                em,
-                runId,
-                await this.seqs.reserve(runId),
-                'approval_verdict',
-                null,
-                {
-                  id: cardId,
-                  allow,
-                  ...record,
-                },
-              );
-            })().catch((err: unknown) => {
-              this.logger.error(
-                `run ${runId} between-turn verdict item write failed: ${
-                  err instanceof Error ? err.message : String(err)
-                }`,
-              );
-            });
+          if (!delivered) {
+            return false;
           }
-          return delivered;
+          return (async () => {
+            await this.persist(
+              em,
+              runId,
+              await this.seqs.reserve(runId),
+              'approval_verdict',
+              null,
+              {
+                id: cardId,
+                allow,
+                ...record,
+              },
+            );
+          })().catch((err: unknown) => {
+            this.logger.error(
+              `run ${runId} between-turn verdict item write failed: ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+          });
         },
       });
       // After the track, so the registry this reads already holds the card —
@@ -6900,6 +6897,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * for the user, so it never retires a question they have not seen.
        */
       waitForAnswer?: boolean;
+      /**
+       * The pictures of an answer already given: refused rather than started as
+       * a turn of its own while another question stands, which that turn would
+       * retire. A running turn takes them, since joining one retires nothing.
+       */
+      sparesQuestion?: boolean;
       /** Sent by the auto-compaction rule rather than typed by the user. */
       autoCompaction?: boolean;
       pressTrace?: PressTrace;
@@ -7000,6 +7003,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ownTurn?: boolean;
       backgroundWork?: FollowUpBackgroundWork;
       waitForAnswer?: boolean;
+      sparesQuestion?: boolean;
       autoCompaction?: boolean;
       hostRow?: HostRowWire;
       onHostRowWritten?: () => void;
@@ -7022,6 +7026,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       options.waitForAnswer === true &&
       (this.awaitsCardAnswer(runId) ||
         this.approvals.awaitingFor(runId) === 'question')
+    ) {
+      throw awaitsAnswer();
+    }
+    if (
+      options.sparesQuestion === true &&
+      !this.registry.has(runId) &&
+      this.awaitsCardAnswer(runId)
     ) {
       throw awaitsAnswer();
     }
@@ -8030,7 +8041,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     },
                   );
                 });
-                return true;
+                return chain;
               },
             });
             this.announceAwaiting(runId);
@@ -9317,7 +9328,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                       );
                     });
                   }
-                  return delivered;
+                  return delivered && chain;
                 },
               });
               // Parked on the user — announced AFTER the track, so the registry

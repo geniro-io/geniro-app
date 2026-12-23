@@ -91,7 +91,7 @@ export function BrowserHostCard({
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
-  ) => void;
+  ) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const gate = useHazardGate(

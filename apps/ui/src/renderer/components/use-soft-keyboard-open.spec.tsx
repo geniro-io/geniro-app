@@ -4,7 +4,11 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import {
+  KEYBOARD_RISE_MS,
+  takesTyping,
+  useSoftKeyboardOpen,
+} from './use-soft-keyboard-open';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -29,6 +33,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -217,6 +222,114 @@ describe('useSoftKeyboardOpen', () => {
         setTimeout(resolve, 0);
       });
     });
+    expect(span.textContent).toBe('closed');
+  });
+});
+
+describe('useSoftKeyboardOpen beside the visible viewport', () => {
+  const FULL = 677;
+  const CUT = 342;
+
+  /** jsdom has no `visualViewport`; `resize` is what the browser reports. */
+  function stubViewport(): (height: number) => Promise<void> {
+    const viewport = Object.assign(new EventTarget(), {
+      height: FULL,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    return (height) =>
+      act(async () => {
+        viewport.height = height;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+  }
+
+  const wait = (ms: number): Promise<void> =>
+    act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+
+  async function typing(): Promise<{
+    span: HTMLSpanElement;
+    resize: (height: number) => Promise<void>;
+  }> {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const resize = stubViewport();
+    const span = await mount();
+    await focus(field(document.createElement('textarea')));
+    await resize(CUT);
+    await wait(KEYBOARD_RISE_MS);
+    return { span, resize };
+  }
+
+  it('closes when the browser puts the keyboard away and leaves the focus in the field', async () => {
+    const { span, resize } = await typing();
+    expect(span.textContent).toBe('open');
+
+    await resize(FULL);
+
+    expect(takesTyping(document.activeElement)).toBe(true);
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('opens again when the keyboard returns to a field that never lost the focus', async () => {
+    const { span, resize } = await typing();
+    await resize(FULL);
+
+    await resize(CUT);
+
+    expect(span.textContent).toBe('open');
+  });
+
+  it('closes for a field a script focused, which raises no keyboard on an iPhone', async () => {
+    vi.useFakeTimers();
+    stubPointer(true);
+    stubViewport();
+    const span = await mount();
+
+    await focus(field(document.createElement('textarea')));
+    expect(span.textContent).toBe('open');
+    await wait(KEYBOARD_RISE_MS);
+
+    expect(span.textContent).toBe('closed');
+  });
+
+  it("does not take a browser's own toolbar for a keyboard", async () => {
+    const { span, resize } = await typing();
+
+    await resize(FULL - 84);
+
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('judges a turned phone by its own height', async () => {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const resize = stubViewport();
+    const span = await mount();
+    const width = vi
+      .spyOn(document.documentElement, 'clientWidth', 'get')
+      .mockReturnValue(600);
+    await resize(FULL - 200);
+    await focus(field(document.createElement('textarea')));
+    await wait(KEYBOARD_RISE_MS);
+
+    expect(span.textContent).toBe('closed');
+    width.mockRestore();
+  });
+
+  it('gives a layer mounted later the same answer', async () => {
+    const { resize } = await typing();
+    const later = openRoot();
+    await act(async () => {
+      later.root.render(<Probe />);
+    });
+    const span = later.container.querySelector('span')!;
+    expect(span.textContent).toBe('open');
+
+    await resize(FULL);
+
     expect(span.textContent).toBe('closed');
   });
 });

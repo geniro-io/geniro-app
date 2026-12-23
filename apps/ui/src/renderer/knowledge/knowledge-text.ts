@@ -65,6 +65,26 @@ export function placeLabel(
   return key.slice(key.indexOf(':') + 1);
 }
 
+const TITLE_SEPARATOR = /^(?:\s*[—–:]\s*|\s+-\s+)(?=\S)/;
+
+export function titleInPlace(title: string, placeName: string): string {
+  if (!title.toLowerCase().startsWith(placeName.toLowerCase())) {
+    return title;
+  }
+  const rest = title.slice(placeName.length);
+  const separator = TITLE_SEPARATOR.exec(rest);
+  return separator === null ? title : rest.slice(separator[0].length);
+}
+
+export function readersOf(place: string, placeName: string): string {
+  if (place === GLOBAL_PLACE) {
+    return 'Every agent, in every chat';
+  }
+  return place.startsWith('team:')
+    ? `${placeName}’s agents, in every project`
+    : `Agents working in ${placeName}`;
+}
+
 /** TWIN: `handleFromTitle` in `apps/daemon/src/v1/knowledge/utils/knowledge-text.ts`. */
 export function handleFromTitle(title: string): string {
   return title
@@ -108,33 +128,6 @@ export function whoOf(
     ? 'an agent'
     : agentShortName(identities, source.agentKind);
 }
-
-export type KnowledgeIndexState =
-  'indexed' | 'search-only' | 'archived' | 'waiting';
-
-/**
- * Where a document stands for the agents: the one derivation behind a row's
- * state tag and the document's meta line. An unreviewed active document is
- * found by search but starts no chat.
- */
-export function indexStateOf(
-  document: Pick<KnowledgeHead, 'status' | 'approvedAt'>,
-): KnowledgeIndexState {
-  if (document.status === 'archived') {
-    return 'archived';
-  }
-  if (document.status === 'proposed') {
-    return 'waiting';
-  }
-  return document.approvedAt === null ? 'search-only' : 'indexed';
-}
-
-export const INDEX_STATE_TEXT: Record<KnowledgeIndexState, string | null> = {
-  indexed: "In every chat's index",
-  'search-only': 'Search only — agents find it, no chat starts with it',
-  archived: 'Archived — agents no longer find it',
-  waiting: null,
-};
 
 /** "just now", "12m ago", "2h ago", "yesterday", a weekday, then a short date. */
 export function timeAgo(iso: string, now: number = Date.now()): string {
@@ -236,4 +229,8 @@ export function revisionLabel(
   return revision.decidedAt === null
     ? `Saved by ${from}`
     : `Approved by you · from ${from}`;
+}
+
+export function appliedAt(revision: KnowledgeRevisionHead): string {
+  return revision.decidedAt ?? revision.createdAt;
 }

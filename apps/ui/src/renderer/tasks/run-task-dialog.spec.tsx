@@ -67,17 +67,13 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
 
   const openOn = async (
     answer: () => Promise<TaskStartPlaceResult>,
+    task: TaskDto = aTask({ createWorktree: false }),
   ): Promise<{ onRun: ReturnType<typeof vi.fn> }> => {
     window.geniro = createPreloadStub({ getTaskStartPlace: vi.fn(answer) });
     const onRun = vi.fn();
     await act(async () => {
       openRoot().root.render(
-        <RunTaskDialog
-          open
-          task={aTask({ createWorktree: false })}
-          onClose={() => {}}
-          onRun={onRun}
-        />,
+        <RunTaskDialog open task={task} onClose={() => {}} onRun={onRun} />,
       );
     });
     return { onRun };
@@ -170,5 +166,65 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     });
     expect(dialog().textContent).not.toContain('the daemon is not running');
     expect(button('Run task')?.disabled).toBe(false);
+  });
+
+  it('holds the press of a card set to a worktree until its folder turns out to hold none, then warns of the thread there', async () => {
+    let answer: (result: TaskStartPlaceResult) => void = () => {};
+    const { onRun } = await openOn(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      aTask({ createWorktree: true }),
+    );
+    expect(button('Run task')?.disabled).toBe(true);
+
+    await act(async () => {
+      answer({
+        ok: true,
+        place: {
+          ...free,
+          repository: false,
+          branch: null,
+          workingThreads: [
+            { runId: 'r2', title: 'Tidy the notes', taskIdentifier: 'NF-1' },
+          ],
+        },
+      });
+    });
+    expect(dialog().textContent).toContain('which is not a git repository');
+    expect(
+      dialog().querySelector('[data-slot="checkout-warning"]')?.textContent,
+    ).toContain('NF-1 · Tidy the notes');
+    pressRun('Run anyway');
+
+    expect(onRun).toHaveBeenCalledWith('', true);
+  });
+
+  it('says a card cut from a bare repository gets a worktree, not that it runs in that folder', async () => {
+    const { onRun } = await openOn(
+      async () => ({
+        ok: true,
+        place: { ...free, place: 'worktree', repository: false, branch: null },
+      }),
+      aTask({ createWorktree: true }),
+    );
+
+    expect(dialog().textContent).toContain('In a worktree');
+    expect(dialog().textContent).not.toContain('In the folder itself');
+    pressRun('Run task');
+
+    expect(onRun).toHaveBeenCalledWith('', false);
+  });
+
+  it('never confirms for the presser when the folder of a card set to a worktree could not be read', async () => {
+    const { onRun } = await openOn(
+      async () => ({ ok: false, error: 'the daemon is not running' }),
+      aTask({ createWorktree: true }),
+    );
+
+    pressRun('Run task');
+
+    expect(onRun).toHaveBeenCalledWith('', false);
   });
 });

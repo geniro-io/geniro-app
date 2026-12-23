@@ -10883,7 +10883,7 @@ export const RunWireSchema = z.object({
       "That card's own identifier — `GEN-12` — or null for a run no card started, and for a task run made before this was recorded. Denormalized onto the run so the chat list can label a thread with the card it is working without joining two more tables",
     ),
   workplace: TaskRunPlaceSchema.nullable().describe(
-    "Whether this run works in a git worktree of its card's own or in its folder's current checkout, as recorded when it was put there; null for a run no card started",
+    "Whether this run works in a git worktree of its card's own, in its folder's current checkout or in a folder in no git repository, as recorded when it was put there; null for a run no card started",
   ),
   scheduleId: z
     .string()

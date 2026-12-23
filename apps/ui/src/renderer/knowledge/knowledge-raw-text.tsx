@@ -1,6 +1,6 @@
 /**
- * A document's source as an agent reads it. Rendered Markdown drops comments
- * and unused link references, so text under review is never shown that way.
+ * A document's source as an agent reads it. Rendered Markdown leaves parts of
+ * it out (`hidesSource`), so text under review is never shown that way.
  */
 export function KnowledgeRawText({
   text,

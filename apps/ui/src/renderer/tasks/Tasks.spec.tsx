@@ -73,6 +73,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     },
     tasks: {
       listTasks: mocks.listTasks,
+      readTaskWorkplace: async () => ({ cutsWorktrees: true }),
       moveTaskStatus: mocks.moveTaskStatus,
       createTask: mocks.createTask,
       deleteTask: mocks.deleteTask,

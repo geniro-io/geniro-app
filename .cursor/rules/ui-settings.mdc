@@ -60,7 +60,8 @@ alwaysApply: false
 
 ## Knowledge
 
-- An unreviewed or under-review document is drawn raw, because rendered Markdown drops comments and unused link references. The edit form is a plain text field with no live preview.
+- A document's text is drawn as Markdown, one the user never reviewed included (user decision 2026-12-23), with Show source beside it. When the view drops something without a trace (`hidesSource`), one plain line says so. What waits for review is drawn raw or as a diff, never as Markdown, and the edit form is a plain text field with no live preview.
+- The list groups documents by place under headers that fold; a title loses its place's name at the start there, never in the document's head. Every count is the daemon's, never the loaded rows, and a zero is not drawn. A list narrowed to one place says how many documents all places hold. The daemon announces no agent's read, so a row takes the last read of the document opened from it, and the list is read again when a phone or tablet comes back to it.
 - A `409 KNOWLEDGE_STALE` keeps the typed text and offers Reload; a stale proposal offers its text, never Approve.
 - **Moving**: an open document's Place is edited in its form, and a changed place or handle is checked before the save (`MovePreviewField`; what the preview says: `daemon-knowledge.md` → _Moving and managing_).
   - The check stands in a box of a fixed height, so the text field never moves by itself. Who gains and who loses the document always shows there, cut with an ellipsis if need be; any other line shows whole or not at all, and Show all opens them all.
@@ -68,8 +69,9 @@ alwaysApply: false
   - When the move gains readers, the box also says they can read the text this save replaces (`rewritesText`).
   - A place deleted meanwhile is an error on Place, never on the handle, and the check runs again once the list drops it. A deleted place shows its last name and "(deleted)", never its id; the name is cut before that mark.
 - A change proposed before its document moved (`revision.movedFrom`) is shown as such on the review bar, the phone's dock and the manager chat's review; its Approve names the place it stands in now and sends it (`approvalOf`). A `409 PROPOSAL_MOVED` reads the revision again, as `PROPOSAL_STALE` does.
-- Archive and delete (Delete on an archived document) asks once, names the document and its place, and goes out as ONE request pinned at the document the dialog shows, never at what changed behind it. A failure stays in the dialog; a document that changed meanwhile is shown there as it stands now for a second press.
-- Any other action's error stands between the head and the scrolled text, never inside the scroller, where a long document hides it, until the next open document or a success; a phone draws it, and a delete's notice, over the list.
+- Delete… asks once, names the document and how many versions go with it, offers Archive instead for an active one, and goes out as ONE request pinned at the document the dialog shows, never at what changed behind it. A failure stays in the dialog; a document that changed meanwhile is shown there as it stands now for a second press.
+- An archived document offers Restore in place of Approve and of a version's restore.
+- Any other action's error stands between the head and the scrolled text, never inside the scroller, where a long document hides it, until the next open document or a success; a phone draws it over the list. What an action did is said by the in-app notice.
 - A document deleted elsewhere closes with its dialog and is named, "<title> was already deleted."; an open edit form stays with its text and Save off until it is closed. The page reads nothing of a document its own press deletes.
 - The transcript's knowledge row (`chats/knowledge-tool-row.tsx`) re-reads its documents when it opens, in the run's own places or the place its call named. A document the result marked (`#<id>`) is matched by that id alone and reads as gone when only another document holds its handle; an old row with no mark is matched by handle and level. A history, version or archived line is words only, never looked up or opened. A search whose result came back with no text (cursor) asks the daemon the same search again.
 

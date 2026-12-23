@@ -46,6 +46,7 @@ import { LiveTextStoreContext } from './live-text-store';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { TranscriptEntryView } from './transcript-entry';
 import {
+  buildSubagentBlocks,
   type CallBlockEntry,
   groupTranscript,
   type TranscriptEntry,
@@ -2776,5 +2777,61 @@ describe('the model a call’s callee runs on', () => {
     expect(container.querySelectorAll('[data-slot="call-model"]')).toHaveLength(
       6,
     );
+  });
+});
+
+describe('a call’s whole conversation with several sub-agents', () => {
+  const launch = (id: string): ChatItem =>
+    item(
+      'tool_call',
+      {
+        callId: 'call-1',
+        id,
+        name: 'Task',
+        input: { description: `Look ${id}`, subagent_type: 'Explore' },
+      },
+      'poet',
+    );
+
+  it('draws adjacent sub-agents as one block, each row a place a jump lands', () => {
+    const rows = [
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Go.' },
+        'orch',
+      ),
+      launch('a'),
+      launch('b'),
+      ...['a', 'b'].map((id) =>
+        item(
+          'message',
+          { callId: 'call-1', text: 'looking', parentToolUseId: id },
+          'poet',
+        ),
+      ),
+    ];
+    const block = buildSubagentBlocks(groupTranscript(rows), rows)[0];
+    if (block?.type !== 'call-block') {
+      throw new Error('expected a call block');
+    }
+    act(() =>
+      root.render(
+        <CallConversationBody block={block} callee="Poet" nodes={NODES} />,
+      ),
+    );
+
+    const shells = container.querySelectorAll('[data-role="block-shell"]');
+    expect(shells).toHaveLength(1);
+    expect(
+      shells[0]!.querySelector('[data-slot="block-meta"]')?.textContent,
+    ).toContain('2');
+    expect(
+      shells[0]!.querySelectorAll('[data-role="subagent-block"]'),
+    ).toHaveLength(2);
+    expect(
+      [...shells[0]!.querySelectorAll<HTMLElement>('[data-row-seq]')].map(
+        (anchor) => anchor.dataset.jumpKey,
+      ),
+    ).toEqual(['subagent:a', 'subagent:b']);
   });
 });

@@ -297,6 +297,7 @@ import {
   SERVICE_NOT_ANSWERING_ON_MAC,
   SERVICE_STUCK,
 } from './components/alert-strip';
+import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
 import type * as tasksModule from './tasks/Tasks';
@@ -2603,6 +2604,42 @@ describe('App — phone pages and the tab bar', () => {
       field.blur();
     });
     await flush();
+    expect(tabBar()).not.toBeNull();
+  });
+
+  it('brings the tab bar back when the keyboard goes away and the message box keeps the focus', async () => {
+    // A phone browser's own button puts its keyboard away without a blur.
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 0,
+      height: 677,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const resize = async (height: number): Promise<void> => {
+      await act(async () => {
+        viewport.height = height;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      await flush();
+    };
+    await launchAt('#/chats');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="mock field"]',
+    )!;
+    await act(async () => {
+      field.focus();
+    });
+    await resize(342);
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, KEYBOARD_RISE_MS);
+      });
+    });
+    expect(tabBar()).toBeNull();
+
+    await resize(677);
+
+    expect(document.activeElement).toBe(field);
     expect(tabBar()).not.toBeNull();
   });
 

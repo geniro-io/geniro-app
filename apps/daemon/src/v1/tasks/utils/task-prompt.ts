@@ -161,10 +161,11 @@ export function checkoutInstructions(
   folder: string,
   checkout: Pick<CheckoutState, 'repository' | 'branch' | 'mainBranch'>,
 ): string {
-  const opening = `${CHECKOUT_OPENING}: ${JSON.stringify(folder)}. The user set it so for this card, and that outranks any other instruction you have about worktrees and branches.`;
+  const place = `${CHECKOUT_OPENING}: ${JSON.stringify(folder)}.`;
   if (!checkout.repository) {
-    return `${opening} Work in that folder. Files that were there before you started are the user's: change only what the task needs.`;
+    return `${place} That folder is in no git repository. Work in it. Files that were there before you started are the user's: change only what the task needs.`;
   }
+  const opening = `${place} The user set it so for this card, and that outranks any other instruction you have about worktrees and branches.`;
   const mainBranches = [
     "the repository's default branch",
     ...MAIN_BRANCH_NAMES.map((name) => `\`${name}\``),

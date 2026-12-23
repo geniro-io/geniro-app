@@ -324,10 +324,14 @@ export class TaskQueueService {
           continue;
         }
       }
+      const checkout =
+        attachedRun === undefined
+          ? await checkoutOf(task.folder ?? raw.folder)
+          : null;
       const inCheckout =
-        attachedRun === undefined && this.workplaces.usesCheckout(task, raw);
+        checkout !== null && this.workplaces.usesCheckout(task, raw, checkout);
       if (inCheckout) {
-        const { root } = await checkoutOf(task.folder ?? raw.folder);
+        const { root } = checkout;
         checkoutRoots.set(task.id, root);
         const others = raw.enabled
           ? (await threadsIn(root)).filter(

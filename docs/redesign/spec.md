@@ -470,6 +470,16 @@ Open point for the implementation: the "accent edge" of an overridden row is rec
 
 Page `redesign-step-9` (file `step-9-knowledge.html`, screenshots `shots/step-9/`, current state `shots/current-step-9/`, generator `build/step9.cjs` with `build/step9.css` over `build/lib.cjs`). Scenes: desktop list with a document open; desktop with an agent's proposed change; desktop editing; tablet with the list collapsed on the History tab; phone list, document, review, edit.
 
+### Changed (user decision 2026-12-23)
+
+These replace the matching lines of the proposal below; the two panes, the tablet's folding list, search, the filters, the tabs, the edit form, the review and the diff stay.
+
+- List: documents stand in groups by place (a project, a team, Global) under headers that fold and show the group's count; the header of the page carries no count. A row has the title without the place's name at its start, on up to two lines (one of up to 60 characters is never cut), when to read on one line, and when an agent last read it. The tag "Search only" is gone; a document listed in every new chat says "In every new chat". A list narrowed to one place says "Only Global: 7 of 51 documents" with Show all. A zero is not drawn.
+- Document: the meta line is a box — When to read, Who can read it, List it in every new chat (a switch) — then "Changed … · Read by agents …" with Details (handle, version, size) and Show source.
+- An unreviewed document is rendered as Markdown with Show source, and one line says when the view leaves part of the source out. Text under review stays raw or a diff.
+- The ⋯ menu: Copy reference, Export as Markdown, Archive, Delete…. The delete dialog offers Archive instead for an active document, and an archive can be undone from its notice.
+- An archived document offers Restore in its history and on a waiting change; restoring a version and Approve come back once it is restored.
+
 ### Current inventory (stand on fresh main, six documents created through the stand's API)
 
 - List page: title with count and the line "Documents agents read when a task calls for them.", New document; a filter row — a place select (All places / Projects / Teams / Global), a wide search field, a status select (Active / Waiting for review / Archived); bordered rows: title, a place badge, the badges "New · waiting for review" / "Change · waiting for review" / "Archived" / "Search only", the when-to-read line, a meta line "handle · size · date · author".

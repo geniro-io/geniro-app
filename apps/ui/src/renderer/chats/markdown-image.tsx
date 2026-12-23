@@ -41,6 +41,32 @@ export function MarkdownImage({
   return <PictureOf key={written} written={written} alt={alt} />;
 }
 
+function readReference(written: string): {
+  reference: string;
+  inline: boolean;
+  notPicture: boolean;
+  refusal: string | null;
+} {
+  const reference = localPathOf(written);
+  const schemeRefusal =
+    reference === '' ? 'no image source' : refusalFor(reference);
+  const inline = reference.startsWith('data:');
+  const notPicture =
+    schemeRefusal === null && !inline && !namesPicture(reference);
+  return {
+    reference,
+    inline,
+    notPicture,
+    refusal: schemeRefusal ?? (notPicture ? 'not a picture' : null),
+  };
+}
+
+/** Whether a caption stands in for a picture's path where no loader reads the file. */
+export function captionHidesPath(src: string, alt: string): boolean {
+  const { inline, refusal } = readReference(src.trim());
+  return alt !== '' && !inline && refusal === null;
+}
+
 function PictureOf({
   written,
   alt,
@@ -49,13 +75,7 @@ function PictureOf({
   alt?: string;
 }): React.JSX.Element {
   const load = useContext(LocalImageLoaderContext);
-  const reference = localPathOf(written);
-  const schemeRefusal =
-    reference === '' ? 'no image source' : refusalFor(reference);
-  const inline = reference.startsWith('data:');
-  const notPicture =
-    schemeRefusal === null && !inline && !namesPicture(reference);
-  const refusal = schemeRefusal ?? (notPicture ? 'not a picture' : null);
+  const { reference, inline, notPicture, refusal } = readReference(written);
   const known = useContext(KnownImageContext);
   const [resolved, setResolved] = useState<string | null>(
     () => known?.(reference)?.url ?? null,

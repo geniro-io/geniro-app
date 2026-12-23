@@ -564,7 +564,9 @@ export function ProjectDetail({
           hint={
             <HelpHint subject="Worktree for each task">
               <p>
-                On: each agent works on a branch and in a folder of its own.
+                On: each agent works on a branch and in a folder of its own. In
+                a folder that is not a git repository they work in the folder
+                itself, and autopilot starts one task at a time.
               </p>
               <p>
                 Off: agents work straight in the project folder, on the branch

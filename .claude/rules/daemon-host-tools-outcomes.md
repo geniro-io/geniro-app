@@ -29,7 +29,7 @@ These tools write or read only the run's own records and decide nothing, so `rec
 - A thread outcome is an append-only `thread_outcome` row, the newest kept in `Run.threadOutcome`. One that repeats the newest writes nothing unless the repeat is news (`repeatIsNews`). The user's later message, or a later turn of the thread's own flow that brought news (`newsTurnAfter`, never a quiet one) with no outcome recorded since, closes its `needs_you`; nothing does while a flag stands. So the agent records again when what was decided changes.
 - A `success` from the member that writes the goals is refused while a goal is open, naming each; geniro closes none itself. `partial`, `failed` and `abandoned` are never held.
 - Without one, the outcome is derived from the goals once none is open (`threadOutcomeOf`, `utils/run-goals.ts`, the only builder of the served outcome).
-- A pull-request call writes a `run_outcome` row; the newest per pull request is the outcome, compared with the ROWS, never the `Run.runOutcomes` column, whose write may have failed. Questions asked and the team slug are the daemon's, never the agent's.
+- A pull-request call writes a `run_outcome` row; the newest per pull request is the outcome, compared with the ROWS, never the `Run.runOutcomes` column, whose write may have failed. Questions asked and the team slug are the daemon's, never the agent's. `review_rounds` is optional: a call without it keeps the number already measured for that pull request, else the row holds null, which is shown as not measured and left out of every average.
 
 ## Which message answers
 

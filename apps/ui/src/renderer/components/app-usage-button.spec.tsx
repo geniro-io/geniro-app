@@ -227,9 +227,6 @@ describe('AppUsageButton', () => {
         expect(note?.textContent).toBe(
           `As of ${format(READING.sampledAt)} Update failed — the process table could not be read. Trying again.`,
         );
-        expect(note?.getAttribute('title')).toBe(
-          'the process table could not be read. Trying again.',
-        );
         expect(
           document.querySelector('[data-slot="app-usage-total"]')?.textContent,
         ).toContain('1000.0 MB');
@@ -238,6 +235,48 @@ describe('AppUsageButton', () => {
       }
     },
   );
+
+  it('opens why the reading failed from the keyboard and on a press', () => {
+    const reason = 'the process table could not be read';
+    mount({ error: reason });
+    const hint = (): HTMLButtonElement =>
+      document.querySelector<HTMLButtonElement>(
+        '[aria-label="About the failed update"]',
+      )!;
+    const panel = (): string | null | undefined =>
+      document.querySelector('[role="dialog"][aria-label="the failed update"]')
+        ?.textContent;
+    expect(panel()).toBeUndefined();
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+      hint().focus();
+    });
+
+    expect(panel()).toContain(`${reason}. Trying again.`);
+
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(panel()).toBeUndefined();
+    expect(splitRow()).not.toBeNull();
+
+    act(() => hint().click());
+
+    expect(panel()).toContain(reason);
+    expect(splitRow()?.querySelector('[title]')).toBeNull();
+  });
+
+  it('offers no explanation while an earlier reading is only being retaken', () => {
+    mount({ receivedAt: 0 });
+
+    expect(
+      document.querySelector('[aria-label="About the failed update"]'),
+    ).toBeNull();
+  });
 
   it('carries no such note while readings succeed', () => {
     mount({});

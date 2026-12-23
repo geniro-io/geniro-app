@@ -12,6 +12,7 @@ import type { AgentSlotsReading } from '../use-agent-slots';
 import { PROCESS_POLL_MS } from '../use-polled-read';
 import { agentSlotsOf, type HeldTone, keptSlotsOf } from './agent-slots';
 import { AgentSlotsSection } from './agent-slots-section';
+import { HelpHint } from './help-hint';
 import {
   formatCpu,
   formatMemory,
@@ -407,7 +408,6 @@ function AppUsageBody({
         <span
           role={old ? 'status' : undefined}
           data-slot={old ? 'app-usage-stale' : undefined}
-          title={error === null ? undefined : `${error}. Trying again.`}
           className="flex min-w-0 flex-col text-[11px] leading-[13px] text-muted-foreground">
           {old ? (
             <>
@@ -425,6 +425,11 @@ function AppUsageBody({
             <span className="sr-only">{` — ${error}. Trying again.`}</span>
           )}
         </span>
+        {error === null ? null : (
+          <HelpHint subject="the failed update">
+            The latest reading failed: {error}. Trying again.
+          </HelpHint>
+        )}
         <SegmentedControl
           ariaLabel="Divide by"
           size="sm"

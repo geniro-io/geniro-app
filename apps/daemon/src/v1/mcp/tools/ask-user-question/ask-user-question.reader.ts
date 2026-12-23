@@ -100,6 +100,20 @@ export function readHostQuestionTitle(
     : trimmed.slice(0, MAX_HOST_QUESTION_TITLE_LENGTH);
 }
 
+const ALREADY_ANSWERED_RESULT =
+  'ALREADY_ANSWERED: this call got no answer and showed no card, because these exact words were answered earlier in this turn. The old answer is quoted below as history. It is not a new permission: if you lost it, go on from it, and do not repeat an action you already took. For a new decision, change the wording to say what changed.';
+
+/**
+ * The old answer of an `already_answered` call, sent as a part of its own so
+ * the text an answer arrives in never carries it.
+ */
+export function earlierAnswerText(earlier: {
+  said: string;
+  at: string;
+}): string {
+  return `History only, not an answer to this call. Given at ${earlier.at}: «${earlier.said.slice(0, MAX_ANSWER_LENGTH)}»`;
+}
+
 /**
  * The tool result text for one outcome.
  *
@@ -110,12 +124,10 @@ export function readHostQuestionTitle(
  */
 export function hostQuestionResultText(outcome: HostQuestionOutcome): string {
   if (outcome.status === 'answered') {
-    const answer = outcome.answer.slice(0, MAX_ANSWER_LENGTH);
-    if (outcome.repeatedAfterMs === undefined) {
-      return `The user responded: ${answer}`;
-    }
-    const seconds = Math.round(outcome.repeatedAfterMs / 1000);
-    return `No new card was shown: this exact question was already answered ${seconds} seconds ago in this turn. What follows is that earlier answer, not a new one and not a new permission: if you already acted on it, do not do it again. For a new decision, ask with words that say what changed.\nThe earlier answer: ${answer}`;
+    return `The user responded: ${outcome.answer.slice(0, MAX_ANSWER_LENGTH)}`;
+  }
+  if (outcome.status === 'already_answered') {
+    return ALREADY_ANSWERED_RESULT;
   }
   if (outcome.status === 'declined') {
     return 'The user dismissed the question without answering. Continue without their answer; if you still need it, ask again with this tool, never as text in your reply.';

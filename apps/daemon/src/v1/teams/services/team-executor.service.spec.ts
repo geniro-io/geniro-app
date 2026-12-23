@@ -29386,7 +29386,111 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
   });
 
-  it('answers a member that asks the answered question again from that answer, with no second card', async () => {
+  it('raises a card again for the same words once a message of the user’s reached the running member', async () => {
+    const { service, claude, userQuestions, approvals, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const cards = () =>
+      itemDao.items.filter((i) => i.kind === 'approval_request');
+    const first = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    approvals.resolve(
+      run.id,
+      approvals.listByRun(run.id)[0]!.requestId,
+      true,
+      'Postgres',
+    );
+    await first;
+    await drain();
+    await service.sendMessage(run.id, 'stop, I changed my mind');
+    await drain();
+    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalled();
+
+    void userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+
+    expect(cards()).toHaveLength(2);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('puts the question to the caller again once a message of the user’s reached the called member', async () => {
+    const { service, userQuestions, callBroker, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const inCall = callerKey('callee', 'call-1');
+    const questions = () =>
+      itemDao.items.filter((i) => i.kind === 'call_question');
+    const first = userQuestions.ask(run.id, inCall, QUESTIONS, null);
+    await drain();
+    callBroker.answerAgent(run.id, 'a', {
+      call_id: 'call-1',
+      answer: 'Postgres',
+    });
+    expect(await first).toEqual({ status: 'answered', answer: 'Postgres' });
+    await service.sendCallMessage(run.id, 'callee', 'call-1', 'not that one');
+    await drain();
+
+    void userQuestions.ask(run.id, inCall, QUESTIONS, null);
+    await drain();
+
+    expect(questions()).toHaveLength(2);
+    await service.cancel(run.id);
+    await drain();
+  });
+
+  it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
+    const { service, claude, userQuestions, approvals } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const first = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    approvals.resolve(
+      run.id,
+      approvals.listByRun(run.id)[0]!.requestId,
+      true,
+      'Postgres',
+    );
+    await first;
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    await service.cancel(run.id);
+    await drain();
+
+    const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    claude.starts[0]!.finish();
+    await drain();
+
+    const outcome = await late;
+    expect(outcome).not.toHaveProperty('answer');
+    expect(outcome).not.toHaveProperty('earlier');
+  });
+
+  it('answers a member that asks the answered question again with history only, and no second card', async () => {
     const { service, cursor, userQuestions, approvals, itemDao } =
       questionSetup();
     cursor.holdsQuestionCallsOpen = true;
@@ -29417,9 +29521,8 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
     expect(cards()).toHaveLength(1);
     expect(await again).toMatchObject({
-      status: 'answered',
-      answer: 'Postgres',
-      repeatedAfterMs: expect.any(Number),
+      status: 'already_answered',
+      earlier: { said: 'Postgres' },
     });
 
     completeTurn(cursor.starts[0]!, 'done');

@@ -2609,6 +2609,79 @@ describe('ChatService', () => {
       });
     }
 
+    describe('the answered question asked again', () => {
+      const MERGE = [{ question: 'Merge it?', options: [{ label: 'Yes' }] }];
+
+      async function answeredTurn() {
+        const harness = setup();
+        const { service, userQuestions, approvals, itemDao } = harness;
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hello');
+        const asked = userQuestions.ask(run.id, SINGLE_AGENT_NODE, MERGE, null);
+        await drain();
+        approvals.resolve(
+          run.id,
+          approvals.listByRun(run.id)[0]!.requestId,
+          true,
+          'Yes',
+        );
+        await asked;
+        await drain();
+        const askAgain = async () => {
+          const again = userQuestions.ask(
+            run.id,
+            SINGLE_AGENT_NODE,
+            MERGE,
+            null,
+          );
+          await drain();
+          return again;
+        };
+        const cards = () =>
+          itemDao.items.filter((i) => i.kind === 'approval_request').length;
+        return { ...harness, run, askAgain, cards };
+      }
+
+      it('raises a card again once a message of the user’s reached the running turn', async () => {
+        const { service, claude, run, askAgain, cards } = await answeredTurn();
+        await service.sendMessage(run.id, 'stop, I changed my mind');
+        expect(claude.handles[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+        void askAgain();
+        await drain();
+
+        expect(cards()).toBe(2);
+        await settle(claude);
+      });
+
+      it('keeps it as history while the running turn refused the message', async () => {
+        const { service, claude, run, askAgain, cards } = await answeredTurn();
+        claude.handles[0]!.sendUserMessage.mockReturnValue(false);
+        await expect(
+          service.sendMessage(run.id, 'stop, I changed my mind'),
+        ).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
+
+        expect((await askAgain()).status).toBe('already_answered');
+        expect(cards()).toBe(1);
+        await settle(claude);
+      });
+
+      it('quotes no old answer after Stop, while the turn is still ending', async () => {
+        const { service, claude, run, userQuestions } = await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        await service.cancel(run.id);
+        await drain();
+
+        const late = userQuestions.ask(run.id, SINGLE_AGENT_NODE, MERGE, null);
+        await drain();
+        await settle(claude);
+
+        const outcome = await late;
+        expect(outcome).not.toHaveProperty('answer');
+        expect(outcome).not.toHaveProperty('earlier');
+      });
+    });
+
     describe('the pages a question card carries', () => {
       const QUESTION_INPUT = {
         questions: [

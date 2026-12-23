@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { HostQuestion, HostQuestionOutcome } from '../chat.types';
-import { REPEAT_ANSWER_MS, UserQuestionBroker } from './user-question.broker';
+import { UserQuestionBroker } from './user-question.broker';
 
 const QUESTIONS: HostQuestion[] = [
   { question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] },
@@ -97,37 +97,26 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     return { broker, asker };
   };
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('repeats the delivered answer, marked with its age, without asking', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  it('never answers it again: every repeat is history, not an answer, with no new ask', async () => {
     const { broker, asker } = turn();
+    const before = Date.now();
     await broker.ask('run-1', 'lead', merge(), 'Release');
-    vi.advanceTimersByTime(21_000);
 
-    expect(await broker.ask('run-1', 'lead', merge(), 'Release')).toEqual({
-      status: 'answered',
-      answer: 'Merge',
-      repeatedAfterMs: 21_000,
-    });
+    for (let pass = 0; pass < 3; pass += 1) {
+      const repeat = await broker.ask('run-1', 'lead', merge(), 'Release');
+      expect(repeat).toEqual({
+        status: 'already_answered',
+        earlier: { said: 'Merge', at: expect.any(String) },
+      });
+      expect(repeat).not.toHaveProperty('answer');
+      const given =
+        repeat.status === 'already_answered' ? repeat.earlier.at : '';
+      expect(Date.parse(given)).toBeGreaterThanOrEqual(before);
+    }
     expect(asker).toHaveBeenCalledTimes(1);
   });
 
-  it('asks again once the answer is older than the window, which a repeat does not extend', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    const { broker, asker } = turn();
-    await broker.ask('run-1', 'lead', merge(), null);
-    vi.advanceTimersByTime(REPEAT_ANSWER_MS - 1);
-    await broker.ask('run-1', 'lead', merge(), null);
-    vi.advanceTimersByTime(1);
-    await broker.ask('run-1', 'lead', merge(), null);
-
-    expect(asker).toHaveBeenCalledTimes(2);
-  });
-
-  it('repeats the whole answer of a card with several questions, and asks when one is left out', async () => {
+  it('matches a card with several questions whole, and asks when one is left out', async () => {
     const both = [
       ...merge(),
       { question: 'Deploy?', options: [{ label: 'Yes' }] },
@@ -138,7 +127,8 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     });
     await broker.ask('run-1', 'lead', both, null);
     expect(await broker.ask('run-1', 'lead', both, null)).toMatchObject({
-      answer: 'Merge; Yes',
+      status: 'already_answered',
+      earlier: { said: 'Merge; Yes' },
     });
     expect(asker).toHaveBeenCalledTimes(1);
 
@@ -187,6 +177,44 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     expect(asker).toHaveBeenCalledTimes(1);
   });
 
+  it('asks again once the run forgot, and keeps what another run heard', async () => {
+    const { broker, asker } = turn();
+    const elsewhere = vi.fn(async (): Promise<HostQuestionOutcome> => ({
+      status: 'answered',
+      answer: 'Wait',
+    }));
+    broker.register('run-2', 'lead', elsewhere);
+    await broker.ask('run-1', 'lead', merge(), null);
+    await broker.ask('run-2', 'lead', merge(), null);
+
+    broker.forgetAnswers('run-1');
+    await broker.ask('run-1', 'lead', merge(), null);
+    await broker.ask('run-2', 'lead', merge(), null);
+
+    expect(asker).toHaveBeenCalledTimes(2);
+    expect(elsewhere).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take back an answer that arrives after the run forgot', async () => {
+    const broker = new UserQuestionBroker();
+    let answer: (outcome: HostQuestionOutcome) => void = () => undefined;
+    const asker = vi.fn(
+      () =>
+        new Promise<HostQuestionOutcome>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    broker.register('run-1', 'lead', asker);
+    const asked = broker.ask('run-1', 'lead', merge(), null);
+    broker.forgetAnswers('run-1');
+    answer({ status: 'answered', answer: 'Merge' });
+    await asked;
+
+    void broker.ask('run-1', 'lead', merge(), null);
+
+    expect(asker).toHaveBeenCalledTimes(2);
+  });
+
   it.each<[string, HostQuestionOutcome]>([
     ['dismissed', { status: 'declined' }],
     ['put up to be answered later', { status: 'posted' }],
@@ -208,7 +236,16 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     ],
     [
       'a picture named by its bare path, which the card draws too',
-      merge({ question: 'Merge this? Screenshot: /tmp/before.PNG' }),
+      merge({ question: 'Merge this? Screenshot:\n/tmp/before.PNG' }),
+      [],
+    ],
+    [
+      'a picture in an option’s description',
+      merge({
+        options: [
+          { label: 'Merge', description: 'As shown: /tmp/after.webp.' },
+        ],
+      }),
       [],
     ],
   ])(
@@ -219,6 +256,24 @@ describe('UserQuestionBroker — the answered question asked again', () => {
       await broker.ask('run-1', 'lead', questions, null, undefined, artifacts);
 
       expect(asker).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    ['names a file type', merge({ question: 'Export the logo as .png?' })],
+    ['names a file', merge({ question: 'Rename logo.png first?' })],
+    [
+      'names a relative path',
+      merge({ question: 'Delete docs/brand/logo.png?' }),
+    ],
+  ])(
+    'still remembers a question that only %s in plain text',
+    async (_what, questions) => {
+      const { broker, asker } = turn();
+      await broker.ask('run-1', 'lead', questions, null);
+      await broker.ask('run-1', 'lead', questions, null);
+
+      expect(asker).toHaveBeenCalledTimes(1);
     },
   );
 });

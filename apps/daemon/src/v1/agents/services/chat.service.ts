@@ -4738,6 +4738,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // converge on the same registry key, so a wrong-endpoint call must 400
     // instead of silently cancelling the other kind's run.
     let run = assertChatRun(await this.runDao.getById(runId, em), runId);
+    this.userQuestions.forgetAnswers(runId);
     // Ahead of every early return below: a Stop ends the thread's monitors
     // whether or not a turn was in flight, and wakes nobody — what they had
     // already printed is dropped too.
@@ -10250,6 +10251,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     });
     if (!delivered) {
       throw busy;
+    }
+    if (joined === undefined) {
+      this.userQuestions.forgetAnswers(runId);
     }
     if (joined !== undefined) {
       return this.persist(

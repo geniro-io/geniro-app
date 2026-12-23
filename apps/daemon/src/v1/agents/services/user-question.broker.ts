@@ -8,15 +8,19 @@ import type {
 import { StandingQuestions } from '../utils/standing-questions';
 import { HostSinkBroker } from './host-sink.broker';
 
-/** How long after an answer the same words get it again instead of a card. */
-export const REPEAT_ANSWER_MS = 2 * 60_000;
-
-/** Markdown, or a bare picture path, which a card draws as a picture too. */
-const PICTURE = /!\[|\.(?:png|jpe?g|gif|webp)\b/i;
+/**
+ * A Markdown picture, or a bare path the card draws as one.
+ * TWIN PARSER: `BARE_PICTURE_PATH` in
+ * `apps/ui/src/renderer/chats/markdown-paths.ts`.
+ */
+const PICTURE =
+  /!\[|(^|[\s"'«“])\/[^\s<>()[\]"'`]*?\.(?:png|jpe?g|gif|webp)(?=$|[\s.,;:!?"'»”])/im;
 
 interface DeliveredAnswer {
-  answer: string;
-  at: number;
+  said: string;
+  at: string;
+  /** The run's count of `forgetAnswers` when the question was asked. */
+  heardBefore: number;
 }
 
 /**
@@ -45,6 +49,12 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     HostQuestionAsker,
     Map<string, DeliveredAnswer>
   >();
+  private readonly forgotten = new Map<string, number>();
+
+  /** The user spoke or pressed Stop: nothing the run heard before counts. */
+  forgetAnswers(runId: string): void {
+    this.forgotten.set(runId, (this.forgotten.get(runId) ?? 0) + 1);
+  }
 
   /** Whether this member can currently be asked — gates the tool listing. */
   canAsk(runId: string, memberId: string): boolean {
@@ -60,7 +70,8 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
    * be closed by a verdict or by the turn settling.
    *
    * An answer can reach the call and still miss the model (a script that drops
-   * the value), so the same words asked again soon are answered from it.
+   * the value), so the same words raise no second card. They are not answered
+   * either: a script asking before a second action must not read a new yes.
    */
   async ask(
     runId: string,
@@ -73,17 +84,14 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
   ): Promise<HostQuestionOutcome> {
     const asker = this.sinkOf(runId, memberId);
     const key = repeatKey(title, questions, artifacts);
+    const heardBefore = this.forgotten.get(runId) ?? 0;
     const earlier =
       asker && key !== null ? this.delivered.get(asker)?.get(key) : undefined;
-    if (earlier !== undefined) {
-      const repeatedAfterMs = Date.now() - earlier.at;
-      if (repeatedAfterMs < REPEAT_ANSWER_MS) {
-        return {
-          status: 'answered',
-          answer: earlier.answer,
-          repeatedAfterMs,
-        };
-      }
+    if (earlier !== undefined && earlier.heardBefore === heardBefore) {
+      return {
+        status: 'already_answered',
+        earlier: { said: earlier.said, at: earlier.at },
+      };
     }
     const outcome = await this.deliver(
       runId,
@@ -95,7 +103,11 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     if (asker && key !== null && outcome.status === 'answered') {
       const answers =
         this.delivered.get(asker) ?? new Map<string, DeliveredAnswer>();
-      answers.set(key, { answer: outcome.answer, at: Date.now() });
+      answers.set(key, {
+        said: outcome.answer,
+        at: new Date().toISOString(),
+        heardBefore,
+      });
       this.delivered.set(asker, answers);
     }
     return outcome;
@@ -108,6 +120,15 @@ function repeatKey(
   questions: HostQuestion[],
   artifacts: readonly string[],
 ): string | null {
-  const words = StandingQuestions.keyFor(title, questions);
-  return artifacts.length > 0 || PICTURE.test(words) ? null : words;
+  const shown = [
+    title ?? '',
+    ...questions.flatMap((q) => [
+      q.question,
+      q.header ?? '',
+      ...q.options.flatMap((o) => [o.label, o.description ?? '']),
+    ]),
+  ];
+  return artifacts.length > 0 || shown.some((text) => PICTURE.test(text))
+    ? null
+    : StandingQuestions.keyFor(title, questions);
 }

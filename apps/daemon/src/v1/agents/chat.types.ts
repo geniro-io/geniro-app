@@ -274,7 +274,9 @@ export interface HostQuestion {
  * ask again in its reply — precisely the two things that would be false here.
  */
 export type HostQuestionOutcome =
-  | { status: 'answered'; answer: string; repeatedAfterMs?: number }
+  | { status: 'answered'; answer: string }
+  /** The same words asked again: no answer to this call, only the old one. */
+  | { status: 'already_answered'; earlier: { said: string; at: string } }
   | { status: 'declined' }
   | { status: 'posted' }
   | { status: 'unavailable'; reason: string };

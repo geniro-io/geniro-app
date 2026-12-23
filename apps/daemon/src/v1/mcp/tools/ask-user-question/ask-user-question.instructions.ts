@@ -18,7 +18,7 @@ export function askUserQuestionInstructions(answeringACall: boolean): string {
     'If the call times out, the card is STILL on screen and the person may still be answering it: call this tool again with the ' +
     'IDENTICAL title and questions to keep waiting — that re-attaches to the same card and returns their answer as soon as it ' +
     'arrives, including one given while you were not waiting. Changing a word raises a second card and asks them twice. ' +
-    'The same words asked again within two minutes of an answer, in the same turn, raise no card: you get that answer back, marked as the earlier one (not for a question with pages or a picture). ' +
-    'For a new decision, say in the question what changed.'
+    'Once a call has had the answer, the same words asked again in that turn raise no card and are not answered: the call fails with ALREADY_ANSWERED and quotes the old answer as history, so go on from it only if you lost it. ' +
+    'For a new decision, say in the question what changed. A new message from the user or Stop clears this, and a question with pages or a picture is always asked.'
   );
 }

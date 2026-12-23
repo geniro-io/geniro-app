@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MAX_HOST_QUESTION_TITLE_LENGTH } from '../../../agents/utils/host-question';
 import {
+  earlierAnswerText,
   hostQuestionResultText,
   MAX_QUESTION_ARTIFACT_ID_LENGTH,
   namedPagesLeftOutText,
@@ -100,20 +101,24 @@ describe('hostQuestionResultText', () => {
     expect(unavailable).toContain('the turn ended');
   });
 
-  it('words a repeated answer as the earlier one, so an approval is not read twice', () => {
-    const repeated = hostQuestionResultText({
-      status: 'answered',
-      answer: 'Merge',
-      repeatedAfterMs: 21_400,
-    });
+  it('keeps a repeated question’s old answer out of the text that stands for an answer', () => {
+    const outcome = {
+      status: 'already_answered',
+      earlier: { said: 'Merge it', at: '2026-12-23T21:22:48.000Z' },
+    } as const;
 
-    expect(repeated).not.toContain('The user responded');
-    expect(repeated).toMatch(/no new card/i);
-    expect(repeated).toContain('21 seconds ago');
-    expect(repeated).toMatch(/not a new permission/i);
-    expect(repeated).toMatch(/do not do it again/i);
-    expect(repeated).toMatch(/say what changed/i);
-    expect(repeated.endsWith('Merge')).toBe(true);
+    const notice = hostQuestionResultText(outcome);
+    const history = earlierAnswerText(outcome.earlier);
+
+    expect(notice).toMatch(/^ALREADY_ANSWERED:/);
+    expect(notice).not.toContain('Merge it');
+    expect(notice).not.toContain('The user responded');
+    expect(notice).toMatch(/not a new permission/i);
+    expect(notice).toMatch(/do not repeat/i);
+    expect(notice).toMatch(/say what changed/i);
+    expect(history).toBe(
+      'History only, not an answer to this call. Given at 2026-12-23T21:22:48.000Z: «Merge it»',
+    );
   });
 });
 

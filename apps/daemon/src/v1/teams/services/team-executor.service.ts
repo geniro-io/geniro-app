@@ -2864,6 +2864,7 @@ export class TeamExecutorService
     if (driving !== undefined) {
       driving.stopped = true;
     }
+    this.userQuestions?.forgetAnswers(runId);
     // Before the cancel, which can end a process at once: that ending says it
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
@@ -12682,6 +12683,7 @@ export class TeamExecutorService
           }
           throw runBusy(`${root.name ?? root.id} is finishing a turn`);
         }
+        this.userQuestions?.forgetAnswers(runId);
         told.push(rootDeliveryId);
         rootDeliveries.set(rootDeliveryId, {
           delivery: shared,
@@ -12803,6 +12805,7 @@ export class TeamExecutorService
           `${callee.name ?? callee.id} can't take a message while it works — its CLI accepts none mid-turn, or the turn is ending`,
         );
       }
+      this.userQuestions?.forgetAnswers(runId);
       noteCallMessage(callId, storedText ?? text);
       // A callee that is itself a caller may be waiting on ITS callees — in
       // the conversation this call speaks in.

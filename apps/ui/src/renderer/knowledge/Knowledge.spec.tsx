@@ -417,6 +417,54 @@ describe('Knowledge — the list', () => {
     );
   });
 
+  describe('a document an agent reads after the list was drawn', () => {
+    const read = '2026-11-05T10:00:00.000Z';
+    const readTimes = (el: HTMLElement): (string | undefined)[] =>
+      rows(el).map((row) => /(Never read|Read )/.exec(row.innerHTML)?.[1]);
+
+    it('says so in its row once the document is opened, as the document does', async () => {
+      knowledgeApi.listKnowledge.mockResolvedValue(
+        page([aKnowledgeHead(), aKnowledgeHead({ id: 'd2', title: 'Second' })]),
+      );
+      const el = await mount();
+      knowledgeApi.readKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ lastReadAt: read }),
+      );
+      await openRow(el);
+
+      expect(readTimes(el)).toEqual(['Read ', 'Never read']);
+    });
+
+    it('says so for every row, the pages loaded since included, when a phone goes back to the list', async () => {
+      stubWidth('phone');
+      let lastReadAt: string | null = null;
+      const store = (): ReturnType<typeof aKnowledgeHead>[] => [
+        aKnowledgeHead({ lastReadAt }),
+        aKnowledgeHead({ id: 'd2', title: 'Second', lastReadAt }),
+        aKnowledgeHead({ id: 'd3', title: 'Third', lastReadAt }),
+      ];
+      knowledgeApi.listKnowledge.mockImplementation(
+        async ({ status, cursor }: { status?: string; cursor?: string }) =>
+          status !== 'active'
+            ? page([])
+            : cursor === undefined
+              ? page(store().slice(0, 2), 'c2')
+              : page(store().slice(2)),
+      );
+      const el = await mount();
+      await press(el, 'Load more');
+      await openRow(el);
+      lastReadAt = read;
+      await press(pane(el), 'Back');
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await settle();
+
+      expect(readTimes(el)).toEqual(['Read ', 'Read ', 'Read ']);
+    });
+  });
+
   it('waits for the typing to pause, then searches once for the whole word', async () => {
     const el = await mount();
     const input = el.querySelector<HTMLInputElement>(

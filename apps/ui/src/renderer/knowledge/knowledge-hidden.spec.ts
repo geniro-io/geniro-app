@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
+import { MarkdownContent } from '../chats/markdown-content';
 import { hidesSource } from './knowledge-hidden';
 
 const FENCE = '```';
@@ -38,7 +41,7 @@ describe('hidesSource', () => {
         [
           '# Title',
           '<!-- a comment is drawn as text -->',
-          'A [link](https://x.test "tip"), a [named one][spec], ![shot](/tmp/a.png) and a note[^1].',
+          'A [link](https://x.test "tip"), a [named one][spec], ![](/tmp/a.png) and a note[^1].',
           '- [ ] a task\n- a **strong** item',
           `${FENCE}ts\nconst a = 1;\n${FENCE}`,
           '| a | b |\n|---|---|\n| 1 | |',
@@ -47,5 +50,47 @@ describe('hidesSource', () => {
         ].join('\n\n'),
       ),
     ).toBe(false);
+  });
+
+  it.each([
+    ['a captioned picture', '![Caption](./unseen.png)', './unseen.png'],
+    [
+      'a captioned picture named by reference',
+      '![Caption][shot]\n\n[shot]: /tmp/unseen.png',
+      '/tmp/unseen.png',
+    ],
+    [
+      'a captioned picture whose path has a space',
+      '![Caption](/tmp/un seen.png)',
+      '/tmp/un seen.png',
+    ],
+    [
+      'an address the view refuses to hand on',
+      '![Caption](file:///tmp/unseen.png)',
+      'file:///tmp/unseen.png',
+    ],
+    [
+      'the words that follow a picture’s path',
+      '![](/tmp/a.png "unseen words")',
+      'unseen words',
+    ],
+    ['a picture with no caption', '![](./seen.png)', './seen.png'],
+    [
+      'a captioned remote picture',
+      '![Caption](https://x.test/seen.png)',
+      'https://x.test/seen.png',
+    ],
+    [
+      'a captioned relative file that is no picture',
+      '![Caption](notes/seen.txt)',
+      'notes/seen.txt',
+    ],
+  ])('agrees with what is drawn of %s', (_what, text, part) => {
+    const drawn = document.createElement('div');
+    drawn.innerHTML = renderToStaticMarkup(
+      createElement(MarkdownContent, { content: text }),
+    );
+
+    expect(hidesSource(text)).toBe(!drawn.textContent?.includes(part));
   });
 });

@@ -26,6 +26,7 @@ export interface KnowledgeListState {
   error: string | null;
   hasMore: boolean;
   loadMore: () => void;
+  /** Reads as many documents again as are held. */
   reload: () => void;
 }
 
@@ -49,7 +50,10 @@ export function useKnowledgeList(
   apis: DaemonApis | null,
   client: DaemonClient | null,
   { place, status, q }: KnowledgeQuery,
-): KnowledgeListState {
+): KnowledgeListState & {
+  /** Takes the last read of a document just read into its row. */
+  adoptRead: (document: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) => void;
+} {
   const [documents, setDocuments] = useState<KnowledgeHead[] | null>(null);
   const [proposed, setProposed] = useState<KnowledgeHead[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -58,7 +62,7 @@ export function useKnowledgeList(
   const generation = useRef(0);
 
   const read = useLatestCallback(
-    (cursor: string | null) => {
+    (cursor: string | null, atLeast = 0) => {
       if (apis === null) {
         return;
       }
@@ -78,16 +82,26 @@ export function useKnowledgeList(
               )
               .catch(() => null)
           : Promise.resolve(null);
-      void Promise.all([
+      const pageAt = (at: string | null) =>
         apis.knowledge.listKnowledge({
           place: place ?? undefined,
           status,
           q: query,
           limit: LIST_LIMIT,
-          cursor: cursor ?? undefined,
-        }),
-        waiting,
-      ])
+          cursor: at ?? undefined,
+        });
+      const pages = async () => {
+        const first = await pageAt(cursor);
+        const rows = [...first.documents];
+        let after = first.next;
+        while (after !== null && rows.length < atLeast) {
+          const more = await pageAt(after);
+          rows.push(...more.documents);
+          after = more.next;
+        }
+        return { ...first, documents: rows, next: after };
+      };
+      void Promise.all([pages(), waiting])
         .then(([page, proposedRows]) => {
           if (mine !== generation.current) {
             return;
@@ -131,6 +145,17 @@ export function useKnowledgeList(
     };
   }, [client, read]);
 
+  const reload = useLatestCallback(() => read(null, documents?.length), [read]);
+  const adoptRead = useLatestCallback(
+    ({ id, lastReadAt }: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) =>
+      setDocuments(
+        (held) =>
+          held?.map((row) => (row.id === id ? { ...row, lastReadAt } : row)) ??
+          null,
+      ),
+    [],
+  );
+
   const shown = useMemo(
     () =>
       documents === null || status !== 'active'
@@ -145,7 +170,8 @@ export function useKnowledgeList(
     error,
     hasMore: next !== null,
     loadMore: () => read(next),
-    reload: () => read(null),
+    reload,
+    adoptRead,
   };
 }
 

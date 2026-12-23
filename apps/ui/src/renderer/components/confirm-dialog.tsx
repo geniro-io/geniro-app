@@ -77,7 +77,7 @@ export function ConfirmDialog({
       onClose={onCancel}
       closeHeld={working}
       initialFocus={alternative === undefined ? undefined : cancelButton}
-      title={title}
+      title={<span className="wrap-anywhere">{title}</span>}
       className={className}>
       <div className="flex flex-col">
         <div className="text-[13px] leading-[1.5] text-muted-foreground">

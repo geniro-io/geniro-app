@@ -8,6 +8,9 @@ import { cn } from '../components/ui/utils';
 import { KnowledgePlaceMark } from './knowledge-place-mark';
 import { highlightRuns, type KnowledgePlace, timeAgo } from './knowledge-text';
 
+/** A title this short is shown whole, however its words wrap. */
+const WHOLE_TITLE_LENGTH = 60;
+
 function Highlighted({
   text,
   query,
@@ -100,7 +103,8 @@ export function KnowledgeRow({
         <span
           data-slot="knowledge-row-title"
           className={cn(
-            'type-body line-clamp-2 min-w-0 flex-1 leading-[18px] font-medium wrap-anywhere max-sm:leading-[20px]',
+            'type-body min-w-0 flex-1 leading-[18px] font-medium wrap-anywhere max-sm:leading-[20px]',
+            title.length > WHOLE_TITLE_LENGTH && 'line-clamp-2',
             archived ? 'text-hint' : 'text-foreground',
           )}>
           <Highlighted text={title} query={query} />

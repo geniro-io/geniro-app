@@ -73,7 +73,7 @@ function AboutRow({
 }): React.JSX.Element {
   return (
     <div className="grid grid-cols-[172px_minmax(0,1fr)_auto] items-start gap-x-[16px] gap-y-[2px] px-[14px] py-[10px] text-[13px] leading-[1.5] @max-[440px]:grid-cols-[minmax(0,1fr)_auto] max-sm:text-[15px]">
-      <span className="flex items-center gap-[6px] text-muted-foreground @max-[440px]:col-span-full max-sm:text-[13px]">
+      <span className="flex items-center gap-[6px] text-muted-foreground @max-[440px]:col-span-full max-sm:gap-[13px] max-sm:text-[13px] max-sm:[&_button]:after:min-w-touch">
         {label}
       </span>
       <div className="min-w-0 text-foreground wrap-anywhere">{children}</div>

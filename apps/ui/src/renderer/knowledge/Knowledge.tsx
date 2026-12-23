@@ -187,6 +187,7 @@ export function Knowledge({
   const typed = useLiveValueFact(search, (text) => text.length > 0);
   const [searchOpen, setSearchOpen] = useState(false);
   const list = useKnowledgeList(apis, client, { place, status, q });
+  const { adoptRead, reload: reloadList } = list;
   const [openId, setOpenId] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [revealId, setRevealId] = useState<string | null>(null);
@@ -253,6 +254,7 @@ export function Knowledge({
           return null;
         }
         setDocument(read);
+        adoptRead(read);
         setRevisions(listed.revisions);
         setRevision(proposal);
         return { read, proposal };
@@ -263,7 +265,7 @@ export function Knowledge({
         throw err;
       }
     },
-    [apis],
+    [apis, adoptRead],
   );
 
   const closeDocument = useLatestCallback(() => {
@@ -911,6 +913,13 @@ export function Knowledge({
   );
   const listVisible = phone ? !docOpen : !tablet || !docOpen || listForced;
   const docVisible = !phone || docOpen;
+  const listWasVisible = useRef(listVisible);
+  useEffect(() => {
+    if (listVisible && !listWasVisible.current) {
+      reloadList();
+    }
+    listWasVisible.current = listVisible;
+  }, [listVisible, reloadList]);
   const listToggle = tablet
     ? { shown: listForced, onToggle: () => setListForced((on) => !on) }
     : null;

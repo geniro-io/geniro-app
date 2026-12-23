@@ -168,3 +168,41 @@ describe('memorySaveResultText', () => {
     ).toEqual({ text: 'CONTAINS_SECRET: no secrets', isError: true });
   });
 });
+
+describe('readMemorySaveArgs, another name for body and type', () => {
+  const title = 'Use pnpm';
+
+  it('reads content as the body', () => {
+    expect(readMemorySaveArgs({ title, content: 'Never npm.' })).toMatchObject({
+      ok: true,
+      query: { title, body: 'Never npm.' },
+    });
+  });
+
+  it.each(['user', 'feedback', 'project', 'reference'])(
+    'reads kind %s as the type',
+    (kind) => {
+      expect(readMemorySaveArgs({ title, body: 'b', kind })).toMatchObject({
+        ok: true,
+        query: { type: kind },
+      });
+    },
+  );
+
+  it('refuses a kind that names no memory type', () => {
+    expect(readMemorySaveArgs({ title, body: 'b', kind: 'decision' })).toEqual({
+      ok: false,
+      error: expect.stringContaining("unknown argument 'kind'"),
+    });
+  });
+
+  it.each([
+    [{ title, body: 'One.', content: 'Two.' }, 'send body once'],
+    [{ title, body: 'b', type: 'user', kind: 'project' }, 'send type once'],
+  ])('refuses %j, where the two names disagree', (args, refusal) => {
+    expect(readMemorySaveArgs(args)).toEqual({
+      ok: false,
+      error: expect.stringContaining(refusal),
+    });
+  });
+});

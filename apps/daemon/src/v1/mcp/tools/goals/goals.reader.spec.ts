@@ -9,6 +9,73 @@ import {
 import { goalsIndexHint, goalsSchema } from './goals.schema';
 import { GoalsTool } from './goals.tool';
 
+describe('readGoals, a goal with no source', () => {
+  it.each(['add', 'set'])(
+    "records it as the agent's on %s, and names it",
+    (action) => {
+      expect(
+        readGoals({
+          action,
+          goals: [{ text: 'Ships' }, { text: 'Is tested', source: 'user' }],
+        }),
+      ).toEqual({
+        action,
+        goals: [
+          { text: 'Ships', source: 'agent' },
+          { text: 'Is tested', source: 'user' },
+        ],
+        unsourced: ['Ships'],
+      });
+    },
+  );
+
+  it('names none when every goal says its source', () => {
+    expect(
+      readGoals({ action: 'add', goals: [{ text: 'a', source: 'user' }] }),
+    ).not.toHaveProperty('unsourced');
+  });
+
+  it('still refuses a source that is neither', () => {
+    expect(
+      readGoals({ action: 'add', goals: [{ text: 'a', source: 'team' }] }),
+    ).toHaveProperty('error');
+  });
+
+  it("says in the receipt which goals were recorded as the agent's", () => {
+    const reply = goalsResultText(
+      'add',
+      {
+        status: 'written',
+        goals: [],
+        changed: [
+          { id: 'g2', text: 'Ships' },
+          { id: 'g3', text: 'Is tested' },
+        ],
+      } as never,
+      ['Ships'],
+    );
+
+    expect(reply.text).toContain(
+      'No source was sent for g2, so it is recorded as agent',
+    );
+    expect(reply.text).not.toContain('g3, so');
+  });
+
+  it('does not require source in the listed schema', () => {
+    const schema = goalsSchema() as {
+      properties: { goals: { items: { required?: string[] } } };
+    };
+
+    expect(schema.properties.goals.items.required ?? []).not.toContain(
+      'source',
+    );
+  });
+
+  it('keeps naming source on the index line, though a goal may leave it out', () => {
+    expect(goalsIndexHint().input).toBe('{action, goals?: [{text, source}]}');
+  });
+});
+
 describe('goals in the execute catalog', () => {
   it('is what the tool lists its own function with, and no other name', () => {
     const tool = new GoalsTool({} as never, {} as never);
@@ -136,7 +203,7 @@ describe('readGoals', () => {
     expect(goals.items.properties.title?.description).toBe(
       'Same as `text` — send one of them.',
     );
-    expect(goals.items.required).toEqual(['source']);
+    expect(goals.items.required).toBeUndefined();
   });
 
   it('refuses a title sent beside the action with one line that names it, what the tool takes and a call it accepts', () => {

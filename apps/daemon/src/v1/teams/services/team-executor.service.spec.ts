@@ -10582,6 +10582,7 @@ describe('TeamExecutorService — agent calls', () => {
       limit: 50,
       includeSuperseded: false,
       unreadOnly: false,
+      ids: [],
     });
     expect(read).toMatchObject({
       status: 'read',
@@ -10606,6 +10607,7 @@ describe('TeamExecutorService — agent calls', () => {
       limit: 50,
       includeSuperseded: false,
       unreadOnly: true,
+      ids: [],
     };
     const COMPACTED = {
       type: 'context_compacted',
@@ -10811,6 +10813,7 @@ describe('TeamExecutorService — agent calls', () => {
       limit: 50,
       includeSuperseded: false,
       unreadOnly: true,
+      ids: [],
     };
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';

@@ -537,7 +537,10 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   }),
   knowledge_read: (input) => ({
     kind: 'read',
-    phrase: named('Read knowledge', input.handle ?? input.name),
+    phrase: named(
+      'Read knowledge',
+      input.handle ?? input.name ?? input.id ?? input.slug,
+    ),
   }),
   knowledge_save: (input) => ({
     kind: 'create',

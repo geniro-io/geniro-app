@@ -1096,7 +1096,7 @@ describe('knowledgeToolEntryOf', () => {
 });
 
 describe('a knowledge_read sent under another name for the handle', () => {
-  it.each(['name'])('names the document from %s', (key) => {
+  it.each(['name', 'id', 'slug'])('names the document from %s', (key) => {
     expect(
       knowledgeToolEntryOf(
         pair('knowledge_read', { [key]: 'release-checklist' }),

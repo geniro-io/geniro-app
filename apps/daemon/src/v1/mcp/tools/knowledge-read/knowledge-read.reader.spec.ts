@@ -228,7 +228,7 @@ describe('earlier versions and the archive', () => {
 });
 
 describe('readKnowledgeReadArgs, another name for the handle', () => {
-  it.each(['name'])('reads %s as the handle', (synonym) => {
+  it.each(['name', 'id', 'slug'])('reads %s as the handle', (synonym) => {
     expect(readKnowledgeReadArgs({ [synonym]: 'release-checklist' })).toEqual({
       ok: true,
       query: { handle: 'release-checklist', offset: 0 },
@@ -237,11 +237,11 @@ describe('readKnowledgeReadArgs, another name for the handle', () => {
 
   it('refuses a handle and another name that disagree', () => {
     expect(
-      readKnowledgeReadArgs({ handle: 'release-checklist', name: 'deploy' }),
+      readKnowledgeReadArgs({ handle: 'release-checklist', slug: 'deploy' }),
     ).toEqual({
       ok: false,
       error: expect.stringContaining(
-        'send handle once — handle and name name the same argument and disagree ("release-checklist" and "deploy")',
+        'send handle once — handle and slug name the same argument and disagree ("release-checklist" and "deploy")',
       ),
     });
   });

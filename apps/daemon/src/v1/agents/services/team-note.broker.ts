@@ -114,6 +114,7 @@ const UNREAD_QUERY: TeamNotesQuery = {
   limit: TEAM_NOTES_MAX_LIMIT,
   includeSuperseded: false,
   unreadOnly: true,
+  ids: [],
 };
 
 /** How a read spends its room, and whether what it shows counts as read. */
@@ -698,6 +699,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     const narrowed = notes.filter(
       (note) =>
         (query.kinds.length === 0 || query.kinds.includes(note.kind)) &&
+        (query.ids.length === 0 || query.ids.includes(note.seq)) &&
         (query.since === null || note.seq > query.since) &&
         (query.before === null || note.seq < query.before) &&
         (wanted === null ||
@@ -707,7 +709,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
           subjectsOfNote(note, [query.subject], pullRequests).length > 0),
     );
     const shows = (note: TeamNote): boolean =>
-      query.includeSuperseded || standsNow(note);
+      query.includeSuperseded || query.ids.length > 0 || standsNow(note);
     const listed = narrowed.filter(shows);
     const unlisted = narrowed.filter((note) => !shows(note));
     const words = query.query;

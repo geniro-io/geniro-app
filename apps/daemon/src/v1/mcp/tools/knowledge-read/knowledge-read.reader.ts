@@ -75,7 +75,11 @@ export const KnowledgeReadArgsSchema = z
   .strict();
 export type KnowledgeReadArgs = z.infer<typeof KnowledgeReadArgsSchema>;
 
-export const KNOWLEDGE_READ_SYNONYMS: ArgSynonyms = { name: 'handle' };
+export const KNOWLEDGE_READ_SYNONYMS: ArgSynonyms = {
+  name: 'handle',
+  id: 'handle',
+  slug: 'handle',
+};
 
 export function readKnowledgeReadArgs(
   args: Record<string, unknown>,

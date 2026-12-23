@@ -6409,6 +6409,8 @@ export interface TeamNotesQuery {
   includeSuperseded: boolean;
   /** No filter given: only notes this conversation was not shown and did not write. */
   unreadOnly: boolean;
+  /** Only the notes with these seqs, replaced ones included; empty = no such filter. */
+  ids: number[];
 }
 
 export type TeamNoteWriteOutcome =

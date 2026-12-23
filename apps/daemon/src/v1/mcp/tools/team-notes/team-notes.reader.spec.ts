@@ -53,6 +53,7 @@ describe('readTeamNotes', () => {
       limit: TEAM_NOTES_DEFAULT_LIMIT,
       includeSuperseded: false,
       unreadOnly: true,
+      ids: [],
     });
   });
 
@@ -95,6 +96,7 @@ describe('readTeamNotes', () => {
       limit: 10,
       includeSuperseded: true,
       unreadOnly: false,
+      ids: [],
     });
     expect(readTeamNotes({ kind: ['contract', 'decision'] })).toMatchObject({
       kinds: ['contract', 'decision'],
@@ -378,5 +380,55 @@ describe('teamNotesResultText', () => {
         query(),
       ),
     ).toBe('No unread team notes.\n\n[geniro] Where things are now');
+  });
+});
+
+describe('readTeamNotes, notes by number', () => {
+  it('reads ids as a read of those notes, not of the unread ones', () => {
+    expect(readTeamNotes({ ids: [67874, '51459'] })).toMatchObject({
+      ids: [67874, 51459],
+      unreadOnly: false,
+    });
+  });
+
+  it('makes room for every note asked by number', () => {
+    const ids = Array.from(
+      { length: TEAM_NOTES_DEFAULT_LIMIT + 3 },
+      (_, index) => index + 1,
+    );
+
+    expect(readTeamNotes({ ids })).toMatchObject({ limit: ids.length });
+    expect(readTeamNotes({ ids, limit: 2 })).toMatchObject({ limit: 2 });
+  });
+
+  it('refuses an empty list, a zero and more numbers than one read holds', () => {
+    for (const ids of [
+      [],
+      [0],
+      Array.from({ length: TEAM_NOTES_MAX_LIMIT + 1 }, (_, i) => i + 1),
+    ]) {
+      expect(readTeamNotes({ ids })).toHaveProperty('error');
+    }
+  });
+
+  it('names the numbers no note was found under', () => {
+    const query = readTeamNotes({ ids: [10, 11] }) as TeamNotesQuery;
+
+    const text = teamNotesResultText(
+      {
+        status: 'read',
+        notes: [note({ seq: 10 })],
+        olderRemaining: 0,
+        nextBefore: null,
+        unread: 0,
+        unreadOnly: false,
+        seenLeftOut: 0,
+        ...NOTHING_LEFT,
+      },
+      query,
+    );
+
+    expect(text).toContain('No note found for number 11.');
+    expect(text).not.toContain('number 10');
   });
 });

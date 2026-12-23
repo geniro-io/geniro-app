@@ -809,7 +809,14 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     );
   });
 
-  it('serves all of 60 flags, in parts of one page each, and keeps the rest of the overview', async () => {
+  const SIXTY = {
+    sourceRunId: 'source',
+    snapshotSeq: 80,
+    sourceWorking: false,
+  };
+
+  /** A thread with 60 long flags and enough tool calls to fill the other lists. */
+  async function sixtyFlags(): Promise<string[]> {
     await insert(0, 'message', { text: 'go' }, 0);
     for (let i = 0; i < 40; i += 1) {
       await insert(
@@ -820,37 +827,85 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       );
       await insert(2 + i * 2, 'tool_result', { id: `t${i}` }, i + 1);
     }
+    const handles: string[] = [];
     for (let seq = 1; seq <= 60; seq += 1) {
       await flag('source', seq, `Problem ${seq}`, {
         detail: 'd'.repeat(1_500),
       });
+      handles.push(`F-${String(seq).padStart(6, '0')}`);
     }
-    const source = {
-      sourceRunId: 'source',
-      snapshotSeq: 80,
-      sourceWorking: false,
-    };
+    return handles;
+  }
 
-    const parts = [await reader.read(source, { view: 'overview' })];
+  /** Follows a chunked overview's `next`, every field of it, to the joined answer. */
+  async function joinedOverview(
+    first: Record<string, unknown>,
+  ): Promise<{ flags: { handle: string }[]; toolTotals: unknown[] }> {
+    const parts = [first];
     while (parts.at(-1)!.lastPart !== true && parts.length < 100) {
-      const next = parts.at(-1)!.next as { offset: number };
-      parts.push(
-        await reader.read(source, { view: 'overview', offset: next.offset }),
-      );
+      const next = parts.at(-1)!.next as Record<string, unknown>;
+      parts.push(await reader.read(SIXTY, { view: 'overview', ...next }));
     }
-
     for (const part of parts) {
       expect(part.pageKind).toBe('jsonChunk');
       expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThanOrEqual(
         PAGE_BYTES,
       );
     }
-    const answer = JSON.parse(
-      parts.map((part) => part.text as string).join(''),
-    ) as { flags: { detail: string }[]; toolTotals: unknown[] };
-    expect(answer.flags).toHaveLength(60);
-    expect(answer.flags[59]?.detail).toHaveLength(1_500);
+    return JSON.parse(parts.map((part) => part.text as string).join('')) as {
+      flags: { handle: string }[];
+      toolTotals: unknown[];
+    };
+  }
+
+  it('serves all of 60 flags, in parts of one page each, and keeps the rest of the overview', async () => {
+    const handles = await sixtyFlags();
+
+    const answer = await joinedOverview(
+      await reader.read(SIXTY, { view: 'overview' }),
+    );
+
+    expect(answer.flags.map((row) => row.handle)).toEqual(handles);
     expect(answer.toolTotals.length).toBeGreaterThan(1);
+  });
+
+  it('asks to start again rather than cut a later part from another overview once the first was dropped', async () => {
+    await sixtyFlags();
+    const now = vi.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(1_000_000);
+      const first = await reader.read(SIXTY, { view: 'overview' });
+      now.mockReturnValue(1_000_000 + 6 * 60_000);
+
+      const later = await reader.read(SIXTY, {
+        view: 'overview',
+        ...(first.next as Record<string, unknown>),
+      });
+
+      expect(later.error).toBe('OVERVIEW_CHANGED');
+      expect(later).not.toHaveProperty('text');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('asks to start again when a newer read of the same overview replaced the one being paged', async () => {
+    const handles = await sixtyFlags();
+    const first = await reader.read(SIXTY, { view: 'overview' });
+    const fork = orm.em.fork();
+    (await fork.findOneOrFail(Run, { id: 'source' })).title = 'Renamed thread';
+    await fork.flush();
+    const newer = await reader.read(SIXTY, { view: 'overview' });
+
+    const stale = await reader.read(SIXTY, {
+      view: 'overview',
+      ...(first.next as Record<string, unknown>),
+    });
+
+    expect(stale.error).toBe('OVERVIEW_CHANGED');
+    expect(
+      (await joinedOverview(newer)).flags.map((row) => row.handle),
+    ).toEqual(handles);
   });
 
   it('reads no flags in a thread whose agents raised none', async () => {

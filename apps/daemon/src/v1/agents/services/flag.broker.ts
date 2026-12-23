@@ -87,9 +87,9 @@ export class FlagBroker extends HostSinkBroker<FlagSink> {
   }
 
   /**
-   * A flag the daemon raises itself, from a failure it observed. Needs no sink
-   * and counts against no conversation's cap; a cause the run already has is
-   * skipped, the unique (runId, autoCause) index holding that across restarts.
+   * A flag the daemon raises itself, from a failure it observed. Needs no sink;
+   * a cause the run already has is skipped, the unique (runId, autoCause) index
+   * holding that across restarts.
    * Never throws: the handle, or null when nothing was written.
    */
   async raiseAutomatic(

@@ -645,7 +645,7 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
     .union([z.number().int().min(1), z.string().max(200)])
     .optional()
     .describe(
-      'history section=diff: the version, by its number or its hash in section=versions',
+      'history section=diff: the version, by its number or its hash in section=versions. overview: the `next.version` the previous page returned',
     ),
   part: z
     .number()

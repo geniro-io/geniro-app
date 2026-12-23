@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 
@@ -667,7 +669,7 @@ export class ThreadReaderService {
     }
     switch (args.view) {
       case 'overview':
-        return this.overviewPage(source, run, args.offset ?? 0);
+        return this.overviewPage(source, run, args.offset ?? 0, args.version);
       case 'spans':
         return this.spans(source, args);
       case 'items':
@@ -1535,29 +1537,39 @@ export class ThreadReaderService {
   }
 
   /**
-   * The overview as one page, or, when its flags carry it past one, in parts
-   * cut from the text of the first: the thread's status can move between reads.
+   * The overview as one page, or, when its flags carry it past one, in parts.
+   * A later part names the answer the first was cut from and is refused once
+   * that answer is gone: cut from another, the parts would join into nonsense.
    */
   private async overviewPage(
     source: AnalysisSource,
     run: Run,
     offset: number,
+    version: ReadAnalyzedThreadArgs['version'],
   ): Promise<Answer> {
     const key = JSON.stringify([
       'overview',
       source.sourceRunId,
       source.snapshotSeq,
     ]);
-    const kept = offset > 0 ? this.keptRuns(key) : null;
-    if (kept !== null) {
-      return pagedAnswer(kept, offset);
+    if (offset > 0) {
+      const kept = this.keptRuns(key);
+      if (kept === null || version !== answerVersion(kept)) {
+        return {
+          error: 'OVERVIEW_CHANGED',
+          message:
+            'That overview is no longer held — read view=overview again from offset 0, and pass every field of each `next`.',
+        };
+      }
+      return pagedAnswer(kept, offset, { version });
     }
     const answer = maskedAnswer(await this.overview(source, run));
     // Only a paged answer takes one of the few slots a comparison needs.
-    return pagedAnswer(
-      bytes(answer) > PAGE_BYTES ? this.keepAnswer(key, answer) : answer,
-      offset,
-    );
+    return bytes(answer) <= PAGE_BYTES
+      ? answer
+      : pagedAnswer(this.keepAnswer(key, answer), 0, {
+          version: answerVersion(answer),
+        });
   }
 
   private async overview(source: AnalysisSource, run: Run): Promise<Answer> {
@@ -2593,6 +2605,8 @@ export function chunkOf(
   text: string,
   offset: number,
   pageKind: AnalysisChunkKind,
+  /** What `next` carries beside its offset. */
+  carry: Answer = {},
 ): Answer {
   const head = { pageKind, ...header, total: text.length, offset };
   let size = PAGE_BYTES - bytes(head) - ENVELOPE_BYTES;
@@ -2603,7 +2617,7 @@ export function chunkOf(
       ...head,
       text: chunk,
       lastPart: end >= text.length,
-      next: end < text.length ? { offset: end } : null,
+      next: end < text.length ? { offset: end, ...carry } : null,
     };
     if (bytes(answer) <= PAGE_BYTES || size <= 1_000) {
       return answer;
@@ -2613,7 +2627,11 @@ export function chunkOf(
 }
 
 /** An answer as it is, or — past a page — chunked JSON the reader joins. */
-export function pagedAnswer(answer: Answer, offset: number): Answer {
+export function pagedAnswer(
+  answer: Answer,
+  offset: number,
+  carry: Answer = {},
+): Answer {
   if (offset === 0 && bytes(answer) <= PAGE_BYTES) {
     return answer;
   }
@@ -2624,7 +2642,15 @@ export function pagedAnswer(answer: Answer, offset: number): Answer {
     JSON.stringify(answer),
     offset,
     'jsonChunk',
+    carry,
   );
+}
+
+function answerVersion(answer: Answer): string {
+  return createHash('sha1')
+    .update(JSON.stringify(answer))
+    .digest('hex')
+    .slice(0, 16);
 }
 
 /**

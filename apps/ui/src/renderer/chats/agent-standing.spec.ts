@@ -285,6 +285,21 @@ describe('ownStanding', () => {
     expect(own({ status: 'running', calls: [call()] }).words).toBe('Working');
   });
 
+  it('says a lead whose running script waits for an agent is running it, and on whom', () => {
+    expect(
+      own({
+        status: 'running',
+        awaited: { calleeMemberId: 'tony', more: 0, inScript: true },
+        calls: [call()],
+      }),
+    ).toMatchObject({
+      status: 'running',
+      words: 'Running a script',
+      waiting: false,
+      what: 'waiting for Tony Stark',
+    });
+  });
+
   it('waits for no call it did not make, that ended, or whose answer it never takes', () => {
     for (const other of [
       call({ callerMemberId: 'tony' }),

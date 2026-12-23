@@ -87,6 +87,28 @@ function render(el: React.ReactNode): void {
   act(() => root.render(el));
 }
 
+describe('TranscriptItem — the working row of a member waiting on a call', () => {
+  it.each([
+    [false, 'Waiting for agents: Epilogue'],
+    [true, 'Running a script · waiting for Epilogue'],
+  ])('with a script %s reads "%s" and no call id', (waitInScript, words) => {
+    render(
+      <TranscriptItem
+        item={item('reasoning', {
+          live: 'working',
+          waitCallId: 'call-3',
+          waitCallee: 'epilogue',
+          ...(waitInScript ? { waitInScript } : {}),
+        })}
+        nodes={NODES}
+      />,
+    );
+
+    expect(container.textContent).toContain(words);
+    expect(container.textContent).not.toContain('call-3');
+  });
+});
+
 describe('TranscriptItem — message text', () => {
   it('draws the user’s own message at the composer’s 16px on a phone', () => {
     render(

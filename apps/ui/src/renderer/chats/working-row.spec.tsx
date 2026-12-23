@@ -46,16 +46,10 @@ describe('WorkingRow held on background work', () => {
 
   it('draws the pause glyph, not a spinner, while it waits on an awaited call', () => {
     act(() =>
-      root.render(
-        <WorkingRow
-          waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
-        />,
-      ),
+      root.render(<WorkingRow waiting={{ callee: 'Tony Stark', more: 0 }} />),
     );
 
-    expect(container.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3',
-    );
+    expect(container.textContent).toContain('Waiting for agents: Tony Stark');
     expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
   });

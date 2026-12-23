@@ -321,8 +321,9 @@ export const TranscriptItem = memo(function TranscriptItem({
                 ? null
                 : {
                     callee: nodeName(payloadString(item.payload, 'waitCallee')),
-                    callId: waitCallId,
                     more: payloadNumber(item.payload, 'waitMore') ?? 0,
+                    inScript:
+                      payloadBoolean(item.payload, 'waitInScript') === true,
                   }
             }
           />

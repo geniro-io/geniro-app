@@ -6081,6 +6081,7 @@ function waitPayload(wait: MemberCallWait | undefined): {
   waitCallId?: string;
   waitCallee?: string;
   waitMore?: number;
+  waitInScript?: boolean;
 } {
   if (wait === undefined) {
     return {};
@@ -6091,6 +6092,7 @@ function waitPayload(wait: MemberCallWait | undefined): {
       ? {}
       : { waitCallee: wait.calleeMemberId }),
     ...(wait.more === 0 ? {} : { waitMore: wait.more }),
+    ...(wait.inScript ? { waitInScript: true } : {}),
   };
 }
 

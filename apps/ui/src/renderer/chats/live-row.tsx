@@ -362,10 +362,14 @@ export function WorkingRow({
         : (heldPhrase ?? (waitingForAgents ? WAITING_FOR_AGENTS : activity));
   const paused =
     writing === null &&
-    (waiting !== null || heldPhrase !== null || waitingForAgents);
+    ((waiting !== null && !waiting.inScript) ||
+      heldPhrase !== null ||
+      waitingForAgents);
   return (
     <LiveRow
       paused={paused}
+      // A wait names whom it waits for, so a phone, with no hover, wraps it.
+      wraps={writing === null && waiting !== null}
       text={phrase ?? `${word}…`}
       // Named only when the row IS the word, so the fade is played on a change
       // of vocabulary and never on a tool name the daemon happened to update.
@@ -379,17 +383,19 @@ export function WorkingRow({
 
 export interface AwaitedCall {
   callee: string | null;
-  callId: string;
   more: number;
+  /** The wait is a step of a script that is still running. */
+  inScript?: boolean;
 }
 
-function awaitingPhrase(waiting: AwaitedCall): string {
-  const target =
-    waiting.callee === null
-      ? waiting.callId
-      : `${waiting.callee} · ${waiting.callId}`;
-  const more = waiting.more > 0 ? ` +${waiting.more}` : '';
-  return `${WAITING_FOR_AGENTS}: ${target}${more}`;
+function awaitingPhrase({ callee, more, inScript }: AwaitedCall): string {
+  const rest = more > 0 ? ` +${more}` : '';
+  if (inScript) {
+    return `Running a script · waiting for ${callee ?? 'agents'}${rest}`;
+  }
+  return callee === null
+    ? WAITING_FOR_AGENTS
+    : `${WAITING_FOR_AGENTS}: ${callee}${rest}`;
 }
 
 /**
@@ -430,9 +436,12 @@ function LiveRow({
   elapsed,
   spend = null,
   paused = false,
+  wraps = false,
 }: {
   /** What is happening — arbitrary length, so this is the half that gives way. */
   text: string;
+  /** The text is bounded words a phone shows whole, on more than one line. */
+  wraps?: boolean;
   /** Waiting on background work or a call rather than working: a pause glyph, no spinner. */
   paused?: boolean;
   /**
@@ -488,6 +497,7 @@ function LiveRow({
           key={word ?? undefined}
           className={cn(
             'max-w-[70%] truncate',
+            wraps && 'max-sm:whitespace-normal',
             word === null ? undefined : 'live-word',
           )}
           title={text}>

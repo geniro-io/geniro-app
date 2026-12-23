@@ -877,6 +877,10 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
     'gcloud sql operations list --project p --format json | python3 -c "import json,sys; print(len(json.load(sys.stdin)))"',
     "python3 - <<'EOF'\nprint(1)\nEOF",
     'gsutil ls gs://b; rm -f /tmp/x; echo $((1+1))',
+    'gsutil -m ls gs://b\nrm -f /tmp/x\necho $((1+1))',
+    'which gsutil && rm -f /tmp/x; echo $((1+1))',
+    'xargs -n 1 gsutil ls rm <f; echo $((1+1))',
+    'gcloud sql --project=p instances list | python3 -c "import json"',
     'gh workflow run ci.yml; echo $((1+1))',
     '$CMD x',
   ];
@@ -925,6 +929,11 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
       'bash <<EOF\ngh workflow run -R o/r --ref main break-glass.yml\nEOF',
       'for g in gsutil; do $g rm gs://b/x; done',
       'P=/opt/bin/gsutil; echo ok; "${P}" rm gs://b/x',
+      '${GSUTIL:-gsutil} rm gs://b/x; echo $((1+1))',
+      '"${GCLOUD:=/opt/bin/gcloud}" sql import sql db gs://b/x',
+      `python3 -c 'run(["gsutil", "-o", str(option), "rm", x])'`,
+      `python3 -c 'run(["gcloud", "--project", os.path.join(a, "b"), "sql", "import"])'`,
+      `python3 -c 'run(["gsutil", "-h", "Cache-Control: no-cache", "rm", x])'`,
     ]) {
       expect([line, inAuto(line)]).toEqual([line, 'card']);
     }

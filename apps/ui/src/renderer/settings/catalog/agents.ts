@@ -25,7 +25,7 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
   codeModeShell: {
     label: 'Scripts run commands',
     description:
-      "A script can run shell commands, by the chat's approval mode and the agent's rules.",
+      "A script can run shell commands, within the chat's approval mode.",
     hint: "Code mode only. A script runs one-shot shell commands in the chat's folder, held to the chat's approval mode, the agent's own permission rules and Claude's Bash hooks. In Auto, a command still asks when it names an operation your ask rules list, when a hook asks, or, while you have deny rules, when Geniro cannot read all of it. Off, agents run commands with their own shell tool. Applies from each chat's next turn.",
   },
   codeModeEdits: {

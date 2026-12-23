@@ -425,7 +425,7 @@ function commandMayMatch(rule: CommandRule, command: string): boolean {
 /**
  * Whether a line's text names what a rule is about, in whatever language it is
  * written: the rule's words in order, the program under any path, with only
- * options, expansions and placeholders between them (`['gsutil', '-m', 'rm']`
+ * options, their values, expansions and placeholders between them (`['gsutil', '-m', 'rm']`
  * names `gsutil rm`). An expansion stands for a program the text names
  * elsewhere (`P=gsutil; $P rm`).
  */
@@ -454,46 +454,62 @@ function textNames(rule: CommandRule, line: string): boolean {
   );
 }
 
+/** The word an end of a command reads as in a text: an operator, or a line's end outside a list. */
+const COMMAND_END = ';';
+
+/** How many words of a text one option's value may take: `"-C", str(repo)`. */
+const OPTION_VALUE_WORDS = 3;
+
 /** Text as words in lower case, each quote and escape read as `quote`: a space splits `f"gsutil`, nothing joins `gs''util`. */
 function textWords(text: string, quote: string): string[] {
   return text
+    .replace(/[;|&]+|(?<![,[(+\\][ \t]*)\n/g, ` ${COMMAND_END} `)
     .replace(quote === '' ? /\\\n|[\\'"\x60]/g : /\\[nrt]|[\\'"\x60]/g, quote)
     .toLowerCase()
-    .split(/[\s,;|&()[\]<>+]+/)
+    .split(/[\s,()[\]<>+]+/)
     .filter((word) => word !== '');
 }
 
-/** One pass over the text, so a long line costs no more than its length: `reached` holds how many of `rest` each start still standing has met. */
+/**
+ * One pass over the text, so a long line costs no more than its length:
+ * `reached` holds, for each count of `rest` already met, how many words the
+ * last option's value may still take.
+ */
 function namesInOrder(
   program: RegExp,
   rest: readonly { word: RegExp; afterAny: boolean }[],
   text: readonly string[],
 ): boolean {
   const isProgram = (word: string): boolean =>
-    program.test(word.replace(/^.*[/=]/, ''));
+    program.test(word.replace(/^.*(?:[/=]|:-)/, '').replace(/\}$/, ''));
   const named = text.some(isProgram);
   if (!named || rest.length === 0) {
     return named;
   }
-  let reached = new Set<number>();
-  for (const [at, word] of text.entries()) {
-    const next = new Set<number>();
-    const between =
-      /^[-$*{%]/.test(word) || text[at - 1]?.startsWith('-') === true;
-    for (const met of reached) {
+  let reached = new Map<number, number>();
+  for (const word of text) {
+    const next = new Map<number, number>();
+    const stand = (met: number, left: number): void => {
+      next.set(met, Math.max(left, next.get(met) ?? 0));
+    };
+    for (const [met, left] of reached) {
       const wanted = rest[met]!;
       if (wanted.word.test(word)) {
         if (met + 1 === rest.length) {
           return true;
         }
-        next.add(met + 1);
+        stand(met + 1, 0);
       }
-      if (between || wanted.afterAny) {
-        next.add(met);
+      if (word.startsWith('-')) {
+        stand(met, OPTION_VALUE_WORDS);
+      } else if (wanted.afterAny || /^[$*{%]/.test(word)) {
+        stand(met, left);
+      } else if (left > 0 && word !== COMMAND_END) {
+        stand(met, left - 1);
       }
     }
     if (isProgram(word) || /^\$\{?\w/.test(word)) {
-      next.add(0);
+      stand(0, 0);
     }
     reached = next;
   }

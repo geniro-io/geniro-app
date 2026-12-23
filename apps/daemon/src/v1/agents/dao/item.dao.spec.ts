@@ -14,6 +14,8 @@ import {
 } from 'vitest';
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
+import type * as OffThreadRead from '../../../db/off-thread-read';
+import { readAllOffThread, readOffThread } from '../../../db/off-thread-read';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
@@ -30,6 +32,15 @@ import { idBatches } from '../utils/id-batches';
 import { PULL_REQUEST_NAMING_KINDS } from '../utils/pull-request-capture';
 import { ItemDao } from './item.dao';
 import { RunDao } from './run.dao';
+
+vi.mock('../../../db/off-thread-read', async (importOriginal) => {
+  const original = await importOriginal<typeof OffThreadRead>();
+  return {
+    ...original,
+    readOffThread: vi.fn(original.readOffThread),
+    readAllOffThread: vi.fn(original.readAllOffThread),
+  };
+});
 
 /**
  * Real-driver DAO spec: the service specs run in-memory fakes that only MIRROR
@@ -269,6 +280,75 @@ describe('ItemDao (in-memory sqlite)', () => {
         queued: [],
         pair: [null, null],
       });
+    });
+
+    it('opens only the rows it names by id, not every tool call of a long thread, so its page and its commands load at once', async () => {
+      await new RunDao(orm.em.fork()).create({
+        id: 'run-a',
+        status: 'running',
+        teamId: null,
+      });
+      const reads: Record<string, () => Promise<unknown>> = {
+        'a command’s words': () => dao.toolCallsByIds('run-a', ['toolu_1']),
+        'rows before a page': () =>
+          dao.rowsByPayloadId('run-a', ['tool_call'], ['toolu_1'], {
+            before: 9,
+          }),
+        'rows after a page': () =>
+          dao.rowsByPayloadId('run-a', ['tool_call'], ['toolu_1'], {
+            after: 9,
+          }),
+        'rows around a page': () =>
+          dao.rowsByPayloadId('run-a', ['tool_call'], ['toolu_1'], {
+            outside: { firstSeq: 2, lastSeq: 9 },
+          }),
+        'replies in one conversation': () =>
+          dao.rowsInCallsById(
+            'run-a',
+            ['tool_result'],
+            new Map([['call-1', ['toolu_1', 'toolu_2']]]),
+          ),
+      };
+      for (const [name, read] of Object.entries(reads)) {
+        const { sent, stop } = await recordSentStatements(orm);
+        await read();
+        stop();
+        const lookup = sent.find(({ sql }) => sql.includes('"payload_id" in'))!;
+        const plan = await orm.em
+          .getConnection()
+          .execute<{ detail: string }[]>(
+            `explain query plan ${lookup.sql}`,
+            lookup.params,
+          );
+        expect(plan[0]!.detail, name).toMatch(
+          /^SEARCH items USING INDEX items_run_id_kind_payload_id_index \(run_id=\? AND kind=\? AND payload_id=\?\)/,
+        );
+      }
+    });
+
+    it('finds a snapshot’s sub-agent calls without opening the thread’s tool rows, so an analysis does not stall the app', async () => {
+      await new RunDao(orm.em.fork()).create({
+        id: 'run-a',
+        status: 'running',
+        teamId: null,
+      });
+      await columnOnlyRows('run-a');
+      const { sent, stop } = await recordSentStatements(orm);
+      const seqs = await dao.delegateToolCallSeqs('run-a', undefined, 1);
+      const none = await dao.delegateToolCallSeqs('run-a', undefined, 0);
+      stop();
+
+      expect([seqs, none]).toEqual([[1], []]);
+      const lookup = sent.find(({ sql }) =>
+        sql.includes('"parent_tool_use_id" is not'),
+      )!;
+      const plan = await orm.em
+        .getConnection()
+        .execute<{ detail: string }[]>(
+          `explain query plan ${lookup.sql}`,
+          lookup.params,
+        );
+      expect(plan[0]!.detail).toMatch(/^SEARCH items USING COVERING INDEX /);
     });
 
     it('pairs a tool call by its exact id, the later of two results winning', async () => {
@@ -1514,6 +1594,26 @@ describe('ItemDao (in-memory sqlite)', () => {
       });
     });
 
+    it('reads the bumps of a list of threads off the event loop, and those of one announced thread in place', async () => {
+      await runs('run-a', 'run-b');
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'turn_complete',
+        payload: '{}',
+        createdAt: new Date(1_000),
+      });
+      vi.mocked(readAllOffThread).mockClear();
+
+      const list = await dao.runPreviews(['run-a', 'run-b']);
+      expect(readAllOffThread).toHaveBeenCalledTimes(1);
+      const one = await dao.runPreviews(['run-a']);
+      expect(readAllOffThread).toHaveBeenCalledTimes(1);
+
+      expect(list.get('run-a')?.bumpedAt).toEqual(new Date(1_000));
+      expect(one.get('run-a')).toEqual(list.get('run-a'));
+    });
+
     it('dates a run by its highest seq and skips a soft-deleted newest row', async () => {
       await runs('run-a', 'run-b');
       await dao.create({
@@ -2108,6 +2208,17 @@ describe('ItemDao (in-memory sqlite)', () => {
   });
 
   describe('toolCallTimes', () => {
+    it("reads a long thread's tool rows off the event loop, so other requests answer meanwhile", async () => {
+      vi.mocked(readOffThread).mockClear();
+
+      await dao.toolCallTimes('run-a', 3);
+
+      expect(readOffThread).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(readOffThread).mock.calls[0]![1].compile().sql).toMatch(
+        /json_extract/,
+      );
+    });
+
     it('reads the id and name of each tool row up to the snapshot, and nothing it said', async () => {
       await insert(
         'run-a',

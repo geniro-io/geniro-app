@@ -14,7 +14,7 @@ import type {
   SqlBool,
 } from 'kysely';
 
-import { readAllOffThread } from '../../../db/off-thread-read';
+import { readAllOffThread, readOffThread } from '../../../db/off-thread-read';
 import { Item } from '../../runs/entity/item.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
@@ -148,16 +148,26 @@ function seqFilter(range: SeqRange | undefined): {
 function seqRangeOf(
   eb: ExpressionBuilder<ChatTextDatabase, 'items'>,
   range: SeqRange,
+  seq: Expression<number> = eb.ref('seq'),
 ): Expression<SqlBool> {
   if ('outside' in range) {
     return eb.or([
-      eb('seq', '<', range.outside.firstSeq),
-      eb('seq', '>', range.outside.lastSeq),
+      eb(seq, '<', range.outside.firstSeq),
+      eb(seq, '>', range.outside.lastSeq),
     ]);
   }
   return 'before' in range
-    ? eb('seq', '<', range.before)
-    : eb('seq', '>', range.after);
+    ? eb(seq, '<', range.before)
+    : eb(seq, '>', range.after);
+}
+
+/**
+ * `seq` as an expression no index serves, for a lookup by a promoted column.
+ * Given the bare column to filter or order by, SQLite (with no `ANALYZE`
+ * statistics) walks `(runId, kind, seq)` and opens every row of the kind.
+ */
+function unindexedSeq(eb: ExpressionBuilder<ChatTextDatabase, 'items'>) {
+  return eb('seq', '+', 0);
 }
 
 /**
@@ -1003,15 +1013,16 @@ export class ItemDao extends BaseDao<Item> {
   /**
    * When each run's thread was last moved up its list (`bumpsThread`): one
    * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
-   * {@link newestMessagePerRun} reads. A run nothing bumped is absent.
+   * {@link newestMessagePerRun} reads. A run nothing bumped is absent. A list's
+   * is read off the event loop: an arm walks back through payloads to the user's
+   * last message, seconds of disk over a long list. One run's is not worth a worker.
    */
   private async newestBumpAtPerRun(
     runIds: readonly string[],
     txEm?: EntityManager,
   ): Promise<Map<string, Date>> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
     const rowsOf = (runId: string, kind: ItemKind) =>
       db
         .selectFrom('items')
@@ -1051,24 +1062,27 @@ export class ItemDao extends BaseDao<Item> {
       ARMS_PER_READ /
         (1 + BUMP_TURN_END_KINDS.length + BUMP_QUESTION_KINDS.length),
     );
-    const bumps = new Map<string, number>();
-    for (let at = 0; at < runs.length; at += perRead) {
-      if (at > 0) {
-        await yieldToEventLoop();
-      }
-      const [first, ...rest] = runs.slice(at, at + perRead).flatMap(armsOf);
-      const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
-      const rows = await db
+    const reads = idBatches(runs, perRead).map((batch) => {
+      const [first, ...rest] = batch.flatMap(armsOf);
+      return db
         .selectFrom('items')
         .select(['run_id', 'created_at'])
-        .where('id', 'in', ids)
-        .execute();
-      for (const row of rows) {
-        bumps.set(
-          row.run_id,
-          Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),
+        .where(
+          'id',
+          'in',
+          rest.reduce((union, arm) => union.unionAll(arm), first!),
         );
-      }
+    });
+    const answers =
+      runs.length === 1
+        ? [await reads[0]!.execute()]
+        : await readAllOffThread(em, reads);
+    const bumps = new Map<string, number>();
+    for (const row of answers.flat()) {
+      bumps.set(
+        row.run_id,
+        Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),
+      );
     }
     return new Map(
       [...bumps].map(([runId, at]) => [runId, new Date(at)] as const),
@@ -1776,7 +1790,7 @@ export class ItemDao extends BaseDao<Item> {
       .where('kind', '=', 'tool_call')
       .where('deleted_at', 'is', null)
       .where((eb) => payloadRef(eb, 'payload_id', stamped), 'in', [...ids])
-      .orderBy('seq', 'asc')
+      .orderBy(unindexedSeq, 'asc')
       .execute();
     return rows.map((row) => ({
       payload: row.payload,
@@ -2089,7 +2103,7 @@ export class ItemDao extends BaseDao<Item> {
         null,
       );
     if (maxSeq !== undefined) {
-      query = query.where('seq', '<=', maxSeq);
+      query = query.where(unindexedSeq, '<=', maxSeq);
     }
     const rows = await query.execute();
     return rows.map((row) => row.seq);
@@ -2103,7 +2117,8 @@ export class ItemDao extends BaseDao<Item> {
    * leaves the engine: `json_extract` reads the id (and a call's name) in
    * SQLite and only those strings come back. Pairing a call to its result by id
    * is what gives a tool call its duration; `createdAt` is the daemon's persist
-   * time for each row, so the figure is the daemon's view of the call.
+   * time for each row, so the figure is the daemon's view of the call. Read off
+   * the event loop: a long thread's tool payloads take the disk seconds.
    */
   async toolCallTimes(
     runId: string,
@@ -2111,7 +2126,7 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<ToolCallTime[]> {
     const em = txEm ?? this.em.fork();
-    const rows = await em
+    const query = em
       .getKysely<ChatTextDatabase>({ convertValues: false })
       .selectFrom('items')
       .select((eb) => [
@@ -2131,9 +2146,8 @@ export class ItemDao extends BaseDao<Item> {
       .where('kind', 'in', ['tool_call', 'tool_result'])
       .where('seq', '<=', maxSeq)
       .where('deleted_at', 'is', null)
-      .orderBy('seq', 'asc')
-      .execute();
-    return rows.map((row) => ({
+      .orderBy('seq', 'asc');
+    return (await readOffThread(em, query)).map((row) => ({
       seq: Number(row.seq),
       kind: row.kind === 'tool_call' ? 'tool_call' : 'tool_result',
       memberId: row.member_id,
@@ -2752,7 +2766,8 @@ export class ItemDao extends BaseDao<Item> {
           payloadRef(eb, 'payload_id', stamped).as('reply_to'),
         ])
         .where('run_id', '=', runId)
-        .where('in_call', 'in', calls)
+        // Not the bare column, whose index holds every row of the call.
+        .where((eb) => eb('in_call', '||', ''), 'in', calls)
         .where('kind', 'in', [...kinds])
         .where('deleted_at', 'is', null)
         .where(
@@ -3362,7 +3377,7 @@ export class ItemDao extends BaseDao<Item> {
           ids.slice(at, at + PAYLOAD_ID_BATCH),
         );
       if (range !== undefined) {
-        heads = heads.where((eb) => seqRangeOf(eb, range));
+        heads = heads.where((eb) => seqRangeOf(eb, range, unindexedSeq(eb)));
       }
       rows.push(
         ...(await this.rowsWithIds(

@@ -1,0 +1,104 @@
+import { z } from 'zod';
+
+export const SPEECH_SAMPLE_RATE = 16_000;
+const BYTES_PER_SAMPLE = 2;
+/** TWIN: `DICTATION_MAX_SECONDS` in `apps/ui/src/shared/dictation.ts`. */
+export const SPEECH_MAX_SECONDS = 5 * 60;
+/** The recorder stops at the limit on a buffer boundary, so a full recording runs slightly over it. */
+const SPEECH_SECONDS_SLACK = 2;
+export const SPEECH_MAX_PCM_BYTES =
+  (SPEECH_MAX_SECONDS + SPEECH_SECONDS_SLACK) *
+  SPEECH_SAMPLE_RATE *
+  BYTES_PER_SAMPLE;
+/** TWINS: `DICTATION_WORDS_MAX` and `DICTATION_WORD_MAX_CHARS` in `apps/ui/src/shared/dictation.ts`. */
+export const SPEECH_WORDS_MAX = 40;
+export const SPEECH_WORD_MAX_CHARS = 50;
+
+export const SPEECH_IDLE_UNLOAD_MS = 5 * 60_000;
+export const SPEECH_RESTART_DELAYS_MS = [1_000, 5_000, 30_000] as const;
+export const SPEECH_GIVE_UP_MS = 10 * 60_000;
+export const SPEECH_LOAD_TIMEOUT_MS = 2 * 60_000;
+/** TWIN: `transcribeTimeoutMs` in `apps/ui/src/renderer/dictation/transcribe.ts`, which waits a little longer. */
+export function transcribeTimeoutMs(seconds: number): number {
+  return SPEECH_LOAD_TIMEOUT_MS + Math.ceil(seconds) * 2_000;
+}
+
+/** TWINS: the file names in `apps/ui/src/main/speech-model/speech-model.manifest.json`. */
+export const SPEECH_MODEL_FILE = 'whisper-large-v3-turbo-Q5_K_M.gguf';
+export const SPEECH_VAD_FILE = 'silero-vad-v6.2-F32.gguf';
+
+/**
+ * What Electron main pushes: whether dictation is on, and the folder of the
+ * model it downloaded and verified.
+ *
+ * TWIN PARSER: `speechConfigOf` in `apps/ui/src/main/speech-config-push.ts`.
+ */
+export const SpeechConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    modelDir: z.string().min(1).max(4096).nullable(),
+  })
+  .meta({ id: 'SpeechConfig' });
+export type SpeechConfig = z.infer<typeof SpeechConfigSchema>;
+
+export const SPEECH_STATES = ['off', 'no-model', 'ready'] as const;
+export type SpeechState = (typeof SPEECH_STATES)[number];
+
+export const SpeechStatusSchema = z.object({
+  state: z.enum(SPEECH_STATES),
+  maxSeconds: z.number().int().positive(),
+});
+export type SpeechStatus = z.infer<typeof SpeechStatusSchema>;
+
+export const SPEECH_LANGUAGES = ['auto', 'ru', 'en'] as const;
+export type SpeechLanguage = (typeof SPEECH_LANGUAGES)[number];
+
+/**
+ * The limits are the service's to apply, not this schema's: a refused field is
+ * logged with its value, and no sound or word of the user's may reach the log.
+ */
+export const TranscribeSpeechSchema = z.object({
+  /** Base64 of 16 kHz mono int16 little-endian samples. */
+  pcm: z.string(),
+  language: z.enum(SPEECH_LANGUAGES),
+  /** Spellings to prefer: the first `SPEECH_WORDS_MAX` are used. */
+  words: z.array(z.string()),
+});
+export type TranscribeSpeech = z.infer<typeof TranscribeSpeechSchema>;
+
+export const SPEECH_OUTCOMES = ['text', 'no-speech'] as const;
+
+export const SpeechTranscriptionSchema = z.object({
+  outcome: z.enum(SPEECH_OUTCOMES),
+  /** Empty for `no-speech`. */
+  text: z.string(),
+  /** The language the model heard; null when it was told one. */
+  language: z.string().nullable(),
+});
+export type SpeechTranscription = z.infer<typeof SpeechTranscriptionSchema>;
+
+/** One request to the speech child. */
+export type SpeechWorkerRequest =
+  | { op: 'load'; modelDir: string }
+  | {
+      op: 'transcribe';
+      modelDir: string;
+      /** Int16 samples, 16 kHz mono. */
+      pcm: Uint8Array;
+      language: string | null;
+      words: string[];
+    }
+  /** Aborts the transcription in hand, if any. */
+  | { op: 'cancel' };
+
+export interface SpeechWorkerResults extends Record<string, unknown> {
+  load: null;
+  transcribe: SpeechTranscription;
+  cancel: null;
+}
+
+/** A stretch of the recording, in samples; `end` is exclusive. */
+export interface SampleRange {
+  start: number;
+  end: number;
+}

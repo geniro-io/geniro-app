@@ -1,0 +1,51 @@
+// A stand-in for the speech child: the same IPC envelope, no model. The first
+// word of a request chooses what it does: `slow` answers only once cancelled,
+// `crash` exits, `silence` hears nothing, `fail` refuses; anything else
+// answers with what it was sent.
+let cancelSlow = null;
+
+function reply(id, result) {
+  process.send({ id, ok: true, result });
+}
+
+process.on('message', ({ id, op, ...request }) => {
+  if (op === 'load') {
+    reply(id, null);
+    return;
+  }
+  if (op === 'cancel') {
+    cancelSlow?.();
+    cancelSlow = null;
+    reply(id, null);
+    return;
+  }
+  const [first] = request.words;
+  if (first === 'slow') {
+    cancelSlow = () => process.send({ id, ok: false, error: 'run aborted' });
+    process.send({ slowStarted: true });
+    return;
+  }
+  if (first === 'crash') {
+    process.exit(3);
+  }
+  if (first === 'silence') {
+    reply(id, { outcome: 'no-speech', text: '', language: null });
+    return;
+  }
+  if (first === 'fail') {
+    process.send({ id, ok: false, error: 'out of memory' });
+    return;
+  }
+  reply(id, {
+    outcome: 'text',
+    text: JSON.stringify({
+      bytes: request.pcm.byteLength,
+      language: request.language,
+      words: request.words,
+      modelDir: request.modelDir,
+    }),
+    language: 'ru',
+  });
+});
+
+process.on('disconnect', () => process.exit(0));

@@ -6,8 +6,9 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import { Item } from '../../runs/entity/item.entity';
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
-import { WallTurnDao } from './wall-turn.dao';
+import { WallTurnDao, type WallTurnRecord } from './wall-turn.dao';
 
 describe('WallTurnDao (in-memory sqlite)', () => {
   let orm: MikroORM;
@@ -18,7 +19,7 @@ describe('WallTurnDao (in-memory sqlite)', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName: ':memory:',
-        entities: [WallTurn],
+        entities: [Item, WallTurn],
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,
         discovery: { checkDuplicateFieldNames: false },
@@ -36,11 +37,39 @@ describe('WallTurnDao (in-memory sqlite)', () => {
     dao = new WallTurnDao(orm.em.fork());
   });
 
+  async function record(
+    runId: string,
+    turns: readonly WallTurnRecord[],
+  ): Promise<void> {
+    await orm.em.fork().insertMany(
+      Item,
+      turns.map(({ seq }) =>
+        Object.assign(new Item(), {
+          runId,
+          seq,
+          kind: 'turn_complete',
+          payload: '{}',
+        }),
+      ),
+    );
+    await dao.record(runId, turns);
+  }
+
+  it('records nothing for a turn whose transcript row is gone', async () => {
+    await record('run-1', [{ seq: 1, memberId: 'eng', ms: 1_000 }]);
+
+    await dao.record('run-1', [{ seq: 2, memberId: 'eng', ms: 2_000 }]);
+    await dao.record('run-2', [{ seq: 1, memberId: 'eng', ms: 4_000 }]);
+
+    expect((await dao.nodeSums('run-1')).get('eng')).toBe(1_000);
+    expect((await dao.nodeSums('run-2')).size).toBe(0);
+  });
+
   it('records a turn once under its key and never updates it', async () => {
-    await dao.record('run-1', [{ seq: 4, memberId: 'eng', ms: 1_000 }]);
+    await record('run-1', [{ seq: 4, memberId: 'eng', ms: 1_000 }]);
     // The same turn measured again — even differently — is the turn already
     // recorded, not a second one.
-    await dao.record('run-1', [
+    await record('run-1', [
       { seq: 4, memberId: 'eng', ms: 9_999 },
       { seq: 9, memberId: 'eng', ms: 2_000 },
     ]);
@@ -49,7 +78,7 @@ describe('WallTurnDao (in-memory sqlite)', () => {
   });
 
   it('writes no row for a figure that is not positive', async () => {
-    await dao.record('run-1', [
+    await record('run-1', [
       { seq: 1, memberId: null, ms: 0 },
       { seq: 2, memberId: null, ms: -5 },
     ]);
@@ -58,7 +87,7 @@ describe('WallTurnDao (in-memory sqlite)', () => {
   });
 
   it("keeps a member's sums and a chat's apart", async () => {
-    await dao.record('run-1', [
+    await record('run-1', [
       { seq: 1, memberId: 'eng', ms: 1_000 },
       { seq: 2, memberId: 'qa', ms: 2_000 },
       { seq: 3, memberId: null, ms: 4_000 },
@@ -72,7 +101,7 @@ describe('WallTurnDao (in-memory sqlite)', () => {
   });
 
   it("sums a member's turns only through the seq it is asked to stop at", async () => {
-    await dao.record('run-1', [
+    await record('run-1', [
       { seq: 3, memberId: 'qa', ms: 1_000 },
       { seq: 7, memberId: 'qa', ms: 2_000 },
       { seq: 8, memberId: 'qa', ms: 4_000 },
@@ -83,11 +112,11 @@ describe('WallTurnDao (in-memory sqlite)', () => {
   });
 
   it("sums a run's whole wall time — every member's and a chat's — and no other run's", async () => {
-    await dao.record('run-1', [
+    await record('run-1', [
       { seq: 1, memberId: 'qa', ms: 1_000 },
       { seq: 2, memberId: null, ms: 2_000 },
     ]);
-    await dao.record('run-2', [{ seq: 1, memberId: 'qa', ms: 9_000 }]);
+    await record('run-2', [{ seq: 1, memberId: 'qa', ms: 9_000 }]);
 
     expect(await dao.runSum('run-1')).toBe(3_000);
     expect(await dao.runSum('run-3')).toBe(0);
@@ -98,9 +127,9 @@ describe('WallTurnDao (in-memory sqlite)', () => {
     // round would come up short.
     const ids = Array.from({ length: 1_201 }, (_, i) => `run-${i}`);
     for (const id of ids) {
-      await dao.record(id, [{ seq: 1, memberId: null, ms: 10 }]);
+      await record(id, [{ seq: 1, memberId: null, ms: 10 }]);
     }
-    await dao.record(
+    await record(
       'one',
       Array.from({ length: 1_201 }, (_, i) => ({
         seq: i + 1,

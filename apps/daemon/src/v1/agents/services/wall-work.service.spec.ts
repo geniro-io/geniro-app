@@ -392,6 +392,37 @@ describe('WallWorkService (in-memory sqlite)', () => {
       expect(read.mock.calls.length).toBeGreaterThan(1);
     });
 
+    it('leaves no turn of a thread deleted between reading it and writing it', async () => {
+      await runs.create({ id: 'chat-1' });
+      await chatTurn(0, 3_000, { runId: 'chat-1' });
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => clock);
+      const read = items.chatWallClockRows.bind(items);
+      vi.spyOn(items, 'chatWallClockRows').mockImplementation(
+        async (...args) => {
+          const rows = await read(...args);
+          clock += 60;
+          // The delete runs in the turn of the loop the sweep gives up next,
+          // in the order the teardown destroys: transcript, then wall turns.
+          setImmediate(() => {
+            void items
+              .hardDeleteIncludingSoftDeleted({ runId: 'chat-1' })
+              .then(() =>
+                turns.hardDeleteIncludingSoftDeleted({ runId: 'chat-1' }),
+              )
+              .then(() =>
+                runs.hardDeleteIncludingSoftDeleted({ id: 'chat-1' }),
+              );
+          });
+          return rows;
+        },
+      );
+
+      await ledger.sweepAllQuietly();
+
+      expect(await recorded()).toEqual([]);
+    });
+
     it('records the same figures, each turn once, after a restart in the middle', async () => {
       await runs.create({ id: 'run-1', teamId: 'dev-team' });
       await runs.create({ id: 'run-2', teamId: 'dev-team' });

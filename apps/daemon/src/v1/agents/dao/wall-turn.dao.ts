@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
+import { sql } from 'kysely';
 
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import { positive } from '../utils/positive-figure';
@@ -26,7 +27,7 @@ interface WallTurnDatabase {
 /** Run ids per {@link WallTurnDao.chatSums} query. */
 const CHAT_SUM_BATCH = 500;
 
-/** Turns per {@link WallTurnDao.record} insert — 7 bound values each. */
+/** Turns per {@link WallTurnDao.record} insert. */
 const RECORD_BATCH = 500;
 
 /** One measured turn to record — the fold's answer for one member or chat. */
@@ -53,6 +54,10 @@ export class WallTurnDao extends BaseDao<WallTurn> {
    * so any number of concurrent catch-ups land it exactly once, and a crash
    * at any point leaves only whole turns recorded — the next catch-up adds
    * the rest. A non-positive figure is not a measurement and is not written.
+   *
+   * A turn is written only while its own transcript row is there, in the same
+   * statement: a thread deleted while a catch-up was folding its rows leaves
+   * nothing behind, since the teardown destroys the transcript first.
    */
   async record(
     runId: string,
@@ -65,23 +70,23 @@ export class WallTurnDao extends BaseDao<WallTurn> {
     });
     const now = Date.now();
     for (let at = 0; at < measured.length; at += RECORD_BATCH) {
-      await db
-        .insertInto('wall_turns')
-        .values(
-          measured.slice(at, at + RECORD_BATCH).map((turn) => ({
-            run_id: runId,
-            seq: turn.seq,
-            member_id: turn.memberId,
-            ms: Math.round(turn.ms),
-            created_at: now,
-            updated_at: now,
-            deleted_at: null,
-          })),
+      const batch = JSON.stringify(
+        measured
+          .slice(at, at + RECORD_BATCH)
+          .map(({ seq, memberId, ms }) => [seq, memberId, Math.round(ms)]),
+      );
+      await sql`
+        insert into wall_turns
+          (run_id, seq, member_id, ms, created_at, updated_at, deleted_at)
+        select ${runId}, turn.value ->> 0, turn.value ->> 1, turn.value ->> 2,
+          ${now}, ${now}, null
+        from json_each(${batch}) as turn
+        where exists (
+          select 1 from items
+          where items.run_id = ${runId} and items.seq = turn.value ->> 0
         )
-        .onConflict((conflict) =>
-          conflict.columns(['run_id', 'seq']).doNothing(),
-        )
-        .execute();
+        on conflict (run_id, seq) do nothing
+      `.execute(db);
     }
   }
 

@@ -563,6 +563,14 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     // the table for good and be summed into nothing anyone can see.
     await seedRun('run-a');
     await seedRun('run-b');
+    for (const runId of ['run-a', 'run-b']) {
+      await itemDao.create({
+        runId,
+        seq: 3,
+        kind: 'turn_complete',
+        payload: '{}',
+      });
+    }
     await wallTurnDao.record('run-a', [
       { seq: 3, memberId: 'node-a', ms: 900 },
     ]);

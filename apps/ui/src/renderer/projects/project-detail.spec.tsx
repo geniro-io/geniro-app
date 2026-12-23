@@ -272,6 +272,60 @@ describe('ProjectDetail · project details', () => {
   });
 });
 
+describe('ProjectDetail · project details beside a refused instruction', () => {
+  it('saves the description alone, and says on the page that an instruction needs fixing', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    const updateProject = vi.fn().mockResolvedValue({});
+    const drawn = await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          description: 'Old',
+          instructionBlocks: [
+            { id: 'b1', title: 'x'.repeat(200), text: 'Short' },
+          ],
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    expect(
+      drawn.querySelector('[data-section-row="instructions"]')?.textContent,
+    ).toContain('1 to fix');
+
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalled());
+    expect(updateProject.mock.calls).toEqual([
+      [
+        {
+          projectId: 'p1',
+          updateProjectDto: {
+            description: 'The storefront.',
+            expectedInstructionsRevision: 1,
+          },
+        },
+      ],
+    ]);
+  });
+});
+
 describe('ProjectDetail · commit marking', () => {
   async function renderWith(
     project: ProjectDto,

@@ -772,12 +772,12 @@ export function MemberSheet({
       </ConfirmActionButton>
     );
 
+  const problemsShown = shown === null && problems.length > 0;
   const banner =
-    shown !== null ||
-    (problems.length === 0 && (!fullScreen || !saveTrouble)) ? undefined : (
+    !problemsShown && (!fullScreen || !saveTrouble) ? undefined : (
       <div className="flex flex-col gap-[10px]">
         {fullScreen ? saveTrouble : null}
-        {problems.length === 0 ? null : (
+        {!problemsShown ? null : (
           <HeldProblems
             problems={problems}
             slot="member-sheet-problems"

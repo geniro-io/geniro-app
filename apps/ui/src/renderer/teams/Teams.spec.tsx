@@ -1373,6 +1373,25 @@ describe('Teams — leaving the builder', () => {
     expect(pageOfEntry()).toEqual(expect.stringMatching(/^team:/));
   });
 
+  it('on a phone, says inside a page of the member’s panel that the edit is not saved', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    saveTeam.mockRejectedValue(
+      new Error('daemon PUT failed (400): {"code":"ENOSPC"}'),
+    );
+    await openBuilder();
+    await edit();
+    await wait(AUTOSAVE_DELAY_MS + 700);
+
+    const sheet = document.body.querySelector('[data-slot="member-sheet"]')!;
+    expect(sheet.querySelector('#member-name')).not.toBeNull();
+    expect(sheet.textContent).toContain('Not saved');
+  });
+
   /**
    * A flush that RETURNS when a write is already out lets a leave during one
    * clear the editor while the edits made after that write started are

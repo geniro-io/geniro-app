@@ -48,6 +48,7 @@ function mount(
         addSlot={null}
         sizes={createLiveValue(UNMEASURED_INSTRUCTION_SIZES)}
         onStatus={vi.fn()}
+        onBlocksToFix={vi.fn()}
         onError={vi.fn()}
       />,
     );

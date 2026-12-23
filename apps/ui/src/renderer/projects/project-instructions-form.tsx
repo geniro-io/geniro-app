@@ -128,7 +128,7 @@ function LiveBlockCard({
  * A project's description and instruction blocks, saved as they are typed.
  * Every write quotes the revision the text was read or last saved at, so a
  * change made elsewhere in the meantime is refused rather than overwritten, and
- * nothing is written while a block holds something the daemon would refuse.
+ * the blocks are not written while one holds something the daemon would refuse.
  * Key it by project: leaving it flushes the pending write to the project it
  * was typed for.
  */
@@ -139,6 +139,7 @@ export function ProjectInstructionsForm({
   flushRef,
   actionsRef,
   onStatus,
+  onBlocksToFix,
   onSaved,
   onError,
   team = null,
@@ -158,6 +159,8 @@ export function ProjectInstructionsForm({
   /** Set to the page header's reload and retry. */
   actionsRef?: React.RefObject<ProjectInstructionsActions | null>;
   onStatus: (status: InstructionsStatus) => void;
+  /** How many blocks hold something the daemon would refuse. */
+  onBlocksToFix: (count: number) => void;
   /** A write landed: the project as the daemon answered it. */
   onSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
@@ -178,11 +181,14 @@ export function ProjectInstructionsForm({
     (value: Texts): Promise<void> => {
       const projectId = project.id;
       const run = writes.current.then(async () => {
+        const blocksHeld = projectBlockIssues(value.blocks).size > 0;
+        const next = blocksHeld
+          ? { ...value, blocks: savedRef.current.blocks }
+          : value;
         if (
           api === null ||
           driftRef.current ||
-          projectBlockIssues(value.blocks).size > 0 ||
-          sameTexts(value, savedRef.current)
+          sameTexts(next, savedRef.current)
         ) {
           return;
         }
@@ -191,13 +197,13 @@ export function ProjectInstructionsForm({
           const saved = await api.updateProject({
             projectId,
             updateProjectDto: {
-              description: blankToNull(value.description),
-              instructionBlocks: value.blocks,
+              description: blankToNull(next.description),
+              ...(blocksHeld ? {} : { instructionBlocks: next.blocks }),
               expectedInstructionsRevision: revisionRef.current,
             },
           });
           revisionRef.current = saved.instructionsRevision;
-          savedRef.current = value;
+          savedRef.current = next;
           onStatus('saved');
           onSaved?.(saved);
         } catch (err: unknown) {
@@ -317,6 +323,12 @@ export function ProjectInstructionsForm({
       actionsRef.current = null;
     };
   }, [actionsRef, reload, retry, describe]);
+
+  const toFix = useLiveValueFact(
+    store,
+    (texts) => projectBlockIssues(texts.blocks).size,
+  );
+  useEffect(() => onBlocksToFix(toFix), [toFix, onBlocksToFix]);
 
   const blockIds = useLiveValueFact(store, (texts) =>
     texts.blocks.map((block) => block.id).join('\n'),

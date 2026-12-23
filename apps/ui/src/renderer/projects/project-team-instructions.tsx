@@ -4,7 +4,7 @@ import {
   useCommittedText,
 } from '../components/committed-text';
 import { InstructionBlockCard } from '../components/instruction-blocks';
-import { useLiveValue } from '../components/live-value';
+import { useLiveValue, useLiveValueFact } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
 import { TeamBlockCard } from '../teams/instructions-card';
 import { nextBlockId } from '../teams/team-doc';
@@ -84,15 +84,25 @@ function ExtraRow({
   );
 }
 
+function textsOf(overlay: TeamOverlay | null): string {
+  return JSON.stringify([
+    overlay?.instructionBlocks,
+    Object.entries(overlay?.members ?? {}).map(([id, member]) => [
+      id,
+      member.extraInstructions,
+    ]),
+  ]);
+}
+
 function TeamRows({
   scope,
   team,
-  overlay,
 }: {
   scope: ProjectTeamScopeState;
   team: { name: string; members: readonly TeamMember[] };
-  overlay: TeamOverlay;
 }): React.JSX.Element {
+  useLiveValueFact(scope.overlay.store, textsOf);
+  const overlay = scope.overlay.store.get() ?? {};
   const edit = scope.overlay.edit;
   const blocks = overlay.instructionBlocks ?? [];
   return (
@@ -170,7 +180,6 @@ export function projectTeamInstructionsOf(
         key={`${projectName}:${scope.slug}`}
         scope={scope}
         team={team}
-        overlay={overlay}
       />
     ),
     addFor: (memberIds) =>

@@ -40,6 +40,7 @@ const meta = {
     api: fakeApi(),
     sizes: createLiveValue(UNMEASURED_INSTRUCTION_SIZES),
     onStatus: () => {},
+    onBlocksToFix: () => {},
     onError: () => {},
   },
   decorators: [

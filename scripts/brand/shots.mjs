@@ -483,6 +483,7 @@ export const SHOTS = [
       { go: '#/teams/dev-team' },
       { waitFor: '[data-slot="person-card"]' },
       { click: 'button[aria-label="Open Ada"]' },
+      { hover: [1100, 20] },
     ],
   },
   {

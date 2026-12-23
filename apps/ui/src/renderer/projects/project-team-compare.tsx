@@ -33,6 +33,7 @@ import {
 } from '../teams/member-words';
 import { ProjectDot } from '../teams/project-mark';
 import {
+  blocksWithText,
   cliDefaultsOf,
   memberDifference,
   withAllTeamSettings,
@@ -96,18 +97,13 @@ function accountsOf(
 function CompareRow({
   face,
   name,
-  resetLabel,
-  resetNote,
-  onReset,
+  reset = null,
   children,
 }: {
   face: React.ReactNode;
   name: string;
-  resetLabel: string;
-  /** What the reset puts back and what it leaves, for its confirm. */
-  resetNote: string;
-  /** Absent draws no reset: nothing of this row goes back to the team. */
-  onReset?: () => void;
+  /** What the press puts back; null draws none: nothing of this row goes back to the team. */
+  reset?: { label: string; note: string; run: () => void } | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -121,21 +117,21 @@ function CompareRow({
       <span className="flex min-w-0 flex-col gap-[3px] max-sm:col-start-2 max-sm:row-start-2 max-sm:text-[13px]">
         {children}
       </span>
-      {onReset === undefined ? null : (
+      {reset === null ? null : (
         <ConfirmActionButton
           variant="ghost"
           size="icon"
-          aria-label={resetLabel}
-          title={resetLabel}
+          aria-label={reset.label}
+          title={reset.label}
           className={cn(
             'text-muted-foreground max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1 max-sm:justify-self-end',
             PHONE_TOUCH_REACH_CLASS,
           )}
-          question={`${resetLabel}?`}
-          description={resetNote}
+          question={`${reset.label}?`}
+          description={reset.note}
           confirmLabel="Reset"
           busyLabel="Resetting…"
-          onConfirm={onReset}>
+          onConfirm={reset.run}>
           <RotateCcw aria-hidden="true" className="size-[14px]" />
         </ConfirmActionButton>
       )}
@@ -223,9 +219,10 @@ export function ProjectTeamCompare({
   const canReset =
     defaults.length > 0 || rows.some((row) => row.resettable.length > 0);
   const title = `${projectName} compared with ${team.name}`;
+  const ownBlocks = blocksWithText(overlay).length;
 
   const list =
-    rows.length === 0 && defaults.length === 0 ? (
+    rows.length === 0 && defaults.length === 0 && ownBlocks === 0 ? (
       <p
         data-slot="compare-same"
         className="m-0 py-[10px] text-[13px] text-muted-foreground max-sm:text-[15px]">
@@ -240,11 +237,11 @@ export function ProjectTeamCompare({
             key={`cli:${cli}`}
             face={<ProjectDot color={projectColor} />}
             name={`All ${agentShortName(identities, cli)} members`}
-            resetLabel={`Reset every ${agentShortName(identities, cli)} member to the team`}
-            resetNote={`What ${projectName} sets for all of them at once is removed. A member’s own settings here stay.`}
-            onReset={() =>
-              onEdit((current) => withoutCliDefaults(current, cli))
-            }>
+            reset={{
+              label: `Reset every ${agentShortName(identities, cli)} member to the team`,
+              note: `What ${projectName} sets for all of them at once is removed. A member’s own settings here stay.`,
+              run: () => onEdit((current) => withoutCliDefaults(current, cli)),
+            }}>
             <CliDefaultWords
               agentsApi={agentsApi}
               cli={cli}
@@ -277,16 +274,18 @@ export function ProjectTeamCompare({
                   />
                 }
                 name={name}
-                resetLabel={`Reset ${name} to the team`}
-                resetNote={`The model, backups, approvals and tools ${projectName} changed go back to ${team.name}’s. Instructions written only for ${projectName} stay.`}
-                {...(resettable.length === 0
-                  ? {}
-                  : {
-                      onReset: () =>
-                        onEdit((current) =>
-                          withTeamSettings(current, member.id),
-                        ),
-                    })}>
+                reset={
+                  resettable.length === 0
+                    ? null
+                    : {
+                        label: `Reset ${name} to the team`,
+                        note: `The model, backups, approvals and tools ${projectName} changed go back to ${team.name}’s. Instructions written only for ${projectName} stay.`,
+                        run: () =>
+                          onEdit((current) =>
+                            withTeamSettings(current, member.id),
+                          ),
+                      }
+                }>
                 {resettable.map((part) => (
                   <Fragment key={part}>
                     {part === 'model' ? (
@@ -349,6 +348,15 @@ export function ProjectTeamCompare({
               </CompareRow>
             );
           },
+        )}
+        {ownBlocks === 0 ? null : (
+          <CompareRow
+            face={<ProjectDot color={projectColor} />}
+            name="Instructions">
+            <span className="truncate text-muted-foreground">
+              {`${ownBlocks} written only for ${projectName}`}
+            </span>
+          </CompareRow>
         )}
       </ul>
     );

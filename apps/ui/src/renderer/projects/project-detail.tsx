@@ -311,6 +311,7 @@ export function ProjectDetail({
     }
   }, [apis, project.id, onChanged, onError]);
 
+  const [blocksToFix, setBlocksToFix] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(startWithDetails);
   const [runConfigOpen, setRunConfigOpen] = useState(false);
   const instructionSizes = useProjectInstructionSizes(
@@ -478,12 +479,19 @@ export function ProjectDetail({
           data-section-row="instructions"
           icon={<FileText />}
           label="Instructions"
-          value={instructionsWord(
-            project.instructionBlocks.length +
-              (scope === null
-                ? 0
-                : (projectTeamInstructionsOf(scope, project.name)?.count ?? 0)),
-          )}
+          value={
+            blocksToFix > 0 ? (
+              <span className="text-destructive">{`${blocksToFix} to fix`}</span>
+            ) : (
+              instructionsWord(
+                project.instructionBlocks.length +
+                  (scope === null
+                    ? 0
+                    : (projectTeamInstructionsOf(scope, project.name)?.count ??
+                      0)),
+              )
+            )
+          }
           onClick={() => setSection('instructions')}
         />
         {MCP_REGISTRY_VISIBLE && apis !== null ? (
@@ -660,6 +668,7 @@ export function ProjectDetail({
           flushRef={instructionsFlush}
           actionsRef={instructionsActions}
           onStatus={formStatus}
+          onBlocksToFix={setBlocksToFix}
           onSaved={(saved) => {
             instructionSizes.measure();
             onTextsSaved?.(saved);
@@ -689,10 +698,12 @@ export function ProjectDetail({
         onClose={() => setDetailsOpen(false)}
         onSave={({ name, description }) => {
           setDetailsOpen(false);
-          if (name !== project.name) {
+          if (name !== undefined) {
             void patchProject({ name });
           }
-          instructionsActions.current?.describe(description);
+          if (description !== undefined) {
+            instructionsActions.current?.describe(description);
+          }
         }}
       />
       <PageHeader

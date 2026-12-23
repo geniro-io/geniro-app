@@ -388,6 +388,32 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     });
   });
 
+  it('reopens the extra instructions on what was saved, so typing again does not bring back older text', async () => {
+    await mountWith(
+      {},
+      { members: { lead: { extraInstructions: 'Use CI.' } } },
+    );
+    await openView('extra');
+    const field = (): HTMLTextAreaElement =>
+      sheet!.querySelector<HTMLTextAreaElement>(
+        '#member-project-instructions',
+      )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(), 'Use CI. Then deploy.');
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await settle();
+    expect(savedLead()).toEqual({ extraInstructions: 'Use CI. Then deploy.' });
+
+    await press('Back to Lead');
+    await openView('extra');
+
+    expect(field().value).toBe('Use CI. Then deploy.');
+  });
+
   it('writes a project-only block’s text typed just before the page is left', async () => {
     await mountWith(
       {},
@@ -538,9 +564,18 @@ describe('ProjectTeamOverrides — comparing with the team', () => {
     ).toEqual(['Open Lead', 'Open QA', 'Open Docs']);
   });
 
+  it('names the project’s own instruction blocks, though every setting is the team’s', async () => {
+    await openCompare({ instructionBlocks: OVERLAY.instructionBlocks });
+    expect(
+      document.body.querySelector('[data-slot="compare-same"]'),
+    ).toBeNull();
+    expect(rows()).toHaveLength(1);
+    expect(button('Reset all to team')).toBeUndefined();
+  });
+
   it('resets one person’s settings and leaves the others, and every text written for the project', async () => {
     await openCompare();
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(4);
     expect(button('Reset Docs to the team')).toBeUndefined();
 
     await press('Reset Lead to the team');

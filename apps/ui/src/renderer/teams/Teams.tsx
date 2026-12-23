@@ -471,6 +471,11 @@ export function Teams({
   }
   const teamStats = useTeamStats(apis, statsKey, client, active && statsShown);
   const teamMemories = useTeamMemories(apis, activeSlug, memoryQuery, client);
+  useEffect(() => {
+    if (section !== 'memory') {
+      memorySearch.set('');
+    }
+  }, [section, memorySearch]);
   const appLessonsMode = useAppLessonsMode();
   const appCommitMarking = useAppCommitAttribution();
   /** A member just added, whose Name field takes the cursor. */
@@ -2001,7 +2006,7 @@ export function Teams({
               icon={<Brain />}
               label="Memory"
               value={
-                teamMemories.entries === null
+                teamMemories.entries === null || memoryQuery.trim() !== ''
                   ? undefined
                   : teamMemories.entries.length === 0
                     ? 'Empty'

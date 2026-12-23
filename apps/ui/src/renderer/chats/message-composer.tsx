@@ -183,7 +183,9 @@ export function MessageComposer({
               disabled={textareaProps.disabled === true}
             />
           )}
-          {actions}
+          <span data-slot="composer-actions" className="contents">
+            {actions}
+          </span>
         </>
       ) : (
         <DictationInsertButton

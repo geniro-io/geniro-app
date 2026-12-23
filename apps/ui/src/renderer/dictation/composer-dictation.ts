@@ -27,32 +27,6 @@ export interface ComposerDictationView {
   offered: boolean;
 }
 
-/** Longer than a double click, or Enter pressed twice by mistake. */
-export const SECOND_PRESS_MS = 500;
-
-/**
- * Ends the recording at a press of the check mark or Enter. The words are in the
- * field already, so Send can take the check mark's place at once: the second
- * press of a double one would send the message.
- */
-export function finishByPress(): void {
-  dictation.finish();
-  const swallow = (event: MouseEvent | KeyboardEvent): void => {
-    if (
-      event instanceof MouseEvent ? event.detail > 1 : event.key === 'Enter'
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  };
-  window.addEventListener('click', swallow, true);
-  window.addEventListener('keydown', swallow, true);
-  setTimeout(() => {
-    window.removeEventListener('click', swallow, true);
-    window.removeEventListener('keydown', swallow, true);
-  }, SECOND_PRESS_MS);
-}
-
 function fieldIn(root: HTMLElement | null): HTMLTextAreaElement | null {
   return (
     root?.querySelector<HTMLTextAreaElement>(
@@ -64,7 +38,7 @@ function fieldIn(root: HTMLElement | null): HTMLTextAreaElement | null {
 /**
  * One message field's side of the window's dictation: it offers itself as the
  * place to write, and while it is being dictated into it takes Escape and Enter
- * before anything else on the screen. Null where there is no dictation: on a
+ * before anything else on the screen, and for a moment after it, Enter and Send. Null where there is no dictation: on a
  * phone, and with voice input off.
  */
 export function useComposerDictation(
@@ -150,7 +124,7 @@ export function useComposerDictation(
       if (cancels) {
         dictation.cancel();
       } else {
-        finishByPress();
+        dictation.finish();
       }
     };
     const onCompose = ({ type }: CompositionEvent): void => {
@@ -166,6 +140,38 @@ export function useComposerDictation(
       window.removeEventListener('compositionend', onCompose, true);
     };
   }, [phase, root]);
+
+  useEffect(() => {
+    if (!available || key === null) {
+      return;
+    }
+    const inActions = (target: EventTarget | null): boolean =>
+      target instanceof Element &&
+      root.current?.contains(target) === true &&
+      target.closest('[data-slot="composer-actions"]') !== null;
+    const guard = (event: MouseEvent | KeyboardEvent): void => {
+      const { target } = event;
+      const sends =
+        event instanceof KeyboardEvent
+          ? (isComposerSendKey(event) && target === fieldIn(root.current)) ||
+            (['Enter', ' '].includes(event.key) && inActions(target))
+          : inActions(target);
+      if (!sends || !dictation.hasJustLanded(key)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event instanceof KeyboardEvent && !event.repeat) {
+        swallowHeldKey();
+      }
+    };
+    window.addEventListener('keydown', guard, true);
+    window.addEventListener('click', guard, true);
+    return () => {
+      window.removeEventListener('keydown', guard, true);
+      window.removeEventListener('click', guard, true);
+    };
+  }, [available, key, root]);
 
   // A notice about words "in the message" goes with the message.
   useEffect(() => {

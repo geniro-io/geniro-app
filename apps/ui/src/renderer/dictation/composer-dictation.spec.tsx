@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_SETTINGS,
@@ -12,8 +12,7 @@ import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
-import { SECOND_PRESS_MS } from './composer-dictation';
-import { HOLD_MS } from './dictation';
+import { HOLD_MS, LANDED_MS } from './dictation';
 import { DictationHost } from './dictation-host';
 import type * as recorderModule from './recorder';
 import type { RecorderEvents } from './recorder';
@@ -46,6 +45,9 @@ vi.mock('./transcribe', () => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mount = mountIntoDocument();
+const clock = performance.now.bind(performance);
+/** How much later than it is the window's clock says it is. */
+let later = 0;
 const send = vi.fn();
 const stopAgent = vi.fn();
 let container: HTMLElement;
@@ -177,9 +179,15 @@ beforeEach(() => {
     },
   );
   fakes.transcribe.mockReset();
-  fakes.transcribe.mockResolvedValue('сделай commit');
+  fakes.transcribe.mockResolvedValue({ text: 'сделай commit', missed: false });
+  later = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock() + later);
   document.execCommand = vi.fn(() => false);
   onThisMac('on');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('dictating into a message field', () => {
@@ -286,30 +294,107 @@ describe('dictating into a message field', () => {
     expect(stopAgent).not.toHaveBeenCalled();
   });
 
-  it('the second press of a double one never sends; a later one does', async () => {
-    await show(<Field key="a" id="a" />);
-    field('a').focus();
-    const click = (name: string, detail: number): void =>
+  describe('one more press to finish', () => {
+    const click = (name: string, detail = 1): void =>
       act(() => {
         button(name)!.dispatchEvent(
           new MouseEvent('click', { bubbles: true, cancelable: true, detail }),
         );
       });
+    const ENTER = { key: 'Enter', code: 'Enter' };
+    const slowAnswer = (): ((text: string) => Promise<void>) => {
+      let answer: (value: { text: string; missed: boolean }) => void = () =>
+        undefined;
+      fakes.transcribe.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      return async (text) => {
+        answer({ text, missed: false });
+        await flush();
+      };
+    };
 
-    await press(field('a'), COMMAND_D);
-    click('Finish dictation (Enter)', 1);
-    await flush();
-    expect(field('a').value).toBe('сделай commit');
-    click('Send', 2);
-    await press(field('a'), { key: 'Enter', code: 'Enter' });
-    expect(send).not.toHaveBeenCalled();
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, SECOND_PRESS_MS);
+    it('never sends while the last text is on its way, however long that takes', async () => {
+      const land = slowAnswer();
+      await show(<Field key="a" id="a" />);
+      field('a').focus();
+      await press(field('a'), COMMAND_D);
+      await press(field('a'), ENTER);
+      for (const wait of [100, 750, 1_050, 2_400, 20_000]) {
+        later += wait;
+        await press(field('a'), ENTER);
+        click('Finish dictation (Enter)');
+      }
+      expect(dictation.state.get().active?.phase).toBe('transcribing');
+      await land('сделай commit');
+      expect(field('a').value).toBe('сделай commit');
+      expect(send).not.toHaveBeenCalled();
     });
-    click('Send', 1);
-    await press(field('a'), { key: 'Enter', code: 'Enter' });
-    expect(send).toHaveBeenCalledTimes(2);
+
+    it.each([
+      ['Enter', () => press(field('a'), ENTER)],
+      ['Send', async () => click('Send')],
+      ['a second click', async () => click('Send', 2)],
+    ])(
+      '%s sends from a second after the text has landed, and not before',
+      async (_name, again) => {
+        const land = slowAnswer();
+        await show(<Field key="a" id="a" />);
+        field('a').focus();
+        await press(field('a'), COMMAND_D);
+        click('Finish dictation (Enter)');
+        later += 5_000;
+        await land('сделай commit');
+
+        await again();
+        later += LANDED_MS - 200;
+        await again();
+        expect(send).not.toHaveBeenCalled();
+        later += 200;
+        await again();
+        expect(send).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('takes a key held on through that second for the press it began as', async () => {
+      await show(<Field key="a" id="a" />);
+      field('a').focus();
+      await press(field('a'), COMMAND_D);
+      await press(field('a'), ENTER);
+      await press(field('a'), ENTER);
+      later += LANDED_MS;
+      await press(field('a'), { ...ENTER, repeat: true });
+      await press(field('a'), { ...ENTER, repeat: true });
+      expect(send).not.toHaveBeenCalled();
+      await press(field('a'), ENTER, 'keyup');
+      await press(field('a'), ENTER);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('covers a held ⌘D let go, and leaves Stop and the other fields alone', async () => {
+      await show(<Field key="a" id="a" />, <Field key="b" id="b" />);
+      field('a').focus();
+      await press(field('a'), COMMAND_D);
+      dictation.finish();
+      await flush();
+      await press(field('a'), ENTER);
+      expect(send).not.toHaveBeenCalled();
+      await press(field('a'), { key: 'Escape', code: 'Escape' });
+      expect(stopAgent).toHaveBeenCalledTimes(1);
+      await press(field('b'), ENTER);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('is an ordinary Enter right after Escape', async () => {
+      await show(<Field key="a" id="a" />);
+      field('a').focus();
+      await press(field('a'), COMMAND_D);
+      await press(field('a'), { key: 'Escape', code: 'Escape' });
+      await press(field('a'), ENTER);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('a denied microphone says where to allow it', async () => {

@@ -24,6 +24,9 @@ const HEAR_FROM_SECONDS = 1;
 /** A Mac that takes this long twice in a row is too slow: the text comes when the recording ends. */
 export const HEAR_TOO_SLOW_MS = 3_000;
 
+/** This long after the last text landed in the field, a press to send is taken for one more press to finish. */
+export const LANDED_MS = 1_000;
+
 /** A field dictation can write into, and the draft behind it. */
 export interface DictationPlace {
   /** Names the draft, so a recording comes back to where it began. */
@@ -172,6 +175,7 @@ export class Dictation {
   /** An input method is in the middle of a word, which a write would cut off. */
   composing = false;
   private pressedAt: number | null = null;
+  private landed: { key: string; at: number } | null = null;
   private readonly fields = new Set<DictationField>();
   private readonly kept = new Map<string, KeptRecording>();
 
@@ -200,6 +204,17 @@ export class Dictation {
       shown.find((field) => field.field() === focused) ??
       shown.find((field) => field.thread) ??
       null
+    );
+  }
+
+  /**
+   * Whether the text of this draft has only just come. Until then a press
+   * finishes the dictation and never sends, and a person who pressed once more
+   * has not read the words yet.
+   */
+  hasJustLanded(key: string): boolean {
+    return (
+      this.landed?.key === key && performance.now() - this.landed.at < LANDED_MS
     );
   }
 
@@ -283,6 +298,7 @@ export class Dictation {
     }
     if (run.recorder === null) {
       this.cancel();
+      this.landed = { key: run.place.key, at: performance.now() };
       return;
     }
     this.show(run, 'transcribing', null);
@@ -303,6 +319,7 @@ export class Dictation {
         this.takeBack(run);
       }
       this.end(run, this.kept.has(run.place.key) ? 'failed' : null);
+      this.landed = null;
     }
   }
 
@@ -562,6 +579,7 @@ export class Dictation {
       return;
     }
     this.run = null;
+    this.landed = { key: run.place.key, at: performance.now() };
     this.state.set((state) => ({
       ...state,
       active: null,

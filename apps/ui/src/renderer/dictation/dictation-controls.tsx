@@ -19,10 +19,7 @@ import { cn } from '../components/ui/utils';
 import { usePrefersReducedMotion } from '../components/use-prefers-reduced-motion';
 import { describeDaemonError } from '../daemon-api';
 import { megabytes } from '../settings/search-model-state';
-import {
-  type ComposerDictationView,
-  finishByPress,
-} from './composer-dictation';
+import type { ComposerDictationView } from './composer-dictation';
 import {
   type DictationNotice,
   type DictationPhase,
@@ -347,7 +344,7 @@ export function DictationInsertButton({
       onClick={(event) => {
         pressedByKey(event);
         if (!waits) {
-          finishByPress();
+          dictation.finish();
         }
       }}>
       <Check aria-hidden="true" className="size-4 shrink-0" />

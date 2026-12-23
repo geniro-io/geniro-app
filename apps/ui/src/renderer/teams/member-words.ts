@@ -103,3 +103,12 @@ export function settingsApart(
     .map((word): [string, string] => [word(one), word(other)])
     .filter(([was, now]) => was !== now);
 }
+
+/** What a backup sets for itself past the CLI, the model and the account. */
+export function settingsSet(backup: ModelSettings): string[] {
+  return settingsApart(
+    { agent: backup.agent },
+    { ...backup, configDir: undefined },
+    [],
+  ).map(([, set]) => set);
+}

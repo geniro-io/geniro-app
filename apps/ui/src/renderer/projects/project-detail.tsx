@@ -563,7 +563,7 @@ export function ProjectDetail({
           label="Worktree for each task"
           htmlFor="project-worktree"
           hint={
-            <HelpHint subject="Worktree for each task">
+            <HelpHint subject="Worktree for each task" reach="past">
               <p>
                 On: each agent works on a branch and in a folder of its own. In
                 a folder that is not a git repository they work in the folder

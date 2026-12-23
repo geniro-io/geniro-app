@@ -35,7 +35,7 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 
 ## Phone
 
-- Every press reaches 40×40 through the shared pieces, never a screen's own size: `Button`, `Chip`, `TabStrip`, menu and list rows carry it; a smaller control keeps its look and takes a `PHONE_TOUCH_REACH_*` class (`components/ui/touch-reach.ts`), never a hand-made `after:` box. A box never takes a neighbour's visible edge: that control keeps its size and is named for the owner.
+- Every press reaches 40×40 through the shared pieces, never a screen's own size: `Button`, `Chip`, `TabStrip`, menu and list rows carry it; a smaller control keeps its look and takes a `*TOUCH_REACH_*` class (`components/ui/touch-reach.ts`), never a hand-made `after:` box. A box never takes a neighbour's visible edge: that control keeps its size and is named for the owner.
 - Below `sm` a field, select and stepper are 34px, a segmented control 30, a setting row at least 52, and a select opens a `BottomSheet`.
 - `node scripts/stand/cdp.mjs <launch id> reach` lists what breaks this; `align` lists rows off their centre line.
 

@@ -407,7 +407,7 @@ export function EntryCard({
           left: hintLeft ?? 0,
           visibility: hintLeft === null ? 'hidden' : undefined,
         }}>
-        <HelpHint subject="First message">
+        <HelpHint subject="First message" reach="past">
           Receives what the user writes and starts the run.
         </HelpHint>
       </span>

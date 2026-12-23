@@ -613,21 +613,66 @@ describe('ProjectTeamOverrides — comparing with the team', () => {
     ]);
   });
 
-  it('names what a backup on the same account runs otherwise', async () => {
-    await openCompare({
-      members: {
-        lead: {
-          pool: [
-            { agent: 'claude', model: 'sonnet', approval: 'acceptEdits' },
-            { agent: 'codex' },
-          ],
+  const backupsOf = (row: number): string[] =>
+    [...rows()[row]!.querySelectorAll('[data-slot="compare-backup"]')].map(
+      (backup) => backup.textContent,
+    );
+
+  it('names what an added and a dropped backup run and set for themselves, so a reset loses nothing unseen', async () => {
+    await openCompare(
+      {
+        members: {
+          qa: {
+            pool: [
+              {
+                agent: 'claude',
+                model: 'haiku',
+                effort: 'high',
+                configDir: '/home/me/.claude-work',
+                autoCompactPercent: 70,
+                modelParameters: { codeMode: 'true' },
+              },
+              {
+                agent: 'claude',
+                model: 'sonnet',
+                configDir: '/home/me/.claude-spare',
+                approval: 'ask',
+                mcpAllowed: ['codegraph'],
+                mcpDisabled: ['linear'],
+              },
+            ],
+          },
         },
       },
-    });
+      { pool: [{ agent: 'codex', model: 'gpt-6', approval: 'acceptEdits' }] },
+    );
 
-    expect(changesOf(0)).toEqual([
-      'Default model → sonnet',
-      'Member’s approvals → Accept edits',
+    expect(backupsOf(0)).toEqual([
+      '.claude-work addedclaude · haiku · High · Code mode on · Auto\u2011compact 70%',
+      '.claude-spare addedclaude · sonnet · Ask · Only codegraph · linear off',
+      'Default removedcodex · gpt-6 · Accept edits',
+    ]);
+  });
+
+  it('names what a backup on the same account ran and runs, its servers and approvals too', async () => {
+    const spare = { agent: 'claude', configDir: '/home/me/.claude-spare' };
+    await openCompare(
+      {
+        members: {
+          qa: {
+            pool: [
+              { ...spare, model: 'sonnet', approval: 'acceptEdits' },
+              { agent: 'codex', mcpAllowed: ['codegraph'] },
+            ],
+          },
+        },
+      },
+      { pool: [spare, { agent: 'codex' }] },
+    );
+
+    expect(backupsOf(0)).toEqual([
+      '.claude-spare changedclaude · Default modelclaude · sonnet · Accept edits',
+      'Default changedcodex · Default modelcodex · Default model · Only codegraph',
     ]);
   });
 

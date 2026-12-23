@@ -28,6 +28,7 @@ import { memberLabels } from '../teams/member-pick';
 import {
   approvalWords,
   settingsApart,
+  settingsSet,
   toolsWords,
 } from '../teams/member-words';
 import { ProjectDot } from '../teams/project-mark';
@@ -78,19 +79,13 @@ function Change({
   );
 }
 
-function accountsOf(
-  pool: readonly TeamAgentPoolMember[] | undefined,
+function accountOf(
+  backup: TeamAgentPoolMember,
   configProfiles: readonly ConfigProfile[],
 ): string {
-  return pool === undefined || pool.length === 0
-    ? 'None'
-    : pool
-        .map((entry) =>
-          entry.configDir === undefined
-            ? 'Default'
-            : configDirName(entry.configDir, configProfiles),
-        )
-        .join(', ');
+  return backup.configDir === undefined
+    ? 'Default'
+    : configDirName(backup.configDir, configProfiles);
 }
 
 type RunsOn = Omit<TeamAgentPoolMember, 'approval'>;
@@ -135,87 +130,151 @@ function ModelChanges({
   );
 }
 
-/** Each of the project's backups beside the team's one on the same account, where the two differ. */
-function changedBackups(
-  team: readonly TeamAgentPoolMember[],
-  project: readonly TeamAgentPoolMember[],
-): {
-  index: number;
-  team: TeamAgentPoolMember;
-  project: TeamAgentPoolMember;
-}[] {
-  const left = [...team];
-  return project.flatMap((backup, index) => {
-    const sameAccount = left.filter(
-      (entry) => entry.configDir === backup.configDir,
-    );
-    const match =
-      sameAccount.find((entry) => entry.agent === backup.agent) ??
-      sameAccount[0];
-    if (match === undefined) {
-      return [];
-    }
-    left.splice(left.indexOf(match), 1);
-    return backupsDiffer(match, backup)
-      ? [{ index, team: match, project: backup }]
-      : [];
-  });
+interface PairedBackup {
+  team?: TeamAgentPoolMember;
+  project?: TeamAgentPoolMember;
 }
 
-const backupApproval = (backup: TeamAgentPoolMember): string =>
-  backup.approval === undefined
-    ? 'Member’s approvals'
-    : approvalWords(backup.approval);
+/**
+ * The project's backups in their order, each beside the team's one it stands
+ * for, then the team's it dropped: an equal one first, then one on the same
+ * account.
+ */
+function pairedBackups(
+  team: readonly TeamAgentPoolMember[],
+  project: readonly TeamAgentPoolMember[],
+): PairedBackup[] {
+  const left = [...team];
+  const pairs: PairedBackup[] = project.map((backup) => ({ project: backup }));
+  const same = [
+    (one: TeamAgentPoolMember, other: TeamAgentPoolMember) =>
+      !backupsDiffer(one, other),
+    (one: TeamAgentPoolMember, other: TeamAgentPoolMember) =>
+      one.configDir === other.configDir && one.agent === other.agent,
+    (one: TeamAgentPoolMember, other: TeamAgentPoolMember) =>
+      one.configDir === other.configDir,
+  ];
+  for (const matches of same) {
+    for (const pair of pairs) {
+      const match =
+        pair.team === undefined
+          ? left.find((entry) => matches(entry, pair.project!))
+          : undefined;
+      if (match !== undefined) {
+        pair.team = match;
+        left.splice(left.indexOf(match), 1);
+      }
+    }
+  }
+  return [...pairs, ...left.map((backup) => ({ team: backup }))];
+}
 
-/** What the project changed about a member's backups: the accounts, then whatever a kept account runs otherwise. */
-function BackupChanges({
-  team,
-  project,
-  agentsApi,
-  configProfiles,
-  serverName,
-}: {
-  team: readonly TeamAgentPoolMember[];
-  project: readonly TeamAgentPoolMember[];
+/** Keeps "Auto-compact" on one line of a narrow sheet. */
+const NO_BREAK_HYPHEN = '\u2011';
+
+type BackupWords = {
   agentsApi: DaemonApis['agents'] | null;
   configProfiles: readonly ConfigProfile[];
   serverName: (id: string) => string;
-}): React.JSX.Element {
-  const accounts = [team, project].map((pool) =>
-    accountsOf(pool, configProfiles),
-  );
-  const changed = changedBackups(team, project);
+};
+
+/** What a backup runs on, then whatever it sets for itself. */
+function BackupSummary({
+  backup,
+  dropped,
+  agentsApi,
+  serverName,
+}: {
+  backup: TeamAgentPoolMember;
+  dropped: boolean;
+} & Pick<BackupWords, 'agentsApi' | 'serverName'>): React.JSX.Element {
+  const own = [
+    ...settingsSet(backup).map((word) => word.replaceAll('-', NO_BREAK_HYPHEN)),
+    ...(backup.approval === undefined ? [] : [approvalWords(backup.approval)]),
+    ...(sameTools(backup, {}) ? [] : [toolsWords(backup, serverName)]),
+  ];
+  const Text = dropped ? 's' : 'span';
   return (
-    <>
-      {accounts[0] === accounts[1] ? (
-        changed.length > 0 ? null : (
-          <Line label="Backups">In another order</Line>
-        )
-      ) : (
-        <Line label="Backups">
-          <Change from={accounts[0]} to={accounts[1]} />
-        </Line>
-      )}
-      {changed.map(({ index, team: was, project: now }) => (
-        <Line key={index} label={`Backup ${index + 1}`}>
-          <ModelChanges
-            team={was}
-            project={now}
+    <Text
+      data-slot="compare-backup-summary"
+      className={cn(
+        'text-[12px] leading-[1.45] max-sm:text-[13px]',
+        dropped ? 'text-hint' : 'text-muted-foreground',
+      )}>
+      <MemberModelName agentsApi={agentsApi} runsOn={backup} withAgent />
+      {own.map((word) => ` · ${word}`)}
+    </Text>
+  );
+}
+
+/** One backup the project added, dropped or changed: its account, then what it runs on, from the team's to the project's. */
+function BackupChange({
+  pair: { team, project },
+  agentsApi,
+  configProfiles,
+  serverName,
+}: { pair: PairedBackup } & BackupWords): React.JSX.Element {
+  const account = accountOf((project ?? team)!, configProfiles);
+  return (
+    <span
+      data-slot="compare-backup"
+      className="flex min-w-0 flex-col gap-[1px] break-words">
+      <span>
+        {project === undefined ? (
+          <s className="text-hint">{account}</s>
+        ) : (
+          account
+        )}
+        <span className="text-muted-foreground">
+          {team === undefined
+            ? ' added'
+            : project === undefined
+              ? ' removed'
+              : ' changed'}
+        </span>
+      </span>
+      {[team, project].map((backup, side) =>
+        backup === undefined ? null : (
+          <BackupSummary
+            key={side}
+            backup={backup}
+            dropped={side === 0}
             agentsApi={agentsApi}
-            configProfiles={configProfiles}
+            serverName={serverName}
           />
-          {was.approval === now.approval ? null : (
-            <Change from={backupApproval(was)} to={backupApproval(now)} />
-          )}
-          {sameTools(was, now) ? null : (
-            <Change
-              from={toolsWords(was, serverName)}
-              to={toolsWords(now, serverName)}
-            />
-          )}
-        </Line>
-      ))}
-    </>
+        ),
+      )}
+    </span>
+  );
+}
+
+/** What the project changed about a member's backups, each named by its account. */
+function BackupChanges({
+  team,
+  project,
+  ...words
+}: {
+  team: readonly TeamAgentPoolMember[];
+  project: readonly TeamAgentPoolMember[];
+} & BackupWords): React.JSX.Element {
+  const pairs = pairedBackups(team, project);
+  const kept = pairs.flatMap((pair) =>
+    pair.team === undefined || pair.project === undefined
+      ? []
+      : [team.indexOf(pair.team)],
+  );
+  const moved = kept.some((place, index) => place < (kept[index - 1] ?? -1));
+  return (
+    <Line label="Backups">
+      {pairs.map((pair, index) =>
+        pair.team !== undefined &&
+        pair.project !== undefined &&
+        !backupsDiffer(pair.team, pair.project) ? null : (
+          <BackupChange key={index} pair={pair} {...words} />
+        ),
+      )}
+      {moved ? <span>In another order</span> : null}
+    </Line>
   );
 }
 

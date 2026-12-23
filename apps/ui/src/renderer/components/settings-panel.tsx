@@ -182,7 +182,10 @@ export function SettingsPanelRow({
               {label}
             </Label>
             {hint === undefined || action ? null : (
-              <HelpHint subject={label} slot="settings-panel-hint">
+              <HelpHint
+                subject={label}
+                slot="settings-panel-hint"
+                reach={htmlFor === undefined ? 'words' : 'tight'}>
                 {typeof hint === 'string' ? (
                   hint
                     .split('\n\n')

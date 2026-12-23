@@ -204,7 +204,7 @@ export function AudiencePick({
               onChange([]);
             }
           }}
-          className="w-full [&>button]:flex-1 [&>button]:justify-center"
+          className="w-full [&_button]:flex-1"
         />
         {audience === 'everyone' ? (
           <div className="flex items-center gap-2.5 px-1 text-sm text-muted-foreground">

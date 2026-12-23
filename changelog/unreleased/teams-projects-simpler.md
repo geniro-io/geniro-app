@@ -11,4 +11,5 @@
 ### Fixed
 
 - A project setting that equals the team's no longer counts as a change
-- On a phone, Back over a window or a question on the Teams and Projects pages closes only that, not the page under it
+- On a phone, Back over a window or a question on the Teams and Projects pages closes only that, not the page under it, after the page was reloaded too
+- On a touch screen, switches with several options and the "?" beside a heading are easier to press

@@ -18649,12 +18649,23 @@ export interface ReportPrepareFailureDto {
     reason: string;
     /**
      * What was not ready; absent is the worktree
-     * @type {TaskRunPlace}
+     * @type {ReportPrepareFailureDtoTaskPrepareCause}
      * @memberof ReportPrepareFailureDto
      */
-    cause?: TaskRunPlace;
+    cause?: ReportPrepareFailureDtoTaskPrepareCause;
 }
 
+
+
+/**
+ * 
+ * @export
+ */
+export const ReportPrepareFailureDtoTaskPrepareCause = {
+    Worktree: 'worktree',
+    Checkout: 'checkout'
+} as const;
+export type ReportPrepareFailureDtoTaskPrepareCause = typeof ReportPrepareFailureDtoTaskPrepareCause[keyof typeof ReportPrepareFailureDtoTaskPrepareCause];
 
 /**
  * 
@@ -24298,7 +24309,7 @@ export interface StartSystemAnalysisDto {
  */
 export interface StartTaskRunDto {
     /**
-     * The branch the card's worktree has checked out; absent when the card's folder is in no git repository and the run works in that folder directly
+     * The branch the card's worktree has checked out; absent when the run works in the card's folder itself, or continues an attached thread
      * @type {string}
      * @memberof StartTaskRunDto
      */
@@ -25857,7 +25868,8 @@ export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
  */
 export const TaskRunPlace = {
     Worktree: 'worktree',
-    Checkout: 'checkout'
+    Checkout: 'checkout',
+    Folder: 'folder'
 } as const;
 export type TaskRunPlace = typeof TaskRunPlace[keyof typeof TaskRunPlace];
 
@@ -25936,6 +25948,12 @@ export interface TaskWorkplaceDto {
      * @memberof TaskWorkplaceDto
      */
     repository: boolean;
+    /**
+     * Whether a git worktree can be cut from the folder; false for an existing folder in no repository, where createWorktree changes nothing
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    cutsWorktrees: boolean;
     /**
      * 
      * @type {string}

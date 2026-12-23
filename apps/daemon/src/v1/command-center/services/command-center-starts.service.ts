@@ -20,6 +20,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -256,26 +257,29 @@ export class CommandCenterStartsService
             },
           ];
     });
-    return tasks
-      .flatMap((task): CommandCenterStart[] => {
-        const project = projects.get(task.projectId);
-        return project === undefined
-          ? []
-          : [
-              {
-                kind: 'card',
-                taskId: task.id,
-                projectId: task.projectId,
-                title: task.title,
-                status: task.status,
-                folder: task.folder ?? project.folder,
-                checkout: this.workplaces.usesCheckout(task, project),
-                startedBy:
-                  task.startRequestKind === 'analysis' ? 'user' : 'manager',
-              },
-            ];
-      })
-      .concat(cardless);
+    const cards: CommandCenterStart[] = [];
+    for (const task of tasks) {
+      const project = projects.get(task.projectId);
+      if (project === undefined) {
+        continue;
+      }
+      const folder = task.folder ?? project.folder;
+      cards.push({
+        kind: 'card',
+        taskId: task.id,
+        projectId: task.projectId,
+        title: task.title,
+        status: task.status,
+        folder,
+        checkout: this.workplaces.usesCheckout(
+          task,
+          project,
+          await checkoutStateOf(folder),
+        ),
+        startedBy: task.startRequestKind === 'analysis' ? 'user' : 'manager',
+      });
+    }
+    return cards.concat(cardless);
   }
 
   /** The requests a manager chat of this profile made; one copied from another profile is never started here. */

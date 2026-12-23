@@ -88,6 +88,7 @@ import {
   RUN_CONFIG_SOURCE_HINT,
   runConfigSource,
 } from './task-target';
+import { useCutsWorktrees } from './use-cuts-worktrees';
 import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
 import { WORKPLACE_META } from './workplace';
@@ -329,6 +330,11 @@ export function TaskDetail({
   );
   const identifier = taskIdentifier(projectTaskKey, task.number);
   const paste = useDescriptionPaste({ taskId: task.id, tasksApi });
+  const cutsWorktrees = useCutsWorktrees(
+    tasksApi,
+    task.id,
+    task.folder ?? projectFolder,
+  );
   /**
    * How a picture referenced by the description reaches the screen: the same
    * loader contract the transcript uses, over the task route, since a card has
@@ -364,6 +370,7 @@ export function TaskDetail({
       folder: projectFolder,
       createWorktree: projectCreatesWorktree,
     },
+    cutsWorktrees,
     teams,
     cliDetections,
     agentsApi,
@@ -955,7 +962,9 @@ export function TaskDetail({
       <TaskDeleteConfirm
         open={confirmingDelete}
         working={running}
-        inCheckout={task.workplace === 'checkout'}
+        inCheckout={
+          task.workplace === 'checkout' || task.workplace === 'folder'
+        }
         onCancel={() => {
           setConfirmingDelete(false);
         }}

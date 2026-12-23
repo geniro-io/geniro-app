@@ -19,7 +19,7 @@ export function TaskDeleteConfirm({
   open: boolean;
   /** An agent is working the card: confirming stops it first, then deletes. */
   working?: boolean;
-  /** Its agent worked in the project folder's checkout, so no worktree goes with the card. */
+  /** Its agent worked straight in the project folder, so no worktree goes with the card. */
   inCheckout?: boolean;
   onCancel: () => void;
   onConfirm: () => void | Promise<void>;

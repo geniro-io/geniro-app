@@ -1,3 +1,7 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { ConflictException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -606,6 +610,21 @@ describe('CommandCenterStartsService', () => {
         },
       ]);
     });
+  });
+
+  it('marks a card whose folder is in no git repository as working in that folder', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'geniro-plain-'));
+    await seedTask({
+      title: 'Notes',
+      folder: plain,
+      startRequestedAt: new Date(1000),
+      startRequestedByRunId: MANAGER,
+      startApprovedAt: new Date(1000),
+    });
+
+    expect(await service.approvedStarts()).toMatchObject([
+      { folder: plain, checkout: true },
+    ]);
   });
 
   describe('failed', () => {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
   type LiveAction,
   type OpenMonitor,
@@ -75,6 +76,7 @@ function render(shells: ShellRun[]): {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   // The sub-agent panel's finished-delegates fold is persisted, so a test that
   // opens it would otherwise decide the starting state of every test after it.
   localStorage.clear();
@@ -1410,6 +1412,33 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     const edge = el.querySelector('[data-slot="shelf-edge"]')!;
     expect(edge.getAttribute('data-side')).toBe('right');
     expect(edge.hasAttribute('data-needs-user')).toBe(true);
+  });
+
+  it('lays no arrow over a phone’s chips: a wash that takes no press says a hidden one needs the user', () => {
+    stubPhoneViewport();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const right = this.classList.contains('bg-attention-soft')
+          ? 500
+          : shelfWidth;
+        return new DOMRect(right - 40, 0, 40, 24);
+      },
+    );
+    const el = mount(
+      <ComposerShelf>
+        {item('changes', 300, 250)}
+        <span data-item="waiting" className="bg-attention-soft">
+          waiting
+        </span>
+        {item('project', 300, 250)}
+      </ComposerShelf>,
+    );
+
+    expect(el.querySelector('button[data-slot="shelf-edge"]')).toBeNull();
+    const edge = el.querySelector('[data-slot="shelf-edge"]')!;
+    expect(edge.getAttribute('data-side')).toBe('right');
+    expect(edge.hasAttribute('data-needs-user')).toBe(true);
+    expect(edge.classList.contains('pointer-events-none')).toBe(true);
   });
 
   it('turns the scrolled row with a mouse wheel', () => {

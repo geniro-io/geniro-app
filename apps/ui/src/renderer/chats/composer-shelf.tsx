@@ -33,6 +33,7 @@ import { Button } from '../components/ui/button';
 import { pointerWasLastInput } from '../components/ui/last-input';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
 import type { AgentThread } from './agent-activity';
 import { SectionLabel } from './block-shell';
@@ -110,9 +111,9 @@ import { WorkflowChip, workflowShellStatus } from './workflow-block';
 const SHELF_FOCUS_INSIDE_CLASS =
   '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset [&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]';
 
-/** Chips scroll sideways only when even their glyphs do not fit; a side with more fades out under its arrow. */
+/** Chips scroll sideways only when even their glyphs do not fit; a side with more fades out, under its arrow or, on a phone, to the very edge. */
 const SHELF_SCROLLER_CLASS =
-  '-mx-[3px] flex min-w-0 flex-1 scroll-px-[40px] items-center gap-[6px] overflow-x-auto overflow-y-hidden px-[3px] [scrollbar-width:none] data-[more=both]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))] data-[more=left]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px)] data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))]';
+  '-mx-[3px] flex min-w-0 flex-1 scroll-px-[40px] items-center gap-[6px] overflow-x-auto overflow-y-hidden px-[3px] [scrollbar-width:none] data-[more=both]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))] data-[more=left]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px)] data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))] max-sm:data-[more=both]:[mask-image:linear-gradient(to_right,transparent,var(--foreground)_40px,var(--foreground)_calc(100%-40px),transparent)] max-sm:data-[more=left]:[mask-image:linear-gradient(to_right,transparent,var(--foreground)_40px)] max-sm:data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-40px),transparent)]';
 
 /**
  * The row of small cards directly above the composer.
@@ -126,7 +127,7 @@ const SHELF_SCROLLER_CLASS =
  * When the chips do not fit with their words, every one folds to its glyph and
  * figure (`useShelfFit`), and a chip that then says too little to act on opens
  * its data first (`ShelfFoldable`). Glyphs that still do not fit scroll
- * sideways, with an arrow on each side that has more.
+ * sideways, with an arrow on each side that has more; a phone swipes instead.
  *
  * Every item is a `shelfChip` (`shelf-chip.ts`): a COUNTER for a reading, an
  * ACTION for a press, separate, with one gap between any two.
@@ -236,7 +237,9 @@ const SHELF_FADE_PX = 40;
 /**
  * That chips stand out of sight on one side of the scrolled row, in the
  * attention hue while one of them needs the user. A press scrolls to them, and
- * the arrow covers the fade, so a tap there never lands on a chip under it.
+ * the arrow covers the fade, so a press there never lands on a chip under it. A
+ * phone swipes the row and draws no arrow (user decision): only a wash over the
+ * fade while a chip needs the user, which takes no press from the chip under it.
  */
 function ShelfEdge({
   side,
@@ -246,7 +249,8 @@ function ShelfEdge({
   side: 'left' | 'right';
   needsUser: boolean;
   scroller: React.RefObject<HTMLDivElement | null>;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  const phone = useNarrowViewport();
   const left = side === 'left';
   const Glyph = left ? ChevronLeft : ChevronRight;
   const label = left ? 'Scroll the row left' : 'Scroll the row right';
@@ -261,6 +265,20 @@ function ShelfEdge({
     );
     box.scrollLeft += left ? -page : page;
   };
+  if (phone) {
+    return needsUser ? (
+      <span
+        aria-hidden="true"
+        data-slot="shelf-edge"
+        data-side={side}
+        data-needs-user=""
+        className={cn(
+          'pointer-events-none absolute top-1/2 h-[24px] w-[40px] -translate-y-1/2 from-attention/50 to-transparent',
+          left ? '-left-[3px] bg-linear-to-r' : '-right-[3px] bg-linear-to-l',
+        )}
+      />
+    ) : null;
+  }
   return (
     <button
       type="button"

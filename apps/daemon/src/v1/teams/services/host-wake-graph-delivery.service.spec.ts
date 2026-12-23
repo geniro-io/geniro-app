@@ -104,14 +104,15 @@ describe('HostWakeGraphDelivery', () => {
     expect(h.wakeConversation).toHaveBeenCalledTimes(2);
   });
 
-  it('says the wake has started once a turn takes it, not while the conversation holds it back', () => {
+  it('says the wake has started once its turn holds the conversation, not when it is only accepted', () => {
     const h = harness();
     const onStarted = vi.fn();
     h.bus.publish({ ...wake(), onStarted });
-    expect(onStarted).not.toHaveBeenCalled();
-
     h.answer('woken');
     h.endTurn();
+    expect(onStarted).not.toHaveBeenCalled();
+
+    h.wakeConversation.mock.calls.at(-1)?.[6]?.();
     expect(onStarted).toHaveBeenCalledTimes(1);
 
     const owed = harness();

@@ -28305,6 +28305,55 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     ).toContain('image/png');
   });
 
+  it('sends the pictures of an answer into the turn the answer opens, never ahead of it', async () => {
+    const { service, claude, sessions } = questionSetup();
+    const wakes = new HostWakeBus();
+    new HostWakeGraphDelivery(wakes, service, sessions).onModuleInit();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'asked');
+    await drain();
+
+    wakes.publish({
+      key: 'card:q-1',
+      owner: {
+        runId: run.id,
+        memberId: 'a',
+        conversationId: null,
+        caller: 'a',
+        target: 'team',
+      },
+      prompt: 'the left one',
+      row: {
+        severity: 'info',
+        message: 'Told the agent your answer',
+        woke: true,
+      },
+      note: 'the left one',
+      onDelivered: () => undefined,
+      onStarted: () =>
+        void service.sendAnswerImages(run.id, [
+          { mediaType: 'image/png', data: 'AAAA' },
+        ]),
+    });
+    await drain();
+
+    expect(claude.starts.map((turn) => turn.input.prompt)).toEqual([
+      'go',
+      'the left one',
+    ]);
+    expect(claude.starts[1]!.sendUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        images: [expect.objectContaining({ mediaType: 'image/png' })],
+      }),
+    );
+  });
+
   it.each(['standing', 'going up'] as const)(
     'holds the queue’s own send back while a member’s card is %s, and lets a press or an answered card through',
     async (card) => {

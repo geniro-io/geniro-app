@@ -99,6 +99,11 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       }
       this.held.set(key, merged);
     };
+    const started = (): void => {
+      for (const wake of wakes) {
+        wake.onStarted?.();
+      }
+    };
     const woke = this.executor.wakeConversation(
       runId,
       caller,
@@ -106,6 +111,7 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       row,
       handedBack,
       'host',
+      started,
     );
     if (woke === 'busy') {
       return;
@@ -120,17 +126,16 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       void this.executor
         .continueAsHost(runId, pressed.owner.memberId, prompt, { ...row })
         .then((continued) => {
-          if (!continued) {
-            this.inFlight.delete(key);
-            this.owe(wakes);
+          if (continued) {
+            started();
+            return;
           }
+          this.inFlight.delete(key);
+          this.owe(wakes);
         });
       return;
     }
     this.inFlight.set(key, wakes);
-    for (const wake of wakes) {
-      wake.onStarted?.();
-    }
   }
 
   /** The wakes' last attempt, which settles them: a boot never sends them again. */

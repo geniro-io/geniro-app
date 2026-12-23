@@ -1303,7 +1303,7 @@ export function McpSection({
         className,
       )}>
       {searchable ? (
-        <span className="flex flex-col gap-[6px] px-[6px] pt-[2px]">
+        <span className="flex flex-col gap-[6px] px-[6px] pt-[2px] max-sm:gap-[8px]">
           <SearchField
             query={search}
             label="Search MCP servers"

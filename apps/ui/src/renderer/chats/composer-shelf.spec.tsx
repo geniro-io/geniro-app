@@ -1511,6 +1511,33 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(left).toBe(0);
   });
 
+  it('brings a chip the keyboard focuses out from under an arrow, but not one a press focuses', () => {
+    const el = mount(
+      <ComposerShelf>
+        <UnarchiveChip onUnarchive={() => undefined} />
+      </ComposerShelf>,
+    );
+    const chip = trigger(el, 'unarchive-chip');
+    const reveal = vi.fn();
+    chip.scrollIntoView = reveal;
+
+    act(() => {
+      document.dispatchEvent(new Event('pointerdown'));
+      chip.focus();
+      chip.blur();
+    });
+    expect(reveal).not.toHaveBeenCalled();
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+      chip.focus();
+    });
+    expect(reveal).toHaveBeenCalledWith({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  });
+
   const workflow = (id: string): WorkflowEntry => ({
     type: 'workflow',
     id,

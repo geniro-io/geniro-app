@@ -30,6 +30,7 @@ import { DiffFigures } from '../components/diff-figures';
 import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
+import { pointerWasLastInput } from '../components/ui/last-input';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -169,6 +170,15 @@ export function ComposerShelf({
           <div
             ref={scroller}
             data-slot="shelf-scroller"
+            // Focusing scrolls a chip into the box, not out from under an arrow.
+            onFocus={(event) => {
+              if (!pointerWasLastInput()) {
+                event.target.scrollIntoView?.({
+                  block: 'nearest',
+                  inline: 'nearest',
+                });
+              }
+            }}
             data-more={
               left && right
                 ? 'both'

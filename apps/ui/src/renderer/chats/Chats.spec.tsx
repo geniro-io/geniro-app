@@ -30516,10 +30516,10 @@ describe('Chats — the Needs your decision strip', () => {
     await post.accept();
 
     expectAsked(container, 'Check the phone too.');
-    const [first, second] = api.sendChatMessage.mock.calls.map(
-      ([call]) => call.sendMessageDto.clientMessageId,
+    const [first, second] = api.sendChatMessage.mock.calls;
+    expect(second![0].sendMessageDto.clientMessageId).toBe(
+      first![0].sendMessageDto.clientMessageId,
     );
-    expect(second).toBe(first);
   });
 
   it('keeps the request while the reply only waits in the queue, and drops it when the queue sends it', async () => {

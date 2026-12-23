@@ -23,6 +23,11 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 - The daemon runs with `GENIRO_STAND=1`: it continues or wakes no run after a stop, the autopilot starts no card, no schedule fires by itself, no monitor is restored, and every run of a database it did not create is read-only. `--no-stand-mode` drops that, to check what a real profile does; the agent CLIs stay stubbed there too, or continued runs, the autopilot and schedules would start real agents by themselves.
 - Headless by default: no window, no Dock icon, no focus taken, yet the page paints and answers every `cdp.mjs` command. A packaged app (`--app`) ignores headless and never passes `GENIRO_STAND` to its daemon.
 
+## Dictation
+
+- `GENIRO_FAKE_MICROPHONE=<file.wav>%noloop` before `boot.mjs` plays a 16-bit PCM WAV as the microphone each time a recording starts; `denied` is macOS refusing it. Without it a stand is refused too: it never asks macOS for the user's own microphone.
+- `node scripts/fetch-search-model.mjs --model speech --serve` serves the speech model from this Mac; boot with the `GENIRO_SPEECH_MODEL_URL` it prints and press Download in the app.
+
 ## The paired phone
 
 - It needs a stand booted with `--remote-access` and `--built` or `--app`: a dev stand's gateway answers the phone page 403.

@@ -317,7 +317,7 @@ export function DictationRow({
   );
 }
 
-/** Ends the recording and puts its words into the field; it never sends. */
+/** Ends the recording and leaves its words in the field; it never sends. */
 export function DictationInsertButton({
   phase,
   className,
@@ -337,8 +337,8 @@ export function DictationInsertButton({
         'text-primary-foreground aria-disabled:bg-accent aria-disabled:text-hint aria-disabled:opacity-100',
         className,
       )}
-      aria-label="Insert text (Enter)"
-      title="Insert text (Enter)"
+      aria-label="Finish dictation (Enter)"
+      title="Finish dictation (Enter)"
       aria-disabled={waits}
       onMouseDown={keepFocus}
       onClick={(event) => {
@@ -378,7 +378,8 @@ const NOTICE_SENTENCES: Record<DictationNotice, string> = {
   'not-started':
     'The microphone couldn’t be started. Try another one in Settings.',
   'no-speech': 'No speech heard. Check the microphone and try again.',
-  failed: 'Couldn’t turn the recording into text. The recording is kept.',
+  failed:
+    'Couldn’t finish the text. The recording is kept; discarding it leaves the message as it is.',
   lost: 'The microphone disconnected. Everything you said before that is in the message.',
   full: `A recording ends after ${DICTATION_MAX_SECONDS / 60} minutes. Everything you said is in the message.`,
 };
@@ -409,7 +410,7 @@ export function DictationAlert({
     'no-speech': [again('Try again')],
     failed: [
       ['Retry', () => dictation.retry(key)],
-      ['Discard', () => dictation.dismiss(key)],
+      ['Discard recording', () => dictation.dismiss(key)],
     ],
     lost: [again('Dictate again')],
     full: [again('Dictate again')],

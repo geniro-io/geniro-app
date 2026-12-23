@@ -12,7 +12,6 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
 import { Row, RowText } from '../components/ui/row';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { joinSpoken } from '../dictation/dictation';
 import { isComposerSendKey } from './composer-keys';
 import { MessageComposer } from './message-composer';
 import { QueuedStrip, QueueSummary } from './queued-strip';
@@ -110,12 +109,15 @@ export function CallMessagePanel({
       mounted.current = false;
     };
   }, []);
-  const appendDictation = useLatestCallback((spoken: string): boolean => {
-    if (mounted.current) {
-      setText((typed) => joinSpoken(typed, spoken));
-    }
-    return mounted.current;
-  }, []);
+  const rewriteDraft = useLatestCallback(
+    (change: (typed: string) => string): boolean => {
+      if (mounted.current) {
+        setText(change(text));
+      }
+      return mounted.current;
+    },
+    [],
+  );
   const runId = channel?.runId ?? null;
   const target = useMemo(
     (): CallTarget | null =>
@@ -271,7 +273,7 @@ export function CallMessagePanel({
         }
         dictation={{
           key: `call:${target.runId}:${callId}`,
-          append: appendDictation,
+          rewrite: rewriteDraft,
         }}
         textareaProps={{
           ref: field,

@@ -50,7 +50,7 @@ export function useComposerDictation(
   const available =
     place !== undefined && !isRemoteRuntime() && settings.mode !== 'off';
   const key = place?.key ?? null;
-  const append = place?.append;
+  const rewrite = place?.rewrite;
   const thread = place?.thread === true;
   const phase = useLiveValueFact(dictation.state, ({ active }) =>
     key !== null && active?.key === key ? active.phase : null,
@@ -67,17 +67,18 @@ export function useComposerDictation(
     ({ offer }) => offer !== null && offer === key,
   );
 
-  useEffect(() => {
-    if (!available || key === null || append === undefined) {
+  // Before paint: words still being written must never meet another draft in this field.
+  useLayoutEffect(() => {
+    if (!available || key === null || rewrite === undefined) {
       return;
     }
     return dictation.register({
-      place: { key, append },
+      place: { key, rewrite },
       root: () => root.current,
       field: () => fieldIn(root.current),
       thread,
     });
-  }, [available, key, append, thread, root]);
+  }, [available, key, rewrite, thread, root]);
 
   // The pressed control leaves with its row and would drop focus to the page.
   const drawn = useRef({ key, phase });
@@ -126,8 +127,18 @@ export function useComposerDictation(
         dictation.finish();
       }
     };
+    const onCompose = ({ type }: CompositionEvent): void => {
+      dictation.composing = type === 'compositionstart';
+    };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('compositionstart', onCompose, true);
+    window.addEventListener('compositionend', onCompose, true);
+    return () => {
+      dictation.composing = false;
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('compositionstart', onCompose, true);
+      window.removeEventListener('compositionend', onCompose, true);
+    };
   }, [phase, root]);
 
   // A notice about words "in the message" goes with the message.
@@ -137,8 +148,8 @@ export function useComposerDictation(
     }
   }, [empty, key]);
 
-  if (!available || key === null || append === undefined) {
+  if (!available || key === null || rewrite === undefined) {
     return null;
   }
-  return { place: { key, append }, phase, elsewhere, notice, offered };
+  return { place: { key, rewrite }, phase, elsewhere, notice, offered };
 }

@@ -38,6 +38,10 @@ process.on('message', ({ id, op, ...request }) => {
     process.send({ id, ok: false, error: 'out of memory' });
     return;
   }
+  if (op === 'partial') {
+    reply(id, { settled: request.words.join(' '), settledSamples: 8, tail: '' });
+    return;
+  }
   const answer = {
     outcome: 'text',
     text: JSON.stringify({

@@ -16,6 +16,7 @@ import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
   SpeechConfigAckDto,
   SpeechConfigDto,
+  SpeechPartialDto,
   SpeechStatusDto,
   SpeechTranscriptionDto,
   TranscribeSpeechDto,
@@ -23,9 +24,20 @@ import {
 import { SpeechService } from '../services/speech.service';
 import type {
   SpeechConfig,
+  SpeechPartial,
   SpeechStatus,
   SpeechTranscription,
 } from '../speech.types';
+
+function goneAway(reply: FastifyReply): AbortSignal {
+  const controller = new AbortController();
+  reply.raw.once('close', () => {
+    if (!reply.raw.writableFinished) {
+      controller.abort();
+    }
+  });
+  return controller.signal;
+}
 
 /**
  * Dictation. Every route is the Mac's alone: a phone dictates with its own
@@ -59,6 +71,18 @@ export class SpeechController {
     this.speech.prepare();
   }
 
+  /** The words so far of a recording that goes on, sent from where the last answer settled. */
+  @Post('partials')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'transcribePartialSpeech' })
+  @ZodResponse({ status: 200, type: SpeechPartialDto })
+  partial(
+    @Body() body: TranscribeSpeechDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<SpeechPartial> {
+    return this.speech.partial(body, goneAway(reply));
+  }
+
   /** The client going away cancels the work. */
   @Post('transcriptions')
   @ApiOperation({ operationId: 'transcribeSpeech' })
@@ -67,12 +91,6 @@ export class SpeechController {
     @Body() body: TranscribeSpeechDto,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<SpeechTranscription> {
-    const controller = new AbortController();
-    reply.raw.once('close', () => {
-      if (!reply.raw.writableFinished) {
-        controller.abort();
-      }
-    });
-    return this.speech.transcribe(body, controller.signal);
+    return this.speech.transcribe(body, goneAway(reply));
   }
 }

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import {
   SpeechConfigSchema,
+  SpeechPartialSchema,
   SpeechStatusSchema,
   SpeechTranscriptionSchema,
   TranscribeSpeechSchema,
@@ -19,6 +20,8 @@ export class SpeechConfigAckDto extends createZodDto(
 export class SpeechStatusDto extends createZodDto(SpeechStatusSchema) {}
 
 export class TranscribeSpeechDto extends createZodDto(TranscribeSpeechSchema) {}
+
+export class SpeechPartialDto extends createZodDto(SpeechPartialSchema) {}
 
 export class SpeechTranscriptionDto extends createZodDto(
   SpeechTranscriptionSchema,

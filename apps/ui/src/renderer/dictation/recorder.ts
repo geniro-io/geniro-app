@@ -26,6 +26,8 @@ export interface RecorderEvents {
 }
 
 export interface Recorder {
+  /** What it heard so far, from this sample on. */
+  heardSince: (sample: number) => Int16Array;
   /** Stops the microphone and hands over everything it heard. */
   finish: () => Promise<Int16Array>;
   /** Stops the microphone and forgets what it heard. */
@@ -155,6 +157,17 @@ export const startRecorder: StartRecorder = async (microphoneId, events) => {
   }
 
   return {
+    heardSince: (sample) => {
+      let before = 0;
+      const since: Float32Array[] = [];
+      for (const block of blocks) {
+        if (before + block.length > sample) {
+          since.push(block.subarray(Math.max(0, sample - before)));
+        }
+        before += block.length;
+      }
+      return toPcm16(since);
+    },
     finish: async () => {
       ended = true;
       node.port.postMessage('stop');

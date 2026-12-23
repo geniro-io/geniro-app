@@ -1,6 +1,10 @@
 import { Dictation } from './dictation';
 import { startRecorder } from './recorder';
-import { prepareSpeech, transcribeRecording } from './transcribe';
+import {
+  hearRecording,
+  prepareSpeech,
+  transcribeRecording,
+} from './transcribe';
 import { voiceSettingsNow } from './voice-input';
 
 /** What dictation needs from the app around it, given by `DictationHost`. */
@@ -32,6 +36,7 @@ export function openVoiceSettings(): void {
 export const dictation = new Dictation({
   startRecorder,
   transcribe: transcribeRecording,
+  hear: hearRecording,
   prepare: prepareSpeech,
   askAccess: () => window.geniro.askMicrophoneAccess(),
   settings: voiceSettingsNow,

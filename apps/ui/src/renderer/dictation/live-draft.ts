@@ -1,0 +1,177 @@
+interface Span {
+  start: number;
+  end: number;
+}
+
+/** What turned one text into another: `from`..`to` of the old one became `text`. */
+export interface TextChange {
+  from: number;
+  to: number;
+  text: string;
+}
+
+/** The smallest single change between two texts; `caret` says which of equal characters the user typed. */
+export function changeBetween(
+  before: string,
+  after: string,
+  caret = after.length,
+): TextChange {
+  const shorter = Math.min(before.length, after.length);
+  let tail = 0;
+  while (
+    tail < shorter &&
+    tail < after.length - caret &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
+    tail += 1;
+  }
+  let from = 0;
+  while (from < shorter - tail && before[from] === after[from]) {
+    from += 1;
+  }
+  while (
+    tail < shorter - from &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
+    tail += 1;
+  }
+  return {
+    from,
+    to: before.length - tail,
+    text: after.slice(from, after.length - tail),
+  };
+}
+
+export function applyChange(text: string, change: TextChange): string {
+  return text.slice(0, change.from) + change.text + text.slice(change.to);
+}
+
+/** Where a caret stands after a change; one at its very end goes on with it. */
+export function caretAfter(caret: number, change: TextChange): number {
+  if (caret >= change.to) {
+    return caret + change.text.length - (change.to - change.from);
+  }
+  return Math.min(caret, change.from + change.text.length);
+}
+
+/**
+ * A draft while it is dictated into: which of its characters dictation wrote,
+ * and where the next words go. What the user types is theirs: an edit inside
+ * the dictated words, or at their end, closes them, and the next words go on
+ * after it.
+ */
+export class LiveDraft {
+  /** The piece still being written. */
+  private open: Span;
+  private closed: Span[] = [];
+  private edited = false;
+
+  constructor(
+    public text: string,
+    at: number,
+  ) {
+    this.open = { start: at, end: at };
+  }
+
+  /** The user has not touched the draft since the recording began. */
+  get untouched(): boolean {
+    return !this.edited;
+  }
+
+  /** No dictated word is left in it. */
+  get empty(): boolean {
+    return [this.open, ...this.closed].every(({ start, end }) => start === end);
+  }
+
+  /** Where the open piece ends. */
+  get end(): number {
+    return this.open.end;
+  }
+
+  /** Takes over what the draft holds now. True when that closed the open piece. */
+  sync(text: string, caret?: number): boolean {
+    if (text === this.text) {
+      return false;
+    }
+    const change = changeBetween(this.text, text, caret);
+    const { open } = this;
+    this.text = text;
+    this.edited = true;
+    const grown = change.text.length - (change.to - change.from);
+    const typedAtEnd = change.from === open.end && change.text !== '';
+    if (change.from >= open.end && !typedAtEnd) {
+      this.closed = shifted(this.closed, change, grown);
+      return false;
+    }
+    if (change.to <= open.start && !typedAtEnd) {
+      this.closed = shifted(this.closed, change, grown);
+      this.open = { start: open.start + grown, end: open.end + grown };
+      return false;
+    }
+    this.closed = shifted([...this.closed, open], change, grown);
+    const at = Math.max(open.end + grown, change.from + change.text.length);
+    this.open = { start: at, end: at };
+    return true;
+  }
+
+  /** Leaves the words written so far as they are; the next ones go after them. */
+  close(): void {
+    this.edited = true;
+    this.closed.push(this.open);
+    this.open = { start: this.open.end, end: this.open.end };
+  }
+
+  /** What writing these words into the open piece changes. */
+  changeFor(words: readonly string[]): TextChange {
+    const { start, end } = this.open;
+    const before = this.text.slice(0, start);
+    const after = this.text.slice(end);
+    const spoken =
+      words.length === 0
+        ? ''
+        : `${before === '' || /\s$/.test(before) ? '' : ' '}${words.join(' ')}${
+            after === '' || /^\s/.test(after) ? '' : ' '
+          }`;
+    return changeBetween(this.text, before + spoken + after);
+  }
+
+  write(words: readonly string[]): void {
+    const change = this.changeFor(words);
+    const length = this.text.length;
+    this.text = applyChange(this.text, change);
+    this.open.end += this.text.length - length;
+  }
+
+  /** Takes every dictated word out and leaves what the user typed. */
+  clear(): void {
+    for (const { start, end } of [this.open, ...this.closed].sort(
+      (a, b) => b.start - a.start,
+    )) {
+      this.text = this.text.slice(0, start) + this.text.slice(end);
+    }
+    this.closed = [];
+    this.open = { start: 0, end: 0 };
+  }
+}
+
+function shifted(
+  spans: readonly Span[],
+  { from, to, text }: TextChange,
+  grown: number,
+): Span[] {
+  return spans.flatMap(({ start, end }) => {
+    if (end <= from) {
+      return [{ start, end }];
+    }
+    if (start >= to) {
+      return [{ start: start + grown, end: end + grown }];
+    }
+    return [
+      { start, end: Math.max(start, from) },
+      {
+        start: from + text.length,
+        end: Math.max(from, end - (to - from)) + text.length,
+      },
+    ].filter((span) => span.end > span.start);
+  });
+}

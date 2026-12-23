@@ -5,7 +5,7 @@ export const VOICE_SETTINGS = defineSettings('voice', {
   voiceInput: {
     label: 'Voice input',
     description: 'Adds a microphone to the message field.',
-    hint: 'You speak, and the words appear where the caret stands. Nothing is sent until you send it. Speech is turned into text on this Mac: the sound never leaves it and is not saved.',
+    hint: 'The words appear where the caret stands while you speak. Nothing is sent until you send it. Speech is turned into text on this Mac: the sound never leaves it and is not saved.',
     desktopOnly: true,
   },
   model: {
@@ -38,7 +38,7 @@ export const VOICE_SETTINGS = defineSettings('voice', {
   shortcut: {
     label: 'Shortcut',
     description: 'Press to start and stop, or hold to talk.',
-    hint: 'Works in the message field with the caret, or in the open thread’s field. Esc cancels the recording, Enter inserts the text.',
+    hint: 'Works in the message field with the caret, or in the open thread’s field. Enter finishes the recording and leaves its words, Esc takes them out again.',
     desktopOnly: true,
   },
   otherDictation: {

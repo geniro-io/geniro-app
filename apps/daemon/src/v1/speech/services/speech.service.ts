@@ -13,9 +13,11 @@ import {
   SPEECH_WORD_MAX_CHARS,
   SPEECH_WORDS_MAX,
   type SpeechConfig,
+  type SpeechPartial,
   type SpeechStatus,
   type SpeechTranscription,
   type SpeechWorkerRequest,
+  type SpeechWorkerResults,
   type TranscribeSpeech,
   transcribeTimeoutMs,
 } from '../speech.types';
@@ -37,6 +39,13 @@ function usableWords(words: readonly string[]): string[] {
     .slice(0, SPEECH_WORDS_MAX);
 }
 
+interface Current {
+  op: 'transcribe' | 'partial';
+  controller: AbortController;
+  settled: Promise<void>;
+  modelDir: string;
+}
+
 /**
  * Dictation: hands one recording at a time to the speech child. The log takes
  * the length, the size, the time and the number of characters, never the sound
@@ -46,11 +55,7 @@ function usableWords(words: readonly string[]): string[] {
 export class SpeechService {
   private readonly logger = new Logger(SpeechService.name);
   private config: SpeechConfig = { enabled: false, modelDir: null };
-  private current: {
-    signal: AbortSignal;
-    settled: Promise<void>;
-    modelDir: string;
-  } | null = null;
+  private current: Current | null = null;
 
   constructor(private readonly process: SpeechProcessService) {}
 
@@ -88,10 +93,7 @@ export class SpeechService {
       return;
     }
     this.process
-      .request(
-        { op: 'load', modelDir },
-        SPEECH_LOAD_TIMEOUT_MS,
-      )
+      .request({ op: 'load', modelDir }, SPEECH_LOAD_TIMEOUT_MS)
       .catch((err: unknown) => {
         this.logger.warn(
           `the speech model could not be loaded ahead: ${messageOf(err)}`,
@@ -99,10 +101,39 @@ export class SpeechService {
       });
   }
 
+  /** The words of a finished recording. It takes the place of a partial still being heard. */
   async transcribe(
-    { pcm, language, words }: TranscribeSpeech,
+    speech: TranscribeSpeech,
     signal: AbortSignal,
   ): Promise<SpeechTranscription> {
+    if (this.current?.op === 'partial') {
+      this.current.controller.abort();
+    }
+    return this.hear('transcribe', speech, signal, (result, measured) => {
+      this.logger.log(
+        `transcribed ${measured}: ${result.outcome}, ${result.text.length} characters`,
+      );
+    });
+  }
+
+  /** The words so far of a recording that goes on. Busy, it refuses: the next one hears the same sound. */
+  partial(
+    speech: TranscribeSpeech,
+    signal: AbortSignal,
+  ): Promise<SpeechPartial> {
+    return this.hear('partial', speech, signal, (result, measured) => {
+      this.logger.debug(
+        `heard ${measured}: ${result.settled.length} characters settled, ${result.tail.length} open`,
+      );
+    });
+  }
+
+  private async hear<Op extends Current['op']>(
+    op: Op,
+    { pcm, language, words }: TranscribeSpeech,
+    signal: AbortSignal,
+    done: (result: SpeechWorkerResults[Op], measured: string) => void,
+  ): Promise<SpeechWorkerResults[Op]> {
     const modelDir = this.readyModelDir();
     const samples = Buffer.from(pcm, 'base64');
     if (samples.byteLength > SPEECH_MAX_PCM_BYTES) {
@@ -116,7 +147,7 @@ export class SpeechService {
         'the recording is not 16-bit sound',
       );
     }
-    if (this.current?.signal.aborted === true) {
+    if (this.current?.controller.signal.aborted === true) {
       await this.current.settled;
     }
     if (this.current !== null) {
@@ -127,19 +158,26 @@ export class SpeechService {
     }
     const seconds = samples.byteLength / 2 / SPEECH_SAMPLE_RATE;
     const startedAt = Date.now();
-    const work = this.run(
+    const controller = new AbortController();
+    const leave = (): void => controller.abort();
+    if (signal.aborted) {
+      leave();
+    }
+    signal.addEventListener('abort', leave, { once: true });
+    const work = this.run<Op>(
       {
-        op: 'transcribe',
+        op,
         modelDir,
         pcm: samples,
         language: language === 'auto' ? null : language,
         words: usableWords(words),
-      },
+      } as Extract<SpeechWorkerRequest, { op: Op }>,
       transcribeTimeoutMs(seconds),
-      signal,
+      controller.signal,
     );
-    const current = {
-      signal,
+    const current: Current = {
+      op,
+      controller,
       modelDir,
       settled: work.then(
         () => undefined,
@@ -150,25 +188,25 @@ export class SpeechService {
     const measured = `${seconds.toFixed(1)} s, ${samples.byteLength} bytes`;
     try {
       const result = await work;
-      this.logger.log(
-        `transcribed ${measured} in ${Date.now() - startedAt} ms: ${result.outcome}, ${result.text.length} characters`,
-      );
+      done(result, `${measured} in ${Date.now() - startedAt} ms`);
       return result;
     } catch (err) {
       const spent = `after ${Date.now() - startedAt} ms`;
-      if (signal.aborted) {
-        this.logger.log(`transcribing ${measured} was cancelled ${spent}`);
+      if (controller.signal.aborted) {
+        const said = `${op} of ${measured} was cancelled ${spent}`;
+        this.logger[op === 'partial' ? 'debug' : 'log'](said);
         throw new BaseException('SPEECH_CANCELLED', 499, {
           description: 'the recording was cancelled',
         });
       }
       this.logger.warn(
-        `transcribing ${measured} failed ${spent}: ${messageOf(err)}`,
+        `${op} of ${measured} failed ${spent}: ${messageOf(err)}`,
       );
       throw new BaseException('SPEECH_FAILED', 503, {
         description: 'the recording could not be turned into text',
       });
     } finally {
+      signal.removeEventListener('abort', leave);
       if (this.current === current) {
         this.current = null;
         if (this.config.modelDir !== modelDir) {
@@ -178,11 +216,11 @@ export class SpeechService {
     }
   }
 
-  private async run(
-    request: Extract<SpeechWorkerRequest, { op: 'transcribe' }>,
+  private async run<Op extends Current['op']>(
+    request: Extract<SpeechWorkerRequest, { op: Op }>,
     timeoutMs: number,
     signal: AbortSignal,
-  ): Promise<SpeechTranscription> {
+  ): Promise<SpeechWorkerResults[Op]> {
     const cancel = (): void => {
       if (this.process.alive) {
         this.process
@@ -193,7 +231,7 @@ export class SpeechService {
     signal.addEventListener('abort', cancel, { once: true });
     try {
       signal.throwIfAborted();
-      return await this.process.request(request, timeoutMs);
+      return await this.process.request<Op>(request, timeoutMs);
     } catch (err) {
       if (err instanceof SpeechUnavailableError) {
         this.process.stop();

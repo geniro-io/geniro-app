@@ -15,7 +15,11 @@ async function folderOf(...names: string[]): Promise<string> {
 }
 
 it('finds the files of a model this build does not pin', async () => {
-  const dir = await folderOf('ready.json', 'parrot-Q8.gguf', 'some-vad-v9.gguf');
+  const dir = await folderOf(
+    'ready.json',
+    'parrot-Q8.gguf',
+    'some-vad-v9.gguf',
+  );
   expect(await modelFiles(dir)).toEqual({
     vad: join(dir, 'some-vad-v9.gguf'),
     model: join(dir, 'parrot-Q8.gguf'),

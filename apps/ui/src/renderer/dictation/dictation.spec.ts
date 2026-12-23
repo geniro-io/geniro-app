@@ -14,8 +14,9 @@ import {
   Dictation,
   type DictationDeps,
   type DictationField,
+  HEAR_EVERY_MS,
+  HEAR_TOO_SLOW_MS,
   HOLD_MS,
-  joinSpoken,
 } from './dictation';
 import {
   type Recorder,
@@ -37,6 +38,7 @@ class FakeMicrophone {
     ): Promise<Recorder> => {
       this.events = events;
       return {
+        heardSince: (sample) => new Int16Array([sample]),
         finish: async () => this.pcm,
         discard: () => {
           this.discarded += 1;
@@ -60,6 +62,16 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
+const heard = (
+  settled: string,
+  tail: string,
+  settledSamples = 0,
+): { settled: string; tail: string; settledSamples: number } => ({
+  settled,
+  tail,
+  settledSamples,
+});
+
 let microphone: FakeMicrophone;
 let deps: {
   [K in keyof DictationDeps]: Mock<DictationDeps[K]>;
@@ -72,21 +84,28 @@ function fieldFor(
   thread = false,
 ): DictationField & {
   area: HTMLTextAreaElement;
-  append: ReturnType<typeof vi.fn>;
+  rewrite: Mock<(change: (text: string) => string) => boolean>;
+  /** The draft as it is kept while its field is not on screen. */
+  draft: { text: string };
 } {
   const root = document.createElement('div');
   const area = document.createElement('textarea');
   area.value = text;
   root.append(area);
   document.body.append(root);
-  const append = vi.fn(() => true);
+  const draft = { text };
+  const rewrite = vi.fn((change: (text: string) => string) => {
+    draft.text = change(draft.text);
+    return true;
+  });
   return {
-    place: { key, append },
+    place: { key, rewrite },
     root: () => root,
     field: () => area,
     thread,
     area,
-    append,
+    rewrite,
+    draft,
   };
 }
 
@@ -103,6 +122,7 @@ beforeEach(() => {
   deps = {
     startRecorder: microphone.start,
     transcribe: vi.fn(async () => SPOKEN),
+    hear: vi.fn(async () => heard('', '')),
     prepare: vi.fn(async () => undefined),
     askAccess: vi.fn(async () => 'granted' as const),
     settings: vi.fn(() => DEFAULT_VOICE_INPUT),
@@ -144,7 +164,7 @@ describe('a dictation', () => {
     await settle();
 
     expect(field.area.value).toBe('Сначала сделай commit потом push');
-    expect(field.append).not.toHaveBeenCalled();
+    expect(field.rewrite).not.toHaveBeenCalled();
     expect(phase()).toBeNull();
     expect(dictation.state.get().notices).toEqual({});
   });
@@ -160,7 +180,7 @@ describe('a dictation', () => {
     expect(field.area.value).toBe('сделай commit push');
   });
 
-  it('adds to the draft, leaving focus alone, when the user went on to another field', async () => {
+  it('writes into the draft, leaving focus alone, when the user went on to another field', async () => {
     const field = fieldFor('a');
     dictation.register(field);
     const search = document.createElement('input');
@@ -170,7 +190,7 @@ describe('a dictation', () => {
     dictation.finish();
     await settle();
     expect(document.activeElement).toBe(search);
-    expect(field.append).toHaveBeenCalledWith(SPOKEN);
+    expect(field.area.value).toBe(SPOKEN);
   });
 
   it('makes one recording at a time: a second press ends the first and starts none', async () => {
@@ -206,7 +226,7 @@ describe('a dictation', () => {
     answer.resolve(SPOKEN);
     await settle();
     expect(field.area.value).toBe('draft');
-    expect(field.append).not.toHaveBeenCalled();
+    expect(field.rewrite).not.toHaveBeenCalled();
     expect(phase()).toBeNull();
   });
 
@@ -254,7 +274,7 @@ describe('where the words go when the field left the screen', () => {
     dictation.register(other);
     microphone.events!.onLevel(0.5, 1);
     await settle();
-    expect(field.append).toHaveBeenCalledWith(SPOKEN);
+    expect(field.draft.text).toBe(SPOKEN);
     expect(other.area.value).toBe('');
     expect(deps.onHomeless).not.toHaveBeenCalled();
   });
@@ -262,7 +282,7 @@ describe('where the words go when the field left the screen', () => {
   it('shows the words when the draft is gone too', async () => {
     const field = fieldFor('call');
     const leave = dictation.register(field);
-    field.append.mockReturnValue(false);
+    field.rewrite.mockReturnValue(false);
     await dictation.start(field.place);
     dictation.finish();
     leave();
@@ -320,7 +340,7 @@ describe('what goes wrong', () => {
   it('writes a retried recording into its field drawn again since', async () => {
     const field = fieldFor('a');
     const leave = dictation.register(field);
-    field.append.mockReturnValue(false);
+    field.rewrite.mockReturnValue(false);
     deps.transcribe.mockRejectedValueOnce(new Error('daemon gone'));
     await dictation.start(field.place);
     dictation.finish();
@@ -469,13 +489,192 @@ describe('the field the shortcut writes into', () => {
   });
 });
 
-describe('joinSpoken', () => {
+describe('while the recording goes on', () => {
+  let now = 0;
+  let field: ReturnType<typeof fieldFor>;
+
+  const start = async (text = '', caret = text.length): Promise<void> => {
+    field = fieldFor('a', text);
+    dictation.register(field);
+    field.area.focus();
+    field.area.setSelectionRange(caret, caret);
+    await dictation.start(field.place);
+  };
+  const says = async (
+    ...answers: ReturnType<typeof heard>[]
+  ): Promise<void> => {
+    for (const answer of answers) {
+      deps.hear.mockResolvedValueOnce(answer);
+      now += 10_000;
+      microphone.events!.onLevel(0.5, 2);
+      await settle();
+    }
+  };
+  const types = (at: number, text: string, to = at): void => {
+    field.area.setRangeText(text, at, to, 'end');
+  };
+
+  beforeEach(() => {
+    now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows the words where the caret was, and the last text takes their place', async () => {
+    await start('Сначала потом push', 7);
+    await says(heard('', 'сделай'), heard('', 'сделай кометы'));
+    expect(field.area.value).toBe('Сначала сделай кометы потом push');
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe('Сначала сделай commit потом push');
+    expect(phase()).toBeNull();
+  });
+
+  it('hears again only what is not settled, and the last text keeps what is', async () => {
+    await start();
+    await says(heard('Первое. ', 'втор', 100), heard('', 'второе'));
+    expect(deps.hear.mock.calls.map(([pcm]) => pcm[0])).toEqual([0, 100]);
+    microphone.pcm = new Int16Array(120);
+    deps.transcribe.mockResolvedValue('второе.');
+    dictation.finish();
+    await settle();
+    expect(deps.transcribe.mock.calls[0]![0]).toHaveLength(20);
+    expect(field.area.value).toBe('Первое. второе.');
+  });
+
+  it('Escape gives the draft back exactly', async () => {
+    await start('a  b', 2);
+    await says(heard('one', 'two'));
+    expect(field.area.value).toBe('a one two b');
+    dictation.cancel();
+    expect(field.area.value).toBe('a  b');
+  });
+
+  it('Escape leaves what the user typed among the words', async () => {
+    await start('draft');
+    await says(heard('one two', ''));
+    types(field.area.value.indexOf(' two'), ' MINE');
+    await says(heard('three', ''));
+    types(0, 'NEW ');
+    dictation.cancel();
+    expect(field.area.value).toBe('NEW draft MINE');
+  });
+
+  it('leaves words the user corrected alone and goes on after them', async () => {
+    await start();
+    await says(heard('', 'сделай кометы'));
+    types(7, 'commit', 13);
+    await says(heard('', 'сделай кометы и push'));
+    expect(field.area.value).toBe('сделай commit и push');
+    deps.transcribe.mockResolvedValue('Сделай кометы и пуш.');
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe('сделай commit и пуш.');
+  });
+
+  it('goes on after what the user typed at the end of the words', async () => {
+    await start();
+    await says(heard('one', ''));
+    types(3, ' typed');
+    await says(heard('two', ''));
+    expect(field.area.value).toBe('one typed two');
+  });
+
+  it('keeps the caret where the user put it', async () => {
+    await start('draft text', 0);
+    await says(heard('one', ''));
+    field.area.setSelectionRange(8, 8);
+    await says(heard('two', ''));
+    expect(field.area.value).toBe('one two draft text');
+    expect(field.area.selectionStart).toBe(12);
+  });
+
+  it('hears one stretch at a time and skips what a busy Mac cannot keep up with', async () => {
+    await start();
+    const slow = deferred<ReturnType<typeof heard>>();
+    deps.hear.mockReturnValueOnce(slow.promise);
+    microphone.events!.onLevel(0.5, 2);
+    now = 2_000;
+    microphone.events!.onLevel(0.5, 4);
+    expect(deps.hear).toHaveBeenCalledTimes(1);
+    slow.resolve(heard('', 'one'));
+    await settle();
+    microphone.events!.onLevel(0.5, 4);
+    expect(deps.hear).toHaveBeenCalledTimes(1);
+    now = 4_000 + HEAR_EVERY_MS;
+    microphone.events!.onLevel(0.5, 5);
+    expect(deps.hear).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
-    ['', 'a', 'a'],
-    ['x', 'a', 'x a'],
-    ['x ', 'a', 'x a'],
-    ['x\n', 'a', 'x\na'],
-  ])('%j + %j', (text, spoken, joined) => {
-    expect(joinSpoken(text, spoken)).toBe(joined);
+    [
+      'too slow',
+      async () => {
+        now += HEAR_TOO_SLOW_MS + 1;
+        return heard('', '');
+      },
+      2,
+    ],
+    [
+      'refused',
+      async () => {
+        throw new Error('busy');
+      },
+      1,
+    ],
+  ] as const)(
+    'writes at the end only once hearing is %s',
+    async (_why, answer, times) => {
+      await start();
+      deps.hear.mockImplementation(answer);
+      for (let i = 0; i < 4; i += 1) {
+        now += 20_000;
+        microphone.events!.onLevel(0.5, 2);
+        await settle();
+      }
+      expect(deps.hear).toHaveBeenCalledTimes(times);
+      dictation.finish();
+      await settle();
+      expect(field.area.value).toBe(SPOKEN);
+    },
+  );
+
+  it('a Retry writes over the words already there, not after them', async () => {
+    await start('draft');
+    await says(heard('one', 'too', 1));
+    deps.transcribe.mockRejectedValueOnce(new Error('daemon gone'));
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe('draft one too');
+    deps.transcribe.mockResolvedValue('two.');
+    dictation.retry('a');
+    await settle();
+    expect(field.area.value).toBe('draft one two.');
+  });
+
+  it('a field that leaves the screen gets the last text over the first in its draft', async () => {
+    field = fieldFor('a', 'draft');
+    const leave = dictation.register(field);
+    await dictation.start(field.place);
+    await says(heard('one', 'too', 1));
+    field.draft.text = field.area.value;
+    leave();
+    deps.transcribe.mockResolvedValue('two.');
+    microphone.events!.onLevel(0.5, 3);
+    await settle();
+    expect(field.draft.text).toBe('draft one two.');
+  });
+
+  it('writes nothing while an input method is in the middle of a word', async () => {
+    await start();
+    dictation.composing = true;
+    await says(heard('one', ''));
+    expect(field.area.value).toBe('');
+    dictation.composing = false;
+    await says(heard('two', ''));
+    expect(field.area.value).toBe('one two');
   });
 });

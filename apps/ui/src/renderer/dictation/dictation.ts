@@ -3,6 +3,9 @@ import type {
   VoiceInputSettings,
 } from '../../shared/contracts';
 import { createLiveValue, type LiveValue } from '../components/live-value';
+import { FieldWriter } from './field-writer';
+import { LiveDraft } from './live-draft';
+import { type HeardLive, LiveWords, wordsOf } from './live-words';
 import {
   type Recorder,
   type RecorderFailure,
@@ -15,12 +18,18 @@ export const HOLD_MS = 300;
 
 export const LEVEL_BARS = 33;
 
+/** Speech is heard while it goes on at most this often, and never for more than half of the time. */
+export const HEAR_EVERY_MS = 600;
+const HEAR_FROM_SECONDS = 1;
+/** A Mac that takes this long twice in a row is too slow: the text comes when the recording ends. */
+export const HEAR_TOO_SLOW_MS = 3_000;
+
 /** A field dictation can write into, and the draft behind it. */
 export interface DictationPlace {
   /** Names the draft, so a recording comes back to where it began. */
   key: string;
-  /** Adds the words to the draft while its field is not on screen; false when the draft is gone. */
-  append: (spoken: string) => boolean;
+  /** Changes the draft while its field is not on screen; false when the draft is gone. */
+  rewrite: (change: (text: string) => string) => boolean;
 }
 
 export interface DictationField {
@@ -56,6 +65,12 @@ export interface DictationDeps {
     settings: VoiceInputSettings,
     cancelled: AbortSignal,
   ) => Promise<string | null>;
+  /** The words so far, and how many samples the next hearing leaves out. */
+  hear: (
+    pcm: Int16Array,
+    settings: VoiceInputSettings,
+    cancelled: AbortSignal,
+  ) => Promise<HeardLive & { settledSamples: number }>;
   prepare: () => Promise<void>;
   askAccess: () => Promise<MicrophoneAccess>;
   settings: () => VoiceInputSettings;
@@ -65,14 +80,46 @@ export interface DictationDeps {
   onUnseenFailure: (key: string) => void;
 }
 
+/** What a recording wrote into its draft so far. */
+interface Written {
+  draft: LiveDraft;
+  writer: FieldWriter;
+  /** How many fixed words lie before the piece still being written. */
+  closed: number;
+}
+
+interface Hearing {
+  /** Not before this, on `performance.now()`'s clock. */
+  next: number;
+  slow: number;
+  running: AbortController | null;
+}
+
+/** What the hearings of a recording settled, and what they showed. */
+interface Heard {
+  /** The sample the next hearing starts at. */
+  from: number;
+  /** The speech before it, each stretch heard whole. */
+  settled: string[];
+  words: LiveWords;
+}
+
 interface Run {
   place: DictationPlace;
   controller: AbortController;
   recorder: Recorder | null;
+  /** Null when speech is not heard while it goes on: the text comes at the end. */
+  hearing: Hearing | null;
+  heard: Heard;
+  written: Written | null;
+  retried: boolean;
 }
 
 interface KeptRecording {
   place: DictationPlace;
+  heard: Heard;
+  written: Written | null;
+  /** What no hearing settled. */
   pcm: Int16Array;
   after: 'lost' | 'full' | null;
 }
@@ -82,35 +129,29 @@ const SILENT: DictationMeter = {
   seconds: 0,
 };
 
-/** Spoken words after what is there already, with one space between. */
-export function joinSpoken(text: string, spoken: string): string {
-  return text === '' || /\s$/.test(text)
-    ? `${text}${spoken}`
-    : `${text} ${spoken}`;
-}
-
-function typeAtCaret(target: DictationField, spoken: string): boolean {
-  const field = target.field();
+/** The field to write into, focused unless the user is somewhere else on the screen. */
+function writable(target: DictationField | null): HTMLTextAreaElement | null {
+  const field = target?.field() ?? null;
   if (field === null || field.disabled) {
-    return false;
+    return null;
   }
   const focused = document.activeElement;
-  if (focused !== field) {
-    if (
-      focused !== null &&
-      focused !== document.body &&
-      target.root()?.contains(focused) !== true
-    ) {
-      return false;
-    }
+  if (
+    focused === null ||
+    focused === document.body ||
+    (focused !== field && target?.root()?.contains(focused) === true)
+  ) {
     field.focus();
   }
-  const before = field.value.slice(0, field.selectionStart);
-  const after = field.value.slice(field.selectionEnd);
-  const words = `${joinSpoken(before, spoken).slice(before.length)}${
-    after === '' || /^\s/.test(after) ? '' : ' '
-  }`;
-  return document.execCommand('insertText', false, words);
+  return field;
+}
+
+function writtenInto(text: string, caret: number): Written {
+  return {
+    draft: new LiveDraft(text, caret),
+    writer: new FieldWriter(text),
+    closed: 0,
+  };
 }
 
 /**
@@ -128,6 +169,8 @@ export class Dictation {
   readonly meter: LiveValue<DictationMeter> = createLiveValue(SILENT);
 
   private run: Run | null = null;
+  /** An input method is in the middle of a word, which a write would cut off. */
+  composing = false;
   private pressedAt: number | null = null;
   private readonly fields = new Set<DictationField>();
   private readonly kept = new Map<string, KeptRecording>();
@@ -187,6 +230,10 @@ export class Dictation {
       place,
       controller: new AbortController(),
       recorder: null,
+      hearing: null,
+      heard: { from: 0, settled: [], words: new LiveWords() },
+      written: null,
+      retried: false,
     };
     this.run = run;
     this.meter.set(SILENT);
@@ -213,6 +260,11 @@ export class Dictation {
         return;
       }
       run.recorder = recorder;
+      const field = this.shownAt(place)?.field() ?? null;
+      if (field !== null) {
+        run.written = writtenInto(field.value, field.selectionEnd);
+      }
+      run.hearing = { next: 0, slow: 0, running: null };
       this.show(run, 'recording', null);
     } catch (err) {
       this.end(
@@ -234,7 +286,10 @@ export class Dictation {
       return;
     }
     this.show(run, 'transcribing', null);
-    void run.recorder.finish().then((pcm) => this.transcribe(run, pcm, after));
+    run.hearing?.running?.abort();
+    void run.recorder
+      .finish()
+      .then((pcm) => this.transcribe(run, pcm.subarray(run.heard.from), after));
   }
 
   cancel(): void {
@@ -242,7 +297,11 @@ export class Dictation {
     this.pressedAt = null;
     if (run !== null) {
       run.controller.abort();
+      run.hearing?.running?.abort();
       run.recorder?.discard();
+      if (!run.retried) {
+        this.takeBack(run);
+      }
       this.end(run, this.kept.has(run.place.key) ? 'failed' : null);
     }
   }
@@ -256,6 +315,10 @@ export class Dictation {
       place: this.shownAt(kept.place)?.place ?? kept.place,
       controller: new AbortController(),
       recorder: null,
+      hearing: null,
+      heard: kept.heard,
+      written: kept.written,
+      retried: true,
     };
     this.run = run;
     this.show(run, 'transcribing', null);
@@ -297,9 +360,9 @@ export class Dictation {
     after: KeptRecording['after'],
   ): Promise<void> {
     const { place } = run;
-    let spoken: string | null;
+    let last: string | null;
     try {
-      spoken =
+      last =
         pcm.length === 0
           ? null
           : await this.deps.transcribe(
@@ -309,7 +372,8 @@ export class Dictation {
             );
     } catch {
       if (this.run === run) {
-        this.kept.set(place.key, { place, pcm, after });
+        const { heard, written } = run;
+        this.kept.set(place.key, { place, heard, written, pcm, after });
         this.end(run, 'failed');
         if (this.shownAt(place) === null) {
           this.deps.onUnseenFailure(place.key);
@@ -321,14 +385,13 @@ export class Dictation {
       return;
     }
     this.kept.delete(place.key);
-    if (spoken === null) {
+    const spoken = [...run.heard.settled, last ?? ''].join(' ').trim();
+    if (spoken === '') {
+      this.takeBack(run);
       this.end(run, after === 'lost' ? 'no-microphone' : 'no-speech');
       return;
     }
-    const field = this.shownAt(place);
-    const written =
-      (field !== null && typeAtCaret(field, spoken)) ||
-      (field?.place ?? place).append(spoken);
+    const written = this.writeLast(run, spoken);
     this.end(run, written ? after : null);
     if (!written) {
       this.deps.onHomeless(spoken);
@@ -345,16 +408,135 @@ export class Dictation {
     }));
     if (this.shownAt(run.place) === null) {
       this.finish();
+      return;
+    }
+    this.follow(run);
+    const { hearing } = run;
+    if (
+      hearing !== null &&
+      hearing.running === null &&
+      seconds >= HEAR_FROM_SECONDS &&
+      performance.now() >= hearing.next
+    ) {
+      void this.hear(run, hearing);
     }
   }
 
+  /** Hears the speech since the last pause once more, and writes what it is now. One at a time: a slow Mac hears less often. */
+  private async hear(run: Run, hearing: Hearing): Promise<void> {
+    const running = new AbortController();
+    const startedAt = performance.now();
+    hearing.running = running;
+    try {
+      const heard = await this.deps.hear(
+        run.recorder!.heardSince(run.heard.from),
+        this.deps.settings(),
+        running.signal,
+      );
+      if (running.signal.aborted || this.run !== run) {
+        return;
+      }
+      const now = performance.now();
+      run.heard.from += heard.settledSamples;
+      run.heard.settled.push(heard.settled);
+      run.heard.words.hear(heard);
+      hearing.next = Math.max(startedAt + HEAR_EVERY_MS, 2 * now - startedAt);
+      hearing.slow = now - startedAt > HEAR_TOO_SLOW_MS ? hearing.slow + 1 : 0;
+      if (hearing.slow > 1) {
+        run.hearing = null;
+      }
+      this.writePartial(run);
+    } catch {
+      run.hearing = null;
+    } finally {
+      hearing.running = null;
+    }
+  }
+
+  private writePartial(run: Run): void {
+    const { words } = run.heard;
+    const field = writable(this.shownAt(run.place));
+    const { written } = run;
+    if (field === null || written === null || this.composing) {
+      return;
+    }
+    this.follow(run);
+    const { draft } = written;
+    const spoken = (): string[] =>
+      [...words.fixedWords, ...words.looseWords].slice(written.closed);
+    const { from, to } = draft.changeFor(spoken());
+    const { selectionStart, selectionEnd } = field;
+    if (selectionStart < to && selectionEnd > from) {
+      draft.close();
+      written.closed = words.fixedWords.length;
+    }
+    draft.write(spoken());
+    written.writer.write(field, draft.text);
+  }
+
+  /** Takes over what the user did to the draft since the last write. */
+  private follow(run: Run): void {
+    const field = this.shownAt(run.place)?.field() ?? null;
+    if (field !== null) {
+      this.sync(run, field.value, field.selectionEnd);
+    }
+  }
+
+  private sync(
+    { written, heard: { words } }: Run,
+    text: string,
+    caret?: number,
+  ): void {
+    if (written?.draft.sync(text, caret) === true) {
+      words.fix();
+      written.closed = words.fixedWords.length;
+    }
+  }
+
+  /** The final text takes the place of every partial the user left alone. */
+  private writeLast(run: Run, spoken: string): boolean {
+    return this.settle(run, (written) => {
+      const { draft } = written;
+      const closed = run.retried && draft.empty ? 0 : written.closed;
+      draft.write(
+        closed === 0 ? wordsOf(spoken) : run.heard.words.after(closed, spoken),
+      );
+    });
+  }
+
+  /** Takes every dictated word out of the draft; what the user typed stays. */
+  private takeBack(run: Run): void {
+    if (run.written?.draft.empty === false) {
+      this.settle(run, ({ draft }) => draft.clear());
+    }
+  }
+
+  private settle(run: Run, change: (written: Written) => void): boolean {
+    const target = this.shownAt(run.place);
+    const field = writable(target);
+    if (field !== null) {
+      run.written ??= writtenInto(field.value, field.selectionEnd);
+      this.follow(run);
+      change(run.written);
+      const { draft, writer } = run.written;
+      writer.finish(field, draft.text, draft.untouched);
+      return true;
+    }
+    return (target?.place ?? run.place).rewrite((text) => {
+      run.written ??= writtenInto(text, text.length);
+      this.sync(run, text);
+      change(run.written);
+      return run.written.draft.text;
+    });
+  }
+
   /** The field of this draft on screen: the very one the place came from when it is still there, else one drawn again since. */
-  private shownAt({ key, append }: DictationPlace): DictationField | null {
+  private shownAt({ key, rewrite }: DictationPlace): DictationField | null {
     const shown = [...this.fields].filter(
       (field) => field.place.key === key && this.isShown(field),
     );
     return (
-      shown.find((field) => field.place.append === append) ?? shown[0] ?? null
+      shown.find((field) => field.place.rewrite === rewrite) ?? shown[0] ?? null
     );
   }
 

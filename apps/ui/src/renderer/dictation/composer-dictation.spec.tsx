@@ -37,6 +37,7 @@ vi.mock('./recorder', async (importOriginal) => ({
 vi.mock('./transcribe', () => ({
   prepareSpeech: () => Promise.resolve(),
   transcribeRecording: fakes.transcribe,
+  hearRecording: () => Promise.reject(new Error('not in this spec')),
 }));
 
 (
@@ -58,8 +59,8 @@ function Field({
   const [text, setText] = useState('');
   const [dictated] = useState(() => ({
     key: id,
-    append: (spoken: string) => {
-      setText((now) => `${now}${spoken}`);
+    rewrite: (change: (now: string) => string) => {
+      setText(change);
       return true;
     },
     thread,
@@ -164,6 +165,7 @@ beforeEach(() => {
     async (_microphoneId: string | null, events: RecorderEvents) => {
       fakes.events = events;
       return {
+        heardSince: () => new Int16Array([1]),
         finish: async () => new Int16Array([1]),
         discard: () => undefined,
       };

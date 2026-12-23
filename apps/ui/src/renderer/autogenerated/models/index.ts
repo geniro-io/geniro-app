@@ -23740,6 +23740,31 @@ export interface SpeechConfigDto {
 /**
  * 
  * @export
+ * @interface SpeechPartialDto
+ */
+export interface SpeechPartialDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechPartialDto
+     */
+    settled: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechPartialDto
+     */
+    settledSamples: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechPartialDto
+     */
+    tail: string;
+}
+/**
+ * 
+ * @export
  * @interface SpeechStatusDto
  */
 export interface SpeechStatusDto {

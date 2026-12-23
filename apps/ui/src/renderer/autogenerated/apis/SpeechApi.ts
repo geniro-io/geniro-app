@@ -17,6 +17,7 @@ import * as runtime from '../runtime';
 import type {
   SpeechConfigAckDto,
   SpeechConfigDto,
+  SpeechPartialDto,
   SpeechStatusDto,
   SpeechTranscriptionDto,
   TranscribeSpeechDto,
@@ -24,6 +25,10 @@ import type {
 
 export interface SpeechApiSetSpeechConfigRequest {
     speechConfigDto: SpeechConfigDto;
+}
+
+export interface SpeechApiTranscribePartialSpeechRequest {
+    transcribeSpeechDto: TranscribeSpeechDto;
 }
 
 export interface SpeechApiTranscribeSpeechRequest {
@@ -152,6 +157,53 @@ export class SpeechApi extends runtime.BaseAPI {
      */
     async setSpeechConfig(requestParameters: SpeechApiSetSpeechConfigRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechConfigAckDto> {
         const response = await this.setSpeechConfigRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async transcribePartialSpeechRaw(requestParameters: SpeechApiTranscribePartialSpeechRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SpeechPartialDto>> {
+        if (requestParameters['transcribeSpeechDto'] == null) {
+            throw new runtime.RequiredError(
+                'transcribeSpeechDto',
+                'Required parameter "transcribeSpeechDto" was null or undefined when calling transcribePartialSpeech().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/speech/partials`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['transcribeSpeechDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async transcribePartialSpeech(requestParameters: SpeechApiTranscribePartialSpeechRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpeechPartialDto> {
+        const response = await this.transcribePartialSpeechRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

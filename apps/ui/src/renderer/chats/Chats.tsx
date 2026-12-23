@@ -119,7 +119,6 @@ import {
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
-import { joinSpoken } from '../dictation/dictation';
 import { openResolvedTarget as openResolvedHandoff } from '../handoff-open';
 import {
   useLessonsFiledNotifications,
@@ -1596,13 +1595,13 @@ export function Chats({
     };
   }, []);
   /** Dictated words for a thread that is not on screen go into its draft; a deleted thread has none. */
-  const appendDictation = useLatestCallback(
-    (owner: string, spoken: string): boolean => {
+  const rewriteDraft = useLatestCallback(
+    (owner: string, change: (text: string) => string): boolean => {
       if (!mountedRef.current) {
         return false;
       }
       if (owner === composerOwnerRef.current) {
-        setInput((text) => joinSpoken(text, spoken));
+        setInput(change(composerText.get()));
         return true;
       }
       if (
@@ -1613,7 +1612,7 @@ export function Chats({
       }
       const draft = draftsRef.current.get(owner);
       draftsRef.current.set(owner, {
-        text: joinSpoken(draft?.text ?? '', spoken),
+        text: change(draft?.text ?? ''),
         images: draft?.images ?? [],
       });
       return true;
@@ -13153,10 +13152,11 @@ export function Chats({
   const composerDictation = useMemo(
     () => ({
       key: `${dictationScope}:${composerBox}`,
-      append: (spoken: string) => appendDictation(composerBox, spoken),
+      rewrite: (change: (text: string) => string) =>
+        rewriteDraft(composerBox, change),
       thread: true,
     }),
-    [dictationScope, composerBox, appendDictation],
+    [dictationScope, composerBox, rewriteDraft],
   );
   const sendPending = pendingSends.boxes.has(composerBox);
   const shownSendFailure =

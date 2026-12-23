@@ -8,18 +8,20 @@ paths:
 ---
 # Dictation
 
-The window records 16 kHz mono, posts it to `POST /v1/speech/transcriptions` on the loopback daemon, and writes the words into the message field. Recognition runs on this Mac only (user decision): no cloud engine and no eleventh kind of network call.
+The window records 16 kHz mono. While it records it posts what is not settled yet to `POST /v1/speech/partials` on the loopback daemon and writes the words so far into the message field; at the end it posts the rest to `POST /v1/speech/transcriptions`. Recognition runs on this Mac only (user decision): no cloud engine and no eleventh kind of network call.
 
 ## The speech child
 
 - `transcribe-cpp` loads ONLY in the child (`worker/transcriber.ts`, the one file that knows it), never in the daemon: a native crash ends only the child. It ships ESM alone, and swc's CommonJS turns a written `import()` into `require`, so the worker reaches the real one; `speech-worker.boot.spec.ts` and `build-mac.mjs` start the compiled worker to prove it loads.
 - `SpeechProcessService` owns the one child on the embedding child's terms (`utils/resident-worker.ts`): detached with `buildChildEnv`, journaled, outside `ProcessRegistry`, closed when idle, on shutdown and from the pidfile and instance-lock hooks.
-- One transcription at a time. A caller that goes away cancels it.
+- One recording is read at a time. A caller that goes away cancels it, a finished recording takes the place of a partial, and a partial that finds the child busy is refused, never queued.
 
 ## Never invent text
 
 - Whisper writes subtitles' endings over silence. Silero VAD runs first, and with no speech Whisper never starts: the answer is `no-speech`.
-- Whisper is given the speech VAD found and no long pause, cut at pauses into chunks of at most 28 s (`worker/speech-chunks.ts`): over a whole recording with pauses in it, it invented phrases and dropped real ones. Measure on recordings with long pauses before changing this.
+- Whisper is given the speech VAD found and no long pause, in chunks cut at pauses (`worker/speech-chunks.ts`): over a whole recording it invented phrases and dropped real ones. Measure on long recordings with pauses, hesitations and both languages before changing a number there.
+- Whisper reads a chunk in one language and drops, or translates, what is said in another: whole sentences were lost (81 and 109 wrong words of 474 and 350 on two mixed recordings). With the language on Auto, `Transcriber.hearChunk` therefore asks each phrase its language and parts the chunk where it changes. Cutting at every pause instead loses nothing either, but turns hesitation into scraps ("И ещё" became "E isso?").
+- Partials and the finished recording are cut by the same function, so every way to the text gives the same one: live, a slow Mac, Retry, the time limit, a field that left the screen.
 
 ## Never keep or log the sound or the words
 
@@ -35,12 +37,20 @@ The window records 16 kHz mono, posts it to `POST /v1/speech/transcriptions` on 
 - A new model comes with the app version that pins it, so with the `transcribe-cpp` that reads it. Before raising `transcribe-cpp` or changing the manifest, check that the new library still loads the model pinned before: people run it until they press Update.
 - An older app version on a newer model offers its own pinned one the same way, as "new".
 
+## Text while speaking
+
+- A partial hears the chunk still going on and answers what is `settled` (chunks that are over, each heard whole one last time) and the open `tail`. The window keeps the settled texts and sends the sound from `settledSamples` on. A word cut off by the end of the sound is left out: Whisper makes it up.
+- `LiveWords`: a word two hearings in a row agree on stays as it is while the recording goes on. The last text is the settled chunks plus the rest, and replaces the words once at the end (trade-off, user decision): it sets punctuation and a few words better.
+- `LiveDraft` tells the dictated characters from the user's. An edit inside the dictated words, or at their end, closes them: they are the user's from then on, later words go on after them, and the last text leaves them alone. Escape takes out only what was dictated.
+- `FieldWriter` writes with the browser's editing commands, so the undo history stays whole; at the end the partials are undone and the text written as one step. A field without the focus gets its value set: never take the focus from another field. Nothing is written while an input method composes.
+- Hearing takes at most half of the time. Two hearings in a row over 3 s, or a failed one, end it for this recording, and the text comes when it stops.
+
 ## The window's side
 
 - Every `/v1/speech` route is desktop only, and so is the button (`isRemoteRuntime`): a page over plain http has no microphone.
-- `Dictation` (`dictation/dictation.ts`) is the window's one recording and lives outside the components. Its words go to the draft it began in: at the caret when that field is on screen, appended when it is not, into a notice with Copy when the draft is gone (a member's message box holds its draft only while it is drawn). A failed recording is kept until Retry or Discard, and cancelling a Retry keeps it. A field's key names its draft and stays the same when the field is drawn again.
+- `Dictation` (`dictation/dictation.ts`) is the window's one recording and lives outside the components. Its words go to the draft it began in, where the caret stood, through the field while it is on screen and through the draft's `rewrite` when it is not, into a notice with Copy when the draft is gone (a member's message box holds its draft only while it is drawn). A failed recording is kept until Retry or Discard, and cancelling a Retry keeps it. A field's key names its draft and stays the same when the field is drawn again.
 - A recording whose field leaves the screen ends and is transcribed: the microphone is never on with nothing on screen saying so.
-- Dictation never sends (user decision). While it runs, `MessageComposer` takes Escape and Enter ahead of every other handler: Escape cancels it and never stops the agent, Enter inserts, and a key held on does nothing more (`swallowHeldKey`).
+- Dictation never sends (user decision). While it runs, `MessageComposer` takes Escape and Enter ahead of every other handler: Escape cancels it and never stops the agent, Enter finishes, and a key held on does nothing more (`swallowHeldKey`).
 - macOS counts the commands agents run as part of Geniro, so a microphone grant covers them (user decision: accept and warn). `AGENTS_MICROPHONE_NOTICE` is said before macOS is asked and beside the setting; never ask for access from a place that has not said it.
 - A chosen microphone is asked for with `ideal`, so an unplugged one falls back to the system's.
 - The AudioWorklet is a file in `renderer/public/`: Vite inlines a small module as a `data:` URL, which the CSP refuses.

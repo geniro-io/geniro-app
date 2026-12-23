@@ -165,6 +165,36 @@ describe('/v1/speech', () => {
     expect(JSON.parse(next.text)).toMatchObject({ modelDir: '/models/new' });
   });
 
+  it('hears a recording that goes on, and lets the finished one take its place', async () => {
+    await ready();
+    const partial = (word: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/speech/partials',
+        payload: {
+          pcm: ONE_SECOND.toString('base64'),
+          language: 'auto',
+          words: [word],
+        },
+      });
+    expect((await partial('one')).json()).toEqual({
+      settled: 'one',
+      settledSamples: 8,
+      tail: '',
+    });
+
+    const asked = vi.spyOn(app.get(SpeechProcessService), 'request');
+    const slow = partial('slow');
+    await vi.waitFor(() => {
+      expect(asked).toHaveBeenCalled();
+    });
+    expect((await partial('two')).json()).toMatchObject({
+      code: 'SPEECH_BUSY',
+    });
+    expect((await transcribe(['last'])).statusCode).toBe(200);
+    expect((await slow).json()).toMatchObject({ code: 'SPEECH_CANCELLED' });
+  });
+
   it('runs one recording at a time; a client that goes away frees the next at once', async () => {
     await ready();
     await app.listen(0, '127.0.0.1');
@@ -205,6 +235,7 @@ describe('/v1/speech', () => {
     ['GET', '/v1/speech/status'],
     ['POST', '/v1/speech/prepare'],
     ['POST', '/v1/speech/transcriptions'],
+    ['POST', '/v1/speech/partials'],
   ] as const)('refuses %s %s from a paired device', async (method, url) => {
     const answer = await app.inject({
       method,
@@ -231,6 +262,15 @@ describe('/v1/speech', () => {
       await transcribe(['fail', secret]);
       await transcribe([secret, 'x'.repeat(80)]);
       await transcribe([secret], { pcm: Buffer.alloc(3, 1) });
+      await app.inject({
+        method: 'POST',
+        url: '/v1/speech/partials',
+        payload: {
+          pcm: ONE_SECOND.toString('base64'),
+          language: 'auto',
+          words: [secret],
+        },
+      });
     } finally {
       spies.forEach((spy) => spy.mockRestore());
     }

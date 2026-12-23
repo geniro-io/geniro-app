@@ -75,23 +75,37 @@ export const SpeechTranscriptionSchema = z.object({
 });
 export type SpeechTranscription = z.infer<typeof SpeechTranscriptionSchema>;
 
+/** What was said so far in a recording that goes on. */
+export const SpeechPartialSchema = z.object({
+  /** Speech a pause has ended: its words are final for the partials. */
+  settled: z.string(),
+  /** How much of the sent sound the next partial leaves out. */
+  settledSamples: z.number().int().nonnegative(),
+  /** Speech that may still go on, so its words may still change. */
+  tail: z.string(),
+});
+export type SpeechPartial = z.infer<typeof SpeechPartialSchema>;
+
+interface SpeechSound {
+  modelDir: string;
+  /** Int16 samples, 16 kHz mono. */
+  pcm: Uint8Array;
+  language: string | null;
+  words: string[];
+}
+
 /** One request to the speech child. */
 export type SpeechWorkerRequest =
   | { op: 'load'; modelDir: string }
-  | {
-      op: 'transcribe';
-      modelDir: string;
-      /** Int16 samples, 16 kHz mono. */
-      pcm: Uint8Array;
-      language: string | null;
-      words: string[];
-    }
+  | ({ op: 'transcribe' } & SpeechSound)
+  | ({ op: 'partial' } & SpeechSound)
   /** Aborts the transcription in hand, if any. */
   | { op: 'cancel' };
 
 export interface SpeechWorkerResults extends Record<string, unknown> {
   load: null;
   transcribe: SpeechTranscription;
+  partial: SpeechPartial;
   cancel: null;
 }
 

@@ -20,13 +20,14 @@ class SpeechWorker {
       case 'cancel':
         this.current?.abort();
         return null;
-      case 'transcribe': {
+      case 'transcribe':
+      case 'partial': {
         const controller = new AbortController();
         this.current = controller;
         try {
           const transcriber = await this.transcriber(request.modelDir);
           controller.signal.throwIfAborted();
-          return await transcriber.transcribe(
+          return await transcriber[request.op](
             request.pcm,
             request.language,
             request.words,

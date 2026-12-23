@@ -58,7 +58,7 @@ export function DictationHost({
         notice.show({
           id: 'dictation-failed',
           icon: <Mic />,
-          title: 'Couldn’t turn the recording into text',
+          title: 'Couldn’t finish the dictated text',
           detail: 'The recording is kept.',
           action: { label: 'Retry', onAction: () => dictation.retry(key) },
           durationMs: HOMELESS_NOTICE_MS,

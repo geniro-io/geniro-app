@@ -1226,8 +1226,15 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     memberId: string,
     txEm?: EntityManager,
+    window?: { after: number; through: number },
   ): Promise<WallClockRow[]> {
-    return this.wallClockRows(runId, memberId, WALL_CLOCK_ROW_KINDS, txEm);
+    return this.wallClockRows(
+      runId,
+      memberId,
+      WALL_CLOCK_ROW_KINDS,
+      txEm,
+      window,
+    );
   }
 
   /**
@@ -1239,8 +1246,15 @@ export class ItemDao extends BaseDao<Item> {
   async chatWallClockRows(
     runId: string,
     txEm?: EntityManager,
+    window?: { after: number; through: number },
   ): Promise<WallClockRow[]> {
-    return this.wallClockRows(runId, null, CHAT_WALL_CLOCK_ROW_KINDS, txEm);
+    return this.wallClockRows(
+      runId,
+      null,
+      CHAT_WALL_CLOCK_ROW_KINDS,
+      txEm,
+      window,
+    );
   }
 
   /**
@@ -1254,13 +1268,17 @@ export class ItemDao extends BaseDao<Item> {
     memberId: string | null,
     kinds: readonly ItemKind[],
     txEm?: EntityManager,
+    window?: { after: number; through: number },
   ): Promise<WallClockRow[]> {
     const plainKinds = kinds.filter(
       (kind) => kind !== 'message' && !WALL_CLOCK_CARD_KINDS.has(kind),
     );
+    const bounds = window
+      ? { seq: { $gt: window.after, $lte: window.through } }
+      : {};
     const [rows, messages, cards] = await Promise.all([
       this.getRepo(txEm).find(
-        { runId, memberId, kind: { $in: plainKinds } },
+        { runId, memberId, kind: { $in: plainKinds }, ...bounds },
         {
           orderBy: { seq: 'asc' },
           fields: ['seq', 'kind', 'memberId', 'role', 'createdAt', 'payload'],
@@ -1269,7 +1287,7 @@ export class ItemDao extends BaseDao<Item> {
       ),
       kinds.includes('message')
         ? this.getRepo(txEm).find(
-            { runId, memberId, kind: 'message', role: 'user' },
+            { runId, memberId, kind: 'message', role: 'user', ...bounds },
             {
               orderBy: { seq: 'asc' },
               fields: ['seq', 'kind', 'memberId', 'role', 'createdAt'],
@@ -1297,6 +1315,11 @@ export class ItemDao extends BaseDao<Item> {
           'kind',
           'in',
           kinds.filter((kind) => WALL_CLOCK_CARD_KINDS.has(kind)),
+        )
+        .$if(window !== undefined, (query) =>
+          query
+            .where('seq', '>', window?.after ?? -1)
+            .where('seq', '<=', window?.through ?? -1),
         )
         .orderBy('seq', 'asc')
         .execute(),

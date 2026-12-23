@@ -7,6 +7,7 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
+import { Logger } from '@nestjs/common';
 import {
   afterAll,
   beforeAll,
@@ -232,6 +233,61 @@ describe('HeldWorkSweepService (in-memory sqlite)', () => {
     expect(await ledgerHeld(first)).toBe(2 * HOUR);
     expect(await ledgerHeld(second)).toBeNull();
     expect(existsSync(markerPath)).toBe(false);
+  });
+
+  it('lets a waiting callback run between runs', async () => {
+    await new RunDao(orm.em.fork()).create({ id: 'chat-2', teamId: null });
+    await card(0.5, 2.5, 'c1');
+    await turn(3.5, 3);
+    await card(0.5, 2.5, 'c2', 'chat-2');
+    await turn(3.5, 3, 'chat-2');
+    // Time passes between runs only, so no run's own reads give way.
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const measure = heldWork.catchUpRun.bind(heldWork);
+    const ranBeforeRun: boolean[] = [];
+    let ran = false;
+    vi.spyOn(heldWork, 'catchUpRun').mockImplementation((runId, txEm) => {
+      clock += 60;
+      ranBeforeRun.push(ran);
+      setImmediate(() => {
+        ran = true;
+      });
+      return measure(runId, txEm);
+    });
+
+    await sweep.sweepAllQuietly();
+
+    expect(ranBeforeRun).toEqual([false, true]);
+  });
+
+  it('files each hold once when a launch ends in the middle and the next runs it again', async () => {
+    await new RunDao(orm.em.fork()).create({ id: 'chat-2', teamId: null });
+    await card(0.5, 2.5, 'c1');
+    const first = await turn(3.5, 3);
+    await card(0.5, 2.5, 'c2', 'chat-2');
+    const second = await turn(3.5, 3, 'chat-2');
+    await usage.recordOnce(usageRow(first));
+    await usage.recordOnce(usageRow(second, null, 'chat-2'));
+    const measure = heldWork.catchUpRun.bind(heldWork);
+    vi.spyOn(heldWork, 'catchUpRun').mockImplementationOnce(measure);
+    vi.mocked(heldWork.catchUpRun).mockImplementation(async () => {
+      throw new Error('killed');
+    });
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    await sweep.sweepAllQuietly();
+    vi.restoreAllMocks();
+
+    await sweep.sweepAllQuietly();
+
+    expect(await ledgerHeld(first)).toBe(2 * HOUR);
+    expect(await ledgerHeld(second)).toBe(2 * HOUR);
+    const run = await new RunDao(orm.em.fork()).getById(
+      'chat-2',
+      orm.em.fork(),
+    );
+    expect(run?.heldMs).toBe(2 * HOUR);
+    expect(existsSync(markerPath)).toBe(true);
   });
 
   it('does nothing on a launch once the marker holds this version', async () => {

@@ -15,6 +15,7 @@ import {
   type Settings,
 } from '../shared/contracts';
 import {
+  bootStepOf,
   consumeCrashMark,
   DAEMON_COMPACTION_MARK_NAME,
   DAEMON_CRASH_MARK_NAME,
@@ -1150,6 +1151,8 @@ export class DaemonSupervisor {
     // Chunks do not follow line boundaries, so heartbeats are read from whole
     // lines only; the echo stays chunk by chunk.
     let pending = '';
+    // A step heard again, or one already passed, is no sign the start moves.
+    let bootReached = -1;
     const heard = { failure: null as Error | null, stdout: false, stderr: '' };
     const closed = new Promise<void>((resolve) => {
       child.once('close', () => resolve());
@@ -1173,9 +1176,14 @@ export class DaemonSupervisor {
       pending = lines.pop() ?? '';
       for (const line of lines) {
         const progress = parseMigratingLine(line.trimEnd());
-        if (progress !== null && this.child === child && this.handle === null) {
+        const step = bootStepOf(line);
+        const moving = progress !== null || step > bootReached;
+        bootReached = Math.max(bootReached, step);
+        if (moving && this.child === child && this.handle === null) {
           deadline = Math.max(deadline, Date.now() + this.startTimeoutMs);
-          this.noteMigration(progress);
+          if (progress !== null) {
+            this.noteMigration(progress);
+          }
         }
       }
     });

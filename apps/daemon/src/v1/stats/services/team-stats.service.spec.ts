@@ -12,10 +12,14 @@ import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
-import { WallTurnDao } from '../../agents/dao/wall-turn.dao';
+import {
+  WallTurnDao,
+  type WallTurnRecord,
+} from '../../agents/dao/wall-turn.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ID_BATCH } from '../../agents/utils/id-batches';
 import { Goal } from '../../runs/entity/goal.entity';
+import { Item } from '../../runs/entity/item.entity';
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamChangeLogService } from '../../teams/services/team-change-log.service';
@@ -70,6 +74,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           ToolCallEvent,
           Goal,
           WallTurn,
+          Item,
           MemberAssessmentRecord,
           TeamRecommendation,
           TeamVersion,
@@ -188,6 +193,24 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     };
   }
 
+  async function measure(
+    runId: string,
+    measured: readonly WallTurnRecord[],
+  ): Promise<void> {
+    await orm.em.fork().insertMany(
+      Item,
+      measured.map(({ seq }) =>
+        Object.assign(new Item(), {
+          runId,
+          seq,
+          kind: 'turn_complete',
+          payload: '{}',
+        }),
+      ),
+    );
+    await new WallTurnDao(orm.em.fork()).record(runId, measured);
+  }
+
   const SEED_CHUNK = 500;
 
   async function insertAll<Entity extends object>(
@@ -265,7 +288,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       durationMs: null,
     });
     const untimed = nextSeq;
-    await new WallTurnDao(orm.em.fork()).record('dev-1', [
+    await measure('dev-1', [
       { seq: untimed, memberId: 'qa', ms: 60_000 },
       { seq: timed, memberId: 'lead', ms: 999_999 },
     ]);
@@ -651,9 +674,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     await teamRuns(['dev-1', 'dev-2']);
     await turn('dev-1', { costUsd: 2, durationMs: 1_000 });
     await turn('dev-1', { costUsd: null, durationMs: null });
-    await new WallTurnDao(orm.em.fork()).record('dev-1', [
-      { seq: nextSeq, memberId: 'lead', ms: 60_000 },
-    ]);
+    await measure('dev-1', [{ seq: nextSeq, memberId: 'lead', ms: 60_000 }]);
     await turn('dev-2', {
       memberId: null,
       seq: POLLED_SPEND_SEQ,

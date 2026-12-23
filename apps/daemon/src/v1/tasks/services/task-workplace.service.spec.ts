@@ -148,6 +148,31 @@ describe('TaskWorkplaceService', () => {
     expect(await service.read(card.id)).toMatchObject({ place: 'worktree' });
   });
 
+  it('works in a folder in no repository itself with the option on, a worktree left standing or not, and names who is there', async () => {
+    const plain = join(root, 'plain');
+    mkdirSync(plain);
+    const chat = await thread({ cwd: plain, title: 'Chat' });
+    await thread({ cwd: join(root, 'plain-other') });
+    const card = await cardIn({ folder: plain });
+
+    const inFolder = {
+      place: 'checkout',
+      folder: plain,
+      repository: false,
+      branch: null,
+      workingThreads: [{ runId: chat, title: 'Chat' }],
+    };
+    expect(await service.read(card.id)).toMatchObject(inFolder);
+    mkdirSync(join(worktrees, card.id));
+    expect(await service.read(card.id)).toMatchObject(inFolder);
+  });
+
+  it('leaves a missing folder to the worktree it cannot be cut from', async () => {
+    const card = await cardIn({ folder: join(root, 'gone') });
+
+    expect(await service.read(card.id)).toMatchObject({ place: 'worktree' });
+  });
+
   it('answers the attached thread for a card linked to one', async () => {
     const runId = await thread({ cwd: repo, status: 'completed' });
     const card = await cardIn(

@@ -108,7 +108,8 @@ export function RunTaskDialog({
     task !== null &&
     !task.runAttached &&
     !getsWorktree(task, { createWorktree: projectCreatesWorktree });
-  const checking = expectsCheckout && place === null && error === null;
+  const checking =
+    task !== null && !task.runAttached && place === null && error === null;
   const needsConfirm = place !== null && checkoutNeedsConfirm(place);
 
   return (

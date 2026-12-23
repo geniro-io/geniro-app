@@ -24298,7 +24298,7 @@ export interface StartSystemAnalysisDto {
  */
 export interface StartTaskRunDto {
     /**
-     * The branch the card's worktree has checked out; absent when the card's folder is in no git repository and the run works in that folder directly
+     * The branch the card's worktree has checked out; absent when the run works in the card's folder itself, or continues an attached thread
      * @type {string}
      * @memberof StartTaskRunDto
      */

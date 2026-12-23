@@ -42,12 +42,7 @@ describe('isOwnWorkFolder', () => {
   it('holds for every folder geniro makes for an agent, and a folder inside it', () => {
     const worktrees = join(data, TASK_WORKTREES_DIR_NAME);
     const kinds = [
-      taskRunFolder(
-        { id: 'task-1', folder: null },
-        project,
-        'geniro/task-1',
-        worktrees,
-      ),
+      taskRunFolder('task-1', worktrees),
       scheduleFireFolder(worktrees, 'fire-1'),
       managerFolderPath(data),
       join(data, SYSTEM_ANALYSIS_DIR_NAME),

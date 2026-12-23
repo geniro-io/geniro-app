@@ -89,6 +89,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
   beforeAll(async () => {
     folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-task-queue-')));
+    mkdirSync(join(folder, '.git'));
     orm = await MikroORM.init(
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
@@ -458,7 +459,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
     it('is not held by a finished thread, an archived one, or one in a worktree inside the folder', async () => {
       const nested = join(folder, 'nested-worktree');
-      mkdirSync(join(folder, '.git'), { recursive: true });
       mkdirSync(nested, { recursive: true });
       writeFileSync(join(nested, '.git'), 'gitdir: /nowhere\n');
       await threadIn(folder, { status: 'completed' });
@@ -506,6 +506,66 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       const queue = await service.read(projectId);
 
       expect(queue.eligible).toMatchObject([{ id: head.id, checkout: false }]);
+    });
+  });
+
+  describe('a card whose folder is in no git repository, with a worktree for each task', () => {
+    let plain: string;
+
+    beforeEach(async () => {
+      plain = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-plain-')));
+      await arm({ autopilotMaxConcurrent: 3 });
+    });
+    afterEach(() => rmSync(plain, { recursive: true, force: true }));
+
+    const plainCard = async (title: string, position: number) => {
+      const card = await addTask(title, 'todo', position);
+      card.folder = plain;
+      await em.flush();
+      return card;
+    };
+
+    it('is handed out one at a time, while cards of a git folder all go side by side', async () => {
+      const first = await plainCard('first', 0);
+      await plainCard('second', 1);
+      const git = [
+        await addTask('git one', 'todo', 2),
+        await addTask('git two', 'todo', 3),
+      ];
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.map(({ id, checkout }) => [id, checkout])).toEqual([
+        [first.id, true],
+        ...git.map(({ id }) => [id, false]),
+      ]);
+    });
+
+    it('waits for the thread working there, by name, and is handed out once it ends', async () => {
+      const run = await runDao.create({
+        status: 'running',
+        agentKind: 'claude',
+        cwd: plain,
+        title: 'Tidy the notes',
+      });
+      const second = await plainCard('second', 0);
+
+      const held = await service.read(projectId);
+
+      expect(held.eligible).toEqual([]);
+      expect(held.blocked).toEqual([
+        expect.objectContaining({
+          id: second.id,
+          kind: 'checkout',
+          reason: expect.stringContaining('"Tidy the notes" is working'),
+          retryInMs: CHECKOUT_RETRY_MS,
+        }),
+      ]);
+
+      await runDao.updateById(run.id, { status: 'completed' }, em);
+      expect(
+        (await service.read(projectId)).eligible.map(({ id }) => id),
+      ).toEqual([second.id]);
     });
   });
 

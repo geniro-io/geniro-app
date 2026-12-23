@@ -274,16 +274,13 @@ export class TaskRunsService implements OnModuleInit {
     }
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
-    if (!this.workplaces.usesCheckout(task, project)) {
-      if (input.checkout === true) {
+    const folder = task.folder ?? project.folder;
+    const inCheckout = await checkoutStateOf(folder);
+    if (!this.workplaces.usesCheckout(task, project, inCheckout)) {
+      if (input.checkout === true || input.branch === undefined) {
         throw workplaceChanged(task);
       }
-      const cwd = taskRunFolder(
-        task,
-        project.folder,
-        input.branch,
-        this.worktreesRoot,
-      );
+      const cwd = taskRunFolder(task.id, this.worktreesRoot);
       return this.startPlaced(
         task,
         project,
@@ -296,15 +293,13 @@ export class TaskRunsService implements OnModuleInit {
     if (input.checkout !== true) {
       throw workplaceChanged(task);
     }
-    const cwd = task.folder ?? project.folder;
-    const inCheckout = await checkoutStateOf(cwd);
     return this.queued(`checkout:${inCheckout.root}`, async () => {
       await this.assertCheckoutFree(task, inCheckout, input);
       return this.startPlaced(
         task,
         project,
         target,
-        { ...input, cwd, inCheckout },
+        { ...input, cwd: folder, inCheckout },
         found,
         em,
       );

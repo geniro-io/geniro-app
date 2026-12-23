@@ -1,8 +1,8 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
-import { sql } from 'kysely';
 
+import type { Item } from '../../runs/entity/item.entity';
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import { positive } from '../utils/positive-figure';
 
@@ -22,6 +22,18 @@ interface WallTurnDatabase {
     updated_at: number;
     deleted_at: number | null;
   };
+  /** The transcript rows a turn is checked against before it is written. */
+  items: {
+    id: Item['id'];
+    run_id: Item['runId'];
+    seq: Item['seq'];
+    deleted_at: number | null;
+  };
+}
+
+/** A row of `json_each` over a batch of turns. */
+interface BatchedTurn {
+  value: WallTurnRecord;
 }
 
 /** Run ids per {@link WallTurnDao.chatSums} query. */
@@ -71,22 +83,56 @@ export class WallTurnDao extends BaseDao<WallTurn> {
     const now = Date.now();
     for (let at = 0; at < measured.length; at += RECORD_BATCH) {
       const batch = JSON.stringify(
-        measured
-          .slice(at, at + RECORD_BATCH)
-          .map(({ seq, memberId, ms }) => [seq, memberId, Math.round(ms)]),
+        measured.slice(at, at + RECORD_BATCH).map(({ seq, memberId, ms }) => ({
+          seq,
+          memberId,
+          ms: Math.round(ms),
+        })),
       );
-      await sql`
-        insert into wall_turns
-          (run_id, seq, member_id, ms, created_at, updated_at, deleted_at)
-        select ${runId}, turn.value ->> 0, turn.value ->> 1, turn.value ->> 2,
-          ${now}, ${now}, null
-        from json_each(${batch}) as turn
-        where exists (
-          select 1 from items
-          where items.run_id = ${runId} and items.seq = turn.value ->> 0
+      await db
+        .insertInto('wall_turns')
+        .columns([
+          'run_id',
+          'seq',
+          'member_id',
+          'ms',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+        ])
+        .expression((eb) =>
+          eb
+            .selectFrom(
+              eb.fn<BatchedTurn>('json_each', [eb.val(batch)]).as('turn'),
+            )
+            .select((turn) => [
+              turn.val(runId).as('run_id'),
+              turn.ref('turn.value', '->>').key('seq').as('seq'),
+              turn.ref('turn.value', '->>').key('memberId').as('member_id'),
+              turn.ref('turn.value', '->>').key('ms').as('ms'),
+              turn.val(now).as('created_at'),
+              turn.val(now).as('updated_at'),
+              turn.val(null).as('deleted_at'),
+            ])
+            .where((turn) =>
+              turn.exists(
+                turn
+                  .selectFrom('items')
+                  // `id` is in no index on `run_id`, so SQLite seeks by
+                  // `(run_id, seq)` instead of walking a covering one.
+                  .select('items.id')
+                  .where('items.run_id', '=', runId)
+                  .where('items.seq', '=', (item) =>
+                    item.ref('turn.value', '->>').key('seq'),
+                  )
+                  .where('items.deleted_at', 'is', null),
+              ),
+            ),
         )
-        on conflict (run_id, seq) do nothing
-      `.execute(db);
+        .onConflict((conflict) =>
+          conflict.columns(['run_id', 'seq']).doNothing(),
+        )
+        .execute();
     }
   }
 

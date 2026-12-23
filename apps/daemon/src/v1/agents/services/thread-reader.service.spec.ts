@@ -3121,6 +3121,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     it("times a member its CLI did not time by the wall clock, up to the run's snapshot", async () => {
       await row('wf-old', 2, 'message', { text: 'checking' }, 100, 'qa');
       await row('wf-old', 3, 'turn_complete', { usage: {} }, 100.002, 'qa');
+      await row('wf-old', 5, 'turn_complete', { usage: {} }, 100.004, 'qa');
       await wallTurns.record('wf-old', [
         { seq: 3, memberId: 'qa', ms: 90_000 },
         // Past the run's snapshot.

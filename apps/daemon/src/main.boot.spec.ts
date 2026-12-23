@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { BOOT_TIMEOUT_MS, bootDaemon } from './__tests__/boot-daemon';
 import { GENIRO_ORM_RUNTIME } from './db/sqlite.driver';
+import { BOOT_STEPS, BOOTING_LINE_PREFIX } from './utils/boot-progress';
 import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from './utils/handshake';
 import { readProcessStartTimes } from './utils/process-identity';
 import {
@@ -101,6 +102,14 @@ describe('the daemon boots and serves', () => {
     expect(info.pidStartedAtMs).toBe(
       readProcessStartTimes([info.pid]).get(info.pid),
     );
+  });
+
+  it('reports every boot step, in the order the app counts them', () => {
+    // A step printed out of order renews no start deadline in the desktop app.
+    const reported = output().matchAll(
+      new RegExp(`${BOOTING_LINE_PREFIX} ([a-z-]+)`, 'g'),
+    );
+    expect([...reported].map((match) => match[1])).toEqual([...BOOT_STEPS]);
   });
 
   it('answers its readiness probe', async () => {

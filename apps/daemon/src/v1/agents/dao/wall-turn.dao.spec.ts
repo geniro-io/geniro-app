@@ -5,6 +5,7 @@ import {
 } from '@mikro-orm/sqlite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
@@ -63,6 +64,39 @@ describe('WallTurnDao (in-memory sqlite)', () => {
 
     expect((await dao.nodeSums('run-1')).get('eng')).toBe(1_000);
     expect((await dao.nodeSums('run-2')).size).toBe(0);
+  });
+
+  it('records nothing for a turn whose transcript row is soft-deleted', async () => {
+    await orm.em.fork().insertMany(Item, [
+      Object.assign(new Item(), {
+        runId: 'run-1',
+        seq: 1,
+        kind: 'turn_complete',
+        payload: '{}',
+        deletedAt: new Date(),
+      }),
+    ]);
+
+    await dao.record('run-1', [{ seq: 1, memberId: 'eng', ms: 1_000 }]);
+
+    expect((await dao.nodeSums('run-1')).size).toBe(0);
+  });
+
+  it('looks each turn’s row up by its own seq, so a long thread stays cheap', async () => {
+    const { sent, stop } = await recordSentStatements(orm);
+    await dao.record('run-1', [{ seq: 1, memberId: null, ms: 10 }]);
+    stop();
+
+    const { sql, params } = sent.find((statement) =>
+      statement.sql.startsWith('insert into "wall_turns"'),
+    )!;
+    const plan = await orm.em
+      .getConnection()
+      .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+
+    expect(plan.map((step) => step.detail).join(' | ')).toContain(
+      'USING INDEX items_run_id_seq_index (run_id=? AND seq=?)',
+    );
   });
 
   it('records a turn once under its key and never updates it', async () => {

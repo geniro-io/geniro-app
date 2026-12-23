@@ -4732,6 +4732,8 @@ export interface AdapterConfig {
    * so the binary name is never spelled a second time.
    */
   readonly kind: AgentKind;
+  /** Whether a file found under this CLI's name is another program, which the resolver passes over. */
+  readonly isForeignBinary?: (path: string) => boolean;
   /**
    * The top-level names this adapter writes under the data folder, by what
    * they hold — read by Settings → Storage. `conversations` is what a live

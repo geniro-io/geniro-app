@@ -1671,11 +1671,19 @@ export interface CliAccount {
   plan: string | null;
 }
 
+/** A CLI's own words on why it reads as not installed, in place of the plain label. */
+export interface CliNotice {
+  label: string;
+  text: string;
+}
+
 /** Result of probing the host for a single CLI agent. */
 export interface CliDetection {
   kind: CliKind;
   /** True when the binary was located and reported a version. */
   found: boolean;
+  /** Set only while `found` is false and there is more to say than that. */
+  notice?: CliNotice;
   /** Absolute path to the resolved binary, when found. */
   path: string | null;
   /** Version string the binary reported, when found. */

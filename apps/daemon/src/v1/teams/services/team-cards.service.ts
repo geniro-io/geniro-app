@@ -162,6 +162,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           origin,
         ),
       retireForUserMessage: (runId) => this.retireMemberQuestions(runId),
+      raisingQuestion: (runId) => this.raisingMemberQuestion(runId),
     });
   }
 
@@ -814,6 +815,12 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         `team run ${runId} could not retire its members' questions: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
+  }
+
+  raisingMemberQuestion(runId: string): boolean {
+    return [...this.asking.keys()].some((claim) =>
+      claim.startsWith(`${runId}::`),
+    );
   }
 
   /** Close `requestIds` — and, with `everyListed`, every card the column still names. */

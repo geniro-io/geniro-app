@@ -154,6 +154,35 @@ describe('AgentConfigList — CLI sign-in control', () => {
     expect(onSignIn).toHaveBeenCalledWith('claude');
   });
 
+  it('shows why a CLI switched to another program reads as not installed, keeping Install', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude'),
+          det('cursor-agent', {
+            found: false,
+            path: null,
+            version: null,
+            notice: { label: 'Switched away', text: 'How to switch back.' },
+          }),
+        ]}
+        onInstall={vi.fn()}
+      />,
+    );
+
+    expect(el.textContent).toContain('Switched away');
+    expect(el.textContent).toContain('How to switch back.');
+    expect(el.textContent).not.toContain(
+      'cursor-agent is not installed on this Mac.',
+    );
+    expect(
+      [...el.querySelectorAll('button')].some(
+        (b) => b.textContent === 'Install',
+      ),
+    ).toBe(true);
+  });
+
   it('offers no sign-in for a binary that was not found', () => {
     const onSignIn = vi.fn();
     // The daemon resolves a login target from the bare CLI name and never checks

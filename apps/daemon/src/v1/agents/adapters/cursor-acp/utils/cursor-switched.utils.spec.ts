@@ -1,12 +1,20 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { isSwitchedToGrok } from './cursor-switched.utils';
+import cases from '../__tests__/grok-switch-cases.json';
+import { isSwitchRecorded, runsGrokHost } from './cursor-switched.utils';
 
-describe('isSwitchedToGrok', () => {
+// The UI runs the same cases against its own copy: `main/agents/cursor-agent.spec.ts`.
+describe('the Grok Build checks', () => {
   let dir: string;
 
   beforeEach(() => {
@@ -17,29 +25,40 @@ describe('isSwitchedToGrok', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('is true for a cursor-agent linked into Grok Build’s agent host (documented shape)', () => {
-    const host = join(dir, 'agent-host-2.0.9-macos-aarch64');
-    writeFileSync(host, '', { mode: 0o755 });
-    const link = join(dir, 'cursor-agent');
-    symlinkSync(host, link);
-    expect(isSwitchedToGrok(link)).toBe(true);
-  });
+  it.each(cases.binaries)(
+    'reads a cursor-agent linked to $file as Grok Build: $grok',
+    ({ file, grok }) => {
+      writeFileSync(join(dir, file), '', { mode: 0o755 });
+      const link = join(dir, 'link', 'cursor-agent');
+      mkdirSync(join(dir, 'link'));
+      symlinkSync(join(dir, file), link);
 
-  it('is false for a cursor-agent that is a binary of its own (documented shape)', () => {
-    const binary = join(dir, 'cursor-agent');
-    writeFileSync(binary, '', { mode: 0o755 });
-    expect(isSwitchedToGrok(binary)).toBe(false);
-  });
+      expect(runsGrokHost(link)).toBe(grok);
+      expect(runsGrokHost('cursor-agent', join(dir, 'link'))).toBe(grok);
+    },
+  );
 
-  it('looks a bare name up on PATH, as a spawn does (documented shape)', () => {
-    const host = join(dir, 'agent-host-2.0.9-macos-aarch64');
-    writeFileSync(host, '', { mode: 0o755 });
-    symlinkSync(host, join(dir, 'cursor-agent'));
-    expect(isSwitchedToGrok('cursor-agent', dir)).toBe(true);
-    expect(isSwitchedToGrok('cursor-agent', join(dir, 'empty'))).toBe(false);
-  });
+  it.each(cases.records)(
+    'reads the switch record $record as switched: $switched',
+    ({ record, switched }) => {
+      if (record !== null) {
+        writeFileSync(join(dir, 'grok-switch.json'), record);
+      }
 
-  it('is false for a path that does not exist (documented shape)', () => {
-    expect(isSwitchedToGrok(join(dir, 'cursor-agent'))).toBe(false);
-  });
+      expect(isSwitchRecorded({ CURSOR_CONFIG_DIR: dir })).toBe(switched);
+    },
+  );
+
+  it.each(cases.configDirs)(
+    'finds the record through $env',
+    ({ env, recordDir }) => {
+      mkdirSync(join(dir, recordDir), { recursive: true });
+      writeFileSync(
+        join(dir, recordDir, 'grok-switch.json'),
+        '{"schema":1,"state":"active"}',
+      );
+
+      expect(isSwitchRecorded({ HOME: '/nowhere', [env]: dir })).toBe(true);
+    },
+  );
 });

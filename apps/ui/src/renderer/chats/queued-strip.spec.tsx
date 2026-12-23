@@ -130,6 +130,7 @@ function Both({
         count={strip.messages.length}
         paused={strip.paused}
         advancing={strip.advancing}
+        awaitsAnswer={strip.awaitsAnswer}
         onTogglePause={onTogglePause}
       />
       <QueuedStrip {...strip} />
@@ -780,6 +781,63 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     expect(head.textContent).toBe('Send now');
     click(head);
     expect(onSteer).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('QueuedStrip — held behind an open question', () => {
+  it.each([true, false])(
+    'names the question as what the queue waits for, a turn running: %s',
+    (running) => {
+      const el = render(
+        <Both
+          {...base}
+          turnInFlight={running}
+          advancing={running}
+          awaitsAnswer
+          messages={[message('a', 'first'), message('b', 'second')]}
+          steerUnavailableReason={null}
+          onEdit={noop}
+          onRemove={noop}
+          onReorder={noop}
+          onSteer={noop}
+        />,
+      );
+
+      expect(
+        el.querySelector('[data-slot="queue-summary"]')?.textContent,
+      ).toContain('2 waiting for your answer');
+      expect(
+        [...el.querySelectorAll('[data-slot="queued-when"]')].map(
+          (note) => note.textContent,
+        ),
+      ).toEqual([
+        'kept — a question card is waiting for you',
+        'after the first',
+      ]);
+      expect(el.textContent).not.toContain('turn ends');
+      expect(el.textContent).not.toContain('waits for you to send it');
+    },
+  );
+
+  it('says a paused queue is held, question or not', () => {
+    const el = render(
+      <Both
+        {...base}
+        paused
+        awaitsAnswer
+        messages={[message('a', 'first')]}
+        steerUnavailableReason={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={noop}
+      />,
+    );
+
+    expect(
+      el.querySelector('[data-slot="queue-summary"]')?.textContent,
+    ).toContain('1 held');
+    expect(el.querySelector('[data-slot="queued-when"]')).toBeNull();
   });
 });
 

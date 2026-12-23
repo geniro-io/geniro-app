@@ -84,7 +84,9 @@ export function statusFor(
     // Said as what it means to the user. "not found on PATH" described the
     // lookup, and read as a configuration problem to fix by hand on a machine
     // that simply does not have the CLI — which the card can now install.
-    return { label: 'Not installed', tone: 'bad', version: null };
+    return detection?.notice
+      ? { label: detection.notice.label, tone: 'warn', version: null }
+      : { label: 'Not installed', tone: 'bad', version: null };
   }
   const version = detection.version ?? null;
   if (detection.loggedIn === false) {
@@ -338,11 +340,13 @@ function CliUpdateBand({
  */
 function CliInstallBand({
   kind,
+  notice,
   result,
   installing,
   phoneAction,
 }: {
   kind: CliKind;
+  notice: string | undefined;
   result: CliInstallResult | undefined;
   /** True while THIS row's installer is running. */
   installing: boolean;
@@ -359,7 +363,7 @@ function CliInstallBand({
             ? `Installing ${kind} — this can take a few minutes.`
             : failure
               ? 'Install failed'
-              : `${kind} is not installed on this Mac.`}
+              : (notice ?? `${kind} is not installed on this Mac.`)}
         </span>
         {failure?.reason && !installing ? (
           <span
@@ -600,7 +604,7 @@ function AgentRowGroup({
   const mark = !found
     ? isInstalling
       ? { tone: 'unknown' as const, label: 'Installing…' }
-      : { tone: 'bad' as const, label: 'Not installed' }
+      : { tone: status.tone, label: status.label }
     : signedOut || unreadable
       ? (signInsMark ?? { tone: status.tone, label: status.label })
       : isUpdating
@@ -813,6 +817,7 @@ function AgentRowGroup({
             {offerInstall ? (
               <CliInstallBand
                 kind={kind}
+                notice={detection?.notice?.text}
                 result={installResults?.[kind]}
                 installing={isInstalling}
                 phoneAction={

@@ -1,6 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { CLI_PATHS_ENV, resolveAgentBinary } from './agent-binary';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  absentAgentBinary,
+  CLI_PATHS_ENV,
+  registerForeignBinaryCheck,
+  resolveAgentBinary,
+} from './agent-binary';
 
 describe('resolveAgentBinary', () => {
   afterEach(() => {
@@ -41,5 +57,66 @@ describe('resolveAgentBinary', () => {
     expect(resolveAgentBinary('claude')).toBe('claude');
     vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ claude: 42 }));
     expect(resolveAgentBinary('claude')).toBe('claude');
+  });
+});
+
+describe('resolveAgentBinary with another program under the name', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'agent-binary-'));
+    registerForeignBinaryCheck('grok', (path) => path.includes('/foreign/'));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function binary(folder: string, name = 'grok'): string {
+    mkdirSync(join(root, folder), { recursive: true });
+    const path = join(root, folder, name);
+    writeFileSync(path, '');
+    chmodSync(path, 0o755);
+    return path;
+  }
+
+  const onPath = (...folders: string[]): void => {
+    vi.stubEnv('PATH', folders.map((folder) => join(root, folder)).join(':'));
+  };
+
+  it('reads as not installed when only the foreign program holds the name', () => {
+    binary('foreign');
+    onPath('foreign');
+
+    expect(resolveAgentBinary('grok')).toBe(absentAgentBinary('grok'));
+  });
+
+  it('runs the real CLI that sits later on PATH', () => {
+    binary('foreign');
+    const real = binary('real');
+    onPath('foreign', 'real');
+
+    expect(resolveAgentBinary('grok')).toBe(real);
+  });
+
+  it('passes a foreign override over, so a CLI installed since is found', () => {
+    const real = binary('real');
+    vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ grok: binary('foreign') }));
+    onPath('real');
+
+    expect(resolveAgentBinary('grok')).toBe(real);
+  });
+
+  it('leaves a real first binary and a real override as they were', () => {
+    binary('real');
+    onPath('real', 'foreign');
+
+    expect(resolveAgentBinary('grok')).toBe('grok');
+
+    symlinkSync(binary('real'), join(root, 'pinned'));
+    vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ grok: join(root, 'pinned') }));
+
+    expect(resolveAgentBinary('grok')).toBe(join(root, 'pinned'));
   });
 });

@@ -175,7 +175,7 @@ function harness(options?: {
     pool?: CalleePoolPlan;
     folder?: string;
     trustedFolder?: string;
-    results?: Promise<string>;
+    results?: WakeResults;
   }[];
   deferred: Deferred[];
   /** Call ids launched as WAKES, which skip the active-turn cap's queue. */
@@ -197,7 +197,7 @@ function harness(options?: {
     pool?: CalleePoolPlan;
     folder?: string;
     trustedFolder?: string;
-    results?: Promise<string>;
+    results?: WakeResults;
   }[] = [];
   const deferred: Deferred[] = [];
   const wakes: string[] = [];
@@ -8136,10 +8136,10 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
       kind: 'wake';
       prompt: string;
       note: string;
-      results: Promise<string>;
+      results: WakeResults;
     };
     expect(wake.prompt).toContain('has finished call-2. Read its result below');
-    expect(await wake.results).toContain('"text":"the research"');
+    expect(await wake.results.text).toContain('"text":"the research"');
     // Said last, after anything added to the prompt before the turn starts.
     expect(wake.note).toContain("still answering your caller's call");
     // Continued inside call-1 — no "Picked back up" call made for the Manager.
@@ -12045,7 +12045,7 @@ describe('CallBroker — a finished call’s result inside the wake', () => {
       callId: 'call-3',
       resumeSessionId: 'sess-1',
     });
-    expect(await h.launches[2]!.results).toContain('the research');
+    expect(await h.launches[2]!.results!.text).toContain('the research');
     expect(h.launches[2]!.message).not.toContain('the research');
     const opened = h.items.filter((item) => item.kind === 'call_started');
     expect(opened.at(-1)!.payload.message).toBe(h.launches[2]!.message);
@@ -12083,7 +12083,7 @@ describe('CallBroker — a finished call’s result inside the wake', () => {
 
     const again = await h.broker.holdCall('run-1', 'call-1')!;
 
-    expect(await (again as { results: Promise<string> }).results).toContain(
+    expect(await (again as { results: WakeResults }).results.text).toContain(
       'the research',
     );
     h.broker.notePromptRead('run-1', engineerIn('call-1'));
@@ -12192,7 +12192,7 @@ describe('CallBroker — a finished call’s result inside the wake', () => {
     h.broker.notePromptRead('run-1', engineerIn('call-1'));
     const release = await h.broker.holdCall('run-1', 'call-4');
     expect(release).toMatchObject({ kind: 'wake' });
-    expect(await (release as { results: Promise<string> }).results).toContain(
+    expect(await (release as { results: WakeResults }).results.text).toContain(
       'the research',
     );
     h.broker.notePromptRead('run-1', engineerIn('call-1'));
@@ -12236,8 +12236,8 @@ describe('CallBroker — a finished call’s result inside the wake', () => {
       expect(h.broker.settleStall('run-1', 'helper', 'call-1', 'resume')).toBe(
         'done',
       );
-      const [release] = resumed as { results?: Promise<string> }[];
-      expect(await release!.results).toContain('the research');
+      const [release] = resumed as { results?: WakeResults }[];
+      expect(await release!.results!.text).toContain('the research');
       expect(collections(h.items)).toEqual([]);
       h.broker.notePromptRead('run-1', engineerIn('call-1'));
       expect(collections(h.items)).toEqual(['call-2']);

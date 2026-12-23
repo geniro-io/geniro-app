@@ -978,7 +978,7 @@ function heldWake(
     kind: 'wake',
     prompt: lines.join('\n'),
     note: HELD_RESULT_NOTE,
-    ...(results === null ? {} : { results: results.text }),
+    ...(results === null ? {} : { results }),
   };
 }
 
@@ -2110,7 +2110,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         {
           ...(selected.plan !== null ? { pool: selected.plan } : {}),
           wake: args.wake === true,
-          ...(args.results !== undefined ? { results: args.results.text } : {}),
+          ...(args.results !== undefined ? { results: args.results } : {}),
           ...(folder !== null ? { folder } : {}),
           ...(args.again !== undefined
             ? { trustedFolder: args.again.trustedFolder }
@@ -4992,6 +4992,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return null;
     }
     const handed = finished.flatMap(({ reports }) => reports);
+    const carried = new Set<string>();
     let took = false;
     const giveBack = (): void => {
       for (const report of handed) {
@@ -5000,6 +5001,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
     };
     return {
+      carried,
       text: Promise.all(
         finished.map(async ({ callId, callee, reports }) => ({
           callId,
@@ -5008,8 +5010,15 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         })),
       ).then((results) => {
         const { text, left } = wakeResultsText(results);
-        for (const report of handed.filter(({ callId }) => left.has(callId))) {
-          report.inFlight = false;
+        for (const { callId, reports } of finished) {
+          if (!left.has(callId)) {
+            // Of the ones before it the envelope keeps the words alone.
+            carried.add(reports.at(-1)!.id);
+            continue;
+          }
+          for (const report of reports) {
+            report.inFlight = false;
+          }
         }
         return text;
       }),
@@ -6263,8 +6272,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       : threadEntriesOf(state, conversationId).map(([callId]) => callId);
   }
 
-  /** The ids of the settled calls whose result `caller` has read. */
-  readCallsOf(runId: string, caller: string): string[] {
+  /** The ids of the settled calls `caller` made whose result it has been given, or told how to read. */
+  toldCallsOf(runId: string, caller: string): string[] {
     return [...(this.runs.get(runId)?.threads ?? [])]
       .filter(
         ([callId, thread]) =>
@@ -6273,12 +6282,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       .map(([callId]) => callId);
   }
 
-  /** Whether `callId`'s own result is still on its way to its caller, which must not read it anywhere else first. */
+  /** Whether the next wake of its caller will still bring `callId`'s own result. */
   owesResult(runId: string, callId: string): boolean {
     const state = this.runs.get(runId);
     return (
       state !== undefined &&
-      pendingReportsOf(state, callId).some((report) => report.id === callId)
+      pendingReportsOf(state, callId).some(
+        (report) => report.id === callId && !report.told,
+      )
     );
   }
 
@@ -6869,9 +6880,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       prompt: callResumedPrompt(silentFor),
       note: CALL_RESUMED_NOTE,
       // The silent process may have died without reading them.
-      ...(call.wakingResults === null
-        ? {}
-        : { results: call.wakingResults.text }),
+      ...(call.wakingResults === null ? {} : { results: call.wakingResults }),
     };
     if (state.capability.resumeCallee?.(callId, resumed) !== true) {
       return 'not_running';

@@ -560,9 +560,9 @@ const MAX_CALL_WAKES = 10;
 /** A wake's prompt with the finished calls' results after it, when it hands any over. */
 async function withWakeResults(
   prompt: string,
-  results: Promise<string> | undefined,
+  results: WakeResults | undefined,
 ): Promise<string> {
-  return results === undefined ? prompt : `${prompt}\n\n${await results}`;
+  return results === undefined ? prompt : `${prompt}\n\n${await results.text}`;
 }
 
 /**
@@ -6672,7 +6672,7 @@ export class TeamExecutorService
     /** Calls whose stalled turn is being stopped to go on, and what they go on with. */
     const callResumes = new Map<
       string,
-      { prompt: string; note: string; results?: Promise<string> }
+      { prompt: string; note: string; results?: WakeResults }
     >();
     // The run's lead — where the seed goes, and where a follow-up goes while
     // the run is live.
@@ -10844,15 +10844,20 @@ export class TeamExecutorService
       );
     };
 
-    /** A member's own conversation for a session that lacks it, without the results still on their way to it. */
-    const ownHistory = async (memberId: string): Promise<Item[]> =>
+    /** A member's own conversation for a session that lacks it, less the results its prompt carries or its next wake will bring. */
+    const ownHistory = async (
+      memberId: string,
+      carried: ReadonlySet<string> | undefined,
+    ): Promise<Item[]> =>
       (await this.itemDao.nodePoolContextRows(runId, memberId, em)).filter(
-        (row) =>
-          row.kind !== 'call_result' ||
-          !this.callBroker.owesResult(
-            runId,
-            asString(asRecord(parseJsonColumn(row.payload))?.callId) ?? '',
-          ),
+        (row) => {
+          const callId =
+            asString(asRecord(parseJsonColumn(row.payload))?.callId) ?? '';
+          return (
+            row.kind !== 'call_result' ||
+            !(carried?.has(callId) || this.callBroker.owesResult(runId, callId))
+          );
+        },
       );
 
     /** One member turn keeps its pass slot and caller identity across attempts. */
@@ -10864,6 +10869,8 @@ export class TeamExecutorService
         images?: TurnImage[];
         trustedFolder?: string;
         onPromptTaken?: () => void;
+        /** The results `prompt` hands over, as `WakeResults` names them. */
+        carried?: ReadonlySet<string>;
       },
     ): Promise<Awaited<ReturnType<typeof beginAgentTurn>>> => {
       const sessionKey = nodeSessionKey(runId, node.id);
@@ -10908,7 +10915,7 @@ export class TeamExecutorService
           nodeSessionIds.delete(node.id);
           resumeSessions.delete(node.id);
           nodePoolExcerpts.delete(node.id);
-          const history = await ownHistory(node.id);
+          const history = await ownHistory(node.id, extras.carried);
           if (sessionId !== null || history.length > 0) {
             prompt = nodePoolHandOffPrompt(
               prompt,
@@ -11078,7 +11085,7 @@ export class TeamExecutorService
         currentPrompt = nodePoolHandOffPrompt(
           prompt,
           node.id,
-          await ownHistory(node.id),
+          await ownHistory(node.id, extras.carried),
         );
       };
       const startAttempt = async (): Promise<
@@ -11159,7 +11166,7 @@ export class TeamExecutorService
         currentPrompt = nodePoolHandOffPrompt(
           prompt,
           node.id,
-          await ownHistory(node.id),
+          await ownHistory(node.id, extras.carried),
         );
         resumeSessionId = null;
       }
@@ -11522,7 +11529,7 @@ export class TeamExecutorService
         wake: boolean;
         folder?: string;
         trustedFolder?: string;
-        results?: Promise<string>;
+        results?: WakeResults;
       },
     ): Promise<CalleeTurnOutcome> => {
       /** Whether the run, or the call's own caller, has stopped this call. */
@@ -11989,6 +11996,7 @@ export class TeamExecutorService
         let callWakes = 0;
         let monitorWakes = 0;
         let currentMessage = message;
+        let currentResults = results;
         /**
          * The HELD loop: the call waits for the calls its callee made, and is
          * continued inside itself until a turn ends with none of them
@@ -12066,9 +12074,10 @@ export class TeamExecutorService
             } else {
               callWakes += 1;
             }
+            currentResults = release.results;
             const wakePrompt = await withWakeResults(
               release.prompt,
-              release.results,
+              currentResults,
             );
             currentMessage = [
               wakePrompt,
@@ -12159,10 +12168,9 @@ export class TeamExecutorService
                 runId,
                 [
                   ...calls,
-                  ...this.callBroker.readCallsOf(
-                    runId,
-                    callerKey(callee.id, conversationId),
-                  ),
+                  ...this.callBroker
+                    .toldCallsOf(runId, callerKey(callee.id, conversationId))
+                    .filter((id) => !currentResults?.carried.has(id)),
                 ],
                 em,
               ),
@@ -12394,7 +12402,9 @@ export class TeamExecutorService
           images,
           resumeSessionId:
             nodeSessionIds.get(node.id) ?? resumeSessions.get(node.id) ?? null,
-          ...(results !== undefined ? { onPromptTaken: results.taken } : {}),
+          ...(results !== undefined
+            ? { onPromptTaken: results.taken, carried: results.carried }
+            : {}),
         }));
       } catch (err) {
         endStart(node.id);
@@ -13365,7 +13375,7 @@ export class TeamExecutorService
               ...(results === undefined
                 ? {}
                 : {
-                    ready: withWakeResults(news, results.text).then((whole) => {
+                    ready: withWakeResults(news, results).then((whole) => {
                       prompt = whole;
                     }),
                   }),

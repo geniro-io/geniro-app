@@ -1979,7 +1979,7 @@ export type CallHoldRelease =
       prompt: string;
       note: string;
       /** The finished calls' results, said after `prompt` — see {@link WakeResults}. */
-      results?: Promise<string>;
+      results?: WakeResults;
       /** Woken by its monitors' output — counted against their own budget. */
       monitor?: true;
     }
@@ -1993,6 +1993,8 @@ export type CallHoldRelease =
 export interface WakeResults {
   /** A promise: a call wakes its caller as it settles, before its envelope is made. Never waits on the write chain, never rejects. */
   text: Promise<string>;
+  /** The reports whose envelope the text holds in full, by id; known once it resolves. */
+  carried: ReadonlySet<string>;
   /** The CLI took the message. False when the run is stopping, which leaves nothing taken. */
   taken: () => boolean;
   /** The wake ended untaken, before the turn end that drains the owner and so wakes it again. */
@@ -3200,7 +3202,7 @@ export interface RunCallCapability {
       folder?: string;
       trustedFolder?: string;
       /** The finished calls' results, said after `message` — see {@link WakeResults}. */
-      results?: Promise<string>;
+      results?: WakeResults;
     },
   ): Promise<CalleeTurnOutcome>;
   /**
@@ -3328,7 +3330,7 @@ export interface RunCallCapability {
    */
   resumeCallee?(
     callId: string,
-    release: { prompt: string; note: string; results?: Promise<string> },
+    release: { prompt: string; note: string; results?: WakeResults },
   ): boolean;
   /** A callee conversation's call is now held — output waiting for it can go. */
   callHeld?(caller: string): void;

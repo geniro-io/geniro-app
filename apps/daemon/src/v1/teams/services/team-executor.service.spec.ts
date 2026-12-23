@@ -1436,6 +1436,19 @@ function completeTurn(turn: FakeTurn, finalText: string): void {
   turn.finish();
 }
 
+function hitLimit(turn: FakeTurn): void {
+  turn.emit({
+    type: 'error',
+    message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+  });
+  turn.finish();
+}
+
+const FIRST_PAGE = { artifact_id: 'first-page', title: 'Evidence', version: 1 };
+
+/** Over a third of what one wake may carry, so two results that repeat it do not both fit. */
+const SHARED_WORDS = 'the same words '.repeat(800);
+
 let dir: string;
 
 beforeAll(() => {
@@ -3598,6 +3611,7 @@ describe('TeamExecutorService', () => {
     await drain();
     const results = {
       text: Promise.resolve('REPORT ONE'),
+      carried: new Set<string>(),
       taken: vi.fn(() => true),
       returned: vi.fn(),
       busy: vi.fn(),
@@ -13355,6 +13369,72 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('keeps an earlier result, page included, in the next pool member’s history when the report its callee was woken with quotes it', async () => {
+      const { claude, cursor, callBroker, run, eng, res } =
+        await engineerDelegating(true);
+      callBroker.notePublishedArtifact(run.id, 'call-2', FIRST_PAGE);
+      completeTurn(eng, 'Research is still running.');
+      await drain();
+      completeTurn(res, 'Use the red theme.');
+      await drain();
+      const first = claude.starts[3]!;
+      first.input.onPromptTaken!();
+      await callBroker.callAgent(run.id, engIn, {
+        title: 'fonts',
+        agent: 'res',
+        message: 'now the fonts',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(first, 'Asked for the fonts too.');
+      await drain();
+      res.emitOffTurn({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: 'end_turn',
+        finalText: 'Confirmed: Use the red theme.',
+      });
+      await drain();
+      completeTurn(claude.starts[4]!, 'Use the serif font.');
+      await drain();
+      const second = claude.starts[5]!;
+      expect(second.input.prompt).toContain('Confirmed: Use the red theme.');
+      expect(second.input.prompt).not.toContain(FIRST_PAGE.artifact_id);
+      second.input.onPromptTaken!();
+      hitLimit(second);
+      await drain();
+
+      const prompt = cursor.starts[0]!.input.prompt;
+      expect(prompt.split('Confirmed: Use the red theme.')).toHaveLength(2);
+      expect(prompt).toContain(FIRST_PAGE.artifact_id);
+    });
+
+    it('keeps a result its callee’s wake only named in the next pool member’s history', async () => {
+      const { claude, cursor, callBroker, run, eng, res } =
+        await engineerDelegating(true);
+      await callBroker.callAgent(run.id, engIn, {
+        title: 'fonts',
+        agent: 'res',
+        message: 'now the fonts',
+        mode: 'async',
+      });
+      await drain();
+      callBroker.notePublishedArtifact(run.id, 'call-3', FIRST_PAGE);
+      completeTurn(res, `${SHARED_WORDS} ${'x'.repeat(12_000)}`);
+      completeTurn(claude.starts[3]!, SHARED_WORDS);
+      await drain();
+      completeTurn(eng, 'Both are out.');
+      await drain();
+      const wake = claude.starts[4]!;
+      expect(wake.input.prompt).toContain('await_agent(call_id: "call-3")');
+      wake.input.onPromptTaken!();
+      await callBroker.awaitAgent(run.id, engIn, { call_id: 'call-3' });
+      hitLimit(wake);
+      await drain();
+
+      expect(cursor.starts[0]!.input.prompt).toContain(FIRST_PAGE.artifact_id);
+    });
+
     it('hands a held call to its next pool member when its wake hits a usage limit', async () => {
       const { claude, cursor, callBroker, run, eng, res } =
         await engineerDelegating(true);
@@ -15281,6 +15361,82 @@ describe('TeamExecutorService — agent calls', () => {
       completeTurn(cursor.starts[1]!, 'done');
       await drain();
       expect(cursor.starts).toHaveLength(2);
+    });
+
+    it('keeps an earlier result, page included, in a lead’s next pool member’s history when the report it was woken with quotes it', async () => {
+      const { service, claude, cursor, callBroker } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'build it',
+      });
+      await drain();
+      await callBroker.callAgent(run.id, 'orch', {
+        title: 'review',
+        agent: 'helper',
+        message: 'review app.ts',
+        mode: 'async',
+      });
+      await drain();
+      callBroker.notePublishedArtifact(run.id, 'call-1', FIRST_PAGE);
+      completeTurn(claude.starts[0]!, 'waiting');
+      completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
+      await drain();
+      claude.starts[2]!.input.onPromptTaken!();
+      completeTurn(claude.starts[2]!, 'read');
+      await drain();
+      claude.starts[1]!.emitOffTurn({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: 'end_turn',
+        finalText: 'Confirmed: REVIEW-PASSED',
+      });
+      await drain();
+      const second = claude.starts[3]!;
+      expect(second.input.prompt).toContain('Confirmed: REVIEW-PASSED');
+      expect(second.input.prompt).not.toContain(FIRST_PAGE.artifact_id);
+      second.input.onPromptTaken!();
+      hitLimit(second);
+      await drain();
+
+      const prompt = cursor.starts[0]!.input.prompt;
+      expect(prompt.split('Confirmed: REVIEW-PASSED')).toHaveLength(2);
+      expect(prompt).toContain(FIRST_PAGE.artifact_id);
+    });
+
+    it('keeps a result a lead’s wake only named in its next pool member’s history', async () => {
+      const { service, claude, cursor, callBroker } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'build it',
+      });
+      await drain();
+      for (const title of ['review', 'tests']) {
+        await callBroker.callAgent(run.id, 'orch', {
+          title,
+          agent: 'helper',
+          message: title,
+          mode: 'async',
+        });
+        await drain();
+      }
+      callBroker.notePublishedArtifact(run.id, 'call-2', FIRST_PAGE);
+      completeTurn(claude.starts[1]!, `${SHARED_WORDS} ${'x'.repeat(12_000)}`);
+      completeTurn(claude.starts[2]!, SHARED_WORDS);
+      await drain();
+      completeTurn(claude.starts[0]!, 'waiting');
+      await drain();
+      const wake = claude.starts[3]!;
+      expect(wake.input.prompt).toContain('await_agent(call_id: "call-2")');
+      wake.input.onPromptTaken!();
+      await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-2' });
+      hitLimit(wake);
+      await drain();
+
+      expect(cursor.starts[0]!.input.prompt).toContain(FIRST_PAGE.artifact_id);
     });
 
     it('hands a trigger-fed root to its backup after a limit, keeping its calls and transcript', async () => {

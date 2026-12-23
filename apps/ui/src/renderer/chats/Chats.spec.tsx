@@ -18234,6 +18234,38 @@ describe('Chats sidebar list', () => {
     expect(rowAction(container, 'Archive My chat')).not.toBeNull();
   });
 
+  it('reads a run by id twice at most while the list keeps being asked again, and lets the press finish', async () => {
+    let reads = 0;
+    const { client, fireReconnect } = makeClient();
+    api.listChats.mockImplementation(
+      (params?: { runId?: string }): Promise<ChatRun[]> => {
+        if (params?.runId === undefined) {
+          return Promise.resolve([settledRun]);
+        }
+        reads += 1;
+        // Each read is overtaken by another listing, then the stream stops so
+        // that an unbounded repeat ends the test rather than hanging it.
+        return Promise.resolve().then(() => {
+          if (reads < 20) {
+            fireReconnect();
+          }
+          return [archivedRun];
+        });
+      },
+    );
+    api.archiveChat.mockImplementation(() => {
+      fireReconnect();
+      return Promise.resolve(archivedRun);
+    });
+    const container = await mount(client);
+
+    await archiveRow(container);
+
+    expect(reads).toBe(2);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+  });
+
   it('stays on the archived shelf when another device archived the thread again before the Unarchive answer arrived', async () => {
     api.listChats.mockImplementation(
       (params?: { scope?: string }): Promise<ChatRun[]> =>

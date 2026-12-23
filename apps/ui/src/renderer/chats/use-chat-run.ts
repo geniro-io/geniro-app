@@ -2354,7 +2354,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * announces and the notification rules still reach it.
    */
   const takeInRun = useLatestCallback(
-    async (runId: string): Promise<ChatRun | undefined> => {
+    async (runId: string, repeats = 1): Promise<ChatRun | undefined> => {
       if (pinnedRef.current !== null) {
         return undefined;
       }
@@ -2365,9 +2365,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           if (read === undefined || deletedRunIdsRef.current.has(runId)) {
             return undefined;
           }
-          // A list asked for after this read is the newer word on the run.
+          // A list asked for after this read is the newer word on the run: read
+          // once more, and past that leave it to the list, which may be asked
+          // again without end.
           if (listAskedAtRef.current > askedAfter) {
-            return takeInRun(runId);
+            return repeats > 0 ? takeInRun(runId, repeats - 1) : undefined;
           }
           const row = filedAsNow(read, askedAfter);
           takenInRef.current.set(runId, refreshGenerationRef.current);

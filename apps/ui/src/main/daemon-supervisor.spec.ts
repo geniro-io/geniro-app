@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
   mkdtempSync,
@@ -51,7 +52,9 @@ import {
   defaultCheckBusy,
   defaultCheckHealth,
   defaultCheckIdentity,
+  defaultReadStartTime,
   SYSTEM_LOCALE_ENV,
+  TASKPOLICY_PATH,
 } from './daemon-supervisor';
 
 class FakeChild extends EventEmitter {
@@ -103,7 +106,7 @@ function info(overrides: Partial<DaemonInfo> = {}): DaemonInfo {
 interface Harness {
   supervisor: DaemonSupervisor;
   child: FakeChild;
-  spawned: { env?: NodeJS.ProcessEnv; args: string[] }[];
+  spawned: { command: string; env?: NodeJS.ProcessEnv; args: string[] }[];
   kills: { pid: number; signal: NodeJS.Signals }[];
   removed: string[];
   /** Each stop cause recorded, with how many signals the child had seen by then. */
@@ -135,7 +138,7 @@ function harness(opts: {
 }): Harness {
   let pidfile = opts.pidfile;
   const child = new FakeChild();
-  const spawned: { env?: NodeJS.ProcessEnv; args: string[] }[] = [];
+  const spawned: Harness['spawned'] = [];
   const kills: { pid: number; signal: NodeJS.Signals }[] = [];
   const killedPids = new Set<number>();
   const removed: string[] = [];
@@ -143,10 +146,9 @@ function harness(opts: {
   const exits: DaemonExitNote[] = [];
   const options: DaemonSupervisorOptions = {
     spawn: ((cmd: string, args: string[], o: { env?: NodeJS.ProcessEnv }) => {
-      void cmd;
       // argv is recorded, not discarded: the daemon's inspector is a LAUNCH
       // flag, so argv is the only place the debugger toggle is observable.
-      spawned.push({ ...o, args });
+      spawned.push({ ...o, command: cmd, args });
       // The spawned daemon "writes" its pidfile with the child's own pid.
       pidfile = info({ pid: child.pid, version: '0.2.0' });
       return child;
@@ -183,6 +185,7 @@ function harness(opts: {
     readStartTime: opts.startTime ?? (() => RECORDED_START),
     ...(opts.stopWaitMs === undefined ? {} : { stopWaitMs: opts.stopWaitMs }),
     ...(opts.onStarted ? { onStarted: opts.onStarted } : {}),
+    platform: 'linux',
     ...opts.extra,
   };
   return {
@@ -961,6 +964,7 @@ describe('DaemonSupervisor — a rebuilt daemon must not be adopted', () => {
     const killed = new Set<number>();
     let pidfile = initial;
     return new DaemonSupervisor({
+      platform: 'linux',
       readStartTime: () => RECORDED_START,
       spawn: ((): FakeChild => {
         spawned.count += 1;
@@ -1134,6 +1138,7 @@ describe('DaemonSupervisor — guards on replacing a daemon we do not own', () =
     const killed = new Set<number>();
     let current = pidfile;
     return new DaemonSupervisor({
+      platform: 'linux',
       spawn: ((): FakeChild => {
         sink.spawned.count += 1;
         const child = new FakeChild();
@@ -1329,6 +1334,7 @@ describe('DaemonSupervisor — start() is safe to call on a daemon it already ho
     const child = new FakeChild();
     const logs: string[] = [];
     const supervisor = new DaemonSupervisor({
+      platform: 'linux',
       readStartTime: () => RECORDED_START,
       spawn: (() => child) as unknown as DaemonSupervisorOptions['spawn'],
       readDaemonInfo: () => info({ pid: child.pid, version: '0.2.0' }),
@@ -1552,6 +1558,7 @@ function respawner(
   };
   const die = (child: FakeChild): void => exit(child, 1, null);
   const supervisor = new DaemonSupervisor({
+    platform: 'linux',
     readStartTime: () => RECORDED_START,
     spawn: ((): FakeChild => {
       const index = children.length;
@@ -1688,6 +1695,7 @@ describe('DaemonSupervisor — a daemon it OWNS that dies on its own', () => {
     const crashMarksRead: number[] = [];
     let spawned = false;
     const supervisor = new DaemonSupervisor({
+      platform: 'linux',
       readStartTime: () => RECORDED_START,
       spawn: (() => {
         spawned = true;
@@ -1939,6 +1947,411 @@ describe('defaultCheckBusy', () => {
     await expect(defaultCheckBusy(HANDLE)).rejects.toThrow(
       '/v1/workflows/runs answered 404',
     );
+  });
+});
+
+describe('the priority the daemon is started at', () => {
+  const ENTRY = '/bundle/daemon/dist/main.js';
+  const INSPECT = `--inspect=127.0.0.1:${DAEMON_INSPECT_PORT}`;
+  const WARNING = 'warn starting the daemon at the ordinary priority — ';
+  const NO_TARGET = 'taskpolicy: posix_spawn: No such file or directory';
+  const NO_FLAG = '/usr/sbin/taskpolicy: illegal option -- a';
+
+  /** What happens to one spawned child; a child with none comes up healthy. */
+  type Fate = (child: FakeChild, write: () => void) => void;
+
+  /** Exits, and only then says why — the order a real child may take. */
+  const exits =
+    (code: number, stderr: string, stdout = ''): Fate =>
+    (child) => {
+      setTimeout(() => {
+        if (stdout) {
+          child.stdout.emit('data', Buffer.from(stdout));
+        }
+        child.exitCode = code;
+        child.emit('exit', code, null);
+        setTimeout(() => {
+          child.stderr.emit('data', Buffer.from(stderr));
+          child.emit('close', code, null);
+        }, 20);
+      }, 0);
+    };
+
+  const spawnFails: Fate = (child) => {
+    Object.assign(child, { pid: undefined });
+    setTimeout(() => {
+      child.emit('error', new Error('spawn ENOENT'));
+    }, 0);
+  };
+
+  function starting(
+    fates: (Fate | null)[] = [],
+    platform: NodeJS.Platform = 'darwin',
+    extra: Partial<DaemonSupervisorOptions> = {},
+  ): {
+    h: Harness;
+    children: FakeChild[];
+    spawned: { command: string; args: string[] }[];
+    logs: string[];
+  } {
+    let pidfile: DaemonInfo | null = null;
+    const children: FakeChild[] = [];
+    const spawned: { command: string; args: string[] }[] = [];
+    const logs: string[] = [];
+    const h = harness({
+      pidfile: null,
+      extra: {
+        platform,
+        readDaemonInfo: () => pidfile,
+        spawn: ((command: string, args: string[]) => {
+          const child = new FakeChild(6_000 + children.length);
+          const write = (): void => {
+            pidfile = info({ pid: child.pid, version: '0.2.0' });
+          };
+          const fate = fates[children.length];
+          spawned.push({ command, args });
+          children.push(child);
+          if (fate) {
+            fate(child, write);
+          } else {
+            write();
+          }
+          return child;
+        }) as unknown as DaemonSupervisorOptions['spawn'],
+        log: (level, message) => logs.push(`${level} ${message}`),
+        ...extra,
+      },
+    });
+    return { h, children, spawned, logs };
+  }
+
+  it('starts the daemon through taskpolicy on macOS, its own flags after the program', async () => {
+    const h = harness({ pidfile: null, extra: { platform: 'darwin' } });
+
+    await h.supervisor.start();
+
+    expect(h.spawned).toHaveLength(1);
+    expect(h.spawned[0]?.command).toBe(TASKPOLICY_PATH);
+    expect(h.spawned[0]?.args).toEqual([
+      '-a',
+      process.execPath,
+      INSPECT,
+      ENTRY,
+    ]);
+    expect(h.spawned[0]?.env?.ELECTRON_RUN_AS_NODE).toBe('1');
+  });
+
+  it('starts it plainly on another platform', async () => {
+    const { h, spawned } = starting([], 'linux');
+
+    await h.supervisor.start();
+
+    expect(spawned).toEqual([
+      { command: process.execPath, args: [INSPECT, ENTRY] },
+    ]);
+  });
+
+  it.each([
+    ['cannot run the daemon', exits(66, `${NO_TARGET}\n`), NO_TARGET],
+    [
+      'does not know the flag',
+      exits(64, `${NO_FLAG}\nUsage: taskpolicy\n`),
+      NO_FLAG,
+    ],
+    ['cannot be spawned', spawnFails, 'spawn ENOENT'],
+  ])(
+    'starts it plainly once when taskpolicy %s, and stays plain',
+    async (_case, fate, said) => {
+      const { h, spawned, logs } = starting([fate]);
+
+      await h.supervisor.start();
+      await h.supervisor.restart();
+
+      expect(spawned.map((s) => s.command)).toEqual([
+        TASKPOLICY_PATH,
+        process.execPath,
+        process.execPath,
+      ]);
+      expect(spawned[1]?.args).toEqual([INSPECT, ENTRY]);
+      expect(logs.filter((line) => line.startsWith(WARNING))).toEqual([
+        `${WARNING}${said}`,
+      ]);
+    },
+  );
+
+  it.each<[string, Fate, Partial<DaemonSupervisorOptions>]>([
+    ['exits with another code', exits(1, `${NO_TARGET}\n`), {}],
+    ['exits 66 without a word from taskpolicy', exits(66, 'boom\n'), {}],
+    [
+      'had printed before it exited',
+      exits(66, `${NO_TARGET}\n`, 'booting\n'),
+      {},
+    ],
+    [
+      'had written its pidfile',
+      (child, write) => {
+        write();
+        exits(66, `${NO_TARGET}\n`)(child, write);
+      },
+      { checkHealth: async () => false },
+    ],
+  ])(
+    'starts no second daemon when the first one %s',
+    async (_case, fate, extra) => {
+      const { h, spawned } = starting([fate], 'darwin', extra);
+
+      await expect(h.supervisor.start()).rejects.toThrow(
+        /exited during startup/,
+      );
+
+      expect(spawned).toHaveLength(1);
+    },
+  );
+
+  it('ends the start on a plain spawn that fails', async () => {
+    const { h, spawned } = starting([spawnFails], 'linux');
+
+    await expect(h.supervisor.start()).rejects.toThrow('spawn ENOENT');
+
+    expect(spawned).toHaveLength(1);
+  });
+
+  it('tries the plain start no more than once', async () => {
+    const { h, spawned } = starting([exits(66, `${NO_TARGET}\n`), spawnFails]);
+
+    await expect(h.supervisor.start()).rejects.toThrow('spawn ENOENT');
+
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('keeps a live daemon that reports an error while starting', async () => {
+    const { h, children, spawned, logs } = starting([
+      (child, write) => {
+        setTimeout(() => {
+          child.emit('error', new Error('kill EPERM'));
+          write();
+        }, 0);
+      },
+    ]);
+
+    await h.supervisor.start();
+    await h.supervisor.stop();
+
+    expect(spawned).toHaveLength(1);
+    expect(children[0]?.signals).toContain('SIGTERM');
+    expect(logs).toContain(
+      'warn the daemon process reported an error: kill EPERM',
+    );
+  });
+
+  it('does not fall back on a message it could not read to the end', async () => {
+    vi.useFakeTimers();
+    try {
+      const { h, spawned } = starting([
+        (child) => {
+          setTimeout(() => {
+            child.exitCode = 66;
+            child.emit('exit', 66, null);
+            child.stderr.emit('data', Buffer.from(`${NO_TARGET}\n`));
+          }, 0);
+        },
+      ]);
+      const rejected = expect(h.supervisor.start()).rejects.toThrow(
+        /exited during startup/,
+      );
+
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      await rejected;
+      expect(spawned).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['a program that does not exist', ['-a', '/nonexistent/geniro'], NO_TARGET],
+    [
+      'a flag it does not know',
+      ['-Q', '/usr/bin/true'],
+      '/usr/sbin/taskpolicy: illegal option -- Q',
+    ],
+  ])('reads what taskpolicy itself says of %s', async (_case, argv, said) => {
+    // Elsewhere a shell stands in, with the same code and the same words.
+    const code = argv[0] === '-a' ? 66 : 64;
+    const real = (): ChildProcess =>
+      process.platform === 'darwin'
+        ? nodeSpawn(TASKPOLICY_PATH, argv, { stdio: 'pipe' })
+        : nodeSpawn('/bin/sh', ['-c', `echo "${said}" >&2; exit ${code}`], {
+            stdio: 'pipe',
+          });
+    let pidfile: DaemonInfo | null = null;
+    const commands: string[] = [];
+    const logs: string[] = [];
+    const h = harness({
+      pidfile: null,
+      extra: {
+        platform: 'darwin',
+        readDaemonInfo: () => pidfile,
+        spawn: ((command: string) => {
+          commands.push(command);
+          if (command === TASKPOLICY_PATH) {
+            return real();
+          }
+          const child = new FakeChild(6_100);
+          pidfile = info({ pid: child.pid, version: '0.2.0' });
+          return child;
+        }) as unknown as DaemonSupervisorOptions['spawn'],
+        log: (level, message) => logs.push(`${level} ${message}`),
+      },
+    });
+
+    await h.supervisor.start();
+
+    expect(commands).toEqual([TASKPOLICY_PATH, process.execPath]);
+    expect(logs).toEqual([`${WARNING}${said}`]);
+  });
+});
+
+describe('quitting when the daemon being started has already ended', () => {
+  const ends: [string, NodeJS.Platform, (child: FakeChild) => void][] = [
+    [
+      'exited',
+      'linux',
+      (child) => {
+        child.exitCode = 1;
+        child.emit('exit', 1, null);
+      },
+    ],
+    [
+      'was killed',
+      'linux',
+      (child) => {
+        Object.assign(child, { signalCode: 'SIGKILL' });
+        child.emit('exit', null, 'SIGKILL');
+      },
+    ],
+    [
+      'was refused by taskpolicy',
+      'darwin',
+      (child) => {
+        child.exitCode = 66;
+        child.emit('exit', 66, null);
+        child.stderr.emit('data', Buffer.from('taskpolicy: posix_spawn: x\n'));
+        child.emit('close', 66, null);
+      },
+    ],
+    [
+      'could not be spawned',
+      'darwin',
+      (child) => {
+        Object.assign(child, { pid: undefined });
+        child.emit('error', new Error('spawn ENOENT'));
+      },
+    ],
+  ];
+
+  it.each(ends)(
+    'returns at once, signalling nothing, when the child %s',
+    async (_case, platform, end) => {
+      vi.useFakeTimers();
+      try {
+        const h = harness({
+          pidfile: null,
+          graceMs: 7_000,
+          pollMs: 10,
+          extra: { platform, readDaemonInfo: () => null },
+        });
+        const rejected = expect(h.supervisor.start()).rejects.toThrow();
+        end(h.child);
+
+        let stopped = false;
+        const stopping = h.supervisor.stop().then(() => {
+          stopped = true;
+        });
+        await vi.advanceTimersByTimeAsync(10);
+
+        expect(stopped).toBe(true);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await stopping;
+        await rejected;
+        expect(h.child.signals).toEqual([]);
+        expect(h.exits).toEqual([]);
+        expect(h.spawned).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+describe('a daemon that wrote node’s own start into its pidfile', () => {
+  const older = info({
+    pid: 1111,
+    version: '0.1.0',
+    pidStartedAtMs: RECORDED_START + 3_000,
+  });
+  const vouching: Partial<DaemonSupervisorOptions> = {
+    readLockStartTime: (pid) => (pid === 1111 ? RECORDED_START : null),
+  };
+  const silent = (current: DaemonInfo | null): boolean => current?.pid !== 1111;
+
+  it('is replaced when its lock holds the kernel’s start', async () => {
+    const h = harness({ pidfile: older, extra: vouching });
+
+    await h.supervisor.start();
+
+    expect(h.kills[0]).toEqual({ pid: 1111, signal: 'SIGTERM' });
+    expect(h.spawned).toHaveLength(1);
+  });
+
+  it('is left alone when nothing vouches for the pid', async () => {
+    const h = harness({
+      pidfile: older,
+      extra: { readLockStartTime: () => null },
+    });
+
+    await h.supervisor.start();
+
+    expect(h.kills).toEqual([]);
+    expect(h.spawned).toEqual([]);
+  });
+
+  it('is not taken for a recycled pid while it does not answer', async () => {
+    const h = harness({ pidfile: older, healthy: silent, extra: vouching });
+
+    await expect(h.supervisor.start()).rejects.toThrow(
+      /refusing to signal or start a second daemon/,
+    );
+
+    expect(h.removed).toEqual([]);
+    expect(h.spawned).toEqual([]);
+    expect(h.kills).toEqual([]);
+  });
+
+  it('is swept, unsignalled, when its pid is another process now', async () => {
+    const h = harness({
+      pidfile: older,
+      healthy: silent,
+      startTime: () => RECORDED_START + 60_000,
+      extra: vouching,
+    });
+
+    await h.supervisor.start();
+
+    expect(h.kills).toEqual([]);
+    expect(h.spawned).toHaveLength(1);
+  });
+});
+
+describe('defaultReadStartTime', () => {
+  it('reads a start time under a locale whose dates cannot be parsed', () => {
+    vi.stubEnv('LC_ALL', 'ru_RU.UTF-8');
+    try {
+      expect(defaultReadStartTime(process.pid)).toEqual(expect.any(Number));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

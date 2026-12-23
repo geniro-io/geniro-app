@@ -25176,33 +25176,52 @@ export interface SystemAnalysisRow {
 /**
  * 
  * @export
- * @interface SystemAnalysisScopeDto
+ * @interface SystemAnalysisScope
  */
-export interface SystemAnalysisScopeDto {
+export interface SystemAnalysisScope {
     /**
      * 
      * @type {SystemPeriod}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     period: SystemPeriod;
     /**
      * 
      * @type {SystemDigestTotals}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     totals: SystemDigestTotals;
     /**
      * 
      * @type {Array<DigestThread>}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     threads: Array<DigestThread>;
     /**
      * 
      * @type {number}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     maxThreads: number;
+}
+/**
+ * 
+ * @export
+ * @interface SystemAnalysisScopeAnswerDto
+ */
+export interface SystemAnalysisScopeAnswerDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SystemAnalysisScopeAnswerDto
+     */
+    readingId: string;
+    /**
+     * 
+     * @type {SystemAnalysisScope}
+     * @memberof SystemAnalysisScopeAnswerDto
+     */
+    scope: SystemAnalysisScope | null;
 }
 
 /**

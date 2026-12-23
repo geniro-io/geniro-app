@@ -32,6 +32,12 @@ export const SYSTEM_DIGEST_TOOL_ERROR_CHARS = 200;
 export const SYSTEM_ANALYSIS_DAYS_MAX = 90;
 /** How long a start reuses the digest the scope read built for the same period length. */
 export const SYSTEM_DIGEST_REUSE_MS = 5 * 60_000;
+/**
+ * How long one scope request waits for the period's reading before it answers
+ * that the reading still runs. Below the phone gateway's response window
+ * (`DAEMON_RESPONSE_TIMEOUTS.ordinaryMs`), which cuts a longer wait with a 502.
+ */
+export const SYSTEM_SCOPE_WAIT_MS = 10_000;
 
 /** The signal weights of a thread's score; each counted signal times its weight. */
 export const SYSTEM_DIGEST_WEIGHTS = {
@@ -275,15 +281,29 @@ export type SystemDigest = z.infer<typeof SystemDigestSchema>;
 export const SystemAnalysisScopeQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(SYSTEM_ANALYSIS_DAYS_MAX),
   maxThreads: AnalysedRunsLimitQuerySchema.optional(),
+  /** The reading an earlier answer named: its result is handed over instead of reading the period again. */
+  readingId: z.string().optional(),
 });
 
-export const SystemAnalysisScopeSchema = z.object({
-  period: SystemPeriodSchema,
-  totals: SystemDigestTotalsSchema,
-  threads: z.array(DigestThreadSchema),
-  maxThreads: AnalysedRunsLimitSchema,
-});
+export const SystemAnalysisScopeSchema = z
+  .object({
+    period: SystemPeriodSchema,
+    totals: SystemDigestTotalsSchema,
+    threads: z.array(DigestThreadSchema),
+    maxThreads: AnalysedRunsLimitSchema,
+  })
+  .meta({ id: 'SystemAnalysisScope' });
 export type SystemAnalysisScope = z.infer<typeof SystemAnalysisScopeSchema>;
+
+export const SystemAnalysisScopeAnswerSchema = z.object({
+  /** Names this reading of the period; sent back to go on waiting for it. */
+  readingId: z.string(),
+  /** Null while the period is still being read: ask again with `readingId`. */
+  scope: SystemAnalysisScopeSchema.nullable(),
+});
+export type SystemAnalysisScopeAnswer = z.infer<
+  typeof SystemAnalysisScopeAnswerSchema
+>;
 
 /** `POST /v1/system-analyses`: the analysis agent's setup, as "Analyze thread" takes it, and the period. */
 export const StartSystemAnalysisSchema = analyzeThreadSchema

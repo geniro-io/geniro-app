@@ -12,6 +12,7 @@ import {
 } from 'vitest';
 
 import {
+  DEFAULT_VOICE_INPUT,
   type GeniroApi,
   HISTORY_PAGE_SIZES,
   IPC,
@@ -381,6 +382,7 @@ function openAtSmallestPage(): void {
     lastChatTarget: null,
     cliPaths: {},
     checkForUpdates: true,
+    voiceInput: DEFAULT_VOICE_INPUT,
     historyPageSize: SMALL_PAGE,
   });
 }
@@ -1206,6 +1208,7 @@ beforeEach(() => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
     }),
     updateSettings: vi.fn().mockResolvedValue({}),
     openInTerminal: vi.fn().mockResolvedValue(undefined),
@@ -2253,6 +2256,7 @@ describe('Chats — searching one conversation', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       historyPageSize: 250,
     });
     api.listRunItems.mockImplementation(
@@ -2310,6 +2314,7 @@ describe('Chats — searching one conversation', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       historyPageSize: 250,
     });
     let newest = (): Promise<unknown[]> =>
@@ -10677,6 +10682,7 @@ describe('Chats team runs', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       customInstructions: 'Always answer in British English.',
     });
 
@@ -11771,6 +11777,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       ...overrides,
     });
   }
@@ -12236,6 +12243,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       runConfigs: [
         {
           id: 'cfg1',
@@ -12417,6 +12425,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       customInstructions: 'Always answer in British English.',
     });
     await sendTask(container);
@@ -12467,6 +12476,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       replyLanguage: ' Russian ',
     });
     await sendTask(container);
@@ -13266,7 +13276,11 @@ describe('Chats composer memory & suggestions', () => {
       .mockReturnValueOnce(
         new Promise((resolve) => {
           answerStale = () =>
-            resolve({ projectFolder: null, recentFolders: ['/proj'] });
+            resolve({
+              projectFolder: null,
+              recentFolders: ['/proj'],
+              voiceInput: DEFAULT_VOICE_INPUT,
+            });
         }),
       )
       .mockReturnValue(new Promise(() => {}));
@@ -14101,6 +14115,7 @@ describe('Chats queued messages', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       collapseToolSteps: true,
     });
     const second = await mount(makeClient().client);
@@ -22337,6 +22352,7 @@ describe('Chats — what the status badge says the run is doing', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       historyPageSize: 250,
     });
     api.listRunItems.mockImplementation(
@@ -26250,6 +26266,7 @@ describe('Chats — a fast action writes into the composer', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       fastActions: actions,
     });
   }
@@ -26425,6 +26442,7 @@ describe('Chats — the new-chat screen is drawn once the settings are read', ()
     lastChatTarget: null,
     cliPaths: {},
     checkForUpdates: true,
+    voiceInput: DEFAULT_VOICE_INPUT,
     fastActions: [
       { id: 'fa-1', name: 'Review', description: 'Review what changed.' },
     ],
@@ -26893,6 +26911,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       runConfigs: [
         {
           id: 'cfg1',
@@ -27222,6 +27241,7 @@ describe('Chats — sweeping the archive on the user’s own clock', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       archiveRetentionDays: days,
     });
   }
@@ -29555,6 +29575,7 @@ describe('Chats — one hosted conversation', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       archiveRetentionDays: 30,
     });
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);

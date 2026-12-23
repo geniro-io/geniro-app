@@ -1,4 +1,4 @@
-import { FileText, Plus, Trash2 } from 'lucide-react';
+import { FileText, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
@@ -292,18 +292,14 @@ export function ReadOnlyInstructionBlockCard({
   );
 }
 
-/** The blocks as one list of rows, a line when there are none, and the add button when blocks can be added here. */
+/** The blocks as one list of rows, and a line when there are none. */
 export function InstructionBlockList({
   empty,
   emptyLabel,
-  onAdd,
-  addLabel = 'Add instruction block',
   children,
 }: {
   empty: boolean;
   emptyLabel: string;
-  onAdd?: () => void;
-  addLabel?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -314,17 +310,6 @@ export function InstructionBlockList({
         <SettingsList className="overflow-hidden shadow-panel-sm">
           {children}
         </SettingsList>
-      )}
-      {onAdd === undefined ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="self-start gap-[6px] rounded-control text-muted-foreground"
-          onClick={onAdd}>
-          <Plus aria-hidden="true" />
-          {addLabel}
-        </Button>
       )}
     </div>
   );

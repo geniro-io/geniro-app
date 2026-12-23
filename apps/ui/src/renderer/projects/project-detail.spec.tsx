@@ -16,26 +16,12 @@ import {
   type PracticeSampleItems,
 } from '../practice/practice-sample-context';
 import { ProjectDetail } from './project-detail';
-import type * as projectSummaryModule from './project-summary';
 import { ProjectsLibrary } from './projects-library';
 import type { RunConfigSources } from './use-run-config-sources';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const renders = vi.hoisted(() => ({ summary: 0 }));
-
-vi.mock('./project-summary', async (importOriginal) => {
-  const actual = await importOriginal<typeof projectSummaryModule>();
-  return {
-    ...actual,
-    ProjectSummary: (props: Parameters<typeof actual.ProjectSummary>[0]) => {
-      renders.summary += 1;
-      return actual.ProjectSummary(props);
-    },
-  };
-});
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -65,60 +51,43 @@ const NO_PRACTICE: PracticeSampleItems = {
   teamSlug: null,
 };
 
-function renderSettings(
+function page(
   project: ProjectDto,
+  apis: DaemonApis | null,
   teams: RunConfigSources['teams'] = [REVIEW_CREW],
-  practice: PracticeSampleItems = NO_PRACTICE,
-): HTMLDivElement {
+  props: Partial<React.ComponentProps<typeof ProjectDetail>> = {},
+): React.JSX.Element {
+  return (
+    <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+      <PracticeSampleContext.Provider value={NO_PRACTICE}>
+        <ProjectDetail
+          project={project}
+          projects={[project]}
+          apis={apis}
+          client={null}
+          sources={sourcesWith(teams)}
+          banner={null}
+          onChanged={vi.fn()}
+          onError={vi.fn()}
+          onOpenBoard={vi.fn()}
+          onOpenTeam={vi.fn()}
+          onOpenKnowledge={vi.fn()}
+          onBack={vi.fn()}
+          onRequestDelete={vi.fn()}
+          {...props}
+        />
+      </PracticeSampleContext.Provider>
+    </AgentIdentityContext.Provider>
+  );
+}
+
+async function draw(element: React.JSX.Element): Promise<HTMLDivElement> {
   ({ root, container } = openRoot());
-  act(() => {
-    root!.render(
-      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-        <PracticeSampleContext.Provider value={practice}>
-          <ProjectDetail
-            project={project}
-            projects={[project]}
-            apis={null}
-            client={null}
-            sources={sourcesWith(teams)}
-            queue={null}
-            banner={null}
-            onChanged={vi.fn()}
-            onError={vi.fn()}
-            onOpenBoard={vi.fn()}
-            onOpenTeam={vi.fn()}
-            onOpenKnowledge={vi.fn()}
-            onBack={vi.fn()}
-            onRequestDelete={vi.fn()}
-            startTab="settings"
-          />
-        </PracticeSampleContext.Provider>
-      </AgentIdentityContext.Provider>,
-    );
+  await act(async () => {
+    root!.render(element);
   });
   return container;
 }
-
-describe('ProjectDetail · Team tab', () => {
-  beforeEach(() => {
-    window.geniro = createPreloadStub({
-      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-    });
-  });
-
-  it('offers a team on Who runs it, not in Settings, when the project names none', () => {
-    const el = renderSettings(aProject({ teamSlug: null }));
-
-    expect(
-      el.querySelector('#project-panel-team [data-slot="project-team-offer"]'),
-    ).not.toBeNull();
-    expect(
-      el.querySelector(
-        '#project-panel-settings [data-slot="project-team-offer"]',
-      ),
-    ).toBeNull();
-  });
-});
 
 let emitSettingsChanged: (() => void) | null = null;
 
@@ -163,41 +132,20 @@ describe('ProjectDetail · worktrees for its cards', () => {
       getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
     });
     const updateProject = vi.fn().mockResolvedValue({});
-    const project = aProject({ id: 'p1' });
-    ({ root, container } = openRoot());
-    await act(async () => {
-      root!.render(
-        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-          <PracticeSampleContext.Provider value={NO_PRACTICE}>
-            <ProjectDetail
-              project={project}
-              projects={[project]}
-              apis={apisWith({
-                updateProject,
-                getProjectChat: async () => ({ chat: null }),
-              })}
-              client={null}
-              sources={sourcesWith([REVIEW_CREW])}
-              queue={null}
-              banner={null}
-              onChanged={vi.fn()}
-              onError={vi.fn()}
-              onOpenBoard={vi.fn()}
-              onOpenTeam={vi.fn()}
-              onOpenKnowledge={vi.fn()}
-              onBack={vi.fn()}
-              onRequestDelete={vi.fn()}
-              startTab="settings"
-            />
-          </PracticeSampleContext.Provider>
-        </AgentIdentityContext.Provider>,
-      );
-    });
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+      ),
+    );
 
     await act(async () => {
       container!
         .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Create a worktree for each task"]',
+          '[role="switch"][aria-label="Worktree for each task"]',
         )!
         .click();
     });
@@ -220,7 +168,7 @@ describe('ProjectDetail · saving the instructions', () => {
     });
   });
 
-  it('redraws the save state and the instruction sizes, not the rest of the page', async () => {
+  it('saves what is typed in the Instructions section, and measures it again after the save and after a settings change', async () => {
     vi.useFakeTimers();
     try {
       const updateProject = vi
@@ -233,35 +181,15 @@ describe('ProjectDetail · saving the instructions', () => {
         instructionBlocks: [{ id: 'b1', title: 'Style', text: 'Short' }],
         instructionsRevision: 1,
       });
-      ({ root, container } = openRoot());
       const api = apisWith({
         updateProject,
         measureProjectInstructionSizes: measure,
         getProjectChat: vi.fn(async () => ({ chat: null })),
       });
+      await draw(
+        page(project, api, [REVIEW_CREW], { startSection: 'instructions' }),
+      );
       await act(async () => {
-        root!.render(
-          <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-            <PracticeSampleContext.Provider value={NO_PRACTICE}>
-              <ProjectDetail
-                project={project}
-                projects={[project]}
-                apis={api}
-                client={null}
-                sources={sourcesWith([REVIEW_CREW])}
-                queue={null}
-                banner={null}
-                onChanged={vi.fn()}
-                onError={vi.fn()}
-                onOpenBoard={vi.fn()}
-                onOpenTeam={vi.fn()}
-                onOpenKnowledge={vi.fn()}
-                onBack={vi.fn()}
-                onRequestDelete={vi.fn()}
-              />
-            </PracticeSampleContext.Provider>
-          </AgentIdentityContext.Provider>,
-        );
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(measure).toHaveBeenCalledTimes(1);
@@ -272,8 +200,6 @@ describe('ProjectDetail · saving the instructions', () => {
           )!
           .click();
       });
-      const before = renders.summary;
-
       typeIntoField(
         document.body.querySelector<HTMLTextAreaElement>('#block-b1-text')!,
         'Shortab',
@@ -289,11 +215,60 @@ describe('ProjectDetail · saving the instructions', () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(measure).toHaveBeenCalledTimes(3);
-
-      expect(renders.summary).toBe(before);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('ProjectDetail · project details', () => {
+  it('writes the name, and the description against the revision it was read at', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    const updateProject = vi.fn().mockResolvedValue({});
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          description: 'Old',
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    const buttonNamed = (label: string): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (candidate) => candidate.textContent === label,
+      )!;
+    typeIntoField(
+      document.body.querySelector<HTMLInputElement>('#project-name')!,
+      'Shop website',
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () => buttonNamed('Save').click());
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { name: 'Shop website' },
+    });
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+        expectedInstructionsRevision: 1,
+      }),
+    });
   });
 });
 
@@ -313,54 +288,26 @@ describe('ProjectDetail · commit marking', () => {
           },
         }),
     });
-    ({ root, container } = openRoot());
-    await act(async () => {
-      root!.render(
-        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-          <PracticeSampleContext.Provider value={NO_PRACTICE}>
-            <ProjectDetail
-              project={project}
-              projects={[project]}
-              apis={apisWith({ updateProject })}
-              client={null}
-              sources={sourcesWith([REVIEW_CREW])}
-              queue={null}
-              banner={null}
-              onChanged={vi.fn()}
-              onError={vi.fn()}
-              onOpenBoard={vi.fn()}
-              onOpenTeam={vi.fn()}
-              onOpenKnowledge={vi.fn()}
-              onBack={vi.fn()}
-              onRequestDelete={vi.fn()}
-              startTab="settings"
-            />
-          </PracticeSampleContext.Provider>
-        </AgentIdentityContext.Provider>,
-      );
-    });
-    return container;
+    return draw(page(project, apisWith({ updateProject })));
   }
 
-  function choice(label: string): HTMLButtonElement {
+  async function pick(label: string): Promise<void> {
+    act(() =>
+      container!
+        .querySelector<HTMLElement>('[aria-label="Commit marking"]')!
+        .click(),
+    );
     const found = [
-      ...document.body.querySelectorAll<HTMLButtonElement>(
-        '[aria-label="Commit marking"] button',
-      ),
-    ].find((button) => button.textContent === label);
-    if (found === undefined) {
-      throw new Error(`no choice ${label}`);
-    }
-    return found;
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent?.startsWith(label));
+    await act(async () => found!.click());
   }
 
   it('writes the picked mode through the project’s update', async () => {
     const updateProject = vi.fn().mockResolvedValue({});
     await renderWith(aProject({ id: 'p1' }), 'coauthor', updateProject);
 
-    await act(async () => {
-      choice('Off').click();
-    });
+    await pick('Off');
 
     expect(updateProject).toHaveBeenCalledWith({
       projectId: 'p1',
@@ -376,9 +323,7 @@ describe('ProjectDetail · commit marking', () => {
       updateProject,
     );
 
-    await act(async () => {
-      choice('Inherit').click();
-    });
+    await pick('Inherit');
 
     expect(updateProject).toHaveBeenCalledWith({
       projectId: 'p1',
@@ -390,9 +335,7 @@ describe('ProjectDetail · commit marking', () => {
     const updateProject = vi.fn().mockResolvedValue({});
     await renderWith(aProject(), 'coauthor', updateProject);
 
-    await act(async () => {
-      choice('Inherit').click();
-    });
+    await pick('Inherit');
 
     expect(updateProject).not.toHaveBeenCalled();
   });

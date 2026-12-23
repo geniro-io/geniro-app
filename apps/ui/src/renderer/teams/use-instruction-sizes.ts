@@ -9,7 +9,6 @@ import type {
 import {
   createLiveValue,
   type LiveValue,
-  useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';

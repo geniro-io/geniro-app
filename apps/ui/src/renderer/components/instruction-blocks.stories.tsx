@@ -33,13 +33,7 @@ function Stateful({ initial }: { initial: Block[] }): React.JSX.Element {
     <div className="w-[640px]">
       <InstructionBlockList
         empty={blocks.length === 0}
-        emptyLabel="No instructions yet."
-        onAdd={() =>
-          setBlocks((current) => [
-            ...current,
-            { id: `block-${current.length + 1}`, title: '', text: '' },
-          ])
-        }>
+        emptyLabel="No instructions yet.">
         {blocks.map((block) => (
           <InstructionBlockCard
             key={block.id}

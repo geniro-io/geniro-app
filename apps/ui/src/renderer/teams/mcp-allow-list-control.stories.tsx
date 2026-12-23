@@ -61,15 +61,3 @@ export const Unavailable: Story = {
     },
   },
 };
-
-export const OverriddenInAProject: Story = {
-  args: {
-    allowed: ['codegraph'],
-    scope: {
-      projectName: 'Billing API',
-      overridden: true,
-      teamValue: 'every server',
-      onReset: () => {},
-    },
-  },
-};

@@ -60,7 +60,6 @@ export function Projects({
   onProjectShown,
   onOpenBoard,
   onOpenTeam,
-  onOpenTeams,
   onOpenKnowledge,
   onOpenThread,
   onBackToMore,
@@ -75,8 +74,6 @@ export function Projects({
   onOpenBoard: (projectId: string) => void;
   /** Open a library team on its own page — the shared team. */
   onOpenTeam: (slug: string) => void;
-  /** Open the team library. */
-  onOpenTeams?: () => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — a project's own chat. */

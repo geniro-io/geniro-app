@@ -24,32 +24,24 @@ let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
-const queue = (
-  running: number,
-  waiting: number,
-  cannotStart = 0,
-): ProjectQueueDto => ({
+const queue = (running: number): ProjectQueueDto => ({
   projectId: 'p1',
   enabled: false,
   intakeStatus: TaskStatus.Todo,
   cap: 1,
   running,
-  waiting,
+  waiting: 0,
   breakerOpen: false,
   failureStreak: 0,
   eligible: [],
   queued: [],
-  blocked: Array.from({ length: cannotStart }, (_unused, index) => ({
-    id: `b${index}`,
-    title: `Card ${index}`,
-    identifier: null,
-    reason: 'no agent or team',
-    kind: 'run-target' as const,
-    retryInMs: null,
-  })),
+  blocked: [],
   active: [],
   statusCounts: {},
 });
+
+const line = (el: HTMLElement): string | null | undefined =>
+  el.querySelector('[data-slot="library-card-line"]')?.textContent;
 
 const NO_PRACTICE: PracticeSampleItems = {
   runIds: new Set(),
@@ -89,100 +81,50 @@ function render(
 }
 
 describe('ProjectCard', () => {
-  it('shows the colour, name, key, folder and what the project gives a run', () => {
+  it('names the project, who runs it, and what waits, works and is open on its board', () => {
     const el = render({
-      project: aProject({
-        name: 'Geniro',
-        taskKey: 'GEN',
-        folder: '/Users/me/code/geniro',
-        description: 'The desktop app.',
-        instructions: 'Use pnpm.',
-        agentKind: 'claude',
-        model: 'opus',
-      }),
-      queue: queue(1, 3),
+      project: aProject({ name: 'Geniro', teamSlug: 'ship-it' }),
+      teams: [{ slug: 'ship-it', name: 'Ship it' }],
+      queue: {
+        ...queue(1),
+        statusCounts: {
+          backlog: 1,
+          todo: 2,
+          in_progress: 1,
+          in_review: 3,
+          done: 4,
+        },
+      },
     });
 
-    expect(
-      el.querySelector('[data-slot="project-monogram"]')?.textContent,
-    ).toBe('GEN');
-    expect(el.textContent).toContain('Geniro');
-    expect(
-      el.querySelector('[title="/Users/me/code/geniro"]')?.textContent,
-    ).toBe('…/code/geniro');
-    expect(el.textContent).toContain('The desktop app.');
-    expect(el.textContent).toContain('claude · opus');
-    expect(
-      el.querySelector('[data-slot="project-card-queue"]')?.textContent,
-    ).toBe('1 running · 3 waiting');
+    expect(el.querySelector('h3')?.textContent).toBe('Geniro');
+    expect(el.textContent).toContain('Ship it');
+    expect(line(el)).toBe('3 in review1 working3 open');
   });
 
   it('names the agent that runs the project by its published short name, never its wire id', () => {
     const el = render(
-      {
-        project: aProject({ agentKind: 'cursor-agent', model: 'composer' }),
-      },
+      { project: aProject({ agentKind: 'cursor-agent' }) },
       NO_PRACTICE,
       PUBLISHED_IDENTITIES,
     );
 
-    expect(el.textContent).toContain('Cursor · composer');
+    expect(el.textContent).toContain('Cursor');
     expect(el.textContent).not.toContain('cursor-agent');
   });
 
-  it('draws only the non-zero parts of the queue, and none it has not read', () => {
-    const idle = render({ queue: queue(0, 2) });
-    expect(
-      idle.querySelector('[data-slot="project-card-queue"]')?.textContent,
-    ).toBe('2 waiting');
+  it('says nothing is open only once the board has been read', () => {
+    expect(line(render({ queue: queue(0) }))).toBe('Nothing open');
     act(() => root?.unmount());
 
-    const quiet = render({ queue: queue(0, 0) });
-    expect(quiet.querySelector('[data-slot="project-card-queue"]')).toBeNull();
-    act(() => root?.unmount());
-
-    const unread = render({ queue: null });
-    expect(unread.querySelector('[data-slot="project-card-queue"]')).toBeNull();
+    expect(line(render({ queue: null }))).toBe('');
   });
 
-  it('draws the board by column, and says how many tasks, how many in review and how many done', () => {
-    const el = render({
-      queue: {
-        ...queue(0, 2),
-        statusCounts: {
-          backlog: 1,
-          todo: 2,
-          in_progress: 0,
-          in_review: 3,
-          done: 4,
-          failed: 1,
-        },
-      },
-    });
-    const board = el.querySelector('[data-slot="project-card-board"]');
-    expect(board?.textContent).toBe('11 tasks · 3 in review · 4 done');
-    const fills = [
-      ...(board?.querySelectorAll('[data-slot="segment-bar"] > span') ?? []),
-    ].map((segment) => (segment as HTMLElement).style.width);
-    expect(fills).toHaveLength(5);
-    expect(fills[2]).toBe(`${(3 / 11) * 100}%`);
-  });
-
-  it('marks an armed autopilot, and a stopped or waiting one in attention words', () => {
-    const armed = render({
-      project: aProject({ autopilotEnabled: true }),
-    });
-    expect(
-      armed.querySelector('[data-slot="autopilot-pill"]')?.textContent,
-    ).toBe('Autopilot');
-    act(() => root?.unmount());
-
+  it('says when a stopped or waiting autopilot holds the board', () => {
     const stopped = render({
       project: aProject({ autopilotEnabled: true, autopilotFailureStreak: 3 }),
     });
-    expect(
-      stopped.querySelector('[data-slot="autopilot-pill"]')?.textContent,
-    ).toBe('Autopilot stopped');
+    expect(line(stopped)).toContain('Autopilot stopped');
     act(() => root?.unmount());
 
     const waiting = render({
@@ -191,9 +133,7 @@ describe('ProjectCard', () => {
         autopilotLimitUntil: '2099-11-08T11:01:00.000Z',
       }),
     });
-    expect(
-      waiting.querySelector('[data-slot="autopilot-pill"]')?.textContent,
-    ).toBe('Autopilot waits');
+    expect(line(waiting)).toContain('Autopilot waits');
   });
 
   it('tags the practice’s own project Sample', () => {

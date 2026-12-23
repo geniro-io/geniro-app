@@ -153,9 +153,7 @@ export function InstructionsCard({
   sizes = NO_INSTRUCTION_SIZES,
   sizeIdOf = sameId,
   emptyLabel = 'No team instructions yet.',
-  addLabel,
   pendingTexts = null,
-  onAdd,
   onChange,
   onRemove,
 }: {
@@ -169,11 +167,8 @@ export function InstructionsCard({
   /** The id a block is measured under, when it differs from its own. */
   sizeIdOf?: (blockId: string) => string;
   emptyLabel?: string;
-  addLabel?: string;
   /** The owner's registry of typed text, committed before it writes. */
   pendingTexts?: PendingTexts | null;
-  /** Absent draws no Add button. */
-  onAdd?: () => void;
   onChange: (
     blockId: string,
     patch: Partial<Omit<InstructionBlock, 'id'>>,
@@ -181,11 +176,7 @@ export function InstructionsCard({
   onRemove: (blockId: string) => void;
 }): React.JSX.Element {
   return (
-    <InstructionBlockList
-      empty={blocks.length === 0}
-      emptyLabel={emptyLabel}
-      {...(addLabel === undefined ? {} : { addLabel })}
-      {...(onAdd === undefined ? {} : { onAdd })}>
+    <InstructionBlockList empty={blocks.length === 0} emptyLabel={emptyLabel}>
       {blocks.map((block) => (
         <TeamBlockCard
           key={block.id}

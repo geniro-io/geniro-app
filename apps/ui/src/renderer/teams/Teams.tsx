@@ -92,9 +92,9 @@ import {
 } from '../knowledge/knowledge-fate';
 import { renamedNotice, teamPlace } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
+import { plural } from '../plural';
 import { useProjectRefs } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
-import { plural } from '../plural';
 import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
 import { HeldProblems } from './held-problems';
@@ -107,7 +107,7 @@ import {
   memberNamesOf,
 } from './live-team-part';
 import { MemberBackup, MemberBackups } from './member-backups';
-import { type MemberCardProblem, MemberCardFoot } from './member-card-foot';
+import { MemberCardFoot, type MemberCardProblem } from './member-card-foot';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberPerformance } from './member-performance';
 import { personOf } from './member-person';
@@ -1908,6 +1908,8 @@ export function Teams({
   const blockProblems = [...problems.blocks.values()].filter(
     (issues) => issues.length > 0,
   ).length;
+  const stagesToFix =
+    problems.stageFields.length + (handlerKnown === null ? 1 : 0);
   const usedBy = teamScopes.scopes.filter((scope) => scope.active).length;
   const runs = teamFigures.data?.runs;
   const teamFace = (
@@ -1959,8 +1961,8 @@ export function Teams({
           icon={<Route />}
           label="Stages"
           value={
-            problems.stageFields.length > 0
-              ? toFix(problems.stageFields.length)
+            stagesToFix > 0
+              ? toFix(stagesToFix)
               : stages.length === 0
                 ? 'None'
                 : String(stages.length)

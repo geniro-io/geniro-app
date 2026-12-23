@@ -22,8 +22,8 @@ import type { DaemonClient } from '../daemon-client';
 import { plural } from '../plural';
 import { MemberBackup, MemberBackups } from '../teams/member-backups';
 import {
-  type MemberCardProblem,
   MemberCardFoot,
+  type MemberCardProblem,
 } from '../teams/member-card-foot';
 import { MemberMcpRow } from '../teams/member-mcp-row';
 import { MemberPerformance } from '../teams/member-performance';

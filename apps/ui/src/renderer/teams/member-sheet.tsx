@@ -1,5 +1,5 @@
 import { RotateCcw } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { isCommitAddress } from '../../shared/commit-identity';
 import type { ProfileColor } from '../../shared/contracts';
@@ -20,7 +20,6 @@ import { type AvatarLook, MemberAvatar } from '../components/member-avatar';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SideSheet } from '../components/side-sheet';
-import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
 import type { MenuItem } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
@@ -349,9 +348,7 @@ export function MemberSheet({
     maxWidth: 720,
     handleEdge: 'left',
   });
-  const [view, setView] = useState<MemberView | null>(
-    focusName ? { name: 'role' } : openTools ? { name: 'tools' } : null,
-  );
+  const [view, setView] = useState<MemberView | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -361,8 +358,11 @@ export function MemberSheet({
   const shownName = member.name || member.id;
   const patch = useLatestCallback(onPatch, []);
 
-  useEffect(() => {
-    if (openTools) {
+  // After the panel itself, so on a phone its Back entry lies under the page's.
+  useLayoutEffect(() => {
+    if (nameWanted.current) {
+      setView({ name: 'role' });
+    } else if (openTools) {
       setView({ name: 'tools' });
     }
   }, [openTools]);

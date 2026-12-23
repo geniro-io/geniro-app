@@ -284,9 +284,7 @@ export function StageCard({
           </span>
         ) : null}
         {owners.length === 0 ? (
-          <span className="shrink-0 text-[12.5px] text-hint">
-            Nobody
-          </span>
+          <span className="shrink-0 text-[12.5px] text-hint">Nobody</span>
         ) : (
           <AvatarStack
             size={24}

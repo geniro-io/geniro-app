@@ -23,7 +23,7 @@ const MAX_HELD_PAYLOAD_CHARS = 32 * 1024 * 1024;
  * is a megabyte of payload) is read in windows, the event loop turning once
  * they have held it for a slice.
  */
-const READ_WINDOW_SEQS = 2_000;
+export const READ_WINDOW_SEQS = 2_000;
 
 interface Held {
   /** Every row of the kinds at or below this seq is in `rows`. */

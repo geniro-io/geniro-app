@@ -7,6 +7,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { environment } from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { HeldWorkService } from '../../agents/services/held-work.service';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { UsageEventDao } from '../dao/usage-event.dao';
 
 /**
@@ -76,6 +77,7 @@ export class HeldWorkSweepService {
       );
       let failed = 0;
       let filled = 0;
+      const slice = eventLoopSlicer();
       for (const runId of runIds) {
         try {
           filled += await this.sweepRun(runId);
@@ -85,6 +87,7 @@ export class HeldWorkSweepService {
             `card-held time for run ${runId} not measured: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
+        await slice();
       }
       if (filled > 0) {
         this.logger.log(

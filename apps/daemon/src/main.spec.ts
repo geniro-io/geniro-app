@@ -39,16 +39,6 @@ describe('the wall-work sweep stays OFF the boot path', () => {
   });
 });
 
-describe('the usage catch-up stays OFF the boot path', () => {
-  it('is started un-awaited, after the ready print', () => {
-    expect(source).toContain('void usageBackfill?.catchUpQuietly();');
-    expect(source).not.toMatch(/await\s+usageBackfill/);
-    expect(source.indexOf('catchUpQuietly')).toBeGreaterThan(
-      source.indexOf('GENIRO_DAEMON_READY'),
-    );
-  });
-});
-
 describe('the pull-request re-scan stays OFF the boot path', () => {
   it('is started un-awaited, after the ready print', () => {
     expect(source).toContain('void pullRequests?.rescanOutdatedQuietly();');

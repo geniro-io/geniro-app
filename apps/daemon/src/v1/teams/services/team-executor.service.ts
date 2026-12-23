@@ -1513,6 +1513,7 @@ export class TeamExecutorService
       row: HostRowWire,
       onDropped: (requeue: boolean) => void,
       opener: HostWakeOpener,
+      onStarted: () => void,
     ) => MonitorWake
   >();
 
@@ -2885,7 +2886,8 @@ export class TeamExecutorService
    * start: `requeue` true when a user's message started the run's next pass
    * meanwhile (the caller holds the output again for that conversation's next
    * turn end), false when the run was stopped (the caller records what it
-   * carried).
+   * carried). `onStarted` is told once the turn holds the conversation: a
+   * message sent from then on waits for that turn and joins it.
    */
   wakeConversation(
     runId: string,
@@ -2894,10 +2896,17 @@ export class TeamExecutorService
     row: HostRowWire,
     onDropped: (requeue: boolean) => void = () => undefined,
     opener: HostWakeOpener = 'monitor',
+    onStarted: () => void = () => undefined,
   ): MonitorWake {
     return (
-      this.monitorWakers.get(runId)?.(caller, prompt, row, onDropped, opener) ??
-      'refused'
+      this.monitorWakers.get(runId)?.(
+        caller,
+        prompt,
+        row,
+        onDropped,
+        opener,
+        onStarted,
+      ) ?? 'refused'
     );
   }
 
@@ -3213,38 +3222,72 @@ export class TeamExecutorService
             return continued;
           }
         }
-        const driving = this.drivesStarting.get(runId);
-        if (driving !== undefined) {
-          await driving.ready;
-          if (driving.stopped) {
-            throw runBusy('this run is stopping');
-          }
-        }
-        const live = this.liveRuns.get(runId);
-        if (live) {
-          const item = await live.deliver(
-            text,
-            images,
-            backgroundWork,
-            storedText,
-            review,
-          );
-          if (item !== null) {
-            return item;
-          }
-        }
-        return this.walkAgain(
+        return this.deliverOrWalk(
           em,
           run,
           text,
           images,
-          null,
-          undefined,
+          backgroundWork,
           storedText,
-          review?.payload,
+          review,
         );
       },
       pressTrace,
+    );
+  }
+
+  /**
+   * The pictures of an answer the run already has, as its next message. Unlike
+   * a message the user types, they leave every other question open.
+   */
+  async sendAnswerImages(
+    runId: string,
+    images: SendMessageImage[],
+  ): Promise<ItemWire> {
+    const em = this.em.fork();
+    const run = await this.assertRunTakesMessage(em, runId, '', images);
+    this.profiles?.assertOwns(run);
+    return this.deliverOrWalk(em, run, '', images);
+  }
+
+  private async deliverOrWalk(
+    em: EntityManager,
+    run: TeamRun,
+    text: string,
+    images: SendMessageImage[],
+    backgroundWork?: FollowUpBackgroundWork,
+    storedText?: string,
+    review?: ReviewDelivery,
+  ): Promise<ItemWire> {
+    const driving = this.drivesStarting.get(run.id);
+    if (driving !== undefined) {
+      await driving.ready;
+      if (driving.stopped) {
+        throw runBusy('this run is stopping');
+      }
+    }
+    const live = this.liveRuns.get(run.id);
+    if (live) {
+      const item = await live.deliver(
+        text,
+        images,
+        backgroundWork,
+        storedText,
+        review,
+      );
+      if (item !== null) {
+        return item;
+      }
+    }
+    return this.walkAgain(
+      em,
+      run,
+      text,
+      images,
+      null,
+      undefined,
+      storedText,
+      review?.payload,
     );
   }
 
@@ -8285,7 +8328,7 @@ export class TeamExecutorService
                   });
                 });
                 this.announceAwaiting(runId);
-                return true;
+                return drained();
               },
             });
             this.announceAwaiting(runId);
@@ -9552,7 +9595,7 @@ export class TeamExecutorService
                 // reading is already the post-verdict one — whatever the
                 // delivery outcome, the card is gone.
                 this.announceAwaiting(runId);
-                return delivered;
+                return delivered && drained();
               },
             });
             this.announceAwaiting(runId);
@@ -12831,43 +12874,58 @@ export class TeamExecutorService
     // call it holds open.
     this.wakerStopped.set(runId, () => cancelRequested);
     this.wakesOpening.set(runId, () => wakesOpening > 0);
-    this.monitorWakers.set(runId, (caller, prompt, row, onDropped, opener) => {
-      if (cancelRequested) {
-        return 'refused';
-      }
-      if (liveConversations.has(caller)) {
-        return 'busy';
-      }
-      if (callerConversationOf(caller) !== null) {
-        // Only a monitor's output reopens a call it holds; anything else
-        // geniro owes a callee waits for its next turn as a note.
-        if (opener !== 'monitor') {
+    this.monitorWakers.set(
+      runId,
+      (caller, prompt, row, onDropped, opener, onStarted) => {
+        if (cancelRequested) {
           return 'refused';
         }
-        const woke = this.callBroker.wakeHeldCallee(runId, caller, prompt, row);
-        return woke === 'pending' ? 'busy' : woke;
-      }
-      const memberId = callerNodeOf(caller);
-      const node = nodesById.get(memberId);
-      if (node === undefined) {
-        return 'refused';
-      }
-      const monitorProgress =
-        opener === 'monitor' && wakesOnMonitorProgress(row);
-      scheduleOwnTurn(memberId, caller, monitorProgress, {
-        // Its delivery already let the output go: handed back, it holds it
-        // for the next pass's turn of this conversation, or records what
-        // ended when the run is stopped.
-        onStopped: (why) => onDropped(why === 'superseded'),
-        // A follow-up took the conversation meanwhile: never into its turn.
-        onBusy: (rewake) => redeliverWhenEnded(caller, rewake),
-        start: async () => {
-          await persistItem(memberId, 'system', null, row);
-          void continueNode(node, prompt, [], monitorProgress);
-        },
-      });
-      return 'woken';
-    });
+        if (liveConversations.has(caller)) {
+          return 'busy';
+        }
+        if (callerConversationOf(caller) !== null) {
+          // Only a monitor's output reopens a call it holds; anything else
+          // geniro owes a callee waits for its next turn as a note.
+          if (opener !== 'monitor') {
+            return 'refused';
+          }
+          const woke = this.callBroker.wakeHeldCallee(
+            runId,
+            caller,
+            prompt,
+            row,
+          );
+          return woke === 'pending' ? 'busy' : woke;
+        }
+        const memberId = callerNodeOf(caller);
+        const node = nodesById.get(memberId);
+        if (node === undefined) {
+          return 'refused';
+        }
+        const monitorProgress =
+          opener === 'monitor' && wakesOnMonitorProgress(row);
+        scheduleOwnTurn(memberId, caller, monitorProgress, {
+          // Its delivery already let the output go: handed back, it holds it
+          // for the next pass's turn of this conversation, or records what
+          // ended when the run is stopped.
+          onStopped: (why) => onDropped(why === 'superseded'),
+          // A follow-up took the conversation meanwhile: never into its turn.
+          onBusy: (rewake) => redeliverWhenEnded(caller, rewake),
+          start: async () => {
+            reserveStart(memberId);
+            onStarted();
+            try {
+              await persistItem(memberId, 'system', null, row);
+            } catch (err) {
+              endStart(memberId);
+              throw err;
+            }
+            void continueNode(node, prompt, [], monitorProgress);
+          },
+        });
+        return 'woken';
+      },
+    );
     /** The member a caller conversation runs as — its pool member, once known. */
     const agentNodeOfConversation = (caller: string): TeamMember | null => {
       const ran = conversationNodes.get(caller);

@@ -17,6 +17,7 @@ import * as runtime from '../runtime';
 import type {
   ActionPressDto,
   AnalyzeThreadDto,
+  AnswerWithImagesDto,
   AppProcessesDto,
   ApplyRecommendationsDto,
   ArtifactAnswersDto,
@@ -106,6 +107,12 @@ export interface ChatsApiAddRunGoalRequest {
 export interface ChatsApiAnalyzeThreadRequest {
     runId: string;
     analyzeThreadDto: AnalyzeThreadDto;
+}
+
+export interface ChatsApiAnswerWithImagesRequest {
+    runId: string;
+    requestId: string;
+    answerWithImagesDto: AnswerWithImagesDto;
 }
 
 export interface ChatsApiApplyRecommendationsRequest {
@@ -623,6 +630,68 @@ export class ChatsApi extends runtime.BaseAPI {
     async analyzeThread(requestParameters: ChatsApiAnalyzeThreadRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
         const response = await this.analyzeThreadRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async answerWithImagesRaw(requestParameters: ChatsApiAnswerWithImagesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling answerWithImages().'
+            );
+        }
+
+        if (requestParameters['requestId'] == null) {
+            throw new runtime.RequiredError(
+                'requestId',
+                'Required parameter "requestId" was null or undefined when calling answerWithImages().'
+            );
+        }
+
+        if (requestParameters['answerWithImagesDto'] == null) {
+            throw new runtime.RequiredError(
+                'answerWithImagesDto',
+                'Required parameter "answerWithImagesDto" was null or undefined when calling answerWithImages().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/questions/{requestId}/answer`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"requestId"}}`, encodeURIComponent(String(requestParameters['requestId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['answerWithImagesDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async answerWithImages(requestParameters: ChatsApiAnswerWithImagesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.answerWithImagesRaw(requestParameters, initOverrides);
     }
 
     /**

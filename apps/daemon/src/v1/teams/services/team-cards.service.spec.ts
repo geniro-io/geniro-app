@@ -841,7 +841,27 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${id}`,
       'Postgres',
       expect.any(String),
+      undefined,
+      expect.any(Function),
     );
+  });
+
+  it('says the answer is handed over once the member’s wake has started', async () => {
+    const { service, rowsOf, approvals, wakeLead } = harness();
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const id = rowsOf('approval_request')[0]!.payload.id as string;
+    const [card] = approvals.listByRun(RUN);
+    const handedOver = vi.fn();
+
+    approvals.resolve(RUN, id, true, 'Postgres');
+    void card!.handedOver!.then(handedOver);
+    await settle(wakeLead);
+    expect(rowsOf('approval_verdict')).toHaveLength(1);
+    expect(handedOver).not.toHaveBeenCalled();
+
+    const [call] = wakeLead.mock.calls as unknown as unknown[][];
+    (call!.at(-1) as () => void)();
+    await vi.waitFor(() => expect(handedOver).toHaveBeenCalled());
   });
 
   it('keeps a card already on screen under its own id, drawing no second card, and wakes the member with its answer', async () => {
@@ -869,6 +889,8 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${onScreen}`,
       'Postgres',
       expect.any(String),
+      undefined,
+      expect.any(Function),
     );
   });
 
@@ -968,6 +990,8 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${id}`,
       expect.stringContaining('dismissed the question'),
       expect.any(String),
+      undefined,
+      expect.any(Function),
     );
   });
 

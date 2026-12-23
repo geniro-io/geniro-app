@@ -37,7 +37,6 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
 
 const RELAY = {
   threadRunId: 'thread-1',
-  threadIsTeam: false,
   handle: 't3',
   threadTitle: 'CI-1235: PDF previews don’t open in Safari 17',
   toolName: 'AskUserQuestion',

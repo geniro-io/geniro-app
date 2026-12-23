@@ -31,6 +31,7 @@ import {
   ItemWireSchema,
   LocalFileWireSchema,
   LocalImageWireSchema,
+  MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_RUN_NOTES_LENGTH,
   PressTraceSchema,
@@ -454,6 +455,13 @@ export const sendMessageSchema = z
     'a message needs text or at least one image',
   );
 export class SendMessageDto extends createZodDto(sendMessageSchema) {}
+
+/** `POST /v1/chats/:runId/questions/:requestId/answer` — an answer and the pictures pasted into it. */
+export const answerWithImagesSchema = z.object({
+  answer: z.string().min(1).max(MAX_ANSWER_LENGTH),
+  images: messageImagesSchema.min(1),
+});
+export class AnswerWithImagesDto extends createZodDto(answerWithImagesSchema) {}
 
 export const renameRunSchema = z.object({
   /** New sidebar label for the run — non-blank, sanely bounded. */

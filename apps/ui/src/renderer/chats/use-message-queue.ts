@@ -72,7 +72,7 @@ function busyRetryDelay(
 }
 
 /** Send, and send again under the same id while the daemon's answer is lost. */
-async function sendSurvivingLostAnswers(
+export async function sendSurvivingLostAnswers(
   send: () => Promise<unknown>,
 ): Promise<void> {
   for (let resends = 0; ; resends += 1) {

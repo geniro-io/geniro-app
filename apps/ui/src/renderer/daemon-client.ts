@@ -2192,10 +2192,7 @@ export class DaemonClient {
         }
       }
       if (event === 'verdict_ack') {
-        const ack = data as VerdictAck;
-        for (const listener of this.verdictAckListeners) {
-          listener(ack);
-        }
+        this.tellVerdictAck(data as VerdictAck);
       }
     });
   }
@@ -2239,6 +2236,17 @@ export class DaemonClient {
     return () => {
       this.verdictAckListeners.delete(listener);
     };
+  }
+
+  /** An answer the daemon took over HTTP, told to whoever waits for the socket's acknowledgment. */
+  noteVerdictApplied(runId: string, requestId: string): void {
+    this.tellVerdictAck({ runId, requestId, status: 'applied' });
+  }
+
+  private tellVerdictAck(ack: VerdictAck): void {
+    for (const listener of this.verdictAckListeners) {
+      listener(ack);
+    }
   }
 
   /**

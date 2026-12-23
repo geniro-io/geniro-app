@@ -148,6 +148,27 @@ describe('Popover — anchor="viewport"', () => {
     }
   });
 
+  it.each([
+    { where: 'above', rect: { top: -138, bottom: -108 }, top: '8px' },
+    { where: 'below', rect: { top: 900, bottom: 930 }, bottom: '8px' },
+  ])(
+    'stays whole at the window’s edge while its trigger is out of the window $where it',
+    ({ rect, top = '', bottom = '' }) => {
+      const restore = stubPanelBox({ height: 547, width: 260 });
+      try {
+        const panel = panelOf(
+          render(<Harness anchor="viewport" rect={{ right: 900, ...rect }} />),
+        );
+
+        expect(panel?.style.top).toBe(top);
+        expect(panel?.style.bottom).toBe(bottom);
+        expect(panel?.style.maxHeight).toBe(`${window.innerHeight - 16}px`);
+      } finally {
+        restore();
+      }
+    },
+  );
+
   it('follows its trigger on a scroll outside the panel, not one inside it', () => {
     const rect = { top: 80, bottom: 100, right: 900 };
     const panel = panelOf(render(<Harness anchor="viewport" rect={rect} />))!;

@@ -64,10 +64,22 @@ export interface PendingApproval {
    * this session") — absent for a one-time Approve or Deny.
    *
    * On a {@link deferred} entry there is no turn to be live: it persists the
-   * verdict and starts a new one, and its `true` means the answer was accepted
+   * verdict and starts a new one, and accepting it means the answer was taken
    * rather than that anything received it synchronously.
+   *
+   * A question's responder accepts with a promise that settles once the verdict
+   * row is written and the agent has the answer ({@link handedOver}).
    */
-  respond: (allow: boolean, answer?: string, optionId?: string) => boolean;
+  respond: (
+    allow: boolean,
+    answer?: string,
+    optionId?: string,
+  ) => boolean | Promise<void>;
+  /**
+   * Set by {@link ApprovalRegistry.resolve} on an accepted verdict. Whatever is
+   * sent along with an answer goes out after it, never ahead of the answer.
+   */
+  handedOver?: Promise<void>;
 }
 
 /**
@@ -168,6 +180,20 @@ export class ApprovalRegistry {
       return false;
     }
     this.pending.delete(key);
+    const accepted = this.respondTo(entry, allow, answer, optionId);
+    if (accepted === false) {
+      return false;
+    }
+    entry.handedOver = accepted === true ? Promise.resolve() : accepted;
+    return true;
+  }
+
+  private respondTo(
+    entry: PendingApproval,
+    allow: boolean,
+    answer: string | undefined,
+    optionId: string | undefined,
+  ): boolean | Promise<void> {
     // Arity-preserving: a plain approve/deny keeps the historical one-arg
     // call shape — responders can't observe the difference, but call-shape
     // assertions (spies) on the pre-M4 wire stay byte-identical.

@@ -84,6 +84,30 @@ describe('RunNoticeWriter', () => {
     ]);
   });
 
+  it('writes pictures that were not sent as the user message a "not sent" row names', async () => {
+    const pictures = [{ id: 'a.png', mediaType: 'image/png' as const }];
+
+    await writer.notSent('run-1', pictures, undefined);
+
+    const rows = await itemDao.rowsOfKinds('run-1', ['message', 'system']);
+    const [message, mark] = rows.map((row) => itemToWire(row));
+    expect(message).toMatchObject({
+      kind: 'message',
+      role: 'user',
+      payload: { text: '', images: pictures },
+    });
+    expect(mark).toMatchObject({
+      kind: 'system',
+      payload: {
+        caption: 'Not sent',
+        unsentMessages: [
+          (message!.payload as { deliveryId: string }).deliveryId,
+        ],
+      },
+    });
+    expect(mark!.seq).toBe(message!.seq + 1);
+  });
+
   it('writes nothing for a run that is gone', async () => {
     const written = await writer.info('gone', 'Started "Billing cache"');
 

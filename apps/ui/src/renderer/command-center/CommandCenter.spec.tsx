@@ -1425,7 +1425,6 @@ function openRequestOf(runId: string, itemId: string, text: string): unknown {
   return {
     runId,
     title: `Thread ${runId}`,
-    isTeam: false,
     requestId: `req-${itemId}`,
     item: {
       id: itemId,

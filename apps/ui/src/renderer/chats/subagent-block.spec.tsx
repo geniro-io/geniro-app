@@ -195,7 +195,7 @@ describe('SubagentBlock', () => {
     expect(
       container.querySelector('[data-slot="subagent-untracked-summary"]')
         ?.textContent,
-    ).toBe('May still be running');
+    ).toBe('Tracking lost — may still be running');
     expect(
       container.querySelector('[data-slot="subagent-untracked-summary"]')
         ?.className,
@@ -481,7 +481,7 @@ describe('SubagentBlock', () => {
     expect(disclosure()?.textContent).not.toContain('took ');
     expect(
       container.querySelector(
-        '[data-slot="block-figures"] [data-slot="subagent-meta-chips"]',
+        '[data-slot="work-row-figures"] [data-slot="subagent-meta-chips"]',
       ),
     ).not.toBeNull();
     expect(
@@ -1021,53 +1021,49 @@ describe('SubagentBlock figures', () => {
     ).toBeNull();
   });
 
-  describe('header on a phone', () => {
+  describe('the row on a phone', () => {
     const header = (): Element =>
-      container.querySelector('[data-slot="block-header"]')!;
+      container.querySelector('[data-slot="work-row-header"]')!;
     const hiddenOnPhone = (slot: string): boolean =>
       container
         .querySelector(`[data-slot="${slot}"]`)!
-        .classList.contains('max-sm:hidden');
+        .classList.contains('compact:hidden');
 
     it.each([
-      ['finished, with figures', claude(), 'done', true],
-      ['failed, with figures', { ...claude(), failed: true }, 'error', true],
+      ['finished, with figures', claude(), 'done'],
+      ['failed, with figures', { ...claude(), failed: true }, 'error'],
       [
         'running, with figures',
         { ...claude(), returned: false, result: null },
         'running',
-        true,
       ],
-      ['finished, with no figures', makeBlock(), 'done', false],
-      [
-        'running, with no figures',
-        makeBlock({ withResult: false }),
-        'running',
-        false,
-      ],
-    ])('stays one line: %s', (_name, entry, state, figured) => {
-      act(() => root.render(<TranscriptEntryView entry={entry} soloAgent />));
+      ['finished, with no figures', makeBlock(), 'done'],
+    ])(
+      'takes a second line for type and figures: %s',
+      (_name, entry, state) => {
+        act(() => root.render(<TranscriptEntryView entry={entry} soloAgent />));
 
-      expect(badge()?.getAttribute('data-state')).toBe(state);
-      expect(
-        container.querySelector('[data-slot="subagent-meta"]') !== null,
-      ).toBe(figured);
-      expect(header().className).not.toContain('max-sm:flex-wrap');
-      expect(
-        header().querySelector('[data-slot="phone-line-break"]'),
-      ).toBeNull();
-    });
+        expect(badge()?.getAttribute('data-state')).toBe(state);
+        expect(header().className).toContain('compact:flex-wrap');
+        expect(
+          header().querySelector('[data-slot="work-row-figures"]')!.classList,
+        ).toContain('compact:order-3');
+        expect(
+          header().querySelector('[data-slot="phone-line-break"]'),
+        ).not.toBeNull();
+      },
+    );
 
-    it.each([
-      ['with figures', claude()],
-      ['with no figures', makeBlock()],
-    ])('keeps the state mark last on a phone, %s', (_name, entry) => {
-      act(() => root.render(<TranscriptEntryView entry={entry} soloAgent />));
+    it('keeps the bot icon and the state on the first line', () => {
+      act(() =>
+        root.render(<TranscriptEntryView entry={claude()} soloAgent />),
+      );
 
+      const icon = header().querySelector('svg.lucide-bot')!;
+      expect(icon.getAttribute('class')).not.toContain('hidden');
       expect(
-        header().querySelector('[data-slot="block-state"]')!.parentElement!
-          .classList,
-      ).toContain('compact:order-5');
+        header().querySelector('[data-slot="work-row-state"]')!.classList,
+      ).toContain('compact:order-1');
     });
 
     it.each([
@@ -1088,20 +1084,6 @@ describe('SubagentBlock figures', () => {
       for (const slot of plateSlots()) {
         expect([slot, hiddenOnPhone(slot)]).toEqual([slot, slot !== kept]);
       }
-    });
-
-    it('gives the title the figure chip’s room on a phone card under 320px', () => {
-      act(() =>
-        root.render(<TranscriptEntryView entry={claude()} soloAgent />),
-      );
-
-      expect(
-        container.querySelector('[data-role="subagent-block"]')!.classList,
-      ).toContain('@container/subagent');
-      expect(
-        container.querySelector('[data-slot="subagent-meta"] button')!
-          .classList,
-      ).toContain('max-sm:@max-[320px]/subagent:hidden');
     });
   });
 });

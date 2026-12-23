@@ -62,6 +62,7 @@ paths:
 - One order (`orderSubagentThreads`) and one row (`SubagentRow` / `SubagentFacts`) everywhere; a figure nothing measured is not drawn.
 - A delegate's generic title is its id tail. `resultIsOwn` is decided structurally, never by matching a CLI's prose. A `SendMessage` is not a delegation.
 - Shells listed in the panel are the main thread's only.
+- Adjacent sub-agent cards of a turn are one Sub-agents block of rows (user decision; `groupSubagentRuns`, `SubagentActivityBlock`): any other entry breaks the run, each row keeps its own jump anchor, and the New messages line is drawn between rows. Inside a call row a sub-agent is a boxed row with no header.
 
 ## System chats
 

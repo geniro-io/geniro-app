@@ -31,7 +31,7 @@ function MetaChip({
       data-slot={slot}
       className={cn(
         'flex shrink-0 items-center gap-0.5 tabular-nums',
-        !onPhone && 'max-sm:hidden',
+        !onPhone && 'compact:hidden',
       )}>
       {icon}
       {children}
@@ -93,10 +93,10 @@ function figureHint({
 }
 
 /**
- * The figure a phone's header keeps, its popover holding the rest. The run time
- * is not one: the state mark's clock already states it.
+ * The figure a phone's row keeps, its popover holding the rest. The run time is
+ * not one: the state mark's clock already states it.
  */
-export function phoneFigureOf({
+function phoneFigureOf({
   view,
   tasks,
 }: {
@@ -175,12 +175,7 @@ export function SubagentMetaChips({
       panelLabel={`What ${title} spent`}
       side="bottom"
       align="end"
-      // A phone card under 320px (nested in a call at 360px) has no room for a
-      // figure beside its title.
-      triggerClassName={cn(
-        'rounded-md max-sm:@max-[320px]/subagent:hidden',
-        lead === null && 'max-sm:hidden',
-      )}
+      triggerClassName={cn('rounded-md', lead === null && 'compact:hidden')}
       panelClassName="min-w-56"
       trigger={
         <span

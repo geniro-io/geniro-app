@@ -217,6 +217,7 @@ import {
 } from '../teams.types';
 import {
   CALL_SILENCE_MS,
+  CALL_TOOL_SILENCE_MS,
   CALLEE_TURN_SILENCE_MS,
 } from '../utils/call-activity';
 import { probeCallEndpoint } from '../utils/call-endpoint-self-check';
@@ -13936,6 +13937,189 @@ describe('TeamExecutorService — agent calls', () => {
         await finish();
       });
 
+      describe('when that work goes silent', () => {
+        beforeEach(() => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        });
+        afterEach(() => {
+          vi.useRealTimers();
+        });
+
+        const working = async () => {
+          const made = await engineerGoingOn('claude');
+          const state = () =>
+            made.callBroker.callActivities(made.run.id)?.get('call-1')?.state;
+          const silent = async (ms: number): Promise<void> => {
+            vi.advanceTimersByTime(ms);
+            await drain();
+          };
+          const toldStalled = (): number =>
+            made.claude.starts[0]!.sendUserMessage.mock.calls.filter(([sent]) =>
+              (sent as { text: string }).text.includes('call-1 has stalled'),
+            ).length;
+          const press = async (choice: 'stop' | 'resume'): Promise<void> => {
+            await made.service.settleStalledCall(
+              made.run.id,
+              'eng',
+              'call-1',
+              choice,
+            );
+            await drain();
+          };
+          return { ...made, state, silent, toldStalled, press };
+        };
+        const ranBash: AgentEvent = {
+          type: 'tool_call',
+          id: 'toolu_t',
+          name: 'Bash',
+          input: { command: 'pnpm test' },
+        };
+
+        it.each<[string, AgentEvent[], number]>([
+          ['with no tool open', [], CALL_SILENCE_MS],
+          ['inside a tool call', [ranBash], CALL_TOOL_SILENCE_MS],
+        ])(
+          'reads stalled %s, tells the caller once, and works again at its next words',
+          async (_how, before, window) => {
+            const { eng, endMonitor, state, silent, toldStalled, ...made } =
+              await working();
+            before.forEach((event) => eng.emitOffTurn(event));
+            await drain();
+            await silent(CALL_SILENCE_MS);
+            expect(state()).not.toBe('stalled');
+            await endMonitor();
+
+            await silent(window - 1);
+            expect(state()).toBe('working');
+            await silent(1);
+            expect(state()).toBe('stalled');
+            expect(toldStalled()).toBe(1);
+            expect(await made.answer()).toMatchObject({ status: 'stalled' });
+            await silent(CALL_SILENCE_MS);
+            expect(toldStalled()).toBe(1);
+
+            eng.emitOffTurn({ type: 'text_delta', text: 'Still' });
+            await drain();
+            expect(state()).toBe('working');
+            expect(made.results()).toEqual([]);
+            eng.emitOffTurn(said('All 12 tests pass.'));
+            await drain();
+            expect(await made.answer()).toMatchObject({
+              status: 'ok',
+              result: { text: 'All 12 tests pass.' },
+            });
+            await made.finish();
+          },
+        );
+
+        it.each<[string, AgentEvent, AgentEvent]>([
+          [
+            'a sub-agent it launched',
+            {
+              type: 'tool_call',
+              id: 'toolu_a',
+              name: 'Agent',
+              input: { prompt: 'look' },
+            },
+            {
+              type: 'tool_result',
+              id: 'toolu_a',
+              name: null,
+              result: 'found',
+              isError: false,
+            },
+          ],
+          [
+            'sub-agents its CLI holds the stretch for',
+            { type: 'turn_held', open: 2 },
+            { type: 'turn_held', open: 0 },
+          ],
+        ])(
+          'is not stalled while it waits for %s, and is timed once they are back',
+          async (_what, out, back) => {
+            const { eng, endMonitor, state, silent, finish } = await working();
+            await endMonitor();
+            eng.emitOffTurn(out);
+            await drain();
+            await silent(CALL_TOOL_SILENCE_MS);
+            expect(state()).toBe('waiting');
+
+            eng.emitOffTurn(back);
+            await drain();
+            await silent(CALL_SILENCE_MS);
+            expect(state()).toBe('stalled');
+            await finish();
+          },
+        );
+
+        it('Resume closes the silent process and goes on inside the same call, in its session', async () => {
+          const { claude, eng, endMonitor, state, silent, press, ...made } =
+            await working();
+          await endMonitor();
+          await silent(CALL_SILENCE_MS);
+          const turns = claude.starts.length;
+
+          await press('resume');
+
+          expect(eng.sessionClosed).toBe(true);
+          expect(claude.starts).toHaveLength(turns + 1);
+          const next = claude.starts.at(-1)!;
+          expect(next.input.resumeSessionId).toBe('s-eng');
+          expect(next.input.prompt).toContain('The user resumed this call');
+          expect(state()).toBe('working');
+          expect(made.results()).toEqual([]);
+          completeTurn(next, 'All 12 tests pass.');
+          await drain();
+          expect(made.results()).toHaveLength(1);
+          expect(await made.answer()).toMatchObject({
+            result: { text: 'All 12 tests pass.' },
+          });
+          await made.finish();
+        });
+
+        it('Stop call ends the silent process and the call, as the user’s stop', async () => {
+          const { claude, eng, endMonitor, silent, press, ...made } =
+            await working();
+          await endMonitor();
+          await silent(CALL_SILENCE_MS);
+          const turns = claude.starts.length;
+
+          await press('stop');
+
+          expect(eng.sessionClosed).toBe(true);
+          expect(claude.starts).toHaveLength(turns);
+          expect(made.results()).toEqual([
+            expect.objectContaining({
+              callId: 'call-1',
+              error: expect.stringContaining('was stopped by the user'),
+            }),
+          ]);
+          await made.finish();
+        });
+
+        it('times the turn its monitor wakes by that turn alone, once the process died inside a tool', async () => {
+          const { claude, run, eng, sessions, service, state, silent, finish } =
+            await working();
+          eng.emitOffTurn(ranBash);
+          await drain();
+          sessions.close(callSessionKey(run.id, 'call-1'), 'it was reaped');
+          await drain();
+          const turns = claude.starts.length;
+          service.wakeConversation(run.id, engIn, 'CI is green', {
+            severity: 'info',
+            message: '',
+            monitors: [],
+            woke: true,
+          });
+          await drain();
+          expect(claude.starts).toHaveLength(turns + 1);
+
+          await silent(CALL_SILENCE_MS);
+          expect(state()).toBe('stalled');
+          await finish();
+        });
+      });
+
       it('stops the work with the call when the caller cancels it', async () => {
         const { run, eng, endMonitor, callBroker, answer, finish } =
           await engineerGoingOn('claude');
@@ -22661,6 +22845,40 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
           (i) => i.runId === ctx.run.id && i.kind === 'call_started',
         ),
       ).toHaveLength(1);
+    });
+
+    it('times the silence of work a continued callee does by itself', async () => {
+      const ctx = await cutOffByUpdate(true, 'quit');
+      const before = ctx.claude.starts.length;
+      await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
+      await drain();
+      const callee = ctx.claude.starts
+        .slice(before)
+        .find((t) => t.input.prompt.includes('on this call'))!;
+      let owed = true;
+      ctx.service.setMonitorOutputHeld(() => owed);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        completeTurn(callee, 'Tests still run.');
+        await drain();
+        callee.emitOffTurn({ type: 'text', text: 'The tests ended.' });
+        await drain();
+        owed = false;
+        ctx.service.reviewMonitorHold(
+          ctx.run.id,
+          callerKey('callee', 'call-1'),
+        );
+        await drain();
+
+        vi.advanceTimersByTime(CALL_SILENCE_MS);
+        await drain();
+
+        expect(
+          ctx.callBroker.callActivities(ctx.run.id)?.get('call-1')?.state,
+        ).toBe('stalled');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('continues a cut-off call fresh, with its brief, when its CLI never wrote the saved session', async () => {

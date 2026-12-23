@@ -7846,6 +7846,81 @@ export class TeamExecutorService
       });
     };
 
+    /** What a callee's event says of its silence before it becomes a row. */
+    const noteCalleeSpeech = (callId: string, event: AgentEvent): void => {
+      if (event.type === 'turn_held') {
+        this.callBroker.noteCalleeTurnHeld(
+          runId,
+          callId,
+          event.open,
+          event.unit ?? 'agent',
+        );
+      } else if (SPEAKS_WITHOUT_A_ROW.has(event.type)) {
+        this.callBroker.noteCalleeActivity(runId, callId);
+      }
+    };
+
+    /** The tool calls and background delegates a callee has open, for its silence window. */
+    const noteCalleeWork = (
+      callId: string,
+      node: TeamMember,
+      event: AgentEvent,
+    ): void => {
+      // A tool call in flight holds the watchdog off until it answers: the
+      // callee is waiting on its own work, however long that takes (a delegate
+      // can run for many minutes and say nothing on the wire).
+      if (event.type === 'tool_call') {
+        this.callBroker.noteCalleeToolStarted(runId, callId, event.id, {
+          label: openToolLabel(event.name, event.input, HOST_MCP_SERVER_NAME),
+          delegate: this.adapterFor(node.agent)
+            .getConfig()
+            .subagents.launchToolNames.includes(event.name),
+        });
+      } else if (event.type === 'tool_result') {
+        this.callBroker.noteCalleeToolFinished(runId, callId, event.id);
+      } else if (
+        event.type === 'subagent_info' &&
+        (event.parentToolUseId === null || event.parentToolUseId === undefined)
+      ) {
+        // A BACKGROUND delegate is the same wait, outliving the tool call that
+        // launched it — a cursor turn is held open for its delegates with
+        // nothing on the wire until they end. Keyed apart from tool ids, since
+        // a delegate's id IS its launching call's, which already answered.
+        const unit = `delegate:${event.id}`;
+        if (event.backgroundOpen === true) {
+          this.callBroker.noteCalleeToolStarted(runId, callId, unit, {
+            label: 'a background sub-agent',
+            delegate: true,
+          });
+        } else if (
+          event.backgroundOpen === false ||
+          (event.backgroundOutcome !== null &&
+            event.backgroundOutcome !== undefined)
+        ) {
+          this.callBroker.noteCalleeToolFinished(runId, callId, unit);
+        }
+      }
+    };
+
+    /** Close the process working by itself inside `callId`; false when none does. */
+    const closeCallStretch = (
+      callId: string,
+      reason: string,
+      cause?: SessionCloseCause,
+    ): boolean => {
+      const keys = [...this.offTurnNodes]
+        .filter(
+          ([key, stretch]) =>
+            key.startsWith(runSessionKeyPrefix(runId)) &&
+            stretch.callId === callId,
+        )
+        .map(([key]) => key);
+      for (const key of keys) {
+        this.sessions.close(key, reason, cause);
+      }
+      return keys.length > 0;
+    };
+
     /** End `memberId`'s open stretch inside `callId` ahead of the call's own ending. */
     const endStretchInCall = async (
       memberId: string,
@@ -8692,16 +8767,7 @@ export class TeamExecutorService
           this.callBroker.noteOwnerReplying(runId, caller);
         }
         if (callContext !== undefined) {
-          if (event.type === 'turn_held') {
-            this.callBroker.noteCalleeTurnHeld(
-              runId,
-              callContext.callId,
-              event.open,
-              event.unit ?? 'agent',
-            );
-          } else if (SPEAKS_WITHOUT_A_ROW.has(event.type)) {
-            this.callBroker.noteCalleeActivity(runId, callContext.callId);
-          }
+          noteCalleeSpeech(callContext.callId, event);
         }
         const arrived = terminalStatus(event);
         const ended =
@@ -9462,62 +9528,7 @@ export class TeamExecutorService
                 this.partials.retire(runId, ownerKey, node.id);
               }
               if (callContext) {
-                // A tool call in flight holds the watchdog off until it
-                // answers: the callee is waiting on its own work, however long
-                // that takes (a delegate can run for many minutes and say
-                // nothing on the wire).
-                if (event.type === 'tool_call') {
-                  this.callBroker.noteCalleeToolStarted(
-                    runId,
-                    callContext.callId,
-                    event.id,
-                    {
-                      label: openToolLabel(
-                        event.name,
-                        event.input,
-                        HOST_MCP_SERVER_NAME,
-                      ),
-                      delegate: this.adapterFor(node.agent)
-                        .getConfig()
-                        .subagents.launchToolNames.includes(event.name),
-                    },
-                  );
-                } else if (event.type === 'tool_result') {
-                  this.callBroker.noteCalleeToolFinished(
-                    runId,
-                    callContext.callId,
-                    event.id,
-                  );
-                } else if (
-                  event.type === 'subagent_info' &&
-                  (event.parentToolUseId === null ||
-                    event.parentToolUseId === undefined)
-                ) {
-                  // A BACKGROUND delegate is the same wait, outliving the tool
-                  // call that launched it — a cursor turn is held open for its
-                  // delegates with nothing on the wire until they end. Keyed
-                  // apart from tool ids, since a delegate's id IS its launching
-                  // call's, which already answered.
-                  const unit = `delegate:${event.id}`;
-                  if (event.backgroundOpen === true) {
-                    this.callBroker.noteCalleeToolStarted(
-                      runId,
-                      callContext.callId,
-                      unit,
-                      { label: 'a background sub-agent', delegate: true },
-                    );
-                  } else if (
-                    event.backgroundOpen === false ||
-                    (event.backgroundOutcome !== null &&
-                      event.backgroundOutcome !== undefined)
-                  ) {
-                    this.callBroker.noteCalleeToolFinished(
-                      runId,
-                      callContext.callId,
-                      unit,
-                    );
-                  }
-                }
+                noteCalleeWork(callContext.callId, node, event);
                 // This callee is demonstrably alive — restart its silence
                 // watchdog. The broker holds a promise and nothing else, so
                 // this seam is the only place a callee's output is visible.
@@ -9730,6 +9741,9 @@ export class TeamExecutorService
             return;
           }
           const callId = callContext ? callContext.callId : null;
+          if (callId !== null && ownsLivePlane) {
+            noteCalleeSpeech(callId, event);
+          }
           // A stretch's spend counts from nothing, as a turn's does.
           if (event.type === 'off_turn_started') {
             if (ownsLivePlane) {
@@ -9893,6 +9907,12 @@ export class TeamExecutorService
             ...usageOwner(mapped.kind),
             ...turnStamp(mapped.kind, callId),
           });
+          if (callId !== null && ownsLivePlane) {
+            noteCalleeWork(callId, node, event);
+            if (restatesRunAsWorking(event)) {
+              this.callBroker.noteCalleeActivity(runId, callId);
+            }
+          }
           if (
             mayRetire &&
             mapped.kind === 'message' &&
@@ -10247,6 +10267,9 @@ export class TeamExecutorService
               await persistPartialTail(tail, callId);
               this.partials.retire(runId, owner, node.id);
             }
+          }
+          if (callContext) {
+            this.callBroker.noteCalleeProcessClosed(runId, callContext.callId);
           }
           // The process that owed this stretch's terminal event is gone, so
           // nothing else could ever end it — the second of the two endings
@@ -13103,27 +13126,19 @@ export class TeamExecutorService
             startingCalls.get(callId)?.abort();
             const subTurn = subTurns.get(callId);
             subTurn?.handle.cancel();
-            for (const [key, stretch] of this.offTurnNodes) {
-              if (
-                key.startsWith(runSessionKeyPrefix(runId)) &&
-                stretch.callId === callId
-              ) {
-                this.sessions.close(key, 'its call was stopped', 'user-stop');
-              }
-            }
+            closeCallStretch(callId, 'its call was stopped', 'user-stop');
             return subTurn !== undefined;
           },
           leadsInTurn: () => this.workingRoots.get(runId) ?? [],
           monitorsOf: (caller) =>
             this.monitors?.stillRunning(runId, caller) ?? [],
           resumeCallee: (callId, release) => {
-            const subTurn = subTurns.get(callId);
-            if (
-              subTurn === undefined ||
-              cancelRequested ||
-              cancelledCalls.has(callId)
-            ) {
+            if (cancelRequested || cancelledCalls.has(callId)) {
               return false;
+            }
+            const subTurn = subTurns.get(callId);
+            if (subTurn === undefined) {
+              return closeCallStretch(callId, 'its stalled call was resumed');
             }
             callResumes.set(callId, release);
             subTurn.handle.cancel();

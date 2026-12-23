@@ -3303,7 +3303,9 @@ export interface RunCallCapability {
   /**
    * Stop the turn of ONE running call and open another inside the same call,
    * in the same conversation, with `release`'s prompt — what a Resume press on
-   * a stalled call does. False when it has no turn to stop.
+   * a stalled call does. For a call held while its process works by itself,
+   * only that process is closed: the broker's hold opens the turn. False when
+   * there is neither to stop.
    */
   resumeCallee?(
     callId: string,

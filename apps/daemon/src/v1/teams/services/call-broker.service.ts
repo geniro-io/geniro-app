@@ -5015,8 +5015,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     });
     call.everHeld = true;
     call.heldSince = Date.now();
-    // Nothing of the callee's own can arrive while it waits, so its silence
-    // window would be timing the calls it is waiting on — which have their own.
+    // Its silence window would be timing the calls it is waiting on, which
+    // have their own; `reviewHold` arms it again for a stretch.
     stopSilenceWatch(call);
     if (open > 0) {
       const callee = this.calleeName(state, call.owner, call.calleeId);
@@ -5109,6 +5109,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         call.parked?.deferred !== true
       ) {
         this.releaseHold(state, call, { kind: 'settle' });
+      } else {
+        this.armSilenceWatch(runId, callId, call);
       }
       return;
     }
@@ -6314,6 +6316,15 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     this.armSilenceWatch(runId, callId, call);
   }
 
+  /** A callee's process closed: between turns, what it left open went with it. */
+  noteCalleeProcessClosed(runId: string, callId: string): void {
+    const call = this.runs.get(runId)?.activeCalls.get(callId);
+    if (call?.turnEnded === true) {
+      call.openToolCalls.clear();
+      call.turnWait = null;
+    }
+  }
+
   /**
    * The CLI holds the callee's turn open for background work it started, or
    * lets go of it (`open` 0): the callee has stopped and waits, so nothing
@@ -6485,7 +6496,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     callId: string,
     call: ActiveCall,
   ): void {
-    const silenceMs = silenceWindowOf(call);
+    const state = this.runs.get(runId);
+    const silenceMs = state === undefined ? null : silenceWindowOf(state, call);
     if (silenceMs === null || call.stalledSince !== null) {
       stopSilenceWatch(call);
       return;
@@ -6645,12 +6657,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return 'not_stalled';
     }
     const silentFor = elapsedText(Date.now() - call.stalledSince);
-    if (
-      state.capability.resumeCallee?.(callId, {
-        prompt: callResumedPrompt(silentFor),
-        note: CALL_RESUMED_NOTE,
-      }) !== true
-    ) {
+    const resumed = {
+      prompt: callResumedPrompt(silentFor),
+      note: CALL_RESUMED_NOTE,
+    };
+    if (state.capability.resumeCallee?.(callId, resumed) !== true) {
       return 'not_running';
     }
     call.stalledSince = null;
@@ -6664,6 +6675,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       stalledCall: false,
       message: `You resumed ${callee}: its silent process was stopped after ${silentFor}, and the call goes on in the same conversation.`,
     });
+    this.releaseHold(state, call, { kind: 'wake', ...resumed });
     this.announceCallsWaiting(state);
     return 'done';
   }
@@ -7039,6 +7051,10 @@ function waitsForStretch(state: RunCallState, call: ActiveCall): boolean {
  * question, its monitors, or the end of a stretch its process runs by itself.
  */
 function owesHold(state: RunCallState, call: ActiveCall): boolean {
+  return owesBesideStretch(state, call) || waitsForStretch(state, call);
+}
+
+function owesBesideStretch(state: RunCallState, call: ActiveCall): boolean {
   const key = calleeKeyOf(call);
   return (
     call.answerOwed !== null ||
@@ -7046,8 +7062,7 @@ function owesHold(state: RunCallState, call: ActiveCall): boolean {
     openSubCalls(state, key).length > 0 ||
     untoldResults(state, key).length > 0 ||
     hasPendingResetWake(state, key) ||
-    state.capability.monitorsOwed?.(key) === true ||
-    waitsForStretch(state, call)
+    state.capability.monitorsOwed?.(key) === true
   );
 }
 
@@ -7063,16 +7078,17 @@ function isFinishedWork(state: RunCallState, call: ActiveCall): boolean {
 
 /**
  * How long `call`'s callee may be silent before the call reads stalled, or null
- * while its silence is explained: no turn of it runs, a card or its caller's
+ * while its silence is explained: it does not run, a card or its caller's
  * answer holds it, or it waits on sub-agents and background work it started.
  */
-function silenceWindowOf(call: ActiveCall): number | null {
+function silenceWindowOf(state: RunCallState, call: ActiveCall): number | null {
   if (
     call.queued ||
     call.blockedOnVerdicts > 0 ||
     call.parked !== null ||
-    call.hold !== null ||
-    call.turnWait !== null
+    call.turnWait !== null ||
+    (call.hold !== null &&
+      (owesBesideStretch(state, call) || !waitsForStretch(state, call)))
   ) {
     return null;
   }

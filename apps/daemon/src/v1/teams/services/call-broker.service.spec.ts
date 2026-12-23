@@ -116,6 +116,8 @@ function harness(options?: {
   conversationHoldsWork?: RunCallCapability['conversationHoldsWork'];
   /** Whether a call conversation's process works by itself; default: none does. */
   conversationWorksOffTurn?: RunCallCapability['conversationWorksOffTurn'];
+  /** Whether a call conversation's work by itself holds its call open; default: none does. */
+  callWaitsForStretch?: RunCallCapability['callWaitsForStretch'];
   /** Each conversation's unread team notes; default: no team-note tools. */
   unreadTeamNotes?: RunCallCapability['unreadTeamNotes'];
   /** Whether a wake names the task list beside the calls still out; default: no CLI known. */
@@ -273,6 +275,9 @@ function harness(options?: {
     ...(options?.conversationWorksOffTurn === undefined
       ? {}
       : { conversationWorksOffTurn: options.conversationWorksOffTurn }),
+    ...(options?.callWaitsForStretch === undefined
+      ? {}
+      : { callWaitsForStretch: options.callWaitsForStretch }),
     ...(options?.currentStage === undefined
       ? {}
       : { currentStage: options.currentStage }),
@@ -3387,6 +3392,133 @@ describe('CallBroker — what a call is really doing', () => {
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
     expect(stallRows(items).map(({ callId }) => callId)).toEqual(['call-2']);
     expect(activity(broker, 'call-2')?.state).toBe('stalled');
+  });
+
+  describe('held only while its process works by itself', () => {
+    const OWN = callerKey('helper', 'call-1');
+    type Harness = ReturnType<typeof harness> & {
+      monitors: { description: string; startedAt: string }[];
+    };
+    const workingByItself = async (): Promise<Harness> => {
+      const monitors: Harness['monitors'] = [];
+      const h = harness({
+        launch: 'defer',
+        isNodeLive: (caller) => caller === 'orch',
+        calleesOf: new Map([
+          ['orch', [HELPER]],
+          ['helper', [WRITER]],
+        ]),
+        callWaitsForStretch: (conversationId) => conversationId === 'call-1',
+        monitorsOf: (caller) => (caller === OWN ? monitors : []),
+      });
+      await asyncCall(h.broker);
+      return { ...h, monitors };
+    };
+    const hold = ({ broker }: Harness): void => {
+      broker.noteCalleeTurnEnded('run-1', 'call-1');
+      expect(broker.holdCall('run-1', 'call-1')).not.toBeNull();
+    };
+    const callOut = (h: Harness) =>
+      h.broker.callAgent('run-1', OWN, {
+        title: 'why',
+        agent: 'writer',
+        message: 'm',
+        mode: 'async',
+      });
+    const stallsOfCall1 = ({ items }: Harness) =>
+      stallRows(items).filter(
+        (row) => row.callId === 'call-1' && row.stalledCall === true,
+      );
+
+    it('reads as working, then as stalled once silent for its window', async () => {
+      const h = await workingByItself();
+      hold(h);
+      expect(activity(h.broker)).toMatchObject({
+        state: 'working',
+        waitsFor: [],
+      });
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect(activity(h.broker)?.state).toBe('stalled');
+      expect(stallsOfCall1(h)).toHaveLength(1);
+    });
+
+    it.each<[string, (h: Harness) => Promise<void>]>([
+      [
+        'a monitor of its own runs',
+        async (h) => {
+          h.monitors.push({ description: 'CI', startedAt: STARTED_AT });
+          hold(h);
+        },
+      ],
+      [
+        'a call of its own runs',
+        async (h) => {
+          await callOut(h);
+          hold(h);
+        },
+      ],
+      [
+        'its question to its caller is open',
+        async (h) => {
+          h.broker.parkQuestion('run-1', 'call-1', {
+            question: 'Which port?',
+            options: [],
+            payload: {},
+            deliver: () => true,
+            fail: () => undefined,
+          });
+          h.broker.deferParked('run-1', 'call-1');
+          hold(h);
+        },
+      ],
+      [
+        'the user has a card of its to answer',
+        async (h) => {
+          hold(h);
+          h.broker.noteCalleeBlocked('run-1', 'call-1', 'question');
+        },
+      ],
+      [
+        'a call of its own waits for a usage limit to reset',
+        async (h) => {
+          vi.setSystemTime(new Date('2026-09-22T17:00:00Z'));
+          await callOut(h);
+          hold(h);
+          const limited = settledWith({
+            status: 'failed',
+            finalText: null,
+            error: "You've hit your session limit · resets 6:10pm (UTC)",
+            failureClass: 'rate_limited',
+            resetsAt: '6:10pm (UTC)',
+            sessionId: 'sess-r',
+          });
+          h.broker.noteCalleeSettling('run-1', 'call-2', limited);
+          h.deferred[1]!.resolve(limited);
+          await vi.advanceTimersByTimeAsync(0);
+          h.broker.noteCalleeTurnStarted('run-1', 'call-1');
+          hold(h);
+        },
+      ],
+      [
+        'a sub-agent it launched is out',
+        async (h) => {
+          hold(h);
+          h.broker.noteCalleeToolStarted('run-1', 'call-1', 'tool-a', {
+            label: 'Task',
+            delegate: true,
+          });
+        },
+      ],
+    ])('is never stalled while %s', async (_why, stand) => {
+      const h = await workingByItself();
+      await stand(h);
+      for (let quarter = 0; quarter < 5; quarter += 1) {
+        h.broker.noteCalleeActivity('run-1', 'call-2');
+        await vi.advanceTimersByTimeAsync(5 * MINUTE);
+      }
+      expect(stallsOfCall1(h)).toEqual([]);
+      expect(activity(h.broker)?.state).toBe('waiting');
+    });
   });
 
   it('reads a call queued under the active-turn cap as not started, however long', async () => {

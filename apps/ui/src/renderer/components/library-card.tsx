@@ -81,7 +81,7 @@ export function LibraryCard({
         )}
         <div
           data-slot="library-card-line"
-          className="flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:text-[15px] max-sm:leading-[1.45]">
+          className="flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:min-h-[1.45em] max-sm:text-[15px] max-sm:leading-[1.45]">
           {line}
         </div>
       </div>

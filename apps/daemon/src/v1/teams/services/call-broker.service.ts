@@ -2046,6 +2046,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         severity: 'info',
         message: args.resume.note,
         [RESTART_CONTINUED_KEY]: callId,
+        // The silence an earlier daemon marked ended with that daemon.
+        stalledCall: false,
       });
     }
 

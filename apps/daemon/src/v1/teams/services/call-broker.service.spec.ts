@@ -10805,6 +10805,36 @@ describe('CallBroker — a callee started in a subfolder', () => {
     expect(resumed).toEqual({ resumed: true });
     expect(after.launches[0]!.folder).toBe(join('services', 'api'));
   });
+
+  it('says a call a restart cut off is no longer stalled', () => {
+    const before = harness({ launch: 'defer' });
+    void call(before, {});
+    const after = harness({ launch: 'defer' });
+    const restarted = new CallBroker();
+    restarted.registerRun(
+      'run-1',
+      after.capability,
+      readCallSeed(before.items),
+    );
+    restarted.resumeCall(
+      'run-1',
+      {
+        callId: 'call-1',
+        caller: 'orch',
+        calleeId: 'helper',
+        conversationId: 'call-1',
+        mode: 'async',
+        sessionId: 'sess-cut',
+        member: null,
+        note: 'continued',
+      },
+      'pick it up',
+    );
+
+    expect(
+      after.items.find((row) => row.payload.message === 'continued')?.payload,
+    ).toMatchObject({ callId: 'call-1', stalledCall: false });
+  });
 });
 
 describe('CallBroker — a later report of a settled call', () => {

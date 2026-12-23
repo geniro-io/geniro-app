@@ -24,6 +24,16 @@ export function quietColumn(
  */
 export const WAITING_COLUMNS: readonly TaskStatus[] = ['backlog', 'todo'];
 
+/** Whether an armed autopilot would start a card again once the run working it put it in `status` and ended. */
+export function restartsFinishedCard(
+  project: Pick<Project, 'autopilotEnabled' | 'autopilotIntakeStatus'>,
+  status: TaskStatus,
+): boolean {
+  return (
+    landsInArmedIntake(project, status) && !leavesFinishedCardsAlone(status)
+  );
+}
+
 /**
  * Whether an armed autopilot leaves a card whose run has finished alone in
  * `intake`. Only a waiting column hands such a card out again: the autopilot

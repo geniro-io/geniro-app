@@ -8,6 +8,7 @@ import { delimiter, join } from 'node:path';
 export function executableOnPath(
   binary: string,
   path: string | undefined = process.env.PATH,
+  accept: (candidate: string) => boolean = () => true,
 ): string | null {
   const candidates = binary.includes('/')
     ? [binary]
@@ -19,7 +20,7 @@ export function executableOnPath(
     candidates.find((candidate) => {
       try {
         accessSync(candidate, constants.X_OK);
-        return statSync(candidate).isFile();
+        return statSync(candidate).isFile() && accept(candidate);
       } catch {
         return false;
       }

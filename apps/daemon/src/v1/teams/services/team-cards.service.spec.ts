@@ -884,6 +884,20 @@ describe('TeamCardsService — a member’s own question', () => {
     ]);
   });
 
+  it('says a question is going up from the moment a member asks until its card is held', async () => {
+    const { service, approvals } = harness();
+    expect(service.raisingMemberQuestion(RUN)).toBe(false);
+
+    const asking = service.askMember(RUN, 'worker', QUESTIONS, null, 'handed');
+    expect(approvals.awaitingFor(RUN)).toBeNull();
+    expect(service.raisingMemberQuestion(RUN)).toBe(true);
+    expect(service.raisingMemberQuestion(`${RUN}0`)).toBe(false);
+
+    await asking;
+    expect(approvals.awaitingFor(RUN)).toBe('question');
+    expect(service.raisingMemberQuestion(RUN)).toBe(false);
+  });
+
   it('closes every standing member question when the user writes instead of answering', async () => {
     const { service, runs, rowsOf, approvals } = harness();
     await service.askMember(RUN, 'worker', QUESTIONS, null);

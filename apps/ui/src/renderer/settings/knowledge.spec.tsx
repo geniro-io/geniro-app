@@ -10,6 +10,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type { DaemonApis } from '../daemon-api';
+import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { Knowledge } from './knowledge';
 
 (
@@ -141,6 +142,15 @@ describe('Knowledge settings', () => {
     expect(writes).toEqual([
       { knowledge: { enabled: true, agentWrites: 'review' } },
     ]);
+  });
+});
+
+describe('Knowledge settings — words', () => {
+  it('calls listing a document by the name of its switch, never an index', () => {
+    const { agentKnowledge, agentWrites } = KNOWLEDGE_SETTINGS;
+
+    expect(agentWrites.hint).toContain('List it in every new chat');
+    expect(`${agentKnowledge.hint} ${agentWrites.hint}`).not.toContain('index');
   });
 });
 

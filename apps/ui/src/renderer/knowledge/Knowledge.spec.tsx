@@ -428,7 +428,10 @@ describe('Knowledge — the list', () => {
   describe('a document an agent reads after the list was drawn', () => {
     const read = '2026-11-05T10:00:00.000Z';
     const readTimes = (el: HTMLElement): (string | undefined)[] =>
-      rows(el).map((row) => /(Never read|Read )/.exec(row.innerHTML)?.[1]);
+      rows(el).map(
+        (row) =>
+          /(Never read by agents|Read by agents )/.exec(row.innerHTML)?.[1],
+      );
 
     it('says so in its row once the document is opened, as the document does', async () => {
       knowledgeApi.listKnowledge.mockResolvedValue(
@@ -440,7 +443,10 @@ describe('Knowledge — the list', () => {
       );
       await openRow(el);
 
-      expect(readTimes(el)).toEqual(['Read ', 'Never read']);
+      expect(readTimes(el)).toEqual([
+        'Read by agents ',
+        'Never read by agents',
+      ]);
     });
 
     it('says so for every row, the pages loaded since included, when a phone goes back to the list', async () => {
@@ -469,7 +475,11 @@ describe('Knowledge — the list', () => {
       });
       await settle();
 
-      expect(readTimes(el)).toEqual(['Read ', 'Read ', 'Read ']);
+      expect(readTimes(el)).toEqual([
+        'Read by agents ',
+        'Read by agents ',
+        'Read by agents ',
+      ]);
     });
   });
 
@@ -1447,7 +1457,7 @@ describe('Knowledge — review on the document', () => {
     await press(pane(el), 'Approve');
 
     expect(dialog().textContent).toContain(
-      'The next read returns this text. A run already going keeps its index until it ends.',
+      'The next read returns this text. A run already going keeps its list until it ends.',
     );
     expect(knowledgeApi.approveKnowledgeRevision).not.toHaveBeenCalled();
     knowledgeApi.readKnowledge.mockResolvedValue(
@@ -1793,6 +1803,15 @@ describe('Knowledge — editing in the pane', () => {
 });
 
 describe('Knowledge — a new document', () => {
+  it('says agents see the when-to-read line in their list', async () => {
+    const el = await mount();
+    await press(el, 'New document');
+
+    expect(pane(el).textContent).toContain(
+      'agents see this line in their list',
+    );
+  });
+
   it('opens the same form, follows the title with the handle, and creates', async () => {
     knowledgeApi.createKnowledge.mockResolvedValue(
       aKnowledgeDocument({ id: 'new1', handle: 'my-guide' }),

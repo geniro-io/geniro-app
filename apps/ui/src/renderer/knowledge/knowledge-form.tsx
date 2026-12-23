@@ -480,7 +480,7 @@ export function KnowledgeForm({
           htmlFor={`${id}-when`}
           hint={
             <span className="max-sm:hidden">
-              agents see this line in their index
+              agents see this line in their list
             </span>
           }
           error={shown.whenToRead}

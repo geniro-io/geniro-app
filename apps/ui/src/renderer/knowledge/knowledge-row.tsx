@@ -55,8 +55,8 @@ function readText(document: KnowledgeHead, now?: number): string {
     return 'Not in use yet';
   }
   return document.lastReadAt === null
-    ? 'Never read'
-    : `Read ${timeAgo(document.lastReadAt, now)}`;
+    ? 'Never read by agents'
+    : `Read by agents ${timeAgo(document.lastReadAt, now)}`;
 }
 
 /** One document in the list: its name, when an agent wants it and whether agents read it. */

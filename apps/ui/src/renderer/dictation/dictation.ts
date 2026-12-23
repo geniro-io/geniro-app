@@ -149,10 +149,10 @@ function writable(target: DictationField | null): HTMLTextAreaElement | null {
   return field;
 }
 
-function writtenInto(text: string, caret: number): Written {
+function writtenInto(text: string, start: number, end = start): Written {
   return {
-    draft: new LiveDraft(text, caret),
-    writer: new FieldWriter(text),
+    draft: new LiveDraft(text, start, end),
+    writer: new FieldWriter(text, { start, end }),
     closed: 0,
   };
 }
@@ -277,7 +277,11 @@ export class Dictation {
       run.recorder = recorder;
       const field = this.shownAt(place)?.field() ?? null;
       if (field !== null) {
-        run.written = writtenInto(field.value, field.selectionEnd);
+        run.written = writtenInto(
+          field.value,
+          field.selectionStart,
+          field.selectionEnd,
+        );
       }
       run.hearing = { next: 0, slow: 0, running: null };
       this.show(run, 'recording', null);
@@ -483,7 +487,7 @@ export class Dictation {
       [...words.fixedWords, ...words.looseWords].slice(written.closed);
     const { from, to } = draft.changeFor(spoken());
     const { selectionStart, selectionEnd } = field;
-    if (selectionStart < to && selectionEnd > from) {
+    if (draft.selected === null && selectionStart < to && selectionEnd > from) {
       draft.close();
       written.closed = words.fixedWords.length;
     }

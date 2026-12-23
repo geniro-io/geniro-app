@@ -1,6 +1,8 @@
 interface Span {
   start: number;
   end: number;
+  /** The selected text these words took the place of. */
+  instead: string;
 }
 
 /** What turned one text into another: `from`..`to` of the old one became `text`. */
@@ -56,21 +58,31 @@ export function caretAfter(caret: number, change: TextChange): number {
 
 /**
  * A draft while it is dictated into: which of its characters dictation wrote,
- * and where the next words go. What the user types is theirs: an edit inside
+ * and where the next words go. The first words take the place of what was
+ * selected, as typed ones do. What the user types is theirs: an edit inside
  * the dictated words, or at their end, closes them, and the next words go on
  * after it.
  */
 export class LiveDraft {
   /** The piece still being written. */
   private open: Span;
+  /** The open piece still holds the selected text, which the first words will replace. */
+  private waiting: boolean;
   private closed: Span[] = [];
   private edited = false;
 
   constructor(
     public text: string,
-    at: number,
+    start: number,
+    end = start,
   ) {
-    this.open = { start: at, end: at };
+    this.open = { start, end, instead: text.slice(start, end) };
+    this.waiting = start < end;
+  }
+
+  /** The selected text the first words will take the place of. */
+  get selected(): { start: number; end: number } | null {
+    return this.waiting ? this.open : null;
   }
 
   /** The user has not touched the draft since the recording began. */
@@ -78,9 +90,11 @@ export class LiveDraft {
     return !this.edited;
   }
 
-  /** No dictated word is left in it. */
+  /** No dictated word is left in it, and nothing is missing from it for one. */
   get empty(): boolean {
-    return [this.open, ...this.closed].every(({ start, end }) => start === end);
+    return [...(this.waiting ? [] : [this.open]), ...this.closed].every(
+      ({ start, end, instead }) => start === end && instead === '',
+    );
   }
 
   /** Where the open piece ends. */
@@ -105,30 +119,45 @@ export class LiveDraft {
     }
     if (change.to <= open.start && !typedAtEnd) {
       this.closed = shifted(this.closed, change, grown);
-      this.open = { start: open.start + grown, end: open.end + grown };
+      this.open = {
+        ...open,
+        start: open.start + grown,
+        end: open.end + grown,
+      };
       return false;
     }
-    this.closed = shifted([...this.closed, open], change, grown);
+    this.closed = shifted(
+      this.waiting ? this.closed : [...this.closed, open],
+      change,
+      grown,
+    );
     const at = Math.max(open.end + grown, change.from + change.text.length);
-    this.open = { start: at, end: at };
+    this.openAt(at);
     return true;
   }
 
   /** Leaves the words written so far as they are; the next ones go after them. */
   close(): void {
     this.edited = true;
-    this.closed.push(this.open);
-    this.open = { start: this.open.end, end: this.open.end };
+    if (!this.waiting) {
+      this.closed.push(this.open);
+    }
+    this.openAt(this.open.end);
+  }
+
+  private openAt(at: number): void {
+    this.open = { start: at, end: at, instead: '' };
+    this.waiting = false;
   }
 
   /** What writing these words into the open piece changes. */
   changeFor(words: readonly string[]): TextChange {
-    const { start, end } = this.open;
+    const { start, end, instead } = this.open;
     const before = this.text.slice(0, start);
     const after = this.text.slice(end);
     const spoken =
       words.length === 0
-        ? ''
+        ? instead
         : `${before === '' || /\s$/.test(before) ? '' : ' '}${words.join(' ')}${
             after === '' || /^\s/.test(after) ? '' : ' '
           }`;
@@ -144,17 +173,18 @@ export class LiveDraft {
     const length = this.text.length;
     this.text = applyChange(this.text, change);
     this.open.end += this.text.length - length;
+    this.waiting = words.length === 0 && this.open.instead !== '';
   }
 
-  /** Takes every dictated word out and leaves what the user typed. */
+  /** Takes every dictated word out, puts back what they replaced, and leaves what the user typed. */
   clear(): void {
-    for (const { start, end } of [this.open, ...this.closed].sort(
+    for (const { start, end, instead } of [this.open, ...this.closed].sort(
       (a, b) => b.start - a.start,
     )) {
-      this.text = this.text.slice(0, start) + this.text.slice(end);
+      this.text = this.text.slice(0, start) + instead + this.text.slice(end);
     }
     this.closed = [];
-    this.open = { start: this.text.length, end: this.text.length };
+    this.openAt(this.text.length);
   }
 }
 
@@ -163,19 +193,20 @@ function shifted(
   { from, to, text }: TextChange,
   grown: number,
 ): Span[] {
-  return spans.flatMap(({ start, end }) => {
+  return spans.flatMap(({ start, end, instead }) => {
     if (end <= from) {
-      return [{ start, end }];
+      return [{ start, end, instead }];
     }
     if (start >= to) {
-      return [{ start: start + grown, end: end + grown }];
+      return [{ start: start + grown, end: end + grown, instead }];
     }
     return [
-      { start, end: Math.max(start, from) },
+      { start: Math.min(start, from), end: from, instead },
       {
         start: from + text.length,
         end: Math.max(from, end - (to - from)) + text.length,
+        instead: '',
       },
-    ].filter((span) => span.end > span.start);
+    ].filter((span) => span.end > span.start || span.instead !== '');
   });
 }

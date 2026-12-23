@@ -68,4 +68,42 @@ describe('LiveDraft', () => {
     expect(draft.text.replace(/\s+/g, ' ').trim()).toBe('MINE ALSO');
     expect(draft.empty).toBe(true);
   });
+
+  it('holds the selected text until the first words come, and gives it back when they go', () => {
+    const draft = new LiveDraft('one OLD two', 4, 7);
+    expect(draft.empty).toBe(true);
+    draft.write([]);
+    expect(draft.text).toBe('one OLD two');
+    draft.write(['new']);
+    expect(draft.text).toBe('one new two');
+    expect(draft.empty).toBe(false);
+    draft.write([]);
+    expect(draft.text).toBe('one OLD two');
+    expect(draft.empty).toBe(true);
+  });
+
+  it('puts the selected text back beside what the user typed since', () => {
+    const typed = new LiveDraft('one OLD two', 4, 7);
+    typed.write(['new', 'words']);
+    typed.sync('one new MINE words two', 12);
+    typed.write(['more']);
+    typed.clear();
+    expect(typed.text.replace(/\s+/g, ' ')).toBe('one OLD MINE two');
+
+    const deleted = new LiveDraft('one OLD two', 4, 7);
+    deleted.write(['new']);
+    deleted.sync('one  two', 4);
+    deleted.clear();
+    expect(deleted.text).toBe('one OLD two');
+  });
+
+  it('takes a selected text the user typed over or went on after for theirs', () => {
+    for (const mine of ['one MINE two', 'one OLD! two']) {
+      const draft = new LiveDraft('one OLD two', 4, 7);
+      expect(draft.sync(mine, 8)).toBe(true);
+      draft.write(['new']);
+      draft.clear();
+      expect(draft.text).toBe(mine);
+    }
+  });
 });

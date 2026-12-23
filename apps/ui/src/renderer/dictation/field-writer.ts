@@ -49,17 +49,33 @@ export class FieldWriter {
   private undoable = true;
   private field: HTMLTextAreaElement | null = null;
 
-  constructor(private readonly original: string) {}
+  constructor(
+    private readonly original: string,
+    private readonly selection: { start: number; end: number },
+  ) {}
 
   /** `end` is where the dictated words end: a caret at their end goes on with them. */
   write(field: HTMLTextAreaElement, { text, end }: LiveDraft): void {
     if (field.value !== text) {
+      this.deselect(field);
       this.replace(
         field,
         text,
         viewOf(field),
         changeBetween(field.value, text, end),
       );
+    }
+  }
+
+  /** The words take the place of the selected text, so the caret goes after them. */
+  private deselect(field: HTMLTextAreaElement): void {
+    const { start, end } = this.selection;
+    if (
+      field.value === this.original &&
+      field.selectionStart === start &&
+      field.selectionEnd === end
+    ) {
+      field.setSelectionRange(end, end);
     }
   }
 
@@ -74,12 +90,16 @@ export class FieldWriter {
     if (field.value === text && (this.commands === 0 || !untouched)) {
       return;
     }
+    this.deselect(field);
     const view = viewOf(field);
     const change = changeBetween(field.value, text, end);
     if (untouched && this.unwind(field) && text === this.original) {
       announce(field);
     }
     this.replace(field, text, view, change);
+    if (text === this.original && this.selection.start < this.selection.end) {
+      field.setSelectionRange(this.selection.start, this.selection.end);
+    }
   }
 
   private replace(

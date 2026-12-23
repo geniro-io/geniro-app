@@ -493,11 +493,15 @@ describe('while the recording goes on', () => {
   let now = 0;
   let field: ReturnType<typeof fieldFor>;
 
-  const start = async (text = '', caret = text.length): Promise<void> => {
+  const start = async (
+    text = '',
+    caret = text.length,
+    to = caret,
+  ): Promise<void> => {
     field = fieldFor('a', text);
     dictation.register(field);
     field.area.focus();
-    field.area.setSelectionRange(caret, caret);
+    field.area.setSelectionRange(caret, to);
     await dictation.start(field.place);
   };
   const says = async (
@@ -543,6 +547,46 @@ describe('while the recording goes on', () => {
     await settle();
     expect(deps.transcribe.mock.calls[0]![0]).toHaveLength(20);
     expect(field.area.value).toBe('Первое. второе.');
+  });
+
+  it('replaces the selected text with the first words, as typing does', async () => {
+    await start('Левый край. МЕЖДУ Правый край!', 12, 17);
+    expect(field.area.value).toBe('Левый край. МЕЖДУ Правый край!');
+    await says(heard('', ''), heard('', 'сделай'));
+    expect(field.area.value).toBe('Левый край. сделай Правый край!');
+    expect(field.area.selectionStart).toBe('Левый край. сделай'.length);
+    expect(field.area.selectionEnd).toBe('Левый край. сделай'.length);
+    await says(heard('', 'сделай кометы'));
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe('Левый край. сделай commit Правый край!');
+  });
+
+  it('replaces the selected text on a Mac too slow to hear while it records', async () => {
+    await start('one OLD two', 4, 7);
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe('one сделай commit two');
+  });
+
+  it('Escape brings the selected text back, selected', async () => {
+    await start('one OLD two', 4, 7);
+    await says(heard('new', 'words'));
+    expect(field.area.value).toBe('one new words two');
+    dictation.cancel();
+    expect(field.area.value).toBe('one OLD two');
+    expect(field.area.selectionStart).toBe(4);
+    expect(field.area.selectionEnd).toBe(7);
+  });
+
+  it('leaves the selected text alone when nobody spoke', async () => {
+    await start('one OLD two', 4, 7);
+    await says(heard('', 'uh'), heard('', ''));
+    deps.transcribe.mockResolvedValue(null);
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe('one OLD two');
+    expect(dictation.state.get().notices).toEqual({ a: 'no-speech' });
   });
 
   it('Escape gives the draft back exactly', async () => {

@@ -11,7 +11,7 @@ export const LIBRARY_GRID_CLASS =
 /**
  * One card of a library (teams, projects): padding 16, rows 12 apart. The top
  * row holds `top` (a portrait stack, or a project's dot and name) and at its
- * right `aside`; `menu` (the ⋯) takes the aside's slot while the card is
+ * right `aside`, which gives way before the name does; `menu` (the ⋯) takes the aside's slot while the card is
  * hovered or holds focus, so nothing moves, and is not drawn on a phone, where
  * the item's own page holds it. Under it the `title` and one `line` of what
  * matters now. The whole card opens the item; hover is a tint only.
@@ -35,6 +35,7 @@ export function LibraryCard({
   line: React.ReactNode;
 }): React.JSX.Element {
   const hasMenu = menu !== undefined && menu !== null;
+  const hasAside = aside !== undefined && aside !== null;
   return (
     <NavListItem
       active={false}
@@ -47,9 +48,15 @@ export function LibraryCard({
       )}
       contentClassName="gap-[12px]">
       <div className="flex min-h-[20px] min-w-0 items-center gap-[8px]">
-        <div className="flex min-w-0 flex-1 items-center gap-[10px]">{top}</div>
-        <div className="grid min-w-0 shrink items-center justify-items-end">
-          {aside === undefined || aside === null ? null : (
+        <div className="flex min-w-0 flex-auto items-center gap-[10px]">
+          {top}
+        </div>
+        <div
+          className={cn(
+            'grid min-w-0 shrink-[999] items-center justify-items-end',
+            hasAside && 'min-w-[72px]',
+          )}>
+          {!hasAside ? null : (
             <div
               className={cn(
                 'col-start-1 row-start-1 flex max-w-full min-w-0 items-center transition-opacity duration-fast ease-standard',

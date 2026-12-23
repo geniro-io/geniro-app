@@ -91,6 +91,7 @@ const APP: AppStorageUsage = {
   browserCache: [{ name: 'Cache', bytes: 1.2 * GB }],
   appData: [],
   searchModel: null,
+  speechModel: null,
 };
 
 let container: HTMLDivElement;

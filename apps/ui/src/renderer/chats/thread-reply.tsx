@@ -23,6 +23,7 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { readableDaemonError } from '../daemon-api';
+import { joinSpoken } from '../dictation/dictation';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
@@ -310,6 +311,10 @@ export function ThreadReplyComposer({
       stopReading();
     };
   }, [text, runId]);
+  const appendDictation = useLatestCallback((spoken: string): boolean => {
+    writeReplyDraft(runId, joinSpoken(readReplyDraft(runId), spoken));
+    return true;
+  }, []);
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const busy = attachments.reading || fileAttach.uploading;
   const hasContent = hasText || attachments.attachments.length > 0;
@@ -362,6 +367,7 @@ export function ThreadReplyComposer({
         onAttachFiles={fileAttach.attach}
         onPasteImages={attachments.addFromClipboard}
         text={text}
+        dictation={{ key: `reply:${runId}:${slot}`, append: appendDictation }}
         textareaProps={{
           rows: 2,
           autoFocus: true,

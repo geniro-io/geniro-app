@@ -2,6 +2,7 @@ import { RefreshCw } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
 import type {
+  AppStorageEntry,
   AppStorageUsage,
   SearchModelState,
   StorageWorktree,
@@ -28,6 +29,7 @@ import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
+import { deleteSpeechModel } from '../dictation/voice-input';
 import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { STORAGE_SETTINGS } from './catalog/storage';
@@ -187,6 +189,9 @@ const APP_DATA_ABOUT = 'The window’s own storage, settings and pairings. Kept.
 
 const MODEL_ABOUT =
   'The downloaded search model. Turning search by meaning off keeps it; deleting it turns the feature off, and turning it on again downloads it.';
+
+const SPEECH_MODEL_ABOUT =
+  'The downloaded speech model that turns dictation into text. Turning voice input off keeps it.';
 
 /** The first sentence of an explanation is the row's line; the rest sits behind its "?". */
 function firstSentence(text: string): string {
@@ -543,6 +548,16 @@ export function Storage({
     });
   }, [measure]);
 
+  useEffect(
+    () =>
+      window.geniro.onSpeechModelState(({ phase }) => {
+        if (phase === 'ready') {
+          void measure();
+        }
+      }),
+    [measure],
+  );
+
   const job = reading?.daemon.job ?? null;
   const running = job?.state === 'running';
   const busy = running || job?.state === 'scheduled';
@@ -699,6 +714,7 @@ export function Storage({
   const browserCache = app?.browserCache ?? [];
   const appData = app?.appData ?? [];
   const searchModel = app?.searchModel ?? null;
+  const speechModel = app?.speechModel ?? null;
 
   const total = sum([
     ...daemon.groups,
@@ -706,6 +722,7 @@ export function Storage({
     { bytes: sum(browserCache) },
     { bytes: sum(appData) },
     { bytes: searchModel?.bytes ?? 0 },
+    { bytes: speechModel?.bytes ?? 0 },
   ]);
   const databaseBytes = groupOf(StorageGroupIdEnum.Database)?.bytes ?? 0;
   const cleanButtons = (
@@ -835,32 +852,43 @@ export function Storage({
       </ConfirmActionButton>
     );
 
-  const searchModelSpec: RowSpec | null =
-    searchModel === null
+  const modelSpec = (
+    key: string,
+    entry: AppStorageEntry | null,
+    text: {
+      name: string;
+      about: string;
+      title: string;
+      question: string;
+      description: string;
+    },
+    remove: () => Promise<unknown>,
+  ): RowSpec | null =>
+    entry === null
       ? null
       : {
-          key: 'searchModel',
-          bytes: searchModel.bytes,
+          key,
+          bytes: entry.bytes,
           render: (share) => (
             <StorageRow
-              name="Search model"
-              description={firstSentence(MODEL_ABOUT)}
-              hint={detailsHint(MODEL_ABOUT, undefined, [searchModel])}
-              size={formatBytes(searchModel.bytes) ?? '0 B'}
-              bytes={searchModel.bytes}
+              name={text.name}
+              description={firstSentence(text.about)}
+              hint={detailsHint(text.about, undefined, [entry])}
+              size={formatBytes(entry.bytes) ?? '0 B'}
+              bytes={entry.bytes}
               share={share}
               action={
                 <ConfirmActionButton
                   variant="ghost"
                   className={ACTION_CLASS}
                   disabled={remote}
-                  title="Delete the search model from this Mac; search by meaning turns off"
-                  question="Delete the search model?"
-                  description="The model is removed from this Mac and search by meaning turns off. Turning it on again downloads it."
+                  title={text.title}
+                  question={text.question}
+                  description={text.description}
                   confirmLabel="Delete"
                   busyLabel="Deleting…"
                   onConfirm={async () => {
-                    await window.geniro.deleteSearchModel();
+                    await remove();
                     void measure();
                   }}>
                   Delete…
@@ -869,6 +897,35 @@ export function Storage({
             />
           ),
         };
+
+  const searchModelSpec = modelSpec(
+    'searchModel',
+    searchModel,
+    {
+      name: 'Search model',
+      about: MODEL_ABOUT,
+      title:
+        'Delete the search model from this Mac; search by meaning turns off',
+      question: 'Delete the search model?',
+      description:
+        'The model is removed from this Mac and search by meaning turns off. Turning it on again downloads it.',
+    },
+    () => window.geniro.deleteSearchModel(),
+  );
+
+  const speechModelSpec = modelSpec(
+    'speechModel',
+    speechModel,
+    {
+      name: 'Speech model',
+      about: SPEECH_MODEL_ABOUT,
+      title: 'Delete the speech model from this Mac',
+      question: 'Delete the speech model?',
+      description:
+        'The model is removed from this Mac. Dictation needs it, and offers to download it again.',
+    },
+    deleteSpeechModel,
+  );
 
   const appDataSpec: RowSpec | null =
     appData.length === 0
@@ -948,6 +1005,7 @@ export function Storage({
     cacheSpec,
     appDataSpec,
     searchModelSpec,
+    speechModelSpec,
   ]
     .filter(isRowSpec)
     .sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0));

@@ -64,6 +64,7 @@ import { useVisibleViewport } from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
 import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
+import { DictationHost } from './dictation/dictation-host';
 import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
 import { recordUiFreezes } from './debug/ui-freeze-recorder';
@@ -2000,6 +2001,15 @@ export function App(): React.JSX.Element {
                       onStop={() => setCoachStep(null)}
                     />
                   ) : null}
+                  {remote ? null : (
+                    <DictationHost
+                      onOpenVoiceSettings={() => {
+                        setSettingsSection('voice');
+                        setSettingsSectionOpen(true);
+                        setView('settings');
+                      }}
+                    />
+                  )}
                   <ShortcutsDialog
                     open={shortcutsOpen}
                     onClose={() => setShortcutsOpen(false)}

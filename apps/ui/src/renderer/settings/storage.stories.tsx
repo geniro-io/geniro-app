@@ -90,6 +90,7 @@ const APP: AppStorageUsage = {
     { name: 'Browser data', bytes: 41 * MB },
   ],
   searchModel: null,
+  speechModel: null,
 };
 
 function client(usage: StorageUsageDto): StorageClient {

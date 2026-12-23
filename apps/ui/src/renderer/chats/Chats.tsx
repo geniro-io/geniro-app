@@ -11,6 +11,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -118,6 +119,7 @@ import {
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
+import { joinSpoken } from '../dictation/dictation';
 import { openResolvedTarget as openResolvedHandoff } from '../handoff-open';
 import {
   useLessonsFiledNotifications,
@@ -1585,6 +1587,39 @@ export function Chats({
       });
     },
   });
+  const dictationScope = useId();
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  /** Dictated words for a thread that is not on screen go into its draft; a deleted thread has none. */
+  const appendDictation = useLatestCallback(
+    (owner: string, spoken: string): boolean => {
+      if (!mountedRef.current) {
+        return false;
+      }
+      if (owner === composerOwnerRef.current) {
+        setInput((text) => joinSpoken(text, spoken));
+        return true;
+      }
+      if (
+        owner !== NEW_CHAT_DRAFT &&
+        !runsRef.current.some((run) => run.id === owner)
+      ) {
+        return false;
+      }
+      const draft = draftsRef.current.get(owner);
+      draftsRef.current.set(owner, {
+        text: joinSpoken(draft?.text ?? '', spoken),
+        images: draft?.images ?? [],
+      });
+      return true;
+    },
+    [],
+  );
   /**
    * What the composer holds is not yet what the user gave it — a paste still
    * being read, or a picked file still uploading. Both sends refuse while it
@@ -13115,6 +13150,14 @@ export function Chats({
   const shownError =
     transcriptError === null ? null : stripMessageOf(transcriptError);
   const composerBox = activeRunId ?? NEW_CHAT_DRAFT;
+  const composerDictation = useMemo(
+    () => ({
+      key: `${dictationScope}:${composerBox}`,
+      append: (spoken: string) => appendDictation(composerBox, spoken),
+      thread: true,
+    }),
+    [dictationScope, composerBox, appendDictation],
+  );
   const sendPending = pendingSends.boxes.has(composerBox);
   const shownSendFailure =
     sendFailure !== null &&
@@ -13943,6 +13986,7 @@ export function Chats({
                                     onAttachFiles={fileAttach.attach}
                                     onPasteImages={attachments.addFromClipboard}
                                     text={composerText}
+                                    dictation={composerDictation}
                                     textareaProps={{
                                       ref: composerFieldRef,
                                       rows: 2,
@@ -14917,6 +14961,7 @@ export function Chats({
                                     ) : null
                                   }
                                   text={composerText}
+                                  dictation={composerDictation}
                                   textareaProps={{
                                     ref: composerFieldRef,
                                     rows: docked || compactComposer ? 1 : 2,
@@ -14962,75 +15007,73 @@ export function Chats({
                                     },
                                   }}
                                   actions={
-                                    <>
-                                      {sendPending ? (
+                                    sendPending ? (
+                                      <SendButton
+                                        label={SENDING_LABEL}
+                                        title={SENDING_LABEL}
+                                        disabled={false}
+                                        busy
+                                        onClick={() => undefined}
+                                      />
+                                    ) : !streaming ||
+                                      hasContent ||
+                                      attachBusy ? (
+                                      composerButton?.label === 'Queue' &&
+                                      !attachBusy ? (
+                                        <SplitButton
+                                          value="queue"
+                                          label="Queue"
+                                          title={composerButton.title}
+                                          menuLabel="More ways to send"
+                                          disabled={!hasContent}
+                                          groups={[
+                                            {
+                                              items: [
+                                                {
+                                                  value: 'send-now',
+                                                  label: 'Send now',
+                                                  icon: <ArrowUp />,
+                                                },
+                                              ],
+                                            },
+                                          ]}
+                                          onClick={() => void sendFollowUp()}
+                                          onSelect={() =>
+                                            void sendFollowUp(true)
+                                          }>
+                                          Queue
+                                        </SplitButton>
+                                      ) : (
                                         <SendButton
-                                          label={SENDING_LABEL}
-                                          title={SENDING_LABEL}
-                                          disabled={false}
-                                          busy
-                                          onClick={() => undefined}
+                                          label={
+                                            composerButton?.label ?? 'Send'
+                                          }
+                                          title={
+                                            attachBusy
+                                              ? attachBusyTitle
+                                              : (composerButton?.title ??
+                                                'Send')
+                                          }
+                                          disabled={!hasContent && !attachBusy}
+                                          busy={attachBusy}
+                                          onClick={() => void sendFollowUp()}
                                         />
-                                      ) : !streaming ||
-                                        hasContent ||
-                                        attachBusy ? (
-                                        composerButton?.label === 'Queue' &&
-                                        !attachBusy ? (
-                                          <SplitButton
-                                            value="queue"
-                                            label="Queue"
-                                            title={composerButton.title}
-                                            menuLabel="More ways to send"
-                                            disabled={!hasContent}
-                                            groups={[
-                                              {
-                                                items: [
-                                                  {
-                                                    value: 'send-now',
-                                                    label: 'Send now',
-                                                    icon: <ArrowUp />,
-                                                  },
-                                                ],
-                                              },
-                                            ]}
-                                            onClick={() => void sendFollowUp()}
-                                            onSelect={() =>
-                                              void sendFollowUp(true)
-                                            }>
-                                            Queue
-                                          </SplitButton>
-                                        ) : (
-                                          <SendButton
-                                            label={
-                                              composerButton?.label ?? 'Send'
-                                            }
-                                            title={
-                                              attachBusy
-                                                ? attachBusyTitle
-                                                : (composerButton?.title ??
-                                                  'Send')
-                                            }
-                                            disabled={
-                                              !hasContent && !attachBusy
-                                            }
-                                            busy={attachBusy}
-                                            onClick={() => void sendFollowUp()}
-                                          />
-                                        )
-                                      ) : null}
-                                      {streaming ? (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
-                                          aria-label="Stop"
-                                          title="Stop the current turn"
-                                          onClick={() => void cancel()}>
-                                          <Square className="size-[12px] shrink-0 fill-current" />
-                                        </Button>
-                                      ) : null}
-                                    </>
+                                      )
+                                    ) : null
+                                  }
+                                  stop={
+                                    streaming ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
+                                        aria-label="Stop"
+                                        title="Stop the current turn"
+                                        onClick={() => void cancel()}>
+                                        <Square className="size-[12px] shrink-0 fill-current" />
+                                      </Button>
+                                    ) : null
                                   }>
                                   {activeRun &&
                                   activeRun.teamId === null &&

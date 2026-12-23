@@ -97,7 +97,8 @@ export function ErrorBanner({
    * (the composer's cache warning) rather than across a screen.
    */
   size?: 'default' | 'sm';
-  onDismiss: () => void;
+  /** Left out where closing the strip would lose something, so its action says what. */
+  onDismiss?: () => void;
   className?: string;
 } & Omit<
   React.ComponentProps<'div'>,
@@ -160,21 +161,26 @@ export function ErrorBanner({
         ) : null}
       </div>
       {action !== null ? <span className={slot}>{action}</span> : null}
-      <span className={slot}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={cn(sm ? 'size-5' : 'size-6', PHONE_TOUCH_REACH_TALL_CLASS)}
-          // The accessible name follows the tone: "Dismiss error" on a strip that
-          // reports no error is the kind of small lie a screen-reader user has no
-          // way to check.
-          aria-label={warning ? 'Dismiss warning' : 'Dismiss error'}
-          title="Dismiss"
-          onClick={onDismiss}>
-          <X className={sm ? 'size-3' : 'size-3.5'} />
-        </Button>
-      </span>
+      {onDismiss === undefined ? null : (
+        <span className={slot}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              sm ? 'size-5' : 'size-6',
+              PHONE_TOUCH_REACH_TALL_CLASS,
+            )}
+            // The accessible name follows the tone: "Dismiss error" on a strip that
+            // reports no error is the kind of small lie a screen-reader user has no
+            // way to check.
+            aria-label={warning ? 'Dismiss warning' : 'Dismiss error'}
+            title="Dismiss"
+            onClick={onDismiss}>
+            <X className={sm ? 'size-3' : 'size-3.5'} />
+          </Button>
+        </span>
+      )}
     </div>
   );
 }

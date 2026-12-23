@@ -902,6 +902,137 @@ describe('useChatRun', () => {
     ]);
   });
 
+  describe('a listing asked for before an archive', () => {
+    const r1: ChatRun = {
+      ...run1,
+      createdAt: '2026-02-02T00:00:00.000Z',
+      updatedAt: '2026-02-02T00:00:00.000Z',
+      teamId: 'dev-team',
+      status: 'completed',
+    };
+    const r2: ChatRun = {
+      ...run2,
+      createdAt: '2026-02-01T00:00:00.000Z',
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    };
+    const shelved: ChatRun = {
+      ...r1,
+      archivedAt: '2026-02-03T00:00:00.000Z',
+    };
+    const ids = (harness: Harness): string[] =>
+      harness.state().runs.map((run) => run.id);
+
+    /** A desk of r1 and r2, then a re-list whose team-run half is held back. */
+    async function relistInFlight() {
+      chatApi.listChats.mockResolvedValue([r2]);
+      teamApi.listTeamRuns.mockResolvedValue([r1]);
+      const { client, fireReconnect } = makeClient();
+      const harness = await mount(client);
+      const pending: ((rows: ChatRun[]) => void)[] = [];
+      teamApi.listTeamRuns.mockImplementation(
+        () =>
+          new Promise<ChatRun[]>((resolve) => {
+            pending.push(resolve);
+          }),
+      );
+      await act(async () => {
+        fireReconnect();
+      });
+      expect(pending).toHaveLength(1);
+      return { harness, pending, fireReconnect };
+    }
+
+    it('leaves an archived thread gone when the listing lands after the archive', async () => {
+      const { harness, pending } = await relistInFlight();
+      await act(async () => {
+        harness.state().placeRun(shelved, vi.fn());
+      });
+      await act(async () => {
+        pending[0]?.([r1]);
+      });
+
+      expect(ids(harness)).toEqual(['r2']);
+      expect(
+        harness.state().offScopeRuns.find((run) => run.id === 'r1')?.archivedAt,
+      ).toBe(shelved.archivedAt);
+    });
+
+    it('leaves it gone when another device archived it', async () => {
+      const { harness, pending } = await relistInFlight();
+      await act(async () => {
+        harness.state().refileChangedRuns([shelved], vi.fn());
+      });
+      await act(async () => {
+        pending[0]?.([r1]);
+      });
+
+      expect(ids(harness)).toEqual(['r2']);
+    });
+
+    it('lets a listing asked for after an unarchive elsewhere decide', async () => {
+      const { harness, pending, fireReconnect } = await relistInFlight();
+      await act(async () => {
+        harness.state().placeRun(shelved, vi.fn());
+      });
+      await act(async () => {
+        pending[0]?.([]);
+      });
+      await act(async () => {
+        fireReconnect();
+      });
+      await act(async () => {
+        pending[1]?.([r1]);
+      });
+
+      expect(ids(harness)).toEqual(['r1', 'r2']);
+    });
+
+    it('keeps a later unarchive elsewhere over a listing that says the thread is filed', async () => {
+      const { harness, pending } = await relistInFlight();
+      await act(async () => {
+        harness.state().placeRun(shelved, vi.fn());
+      });
+      chatApi.listChats.mockResolvedValue([r2]);
+      teamApi.listTeamRuns.mockResolvedValue([r1]);
+      await act(async () => {
+        harness.state().refileChangedRuns([r1], vi.fn());
+      });
+      await act(async () => {
+        pending[0]?.([shelved]);
+      });
+
+      expect(ids(harness)).toEqual(['r1', 'r2']);
+    });
+
+    it('files a thread read on its own under what an archive since has said', async () => {
+      chatApi.listChats.mockResolvedValue([r2]);
+      teamApi.listTeamRuns.mockResolvedValue([]);
+      const { client } = makeClient();
+      const harness = await mount(client);
+      const held: ((rows: ChatRun[]) => void)[] = [];
+      teamApi.listTeamRuns.mockImplementation(
+        () =>
+          new Promise<ChatRun[]>((resolve) => {
+            held.push(resolve);
+          }),
+      );
+      chatApi.listChats.mockResolvedValue([]);
+      // Unarchived elsewhere, so the thread is asked for by itself.
+      await act(async () => {
+        harness.state().refileChangedRuns([r1], vi.fn());
+      });
+      await act(async () => {
+        harness.state().refileChangedRuns([shelved], vi.fn());
+      });
+      await act(async () => {
+        held.forEach((resolve) => resolve([r1]));
+      });
+
+      expect(ids(harness)).toEqual(['r2']);
+      expect(harness.state().offScopeRuns.map((run) => run.id)).toEqual(['r1']);
+    });
+  });
+
   describe('a thread the scope on show does not list', () => {
     async function hideBehindArchive(harness: Harness): Promise<void> {
       chatApi.listChats.mockResolvedValue([]);
@@ -1324,6 +1455,38 @@ describe('useChatRun', () => {
       expect(chatApi.listChats).toHaveBeenLastCalledWith(
         expect.objectContaining({ beforeId: `c${3_000 - deep + 1}` }),
       );
+    });
+
+    it('leaves out of an older page a thread archived after it was asked for', async () => {
+      const { client } = makeClient();
+      const harness = await mount(client);
+      chatApi.listChats.mockResolvedValue(fullChatPage(200));
+      await act(async () => {
+        harness.state().showScope('archived');
+      });
+      let landOlder: (rows: ChatRun[]) => void = () => undefined;
+      chatApi.listChats.mockImplementation(
+        () =>
+          new Promise<ChatRun[]>((resolve) => {
+            landOlder = resolve;
+          }),
+      );
+      act(() => {
+        harness.state().loadOlderRuns();
+      });
+      await act(async () => {
+        harness
+          .state()
+          .refileChangedRuns(
+            [runOn('c100', 100, { archivedAt: null })],
+            () => undefined,
+          );
+      });
+      await act(async () => {
+        landOlder([runOn('c100', 100)]);
+      });
+
+      expect(harness.state().runs.map((run) => run.id)).not.toContain('c100');
     });
 
     it('refiles a held row another client changed, and drops one that left the scope', async () => {

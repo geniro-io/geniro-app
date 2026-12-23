@@ -928,6 +928,33 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     (runId: string, reading: LiveReading): boolean =>
       (liveAnnouncedAtRef.current.get(liveReadingKey(runId, reading)) ?? 0) <=
       askedAfter;
+  const refiledRef = useRef(new Map<string, { count: number; run: ChatRun }>());
+  const noteRefile = (run: ChatRun): void => {
+    refiledRef.current.set(run.id, {
+      count: ++liveAnnounceCountRef.current,
+      run,
+    });
+  };
+  /** A read asked for before a row was re-filed says where it was filed before. */
+  const filedAsNow = (row: ChatRun, askedAfter: number): ChatRun => {
+    const refiled = refiledRef.current.get(row.id);
+    if (refiled === undefined || refiled.count <= askedAfter) {
+      return row;
+    }
+    const { archivedAt, pinnedPosition, groupId, color } = refiled.run;
+    return { ...row, archivedAt, pinnedPosition, groupId, color };
+  };
+  /** A listing's rows as filed now, those re-filed out of its scope left out. */
+  const stillListed = (
+    rows: readonly ChatRun[],
+    askedAfter: number,
+    scope: ChatListScope,
+    window: ActivityWindow | null,
+  ): ChatRun[] =>
+    rows.flatMap((row) => {
+      const filed = filedAsNow(row, askedAfter);
+      return filed === row || inScope(filed, scope, window) ? [filed] : [];
+    });
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   /**
    * The loaded window may not reach the start of the conversation.
@@ -2102,8 +2129,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         const runPage =
           runWanted === null ? teamRuns : teamRuns.slice(0, runWanted);
         const all = keepFresherRows(
-          newestFirst([...chatPage, ...runPage]).filter(
-            (row) => !deleted.has(row.id),
+          stillListed(
+            newestFirst([...chatPage, ...runPage]).filter(
+              (row) => !deleted.has(row.id),
+            ),
+            askedAfter,
+            scope,
+            window,
           ),
           known,
           listedSince(askedAfter),
@@ -2206,6 +2238,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         : Promise.resolve([]);
     loadingOlderRunsRef.current = true;
     setLoadingOlderRuns(true);
+    const askedAfter = liveAnnounceCountRef.current;
     void Promise.all([
       pageOf(pages.chats, (query) =>
         chatApi.listChats({ ...query, ...WITH_SYSTEM }),
@@ -2228,11 +2261,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         const horizon = horizonOf(next);
         const onScreen = new Set(runsRef.current.map((row) => row.id));
         const deleted = deletedRunIdsRef.current;
-        const arrived = newestFirst([
-          ...pages.held,
-          ...pageRows(chats),
-          ...pageRows(teamRuns),
-        ]).filter((row) => !onScreen.has(row.id) && !deleted.has(row.id));
+        const arrived = stillListed(
+          newestFirst([
+            ...pages.held,
+            ...pageRows(chats),
+            ...pageRows(teamRuns),
+          ]),
+          askedAfter,
+          pages.scope,
+          pages.window,
+        ).filter((row) => !onScreen.has(row.id) && !deleted.has(row.id));
         const reached = arrived.filter((row) => !belowHorizon(row, horizon));
         pagesRef.current = {
           ...next,
@@ -2281,10 +2319,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       const askedAfter = liveAnnounceCountRef.current;
       return readRunById(chatApi, teamApi, runId, { includeSystem: true })
-        .then((row) => {
-          if (row === undefined || deletedRunIdsRef.current.has(runId)) {
+        .then((read) => {
+          if (read === undefined || deletedRunIdsRef.current.has(runId)) {
             return undefined;
           }
+          const row = filedAsNow(read, askedAfter);
           takenInRef.current.set(runId, refreshGenerationRef.current);
           const pages = pagesRef.current;
           if (pages?.held.some((run) => run.id === runId)) {
@@ -2401,6 +2440,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const placeRun = useLatestCallback(
     (run: ChatRun, closeOpen: () => void, keepLiveCounts = false): void => {
+      noteRefile(run);
       if (inScope(run, chatScopeRef.current, activityWindowRef.current)) {
         // Read off the row being replaced inside the updater, never off
         // `runsRef`: an announce that moved the counts may not have rendered yet.
@@ -2478,6 +2518,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         };
       }
       for (const run of changed) {
+        noteRefile(run);
         if (runsRef.current.some((row) => row.id === run.id)) {
           // A refile is projected by the CHAT service, which has no call
           // runtime, so its `rootsWorking` / `awaitingCalls` are always 0 and

@@ -399,8 +399,9 @@ function ThreadTitle({
  * lines, then an ellipsis, unless `wrapTitle` is off), and one chip line —
  * the state, the board card, the pull request, the workplace and the agent or
  * team, in that order, so those that do not fit are left out whole from the
- * end. The project is not a chip: the block it stands in names it. `aside` is
- * drawn at the end of the head.
+ * end. A state too long to share the line with the board card is shortened;
+ * the card's key never is. The project is not a chip: the block it stands in
+ * names it. `aside` is drawn at the end of the head.
  */
 export function ThreadCardHead({
   slot,
@@ -446,22 +447,30 @@ export function ThreadCardHead({
       <div
         data-slot={`${slot}-labels`}
         className="flex h-[18px] min-w-0 flex-wrap items-center gap-[5px] overflow-hidden">
-        {status === null ? null : (
-          <ThreadStatusChip
-            attention={attention}
-            slot={`${slot}-status`}
-            flagAlone={status.flag === 'alone'}>
-            {status.text}
-          </ThreadStatusChip>
-        )}
-        {status?.flag === 'beside' ? (
-          <DecisionLabel slot={`${slot}-flag`} />
-        ) : null}
-        {identity.boardCard === null ? null : (
-          <BoardCardLabel
-            card={identity.boardCard}
-            slot={`${slot}-board-card`}
-          />
+        {status === null && identity.boardCard === null ? null : (
+          <span
+            data-slot={`${slot}-state`}
+            className="flex max-w-full min-w-0 items-center gap-[5px]">
+            {status === null ? null : (
+              <ThreadStatusChip
+                attention={attention}
+                slot={`${slot}-status`}
+                flagAlone={status.flag === 'alone'}
+                className="min-w-0 shrink"
+                title={status.text}>
+                <span className="min-w-0 truncate">{status.text}</span>
+              </ThreadStatusChip>
+            )}
+            {status?.flag === 'beside' ? (
+              <DecisionLabel slot={`${slot}-flag`} />
+            ) : null}
+            {identity.boardCard === null ? null : (
+              <BoardCardLabel
+                card={identity.boardCard}
+                slot={`${slot}-board-card`}
+              />
+            )}
+          </span>
         )}
         {identity.pullRequest === null ? null : (
           <PullRequestLabel

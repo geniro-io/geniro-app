@@ -724,17 +724,63 @@ describe('GraphView', () => {
       ],
     });
 
-    expect(
+    const slotsIn = (slot: string): (string | undefined)[] =>
       [
-        ...threadCard(first!.id).querySelector(
-          '[data-slot="thread-card-labels"]',
-        )!.children,
-      ].map((chip) => (chip as HTMLElement).dataset.slot),
-    ).toEqual(
-      ['status', 'board-card', 'pull-request', 'workplace', 'agent'].map(
+        ...threadCard(first!.id).querySelector(`[data-slot="${slot}"]`)!
+          .children,
+      ].map((chip) => (chip as HTMLElement).dataset.slot);
+    expect(slotsIn('thread-card-labels')).toEqual(
+      ['state', 'pull-request', 'workplace', 'agent'].map(
         (name) => `thread-card-${name}`,
       ),
     );
+    expect(slotsIn('thread-card-state')).toEqual([
+      'thread-card-status',
+      'thread-card-board-card',
+    ]);
+  });
+
+  it('cuts the state, never the board card’s key, when a line cannot hold both', async () => {
+    const [first] = graphThreadsOf(1);
+    const boardCard = (identifier: string | null) => ({
+      identifier,
+      title: 'A card with a long title of its own',
+      status: 'in_progress',
+    });
+    const chips = async (identifier: string | null) => {
+      await draw({
+        threads: [
+          {
+            ...first!,
+            view: { ...first!.view, boardCard: boardCard(identifier) },
+          },
+        ],
+      });
+      const slot = (name: string) =>
+        threadCard(first!.id).querySelector<HTMLElement>(
+          `[data-slot="thread-card-${name}"]`,
+        )!;
+      return {
+        status: slot('status'),
+        key: slot('board-card'),
+        keyText: slot('board-card').querySelector('span')!,
+      };
+    };
+
+    const keyed = await chips('QAEDGE-90211');
+    expect(keyed.keyText.textContent).toBe('QAEDGE-90211');
+    expect([...keyed.key.classList]).not.toContain('max-w-24');
+    expect([...keyed.keyText.classList]).not.toContain('truncate');
+    expect([...keyed.status.classList]).toEqual(
+      expect.arrayContaining(['min-w-0', 'shrink']),
+    );
+    expect([...keyed.status.querySelector('span')!.classList]).toContain(
+      'truncate',
+    );
+
+    const unkeyed = await chips(null);
+    expect([...unkeyed.key.classList]).toContain('max-w-24');
+    expect([...unkeyed.keyText.classList]).toContain('truncate');
   });
 
   it('keeps the flow and each open card’s chat mounted while the page is hidden and measures 0×0', async () => {

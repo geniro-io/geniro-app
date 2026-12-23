@@ -185,6 +185,8 @@ interface BoardFailure {
   message: string;
   detail: string | null;
   projectId: string | null;
+  /** The card whose own action failed, or null for a failure of the board's. */
+  taskId: string | null;
 }
 
 export interface BoardApi {
@@ -218,6 +220,8 @@ export interface BoardApi {
   error: string | null;
   /** The text behind `error`, for a Details press. */
   errorDetail: string | null;
+  /** The card whose own action `error` reports, or null when it is the board's. */
+  errorTaskId: string | null;
   selectProject: (projectId: string | null) => void;
   createProject: (dto: CreateProjectDto) => Promise<ProjectDto | null>;
   /**
@@ -351,8 +355,9 @@ export function useBoard(
       message: string,
       projectId: string | null,
       detail: string | null = null,
+      taskId: string | null = null,
     ): void => {
-      setFailure({ message, detail, projectId });
+      setFailure({ message, detail, projectId, taskId });
     },
     [],
   );
@@ -876,7 +881,7 @@ export function useBoard(
               : row,
           ),
         );
-        setError(describeDaemonError(err), cardsProject);
+        setError(describeDaemonError(err), cardsProject, null, taskId);
         return null;
       }
     },
@@ -916,7 +921,7 @@ export function useBoard(
           );
         }
       } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject);
+        setError(describeDaemonError(err), cardsProject, null, taskId);
       }
     },
     [apis],
@@ -951,7 +956,7 @@ export function useBoard(
           );
         }
       } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject);
+        setError(describeDaemonError(err), cardsProject, null, taskId);
       }
     },
     [apis],
@@ -973,7 +978,7 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject);
+        setError(describeDaemonError(err), cardsProject, null, taskId);
       }
     },
     [apis],
@@ -1021,7 +1026,7 @@ export function useBoard(
             row.id === taskId && row.status === to ? before : row,
           ),
         );
-        setError(describeDaemonError(err), before.projectId);
+        setError(describeDaemonError(err), before.projectId, null, taskId);
       }
     },
     [apis, tasks],
@@ -1045,7 +1050,7 @@ export function useBoard(
       try {
         await apis.tasks.deleteTask({ taskId });
       } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject);
+        setError(describeDaemonError(err), cardsProject, null, taskId);
         return false;
       }
       setTasks((current) => current.filter((row) => row.id !== taskId));
@@ -1099,7 +1104,7 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err), before.projectId);
+        setError(describeDaemonError(err), before.projectId, null, taskId);
         reload();
       }
     },
@@ -1126,6 +1131,7 @@ export function useBoard(
         return false;
       }
       setStartingTaskId(taskId);
+      setFailure((current) => (current?.taskId === taskId ? null : current));
       const takeBack = (): void => {
         setTasks((current) =>
           current.map((row) =>
@@ -1149,7 +1155,7 @@ export function useBoard(
         });
         if (!result.ok) {
           takeBack();
-          setError(result.error, task.projectId, result.detail ?? null);
+          setError(result.error, task.projectId, result.detail ?? null, taskId);
           return false;
         }
         const started = await apis.tasks.readTask({ taskId }).catch(() => null);
@@ -1167,7 +1173,7 @@ export function useBoard(
         return true;
       } catch (err: unknown) {
         takeBack();
-        setError(failureCause(err).said, task.projectId);
+        setError(failureCause(err).said, task.projectId, null, taskId);
         return false;
       } finally {
         setStartingTaskId(null);
@@ -1255,6 +1261,7 @@ export function useBoard(
     loading,
     error: shownFailure?.message ?? null,
     errorDetail: shownFailure?.detail ?? null,
+    errorTaskId: shownFailure?.taskId ?? null,
     selectProject,
     createProject,
     createTask,

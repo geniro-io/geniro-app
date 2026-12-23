@@ -953,6 +953,22 @@ describe('useBoard', () => {
     expect(board.current.error).toBe(SERVICE_UNREACHABLE);
   });
 
+  it('names the card whose own write failed, so it is shown on that card', async () => {
+    window.geniro = createPreloadStub();
+    const { apis } = stubApis();
+    Object.assign(apis.tasks, {
+      moveTaskStatus: vi.fn().mockRejectedValue(new Error('moved elsewhere')),
+    });
+    const board = await mount(apis);
+
+    await act(async () => {
+      await board.current.moveTask('t1', 'done');
+    });
+
+    expect(board.current.error).toBe('moved elsewhere');
+    expect(board.current.errorTaskId).toBe('t1');
+  });
+
   it('moves the card to In progress the moment Run is pressed, before main answers', async () => {
     window.geniro = createPreloadStub();
     let answer: (value: { ok: true }) => void = () => undefined;

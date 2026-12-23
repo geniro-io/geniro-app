@@ -185,6 +185,7 @@ function PanelRowView({
         if (pointerKind.current === 'mouse') {
           hover.leaveRow(
             event.nativeEvent,
+            event.currentTarget,
             item.key,
             openKey,
             event.currentTarget.querySelector(MENU_PANEL_SELECTOR),
@@ -217,6 +218,7 @@ function PanelRowView({
           if (pointerKind.current === 'mouse') {
             hover.enterRow(
               pointOf(event),
+              event.currentTarget,
               item.key,
               openKey,
               submenu === undefined ? onCloseSubmenu : onOpen,

@@ -294,7 +294,11 @@ export function Popover({
       });
     };
     measure();
-    const stopFollowing = followTrigger(() => panelRef.current, measure);
+    const stopFollowing = followTrigger(
+      () => panelRef.current,
+      measure,
+      () => triggerRef?.current,
+    );
     // iOS lays its keyboard over the window, which itself never resizes.
     const viewport = window.visualViewport;
     viewport?.addEventListener('resize', measure);

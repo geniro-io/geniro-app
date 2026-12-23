@@ -5,7 +5,14 @@ import { LiveTextarea } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { SHELF_ACTION_CLASS, SHELF_STATIC_COUNTER_CLASS } from './shelf-chip';
+import {
+  SHELF_ACTION_CLASS,
+  SHELF_LABEL_CLASS,
+  SHELF_STATIC_COUNTER_CLASS,
+  shelfChip,
+} from './shelf-chip';
+import { useShelfCompact } from './shelf-fit';
+import { ShelfFoldable } from './shelf-foldable';
 import type { SteerOutcomes } from './use-message-queue';
 
 /**
@@ -663,6 +670,7 @@ export function QueueSummary({
   /** `QueuedStrip`'s. */
   awaitsAnswer?: boolean;
 }): React.JSX.Element | null {
+  const compact = useShelfCompact();
   if (count === 0) {
     return null;
   }
@@ -676,25 +684,46 @@ export function QueueSummary({
       : advancing
         ? `${waiting} queued — ${flowingNote}`
         : `${waiting} queued — ${waitingNote}`;
-  const summary = paused
-    ? `${count} held`
+  const word = paused
+    ? 'held'
     : awaitsAnswer
-      ? `${count} waiting for your answer`
+      ? 'waiting for your answer'
       : advancing
-        ? `${count} queued`
-        : `${count} waiting for you`;
+        ? 'queued'
+        : 'waiting for you';
+  // Folded, the words that say the queue waits for the user are gone: the fill says it.
+  const waitingOnUser = compact && !paused && (awaitsAnswer || !advancing);
+  const summaryClass = waitingOnUser
+    ? shelfChip({ role: 'counter', tone: 'attention', interactive: false })
+    : SHELF_STATIC_COUNTER_CLASS;
+  const face = (
+    <>
+      <Clock aria-hidden="true" className="shrink-0 text-muted-foreground" />
+      <span aria-hidden="true" className="tabular-nums">
+        {count}
+        <span className={SHELF_LABEL_CLASS}> {word}</span>
+      </span>
+      <span className="sr-only">{explanation}</span>
+    </>
+  );
   return (
     <>
-      <span
-        data-slot="queue-summary"
-        title={explanation}
-        className={SHELF_STATIC_COUNTER_CLASS}>
-        <Clock aria-hidden="true" className="shrink-0 text-muted-foreground" />
-        <span aria-hidden="true" className="tabular-nums">
-          {summary}
-        </span>
-        <span className="sr-only">{explanation}</span>
-      </span>
+      <ShelfFoldable
+        slot="queue-summary"
+        label={explanation}
+        panelLabel="Queued messages"
+        className={summaryClass}
+        face={face}
+        wide={
+          <span
+            data-slot="queue-summary"
+            title={explanation}
+            className={summaryClass}>
+            {face}
+          </span>
+        }>
+        <p className="m-0 max-w-[20rem] text-xs">{explanation}</p>
+      </ShelfFoldable>
       {/* A toggle button rather than a Switch: a switch belongs to a settings
           row with a label beside it, and this states its own action in the
           word on it. `aria-pressed` makes it a toggle to a screen reader. */}
@@ -714,7 +743,7 @@ export function QueueSummary({
         ) : (
           <Pause aria-hidden="true" className="shrink-0" />
         )}
-        {paused ? 'Resume' : 'Pause'}
+        <span className={SHELF_LABEL_CLASS}>{paused ? 'Resume' : 'Pause'}</span>
       </button>
     </>
   );

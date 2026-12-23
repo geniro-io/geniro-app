@@ -146,6 +146,7 @@ describe('ChatActionChips', () => {
     const overflow = (): Element | null =>
       shelf.container.querySelector('[data-slot="action-overflow"]');
     expect(overflow()?.textContent).toBe('2');
+    expect(overflow()!.querySelector('button')!.title).toBe('All 2 actions');
 
     shelf.server.actions = [action(2, 'Deploy')];
     await shelf.reread();

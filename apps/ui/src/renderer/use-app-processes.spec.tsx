@@ -106,6 +106,18 @@ describe('useAppProcesses', () => {
     expect(seen?.error).toBe(UNREADABLE);
   });
 
+  it('keeps the time the kept figures arrived, not that of the failed reading', async () => {
+    vi.setSystemTime(new Date('2026-10-04T12:00:00.000Z'));
+    await mount(
+      apisAnswering(reading(100, '2026-10-04T12:00:00.000Z'), unreadable(0)),
+    );
+    const arrived = seen?.receivedAt;
+    await poll();
+
+    expect(arrived).toBe(Date.parse('2026-10-04T12:00:00.000Z'));
+    expect(seen?.receivedAt).toBe(arrived);
+  });
+
   it('drops the failure once the next reading is read', async () => {
     await mount(
       apisAnswering(

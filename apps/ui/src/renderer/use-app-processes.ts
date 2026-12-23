@@ -5,7 +5,15 @@ import { useLatestCallback } from './components/use-latest-callback';
 import type { DaemonApis } from './daemon-api';
 import { type PolledReadState, usePolledRead } from './use-polled-read';
 
-export type AppProcessesState = PolledReadState<AppProcessesDto>;
+export type AppProcessesState = PolledReadState<AppProcessesDto> & {
+  /** When the figures in `data` arrived, by this client's clock. */
+  receivedAt: number | null;
+};
+
+interface Received {
+  data: AppProcessesDto;
+  receivedAt: number;
+}
 
 /**
  * What the whole app is running, by thread — polled only while the title
@@ -20,11 +28,13 @@ export function useAppProcesses(
   apis: DaemonApis | null,
   enabled: boolean,
 ): AppProcessesState {
-  const [readable, setReadable] = useState<AppProcessesDto | null>(null);
+  const [readable, setReadable] = useState<Received | null>(null);
   const read = useLatestCallback(
-    (): Promise<AppProcessesDto> =>
+    (): Promise<Received> =>
       apis
-        ? apis.chats.readAppProcesses()
+        ? apis.chats
+            .readAppProcesses()
+            .then((data) => ({ data, receivedAt: Date.now() }))
         : Promise.reject(new Error('offline')),
     [apis],
   );
@@ -36,17 +46,23 @@ export function useAppProcesses(
   // Kept from the state, which only ever holds the answer of a live poll: a late
   // one from a closed panel or a replaced daemon never gets here.
   useEffect(() => {
-    if (state.data !== null && state.data.unavailableReason === null) {
+    if (state.data !== null && state.data.data.unavailableReason === null) {
       setReadable(state.data);
     }
   }, [state.data]);
-  const unreadable = state.data?.unavailableReason ?? null;
-  if (state.data === null || unreadable === null || readable === null) {
-    return state;
+  const latest = state.data;
+  const unreadable = latest?.data.unavailableReason ?? null;
+  if (latest === null || unreadable === null || readable === null) {
+    return {
+      ...state,
+      data: latest?.data ?? null,
+      receivedAt: latest?.receivedAt ?? null,
+    };
   }
   return {
     ...state,
-    data: { ...readable, kept: state.data.kept },
+    data: { ...readable.data, kept: latest.data.kept },
+    receivedAt: readable.receivedAt,
     error: state.error ?? unreadable,
   };
 }

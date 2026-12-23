@@ -110,7 +110,12 @@ export const Reading: Story = {
   args: { data: null, loading: true },
 };
 
-/** A reading failed: the last readable figures stay, under when they were read. */
+/** The panel reopened: the earlier figures say their time until new ones arrive. */
+export const ReopenedOnAnEarlierReading: Story = {
+  args: { receivedAt: 0 },
+};
+
+/** A reading failed: the last readable figures stay, with when they were read. */
 export const ReadingFailed: Story = {
   args: {
     error: 'the process table could not be read — ps failed or timed out',

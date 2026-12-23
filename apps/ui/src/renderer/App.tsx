@@ -1476,6 +1476,7 @@ export function App(): React.JSX.Element {
                               data={appProcesses.data}
                               loading={appProcesses.loading}
                               error={appProcesses.error}
+                              receivedAt={appProcesses.receivedAt}
                               slots={agentSlots}
                               onOpenThread={openThreadFromTitleBar}
                             />

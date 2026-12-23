@@ -102,6 +102,7 @@ const READ_ONLY_FIELDS = [
   'runId',
   'branch',
   'worktreePath',
+  'workplace',
   'reportedAt',
   'number',
   'key',
@@ -774,7 +775,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (own) {
       throw new BoardAnswer(
         `Refused: ${key ?? `card ${task.id}`} is the card this conversation is working — deleting it would remove ` +
-          'the worktree this run works in. Nothing was deleted. Finish it with update_task, and tell the user to ' +
+          'the card, and its worktree when it has one, from under this run. Nothing was deleted. Finish it with update_task, and tell the user to ' +
           'delete it in the app if it should go.',
         true,
       );
@@ -912,6 +913,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       runId: wire.runId,
       branch: wire.branch,
       worktreePath: wire.worktreePath,
+      workplace: wire.workplace,
       attachments: wire.attachments.map(({ name, path, bytes }) => ({
         name,
         path,

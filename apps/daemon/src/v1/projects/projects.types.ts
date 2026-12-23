@@ -260,6 +260,11 @@ export const ProjectWireSchema = z.object({
     .string()
     .nullable()
     .describe('A team to run a task through instead of a single agent'),
+  createWorktree: z
+    .boolean()
+    .describe(
+      "Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout",
+    ),
   autopilotEnabled: z.boolean(),
   autopilotIntakeStatus: TaskStatusSchema.describe(
     'The column the autopilot picks work up from',
@@ -376,6 +381,11 @@ export const QueuedTaskSchema = z
       .describe(
         'Whether the card is linked to a thread attach_task attached and that is not archived: the start continues that thread in its own folder, so no worktree is made for it',
       ),
+    checkout: z
+      .boolean()
+      .describe(
+        "Whether the run works in the folder's current checkout, with no worktree cut for it",
+      ),
   })
   .meta({ id: 'QueuedTask' });
 export type QueuedTask = z.infer<typeof QueuedTaskSchema>;
@@ -424,10 +434,11 @@ export const BlockedTaskSchema = z
         'worktree',
         'overlay',
         'dependency',
+        'checkout',
       ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), or the cards it is blocked by reaching done (dependency)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), or the checkout it works in getting free of other threads and uncommitted changes (checkout)",
       ),
     retryInMs: z
       .number()
@@ -537,6 +548,7 @@ export interface ProjectQueueRaw {
   approval: ChatApprovalMode | null;
   configDir: string | null;
   teamSlug: string | null;
+  createWorktree: boolean;
   /**
    * Every task sitting in the intake column, UNFILTERED — the rows a splitter
    * walks to decide `eligible` vs `blocked`. Full entities rather than a
@@ -660,6 +672,7 @@ export interface ProjectCreateInput {
   approval?: Project['approval'];
   configDir?: string;
   teamSlug?: string;
+  createWorktree?: boolean;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
   autopilotMaxConcurrent?: number;
@@ -679,6 +692,7 @@ export type ExpectableProjectField =
   | 'approval'
   | 'configDir'
   | 'teamSlug'
+  | 'createWorktree'
   | 'autopilotEnabled'
   | 'autopilotIntakeStatus'
   | 'autopilotMaxConcurrent';
@@ -703,6 +717,7 @@ export interface SaveProjectArgs {
   /** A `<set:…>` token from `list_projects` or `read_teams`, restored to its path by the card. */
   configDir?: string;
   teamSlug?: string;
+  createWorktree?: boolean;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: TaskStatus;
   autopilotMaxConcurrent?: number;

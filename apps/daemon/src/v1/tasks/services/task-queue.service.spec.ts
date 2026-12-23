@@ -1,4 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,16 +40,21 @@ import { TeamOverlayStoreService } from '../../teams/services/team-overlay-store
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
+import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
   attachedThreadAsksReason,
+  CHECKOUT_RETRY_MS,
+  checkoutBusyReason,
+  checkoutNotCleanReason,
   missingTeamReason,
   PREPARE_FAILURE_RETRY_MS,
   stoppedByUserReason,
   TaskQueueService,
   worktreeUnpreparedReason,
 } from './task-queue.service';
+import { TaskWorkplaceService } from './task-workplace.service';
 
 /** A minimal, valid single-member team — content is irrelevant to this spec. */
 const DEV_TEAM_TEAM: Team = teamOf([member('coder')], { name: 'Dev Team' });
@@ -73,9 +84,11 @@ describe('TaskQueueService (in-memory sqlite)', () => {
   let folder: string;
   let teamsDir: string;
   let projectId: string;
+  let live: ReturnType<typeof fakeLiveWork>;
+  let worktreesRoot: string;
 
   beforeAll(async () => {
-    folder = mkdtempSync(join(tmpdir(), 'geniro-task-queue-'));
+    folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-task-queue-')));
     orm = await MikroORM.init(
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
@@ -115,6 +128,8 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     // team cases below are about a team that DOES exist.
     await teams.create(DEV_TEAM_TEAM, 'dev-team');
 
+    live = fakeLiveWork();
+    worktreesRoot = join(teamsDir, 'worktrees');
     service = new TaskQueueService(
       projectQueue,
       teams,
@@ -125,6 +140,14 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         em,
       ),
       new RunTeamService(em, runDao, teams),
+      new TaskWorkplaceService(
+        em,
+        taskDao,
+        projectDao,
+        runDao,
+        live.liveWork,
+        worktreesRoot,
+      ),
     );
 
     const project = await projectDao.create({
@@ -251,7 +274,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     const failedAgo = async (task: Task, ms: number): Promise<void> => {
       await taskDao.setPrepareFailure(
         task.id,
-        { at: new Date(Date.now() - ms), reason: GIT_LINE },
+        { at: new Date(Date.now() - ms), reason: GIT_LINE, cause: 'worktree' },
         em,
       );
     };
@@ -334,6 +357,155 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       const queue = await service.read(projectId);
 
       expect(queue.blocked).toEqual([]);
+    });
+  });
+
+  describe('a card that works in the current checkout', () => {
+    const RUN_STEP = 'open the task and press Run task';
+
+    const threadIn = async (
+      cwd: string,
+      patch: Partial<Run> = {},
+    ): Promise<Run> => {
+      const run = await runDao.create({
+        status: 'running',
+        agentKind: 'claude',
+        cwd,
+        title: 'Fix login',
+        ...patch,
+      });
+      await em.flush();
+      return run;
+    };
+    const notClean = async (task: Task, ago: number): Promise<void> => {
+      await taskDao.setPrepareFailure(
+        task.id,
+        {
+          at: new Date(Date.now() - ago),
+          reason: 'its folder has 3 files with uncommitted changes',
+          cause: 'checkout',
+        },
+        em,
+      );
+    };
+
+    beforeEach(async () => {
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: new Date('2026-10-16T12:00:00Z'),
+      });
+      await arm({ createWorktree: false });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('is handed out marked so, one card per checkout, while cards with a worktree keep the other slots', async () => {
+      const first = await addTask('first', 'todo', 0);
+      const second = await addTask('second', 'todo', 1);
+      const isolated = await addTask('isolated', 'todo', 2);
+      isolated.createWorktree = true;
+      await em.flush();
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.map(({ id, checkout }) => [id, checkout])).toEqual([
+        [first.id, true],
+        [isolated.id, false],
+      ]);
+      expect(queue.queued.map(({ id }) => id)).toContain(second.id);
+    });
+
+    it.each<[string, Partial<Run>, boolean]>([
+      ['an ordinary chat working there', {}, false],
+      [
+        'a finished one with a command left running',
+        { status: 'completed' },
+        true,
+      ],
+    ])(
+      'waits for %s, names it, and gives the slot to a card with a worktree',
+      async (_, patch, held) => {
+        await arm({ autopilotMaxConcurrent: 1 });
+        const chat = await threadIn(folder, patch);
+        if (held) {
+          live.hold(chat.id, 'background command');
+        }
+        const head = await addTask('head', 'todo', 0);
+        const isolated = await addTask('isolated', 'todo', 1);
+        isolated.createWorktree = true;
+        await em.flush();
+
+        const queue = await service.read(projectId);
+
+        expect(queue.eligible.map((task) => task.id)).toEqual([isolated.id]);
+        expect(queue.blocked).toEqual([
+          {
+            id: head.id,
+            title: 'head',
+            identifier: null,
+            reason: checkoutBusyReason(
+              [{ runId: chat.id, title: 'Fix login', taskIdentifier: null }],
+              RUN_STEP,
+            ),
+            kind: 'checkout',
+            retryInMs: CHECKOUT_RETRY_MS,
+          },
+        ]);
+        expect(queue.blocked[0]?.reason).toContain('Fix login');
+      },
+    );
+
+    it('is not held by a finished thread, an archived one, or one in a worktree inside the folder', async () => {
+      const nested = join(folder, 'nested-worktree');
+      mkdirSync(join(folder, '.git'), { recursive: true });
+      mkdirSync(nested, { recursive: true });
+      writeFileSync(join(nested, '.git'), 'gitdir: /nowhere\n');
+      await threadIn(folder, { status: 'completed' });
+      await threadIn(folder, { archivedAt: new Date() });
+      await threadIn(nested);
+      const card = await addTask('card', 'todo', 0);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.map((task) => task.id)).toEqual([card.id]);
+      expect(queue.blocked).toEqual([]);
+    });
+
+    it('is held a minute over uncommitted changes, with what was found', async () => {
+      const head = await addTask('head', 'todo', 0);
+      await notClean(head, 20_000);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toEqual([]);
+      expect(queue.blocked).toEqual([
+        expect.objectContaining({
+          id: head.id,
+          kind: 'checkout',
+          reason: checkoutNotCleanReason(
+            'its folder has 3 files with uncommitted changes',
+            RUN_STEP,
+          ),
+          retryInMs: 40_000,
+        }),
+      ]);
+
+      await notClean(head, CHECKOUT_RETRY_MS);
+      expect(
+        (await service.read(projectId)).eligible.map((task) => task.id),
+      ).toEqual([head.id]);
+    });
+
+    it('is not held over uncommitted changes once it is set to get a worktree', async () => {
+      const head = await addTask('head', 'todo', 0);
+      await notClean(head, 20_000);
+      head.createWorktree = true;
+      await em.flush();
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toMatchObject([{ id: head.id, checkout: false }]);
     });
   });
 

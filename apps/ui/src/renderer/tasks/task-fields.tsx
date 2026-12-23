@@ -46,6 +46,7 @@ import {
   TEAM_APPROVAL_TEXT,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
+import { getsWorktree } from './workplace';
 
 /**
  * A card's properties, drawn the SAME way wherever a card is being written.
@@ -182,6 +183,7 @@ export type TaskFieldsValue = Pick<
   | 'modelParameters'
   | 'approval'
   | 'configDir'
+  | 'createWorktree'
 >;
 
 /**
@@ -205,6 +207,7 @@ export type TaskFieldsPatch = Partial<
     | 'modelParameters'
     | 'approval'
     | 'configDir'
+    | 'createWorktree'
   >
 >;
 
@@ -239,6 +242,18 @@ export interface ProjectDefaults {
    * than guessing.
    */
   folder: string | null;
+  /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
+  createWorktree: boolean;
+}
+
+const WORKTREE_WORDS = {
+  project: 'Project default',
+  create: 'Create',
+  skip: 'Don’t create',
+} as const;
+
+function worktreeChoice(value: boolean | null): keyof typeof WORKTREE_WORDS {
+  return value === null ? 'project' : value ? 'create' : 'skip';
 }
 
 /** What both row groups need the daemon and the app to have answered. */
@@ -760,6 +775,40 @@ export function TaskRunConfigRows({
           )}
         </PropertyRow>
       ) : null}
+
+      <PropertyRow name="Worktree">
+        <Select
+          aria-label="Worktree for this task"
+          variant="ghost"
+          value={worktreeChoice(value.createWorktree)}
+          triggerLabel={
+            WORKTREE_WORDS[worktreeChoice(getsWorktree(value, project))]
+          }
+          groups={[
+            {
+              items: [
+                {
+                  value: 'project',
+                  label: 'Project default',
+                  hint: WORKTREE_WORDS[worktreeChoice(project.createWorktree)],
+                },
+                { value: 'create', label: WORKTREE_WORDS.create },
+                {
+                  value: 'skip',
+                  label: WORKTREE_WORDS.skip,
+                  hint: 'Current checkout',
+                },
+              ],
+            },
+          ]}
+          onValueChange={(next) => {
+            onChange({
+              createWorktree: next === 'project' ? null : next === 'create',
+            });
+          }}
+        />
+        {projectTag(value.createWorktree === null)}
+      </PropertyRow>
     </>
   );
 }

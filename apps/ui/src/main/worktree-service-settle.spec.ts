@@ -106,6 +106,27 @@ describe('pruneWorktreeForTask', () => {
   });
 
   it(
+    'leaves the project folder, its changes and its branch alone when a card that worked there ends',
+    async () => {
+      await prepareWorktree({ taskId: 'other', folder: repo });
+      writeFileSync(join(repo, 'unsaved.txt'), 'the user’s own\n');
+      const before = git(repo, 'status', '--porcelain');
+      const head = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD', 'HEAD');
+
+      await expect(pruneWorktreeForTask('t1')).resolves.toBe(false);
+      await settleWorktreeForTask('t1');
+      await settleFinishedWorktree('t1', async (ids) => new Set(ids));
+
+      expect(readFileSync(join(repo, 'unsaved.txt'), 'utf8')).toBe(
+        'the user’s own\n',
+      );
+      expect(git(repo, 'status', '--porcelain')).toBe(before);
+      expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD', 'HEAD')).toBe(head);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'KEEPS a clean worktree on a DETACHED HEAD, whose commits nothing else reaches',
     async () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });

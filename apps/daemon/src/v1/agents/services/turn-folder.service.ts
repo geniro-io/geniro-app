@@ -5,12 +5,14 @@ import { BadRequestException } from '@packages/common';
 import { environment } from '../../../environments';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
+import type { TaskRunPlace } from '../../runs/runs.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { existingDirectory } from '../utils/resolve-directory';
+import { workplaceOf } from '../utils/run-workplace';
 import {
   isFolderGone,
   movedFolderNote,
@@ -81,17 +83,18 @@ export class TurnFolderService {
   }
 
   /**
-   * Put a run its folder's deletion moved back into `worktree` — the one a
-   * card's Run press just cut — with the chip's start commit that press
-   * measured. A run already there is left alone; a move racing it is read
+   * Put a run where its card's Run press starts it — the worktree that press
+   * cut, or the checkout the card works in — with the chip's start commit the
+   * press measured. A run already there is left alone; a move racing it is read
    * again and undone once more.
    */
   async returnTo(
     runId: string,
-    worktree: string,
+    folder: string,
     start: { startSha: string | null; startDirty: boolean | null },
+    kind: TaskRunPlace = 'worktree',
   ): Promise<void> {
-    const target = existingDirectory(worktree);
+    const target = existingDirectory(folder);
     if (target === null) {
       return;
     }
@@ -101,12 +104,16 @@ export class TurnFolderService {
       if (run === null || run.cwd === null || run.cwd === target) {
         return;
       }
-      if (await this.runDao.rehome(runId, run.cwd, target, start, em)) {
+      const placed = { ...start, workplace: kind };
+      if (await this.runDao.rehome(runId, run.cwd, target, placed, em)) {
         await this.announceMove(
           runId,
           {
-            transcript: `This thread works in its card's worktree ${target} again.`,
-            prompt: `You work in ${JSON.stringify(target)} again, the card's worktree; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
+            transcript:
+              kind === 'worktree'
+                ? `This thread now works in its card's worktree ${target}.`
+                : `This thread now works in the current checkout of ${target}.`,
+            prompt: `You now work in ${JSON.stringify(target)}, ${kind === 'worktree' ? "the card's worktree" : "the user's own checkout"}; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
           },
           em,
         );
@@ -169,7 +176,11 @@ export class TurnFolderService {
       return back;
     }
     const from = run.cwd ?? gone;
-    const forgotten = { startSha: null, startDirty: null };
+    const forgotten = {
+      startSha: null,
+      startDirty: null,
+      workplace: workplaceOf(run) === null ? null : ('checkout' as const),
+    };
     if (!(await this.runDao.rehome(runId, from, folder, forgotten, em))) {
       const now = await this.runDao.getById(runId, this.em.fork());
       const current =

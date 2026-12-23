@@ -104,6 +104,7 @@ export function writeBoardProject(
     autopilotMaxConcurrent: PROJECT_DEFAULT_MAX_CONCURRENT,
     autopilotFailureStreak: spec.autopilotFailureStreak ?? 0,
     autopilotLimitUntil: spec.autopilotLimitUntil ?? null,
+    createWorktree: true,
     provider: 'geniro',
     lessons: null,
     createdAt: at,
@@ -182,6 +183,7 @@ export function writeBoardCard(
     approval: null,
     configDir: null,
     teamSlug: null,
+    createWorktree: null,
     branch: null,
     worktreePath: null,
     runId: card.unstarted
@@ -193,6 +195,7 @@ export function writeBoardCard(
     interruptedBy: null,
     prepareFailedAt: null,
     prepareFailedReason: null,
+    prepareFailedCause: null,
     lastDoneAt: null,
     position: card.number,
     priority: card.priority ?? 'none',

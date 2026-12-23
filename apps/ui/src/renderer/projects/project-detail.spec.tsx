@@ -157,6 +157,58 @@ function typeIntoField(
   });
 }
 
+describe('ProjectDetail · worktrees for its cards', () => {
+  it('saves the switch as the project’s own default', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    const updateProject = vi.fn().mockResolvedValue({});
+    const project = aProject({ id: 'p1' });
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <PracticeSampleContext.Provider value={NO_PRACTICE}>
+            <ProjectDetail
+              project={project}
+              projects={[project]}
+              apis={apisWith({
+                updateProject,
+                getProjectChat: async () => ({ chat: null }),
+              })}
+              client={null}
+              sources={sourcesWith([REVIEW_CREW])}
+              queue={null}
+              banner={null}
+              onChanged={vi.fn()}
+              onError={vi.fn()}
+              onOpenBoard={vi.fn()}
+              onOpenTeam={vi.fn()}
+              onOpenKnowledge={vi.fn()}
+              onBack={vi.fn()}
+              onRequestDelete={vi.fn()}
+              startTab="settings"
+            />
+          </PracticeSampleContext.Provider>
+        </AgentIdentityContext.Provider>,
+      );
+    });
+
+    await act(async () => {
+      container!
+        .querySelector<HTMLButtonElement>(
+          '[role="switch"][aria-label="Create a worktree for each task"]',
+        )!
+        .click();
+    });
+
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { createWorktree: false },
+    });
+  });
+});
+
 describe('ProjectDetail · saving the instructions', () => {
   beforeEach(() => {
     window.geniro = createPreloadStub({

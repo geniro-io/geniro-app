@@ -513,6 +513,7 @@ const run1: ChatRun = {
   id: 'r1',
   status: 'running',
   taskIdentifier: null,
+  workplace: null,
   scheduleId: null,
   project: null,
   analysisSourceRunId: null,
@@ -8691,6 +8692,7 @@ describe('Chats team runs', () => {
     id: 'w1',
     status: 'running',
     taskIdentifier: null,
+    workplace: null,
     scheduleId: null,
     project: null,
     analysisSourceRunId: null,
@@ -11586,6 +11588,7 @@ describe('Chats — handing a conversation to the user', () => {
       id: 'w1',
       status: 'running',
       taskIdentifier: null,
+      workplace: null,
       scheduleId: null,
       project: null,
       analysisSourceRunId: null,
@@ -15963,6 +15966,26 @@ describe('Chats run composer chips', () => {
     // are restyle-prone); only the composer footer renders chips.
     return [...container.querySelectorAll<HTMLElement>('[data-slot="chip"]')];
   }
+
+  it('a card’s thread in the current checkout says so though its folder stands under one named worktrees', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        taskId: 't1',
+        cwd: '/dev/worktrees/normal-project',
+        workplace: 'checkout',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector(
+        '[data-slot="chat-header"] [data-slot="thread-workplace"]',
+      )?.textContent,
+    ).toBe('In the current checkout');
+  });
 
   it("a chat run shows the agent in its HEADER and the folder as an inactive chip in the create screen's card", async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);

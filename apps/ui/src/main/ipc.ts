@@ -18,6 +18,7 @@ import {
   IPC,
   type Settings,
   type SettingsChangeResult,
+  type TaskStartPlaceResult,
 } from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
 import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
@@ -155,7 +156,12 @@ import {
 } from './settings';
 import { showInFinder } from './show-in-finder';
 import { readStandLaunch } from './stand-launch';
-import { type RunStartDeps, startCardPress } from './task-run-start';
+import {
+  readStartPlace,
+  refusalTextOf,
+  type RunStartDeps,
+  startCardPress,
+} from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
 import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
@@ -1015,6 +1021,27 @@ export function registerIpc(
       void reportMainLog(daemon, 'warn', line, { source: 'worktree' });
     });
   });
+
+  // ALLOW_REMOTELY: read before the press above, and names only the card too.
+  handle(
+    IPC.getTaskStartPlace,
+    ALLOW_REMOTELY,
+    async (_event, taskId: unknown): Promise<TaskStartPlaceResult> => {
+      const parsed = taskIdSchema.parse(taskId);
+      const daemon = supervisor.getHandle();
+      if (daemon === null || cardRuns === undefined) {
+        return { ok: false, error: 'the daemon is not running' };
+      }
+      try {
+        return {
+          ok: true,
+          place: await readStartPlace(cardRuns, daemon, parsed),
+        };
+      } catch (error) {
+        return { ok: false, error: refusalTextOf(error) };
+      }
+    },
+  );
 
   // Which cards' work the daemon calls finished, asked right before a removal.
   const finishedCards = (

@@ -157,7 +157,10 @@ describe('TurnFolderService (in-memory sqlite)', () => {
     ]);
 
     expect(answers).toEqual([repo, repo]);
-    expect((await runDao.getById(runId, orm.em.fork()))?.cwd).toBe(repo);
+    expect(await runDao.getById(runId, orm.em.fork())).toMatchObject({
+      cwd: repo,
+      workplace: 'checkout',
+    });
     expect(await folderNotices(runId)).toEqual([
       `The folder ${gone} no longer exists, so this thread now works in ${repo}.`,
     ]);

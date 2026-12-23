@@ -58,13 +58,14 @@ async function git(
   cwd: string,
   args: string[],
   config: readonly string[],
+  // A repo with thousands of branches must not blow up the IPC payload.
+  maxBuffer: number = 1024 * 1024,
 ): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync('git', [...config, ...args], {
       cwd,
       timeout: GIT_TIMEOUT_MS,
-      // A repo with thousands of branches must not blow up the IPC payload.
-      maxBuffer: 1024 * 1024,
+      maxBuffer,
     });
     return stdout.trim();
   } catch {
@@ -527,6 +528,30 @@ export async function readGitStamp(dir: string): Promise<GitStamp> {
     // tree nobody looked at.
     dirty: status === null ? null : status !== '',
   };
+}
+
+/**
+ * How many files of the checkout `dir` is in hold uncommitted changes, every
+ * untracked file counted, whatever `status.showUntrackedFiles` says. Null when
+ * git could not say, in no repository included.
+ */
+export async function countChangedFiles(dir: string): Promise<number | null> {
+  const config = await readSafeConfig(dir, GIT_TIMEOUT_MS);
+  if (config === null) {
+    return null;
+  }
+  const status = await git(
+    dir,
+    [
+      'status',
+      '--porcelain',
+      '--untracked-files=all',
+      IGNORE_SUBMODULE_WORKTREES,
+    ],
+    config,
+    32 * 1024 * 1024,
+  );
+  return status === null ? null : status === '' ? 0 : status.split('\n').length;
 }
 
 /**

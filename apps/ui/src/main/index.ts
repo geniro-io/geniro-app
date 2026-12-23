@@ -59,7 +59,7 @@ import { installFetchDispatcher } from './fetch-dispatcher';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
 import { geniroToolsConfigOf, GeniroToolsPush } from './geniro-tools-push';
-import { readGitStamp } from './git-info';
+import { countChangedFiles, readGitStamp } from './git-info';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
@@ -452,6 +452,7 @@ const runStartDeps: RunStartDeps = {
     }),
   discardWorktree: pruneWorktreeForTask,
   gitStamp: readGitStamp,
+  changedFiles: countChangedFiles,
   agentOptions: () => readSettings().agentOptions,
   customInstructions: () => readSettings().customInstructions,
   replyLanguage: () => readSettings().replyLanguage,

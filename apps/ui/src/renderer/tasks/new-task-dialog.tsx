@@ -42,6 +42,7 @@ import {
   type StagedImage,
   useStagedDescriptionPaste,
 } from './use-description-paste';
+import { getsWorktree, WORKPLACE_META } from './workplace';
 
 /** Everything the create route takes except the board it lands on. */
 export type NewTaskInput = Omit<CreateTaskDto, 'projectId'>;
@@ -72,6 +73,7 @@ const INHERIT_RUN_CONFIG = {
   modelParameters: {},
   approval: null,
   configDir: null,
+  createWorktree: null,
 } satisfies Partial<TaskFieldsValue>;
 
 /**
@@ -201,6 +203,7 @@ export function NewTaskDialog({
       modelParameters,
       approval,
       configDir,
+      createWorktree,
     } = draft;
     const typedDescription = description.get().trim();
     onCreate(
@@ -224,6 +227,7 @@ export function NewTaskDialog({
           : { modelParameters }),
         ...(approval === null ? {} : { approval }),
         ...(configDir === null ? {} : { configDir }),
+        ...(createWorktree === null ? {} : { createWorktree }),
       },
       { images: pictures, files, uploads },
     );
@@ -437,6 +441,7 @@ function RunsAsLine({
   const toggle = (): void => {
     setOpen((current) => !current);
   };
+  const inCheckout = !getsWorktree(value, context.project);
   const panel = (
     <Popover
       open={open}
@@ -490,6 +495,14 @@ function RunsAsLine({
               </span>
               <ChipChevron />
             </PropertyRow>
+            {inCheckout ? (
+              <PropertyRow name="Worktree">
+                <span className="min-w-0 truncate">
+                  {WORKPLACE_META.checkout.label}
+                </span>
+                <ChipChevron />
+              </PropertyRow>
+            ) : null}
           </PropertyGroup>
         </div>
         {panel}
@@ -520,6 +533,9 @@ function RunsAsLine({
             </span>
           </>
         )}
+        {inCheckout ? (
+          <span className="shrink-0">· {WORKPLACE_META.checkout.label}</span>
+        ) : null}
         <span className="shrink-0 text-hint">· {hint}</span>
         <ChipChevron />
       </button>

@@ -26,6 +26,7 @@ interface QueueBody {
     status: string;
     folder?: string;
     runAttached?: boolean;
+    checkout?: boolean;
   }[];
   /**
    * The free slots, when a test needs the daemon's narrowing: the handout is
@@ -48,7 +49,7 @@ const QUEUE_FOLDER = '/repo';
 function daemon(queues: Record<string, QueueBody>) {
   const starts: { path: string; body: Record<string, unknown> }[] = [];
   /** Every `POST /v1/tasks/:id/prepare-failed`, kept apart from the starts. */
-  const reports: { taskId: string; reason: unknown }[] = [];
+  const reports: { taskId: string; reason: unknown; cause?: unknown }[] = [];
   const refuse = new Set<string>();
   /** A refusal that carries the daemon's own body, by route. */
   const refuseWith = new Map<string, { status: number; body: string }>();
@@ -75,7 +76,11 @@ function daemon(queues: Record<string, QueueBody>) {
         }
         const reported = /^\/v1\/tasks\/([^/]+)\/prepare-failed$/.exec(path);
         if (reported?.[1] !== undefined) {
-          reports.push({ taskId: reported[1], reason: body.reason });
+          reports.push({
+            taskId: reported[1],
+            reason: body.reason,
+            ...(body.cause === undefined ? {} : { cause: body.cause }),
+          });
           return { ok: true, status: 200 } as Response;
         }
         starts.push({ path, body });
@@ -137,6 +142,7 @@ function deps(over: Partial<ConductorDeps> = {}): ConductorDeps {
     })),
     discardWorktree: vi.fn(async () => true),
     gitStamp: vi.fn(async () => ({ sha: START_SHA, dirty: false })),
+    changedFiles: vi.fn(async () => 0),
     agentOptions: () => ({ claude: { browserTools: true } }),
     customInstructions: () => '',
     replyLanguage: () => '',
@@ -611,6 +617,80 @@ describe('AutopilotConductor', () => {
     });
   });
 
+  describe('a card that works in the current checkout', () => {
+    const inCheckout = {
+      p1: {
+        projectId: 'p1',
+        eligible: [
+          {
+            id: 't1',
+            title: 'plain card',
+            status: 'todo',
+            folder: '/repo',
+            checkout: true,
+          },
+        ],
+      },
+    };
+    const refusal = (code: string) => ({
+      status: 409,
+      body: JSON.stringify({ code, message: 'not free' }),
+    });
+
+    it('is started in its folder with no worktree and no branch, and never as confirmed', async () => {
+      const { fetchMock, starts } = daemon(inCheckout);
+      vi.stubGlobal('fetch', fetchMock);
+      const d = deps();
+
+      await new AutopilotConductor(d).tick();
+
+      expect(d.prepareWorktree).not.toHaveBeenCalled();
+      expect(d.gitStamp).toHaveBeenCalledWith('/repo');
+      expect(starts[0]?.body).toMatchObject({
+        checkout: true,
+        startDirty: false,
+        startedBy: 'autopilot',
+        approval: 'auto',
+      });
+      expect(starts[0]?.body).not.toHaveProperty('branch');
+      expect(starts[0]?.body).not.toHaveProperty('checkoutConfirmed');
+    });
+
+    it.each<[number | null, RegExp]>([
+      [3, /3 files with uncommitted changes/],
+      [null, /git could not say/],
+    ])(
+      'is reported with what holds it when its folder has %s changed files',
+      async (changed, reason) => {
+        const { fetchMock, refuseWith, reports } = daemon(inCheckout);
+        refuseWith.set('/v1/tasks/t1/runs', refusal('TASK_CHECKOUT_NOT_CLEAN'));
+        vi.stubGlobal('fetch', fetchMock);
+        const d = deps({ changedFiles: vi.fn(async () => changed) });
+
+        await new AutopilotConductor(d).tick();
+
+        expect(reports).toEqual([
+          {
+            taskId: 't1',
+            reason: expect.stringMatching(reason),
+            cause: 'checkout',
+          },
+        ]);
+        expect(d.discardWorktree).not.toHaveBeenCalled();
+      },
+    );
+
+    it('is left for the next sweep while another thread works in its folder', async () => {
+      const { fetchMock, refuseWith, reports } = daemon(inCheckout);
+      refuseWith.set('/v1/tasks/t1/runs', refusal('TASK_CHECKOUT_BUSY'));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await new AutopilotConductor(deps()).tick();
+
+      expect(reports).toEqual([]);
+    });
+  });
+
   describe('a card whose worktree could not be made', () => {
     /** What `execFile` throws for a failed `git worktree add`: stderr kept. */
     const gitError = (stderr: string): Error =>
@@ -735,7 +815,7 @@ describe('AutopilotConductor', () => {
 
       expect(log).toHaveBeenCalledWith(
         expect.stringContaining(
-          'could not report the worktree failure for "head": POST /v1/tasks/t1/prepare-failed answered 404: TASK_NOT_FOUND — gone',
+          'could not report why it did not start "head": POST /v1/tasks/t1/prepare-failed answered 404: TASK_NOT_FOUND — gone',
         ),
       );
       expect(starts.map((start) => start.path)).toEqual(['/v1/tasks/t2/runs']);

@@ -17,14 +17,17 @@ import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
+import { taskIdOfWorktree } from '../../projects/utils/task-worktree';
 import {
   type AgentKind,
   isTerminalRunStatus,
   type RunStatus,
+  type TaskRunPlace,
 } from '../../runs/runs.types';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
+  type TaskPrepareCause,
   type TaskPriority,
   type TaskSource,
   type TaskStatus,
@@ -57,6 +60,7 @@ export type TaskUpdatePatch = {
   approval?: ChatApprovalMode | null;
   configDir?: string | null;
   teamSlug?: string | null;
+  createWorktree?: boolean | null;
   branch?: string | null;
   worktreePath?: string | null;
   runId?: string | null;
@@ -386,13 +390,14 @@ export class TasksService implements OnModuleInit {
     const blockers = await this.blockersOf(tasks, em);
     return tasks.map((task) =>
       task.runId === null
-        ? toWire(task, [], null, blockers, false)
+        ? toWire(task, [], null, blockers, false, null)
         : toWire(
             task,
             facts.pullRequests.get(task.runId) ?? [],
             facts.stages.get(task.runId) ?? null,
             blockers,
             facts.archived.has(task.runId),
+            facts.workplaces.get(task.runId) ?? null,
           ),
     );
   }
@@ -481,6 +486,7 @@ export class TasksService implements OnModuleInit {
   async recordPrepareFailure(
     taskId: string,
     reason: string,
+    cause: TaskPrepareCause = 'worktree',
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -490,7 +496,7 @@ export class TasksService implements OnModuleInit {
     }
     await this.taskDao.setPrepareFailure(
       taskId,
-      { at: new Date(), reason },
+      { at: new Date(), reason, cause },
       em,
     );
     this.events.publishTaskChanged({
@@ -516,7 +522,7 @@ export class TasksService implements OnModuleInit {
   private async wireOf(task: Task, em: EntityManager): Promise<TaskWire> {
     const blockers = await this.blockersOf([task], em);
     if (task.runId === null) {
-      return toWire(task, [], null, blockers, false);
+      return toWire(task, [], null, blockers, false, null);
     }
     const facts = await this.runDao.boardFactsOf([task.runId], em);
     return toWire(
@@ -525,6 +531,7 @@ export class TasksService implements OnModuleInit {
       facts.stages.get(task.runId) ?? null,
       blockers,
       facts.archived.has(task.runId),
+      facts.workplaces.get(task.runId) ?? null,
     );
   }
 
@@ -551,6 +558,7 @@ export class TasksService implements OnModuleInit {
     approval?: ChatApprovalMode;
     configDir?: string;
     teamSlug?: string;
+    createWorktree?: boolean;
     source?: TaskSource;
     sourceRef?: string;
   }): Promise<TaskWire> {
@@ -599,6 +607,7 @@ export class TasksService implements OnModuleInit {
               ? null
               : resolveTaskConfigDir(input.configDir),
           teamSlug: input.teamSlug ?? null,
+          createWorktree: input.createWorktree ?? null,
           source: input.source ?? 'geniro',
           sourceRef: input.sourceRef ?? null,
           // Appended to the end of its column, never inserted: a new card is
@@ -725,6 +734,9 @@ export class TasksService implements OnModuleInit {
     }
     if (patch.teamSlug !== undefined) {
       task.teamSlug = patch.teamSlug;
+    }
+    if (patch.createWorktree !== undefined) {
+      task.createWorktree = patch.createWorktree;
     }
     if (patch.branch !== undefined) {
       task.branch = patch.branch;
@@ -974,6 +986,8 @@ function toWire(
   /** The live cards this card's blockers name; an id missing here is a deleted card. */
   blockers: ReadonlyMap<string, Task>,
   runArchived: boolean,
+  /** What its run records of where it works (`workplaceOf`). */
+  runPlace: TaskRunPlace | null,
 ): TaskWire {
   return {
     id: task.id,
@@ -1007,8 +1021,10 @@ function toWire(
     approval: task.approval,
     configDir: task.configDir,
     teamSlug: task.teamSlug,
+    createWorktree: task.createWorktree,
     branch: task.branch,
     worktreePath: task.worktreePath,
+    workplace: cardPlaceOf(task, runPlace),
     runId: task.runId,
     runAttached: isRunAttached(task, runArchived),
     attachedRunEnding: task.attachedRunEnding,
@@ -1029,6 +1045,22 @@ function toWire(
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
   };
+}
+
+/** Where the card's run works: its run's own record, else the folder the card kept. */
+function cardPlaceOf(
+  task: Task,
+  runPlace: TaskRunPlace | null,
+): TaskRunPlace | null {
+  if (task.worktreePath === null || task.runAttachedAt !== null) {
+    return null;
+  }
+  if (runPlace !== null) {
+    return runPlace;
+  }
+  return taskIdOfWorktree(task.worktreePath) === task.id
+    ? 'worktree'
+    : 'checkout';
 }
 
 /** A card as a refusal names it: its key, else its title. */

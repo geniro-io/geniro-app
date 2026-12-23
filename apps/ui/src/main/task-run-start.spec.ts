@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../shared/contracts';
 import {
   DaemonRefusal,
+  readStartPlace,
   refusalLineOf,
   refusalTextOf,
   type RunStartDeps,
@@ -28,6 +29,8 @@ interface Stand {
   /** What a read after a refused start answers; the press's card when absent. */
   cardAfterRefusal?: Answer;
   projectFolder: string | null;
+  /** What `GET /v1/tasks/t1/workplace` answers over a worktree in the card's folder, else its project's. */
+  workplace?: Record<string, unknown>;
   /** How `POST /v1/tasks/t1/runs` answers. */
   start: { status: number; body?: string };
 }
@@ -53,8 +56,16 @@ function daemon(stand: Stand) {
           ? cardReads.length > 1
             ? (stand.cardAfterRefusal ?? stand.card)
             : stand.card
-          : path === '/v1/projects/p1'
-            ? { id: 'p1', folder: stand.projectFolder }
+          : path === '/v1/tasks/t1/workplace'
+            ? {
+                place: 'worktree',
+                folder: stand.projectFolder,
+                repository: true,
+                branch: 'feature/login',
+                mainBranch: false,
+                workingThreads: [],
+                ...stand.workplace,
+              }
             : 404;
       return typeof answer === 'number'
         ? ({ ok: false, status: answer, text: async () => '' } as Response)
@@ -74,6 +85,7 @@ function deps(over: Partial<RunStartDeps> = {}): RunStartDeps {
     })),
     discardWorktree: vi.fn(async () => true),
     gitStamp: vi.fn(async () => ({ sha: START_SHA, dirty: false })),
+    changedFiles: vi.fn(async () => 0),
     agentOptions: () => ({ claude: { browserTools: true } }),
     customInstructions: () => 'Be brief.',
     replyLanguage: () => 'Russian',
@@ -100,7 +112,7 @@ describe('startCardPress', () => {
     vi.unstubAllGlobals();
   });
 
-  it("cuts the worktree from the project's folder for a card naming none, and starts the run as the user's press", async () => {
+  it("cuts the worktree from the folder the daemon answers, and starts the run as the user's press", async () => {
     const { starts } = daemon({
       card: card(),
       projectFolder: '/repo',
@@ -134,28 +146,6 @@ describe('startCardPress', () => {
     });
     expect(starts[0]).not.toHaveProperty('cwd');
     expect(starts[0]).not.toHaveProperty('approval');
-  });
-
-  it('cuts from the folder the CARD names, and asks nothing of its project', async () => {
-    const { reads } = daemon({
-      card: card({ folder: '/elsewhere' }),
-      projectFolder: '/repo',
-      start: { status: 201 },
-    });
-    const d = deps();
-
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.prepareWorktree).toHaveBeenCalledWith({
-      taskId: 't1',
-      folder: '/elsewhere',
-    });
-    expect(reads).not.toContain('/v1/projects/p1');
   });
 
   it('sends no prompt when the press said nothing', async () => {
@@ -411,6 +401,7 @@ describe('startCardPress', () => {
         worktreePath: '/thread',
       }),
       projectFolder: '/repo',
+      workplace: { place: 'thread' },
       start: { status: 201 },
     });
     const d = deps();
@@ -443,6 +434,7 @@ describe('startCardPress', () => {
         worktreePath: '/thread',
       }),
       projectFolder: '/repo',
+      workplace: { place: 'thread' },
       start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 moved'),
     });
     const d = deps();
@@ -457,30 +449,106 @@ describe('startCardPress', () => {
     expect(result).toEqual({ ok: false, error: 'task t1 moved' });
     expect(d.prepareWorktree).not.toHaveBeenCalled();
     expect(d.discardWorktree).not.toHaveBeenCalled();
-    expect(reads).toEqual(['/v1/tasks/t1']);
+    expect(reads).toEqual(['/v1/tasks/t1', '/v1/tasks/t1/workplace']);
   });
 
-  it('cuts a worktree for a card that is not attached, whatever path it names', async () => {
-    const { starts } = daemon({
-      card: card({ runAttached: 'yes', worktreePath: '/old' }),
+  describe('a card that works in the current checkout', () => {
+    const checkout = {
+      place: 'checkout',
+      folder: '/repo',
+      workingThreads: [],
+    };
+
+    it('makes no worktree, names no branch, and says what git found in the folder', async () => {
+      const { starts } = daemon({
+        card: card(),
+        projectFolder: '/repo',
+        workplace: checkout,
+        start: { status: 201 },
+      });
+      const d = deps({ changedFiles: vi.fn(async () => 2) });
+
+      const result = await startCardPress(
+        d,
+        handle,
+        { taskId: 't1', from: 'todo' },
+        () => undefined,
+      );
+
+      expect(result).toEqual({ ok: true });
+      expect(d.prepareWorktree).not.toHaveBeenCalled();
+      expect(d.gitStamp).toHaveBeenCalledWith('/repo');
+      expect(starts[0]).toMatchObject({
+        checkout: true,
+        startedBy: 'user',
+        startSha: START_SHA,
+        startDirty: true,
+      });
+      expect(starts[0]).not.toHaveProperty('branch');
+      expect(starts[0]).not.toHaveProperty('checkoutConfirmed');
+    });
+
+    it('says the presser confirmed only when they did, and nothing of a tree git could not read', async () => {
+      const { starts } = daemon({
+        card: card(),
+        projectFolder: '/repo',
+        workplace: checkout,
+        start: { status: 201 },
+      });
+
+      await startCardPress(
+        deps({ changedFiles: vi.fn(async () => null) }),
+        handle,
+        { taskId: 't1', from: 'todo', confirmed: true },
+        () => undefined,
+      );
+
+      expect(starts[0]).toMatchObject({ checkoutConfirmed: true });
+      expect(starts[0]).not.toHaveProperty('startDirty');
+    });
+
+    it('takes nothing down when its start is refused', async () => {
+      daemon({
+        card: card(),
+        projectFolder: '/repo',
+        workplace: checkout,
+        start: refusal(409, 'TASK_CHECKOUT_BUSY', '"Fix login" works there'),
+      });
+      const d = deps();
+
+      const result = await startCardPress(
+        d,
+        handle,
+        { taskId: 't1', from: 'todo' },
+        () => undefined,
+      );
+
+      expect(result).toEqual({ ok: false, error: '"Fix login" works there' });
+      expect(d.discardWorktree).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('readStartPlace', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each<[string, Record<string, unknown>, number | null]>([
+    ['a checkout', { place: 'checkout' }, 3],
+    ['a folder in no repository', { place: 'checkout', repository: false }, 0],
+    ['a worktree', { place: 'worktree' }, 0],
+  ])('counts the changed files of %s only', async (_, workplace, expected) => {
+    daemon({
+      card: card(),
       projectFolder: '/repo',
+      workplace,
       start: { status: 201 },
     });
-    const d = deps();
 
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.prepareWorktree).toHaveBeenCalledWith({
-      taskId: 't1',
-      folder: '/repo',
-    });
-    expect(d.gitStamp).toHaveBeenCalledWith('/wt/t1');
-    expect(starts[0]).toMatchObject({ branch: 'geniro/task-t1' });
+    await expect(
+      readStartPlace({ changedFiles: async () => 3 }, handle, 't1'),
+    ).resolves.toMatchObject({ folder: '/repo', changedFiles: expected });
   });
 });
 

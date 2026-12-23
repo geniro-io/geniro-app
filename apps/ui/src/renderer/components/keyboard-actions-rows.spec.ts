@@ -9,7 +9,7 @@ const RENDERER_ROOT = join(__dirname, '..');
 const FORMS: readonly (readonly [file: string, button: string])[] = [
   ['tasks/task-detail.tsx', 'Save'],
   ['scheduled/schedule-editor.tsx', 'Save'],
-  ['tasks/run-task-dialog.tsx', 'Run task'],
+  ['tasks/run-task-dialog.tsx', 'Cancel'],
   ['chats/goals-list.tsx', 'Close goal'],
   ['chats/stage-action-dialog.tsx', 'Cancel'],
   ['chats/analyze-thread-dialog.tsx', 'Start analysis'],

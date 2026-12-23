@@ -19,6 +19,7 @@ import {
   type PullRequestRefResult,
   type Settings,
   type TaskRunStartResult,
+  type TaskStartPlaceResult,
   type TaskWorktreeSettleResult,
   type UpdateState,
 } from '../../shared/contracts';
@@ -384,6 +385,21 @@ export function createPreloadStub(
     startTaskRun: (): Promise<TaskRunStartResult> => {
       note('startTaskRun');
       return Promise.resolve({ ok: true });
+    },
+    getTaskStartPlace: (): Promise<TaskStartPlaceResult> => {
+      note('getTaskStartPlace');
+      return Promise.resolve({
+        ok: true,
+        place: {
+          place: 'worktree',
+          folder: '/Users/dev/acme',
+          repository: true,
+          branch: 'main',
+          mainBranch: true,
+          workingThreads: [],
+          changedFiles: 0,
+        },
+      });
     },
     pruneTaskWorktree: (): Promise<boolean> => {
       note('pruneTaskWorktree');

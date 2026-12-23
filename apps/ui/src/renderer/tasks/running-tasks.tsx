@@ -39,7 +39,7 @@ export function RunningTasks({
     <Chip
       data-slot="running-tasks"
       tone="muted"
-      title="Tasks with an agent working on them right now, in their own worktree.">
+      title="Tasks with an agent working on them right now.">
       <Spinner className="size-3.5" />
       {running === 1 ? '1 running' : `${running} running`}
     </Chip>

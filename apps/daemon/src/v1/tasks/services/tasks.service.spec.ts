@@ -34,6 +34,7 @@ import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import type { TaskChangedEvent } from '../tasks.types';
+import { taskWorktreesRoot } from '../utils/task-worktree';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 import { TasksService } from './tasks.service';
@@ -763,6 +764,62 @@ describe('TasksService (in-memory sqlite)', () => {
     expect(released.worktreePath).toBeNull();
   });
 
+  it('says where a card’s run works: its own worktree, the folder’s checkout, or nowhere yet', async () => {
+    const task = await service.create({ projectId, title: 'somewhere' });
+    expect(task.workplace).toBeNull();
+
+    const checkout = await service.update(task.id, { worktreePath: worktree });
+    expect(checkout.workplace).toBe('checkout');
+
+    await taskDao.updateById(
+      task.id,
+      { worktreePath: join(taskWorktreesRoot(), task.id) },
+      em,
+    );
+    expect((await service.get(task.id)).workplace).toBe('worktree');
+  });
+
+  it('says on the card what its run records, so the card and its thread never disagree', async () => {
+    const task = await service.create({ projectId, title: 'moved' });
+    const run = await new RunDao(em).create({
+      status: 'completed',
+      cwd: worktree,
+      taskId: task.id,
+      workplace: 'checkout',
+    });
+    await taskDao.updateById(
+      task.id,
+      { runId: run.id, worktreePath: join(taskWorktreesRoot(), task.id) },
+      em,
+    );
+
+    expect((await service.get(task.id)).workplace).toBe('checkout');
+    expect(
+      (await service.listForProject(projectId)).map((card) => card.workplace),
+    ).toContain('checkout');
+  });
+
+  it('stores a card’s own answer about its worktree, and null as inheriting', async () => {
+    const task = await service.create({ projectId, title: 'inherits' });
+    expect(task.createWorktree).toBeNull();
+
+    expect(
+      (await service.update(task.id, { createWorktree: false })).createWorktree,
+    ).toBe(false);
+    expect(
+      (await service.update(task.id, { createWorktree: null })).createWorktree,
+    ).toBeNull();
+    expect(
+      (
+        await service.create({
+          projectId,
+          title: 'never',
+          createWorktree: false,
+        })
+      ).createWorktree,
+    ).toBe(false);
+  });
+
   // A card's folder is the project's DEFAULT overridden, so null is the
   // ordinary state and means INHERIT — never "nowhere". A snapshot of the
   // project's folder taken at create would look identical here and turn the
@@ -877,7 +934,11 @@ describe('TasksService (in-memory sqlite)', () => {
     });
     await taskDao.setPrepareFailure(
       task.id,
-      { at: new Date(Date.now() - 6 * 60_000), reason: 'fatal: first' },
+      {
+        at: new Date(Date.now() - 6 * 60_000),
+        reason: 'fatal: first',
+        cause: 'worktree',
+      },
       em,
     );
     const before = Date.now();

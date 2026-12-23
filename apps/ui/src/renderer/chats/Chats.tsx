@@ -14390,6 +14390,7 @@ export function Chats({
                                   : null
                               }
                               branch={null}
+                              workplace={activeRun.workplace}
                               onRename={
                                 narrowViewport
                                   ? undefined

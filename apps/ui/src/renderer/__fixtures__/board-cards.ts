@@ -59,6 +59,7 @@ export function boardCard(
       teamId: null,
       agentKind: 'claude',
       project: null,
+      workplace: null,
       pullRequests: [],
       flag:
         flag === null

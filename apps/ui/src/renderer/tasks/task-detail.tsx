@@ -90,6 +90,7 @@ import {
 } from './task-target';
 import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
+import { WORKPLACE_META } from './workplace';
 
 /** Where the choice between the side panel and the popup is remembered. */
 const DIALOG_KEY = 'geniro:task-detail:dialog';
@@ -163,6 +164,8 @@ export function TaskDetail({
   working = false,
   projectTaskKey = null,
   projectFolder = null,
+  projectCreatesWorktree = true,
+  cannotStart = null,
   projectTarget = null,
   projectRunConfig = null,
   knownLabels = [],
@@ -205,6 +208,10 @@ export function TaskDetail({
   projectTaskKey?: string | null;
   /** The project's own folder — what this card's runs use while it names none. */
   projectFolder?: string | null;
+  /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
+  projectCreatesWorktree?: boolean;
+  /** Why the autopilot leaves the card where it is, in the daemon's words. */
+  cannotStart?: string | null;
   /** The project's own agent-or-team, what this card runs as while it names none. */
   projectTarget?: string | null;
   /** The project's own model, effort and approval, shown beside each inherited row. */
@@ -265,6 +272,7 @@ export function TaskDetail({
     modelParameters?: TaskDto['modelParameters'];
     approval?: TaskDto['approval'];
     configDir?: string | null;
+    createWorktree?: boolean | null;
   }) => void;
 }): React.JSX.Element {
   const [editingTitle, setEditingTitle] = useState(false);
@@ -354,6 +362,7 @@ export function TaskDetail({
       target: projectTarget,
       runConfig: projectRunConfig,
       folder: projectFolder,
+      createWorktree: projectCreatesWorktree,
     },
     teams,
     cliDetections,
@@ -371,7 +380,11 @@ export function TaskDetail({
           : 'Run continues this thread.'
         : running
           ? 'An agent is working this task.'
-          : null;
+          : cannotStart === null
+            ? null
+            : `${cannotStart.charAt(0).toUpperCase()}${cannotStart.slice(1)}.`;
+  const workplace =
+    attached || task.workplace === null ? null : WORKPLACE_META[task.workplace];
   const runSource = runConfigSource(task, projectTarget);
   const pullRequestCount = task.pullRequests.length;
   const statusLabel = taskStatusMeta(task.status).label;
@@ -757,6 +770,19 @@ export function TaskDetail({
             context={fieldsContext}
           />
         )}
+        {workplace === null ? null : (
+          <PropertyRow name="Agent works">
+            <span
+              title={workplace.hint}
+              className={cn(
+                'flex min-w-0 items-center gap-[6px] text-muted-foreground',
+                VALUE_INSET,
+              )}>
+              <workplace.icon className="size-[14px] shrink-0" aria-hidden />
+              <span className="min-w-0 truncate">{workplace.label}</span>
+            </span>
+          </PropertyRow>
+        )}
         {task.branch === null ? null : (
           <PropertyRow name="Branch">
             <span
@@ -806,7 +832,7 @@ export function TaskDetail({
           <Spinner className="size-3" />
           {attached
             ? 'An agent is working this task in its thread.'
-            : 'An agent is working this task in its own worktree.'}
+            : `An agent is working this task ${(workplace ?? WORKPLACE_META.worktree).label.toLowerCase()}.`}
         </div>
       ) : null}
       {running && task.stage !== null ? (
@@ -929,6 +955,7 @@ export function TaskDetail({
       <TaskDeleteConfirm
         open={confirmingDelete}
         working={running}
+        inCheckout={task.workplace === 'checkout'}
         onCancel={() => {
           setConfirmingDelete(false);
         }}

@@ -127,6 +127,7 @@ export class ProjectQueueService {
       approval: project.approval,
       configDir: project.configDir,
       teamSlug: project.teamSlug,
+      createWorktree: project.createWorktree,
       waitingTasks,
       cardsById: new Map(tasks.map((task) => [task.id, task])),
       taskKey: project.taskKey,

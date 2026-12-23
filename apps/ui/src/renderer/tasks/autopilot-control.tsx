@@ -58,9 +58,9 @@ export function RunsAtOnceSelect({
 
 /**
  * The refusals the board's run settings can answer. The others — a card the
- * user stopped, a worktree that could not be made — are answered by a Run
- * press on the card, so offering the settings for them would send the user to
- * change something that was never wrong.
+ * user stopped, a worktree that could not be made, a checkout that is not free —
+ * are answered by a Run press on the card, so offering the settings for them
+ * would send the user to change something that was never wrong.
  */
 const FIXED_IN_RUN_SETTINGS: ReadonlySet<BlockedTaskKind> = new Set([
   BlockedTaskKind.RunTarget,
@@ -234,7 +234,7 @@ export function AutopilotControl({
                     shell commands included. Saying so here is the only place
                     the person turning it on can read it. */}
                 {armed
-                  ? 'Starts tasks from the intake column on its own. Agents run unattended and approve their own commands — including shell commands, which the task’s worktree does not confine.'
+                  ? 'Starts tasks from the intake column on its own. Agents run unattended and approve their own commands — including shell commands, which no worktree confines.'
                   : 'Tasks on this board are started by hand.'}
               </span>
             </div>

@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   carryChangesToBranch,
+  countChangedFiles,
   pullBranch,
   pullStashIsOurs,
   readGitHead,
@@ -446,6 +447,24 @@ describe('a folder’s own FILTER drivers do not run on a read', () => {
         process.env.GIT_CONFIG_GLOBAL = previous;
       }
     }
+  });
+});
+
+describe('countChangedFiles', () => {
+  it('counts every changed and untracked file of the checkout from a folder inside it, though git is set to hide untracked ones', async () => {
+    initRepo();
+    run(['config', 'status.showUntrackedFiles', 'no']);
+    expect(await countChangedFiles(dir)).toBe(0);
+    writeFileSync(join(dir, 'README.md'), 'edited\n');
+    mkdirSync(join(dir, 'drafts'));
+    writeFileSync(join(dir, 'drafts', 'a.txt'), 'a\n');
+    writeFileSync(join(dir, 'drafts', 'b.txt'), 'b\n');
+
+    expect(await countChangedFiles(join(dir, 'drafts'))).toBe(3);
+  });
+
+  it('answers null, never 0, where git could not say', async () => {
+    expect(await countChangedFiles(dir)).toBeNull();
   });
 });
 

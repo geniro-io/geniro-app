@@ -5,6 +5,7 @@ import {
   runSettingsOf,
   type Settings,
   type TaskRunStartResult,
+  type TaskStartPlace,
 } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
 import { gitFailureLine } from './git-failure';
@@ -62,6 +63,11 @@ export interface RunTask {
    * in its own folder, so no worktree is made for it.
    */
   attached: boolean;
+  /**
+   * The card gets no worktree: its run works in the folder's current checkout,
+   * on the branch that is out there. The daemon decides it.
+   */
+  checkout: boolean;
   /** The card's own worktree folder, when it has one. */
   worktreePath: string | null;
 }
@@ -91,6 +97,8 @@ export interface RunStartDeps {
    * changes nobody watched being made.
    */
   gitStamp: (dir: string) => Promise<GitStamp>;
+  /** How many files of a checkout hold uncommitted changes, untracked ones included; null when git could not say. */
+  changedFiles: (dir: string) => Promise<number | null>;
   /**
    * The user's per-CLI switches, read fresh per start — the run snapshots them,
    * exactly as a hand-pressed Run does.
@@ -196,6 +204,36 @@ export async function startRunOn(
 export interface RunPlace {
   stampDir: string;
   branch: string | null;
+  /** Set for a start in the folder's current checkout, which the daemon refuses while it is not free unless a person `confirmed` it. */
+  checkout?: { confirmed: boolean };
+}
+
+/**
+ * The daemon refusals that mean the checkout a card works in is not free.
+ *
+ * TWIN: `assertCheckoutFree` in
+ * `apps/daemon/src/v1/tasks/services/task-runs.service.ts` throws them.
+ */
+const CHECKOUT_NOT_CLEAN = 'TASK_CHECKOUT_NOT_CLEAN';
+const CHECKOUT_BUSY = 'TASK_CHECKOUT_BUSY';
+
+export function isCheckoutNotClean(error: unknown): boolean {
+  return error instanceof DaemonRefusal && error.code === CHECKOUT_NOT_CLEAN;
+}
+
+/** Whether a start was refused because the checkout it works in is in use or holds uncommitted changes. */
+export function isCheckoutNotFree(error: unknown): boolean {
+  return (
+    isCheckoutNotClean(error) ||
+    (error instanceof DaemonRefusal && error.code === CHECKOUT_BUSY)
+  );
+}
+
+/** What the board says of a checkout found with uncommitted changes. */
+export function changedFilesLine(count: number | null): string {
+  return count === null
+    ? 'git could not say whether its folder has uncommitted changes'
+    : `its folder has ${count} ${count === 1 ? 'file' : 'files'} with uncommitted changes`;
 }
 
 /**
@@ -211,16 +249,27 @@ export async function startRunIn(
   starter: RunStarter,
   prompt = '',
 ): Promise<void> {
+  const snapshot = await runSnapshotOf(deps, place.stampDir);
+  if (place.checkout !== undefined) {
+    const changed = await deps.changedFiles(place.stampDir).catch(() => null);
+    snapshot.startDirty = changed === null ? undefined : changed > 0;
+  }
   await daemonPost(
     handle,
     `/v1/tasks/${encodeURIComponent(task.taskId)}/runs`,
     {
       ...(place.branch === null ? {} : { branch: place.branch }),
+      ...(place.checkout === undefined
+        ? {}
+        : {
+            checkout: true,
+            ...(place.checkout.confirmed ? { checkoutConfirmed: true } : {}),
+          }),
       from: task.status,
       ...(starter.approval === undefined ? {} : { approval: starter.approval }),
       startedBy: starter.startedBy,
       ...(prompt.trim() === '' ? {} : { prompt: prompt.trim() }),
-      ...(await runSnapshotOf(deps, place.stampDir)),
+      ...snapshot,
     },
     deps.fetchTimeoutMs,
   );
@@ -235,13 +284,16 @@ export interface CardPress {
   taskId: string;
   from: string;
   prompt?: string;
+  /** The presser was shown that the checkout this card works in is in use or not clean, and starts it anyway. */
+  confirmed?: boolean;
 }
 
 /**
  * Start a card for a Run press: make its worktree from the folder the daemon
  * holds for the card, post the start, and give back a worktree this press made
- * when the start is refused ({@link mayGiveBack}). An attached card makes no
- * worktree: its start posts no branch, and a refusal gives nothing back.
+ * when the start is refused ({@link mayGiveBack}). An attached card, and one
+ * that works in its folder's checkout, make no worktree: their start posts no
+ * branch, and a refusal gives nothing back.
  * Answers the failure as the sentence to show rather than throwing it, since an
  * error crossing IPC loses everything but its text.
  */
@@ -258,7 +310,7 @@ export async function startCardPress(
     return refusedPress(error);
   }
   let worktree: Worktree | null = null;
-  if (!task.attached) {
+  if (!task.attached && !task.checkout) {
     const prepared = await prepareRunWorktree(deps, task);
     if (!prepared.ok) {
       return { ok: false, error: prepared.gitLine };
@@ -266,9 +318,15 @@ export async function startCardPress(
     worktree = prepared.worktree;
   }
   const place: RunPlace =
-    worktree === null
-      ? { stampDir: task.worktreePath ?? task.folder, branch: null }
-      : { stampDir: worktree.path, branch: worktree.branch };
+    worktree !== null
+      ? { stampDir: worktree.path, branch: worktree.branch }
+      : task.checkout
+        ? {
+            stampDir: task.folder,
+            branch: null,
+            checkout: { confirmed: press.confirmed === true },
+          }
+        : { stampDir: task.worktreePath ?? task.folder, branch: null };
   try {
     await startRunIn(
       deps,
@@ -305,48 +363,67 @@ function refusedPress(error: unknown): TaskRunStartResult {
 }
 
 /**
- * TWIN PARSER: `TaskWireSchema` and `ProjectWireSchema` in the daemon
- * (`v1/tasks/tasks.types.ts`, `v1/projects/projects.types.ts`), read here
- * without the generated client, which is the renderer's.
+ * TWIN PARSER: `TaskWorkplaceSchema` in the daemon (`v1/tasks/tasks.types.ts`),
+ * read here without the generated client, which is the renderer's.
+ */
+async function readWorkplace(
+  deps: Pick<RunStartDeps, 'fetchTimeoutMs'>,
+  handle: DaemonHandle,
+  taskId: string,
+): Promise<Omit<TaskStartPlace, 'changedFiles'>> {
+  const place = await daemonRead<Omit<TaskStartPlace, 'changedFiles'>>(
+    handle,
+    `/v1/tasks/${encodeURIComponent(taskId)}/workplace`,
+    deps.fetchTimeoutMs,
+  );
+  if (typeof place.folder !== 'string' || place.folder.trim() === '') {
+    throw new Error(`the card ${taskId} has no folder to work in`);
+  }
+  return place;
+}
+
+/**
+ * Where a Run press on the card would start it now, with what the presser
+ * should know first: who works in the checkout and how many files of it hold
+ * uncommitted changes.
+ */
+export async function readStartPlace(
+  deps: Pick<RunStartDeps, 'fetchTimeoutMs' | 'changedFiles'>,
+  handle: DaemonHandle,
+  taskId: string,
+): Promise<TaskStartPlace> {
+  const place = await readWorkplace(deps, handle, taskId);
+  return {
+    ...place,
+    changedFiles:
+      place.place === 'checkout' && place.repository
+        ? await deps.changedFiles(place.folder).catch(() => null)
+        : 0,
+  };
+}
+
+/**
+ * TWIN PARSER: `TaskWireSchema` in the daemon (`v1/tasks/tasks.types.ts`),
+ * read here without the generated client, which is the renderer's.
  */
 async function cardToRun(
   deps: RunStartDeps,
   handle: DaemonHandle,
   press: CardPress,
 ): Promise<RunTask> {
-  const card = await daemonRead<{
-    title?: unknown;
-    folder?: unknown;
-    projectId?: unknown;
-    worktreePath?: unknown;
-    runAttached?: unknown;
-  }>(
+  const card = await daemonRead<{ title?: unknown; worktreePath?: unknown }>(
     handle,
     `/v1/tasks/${encodeURIComponent(press.taskId)}`,
     deps.fetchTimeoutMs,
   );
-  if (typeof card.projectId !== 'string') {
-    throw new Error(`the card ${press.taskId} names no project`);
-  }
-  const folder =
-    typeof card.folder === 'string'
-      ? card.folder
-      : (
-          await daemonRead<{ folder?: unknown }>(
-            handle,
-            `/v1/projects/${encodeURIComponent(card.projectId)}`,
-            deps.fetchTimeoutMs,
-          )
-        ).folder;
-  if (typeof folder !== 'string' || folder.trim() === '') {
-    throw new Error(`the card ${press.taskId} has no folder to work in`);
-  }
+  const { place, folder } = await readWorkplace(deps, handle, press.taskId);
   return {
     taskId: press.taskId,
     title: typeof card.title === 'string' ? card.title : press.taskId,
     status: press.from,
     folder,
-    attached: card.runAttached === true,
+    attached: place === 'thread',
+    checkout: place === 'checkout',
     worktreePath:
       typeof card.worktreePath === 'string' && card.worktreePath.trim() !== ''
         ? card.worktreePath
@@ -381,17 +458,21 @@ export function refusalLineOf(error: unknown): string {
   return withTechnical(messageOf(error), error);
 }
 
-/** Tell the daemon a card's worktree could not be made or its start refused. */
+/** Tell the daemon a card's worktree could not be made, its checkout was not clean (`cause`), or its start was refused. */
 export async function reportFailure(
   deps: Pick<RunStartDeps, 'fetchTimeoutMs'>,
   handle: DaemonHandle,
   path: string,
   line: string,
+  cause?: 'checkout',
 ): Promise<void> {
   await daemonPost(
     handle,
     path,
-    { reason: line.slice(0, MAX_PREPARE_FAILURE_CHARS) },
+    {
+      reason: line.slice(0, MAX_PREPARE_FAILURE_CHARS),
+      ...(cause === undefined ? {} : { cause }),
+    },
     deps.fetchTimeoutMs,
   );
 }

@@ -1997,6 +1997,33 @@ export type TaskRunStartResult =
   { ok: true } | { ok: false; error: string; detail?: string };
 
 /**
+ * Where a Run press on a board card would start it, and what the presser should
+ * know before that. TWIN PARSER: `TaskWorkplaceSchema` in
+ * `apps/daemon/src/v1/tasks/tasks.types.ts`, plus what git says of the folder.
+ */
+export interface TaskStartPlace {
+  /** A worktree of its own, its folder's current checkout, or the thread the card is attached to. */
+  place: 'worktree' | 'checkout' | 'thread';
+  folder: string;
+  repository: boolean;
+  branch: string | null;
+  /** The branch out there is a main one, where the agent leaves its changes uncommitted. */
+  mainBranch: boolean;
+  /** The other threads at work in that checkout; always empty for the other places. */
+  workingThreads: {
+    runId: string;
+    title: string | null;
+    taskIdentifier: string | null;
+  }[];
+  /** Files of that checkout with uncommitted changes, untracked ones included; null when git could not say. */
+  changedFiles: number | null;
+}
+
+/** {@link TaskStartPlace}, or the sentence saying why it could not be read. */
+export type TaskStartPlaceResult =
+  { ok: true; place: TaskStartPlace } | { ok: false; error: string };
+
+/**
  * What became of a finished card's worktree.
  *
  * Two facts rather than one, because "kept" has two causes a caller may want
@@ -2756,7 +2783,11 @@ export interface GeniroApi {
     /** The column the presser saw the card in; a start against a moved card loses. */
     from: string;
     prompt?: string;
+    /** The presser was shown what {@link getTaskStartPlace} warns of and starts it anyway. */
+    confirmed?: boolean;
   }): Promise<TaskRunStartResult>;
+  /** Where a Run press would start the card now, and whether its checkout is free. */
+  getTaskStartPlace(taskId: string): Promise<TaskStartPlaceResult>;
   /**
    * Take down the worktree a task was given, keeping its BRANCH.
    *
@@ -3160,6 +3191,7 @@ export const IPC = {
   getChangesTotals: 'geniro:getChangesTotals',
   lineMeasurementsFlushed: 'geniro:lineMeasurementsFlushed',
   startTaskRun: 'geniro:startTaskRun',
+  getTaskStartPlace: 'geniro:getTaskStartPlace',
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
   nudgeSchedules: 'geniro:nudgeSchedules',

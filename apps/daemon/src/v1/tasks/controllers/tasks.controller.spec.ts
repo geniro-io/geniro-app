@@ -87,6 +87,7 @@ describe('TasksController', () => {
         null as never,
         null as never,
         null as never,
+        null as never,
       );
 
       await expect(
@@ -109,6 +110,7 @@ describe('TasksController', () => {
         null as never,
         null as never,
         { read } as unknown as LocalFileService,
+        null as never,
       );
 
       await controller.readFile('task-1', {

@@ -51,15 +51,16 @@ Every git call this app makes belongs to main; the daemon runs none.
 - `prepareWorktree` reuses the task's standing worktree; if the start is then refused, a reused one is left alone. Anything else not empty in the slot is refused. A removed worktree is never re-created.
 - `.worktreeinclude` files are copied only when untracked AND gitignored, never through a symlink nor over a file already there.
 - A registry row is a task's or a schedule fire's (`owner: 'schedule-fire'`): a function keyed by one never touches the other, and the reaper keeps fire rows without a fire oracle.
-- The renderer never sends a folder: `startTaskRun` takes the card, and main reads its folder from the daemon.
+- The renderer never sends a folder: `startTaskRun` takes the card, and main reads from the daemon where it works (`GET /v1/tasks/:id/workplace`).
+- A card that works in its folder's checkout gets no worktree and no registry row, so nothing here ever removes or commits in that folder. Main only counts its changed files (`countChangedFiles`, null when git could not say, never read as clean) and sends the answer with the start.
 
 ## Background loops
 
 Main hosts them because a renderer timer dies with the window. All are `unref`'d and disposed on `before-quit`.
 
-- **Autopilot** and **command center starts** decide nothing about capacity: the daemon enforces the cap and the breaker. A start posts the branch, never a folder; an attached card (`runAttached`) has neither: `daemon-projects-tasks.md` → _A card's run_. A refusal is ordinary: give back only the worktree this start made, and only when the daemon says no other start of the card holds it (`mayGiveBack`); when it cannot say, keep it. A 409, a 5xx or a dropped connection is left for the next tick, unreported.
-  - The autopilot's starts always run in `auto`. A worktree it cannot prepare is reported, and the daemon decides the retry.
-  - A command center start names no approval of its own, so the user's default applies, never `auto`. A worktree that cannot be made and a refusal waiting will not change (a 4xx other than 409) are reported to `POST /v1/command-center/starts/:startId/failed`, which ends the request and wakes the manager.
+- **Autopilot** and **command center starts** decide nothing about capacity: the daemon enforces the cap and the breaker. A start posts the branch, never a folder; an attached card (`runAttached`) and one that works in the checkout (`checkout`) have neither: `daemon-projects-tasks.md` → _A card's run_. A refusal is ordinary: give back only the worktree this start made, and only when the daemon says no other start of the card holds it (`mayGiveBack`); when it cannot say, keep it. A 409, a 5xx or a dropped connection is left for the next tick, unreported.
+  - The autopilot's starts always run in `auto`. A worktree it cannot prepare and a checkout with uncommitted changes are reported (`cause`), and the daemon decides the retry.
+  - A command center start names no approval of its own, so the user's default applies, never `auto`. A worktree that cannot be made and a refusal waiting will not change (a 4xx other than 409, and a checkout that is not free) are reported to `POST /v1/command-center/starts/:startId/failed`, which ends the request and wakes the manager.
 - **Schedules**: `daemon-schedules.md`.
 - **Agent-changed settings** (`app-settings.ts`): only `APP_SETTINGS_MASK` is pushed, never `cliPaths`, `daemonInspect` or `sharing`. A card's change is applied by the one window that wins it, compared key by key with the card's "was" value in one synchronous write, under the remote policy `updateSettings` has. Search by meaning goes first, through `searchModel.setEnabled`, and a failure there writes nothing. The window then sends the outcome as `card_report`, which the agent's call waits for.
 - **Daemon keepalive** holds one authenticated socket while a project is armed, a schedule is enabled or an approved start waits, so the idle exit does not fire with every window closed. An unauthenticated client is not counted.

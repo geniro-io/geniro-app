@@ -66,6 +66,7 @@ export type ProjectPatch = {
   approval?: Project['approval'];
   configDir?: string | null;
   teamSlug?: string | null;
+  createWorktree?: boolean;
   lessons?: Project['lessons'];
   commitAttribution?: Project['commitAttribution'];
   autopilotEnabled?: boolean;
@@ -222,6 +223,7 @@ export class ProjectsService {
             })
           : null,
         teamSlug: input.teamSlug ?? null,
+        createWorktree: input.createWorktree ?? true,
         ...(input.autopilotEnabled === undefined
           ? {}
           : { autopilotEnabled: input.autopilotEnabled }),
@@ -372,6 +374,9 @@ export class ProjectsService {
     }
     if (patch.teamSlug !== undefined) {
       project.teamSlug = patch.teamSlug;
+    }
+    if (patch.createWorktree !== undefined) {
+      project.createWorktree = patch.createWorktree;
     }
     if (patch.lessons !== undefined) {
       project.lessons = patch.lessons;
@@ -746,6 +751,7 @@ function toWire(project: Project): ProjectWire {
     approval: project.approval,
     configDir: project.configDir,
     teamSlug: project.teamSlug,
+    createWorktree: project.createWorktree,
     autopilotEnabled: project.autopilotEnabled,
     autopilotIntakeStatus: project.autopilotIntakeStatus,
     autopilotMaxConcurrent: project.autopilotMaxConcurrent,

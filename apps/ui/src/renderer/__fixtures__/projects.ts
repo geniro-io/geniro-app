@@ -23,6 +23,7 @@ export function aProject(over: Partial<ProjectDto> = {}): ProjectDto {
     approval: null,
     configDir: null,
     teamSlug: null,
+    createWorktree: true,
     autopilotEnabled: false,
     autopilotIntakeStatus: TaskStatus.Todo,
     autopilotMaxConcurrent: 1,

@@ -385,6 +385,7 @@ import {
   AgentKind,
   type ItemKind,
   type RunStatus,
+  type TaskRunPlace,
 } from '../../runs/runs.types';
 import {
   CALL_MODES,
@@ -620,6 +621,8 @@ export interface StartTeamRunInput {
    * for the same reason it is on the chat path: see `Run.taskIdentifier`.
    */
   taskIdentifier?: string;
+  /** Where that card's run was put to work. See `Run.workplace`. */
+  workplace?: TaskRunPlace;
   /**
    * A name for the run, overriding the deliberate `title: null` below.
    *
@@ -2750,6 +2753,7 @@ export class TeamExecutorService
         title: input.title?.trim() || null,
         taskId: input.taskId ?? null,
         taskIdentifier: input.taskIdentifier ?? null,
+        workplace: input.workplace ?? null,
       },
       em,
     );

@@ -103,6 +103,10 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
     );
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   async function turn(
     runId: string,
     seq: number,
@@ -274,6 +278,87 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
     expect((await usageDao.getAll({})).map((row) => row.seq).sort()).toEqual([
       0, 1,
     ]);
+  });
+
+  it('catches up a seeded ledger after the launch rather than holding it', async () => {
+    await runDao.create({ id: 'run-a', agentKind: 'claude' });
+    await turn('run-a', 0);
+    await service.backfill();
+    await turn('run-a', 1);
+
+    await service.onModuleInit();
+    expect(await usageDao.getAll({})).toHaveLength(1);
+    await service.catchUpQuietly();
+
+    expect(await usageDao.getAll({})).toHaveLength(2);
+  });
+
+  it('seeds an empty ledger before the boot goes on', async () => {
+    await runDao.create({ id: 'run-a', agentKind: 'claude' });
+    await turn('run-a', 0);
+
+    await service.onModuleInit();
+
+    expect(await usageDao.getAll({})).toHaveLength(1);
+  });
+
+  it('leaves a turn written after the launch to the live recorder', async () => {
+    await runDao.create({ id: 'run-a', agentKind: 'claude' });
+    await turn('run-a', 0);
+    await service.backfill();
+    await service.onModuleInit();
+    await itemDao.create({
+      runId: 'run-a',
+      memberId: null,
+      seq: 1,
+      kind: 'turn_complete',
+      payload: JSON.stringify(USAGE),
+      createdAt: new Date(Date.now() + 60_000),
+    });
+
+    await service.catchUpQuietly();
+
+    expect(await usageDao.getAll({})).toHaveLength(1);
+  });
+
+  it('reads the usage rows a page at a time, giving way between pages', async () => {
+    for (let seq = 0; seq < 600; seq += 1) {
+      await turn('run-a', seq);
+    }
+    const dropped = await turn('run-a', 600);
+    await itemDao.deleteById(dropped.id);
+    await itemDao.create({
+      runId: 'run-a',
+      seq: 601,
+      kind: 'error',
+      payload: JSON.stringify(USAGE),
+    });
+    await itemDao.create({
+      runId: 'run-a',
+      seq: 602,
+      kind: 'message',
+      payload: '{}',
+    });
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    let ran = false;
+    const ranBeforePage: boolean[] = [];
+
+    const rows = await itemDao.allUsageRows(undefined, undefined, {
+      onPage: () => {
+        clock += 60;
+        ranBeforePage.push(ran);
+        setImmediate(() => {
+          ran = true;
+        });
+      },
+    });
+
+    expect(rows.map((row) => row.seq).sort((a, b) => a - b)).toEqual([
+      ...Array.from({ length: 600 }, (_, seq) => seq),
+      601,
+    ]);
+    expect(ranBeforePage.length).toBeGreaterThan(0);
   });
 
   it('ignores transcript rows that are not finished turns', async () => {

@@ -76,6 +76,7 @@ import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
 import { UsageAnalysisReconcileService } from './v1/stats/services/usage-analysis-reconcile.service';
+import { UsageBackfillService } from './v1/stats/services/usage-backfill.service';
 import { UsageCounterBackfillService } from './v1/stats/services/usage-counter-backfill.service';
 import { UsageOriginRecountService } from './v1/stats/services/usage-origin-recount.service';
 import { StorageService } from './v1/storage/services/storage.service';
@@ -174,6 +175,7 @@ let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
 let wallWork: WallWorkService | null = null;
 let heldWorkSweep: HeldWorkSweepService | null = null;
+let usageBackfill: UsageBackfillService | null = null;
 let payloadRefs: PayloadRefsSweepService | null = null;
 let memoryUsage: MemoryUsageBackfillService | null = null;
 let toolUsage: UsageCounterBackfillService | null = null;
@@ -267,6 +269,9 @@ bootstrapper.addExtension(
         // before it was recorded, and only ever raises a hold the live path
         // filed beside it.
         void heldWorkSweep?.sweepAllQuietly();
+        // Off the boot path too: the turns a ledger that already holds some
+        // may have missed; an empty one was seeded before the listen.
+        void usageBackfill?.catchUpQuietly();
         // Off the boot path for the same reason: it copies the payload fields
         // lookups filter on into their columns for every row written before
         // the columns existed — a run it has not reached is read the slow way.
@@ -444,6 +449,7 @@ bootstrapper.addExtension(
       threadDelivery = app.get(ThreadDeliveryService);
       wallWork = app.get(WallWorkService);
       heldWorkSweep = app.get(HeldWorkSweepService);
+      usageBackfill = app.get(UsageBackfillService);
       payloadRefs = app.get(PayloadRefsSweepService);
       memoryUsage = app.get(MemoryUsageBackfillService);
       toolUsage = app.get(UsageCounterBackfillService);

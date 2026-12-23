@@ -6,11 +6,13 @@ import {
   Optional,
 } from '@nestjs/common';
 
+import { reportBootStep } from '../../../utils/boot-progress';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { HeldWorkService } from '../../agents/services/held-work.service';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { readRunPullRequests } from '../../agents/utils/pull-request-capture';
 import {
@@ -54,6 +56,9 @@ const ACTIVITY_RUN_FIELDS = [
   'pullRequests',
 ] as const satisfies readonly (keyof Run)[];
 
+/** How many recovered turns a first seeding writes between two boot reports. */
+const SEEDED_TURNS_PER_REPORT = 500;
+
 /** One pull request a run opened, as its own record names it. */
 type OpenedPullRequest = ReturnType<typeof readRunPullRequests>[number];
 
@@ -93,6 +98,9 @@ type ActivityRun = Pick<Run, (typeof ACTIVITY_RUN_FIELDS)[number]>;
 export class UsageBackfillService implements OnModuleInit {
   private readonly logger = new Logger(UsageBackfillService.name);
 
+  /** What the launch left to {@link catchUpQuietly}; null when nothing is. */
+  private behind: { since: Date; before: Date } | null = null;
+
   constructor(
     private readonly em: EntityManager,
     private readonly itemDao: ItemDao,
@@ -125,17 +133,19 @@ export class UsageBackfillService implements OnModuleInit {
   }
 
   /**
-   * Awaited during startup rather than left to run behind the first request:
-   * a page that opened onto a half-swept ledger would show a total that grew
-   * while the user looked at it, which reads as the app losing track of their
-   * money. The activity sweep is the one exception: it reads every run, and nothing
-   * needs it before the window does, so it runs behind the boot.
+   * A ledger with no turn yet is seeded before the daemon listens: a page that
+   * opened onto a half-swept one would show a total that grew while the user
+   * looked at it, which reads as the app losing track of their money. One that
+   * holds turns can be missing only what a daemon lost mid-write, which is not
+   * worth holding every request for: {@link catchUpQuietly} reads it after the
+   * launch. The activity sweep also runs behind the boot: it reads every run,
+   * and nothing needs it before the window does.
    *
    * The cost is proportional to FINISHED TURNS rather than to transcript size,
    * which is a property of `Item`'s `kind` index — that index exists for this
-   * query and nothing else, so removing it turns every launch into a full scan
+   * query and nothing else, so removing it turns every read into a full scan
    * of the user's whole history. It is logged with its duration, so a profile
-   * large enough to make boot noticeable says so rather than being guessed at.
+   * large enough to make it noticeable says so rather than being guessed at.
    */
   async onModuleInit(): Promise<void> {
     // Each sweep fails on its own: a transcript that could not be read is no
@@ -147,24 +157,50 @@ export class UsageBackfillService implements OnModuleInit {
     // row ran here on every launch and was measured at 7-30 s on a 5.9 GB
     // profile (cold cache) while moving nothing, which pushed the boot past
     // the supervisor's start deadline.
-    for (const [name, sweep] of [
-      ['usage backfill', () => this.backfill()],
-      ['polled spend backfill', () => this.backfillPolledSpend()],
-    ] as const) {
-      try {
-        await sweep();
-      } catch (err) {
-        // A ledger that could not be seeded is a page with gaps, not a daemon
-        // that must refuse to start — every other feature works without it.
-        this.logger.warn(
-          `${name} failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+    await this.quietly('usage backfill', async () => {
+      const since = await this.sweepFloor(this.em.fork());
+      if (since === undefined) {
+        await this.backfill({
+          onProgress: () => reportBootStep('usage-ledger'),
+        });
+      } else {
+        this.behind = { since, before: new Date() };
       }
-    }
+    });
+    await this.quietly('polled spend backfill', () =>
+      this.backfillPolledSpend(),
+    );
     // The activity sweep reads every run on every launch, and the window is not
     // answered until this method returns. Nothing needs it before then, so it runs
     // behind the boot.
     void this.backfillActivityQuietly();
+  }
+
+  /**
+   * The turns a seeded ledger may have missed, read after the daemon listens.
+   * Never throws.
+   */
+  async catchUpQuietly(): Promise<void> {
+    const behind = this.behind;
+    this.behind = null;
+    if (behind !== null) {
+      await this.quietly('usage backfill', () => this.backfill(behind));
+    }
+  }
+
+  private async quietly(
+    name: string,
+    sweep: () => Promise<unknown>,
+  ): Promise<void> {
+    try {
+      await sweep();
+    } catch (err) {
+      // A ledger that could not be seeded is a page with gaps, not a daemon
+      // that must refuse to start — every other feature works without it.
+      this.logger.warn(
+        `${name} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   /** {@link backfillActivity} with its failure logged rather than thrown. */
@@ -258,21 +294,35 @@ export class UsageBackfillService implements OnModuleInit {
     return written;
   }
 
-  /** Returns how many turns were recovered, and how many were already held. */
-  async backfill(): Promise<{ recovered: number; scanned: number }> {
+  /**
+   * Returns how many turns were recovered, and how many were already held.
+   * `before` leaves what was written since to the live recorder.
+   */
+  async backfill({
+    since,
+    before,
+    onProgress,
+  }: {
+    since?: Date;
+    before?: Date;
+    onProgress?: () => void;
+  } = {}): Promise<{ recovered: number; scanned: number }> {
     const startedAt = Date.now();
     const em = this.em.fork();
     // Sweep only what the ledger cannot already hold. The first launch after
     // this module lands has no watermark and reads everything — that is the
     // seeding pass; every launch after it is bounded by how much happened since
-    // the last one, so start-up stops growing with total history.
-    const since = await this.sweepFloor(em);
-    const rows = await this.itemDao.allUsageRows(since, em);
+    // the last one, so the work stops growing with total history.
+    const from = since ?? (await this.sweepFloor(em));
+    const rows = await this.itemDao.allUsageRows(from, em, {
+      before,
+      onPage: onProgress,
+    });
     if (rows.length === 0) {
       return { recovered: 0, scanned: 0 };
     }
 
-    const known = await this.usageDao.recordedKeys(since, em);
+    const known = await this.usageDao.recordedKeys(from, em);
     const missing = rows.filter((row) => !known.has(`${row.runId}:${row.seq}`));
     if (missing.length === 0) {
       return { recovered: 0, scanned: rows.length };
@@ -314,7 +364,13 @@ export class UsageBackfillService implements OnModuleInit {
     };
 
     let recovered = 0;
+    let seen = 0;
+    const slice = eventLoopSlicer();
     for (const row of missing) {
+      await slice();
+      if ((seen += 1) % SEEDED_TURNS_PER_REPORT === 0) {
+        onProgress?.();
+      }
       let payload: unknown;
       try {
         payload = JSON.parse(row.payload);

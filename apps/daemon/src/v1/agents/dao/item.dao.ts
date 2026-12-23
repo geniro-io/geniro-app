@@ -115,6 +115,8 @@ const NOT_IN_A_CALL = {
  * over the run's rows of those kinds.
  */
 const PAYLOAD_ID_BATCH = 1000;
+/** Usage-bearing rows one statement of {@link ItemDao.allUsageRows} reads. */
+const USAGE_PAGE_ROWS = 500;
 
 /**
  * How many `UNION ALL` arms one {@link ItemDao.newestRowsInCalls} statement
@@ -1385,40 +1387,81 @@ export class ItemDao extends BaseDao<Item> {
 
   /**
    * Every usage-bearing row in the database (`USAGE_ITEM_KINDS`), across all
-   * runs — what the usage ledger's boot backfill sweeps to recover history
-   * recorded before it existed.
+   * runs — what the usage ledger's backfill sweeps to recover history recorded
+   * before it existed, or lost to a daemon that died mid-turn.
    *
    * The backfill needs `runId` + `seq` to key each turn idempotently and
    * `createdAt` to date it.
    *
-   * Projected to those five fields and filtered to the kinds that carry usage:
-   * this runs once per boot, and hydrating full rows would pull every
-   * conversation's text through memory to read a handful of integers. The kind
-   * filter rides `Item`'s own `kind` index — added FOR this query, since every
-   * other read here is scoped by `runId` and rides the composite index instead.
+   * Read a page of one kind at a time off the `kind` index — added FOR this
+   * query — so no statement walks the whole history while requests wait, and
+   * projected, so no conversation's text comes through memory to read a handful
+   * of integers. `since` bounds what is kept to what the ledger cannot already
+   * hold; `before` leaves what was written since to the live recorder.
    */
   async allUsageRows(
     since?: Date,
     txEm?: EntityManager,
+    { before, onPage }: { before?: Date; onPage?: () => void } = {},
   ): Promise<
     Pick<
       Item,
       'runId' | 'memberId' | 'seq' | 'kind' | 'payload' | 'createdAt'
     >[]
   > {
-    return this.getRepo(txEm).find(
-      {
-        kind: { $in: [...USAGE_ITEM_KINDS] },
-        // `since` bounds the sweep to turns the ledger cannot already hold.
-        // Without it every launch read the user's whole history to learn it had
-        // nothing to do, so start-up cost grew forever.
-        ...(since === undefined ? {} : { createdAt: { $gte: since } }),
-      },
-      {
-        fields: ['runId', 'memberId', 'seq', 'kind', 'payload', 'createdAt'],
-        disableIdentityMap: true,
-      },
-    );
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const slice = eventLoopSlicer();
+    const rows: Pick<
+      Item,
+      'runId' | 'memberId' | 'seq' | 'kind' | 'payload' | 'createdAt'
+    >[] = [];
+    for (const kind of USAGE_ITEM_KINDS) {
+      let after = 0;
+      for (;;) {
+        const page = await db
+          .selectFrom('items')
+          .select([
+            'rowid',
+            'run_id',
+            'member_id',
+            'seq',
+            'payload',
+            'created_at',
+          ])
+          .where('kind', '=', kind)
+          .where('deleted_at', 'is', null)
+          .where('rowid', '>', after)
+          .orderBy('rowid')
+          .limit(USAGE_PAGE_ROWS)
+          .execute();
+        for (const row of page) {
+          const createdAt = new Date(row.created_at);
+          if (
+            (since === undefined || createdAt >= since) &&
+            (before === undefined || createdAt <= before)
+          ) {
+            rows.push({
+              runId: row.run_id,
+              memberId: row.member_id,
+              seq: row.seq,
+              kind,
+              payload: row.payload,
+              createdAt,
+            });
+          }
+        }
+        const last = page.at(-1);
+        if (last === undefined || page.length < USAGE_PAGE_ROWS) {
+          break;
+        }
+        after = last.rowid;
+        onPage?.();
+        await slice();
+      }
+    }
+    return rows;
   }
 
   /**

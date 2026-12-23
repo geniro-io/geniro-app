@@ -299,7 +299,7 @@ export function MemberSheet({
 }: {
   member: TeamMember;
   /** The member as the page names it: the panel's title and the line under it. */
-  person: { name: string; job: string };
+  person: { name: string; job: string; mark?: string };
   project?: MemberSheetProject | null;
   issuesFor: (field: MemberField) => string[];
   /**
@@ -802,8 +802,8 @@ export function MemberSheet({
         sub={
           shown?.sub ??
           (project === null
-            ? person.job
-            : [person.job, `in ${project.name}`]
+            ? `${person.job}${person.mark ?? ''}`
+            : [`${person.job}${person.mark ?? ''}`, `in ${project.name}`]
                 .filter((part) => part !== '')
                 .join(' '))
         }

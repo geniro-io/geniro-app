@@ -1722,12 +1722,17 @@ export function Teams({
       teamHealth.health?.members.find((entry) => entry.memberId === memberId),
       signIn.get(memberId) ?? [],
     );
+  const uncheckedSignInOf = (memberId: string): string | null =>
+    setupProblemsOf(memberId).find(({ kind }) => kind === 'sign_in_unknown')
+      ?.message ?? null;
   const cardProblemOf = (
     member: TeamMember,
     label: string,
   ): MemberCardProblem | null => {
     const issues = problems.members.get(member.id) ?? [];
-    const setup = setupProblemsOf(member.id);
+    const setup = setupProblemsOf(member.id).filter(
+      ({ kind }) => kind !== 'sign_in_unknown',
+    );
     if (issues.length === 0 && setup.length === 0) {
       return null;
     }
@@ -1942,12 +1947,16 @@ export function Teams({
                     )}
                     name={person.name}
                     job={person.job}
-                    jobTitle={lead ? LEAD_TITLE : person.job}
+                    mark={person.mark}
+                    jobTitle={
+                      lead ? `${person.job}. ${LEAD_TITLE}` : person.job
+                    }
                     foot={
                       <MemberCardFoot
                         agentsApi={apis?.agents ?? null}
                         member={member}
                         problem={cardProblemOf(member, label)}
+                        unsure={uncheckedSignInOf(member.id)}
                       />
                     }
                   />

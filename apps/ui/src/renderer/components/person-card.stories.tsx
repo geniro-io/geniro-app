@@ -4,13 +4,19 @@ import { PhoneWidth, ThemePair } from '../__stories__/sheet';
 import { MemberAvatar } from './member-avatar';
 import { AddPersonCard, PersonCard, PersonGrid } from './person-card';
 
-const PEOPLE: readonly { name: string; job: string; foot: string }[] = [
+const PEOPLE: readonly {
+  name: string;
+  job: string;
+  mark?: string;
+  foot: string;
+}[] = [
   { name: 'Mira', job: 'Manager', foot: 'Opus 5.6 · high' },
   { name: 'Kenji', job: 'Senior Engineer', foot: 'Opus 5.6 · xhigh' },
   { name: 'Tess', job: '', foot: 'Codex · high' },
   {
     name: 'Dmitri-Alexander the Third of the Platform Team',
     job: 'Reviews everything that touches the release and the migrations',
+    mark: ' · lead',
     foot: 'gpt-5.5-codex-max-preview · extra high',
   },
 ];
@@ -24,7 +30,7 @@ function face(name: string) {
 function Grid(): React.JSX.Element {
   return (
     <PersonGrid label="Members">
-      {PEOPLE.map(({ name, job, foot }, index) => (
+      {PEOPLE.map(({ name, job, mark, foot }, index) => (
         <PersonCard
           key={name}
           label={`Open ${name}`}
@@ -32,6 +38,7 @@ function Grid(): React.JSX.Element {
           avatar={face(name)}
           name={name}
           job={job}
+          mark={mark}
           selected={index === 1}
           foot={<span className="truncate">{foot}</span>}
         />

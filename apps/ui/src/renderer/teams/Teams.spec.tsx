@@ -1530,6 +1530,42 @@ describe('Teams — the members', () => {
     });
   });
 
+  it('keeps the model on a card whose sign-in could not be checked, and says a sign-out instead of it', async () => {
+    let loggedIn: boolean | null = null;
+    window.geniro = createPreloadStub({
+      detectClis: async () => [
+        {
+          kind: 'claude',
+          found: true,
+          path: '/bin/claude',
+          version: '1',
+          loggedIn,
+          update: {
+            available: null,
+            latestVersion: null,
+            checkUnavailableReason: null,
+          },
+        },
+      ],
+    });
+    const foot = (): string =>
+      container.querySelector('[data-slot="person-foot"]')?.textContent ?? '';
+    await openBuilder();
+
+    expect(
+      container.querySelector('[data-slot="member-unsure"]'),
+    ).not.toBeNull();
+    expect(foot()).toContain('Default model');
+
+    loggedIn = false;
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openBuilder();
+
+    expect(foot()).toContain('Sign in');
+    expect(foot()).not.toContain('Default model');
+  });
+
   it('removes a member from every block audience and stage, and hands its first message on', async () => {
     await openBuilder();
 

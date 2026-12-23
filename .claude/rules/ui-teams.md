@@ -16,20 +16,21 @@ paths:
 ## Page
 
 - `Teams.tsx` holds the state (load, autosave, the followed builder chat, dialogs); `teams-library.tsx` and `team-page.tsx` draw it. Never a canvas.
-- Every figure, mark and version diff is the daemon's; the heavy statistics read runs only while its tab or group is on view.
+- The Teams and Projects pages show the people first, one card each (`components/person-card.tsx`), then one `ValueRow` per setting that states its value and opens a section (user decision 2026-12-22): no tabs, no summary, never a second list of the members. A pool is "Backups" on these pages, a line inside the member and never cards of its own.
+- Every figure, mark and version diff is the daemon's; the heavy statistics read runs only while its page is on view.
 - Only the open team's page asks health with `probe=true`, which starts the user's stdio MCP servers; the library reads the cheap one. Only a red problem stops a run (`TEAM_NOT_READY`).
 - The page lists distinct problems, not member findings (`team-problems.ts`).
 - A member's face is `components/member-avatar.tsx`; pictures are read as `data:` URIs through `AvatarImageLoaderContext`, since the CSP allows no other source. Transcript identity reads the run's snapshot, never the library, and never shows the character.
 - Import and Export open the Mac's own dialogs: greyed on a paired phone (`ui-chats-composer.md`).
-- Library cards and member rows take activation from `NavListItem`, never a `div role="button"` with a nested button. Never pair `line-clamp-*` with a `display` utility.
+- Library and person cards take activation from `NavListItem`, never a `div role="button"` with a nested button. Never pair `line-clamp-*` with a `display` utility.
 
 ## Editing a team
 
 - Document edits are pure functions in `team-doc.ts`. Removing a member drops it from every block audience and stage, and hands the trigger to the first member left; the last member cannot be removed.
 - `team-validate.ts`, `member-validate.ts` and `stage-validate.ts` are twins of the daemon's refusals. While one stands, autosave holds, because one refused field would stop every later save, and the header reads Not saved, never Saved. A warning never holds a save.
 - Fields that reach argv, and a stage's text, refuse NUL only: the same schema reads saved YAML.
-- The member sheet uses the composer's own chips, one scroll and no tabs (user decision). An unset model or effort is a real answer: there is no "adopt". Switching the CLI starts from that CLI's defaults and clears the MCP lists. Approval modes come from `approvals[]` without `plan`.
-- The sheet's and the row's model chips name a profile only when it is not the CLI's default (`showProfile`): beside the model on one line, on a phone on a second line under it. The tooltip always names it.
+- The member panel is rows that state their value and open one level deeper in the same panel; its model menu is the composer's own. A new member opens on its Name, focused, so none stays unnamed by accident. An unset model or effort is a real answer: there is no "adopt". Switching the CLI starts from that CLI's defaults and clears the MCP lists. Approval modes come from `approvals[]` without `plan`.
+- A card names the model alone; the panel's Model row adds the effort and a profile that is not the CLI's default.
 - A member's MCP switches (`mcpDisabled`, `mcpRegistryDisabled`, `mcpAllowed`) are member fields and write nothing the CLI keeps. A project's own servers can be picked only on the project's page (user decision).
 - Agent pools are capped at the twin `MAX_AGENT_POOL_EXTRA_MEMBERS`.
 - Stages are edited in `stages-dialog.tsx`; `components/stage-graph.tsx` is the chat surfaces' only.
@@ -47,9 +48,10 @@ paths:
 ## Project overrides (user decisions)
 
 - They live on the project's page, never the team's; the team page only lists **Used by**.
-- They write only the overlay, quoting its hash (`TEAM_OVERLAY_CHANGED` keeps the edits and offers Reload); `team-overlay-doc.ts` is a twin of the daemon's `applyTeamOverlay`. The pool and the MCP switches are overridden whole by their first change. Both resets ask first: **Restore team settings** puts back a member's settings, pool and MCP switches and keeps its extra instructions; **Undo all** drops every member change and `allMembers` and keeps the project's own blocks.
+- They write only the overlay, quoting its hash (`TEAM_OVERLAY_CHANGED` keeps the edits and offers Reload); `team-overlay-doc.ts` is a twin of the daemon's `applyTeamOverlay`. The pool and the MCP switches are overridden whole by their first change. Every reset in **Compare with team** asks first and puts back settings only: one person's, or **Reset all to team**, which also drops `allMembers`. Text the project adds ("Only in <project>", its own blocks) always stays, and a row with nothing left to reset has no reset button.
+- A stored value equal to the team's is no difference: it is not marked or listed, and it stays stored (`team-overlay-doc.ts`).
 - Stages are the team's and take no project addendum. A project block reaches every run; an overlay block is the team's in this project only. The CLI-wide defaults of `allMembers` are set only by the project's chat and can only be undone here.
-- What belongs to a project is marked by `ProjectTag` (dot and name), never a coloured edge.
+- What belongs to a project is marked by `ProjectDot`, with words beside it or for a screen reader, never a coloured edge.
 - Before every turn in the project's chat the page writes what is typed and unsaved; while a turn works the overlay is not autosaved.
 
 ## A live run

@@ -567,6 +567,7 @@ export function ProjectTeamOverrides({
                 )}
                 name={person.name}
                 job={person.job}
+                mark={person.mark}
                 jobTitle={person.job}
                 foot={
                   <MemberCardFoot

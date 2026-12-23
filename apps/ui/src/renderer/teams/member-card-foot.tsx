@@ -16,6 +16,19 @@ export interface MemberCardProblem {
   onFix: () => void;
 }
 
+/** The amber sign before the model: something about it could not be checked. */
+function UnsureMark({ note }: { note: string }): React.JSX.Element {
+  return (
+    <span
+      data-slot="member-unsure"
+      title={note}
+      className="flex shrink-0 items-center text-attention">
+      <TriangleAlert aria-hidden="true" className="size-[14px]" />
+      <span className="sr-only">{note}</span>
+    </span>
+  );
+}
+
 /**
  * The foot of a member's card: the model it runs on. A project's own model
  * stands after the project's dot, the team's struck through behind it where
@@ -25,12 +38,15 @@ export function MemberCardFoot({
   agentsApi,
   member,
   problem = null,
+  unsure = null,
   changed = null,
 }: {
   agentsApi: DaemonApis['agents'] | null;
   /** The member as it runs here. */
   member: TeamMember;
   problem?: MemberCardProblem | null;
+  /** What could not be checked, such as the sign-in; the model still stands. */
+  unsure?: string | null;
   /** The project runs it on another model setting than the team. */
   changed?: {
     color: ProfileColor | null | undefined;
@@ -59,6 +75,7 @@ export function MemberCardFoot({
       changed.teamMember.model !== member.model);
   return (
     <>
+      {unsure === null ? null : <UnsureMark note={unsure} />}
       {changed === null ? null : (
         <span
           data-slot="member-changed-mark"

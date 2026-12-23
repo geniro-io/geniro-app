@@ -34,6 +34,7 @@ export function PersonCard({
   avatar,
   name,
   job,
+  mark,
   jobTitle,
   foot,
   selected = false,
@@ -46,6 +47,8 @@ export function PersonCard({
   avatar: (size: 40 | 44) => React.ReactNode;
   name: string;
   job?: string;
+  /** Follows the job and is never cut with it: " · lead". */
+  mark?: string;
   jobTitle?: string;
   foot?: React.ReactNode;
   selected?: boolean;
@@ -75,11 +78,14 @@ export function PersonCard({
             className="truncate text-[14px] leading-[20px] font-semibold max-sm:text-[15px] max-sm:font-medium">
             {name}
           </span>
-          {job ? (
+          {job || mark ? (
             <span
               title={jobTitle}
-              className="truncate text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px]">
-              {job}
+              className="flex min-w-0 text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px]">
+              <span className="truncate">{job}</span>
+              {mark ? (
+                <span className="shrink-0 whitespace-pre">{mark}</span>
+              ) : null}
             </span>
           ) : null}
         </span>

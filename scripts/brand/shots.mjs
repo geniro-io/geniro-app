@@ -183,6 +183,13 @@ const healthy = (member) => ({
   problems: [],
 });
 
+/** A stand's agents are stubs that list no models, so the seed's models are named here. */
+const README_MODELS = [
+  { id: 'claude-opus-5-5', label: 'Opus 5.5', source: 'cli' },
+  { id: 'gpt-5.5', label: 'GPT-5.5', source: 'cli' },
+  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', source: 'cli' },
+];
+
 /**
  * A stand's members are checked against this Mac's own CLI logins and MCP
  * servers, which are the user's and never belong in a picture.
@@ -202,6 +209,11 @@ export const ALWAYS_MOCKED = [
     url: '/v1/teams/[^/]+/members/[^/]+/health(\\?|$)',
     pattern: '*/v1/teams/*/members/*/health*',
     body: healthy,
+  },
+  {
+    url: '/v1/agents/vocabulary(\\?|$)',
+    pattern: '*/v1/agents/vocabulary*',
+    body: (real) => ({ ...real, models: README_MODELS }),
   },
 ];
 
@@ -346,9 +358,9 @@ const SLIDE_SHOTS = [
   slide(
     'member',
     NARROW_DESK,
-    [{ go: '#/teams/dev-team' }, { waitFor: '[data-slot="member-row-control"]' }],
-    [slot('settings-group', 0), slot('stage-card', 2)],
-    [6, 8, 0, 8],
+    [{ go: '#/teams/dev-team' }, { waitFor: '[data-slot="person-card"]' }],
+    [slot('person-grid'), slot('settings-panel')],
+    [8, 8, 8, 8],
   ),
   slide(
     'team',
@@ -459,14 +471,17 @@ export const SHOTS = [
   {
     name: 'team-page',
     out: `${DOCS}/team-page.png`,
-    steps: [{ go: '#/teams/dev-team' }, { waitFor: '[data-slot="member-row-control"]' }],
+    steps: [
+      { go: '#/teams/dev-team' },
+      { waitFor: '[data-slot="person-card"]' },
+    ],
   },
   {
     name: 'team-member',
     out: `${DOCS}/team-member.png`,
     steps: [
       { go: '#/teams/dev-team' },
-      { waitFor: '[data-slot="member-row-control"]' },
+      { waitFor: '[data-slot="person-card"]' },
       { click: 'button[aria-label="Open Ada"]' },
     ],
   },
@@ -475,8 +490,9 @@ export const SHOTS = [
     out: `${DOCS}/team-stages.png`,
     steps: [
       { go: '#/teams/dev-team' },
-      { waitFor: '[data-slot="member-row-control"]' },
-      { scrollTo: 'Stages' },
+      { waitFor: '[data-slot="person-card"]' },
+      { click: '[data-section-row="stages"]' },
+      { waitFor: '[data-slot="team-stages"]' },
     ],
   },
   {

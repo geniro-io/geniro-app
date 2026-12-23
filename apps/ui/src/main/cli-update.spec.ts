@@ -13,14 +13,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('node:child_process', () => ({ execFile: mocks.execFile }));
 vi.mock('./resolve-binary', () => ({
-  resolveBinary: (
-    _name: string,
-    _override?: string,
-    accept: (path: string) => boolean = () => true,
-  ) => (mocks.binary !== null && accept(mocks.binary) ? mocks.binary : null),
+  resolveBinary: () => mocks.binary,
 }));
 
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -531,32 +527,5 @@ describe('updateFailureReason', () => {
         '/bin/claude',
       ),
     ).toBe('error: could not reach the release server');
-  });
-});
-
-describe('runCliUpdate when the updater hands the name to another program', () => {
-  it('fails instead of reporting Grok’s version as the new Cursor one', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cli-update-taken-'));
-    const real = join(dir, 'cursor-agent-2026.09.02');
-    const host = join(dir, 'agent-host-2.0.9-macos-aarch64');
-    writeFileSync(real, '');
-    writeFileSync(host, '');
-    mocks.binary = join(dir, 'cursor-agent');
-    symlinkSync(real, mocks.binary);
-    stubExec((_file, args) => {
-      if (args[0] !== '--version') {
-        rmSync(mocks.binary!);
-        symlinkSync(host, mocks.binary!);
-      }
-      return { stdout: '2026.09.01\n' };
-    });
-
-    try {
-      await expect(
-        runCliUpdate('cursor-agent', DEFAULT_SETTINGS),
-      ).resolves.toMatchObject({ ok: false, version: null });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

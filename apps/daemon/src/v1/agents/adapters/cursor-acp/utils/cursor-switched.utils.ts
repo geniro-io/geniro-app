@@ -55,8 +55,7 @@ export function isSwitchRecorded(
     );
     const { schema, state } = record ?? {};
     return (
-      typeof schema === 'number' &&
-      schema >= 1 &&
+      schema === 1 &&
       CURSOR_SWITCH_STATES.some((switched) => switched === state)
     );
   } catch {

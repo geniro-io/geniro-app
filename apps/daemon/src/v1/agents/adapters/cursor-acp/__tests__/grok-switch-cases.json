@@ -20,7 +20,7 @@
     },
     {
       "record": "{\"schema\":2,\"state\":\"active\"}",
-      "switched": true
+      "switched": false
     },
     {
       "record": "{\"schema\":1,\"state\":\"done\"}",

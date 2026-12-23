@@ -35,11 +35,7 @@ function isSwitchRecorded(env: NodeJS.ProcessEnv): boolean {
       JSON.parse(readFileSync(join(configDir, 'grok-switch.json'), 'utf8')),
     );
     const { schema, state } = record ?? {};
-    return (
-      typeof schema === 'number' &&
-      schema >= 1 &&
-      (state === 'pending' || state === 'active')
-    );
+    return schema === 1 && (state === 'pending' || state === 'active');
   } catch {
     return false;
   }

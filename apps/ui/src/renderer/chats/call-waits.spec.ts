@@ -84,6 +84,22 @@ describe('memberCallWaits', () => {
     });
   });
 
+  it('with no call id, leaves out a call another conversation made and a fire-and-forget one', () => {
+    const waits = memberCallWaits(
+      [toolCall('t1', AWAIT, { timeout_ms: 58000 })],
+      [
+        call({ callId: 'call-1', callerConversationId: 'thread-2' }),
+        call({ callId: 'call-2', mode: 'fire_and_forget', startSeq: 2 }),
+        call({ callId: 'call-3', calleeMemberId: 'qa', startSeq: 3 }),
+      ],
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['qa'],
+    });
+  });
+
   it('leaves out the calls another member made and the ones already settled', () => {
     const waits = memberCallWaits(
       [toolCall('t1', AWAIT, { timeout_ms: 58000 })],

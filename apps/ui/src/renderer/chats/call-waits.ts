@@ -22,8 +22,6 @@ interface OpenWait {
   awaitedCallId: string | null;
   /** The `execute` call whose script made it. */
   scriptId: string | null;
-  /** Made by the member's own turn, not one answering a call. */
-  ownTurn: boolean;
 }
 
 interface AwaitedCall {
@@ -123,7 +121,6 @@ function waitOpenedBy(
     toolId: payloadString(row.payload, 'id'),
     awaitedCallId: payloadString(inputOf(row.payload), 'call_id'),
     scriptId,
-    ownTurn: payloadString(row.payload, 'callId') === null,
   };
 }
 
@@ -151,7 +148,8 @@ function callsAwaited(
   return calls.filter(
     (call) =>
       call.callerMemberId === memberId &&
-      (!wait.ownTurn || call.callerConversationId === null) &&
+      // The rows are the root conversation's: a call made elsewhere is not its wait.
+      call.callerConversationId === null &&
       call.status === 'running' &&
       (wait.tool === 'await_agent'
         ? call.mode !== 'fire_and_forget'

@@ -5662,7 +5662,7 @@ export function Chats({
           if (run === null) {
             return;
           }
-          if (chatScope === 'archived') {
+          if (chatScope === 'archived' && run.archivedAt === null) {
             showScope('active');
             await activateRun(runId);
             return;

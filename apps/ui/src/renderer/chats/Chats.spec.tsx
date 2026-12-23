@@ -18135,6 +18135,93 @@ describe('Chats sidebar list', () => {
     expect(rowAction(container, 'Archive My chat')).toBeNull();
   });
 
+  it('keeps a later Archive when the answer to the Unarchive before it arrives while it waits', async () => {
+    let server: ChatRun = archivedRun;
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          // The default listing names no scope.
+          params?.scope === undefined && server.archivedAt !== null
+            ? []
+            : [server],
+        ),
+    );
+    const answers: ((run: ChatRun) => void)[] = [];
+    const held = (): Promise<ChatRun> =>
+      new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    api.unarchiveChat.mockImplementation(held);
+    api.archiveChat.mockImplementation(held);
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    await pickScope(container, 'Show all');
+    await act(async () => {
+      rowAction(container, 'Unarchive My chat')!.click();
+    });
+    server = settledRun;
+    await act(async () => emitRunsChanged([settledRun]));
+    await archiveRow(container);
+    server = archivedRun;
+
+    await act(async () => answers[0]!(settledRun));
+    await act(async () => answers[1]!(archivedRun));
+
+    expect(rowAction(container, 'Unarchive My chat')).not.toBeNull();
+    expect(rowAction(container, 'Archive My chat')).toBeNull();
+  });
+
+  it('keeps a thread another device restored while the connection was down when the Archive answer arrives after the fresh list', async () => {
+    api.listChats.mockResolvedValue([settledRun]);
+    let answer: (run: ChatRun) => void = () => undefined;
+    api.archiveChat.mockImplementation(
+      () =>
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await archiveRow(container);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    await act(async () => answer(archivedRun));
+
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+  });
+
+  it('stays on the archived shelf when another device archived the thread again before the Unarchive answer arrived', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(params?.scope === undefined ? [] : [archivedRun]),
+    );
+    let answer: (run: ChatRun) => void = () => undefined;
+    api.unarchiveChat.mockImplementation(
+      () =>
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    await pickScope(container, 'Archived only');
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="archived-bar"] button')!
+        .click();
+    });
+    await act(async () => emitRunsChanged([settledRun]));
+    await act(async () => emitRunsChanged([archivedRun]));
+
+    await act(async () => answer(settledRun));
+
+    expect(rowAction(container, 'Unarchive My chat')).not.toBeNull();
+  });
+
   it('keeps the open thread when the new scope still lists it', async () => {
     // Closing on every switch was right while the filter had two disjoint
     // sides. `Show all` holds the thread being read, so closing on the way in

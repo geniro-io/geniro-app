@@ -813,8 +813,8 @@ export interface ChatRunState {
    */
   placeRun: (run: ChatRun, closeOpen: () => void) => void;
   /**
-   * Run an Archive or Unarchive press: its answer, or null once another device
-   * has since filed the run the other way, so the answer must not be placed.
+   * Run an Archive or Unarchive press: the run to place — its answer, or a
+   * fresh read of it once anything else was seen since; null for nothing.
    */
   currentAnswer: (send: () => Promise<ChatRun>) => Promise<ChatRun | null>;
   /** Drop a run's row; `closeOpen` runs instead when that run is the open one. */
@@ -928,6 +928,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const liveAnnounceCountRef = useRef(0);
   const liveAnnouncedAtRef = useRef(new Map<string, number>());
+  /** When the listing was last asked for again, on the same count. */
+  const listAskedAtRef = useRef(0);
   const listedSince =
     (askedAfter: number) =>
     (runId: string, reading: LiveReading): boolean =>
@@ -2079,6 +2081,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   };
 
   const refreshRuns = useLatestCallback((): void => {
+    listAskedAtRef.current = ++liveAnnounceCountRef.current;
     if (pinnedRef.current !== null) {
       refreshPinned(pinnedRef.current);
       return;
@@ -2469,25 +2472,27 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   );
 
   /**
-   * A press's answer, or null once the window was told after the press that
-   * the run is filed on the other side: another device's later move wins.
+   * A press's answer, or — once anything was seen of the run, or the listing was
+   * asked again, since the press — the run as it reads now (null when that read
+   * fails): the answer cannot say whether it is newer than what was seen.
    */
   const currentAnswer = useLatestCallback(
     async (send: () => Promise<ChatRun>): Promise<ChatRun | null> => {
       const ask = openAsk();
       try {
         const run = await send();
-        const since = refiledRef.current.get(run.id);
-        return since !== undefined &&
-          since.count > ask.askedAfter &&
-          (since.archivedAt === null) !== (run.archivedAt === null)
-          ? null
+        const seenAt = Math.max(
+          listAskedAtRef.current,
+          refiledRef.current.get(run.id)?.count ?? 0,
+        );
+        return seenAt > ask.askedAfter
+          ? ((await takeInRun(run.id)) ?? null)
           : run;
       } finally {
         ask.close();
       }
     },
-    [],
+    [takeInRun],
   );
 
   /**

@@ -817,7 +817,7 @@ export function TaskRunConfigRows({
             {projectTag(value.createWorktree === null)}
           </>
         ) : (
-          <span className="min-w-0 text-muted-foreground">
+          <span className={cn('min-w-0 text-muted-foreground', VALUE_INSET)}>
             None: the folder is not a git repository
           </span>
         )}

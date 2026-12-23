@@ -12,5 +12,5 @@
 
 - A project setting that equals the team's no longer counts as a change
 - On a phone, Back over a window or a question on the Teams and Projects pages closes only that, not the page under it, after the page was reloaded too
-- On a phone, an instruction block names everyone it reaches, and the stage you opened is in view in the Stages window
+- On a phone, an open instruction block shows its whole title and names everyone it reaches, and the stage you opened is in view in the Stages window
 - On a touch screen, switches with several options and the "?" beside a heading are easier to press

@@ -8,7 +8,7 @@ import { ReadOnlyText } from './read-only-text';
 import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
-import { Input } from './ui/input';
+import { Textarea } from './ui/textarea';
 import { cn } from './ui/utils';
 import { VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS } from './ui/value-row';
 
@@ -26,6 +26,61 @@ export interface InstructionBlockMeasure {
 
 const FLAT_FIELD =
   'border-transparent bg-muted/40 shadow-none hover:border-field-border focus-visible:border-field-border';
+
+const TITLE_BOX =
+  'col-start-1 row-start-1 min-h-0 px-[10px] py-[6px] text-[13px] leading-[20px] font-medium whitespace-pre-wrap wrap-anywhere max-sm:text-[16px] max-sm:leading-[22px]';
+
+const oneLine = (text: string): string => text.replaceAll(/\r\n|\r|\n/g, ' ');
+
+/**
+ * A block's title, whole on as many lines as it takes: one line of text that
+ * wraps, so Enter adds nothing and a pasted line break is a space. The copy
+ * under the field gives it its height, where `field-sizing` is unknown too.
+ */
+function TitleField({
+  id,
+  value,
+  invalid,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  invalid: boolean;
+  onChange: (title: string) => void;
+}): React.JSX.Element {
+  const shown = oneLine(value);
+  return (
+    <div className="grid min-w-0 flex-1">
+      <span aria-hidden="true" className={cn(TITLE_BOX, 'invisible')}>
+        {`${shown}\u200b`}
+      </span>
+      <Textarea
+        id={id}
+        rows={1}
+        aria-label="Block title"
+        value={shown}
+        placeholder="Untitled block"
+        aria-invalid={invalid || undefined}
+        enterKeyHint="done"
+        className={cn(TITLE_BOX, 'overflow-hidden', FLAT_FIELD)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+          }
+        }}
+        onChange={({ target }) => {
+          const typed = oneLine(target.value);
+          if (typed !== target.value) {
+            const caret = target.selectionStart;
+            target.value = typed;
+            target.setSelectionRange(caret, caret);
+          }
+          onChange(typed);
+        }}
+      />
+    </div>
+  );
+}
 
 function firstLineOf(text: string): string {
   return (
@@ -161,21 +216,15 @@ export function InstructionBlockCard({
       className="flex flex-col gap-[10px] px-[12px] py-[10px]">
       <div className="flex items-center gap-[8px]">
         {fixedTitle ? (
-          <span className="min-w-0 flex-1 truncate px-[10px] text-[13px] leading-[32px] font-medium">
+          <span className="min-w-0 flex-1 px-[10px] py-[6px] text-[13px] leading-[20px] font-medium wrap-anywhere">
             {name}
           </span>
         ) : (
-          <Input
+          <TitleField
             id={`block-${id}-title`}
-            aria-label="Block title"
             value={title}
-            placeholder="Untitled block"
-            aria-invalid={at('title').length > 0 || undefined}
-            className={cn(
-              'flex-1 text-[13px] font-medium text-ellipsis',
-              FLAT_FIELD,
-            )}
-            onChange={(event) => onTitleChange(event.target.value)}
+            invalid={at('title').length > 0}
+            onChange={onTitleChange}
           />
         )}
         <Button

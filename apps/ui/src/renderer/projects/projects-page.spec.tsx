@@ -630,10 +630,13 @@ describe('Projects page', () => {
       ),
     ][1]!;
     type(
-      added.querySelector<HTMLInputElement>('input[aria-label="Block title"]')!,
+      added.querySelector<HTMLTextAreaElement>('[aria-label="Block title"]')!,
       'Tests',
     );
-    type(added.querySelector('textarea')!, 'Run pnpm test:unit.');
+    type(
+      added.querySelector<HTMLTextAreaElement>('[aria-label="Block text"]')!,
+      'Run pnpm test:unit.',
+    );
     await afterDebounce();
 
     expect(updates().at(-1)?.updateProjectDto.instructionBlocks).toEqual([

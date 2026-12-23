@@ -1906,6 +1906,19 @@ describe('Teams — instruction blocks', () => {
     ).toBe('Reaches QA');
   });
 
+  it('saves a renamed block’s pasted title as one line', async () => {
+    await openBuilder();
+    await openSection('instructions');
+    await press('Add instruction');
+    await type(
+      container.querySelector('#block-block-1-title'),
+      'Release\nchecklist',
+    );
+    await wait(900);
+
+    expect(lastSaved().instructionBlocks[0]!.title).toBe('Release checklist');
+  });
+
   it('writes the block text typed just before Back, though the pause never came', async () => {
     await openBuilder();
     await openSection('instructions');

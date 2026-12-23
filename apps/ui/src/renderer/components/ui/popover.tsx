@@ -209,10 +209,15 @@ export function Popover({
       const panel = panelEl === null ? null : uncappedRect(panelEl);
       const height = panel?.height ?? 0;
       const width = panel?.width ?? 0;
+      const phone = mediaMatches(narrowViewportQuery());
+      // The keyboard can cut a phone's window above the trigger.
+      const triggerTop = phone
+        ? Math.min(rect.top, window.innerHeight + GAP_PX - EDGE_MARGIN_PX)
+        : rect.top;
       // What each side actually has, once the 6px gap and the edge margin are
       // taken out of it.
       const below = panelFloor() - rect.bottom - GAP_PX - EDGE_MARGIN_PX;
-      const above = rect.top - GAP_PX - EDGE_MARGIN_PX;
+      const above = triggerTop - GAP_PX - EDGE_MARGIN_PX;
       // FLIP rather than let it run off the edge. REPORTED as "этот поповер
       // иногда заезжает за пределы окна видимого", against a group's options
       // opened on the last row of the sidebar: the panel is `fixed` precisely
@@ -237,7 +242,7 @@ export function Popover({
       // trigger's right edge on the first pass (width is 0 until it mounts)
       // and jump left on the second — the very flicker the hold below exists
       // to prevent.
-      const across = mediaMatches(narrowViewportQuery())
+      const across = phone
         ? PHONE_ACROSS
         : align === 'end'
           ? {
@@ -255,7 +260,7 @@ export function Popover({
       setBox({
         position: 'fixed',
         ...(placed === 'top'
-          ? { bottom: window.innerHeight - rect.top + GAP_PX }
+          ? { bottom: window.innerHeight - triggerTop + GAP_PX }
           : { top: rect.bottom + GAP_PX }),
         ...across,
         maxHeight,

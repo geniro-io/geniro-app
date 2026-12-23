@@ -246,6 +246,27 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
       restore();
     }
   });
+
+  it('stays in the window once the keyboard cuts it above the trigger', () => {
+    setWidth(390);
+    const restore = stubPanelBox({ height: 900, width: 390 });
+    try {
+      const height = window.innerHeight;
+      const panel = panelOf(
+        render(
+          <Harness
+            anchor="viewport"
+            rect={{ top: height + 20, bottom: height + 50, right: 380 }}
+          />,
+        ),
+      );
+
+      expect(panel?.style.bottom).toBe('8px');
+      expect(panel?.style.maxHeight).toBe(`${height - 16}px`);
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe('Popover — focus entering a frame', () => {

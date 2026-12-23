@@ -274,3 +274,124 @@ describe('a long draft under a pinned card', () => {
     );
   });
 });
+
+describe('the message box while an answer is typed on a phone', () => {
+  let observers: ((entries: ResizeObserverEntry[]) => void)[];
+
+  beforeEach(() => {
+    observers = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: ResizeObserverEntry[]) => void) {
+          observers.push(callback);
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
+      frame();
+      return 0;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function device(kind: 'phone' | 'tablet' | 'desktop'): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('pointer: coarse')
+        ? kind !== 'desktop'
+        : query.includes('max-width') && kind === 'phone',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  }
+
+  const cramped = (): ChatMeasures => ({
+    chat: 394,
+    draft: 24,
+    cards: { [question.id]: 460 },
+  });
+  const answerField = (): HTMLElement =>
+    container.querySelector<HTMLElement>('[aria-label="Answer"]')!;
+  const messageField = (): HTMLElement =>
+    container.querySelector<HTMLElement>('[data-slot="composer-field"]')!;
+  const messageBoxShown = (): boolean =>
+    !container.querySelector<HTMLElement>('[data-slot="composer-dock"]')!
+      .hidden;
+  const focus = (element: HTMLElement): void => act(() => element.focus());
+
+  function resizeWindow(measures: ChatMeasures, chat: number): void {
+    measures.chat = chat;
+    const target = container.querySelector('[data-slot="column"]')!;
+    act(() =>
+      observers.forEach((callback) =>
+        callback([{ target } as unknown as ResizeObserverEntry]),
+      ),
+    );
+  }
+
+  function open(
+    kind: 'phone' | 'tablet' | 'desktop',
+    chat = 394,
+  ): ChatMeasures {
+    device(kind);
+    const measures = { ...cramped(), chat };
+    layOut(measures);
+    show([question], { card: <textarea aria-label="Answer" /> });
+    return measures;
+  }
+
+  it('gives its room to the card once the keyboard cuts the window, and returns after', () => {
+    const measures = open('phone', 729);
+    focus(answerField());
+    expect(messageBoxShown()).toBe(true);
+
+    resizeWindow(measures, 394);
+    expect(messageBoxShown()).toBe(false);
+
+    act(() => answerField().blur());
+    expect(messageBoxShown()).toBe(true);
+  });
+
+  it('gives its room when typing moves from it to the card', () => {
+    open('phone');
+    focus(messageField());
+    expect(messageBoxShown()).toBe(true);
+
+    focus(answerField());
+    expect(messageBoxShown()).toBe(false);
+  });
+
+  it('stays while the card has room beside it', () => {
+    open('phone', 729);
+    focus(answerField());
+
+    expect(messageBoxShown()).toBe(true);
+  });
+
+  it.each(['desktop', 'tablet'] as const)(
+    'stays in a short window on a %s',
+    (kind) => {
+      open(kind);
+      focus(answerField());
+
+      expect(messageBoxShown()).toBe(true);
+    },
+  );
+
+  it('comes back when the answered card leaves', () => {
+    open('phone');
+    focus(answerField());
+    expect(messageBoxShown()).toBe(false);
+
+    show([]);
+
+    expect(messageBoxShown()).toBe(true);
+  });
+});

@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   consumeCrashMark,
+  DAEMON_BOOT_STEPS,
   DAEMON_BOOTING_PREFIX,
   DAEMON_CRASH_MARK_NAME,
   DAEMON_EXIT_NOTE_NAME,
@@ -462,7 +463,7 @@ describe('the migration handshake', () => {
 });
 
 describe('the boot-step handshake', () => {
-  it('names the prefix the daemon prints', () => {
+  it('names the prefix and the steps the daemon prints, in its order', () => {
     const daemon = readFileSync(
       join(__dirname, '../../../daemon/src/utils/boot-progress.ts'),
       'utf8',
@@ -470,6 +471,8 @@ describe('the boot-step handshake', () => {
     expect(daemon).toContain(
       `export const BOOTING_LINE_PREFIX = '${DAEMON_BOOTING_PREFIX}';`,
     );
+    const listed = /BOOT_STEPS = \[([^\]]*)\]/.exec(daemon)?.[1] ?? '';
+    expect(listed.match(/[a-z-]+/g)).toEqual([...DAEMON_BOOT_STEPS]);
   });
 });
 

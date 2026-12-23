@@ -679,7 +679,7 @@ describe('DaemonSupervisor.start', () => {
       const started = h.supervisor.start().finally(() => {
         settled = true;
       });
-      for (const step of ['modules', 'migrations', 'reconciled']) {
+      for (const step of ['modules', 'migrations', 'team-ledger']) {
         await vi.advanceTimersByTimeAsync(80_000);
         // Split mid-line, as a pipe may deliver it.
         h.child.stdout.emit('data', Buffer.from('GENIRO_DAEMON_BOO'));
@@ -728,6 +728,48 @@ describe('DaemonSupervisor.start', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([
+    ['the same step printed again', 'modules', 'modules'],
+    ['a step the daemon has already passed', 'schema', 'modules'],
+    ['a step it does not know', 'modules', 'still-busy'],
+  ])(
+    'gives no more time for %s, so a hung start still ends',
+    async (_case, first, then) => {
+      vi.useFakeTimers();
+      try {
+        const h = harness({
+          pidfile: null,
+          healthy: false,
+          graceMs: 50,
+          pollMs: 1_000,
+        });
+        let settled = false;
+        const started = h.supervisor
+          .start()
+          .catch((err: unknown) => err)
+          .finally(() => {
+            settled = true;
+          });
+        await vi.advanceTimersByTimeAsync(10_000);
+        h.child.stdout.emit(
+          'data',
+          Buffer.from(`GENIRO_DAEMON_BOOTING ${first}\n`),
+        );
+        await vi.advanceTimersByTimeAsync(60_000);
+        h.child.stdout.emit(
+          'data',
+          Buffer.from(`GENIRO_DAEMON_BOOTING ${then}\n`),
+        );
+        await vi.advanceTimersByTimeAsync(32_000);
+
+        expect(settled).toBe(true);
+        expect(String(await started)).toMatch(/did not become healthy/);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('reports work a restart would kill, and none without a daemon', async () => {
     const idle = harness({ pidfile: null });

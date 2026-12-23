@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { BOOT_STEPS } from './utils/boot-progress';
+
 /**
  * A SOURCE-reading spec, like the renderer's catalog and theme-token ones, and
  * for the same reason: there is no runtime observable to assert on. `main.ts`
@@ -53,16 +55,7 @@ describe('the boot reports its steps', () => {
   it('names a step around every long stage before the server listens', () => {
     // Each line renews the desktop app's start deadline, so a stage that stops
     // reporting is killed as dead while it is still working.
-    for (const step of [
-      'locked',
-      'modules',
-      'migrations',
-      'schema',
-      'compaction',
-      'text-indexes',
-      'interrupted-runs',
-      'team-ledger',
-    ]) {
+    for (const step of BOOT_STEPS) {
       expect(source).toContain(`reportBootStep('${step}');`);
     }
   });

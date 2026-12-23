@@ -3,17 +3,22 @@ import { memo, useContext, useEffect } from 'react';
 
 import { LoadFailed } from '../components/load-state';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
-import { cn } from '../components/ui/utils';
 import { plural } from '../plural';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import {
   BlockRequest,
   BlockResult,
   BlockShell,
+  BlockStateMark,
   type BlockStatus,
   BlockStatusIcon,
   blockStatusLabel,
+  useWorkFold,
+  WorkChip,
+  WorkRow,
+  WorkRows,
 } from './block-shell';
 import { formatElapsed, WorkingRow } from './live-row';
 import { OlderMessagesControl } from './older-messages-control';
@@ -24,11 +29,7 @@ import {
   subagentFiguresView,
   useSubagentLiveFigures,
 } from './subagent-figures';
-import {
-  phoneFigureOf,
-  shownMessages,
-  SubagentMetaChips,
-} from './subagent-meta';
+import { shownMessages, SubagentMetaChips } from './subagent-meta';
 import { taskProgress } from './task-payload';
 import { TranscriptEntryView } from './transcript-entry';
 import {
@@ -632,18 +633,6 @@ function DelegateWindow({
   );
 }
 
-/**
- * One background sub-agent as a collapsed aside in the conversation.
- *
- * Drawn on the same {@link BlockShell} as the agent-call block, and closed by
- * default unless it holds a card {@link OPENS_BLOCK} names — which is the
- * difference that matters. A delegate's run of work is
- * not part of the conversation the reader is having; it is a thing that
- * happened underneath it. Open, it shows exactly the thread the detail dialog
- * shows, which is exactly the thread the main flow renders — one
- * {@link TranscriptEntryView} pass, so a delegate's messages, tool groups and
- * reasoning look the way they look anywhere else.
- */
 /** A sub-agent's clock in its state mark, drawn once it has run for a moment. */
 function clockOf(block: SubagentBlockEntry): string | null {
   return (block.durationMs ?? 0) > 0 && block.durationMs !== null
@@ -651,7 +640,13 @@ function clockOf(block: SubagentBlockEntry): string | null {
     : null;
 }
 
-export const SubagentBlock = memo(function SubagentBlock({
+/**
+ * One background sub-agent as a row of a Sub-agents block: shut by default
+ * unless it holds a card {@link OPENS_BLOCK} names, and open it shows exactly
+ * the thread the detail dialog shows — one {@link TranscriptEntryView} pass.
+ * The row alone is the nested sub-agent of an open call row, in its own box.
+ */
+export const SubagentWorkRow = memo(function SubagentWorkRow({
   block,
   nodes,
   chatAgentName,
@@ -670,54 +665,41 @@ export const SubagentBlock = memo(function SubagentBlock({
   const status = shellStatusOf(block);
   const untracked = status === 'untracked';
   const running = status === 'running';
-  const hasPhoneFigure = phoneFigureOf({ view, tasks }) !== null;
   const kindLabel = block.kind ?? block.model;
+  const fold = useWorkFold({
+    memoryKey: `subagent:${block.id}`,
+    collapsible: true,
+    defaultOpen: cards.length > 0,
+  });
+  const summary =
+    cardSummary !== null ? (
+      <span data-slot="subagent-card-summary">{cardSummary}</span>
+    ) : untracked ? (
+      <span data-slot="subagent-untracked-summary" className="text-warning">
+        {untrackedSummary(block.processEnded)}
+      </span>
+    ) : undefined;
   return (
-    <div
+    <WorkRow
       data-role="subagent-block"
       data-subagent={block.id}
-      className="@container/subagent w-full">
-      <BlockShell
-        eyebrow="Sub-agent"
-        eyebrowIcon={<Bot aria-hidden="true" />}
-        status={status}
-        statusTitle={
-          untracked ? untrackedExplanation(block.processEnded) : undefined
-        }
-        collapsible
-        memoryKey={`subagent:${block.id}`}
-        defaultOpen={cards.length > 0}
-        summary={
-          cardSummary !== null ? (
-            <span data-slot="subagent-card-summary">{cardSummary}</span>
-          ) : untracked ? (
-            <span
-              data-slot="subagent-untracked-summary"
-              className="text-warning">
-              {untrackedSummary(block.processEnded)}
-            </span>
-          ) : undefined
-        }
-        toggleLabel={`Show ${title}'s conversation`}
-        title={title}
-        meta={
-          kindLabel === null ? undefined : (
-            <span
-              title={kindLabel}
-              className={cn(
-                hasPhoneFigure && 'max-sm:hidden',
-                !hasPhoneFigure &&
-                  'max-sm:inline-block max-sm:max-w-[72px] max-sm:truncate max-sm:align-bottom',
-              )}>
-              {kindLabel}
-            </span>
-          )
-        }
-        statusTime={clockOf(block)}
-        figuresInline
-        // Both sit BESIDE the disclosure: a control nested in its <button> is
-        // invalid HTML and swallows presses meant for the toggle.
-        figures={
+      leading={
+        <>
+          <FoldChevron open={fold.open} className="size-[12px] text-hint" />
+          <Bot aria-hidden="true" className="size-[14px]" />
+        </>
+      }
+      title={<span title={title}>{title}</span>}
+      detail={fold.open ? undefined : summary}
+      figures={
+        <>
+          {kindLabel === null ? null : (
+            <WorkChip
+              className="min-w-0 shrink roomy:max-w-[22cqw]"
+              title={kindLabel}>
+              <span className="min-w-0 truncate">{kindLabel}</span>
+            </WorkChip>
+          )}
           <SubagentMetaChips
             title={title}
             kind={block.kind}
@@ -728,9 +710,18 @@ export const SubagentBlock = memo(function SubagentBlock({
             toolCount={toolCount}
             tasks={tasks}
           />
-        }
-        headerAction={
-          openDetail ? (
+        </>
+      }
+      state={
+        <span className="flex items-center gap-[8px]">
+          <BlockStateMark
+            status={status}
+            time={clockOf(block)}
+            title={
+              untracked ? untrackedExplanation(block.processEnded) : undefined
+            }
+          />
+          {openDetail ? (
             <Button
               type="button"
               variant="ghost"
@@ -741,16 +732,99 @@ export const SubagentBlock = memo(function SubagentBlock({
               onClick={() => openDetail(block)}>
               <Maximize2 className="size-3 shrink-0" />
             </Button>
-          ) : undefined
-        }>
+          ) : null}
+        </span>
+      }
+      fold={{
+        toggleLabel: `Show ${title}'s conversation`,
+        open: fold.open,
+        onToggle: fold.toggle,
+        onCollapse: fold.collapse,
+        onJumpToEnd: fold.jumpToEnd,
+        rootRef: fold.rootRef,
+      }}>
+      <div className="flex flex-col gap-[8px]">
         <SubagentThread
           block={block}
           nodes={nodes}
           chatAgentName={chatAgentName}
-          // The header above states them — see {@link SubagentFacts}.
+          // The row states them — see {@link SubagentFacts}.
           factsStated
         />
-      </BlockShell>
-    </div>
+      </div>
+    </WorkRow>
   );
 });
+
+/**
+ * A run of adjacent sub-agents of one turn (see `groupSubagentRuns`), drawn as
+ * one Sub-agents block: its header counts them, its rows are the sub-agents.
+ * `renderRow` lets a list wrap each row in what a jump lands on.
+ */
+export function SubagentActivityBlock({
+  blocks,
+  nodes,
+  chatAgentName,
+  renderRow = (_, row) => row,
+}: {
+  blocks: readonly SubagentBlockEntry[];
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+  chatAgentName?: string | null;
+  renderRow?: (
+    block: SubagentBlockEntry,
+    row: React.ReactNode,
+    index: number,
+  ) => React.ReactNode;
+}): React.JSX.Element {
+  const running = blocks.filter(
+    (block) => shellStatusOf(block) === 'running',
+  ).length;
+  return (
+    <BlockShell
+      eyebrow="Sub-agents"
+      eyebrowIcon={<Bot aria-hidden="true" />}
+      title="Sub-agents"
+      meta={
+        running > 0
+          ? `${blocks.length} · ${running} running`
+          : `${blocks.length}`
+      }
+      fitsColumn
+      flushBody>
+      <WorkRows>
+        {blocks.map((block, index) => (
+          <div key={block.id}>
+            {renderRow(
+              block,
+              <SubagentWorkRow
+                block={block}
+                nodes={nodes}
+                chatAgentName={chatAgentName}
+              />,
+              index,
+            )}
+          </div>
+        ))}
+      </WorkRows>
+    </BlockShell>
+  );
+}
+
+/** One sub-agent's block, drawn alone; see {@link SubagentActivityBlock}. */
+export function SubagentBlock({
+  block,
+  nodes,
+  chatAgentName,
+}: {
+  block: SubagentBlockEntry;
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+  chatAgentName?: string | null;
+}): React.JSX.Element {
+  return (
+    <SubagentActivityBlock
+      blocks={[block]}
+      nodes={nodes}
+      chatAgentName={chatAgentName}
+    />
+  );
+}

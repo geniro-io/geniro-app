@@ -2585,6 +2585,42 @@ export function groupCallActivity(
   return units;
 }
 
+/** A run of adjacent sub-agent cards, drawn as ONE Sub-agents block. */
+export interface SubagentRunPiece {
+  type: 'subagent-run';
+  id: string;
+  blocks: SubagentBlockEntry[];
+}
+
+/**
+ * A list's pieces with every run of adjacent sub-agent cards folded into one
+ * {@link SubagentRunPiece}, keyed by its first sub-agent.
+ */
+export function groupSubagentRuns<T extends { type: string }>(
+  pieces: readonly T[],
+): (Exclude<T, SubagentBlockEntry> | SubagentRunPiece)[] {
+  const out: (Exclude<T, SubagentBlockEntry> | SubagentRunPiece)[] = [];
+  let run: SubagentRunPiece | null = null;
+  for (const piece of pieces) {
+    if (piece.type !== 'subagent-block') {
+      run = null;
+      out.push(piece as Exclude<T, SubagentBlockEntry>);
+      continue;
+    }
+    const block = piece as T & SubagentBlockEntry;
+    if (run === null) {
+      run = {
+        type: 'subagent-run',
+        id: `subagent-run:${block.id}`,
+        blocks: [],
+      };
+      out.push(run);
+    }
+    run.blocks.push(block);
+  }
+  return out;
+}
+
 export function collectCallBlocks(
   entries: readonly TranscriptEntry[],
 ): CallBlockEntry[] {

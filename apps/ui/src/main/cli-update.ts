@@ -16,7 +16,7 @@ import { descriptorFor } from './agents/agent-descriptors';
 import { execProbe } from './cli-probe-gate';
 import { probeVersion } from './cli-version';
 import { probeEnv } from './probe-env';
-import { resolveBinary } from './resolve-binary';
+import { resolveCli } from './resolve-cli';
 
 const execFileAsync = promisify(execFile);
 
@@ -248,7 +248,7 @@ export async function runCliUpdate(
   settings: Settings,
   verification: CliUpdateVerification = NO_VERIFICATION,
 ): Promise<CliUpdateResult> {
-  const path = resolveBinary(kind, settings.cliPaths[kind]);
+  const path = resolveCli(kind, settings.cliPaths[kind]);
   if (!path) {
     return {
       kind,
@@ -287,7 +287,7 @@ export async function runCliUpdate(
       // is no longer there.
       version: await probeVersion(
         kind,
-        resolveBinary(kind, settings.cliPaths[kind]) ?? path,
+        resolveCli(kind, settings.cliPaths[kind]) ?? path,
       ),
       output: said,
       reason: updateFailureReason(
@@ -300,7 +300,7 @@ export async function runCliUpdate(
     };
   }
   const readVersion = (): Promise<string | null> =>
-    probeVersion(kind, resolveBinary(kind, settings.cliPaths[kind]) ?? path);
+    probeVersion(kind, resolveCli(kind, settings.cliPaths[kind]) ?? path);
   const settled = await settledVersion(
     previousVersion,
     readVersion,

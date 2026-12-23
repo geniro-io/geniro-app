@@ -767,7 +767,7 @@ export function untrackedExplanation(processEnded: boolean): string {
 export function untrackedSummary(processEnded: boolean): string {
   return processEnded
     ? 'Ended without reporting an outcome'
-    : 'May still be running';
+    : 'Tracking lost — may still be running';
 }
 
 /**

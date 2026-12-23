@@ -12,6 +12,7 @@ const meta: Meta<typeof KnowledgeDocHead> = {
     nameOf: () => 'Global',
     canExport: true,
     phone: false,
+    versions: 7,
     waitingKind: null,
     listToggle: null,
     onBack: () => {},
@@ -19,7 +20,8 @@ const meta: Meta<typeof KnowledgeDocHead> = {
     onRestore: () => {},
     onExport: () => {},
     onArchive: () => {},
-    onIndexed: () => {},
+    onCopyReference: () => {},
+    onArchiveInstead: async () => null,
     onDelete: async () => null,
   },
 };
@@ -40,6 +42,11 @@ export const WithListToggle: Story = {
 export const Phone: Story = {
   args: { phone: true },
   decorators: [(story) => <div className="w-[390px]">{story()}</div>],
+};
+
+export const PhoneChangeWaiting: Story = {
+  ...Phone,
+  args: { phone: true, waitingKind: 'change' },
 };
 
 export const Editing: Story = {

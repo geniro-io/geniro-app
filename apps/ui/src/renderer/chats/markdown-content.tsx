@@ -311,6 +311,11 @@ function urlTransform(url: string, key: string, node: HastNode): string {
     : defaultUrlTransform(url);
 }
 
+/** The address a picture is drawn from, blank when the sanitizer refuses it. */
+export function pictureSource(url: string): string {
+  return urlTransform(url, 'src', { tagName: 'img' });
+}
+
 /**
  * A conversation message's size on a phone: the composer's 16px (iOS zooms
  * into a smaller field), so what is read and what is typed match.

@@ -277,7 +277,7 @@ describe('typing redraws the field, not the editor around it', () => {
     expect(onChange).toHaveBeenCalledWith(['a', 'b']);
   });
 
-  it('leaves the header of the run dialog alone while the instructions are typed, and runs with them', () => {
+  it('leaves the header of the run dialog alone while the instructions are typed, and runs with them', async () => {
     const onRun = vi.fn();
     mount(
       <RunTaskDialog
@@ -287,6 +287,7 @@ describe('typing redraws the field, not the editor around it', () => {
         onRun={onRun}
       />,
     );
+    await act(async () => {});
     const field =
       document.body.querySelector<HTMLTextAreaElement>('#run-task-prompt')!;
     const before = renders.targets;

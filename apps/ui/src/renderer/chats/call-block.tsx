@@ -75,7 +75,7 @@ import { MessageBubble } from './message-bubble';
 import { reasoningRunFoldKey, withReasoningRuns } from './reasoning-runs';
 import { RunStatusIcon } from './run-status';
 import { StalledCallStrip } from './stalled-call-strip';
-import { SubagentBlock } from './subagent-block';
+import { SubagentWorkRow } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import { TaskCount, TaskIcon, TaskScrollRows } from './task-list';
 import type { AgentTaskRow } from './task-payload';
@@ -1377,12 +1377,13 @@ const CallRow = memo(function CallRow({
               />
             </NestedWorkBox>
           ) : (
-            <SubagentBlock
-              key={entry.id}
-              block={entry}
-              nodes={nodes}
-              chatAgentName={chatAgentName}
-            />
+            <NestedWorkBox key={entry.id}>
+              <SubagentWorkRow
+                block={entry}
+                nodes={nodes}
+                chatAgentName={chatAgentName}
+              />
+            </NestedWorkBox>
           ),
         )}
         <CallMessageFooter

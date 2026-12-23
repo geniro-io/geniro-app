@@ -78,6 +78,8 @@ export const MAIN_BRANCH_NAMES = ['main', 'master', 'develop'] as const;
 export interface CheckoutState {
   root: string;
   repository: boolean;
+  /** Whether main cuts a card's worktree from this folder; false only for an existing folder in no repository, a bare one counted. */
+  cutsWorktrees: boolean;
   /** Null on a detached HEAD, and in no repository. */
   branch: string | null;
   mainBranch: boolean;
@@ -88,17 +90,49 @@ export async function checkoutStateOf(folder: string): Promise<CheckoutState> {
   const start = await startOf(folder);
   const root = await gitRootOf(start);
   if (root === null) {
-    return { root: start, repository: false, branch: null, mainBranch: false };
+    return {
+      root: start,
+      repository: false,
+      cutsWorktrees:
+        !(await isDirectory(start)) || (await isInBareRepository(start)),
+      branch: null,
+      mainBranch: false,
+    };
   }
   const head = await headOf(root);
   return {
     root,
     repository: true,
+    cutsWorktrees: true,
     branch: head?.branch ?? null,
     mainBranch:
       head !== null &&
       [...head.defaults, ...MAIN_BRANCH_NAMES].includes(head.branch),
   };
+}
+
+/**
+ * TWIN: `isInRepository` in `apps/ui/src/main/worktree-service.ts`, which
+ * counts a bare repository when it cuts a card's worktree.
+ */
+async function isInBareRepository(start: string): Promise<boolean> {
+  for (let dir = start; ; dir = dirname(dir)) {
+    const entries = await Promise.all(
+      ['HEAD', 'objects', 'refs'].map((name) =>
+        stat(join(dir, name)).catch(() => null),
+      ),
+    );
+    if (entries.every((entry) => entry !== null)) {
+      return true;
+    }
+    if (dirname(dir) === dir) {
+      return false;
+    }
+  }
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  return (await stat(path).catch(() => null))?.isDirectory() ?? false;
 }
 
 /** The branch a git root has checked out and the repository's default ones, or null on a detached HEAD. */

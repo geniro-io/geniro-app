@@ -9,7 +9,6 @@ const meta: Meta<typeof KnowledgeRow> = {
   decorators: [(story) => <div className="w-[332px] p-[6px]">{story()}</div>],
   args: {
     document: aKnowledgeHead(),
-    placeName: 'Atlas',
     place: {
       key: 'project:p1',
       label: 'Atlas',
@@ -35,8 +34,13 @@ export const NewWaiting: Story = {
   args: { document: aKnowledgeHead({ status: 'proposed', rev: 0 }) },
 };
 
-export const SearchOnly: Story = {
-  args: { document: aKnowledgeHead({ approvedAt: null }) },
+export const FoundBySearchOnly: Story = {
+  args: {
+    document: aKnowledgeHead({
+      approvedAt: null,
+      lastReadAt: '2026-11-02T10:00:00.000Z',
+    }),
+  },
 };
 
 export const Archived: Story = {
@@ -52,7 +56,7 @@ export const GlobalPlace: Story = {
 };
 
 export const SearchHighlight: Story = {
-  args: { query: 'release version' },
+  args: { query: 'release version', placeName: 'Atlas' },
 };
 
 export const LongContent: Story = {

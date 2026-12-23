@@ -10,6 +10,7 @@ import type {
 import { AttentionBar } from '../components/attention-bar';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { CopyButton } from '../components/copy-button';
+import { Button } from '../components/ui/button';
 import { formatBytes } from '../format-bytes';
 import { placeLabel, timeAgo } from './knowledge-text';
 
@@ -103,12 +104,15 @@ export function ReviewActions({
   revision,
   touch = false,
   nameOf,
+  onRestore,
   onApprove,
   onReject,
 }: {
   revision: KnowledgeRevisionDetailDto;
   touch?: boolean;
   nameOf?: PlaceName;
+  /** Given for an archived document, whose change cannot be approved until it is restored. */
+  onRestore?: () => void;
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
 }): React.JSX.Element {
@@ -142,7 +146,15 @@ export function ReviewActions({
         onConfirm={onReject}>
         Reject
       </ConfirmActionButton>
-      {revision.stale ? null : (
+      {revision.stale ? null : onRestore !== undefined ? (
+        <Button
+          type="button"
+          variant="secondary"
+          className={size}
+          onClick={onRestore}>
+          Restore
+        </Button>
+      ) : (
         <ConfirmActionButton
           variant="default"
           className={size}
@@ -170,6 +182,7 @@ export function KnowledgeReviewBar({
   placeName,
   nameOf = BARE_PLACE_NAME,
   phone,
+  onRestore,
   onApprove,
   onReject,
 }: {
@@ -178,18 +191,18 @@ export function KnowledgeReviewBar({
   placeName: string;
   nameOf?: PlaceName;
   phone: boolean;
+  onRestore?: () => void;
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const text = barText(
-    revision,
-    threadTitle,
-    placeName,
-    phone,
-    identities,
-    nameOf,
-  );
+  const text =
+    onRestore === undefined || revision.stale
+      ? barText(revision, threadTitle, placeName, phone, identities, nameOf)
+      : {
+          title: 'A change waits for review',
+          detail: 'Restore the document to approve it.',
+        };
   return (
     <div
       data-slot="knowledge-review-bar"
@@ -220,6 +233,7 @@ export function KnowledgeReviewBar({
           <ReviewActions
             revision={revision}
             nameOf={nameOf}
+            onRestore={onRestore}
             onApprove={onApprove}
             onReject={onReject}
           />

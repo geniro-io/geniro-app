@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
@@ -241,6 +242,72 @@ describe('detectClis', () => {
     // asks about updates, and that is the point: claude's `latestProbe` is an
     // unavailable reason, so it spawns nothing for the answer it declares.
     expect(mocks.execFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads Cursor as not installed when only Grok Build holds the cursor-agent name', async () => {
+    const binDir = sandboxDir('bin');
+    const host = fakeBinary(binDir, 'agent-host-2.0.9-macos-aarch64');
+    symlinkSync(host, join(binDir, 'cursor-agent'));
+    vi.stubEnv('PATH', binDir);
+    vi.stubEnv('CURSOR_CONFIG_DIR', sandboxDir('cursor-config'));
+    stubExec((_file, args) =>
+      args[0] === '--version'
+        ? { stdout: '2.0.9\n' }
+        : { stdout: '{"isAuthenticated":true}' },
+    );
+
+    const [, cursor] = await detectClis(settingsWith({}));
+
+    expect(cursor).toMatchObject({
+      found: false,
+      version: null,
+      loggedIn: null,
+    });
+  });
+
+  it('explains a Cursor that Cursor itself switched to Grok, without presenting it as installed', async () => {
+    const binDir = sandboxDir('bin');
+    const host = fakeBinary(binDir, 'agent-host-2.0.9-macos-aarch64');
+    symlinkSync(host, join(binDir, 'cursor-agent'));
+    const configDir = sandboxDir('cursor-config');
+    writeFileSync(
+      join(configDir, 'grok-switch.json'),
+      '{"schema":1,"state":"active"}',
+    );
+    vi.stubEnv('PATH', binDir);
+    vi.stubEnv('CURSOR_CONFIG_DIR', configDir);
+    stubExec(() => ({ stdout: '2.0.9\n' }));
+
+    const [, cursor] = await detectClis(settingsWith({}));
+
+    expect(cursor).toMatchObject({
+      found: false,
+      version: null,
+      notice: { label: 'Switched to Grok' },
+    });
+    expect(cursor?.notice?.text).toContain(
+      'cursor-agent update --channel cursor',
+    );
+  });
+
+  it('finds the real Cursor behind the Grok link, on PATH or past a saved path', async () => {
+    const grokDir = sandboxDir('grok-bin');
+    const host = fakeBinary(grokDir, 'agent-host-2.0.9-macos-aarch64');
+    const link = join(grokDir, 'cursor-agent');
+    symlinkSync(host, link);
+    const realDir = sandboxDir('real-bin');
+    const real = fakeBinary(realDir, 'cursor-agent');
+    vi.stubEnv('PATH', [grokDir, realDir].join(':'));
+    stubExec(() => ({ stdout: '2026.09.01\n' }));
+
+    const [, fromPath] = await detectClis(settingsWith({}));
+    const [, pastPin] = await detectClis(
+      settingsWith({ 'cursor-agent': link }),
+    );
+
+    expect(fromPath).toMatchObject({ found: true, path: real });
+    expect(pastPin).toMatchObject({ found: true, path: real });
+    expect(fromPath).not.toHaveProperty('notice');
   });
 
   it('falls back to the PATH scan when the override is missing or not executable', async () => {

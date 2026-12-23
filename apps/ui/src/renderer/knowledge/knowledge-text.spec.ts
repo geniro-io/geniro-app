@@ -6,9 +6,9 @@ import {
   byLine,
   diffFigures,
   highlightRuns,
-  indexStateOf,
   revisionLabel,
   timeAgo,
+  titleInPlace,
   whoOf,
 } from './knowledge-text';
 
@@ -53,21 +53,23 @@ describe('byLine', () => {
 const NOW = Date.parse('2026-11-30T12:00:00.000Z');
 const ago = (ms: number): string => new Date(NOW - ms).toISOString();
 
-describe('indexStateOf', () => {
-  it('reads an unreviewed active document as search only, a reviewed one as indexed', () => {
-    expect(indexStateOf({ status: 'active', approvedAt: null })).toBe(
-      'search-only',
-    );
-    expect(indexStateOf({ status: 'active', approvedAt: 'x' })).toBe('indexed');
+describe('titleInPlace', () => {
+  it.each([
+    ['Dev Team — PR split', 'PR split'],
+    ['dev team: PR split', 'PR split'],
+    ['Dev Team - PR split', 'PR split'],
+  ])('leaves the place out of %j', (title, shown) => {
+    expect(titleInPlace(title, 'Dev Team')).toBe(shown);
   });
 
-  it('puts archived and waiting-as-new ahead of review', () => {
-    expect(indexStateOf({ status: 'archived', approvedAt: null })).toBe(
-      'archived',
-    );
-    expect(indexStateOf({ status: 'proposed', approvedAt: null })).toBe(
-      'waiting',
-    );
+  it.each([
+    'Dev Team',
+    'Dev Team — ',
+    'Dev Team-wide rules',
+    'Dev Teams: who is who',
+    'How the Dev Team — works',
+  ])('keeps %j whole', (title) => {
+    expect(titleInPlace(title, 'Dev Team')).toBe(title);
   });
 });
 

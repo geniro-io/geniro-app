@@ -58,7 +58,6 @@ import type { TeamMember } from '../../teams/teams.types';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction } from '../__tests__/fixtures';
 import { TaskDao } from '../dao/task.dao';
-import { startTaskRunSchema } from '../dto/task-run.dto';
 import { Task } from '../entity/task.entity';
 import type {
   LabelInstructionWire,
@@ -726,35 +725,17 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(stored?.runId).toBe('run-1');
   });
 
-  it("records a run started with no branch as working in the card's own folder, clearing a branch an earlier run left", async () => {
+  it("refuses a start that names no branch rather than run it in a repository's own folder", async () => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-git-')));
+    mkdirSync(join(folder, '.git'));
     const task = await seed();
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-no-git-')));
-    await taskDao.updateById(task.id, {
-      branch: 'geniro/task-earlier',
-      folder,
-    });
+    await taskDao.updateById(task.id, { folder });
 
-    const started = await service.start(task.id, start({ branch: undefined }));
+    await expect(
+      service.start(task.id, start({ branch: undefined })),
+    ).rejects.toMatchObject({ errorCode: 'TASK_WORKPLACE_CHANGED' });
 
-    expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: folder });
-    expect(started).toMatchObject({
-      status: 'in_progress',
-      runId: 'run-1',
-      branch: null,
-      worktreePath: folder,
-    });
-    expect(startTaskRunSchema.safeParse({ from: 'todo' }).success).toBe(true);
-    rmSync(folder, { recursive: true, force: true });
-  });
-
-  it("runs a card with no folder of its own and no branch in its project's folder", async () => {
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-project-')));
-    await projectDao.updateById(projectId, { folder });
-    const task = await seed();
-
-    await service.start(task.id, start({ branch: undefined }));
-
-    expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: folder });
+    expect(createChat).not.toHaveBeenCalled();
     rmSync(folder, { recursive: true, force: true });
   });
 
@@ -2668,6 +2649,108 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         'rejected',
       ]);
       expect(createChat).toHaveBeenCalledTimes(1);
+    });
+
+    describe('because its folder is in no git repository, with a worktree for each task', () => {
+      let plain: string;
+
+      beforeEach(async () => {
+        plain = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-plain-')));
+        await projectDao.updateById(
+          projectId,
+          { folder: plain, createWorktree: true },
+          em,
+        );
+      });
+      afterEach(() => rmSync(plain, { recursive: true, force: true }));
+
+      const inFolder = (over: Partial<StartTaskRun> = {}): StartTaskRun =>
+        inCheckout({ startDirty: undefined, ...over });
+
+      it('works in that folder, clears a branch an earlier run left, and asks for no clean git state', async () => {
+        const task = await card();
+        await taskDao.updateById(task.id, { branch: 'geniro/earlier' }, em);
+
+        const started = await service.start(
+          task.id,
+          inFolder({ startedBy: 'autopilot' }),
+        );
+
+        expect(started).toMatchObject({
+          branch: null,
+          worktreePath: plain,
+          workplace: 'folder',
+        });
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ workplace: 'folder' }),
+        );
+        const { taskInstructions } = createChat.mock.calls[0]![0] as {
+          taskInstructions: string;
+        };
+        expect(taskInstructions).toContain('is in no git repository');
+        expect(taskInstructions).not.toContain('The user set it so');
+      });
+
+      it('refuses a start whose caller took it for a worktree one', async () => {
+        const task = await card();
+
+        for (const over of [{ checkout: undefined }, { branch: 'x' }]) {
+          await expect(
+            service.start(task.id, inFolder({ checkout: undefined, ...over })),
+          ).rejects.toMatchObject({ errorCode: 'TASK_WORKPLACE_CHANGED' });
+        }
+        expect(createChat).not.toHaveBeenCalled();
+      });
+
+      it('refuses everyone while another thread works there, and lets only a person start anyway', async () => {
+        await chatIn(plain);
+        const task = await card();
+
+        for (const over of [
+          { startedBy: 'user' },
+          { startedBy: 'autopilot', checkoutConfirmed: true },
+          { startedBy: 'manager', checkoutConfirmed: true },
+        ] as const) {
+          await expect(
+            service.start(task.id, inFolder(over)),
+          ).rejects.toMatchObject({
+            errorCode: 'TASK_CHECKOUT_BUSY',
+            message: expect.stringContaining('Fix login'),
+          });
+        }
+        expect(createChat).not.toHaveBeenCalled();
+        expect((await tasks.get(task.id)).status).toBe('todo');
+
+        await expect(
+          service.start(task.id, inFolder({ checkoutConfirmed: true })),
+        ).resolves.toMatchObject({ worktreePath: plain });
+      });
+
+      it('lets one of two simultaneous autopilot starts in, and the other once the first ends', async () => {
+        const cards = [await card('first'), await card('second')];
+        const both = () =>
+          Promise.allSettled(
+            cards.map(({ id }) =>
+              service.start(id, inFolder({ startedBy: 'autopilot' })),
+            ),
+          );
+        await projectDao.updateById(
+          projectId,
+          { autopilotEnabled: true, autopilotMaxConcurrent: 3 },
+          em,
+        );
+
+        const [first, second] = await both();
+
+        expect(first).toMatchObject({ status: 'fulfilled' });
+        expect(second).toMatchObject({
+          status: 'rejected',
+          reason: { errorCode: 'TASK_CHECKOUT_BUSY' },
+        });
+        const { runId } = await tasks.get(cards[0]!.id);
+        await runDao.updateById(runId!, { status: 'completed' }, em);
+        expect((await both())[1]).toMatchObject({ status: 'fulfilled' });
+      });
     });
 
     it('continues the same thread in the checkout, its own work not counted as another’s', async () => {

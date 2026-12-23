@@ -724,6 +724,8 @@ export interface ChatRunState {
    * stable callback, for event handlers. A render reads the two lists itself.
    */
   runRowOf: (runId: string | null) => ChatRun | undefined;
+  /** Whether the daemon last said the run is running, whatever a send here has written on its row. */
+  runsOnDaemon: (runId: string) => boolean;
   /**
    * Notifications the AGENTS asked for (`notify_user`), oldest first, as they
    * arrived on the client-wide broadcast — for every run, not only the open
@@ -1161,6 +1163,24 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     read: boolean;
     released: boolean;
   } | null>(null);
+  /** See {@link ChatRunState.runsOnDaemon}. */
+  const runningOnDaemonRef = useRef<ReadonlySet<string>>(new Set());
+  const noteRunning = useLatestCallback(
+    (runId: string, running: boolean): void => {
+      const next = new Set(runningOnDaemonRef.current);
+      if (running) {
+        next.add(runId);
+      } else {
+        next.delete(runId);
+      }
+      runningOnDaemonRef.current = next;
+    },
+    [],
+  );
+  const runsOnDaemon = useLatestCallback(
+    (runId: string): boolean => runningOnDaemonRef.current.has(runId),
+    [],
+  );
   /** Moved by a listing or a replay: each brings half of that answer. */
   const [workingAsks, setWorkingAsks] = useState(0);
   const askWorking = useLatestCallback(
@@ -1429,6 +1449,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // item that can describe the present.
         if (live) {
           setStreaming(false);
+          noteRunning(item.runId, false);
           onTurnEndRef?.current(item.runId);
           // Mirror the daemon's settle write into the sidebar list — without this
           // a finished run keeps its stale 'running' badge until an app restart.
@@ -1790,6 +1811,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ids((r) => r.awaitingCalls > 0),
         ),
       );
+      if (replace) {
+        runningOnDaemonRef.current = new Set();
+      }
+      for (const row of rows) {
+        noteRunning(row.id, row.status === 'running');
+      }
       const idle = into(rootsIdleRef.current, ids(teamRootsIdle));
       rootsIdleRef.current = idle;
       setRootsIdle(idle);
@@ -3541,6 +3568,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // the terminal item's to say — or a settle arriving after it, below —
       // since a settled announce can race ahead of it and the turn is not over
       // until its last row has landed.
+      if (status !== null) {
+        noteRunning(event.runId, status === 'running');
+      }
       if (event.runId === activeRunIdRef.current && status !== null) {
         workingUnknownRef.current = null;
         workingByRowRef.current = null;
@@ -4310,6 +4340,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     settleOwed,
     offScopeRuns,
     runRowOf,
+    runsOnDaemon,
     agentNotices,
     deadRequestKeys,
     pendingScrollRef,

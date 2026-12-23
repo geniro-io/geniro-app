@@ -373,7 +373,7 @@ export function PinnedRequests<T extends DockCard>({
       style={DOCK_COLUMN_GUTTER}
       onFocus={keepFocus.onFocus}
       onBlur={keepFocus.onBlur}
-      className="flex min-h-0 shrink flex-col">
+      className="flex min-h-0 shrink flex-col has-[+[data-slot=composer-dock][hidden]]:pb-3">
       <div
         ref={keepFieldInView}
         data-slot="pinned-request-panel"

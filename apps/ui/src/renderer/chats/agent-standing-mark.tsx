@@ -42,9 +42,12 @@ export function StandingPill({
 export function StandingFacts({
   standing,
   className,
+  wraps = false,
 }: {
   standing: AgentStanding;
   className?: string;
+  /** A phone, with no hover, reads the whole of {@link AgentStanding.what}. */
+  wraps?: boolean;
 }): React.JSX.Element | null {
   const now = useSecondNow(standing.since !== null);
   const spent = waitedFor(standing.since, now);
@@ -57,12 +60,21 @@ export function StandingFacts({
       title={[standing.words, standing.what]
         .filter((part) => part !== null)
         .join(': ')}
-      className={cn('flex min-w-0 items-center', className)}>
+      className={cn(
+        'flex min-w-0 items-center',
+        wraps && 'max-sm:items-baseline',
+        className,
+      )}>
       {standing.what === null ? (
         <span className="shrink-0 tabular-nums">for {spent}</span>
       ) : (
         <>
-          <span data-slot="agent-standing-what" className="min-w-0 truncate">
+          <span
+            data-slot="agent-standing-what"
+            className={cn(
+              'min-w-0 truncate',
+              wraps && 'max-sm:whitespace-normal',
+            )}>
             {standing.what}
           </span>
           {spent === null ? null : (

@@ -37,6 +37,8 @@ export interface AgentStanding {
   what: string | null;
   /** When the wait or the silence began, epoch ms. */
   since: number | null;
+  /** {@link what} names agents alone; a command there can run to many lines. */
+  namesAgentsOnly?: true;
 }
 
 const counted = (count: number | null, noun: string): string =>
@@ -153,6 +155,9 @@ export function agentStanding({
     waiting: true,
     what: named.length === 0 ? null : [...new Set(named)].join(', '),
     since,
+    ...(waits.every(({ kind }) => kind === 'call')
+      ? { namesAgentsOnly: true as const }
+      : {}),
   };
 }
 

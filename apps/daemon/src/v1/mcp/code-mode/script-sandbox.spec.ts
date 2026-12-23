@@ -494,16 +494,17 @@ describe('ScriptSandbox', () => {
 
   it('answers describe as a promise, as every other function does', async () => {
     const { outcome } = run(
-      "const read = geniro.describe('echo'); return [read instanceof Promise, await read, await read.catch(() => 'caught'), await geniro.describe('nope').catch(() => 'caught')];",
+      "const read = geniro.describe('echo'); return [await read, await read.catch(() => 'caught'), await read.then((text) => typeof text), (await Promise.all([read]))[0], await geniro.describe('nope').catch(() => 'caught')];",
     );
     const result = await outcome;
     expect(result).toMatchObject({ ok: true });
-    const [isPromise, text, afterCatch, unknown] = (
+    const [text, afterCatch, typeAwaited, fromAll, unknown] = (
       result as { value: unknown[] }
     ).value;
-    expect(isPromise).toBe(true);
     expect(text).toBe('geniro.echo(input)');
     expect(afterCatch).toBe('geniro.echo(input)');
+    expect(typeAwaited).toBe('string');
+    expect(fromAll).toBe('geniro.echo(input)');
     expect(unknown).toContain('not offered');
   });
 
@@ -519,6 +520,9 @@ describe('ScriptSandbox', () => {
         parts: d.split('.'),
         first: d.slice(0, 6),
         letters: [...d].length,
+        initial: d[0].toUpperCase(),
+        last: d[d.length - 1],
+        keys: Object.keys(d).slice(0, 2),
         json: JSON.stringify({ d }),
         nested: { d },
         listed: [d],
@@ -536,6 +540,9 @@ describe('ScriptSandbox', () => {
         parts: ['geniro', 'echo(input)'],
         first: 'geniro',
         letters: 18,
+        initial: 'G',
+        last: ')',
+        keys: ['0', '1'],
         json: '{"d":"geniro.echo(input)"}',
         nested: { d: 'geniro.echo(input)' },
         listed: ['geniro.echo(input)'],

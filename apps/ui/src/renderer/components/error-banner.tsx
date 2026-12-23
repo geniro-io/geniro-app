@@ -168,7 +168,9 @@ export function ErrorBanner({
             variant="ghost"
             size="icon"
             className={cn(
-              sm ? 'size-5' : 'size-6',
+              sm
+                ? '-mx-[calc((24px-1.25rem)/2)] size-[24px] focus-visible:outline-offset-[-2px]'
+                : 'size-6',
               PHONE_TOUCH_REACH_TALL_CLASS,
             )}
             // The accessible name follows the tone: "Dismiss error" on a strip that

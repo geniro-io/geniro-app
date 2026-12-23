@@ -429,7 +429,7 @@ export function DictationAlert({
               type="button"
               variant="link"
               size="sm"
-              className="h-4 p-0 text-xs"
+              className="h-[24px] p-0 text-xs"
               onClick={onPress}>
               {label}
             </Button>

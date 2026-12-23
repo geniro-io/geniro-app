@@ -319,6 +319,7 @@ function DesktopVoice(): React.JSX.Element {
           </SettingsPanelRow>
           <SettingsPanelRow
             {...settingRow(VOICE_SETTINGS.access)}
+            layout="choice"
             description={VOICE_SETTINGS.access.description}>
             <Button
               type="button"

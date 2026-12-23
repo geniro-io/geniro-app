@@ -116,7 +116,7 @@ export function decideScriptAction(input: ScriptPolicyInput): ScriptVerdict {
 function decideEdit(
   input: ScriptPolicyInput,
   action: Extract<ScriptAction, { class: 'edit' }>,
-  ruled: 'ask' | 'allow' | null,
+  ruled: UndeniedRuling,
 ): ScriptVerdict {
   if (input.readOnly || input.mode === 'plan') {
     return {
@@ -216,7 +216,7 @@ export function editInFolder(
 
 function decideCommand(
   input: ScriptPolicyInput,
-  ruled: 'ask' | 'allow' | null,
+  ruled: UndeniedRuling,
 ): ScriptVerdict {
   if (input.readOnly || input.mode === 'plan') {
     return {
@@ -230,7 +230,11 @@ function decideCommand(
   if (input.hook?.kind === 'deny') {
     return { kind: 'deny', reason: input.hook.reason };
   }
-  if (input.hook?.kind === 'ask' || ruled === 'ask') {
+  if (
+    input.hook?.kind === 'ask' ||
+    ruled === 'ask' ||
+    (ruled === 'unread' && input.mode !== 'auto')
+  ) {
     return { kind: 'card' };
   }
   if (input.mode === 'auto' || input.granted || ruled === 'allow') {
@@ -239,11 +243,19 @@ function decideCommand(
   return { kind: 'card' };
 }
 
+/**
+ * What the CLI's own rules say of one call. `unread`: a command line running
+ * code no reading follows, beside ask rules its text does not name.
+ */
+type Ruling = 'deny' | 'ask' | 'unread' | 'allow' | null;
+
+type UndeniedRuling = Exclude<Ruling, 'deny'>;
+
 /** How the CLI's own rules read for one call: deny over ask over allow. */
 export function ruleVerdict(
   rules: ScriptPermissionRules,
   action: ScriptAction,
-): 'deny' | 'ask' | 'allow' | null {
+): Ruling {
   if (action.class === 'command') {
     return commandVerdict(rules, action.command);
   }
@@ -268,15 +280,14 @@ export function ruleVerdict(
  * words do not name (`$CMD`, a glob) is refused while any deny rule stands,
  * as the CLI's own shell tool refuses it; one running code no reading
  * follows (a script file, an interpreter, a nested substitution) goes on a
- * card, and so does one a rule could reach once an argument's expansion
- * takes a value (`git push $F` and a deny of `git push --force`). A rule that lets a
+ * card while any deny rule stands or where its text names an ask rule, and is
+ * `unread` beside other ask rules. A command a rule could reach once an
+ * argument's expansion takes a value (`git push $F` and a deny of
+ * `git push --force`) goes on a card too. A rule that lets a
  * command run without a card reaches only a single plain command:
  * `git status; rm -rf x` is never allowed by `git status`.
  */
-function commandVerdict(
-  rules: ScriptPermissionRules,
-  line: string,
-): 'deny' | 'ask' | 'allow' | null {
+function commandVerdict(rules: ScriptPermissionRules, line: string): Ruling {
   const reading = readCommandLine(line);
   const deny = commandRulesOf(rules.deny);
   const ask = commandRulesOf(rules.ask);
@@ -289,11 +300,13 @@ function commandVerdict(
   if (deny.some(reaches) || (reading.unnamed && deny.length > 0)) {
     return 'deny';
   }
-  if ((reading.hidden || reading.unnamed) && deny.length + ask.length > 0) {
-    return 'ask';
-  }
   if (deny.some(mayReach) || ask.some(mayReach)) {
     return 'ask';
+  }
+  if ((reading.hidden || reading.unnamed) && deny.length + ask.length > 0) {
+    return deny.length > 0 || ask.some((rule) => textNames(rule, line))
+      ? 'ask'
+      : 'unread';
   }
   const plain = plainCommand(line);
   return plain !== null &&
@@ -407,6 +420,84 @@ function commandMayMatch(rule: CommandRule, command: string): boolean {
         ? words(rule.pattern).split('*')[0]!
         : words(rule.command);
   return ruled.startsWith(fixed) || fixed.startsWith(ruled);
+}
+
+/**
+ * Whether a line's text names what a rule is about, in whatever language it is
+ * written: the rule's words in order, the program under any path, with only
+ * options, expansions and placeholders between them (`['gsutil', '-m', 'rm']`
+ * names `gsutil rm`). An expansion stands for a program the text names
+ * elsewhere (`P=gsutil; $P rm`).
+ */
+function textNames(rule: CommandRule, line: string): boolean {
+  if (rule.match === 'any') {
+    return true;
+  }
+  const ruled = textWords(
+    rule.match === 'wildcard'
+      ? rule.pattern.replace(/\*+/g, '* * *')
+      : rule.command,
+    ' ',
+  );
+  const first = ruled.findIndex((word) => word !== '*');
+  if (first === -1) {
+    return true;
+  }
+  const program = wildcardRegExp(ruled[first]!.replace(/^.*\//, ''));
+  const rest = ruled.flatMap((word, at) =>
+    at <= first || word === '*'
+      ? []
+      : [{ word: wildcardRegExp(word), afterAny: ruled[at - 1] === '*' }],
+  );
+  return [' ', ''].some((quote) =>
+    namesInOrder(program, rest, textWords(line, quote)),
+  );
+}
+
+/** Text as words in lower case, each quote and escape read as `quote`: a space splits `f"gsutil`, nothing joins `gs''util`. */
+function textWords(text: string, quote: string): string[] {
+  return text
+    .replace(quote === '' ? /\\\n|[\\'"\x60]/g : /\\[nrt]|[\\'"\x60]/g, quote)
+    .toLowerCase()
+    .split(/[\s,;|&()[\]<>+]+/)
+    .filter((word) => word !== '');
+}
+
+/** One pass over the text, so a long line costs no more than its length: `reached` holds how many of `rest` each start still standing has met. */
+function namesInOrder(
+  program: RegExp,
+  rest: readonly { word: RegExp; afterAny: boolean }[],
+  text: readonly string[],
+): boolean {
+  const isProgram = (word: string): boolean =>
+    program.test(word.replace(/^.*[/=]/, ''));
+  const named = text.some(isProgram);
+  if (!named || rest.length === 0) {
+    return named;
+  }
+  let reached = new Set<number>();
+  for (const [at, word] of text.entries()) {
+    const next = new Set<number>();
+    const between =
+      /^[-$*{%]/.test(word) || text[at - 1]?.startsWith('-') === true;
+    for (const met of reached) {
+      const wanted = rest[met]!;
+      if (wanted.word.test(word)) {
+        if (met + 1 === rest.length) {
+          return true;
+        }
+        next.add(met + 1);
+      }
+      if (between || wanted.afterAny) {
+        next.add(met);
+      }
+    }
+    if (isProgram(word) || /^\$\{?\w/.test(word)) {
+      next.add(0);
+    }
+    reached = next;
+  }
+  return false;
 }
 
 /** A rule's own text with its spacing read as single spaces and its program in lower case, as a command's words are read. */

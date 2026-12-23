@@ -16,6 +16,7 @@ import {
   consumeCrashMark,
   DAEMON_CRASH_MARK_NAME,
   DAEMON_EXIT_NOTE_NAME,
+  DAEMON_LOCK_NAME,
   DAEMON_LOOPBACK_HOST,
   DAEMON_MIGRATING_PREFIX,
   DAEMON_MIGRATION_ERROR_NAME,
@@ -26,6 +27,7 @@ import {
   parseDaemonInfo,
   parseMigratingLine,
   readDaemonInfo,
+  readLockStartTime,
   readMigrationError,
   stampEntry,
   writeExitNote,
@@ -260,6 +262,45 @@ describe('DAEMON_CRASH_MARK_NAME', () => {
     );
     expect(daemon).toContain(
       `export const DAEMON_CRASH_MARK_NAME = '${DAEMON_CRASH_MARK_NAME}';`,
+    );
+  });
+});
+
+describe('readLockStartTime', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'geniro-lock-spec-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('reads the start of the pid the lock names, and of no other', () => {
+    const path = join(dir, DAEMON_LOCK_NAME);
+    writeFileSync(path, JSON.stringify({ pid: 111, startedAt: 5_000 }));
+
+    expect(readLockStartTime(path, 111)).toBe(5_000);
+    expect(readLockStartTime(path, 222)).toBeNull();
+  });
+
+  it('vouches for nothing when the lock is absent or unreadable', () => {
+    const path = join(dir, DAEMON_LOCK_NAME);
+    expect(readLockStartTime(path, 111)).toBeNull();
+
+    writeFileSync(path, '{"pid":111,');
+    expect(readLockStartTime(path, 111)).toBeNull();
+
+    writeFileSync(path, JSON.stringify({ pid: 111 }));
+    expect(readLockStartTime(path, 111)).toBeNull();
+  });
+
+  it('names the file the daemon writes', () => {
+    const daemon = readFileSync(
+      join(__dirname, '../../../daemon/src/utils/instance-lock.ts'),
+      'utf8',
+    );
+    expect(daemon).toContain(
+      `export const DAEMON_LOCK_FILE_NAME = '${DAEMON_LOCK_NAME}';`,
     );
   });
 });

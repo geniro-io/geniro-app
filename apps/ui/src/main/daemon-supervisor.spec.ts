@@ -52,6 +52,7 @@ import {
   defaultCheckBusy,
   defaultCheckHealth,
   defaultCheckIdentity,
+  defaultReadStartTime,
   SYSTEM_LOCALE_ENV,
   TASKPOLICY_PATH,
 } from './daemon-supervisor';
@@ -2143,33 +2144,29 @@ describe('the priority the daemon is started at', () => {
     );
   });
 
-  it('starts nothing more when the app quits while taskpolicy is failing', async () => {
-    let exited = (): void => undefined;
-    const exit = new Promise<void>((resolve) => {
-      exited = resolve;
-    });
-    const { h, children, spawned } = starting([
-      (child) => {
-        setTimeout(() => {
-          child.exitCode = 66;
-          child.emit('exit', 66, null);
-          exited();
-        }, 0);
-      },
-    ]);
-    const start = h.supervisor.start();
-    const rejected = expect(start).rejects.toThrow(
-      /stopped before daemon spawn/,
-    );
-    await exit;
+  it('does not fall back on a message it could not read to the end', async () => {
+    vi.useFakeTimers();
+    try {
+      const { h, spawned } = starting([
+        (child) => {
+          setTimeout(() => {
+            child.exitCode = 66;
+            child.emit('exit', 66, null);
+            child.stderr.emit('data', Buffer.from(`${NO_TARGET}\n`));
+          }, 0);
+        },
+      ]);
+      const rejected = expect(h.supervisor.start()).rejects.toThrow(
+        /exited during startup/,
+      );
 
-    const stopping = h.supervisor.stop();
-    children[0]?.stderr.emit('data', Buffer.from(`${NO_TARGET}\n`));
-    children[0]?.emit('close', 66, null);
+      await vi.advanceTimersByTimeAsync(2_000);
 
-    await stopping;
-    await rejected;
-    expect(spawned).toHaveLength(1);
+      await rejected;
+      expect(spawned).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
@@ -2213,6 +2210,148 @@ describe('the priority the daemon is started at', () => {
 
     expect(commands).toEqual([TASKPOLICY_PATH, process.execPath]);
     expect(logs).toEqual([`${WARNING}${said}`]);
+  });
+});
+
+describe('quitting when the daemon being started has already ended', () => {
+  const ends: [string, NodeJS.Platform, (child: FakeChild) => void][] = [
+    [
+      'exited',
+      'linux',
+      (child) => {
+        child.exitCode = 1;
+        child.emit('exit', 1, null);
+      },
+    ],
+    [
+      'was killed',
+      'linux',
+      (child) => {
+        Object.assign(child, { signalCode: 'SIGKILL' });
+        child.emit('exit', null, 'SIGKILL');
+      },
+    ],
+    [
+      'was refused by taskpolicy',
+      'darwin',
+      (child) => {
+        child.exitCode = 66;
+        child.emit('exit', 66, null);
+        child.stderr.emit('data', Buffer.from('taskpolicy: posix_spawn: x\n'));
+        child.emit('close', 66, null);
+      },
+    ],
+    [
+      'could not be spawned',
+      'darwin',
+      (child) => {
+        Object.assign(child, { pid: undefined });
+        child.emit('error', new Error('spawn ENOENT'));
+      },
+    ],
+  ];
+
+  it.each(ends)(
+    'returns at once, signalling nothing, when the child %s',
+    async (_case, platform, end) => {
+      vi.useFakeTimers();
+      try {
+        const h = harness({
+          pidfile: null,
+          graceMs: 7_000,
+          pollMs: 10,
+          extra: { platform, readDaemonInfo: () => null },
+        });
+        const rejected = expect(h.supervisor.start()).rejects.toThrow();
+        end(h.child);
+
+        let stopped = false;
+        const stopping = h.supervisor.stop().then(() => {
+          stopped = true;
+        });
+        await vi.advanceTimersByTimeAsync(10);
+
+        expect(stopped).toBe(true);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await stopping;
+        await rejected;
+        expect(h.child.signals).toEqual([]);
+        expect(h.exits).toEqual([]);
+        expect(h.spawned).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+describe('a daemon that wrote node’s own start into its pidfile', () => {
+  const older = info({
+    pid: 1111,
+    version: '0.1.0',
+    pidStartedAtMs: RECORDED_START + 3_000,
+  });
+  const vouching: Partial<DaemonSupervisorOptions> = {
+    readLockStartTime: (pid) => (pid === 1111 ? RECORDED_START : null),
+  };
+  const silent = (current: DaemonInfo | null): boolean => current?.pid !== 1111;
+
+  it('is replaced when its lock holds the kernel’s start', async () => {
+    const h = harness({ pidfile: older, extra: vouching });
+
+    await h.supervisor.start();
+
+    expect(h.kills[0]).toEqual({ pid: 1111, signal: 'SIGTERM' });
+    expect(h.spawned).toHaveLength(1);
+  });
+
+  it('is left alone when nothing vouches for the pid', async () => {
+    const h = harness({
+      pidfile: older,
+      extra: { readLockStartTime: () => null },
+    });
+
+    await h.supervisor.start();
+
+    expect(h.kills).toEqual([]);
+    expect(h.spawned).toEqual([]);
+  });
+
+  it('is not taken for a recycled pid while it does not answer', async () => {
+    const h = harness({ pidfile: older, healthy: silent, extra: vouching });
+
+    await expect(h.supervisor.start()).rejects.toThrow(
+      /refusing to signal or start a second daemon/,
+    );
+
+    expect(h.removed).toEqual([]);
+    expect(h.spawned).toEqual([]);
+    expect(h.kills).toEqual([]);
+  });
+
+  it('is swept, unsignalled, when its pid is another process now', async () => {
+    const h = harness({
+      pidfile: older,
+      healthy: silent,
+      startTime: () => RECORDED_START + 60_000,
+      extra: vouching,
+    });
+
+    await h.supervisor.start();
+
+    expect(h.kills).toEqual([]);
+    expect(h.spawned).toHaveLength(1);
+  });
+});
+
+describe('defaultReadStartTime', () => {
+  it('reads a start time under a locale whose dates cannot be parsed', () => {
+    vi.stubEnv('LC_ALL', 'ru_RU.UTF-8');
+    try {
+      expect(defaultReadStartTime(process.pid)).toEqual(expect.any(Number));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

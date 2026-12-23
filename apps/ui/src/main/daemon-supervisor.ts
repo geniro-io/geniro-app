@@ -19,6 +19,7 @@ import {
   DAEMON_COMPACTION_MARK_NAME,
   DAEMON_CRASH_MARK_NAME,
   DAEMON_EXIT_NOTE_NAME,
+  DAEMON_LOCK_NAME,
   DAEMON_MIGRATION_ERROR_NAME,
   DAEMON_MIGRATION_EXIT_CODE,
   DAEMON_STOP_CAUSE_NAME,
@@ -32,11 +33,13 @@ import {
   parseMigratingLine,
   PIDFILE_NAME,
   readDaemonInfo,
+  readLockStartTime,
   readMigrationError,
   stampEntry,
   writeExitNote,
   writeStopCause,
 } from './daemon-pidfile';
+import { neutralEnv } from './probe-env';
 import { adoptLoginShellPath } from './process-path';
 import { withWellKnownDirs } from './resolve-binary';
 import { readSettings } from './settings';
@@ -317,6 +320,8 @@ export function defaultReadStartTime(pid: number): number | null {
     const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      // `Date.parse` cannot read the weekday and month of another locale.
+      env: { ...neutralEnv(), LC_ALL: 'C' },
     });
     const parsed = Date.parse(out.trim());
     return Number.isNaN(parsed) ? null : parsed;
@@ -325,6 +330,15 @@ export function defaultReadStartTime(pid: number): number | null {
     // "cannot confirm", which the caller must not read as confirmation.
     return null;
   }
+}
+
+/** Nothing left to signal: it exited, or was never spawned. */
+function hasEnded(child: ChildProcess): boolean {
+  return (
+    child.pid === undefined ||
+    child.exitCode !== null ||
+    (child.signalCode ?? null) !== null
+  );
 }
 
 function delay(ms: number): Promise<void> {
@@ -369,6 +383,8 @@ export interface DaemonSupervisorOptions {
   checkIdentity?: (handle: DaemonHandle) => Promise<boolean>;
   checkBusy?: (handle: DaemonHandle) => Promise<boolean>;
   readStartTime?: (pid: number) => number | null;
+  /** The start `daemon.lock` records for `pid`, or null. */
+  readLockStartTime?: (pid: number) => number | null;
   killPid?: (pid: number, signal: NodeJS.Signals) => void;
   platform?: NodeJS.Platform;
   resolveEntry?: () => string;
@@ -528,6 +544,7 @@ export class DaemonSupervisor {
   private readonly checkIdentity: (handle: DaemonHandle) => Promise<boolean>;
   private readonly checkBusy: (handle: DaemonHandle) => Promise<boolean>;
   private readonly readStartTime: (pid: number) => number | null;
+  private readonly readLockStartTime: (pid: number) => number | null;
   private readonly killPid: (pid: number, signal: NodeJS.Signals) => void;
   private readonly resolveEntry: () => string;
   private readonly bundledVersion: (entry: string) => string | null;
@@ -562,6 +579,13 @@ export class DaemonSupervisor {
     this.checkIdentity = options.checkIdentity ?? defaultCheckIdentity;
     this.checkBusy = options.checkBusy ?? defaultCheckBusy;
     this.readStartTime = options.readStartTime ?? defaultReadStartTime;
+    this.readLockStartTime =
+      options.readLockStartTime ??
+      ((pid) =>
+        readLockStartTime(
+          join(app.getPath('userData'), DAEMON_LOCK_NAME),
+          pid,
+        ));
     this.killPid =
       options.killPid ?? ((pid, signal) => process.kill(pid, signal));
     this.resolveEntry = options.resolveEntry ?? resolveDaemonEntry;
@@ -704,13 +728,7 @@ export class DaemonSupervisor {
    */
   private confirmIdentity(existing: DaemonInfo): boolean {
     const actual = this.readStartTime(existing.pid);
-    if (actual === null) {
-      return false;
-    }
-    return (
-      Math.abs(actual - existing.pidStartedAtMs) <=
-      PROCESS_IDENTITY_TOLERANCE_MS
-    );
+    return actual !== null && this.startedAsRecorded(existing, actual);
   }
 
   /**
@@ -725,9 +743,16 @@ export class DaemonSupervisor {
    */
   private isRecycledPid(existing: DaemonInfo): boolean {
     const actual = this.readStartTime(existing.pid);
-    return (
-      actual !== null &&
-      Math.abs(actual - existing.pidStartedAtMs) > PROCESS_IDENTITY_TOLERANCE_MS
+    return actual !== null && !this.startedAsRecorded(existing, actual);
+  }
+
+  // An older daemon put node's own start in its pidfile, seconds late on a
+  // starved Mac; its `daemon.lock` holds the kernel's.
+  private startedAsRecorded(existing: DaemonInfo, actual: number): boolean {
+    return [existing.pidStartedAtMs, this.readLockStartTime(existing.pid)].some(
+      (recorded) =>
+        recorded !== null &&
+        Math.abs(actual - recorded) <= PROCESS_IDENTITY_TOLERANCE_MS,
     );
   }
 
@@ -1218,17 +1243,21 @@ export class DaemonSupervisor {
         () => heard.failure,
       );
     } catch (err) {
-      if (!wrapped) {
+      if (!wrapped || this.stopping) {
         throw err;
       }
       if (heard.failure) {
         throw new TaskpolicyRefusedError(heard.failure.message);
       }
       if (TASKPOLICY_REFUSAL_CODES.includes(child.exitCode ?? 0)) {
-        // Its message can arrive after the exit.
-        await Promise.race([closed, delay(KILL_CONFIRM_MS)]);
+        // Its message can arrive after the exit; unread to the end, it says nothing.
+        const readToTheEnd = await Promise.race([
+          closed.then(() => true),
+          delay(KILL_CONFIRM_MS).then(() => false),
+        ]);
         const said = TASKPOLICY_REFUSAL.exec(heard.stderr)?.[0];
         if (
+          readToTheEnd &&
           said &&
           !heard.stdout &&
           this.readInfo(pidfilePath())?.pid !== child.pid
@@ -1389,7 +1418,7 @@ export class DaemonSupervisor {
   }
 
   private async exitsWithin(child: ChildProcess, ms: number): Promise<boolean> {
-    if (child.exitCode !== null || (child.signalCode ?? null) !== null) {
+    if (hasEnded(child)) {
       return true;
     }
     let bound: ReturnType<typeof setTimeout> | undefined;
@@ -1406,6 +1435,9 @@ export class DaemonSupervisor {
   }
 
   private async stopChild(child: ChildProcess): Promise<void> {
+    if (hasEnded(child)) {
+      return;
+    }
     const exit = new Promise<boolean>((resolve) => {
       child.once('exit', () => resolve(true));
     });

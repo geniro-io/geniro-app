@@ -18,6 +18,8 @@ import type { DaemonMigration } from '../shared/contracts';
  * It MUST stay identical to the daemon's `DAEMON_PIDFILE_NAME`.
  */
 export const PIDFILE_NAME = 'daemon.json';
+/** TWIN: the daemon's `DAEMON_LOCK_FILE_NAME` in `apps/daemon/src/utils/instance-lock.ts`. */
+export const DAEMON_LOCK_NAME = 'daemon.lock';
 export const DAEMON_LOOPBACK_HOST = '127.0.0.1';
 
 /**
@@ -247,6 +249,20 @@ export function parseDaemonInfo(raw: unknown): DaemonInfo | null {
 }
 
 /** Read and shape-validate the pidfile at `path`; null if absent or malformed. */
+export function readLockStartTime(path: string, pid: number): number | null {
+  try {
+    const held = JSON.parse(readFileSync(path, 'utf8')) as {
+      pid?: unknown;
+      startedAt?: unknown;
+    };
+    return held.pid === pid && typeof held.startedAt === 'number'
+      ? held.startedAt
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readDaemonInfo(path: string): DaemonInfo | null {
   if (!existsSync(path)) {
     return null;

@@ -105,7 +105,7 @@ function BackupMenu({
   return (
     <RowActionsMenu
       label={`Edit, move or remove ${name}`}
-      className="mr-[8px] text-muted-foreground"
+      className="mr-[8px] text-muted-foreground max-sm:mr-[2px] max-sm:size-touch"
       items={[
         { value: 'edit', label: 'Edit…' },
         { value: 'up', label: 'Move up', disabled: first },

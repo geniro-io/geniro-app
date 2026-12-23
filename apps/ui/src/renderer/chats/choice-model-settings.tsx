@@ -231,7 +231,9 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       {chip}
       <div
         className={
-          look === 'row' && customMode ? 'px-[14px] py-[9px]' : 'contents'
+          look === 'row' && customMode
+            ? 'px-[14px] py-[9px] max-sm:pb-[15px]'
+            : 'contents'
         }>
         <CustomModelField
           value={model}

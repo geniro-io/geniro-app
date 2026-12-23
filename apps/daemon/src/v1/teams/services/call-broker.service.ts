@@ -210,6 +210,8 @@ interface AsyncCallEntry {
    * for the reason {@link ParkedQuestion.ownerTold} is once per question.
    */
   told: boolean;
+  /** A wake with this result ended before its caller took it, and it was let be told again. */
+  returned?: true;
   /** How the call ended, once its callee settled — what the caller's card of it shows. */
   outcome?: CallSettleOutcome;
   /** The result is the callee's report from after the call returned (`CallBroker.noteLateReport`). */
@@ -4933,6 +4935,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return null;
     }
     let whole: typeof handed = [];
+    let took = false;
     const text = Promise.all(
       handed.map(async ({ callId, callee, entry }) => ({
         callId,
@@ -4951,9 +4954,23 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         if (current === undefined || current.capability.isCancelled()) {
           return;
         }
+        took = true;
         for (const { callId, entry } of whole.splice(0)) {
           if (current.pendingAsync.get(callId) === entry) {
             this.markCollected(current, owner, callId);
+          }
+        }
+      },
+      returned: () => {
+        if (took) {
+          return;
+        }
+        // Once, or two wakes that each fail to start would wake for each other
+        // without end.
+        for (const { entry } of handed) {
+          if (entry.returned !== true) {
+            entry.returned = true;
+            entry.told = false;
           }
         }
       },
@@ -6158,6 +6175,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return state === undefined
       ? []
       : threadEntriesOf(state, conversationId).map(([callId]) => callId);
+  }
+
+  /** The ids of the settled calls `caller` made — its results, whatever told it of them. */
+  settledCallsBy(runId: string, caller: string): string[] {
+    return [...(this.runs.get(runId)?.threads ?? [])]
+      .filter(([, thread]) => thread.owner === caller)
+      .map(([callId]) => callId);
   }
 
   /**

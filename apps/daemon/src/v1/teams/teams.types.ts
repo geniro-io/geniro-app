@@ -1991,11 +1991,13 @@ export type CallHoldRelease =
  * `text` is a promise because a call wakes its caller as it settles, before its
  * envelope is made; it never waits on the write chain and never rejects.
  * `taken` runs once the woken CLI showed it took the message: until then the
- * results stay collectable.
+ * results stay collectable. `returned` runs when the wake ended without that:
+ * the owner's next turn end wakes it for them again, once per result.
  */
 export interface WakeResults {
   text: Promise<string>;
   taken: () => void;
+  returned: () => void;
 }
 
 /** One pool member a call can run under: its 1-based number, resolved. */

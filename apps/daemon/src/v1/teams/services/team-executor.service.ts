@@ -404,6 +404,7 @@ import {
   type Team,
   type TeamAgentPoolMember,
   type TeamMember,
+  type WakeResults,
 } from '../teams.types';
 import { CALL_START_BRIEF_MAX } from '../teams.types';
 import {
@@ -6588,6 +6589,23 @@ export class TeamExecutorService
       ]);
     };
     /**
+     * `caller`'s turn failed: a failure names no message its CLI still held
+     * queued, so results that joined it are delivered again rather than
+     * counted taken.
+     */
+    const redeliverJoinedResults = (caller: string): void => {
+      for (const [deliveryId, prompted] of promptDeliveries) {
+        if (
+          prompted.caller === caller &&
+          prompted.taken !== undefined &&
+          prompted.redeliver !== undefined
+        ) {
+          promptDeliveries.delete(deliveryId);
+          redeliverWhenEnded(caller, prompted.redeliver);
+        }
+      }
+    };
+    /**
      * A run follow-up's per-root delivery ids. One message reaches several
      * roots under ONE row, so nothing is said until every root has answered
      * for it — dropped it, or ended its turn having taken it. All dropped:
@@ -8876,6 +8894,9 @@ export class TeamExecutorService
         enqueue(async () => {
           if (ended) {
             announceCompacting(false);
+          }
+          if (arrived === 'failed' && !extras.compaction) {
+            redeliverJoinedResults(caller);
           }
           if (ended && callContext === undefined) {
             // On the chain, so a drop this turn reported ahead of its terminal
@@ -12123,7 +12144,19 @@ export class TeamExecutorService
                 { limit: 200, take: 'newest' },
                 calls,
               ),
-              this.itemDao.callRowsOf(runId, calls, em),
+              // With the results of the calls it made: a wake hands those over
+              // in its message, which no row of this conversation holds.
+              this.itemDao.callRowsOf(
+                runId,
+                [
+                  ...calls,
+                  ...this.callBroker.settledCallsBy(
+                    runId,
+                    callerKey(callee.id, conversationId),
+                  ),
+                ],
+                em,
+              ),
             ]);
             return callPoolHandOffPrompt(
               poolHandOffPrompt(currentMessage, callMessages.get(callId) ?? []),
@@ -12332,7 +12365,7 @@ export class TeamExecutorService
       prompt: string,
       images: TurnImage[],
       monitorProgress = false,
-      onPromptTaken?: () => void,
+      results?: WakeResults,
     ): Promise<void> => {
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
@@ -12352,7 +12385,7 @@ export class TeamExecutorService
           images,
           resumeSessionId:
             nodeSessionIds.get(node.id) ?? resumeSessions.get(node.id) ?? null,
-          ...(onPromptTaken !== undefined ? { onPromptTaken } : {}),
+          ...(results !== undefined ? { onPromptTaken: results.taken } : {}),
         }));
       } catch (err) {
         endStart(node.id);
@@ -12360,6 +12393,8 @@ export class TeamExecutorService
         const lastTurn = releaseNodeTurn(node.id);
         const recordSwept = lastTurn ? sweepApprovals(node.id) : null;
         endConversationTurn(node.id);
+        // After the drain that turn end ran, which would wake for them at once.
+        results?.returned();
         const outcome = cancelRequested ? 'cancelled' : 'failed';
         if (outcome === 'failed') {
           failedMembers.add(node.id);
@@ -12408,6 +12443,7 @@ export class TeamExecutorService
             ? sweepApprovals(node.id)
             : retireCards();
           endConversationTurn(node.id);
+          results?.returned();
           await recordSwept();
           continuationHandles.delete(node.id);
           const { outcome } = finish();
@@ -13322,7 +13358,7 @@ export class TeamExecutorService
                       prompt = whole;
                     }),
                   }),
-              onStopped: () => undefined,
+              onStopped: () => results?.returned(),
               // A follow-up raced the wake and the conversation is working
               // again: hand it the message inside that turn rather than
               // opening a second one on it. Asked of the CONVERSATION: a member
@@ -13349,7 +13385,7 @@ export class TeamExecutorService
                 }
               },
               start: () => {
-                void continueNode(node, prompt, [], false, results?.taken);
+                void continueNode(node, prompt, [], false, results);
               },
             });
             return true;

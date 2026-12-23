@@ -3599,14 +3599,17 @@ describe('TeamExecutorService', () => {
     const capability = register.mock.calls.at(-1)![1];
     const dropped = vi.fn();
     const taken = vi.fn();
+    const returned = vi.fn();
     const turn = claude.starts[0]!;
     capability.wakeNode('a', 'call-1 is done', {
       text: Promise.resolve('REPORT ONE'),
       taken: dropped,
+      returned,
     });
     capability.wakeNode('a', 'call-2 is done', {
       text: Promise.resolve('REPORT TWO'),
       taken,
+      returned,
     });
     await drain();
     const sent = turn.sendUserMessage.mock.calls.map(
@@ -3632,6 +3635,34 @@ describe('TeamExecutorService', () => {
     expect(claude.starts[1]!.input.prompt).toBe('call-1 is done\n\nREPORT ONE');
     claude.starts[1]!.input.onPromptTaken!();
     expect(dropped).toHaveBeenCalled();
+  });
+
+  it('delivers results again that joined a turn which then failed without saying what it had read', async () => {
+    const { service, claude, callBroker } = setup();
+    const register = vi.spyOn(callBroker, 'registerRun');
+    await service.startRun({
+      slug: 'calls',
+      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const taken = vi.fn();
+    register.mock.calls.at(-1)![1].wakeNode('a', 'call-1 is done', {
+      text: Promise.resolve('REPORT ONE'),
+      taken,
+      returned: vi.fn(),
+    });
+    await drain();
+    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    claude.starts[0]!.emit({ type: 'error', message: 'usage limit' });
+    claude.starts[0]!.finish();
+    await drain();
+
+    expect(taken).not.toHaveBeenCalled();
+    expect(claude.starts).toHaveLength(2);
+    expect(claude.starts[1]!.input.prompt).toBe('call-1 is done\n\nREPORT ONE');
   });
 
   it('forgets a tell the turn took, so its end delivers nothing again', async () => {
@@ -12123,7 +12154,20 @@ describe('TeamExecutorService — agent calls', () => {
     expect(
       itemDao.items.filter((row) => row.kind === 'await_collected'),
     ).toEqual([]);
+    // Not at once, which a turn that cannot start would repeat without end…
     expect(claude.starts).toHaveLength(3);
+
+    // …but as soon as a turn of that agent has ended again.
+    await service.sendMessage(run.id, 'carry on');
+    await drain();
+    completeTurn(claude.starts[3]!, 'carrying on');
+    await drain();
+    expect(claude.starts).toHaveLength(5);
+    expect(claude.starts[4]!.input.prompt).toContain('"text":"the work, done"');
+    claude.starts[4]!.emit({ type: 'error', message: 'the process died' });
+    claude.starts[4]!.finish();
+    await drain();
+    expect(claude.starts).toHaveLength(5);
     expect(
       await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
     ).toMatchObject({ status: 'ok', result: { text: 'the work, done' } });
@@ -13236,6 +13280,44 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
       return { ...harness, run, eng, res: claude.starts[2]! };
     }
+
+    it('hands the next pool member the results earlier wakes of the call delivered', async () => {
+      const { claude, cursor, callBroker, run, eng, res } =
+        await engineerDelegating(true);
+      completeTurn(eng, 'Research is still running.');
+      await drain();
+      completeTurn(res, 'Use the red theme.');
+      await drain();
+      const first = claude.starts[3]!;
+      first.input.onPromptTaken!();
+      await callBroker.callAgent(run.id, engIn, {
+        title: 'fonts',
+        agent: 'res',
+        message: 'now the fonts',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(first, 'Asked for the fonts too.');
+      await drain();
+      completeTurn(claude.starts[4]!, 'Use the serif font.');
+      await drain();
+      const second = claude.starts[5]!;
+      expect(second.input.prompt).not.toContain('Use the red theme.');
+      second.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      second.finish();
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(cursor.starts[0]!.input.prompt).toContain('Use the serif font.');
+      expect(cursor.starts[0]!.input.prompt).toContain('Use the red theme.');
+      completeTurn(cursor.starts[0]!, 'Built it.');
+      await drain();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
 
     it('hands a held call to its next pool member when its wake hits a usage limit', async () => {
       const { claude, cursor, callBroker, run, eng, res } =

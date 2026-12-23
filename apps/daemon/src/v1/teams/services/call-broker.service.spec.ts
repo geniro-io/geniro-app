@@ -11531,6 +11531,34 @@ describe('CallBroker — a finished call’s result inside the wake', () => {
     });
   });
 
+  it('wakes again, once, for a result whose wake ended before its caller took it', async () => {
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'the report' }));
+    h.wakes[0]!.results!.returned();
+    expect(h.wakes).toHaveLength(1);
+
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(2);
+    expect(await h.wakes[1]!.results!.text).toContain('the report');
+    h.wakes[1]!.results!.returned();
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(2);
+    expect(await h.collect('call-1')).toMatchObject({ status: 'ok' });
+  });
+
+  it('leaves a result its caller took alone when that turn ends', async () => {
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'x'.repeat(40_000) }));
+    await h.wakes[0]!.results!.text;
+    h.wakes[0]!.results!.taken();
+    h.wakes[0]!.results!.returned();
+
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(1);
+  });
+
   it('collects nothing for a run stopped before its caller took the wake', async () => {
     let cancelled = false;
     const h = idleCaller();

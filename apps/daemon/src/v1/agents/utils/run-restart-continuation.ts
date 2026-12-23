@@ -47,7 +47,9 @@ export function readRestartContinuation(
     failedCalls: asArray(record?.failedCalls).flatMap(readFailedCall),
     monitors: asArray(record?.monitors).flatMap(readMonitor),
     commands: asArray(record?.commands).flatMap(readCommand),
-    ...owedReportsOf(asArray(record?.owedReports).flatMap(readTurn)),
+    ...owedReportsOf(
+      asArray(record?.owedReports).flatMap((id) => asString(id) ?? []),
+    ),
   };
   return isEmptyContinuation(continuation) ? null : continuation;
 }
@@ -74,15 +76,9 @@ export function isEmptyContinuation(
 }
 
 function owedReportsOf(
-  members: readonly RestartContinuationTurn[],
+  memberIds: readonly string[],
 ): Pick<RestartContinuation, 'owedReports'> {
-  return members.length === 0
-    ? {}
-    : {
-        owedReports: [
-          ...new Map(members.map((entry) => [entry.memberId, entry])).values(),
-        ],
-      };
+  return memberIds.length === 0 ? {} : { owedReports: [...new Set(memberIds)] };
 }
 
 /**

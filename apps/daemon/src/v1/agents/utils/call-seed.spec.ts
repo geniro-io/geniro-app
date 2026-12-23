@@ -501,13 +501,14 @@ describe('readCallSeed — an async call’s result', () => {
     expect(record).toMatchObject({ collected: true, reports: [] });
   });
 
+  const kept = (callId: string, text: string) => ({
+    status: 'ok',
+    result: { call_id: callId, agent: 'helper', text, later_report: true },
+  });
   const later = (callId: string, id: string) => ({
-    kind: 'await_collected',
-    payload: {
-      callId,
-      callerNodeId: 'orch',
-      laterReport: { id, text: `report ${id}` },
-    },
+    id,
+    kind: 'turn_complete',
+    payload: { callId, laterReport: kept(callId, id) },
   });
 
   it('keeps each later report until a row collects it, by name or with everything before it', () => {
@@ -542,28 +543,6 @@ describe('readCallSeed — an async call’s result', () => {
     expect(record!.reports).toMatchObject([{ id: 'call-1' }]);
   });
 
-  it('reads which reports the caller already knows of, on the result row or a row of their own', () => {
-    const row = result('call-2', 'async');
-    const [first, second] = readCallSeed([
-      started('call-1', 'async'),
-      result('call-1', 'async'),
-      later('call-1', 'r-1'),
-      {
-        kind: 'await_collected',
-        payload: { callId: 'call-1', callerNodeId: 'orch', told: ['call-1'] },
-      },
-      started('call-2', 'async'),
-      { ...row, payload: { ...row.payload, told: true } },
-    ]).records;
-
-    expect(first!.reports!.map((report) => report.told)).toEqual([
-      true,
-      undefined,
-    ]);
-    expect(first!.collected).toBeUndefined();
-    expect(second!.reports!.map((report) => report.told)).toEqual([true]);
-  });
-
   it('keeps the later report of a sync call, whose own result its caller already has', () => {
     const [record] = readCallSeed([
       started('call-1', 'sync'),
@@ -571,7 +550,9 @@ describe('readCallSeed — an async call’s result', () => {
       later('call-1', 'r-1'),
     ]).records;
 
-    expect(record!.reports).toEqual([{ id: 'r-1', text: 'report r-1' }]);
+    expect(record!.reports).toEqual([
+      { id: 'r-1', payload: kept('call-1', 'r-1') },
+    ]);
   });
 
   it('reads a later result row of the same call as uncollected again', () => {
@@ -593,6 +574,6 @@ describe('readCallSeed — an async call’s result', () => {
     ]);
 
     expect(seed.records).toHaveLength(1);
-    expect(seed.records[0]).not.toHaveProperty('asyncResult');
+    expect(seed.records[0]).not.toHaveProperty('reports');
   });
 });

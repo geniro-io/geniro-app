@@ -7,7 +7,7 @@ import {
 export function awaitAgentInstructions(): string {
   return (
     'Collect, inside your running turn, the result envelope of one of YOUR earlier async call_agent calls (or of a sync call that paused on a question). ' +
-    'A call that finishes after your turn has ended needs none of this: the message that starts you again carries its result, and only one that says it was cut is read whole here. ' +
+    'A call that finishes after your turn has ended needs none of this: the message that starts you again carries its result, and only one it says is too long is read here. ' +
     'Blocks until that callee finishes or the wait\'s window (timeout_ms) ends — or returns early with a {"status":"question"} envelope when that callee, or ANY other callee of yours, pauses to ask; ' +
     'check the envelope\'s call_id: when it names a different call, "still_running" names the call you were waiting on. ' +
     'Every call stays collectable after you answer via answer_agent. ' +

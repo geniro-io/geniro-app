@@ -203,6 +203,7 @@ import {
   CALL_RECORDS,
   callConversation,
   callNumber,
+  LATER_REPORT_KEY,
   readCallSeed,
 } from '../../agents/utils/call-seed';
 import { callStartedTitle } from '../../agents/utils/call-title';
@@ -2251,12 +2252,7 @@ export class TeamExecutorService
           prompt: await ownPrompt(memberId),
         })),
     );
-    const owedReports = [
-      ...new Set((record.owedReports ?? []).map((entry) => entry.memberId)),
-    ].filter(
-      (memberId) =>
-        !wakeIds.includes(memberId) && (message === null || memberId !== lead),
-    );
+    const owedReports = record.owedReports ?? [];
     const owedNews = (
       memberId: string,
       conversationId: string | null,
@@ -2334,7 +2330,7 @@ export class TeamExecutorService
         }
       }
       for (const memberId of owedReports) {
-        this.callBroker.drainIdleCaller(runId, callerKey(memberId, null));
+        this.callBroker.drainCaller(runId, callerKey(memberId, null));
       }
     };
     if (this.liveRuns.has(runId)) {
@@ -2344,14 +2340,15 @@ export class TeamExecutorService
       afterRegister();
       return { outcome: 'continued', item: null };
     }
-    const named = [
+    const named = new Set([
       ...(leadTurn && lead !== null ? [nameOf(lead)] : []),
       ...calls.map(({ call }) => call.callId),
-      ...[...wakes.map(({ memberId }) => memberId), ...owedReports].map(nameOf),
-    ];
+      ...wakes.map(({ memberId }) => nameOf(memberId)),
+      ...owedReports.map(nameOf),
+    ]);
     const continuing = {
       severity: 'info',
-      message: `${clause.charAt(0).toUpperCase()}${clause.slice(1)} — continuing ${named.join(', ') || 'the run'}.`,
+      message: `${clause.charAt(0).toUpperCase()}${clause.slice(1)} — continuing ${[...named].join(', ') || 'the run'}.`,
     };
     const leadNote = leadTurn && lead !== null ? await ownPrompt(lead) : null;
     try {
@@ -2890,6 +2887,10 @@ export class TeamExecutorService
     this.monitors?.stopRun(runId, 'thread-stop');
     this.cacheKeepAlive?.stopRun(runId);
     const cancelled = this.registry.cancel(runId);
+    if (this.shuttingDown && run.status === 'running') {
+      // The pass leaves its ending to the next boot, which must find a Stop.
+      await this.setRunStatus(em, runId, 'cancelled');
+    }
     if (!cancelled) {
       // No pass to cancel, yet a kept process can still be waiting for work it
       // detached to wake it.
@@ -6113,12 +6114,11 @@ export class TeamExecutorService
       owedReports: seed.records
         .filter(
           (call) =>
-            (call.reports ?? []).some((report) => report.told !== true) &&
+            (call.reports ?? []).length > 0 &&
             (call.callerConversationId ?? null) === null &&
-            !carded.has(call.callerMemberId) &&
-            !turns.has(call.callerMemberId),
+            !carded.has(call.callerMemberId),
         )
-        .map((call) => ({ memberId: call.callerMemberId })),
+        .map((call) => call.callerMemberId),
     });
     if (isEmptyContinuation(record)) {
       return null;
@@ -6589,11 +6589,11 @@ export class TeamExecutorService
      * (`follow_up_dropped`) has its `redeliver` run once that turn has ended
      * (`endConversationTurn`); one the turn ended without dropping, it took.
      * Registered even with nothing to redeliver, so a dropped tell is never
-     * read as the user's own message. `taken` runs for one it took.
+     * read as the user's own message.
      */
     const promptDeliveries = new Map<
       string,
-      { caller: string; redeliver?: () => void; taken?: () => boolean }
+      { caller: string; redeliver?: () => void }
     >();
     /** Dropped prompts' redeliveries, by the conversation whose turn ends. */
     const droppedPrompts = new Map<string, (() => void)[]>();
@@ -6605,23 +6605,6 @@ export class TeamExecutorService
         ...(droppedPrompts.get(caller) ?? []),
         redeliver,
       ]);
-    };
-    /**
-     * `caller`'s turn failed or was stopped: neither names every message its
-     * CLI still held queued, so results that joined it are delivered again
-     * rather than counted taken.
-     */
-    const redeliverJoinedResults = (caller: string): void => {
-      for (const [deliveryId, prompted] of promptDeliveries) {
-        if (
-          prompted.caller === caller &&
-          prompted.taken !== undefined &&
-          prompted.redeliver !== undefined
-        ) {
-          promptDeliveries.delete(deliveryId);
-          redeliverWhenEnded(caller, prompted.redeliver);
-        }
-      }
     };
     /**
      * A run follow-up's per-root delivery ids. One message reaches several
@@ -6938,7 +6921,6 @@ export class TeamExecutorService
       for (const [deliveryId, prompted] of promptDeliveries) {
         if (prompted.caller === caller) {
           promptDeliveries.delete(deliveryId);
-          prompted.taken?.();
         }
       }
       const dropped = droppedPrompts.get(caller) ?? [];
@@ -8708,22 +8690,14 @@ export class TeamExecutorService
         }
       };
       const trustedFolder = callContext?.trustedFolder ?? extras.trustedFolder;
-      const noteResultsTaken = (): void => {
-        if (extras.compaction) {
-          return;
+      const notePromptRead = (): void => {
+        if (!extras.compaction) {
+          this.callBroker.notePromptRead(runId, caller);
+          extras.onPromptTaken?.();
         }
-        if (callContext !== undefined) {
-          this.callBroker.confirmWakeResults(runId, callContext.callId);
-        }
-        extras.onPromptTaken?.();
       };
       const input: AgentTurnInput = {
-        onPromptTaken: noteResultsTaken,
-        onFollowUpTaken: (deliveryId) => {
-          if (promptDeliveries.get(deliveryId)?.taken?.() === true) {
-            promptDeliveries.delete(deliveryId);
-          }
-        },
+        onPromptTaken: notePromptRead,
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
         prompt: withCarriedContext(
@@ -8865,14 +8839,14 @@ export class TeamExecutorService
           this.callBroker.confirmWakingMessages(runId, callContext.callId);
         }
         // A kept process may still be ending work of its own as this turn
-        // opens, so its first words are no proof on a CLI that says itself
-        // when it took the prompt.
+        // opens: neither its words, on a CLI that says itself when it took the
+        // prompt, nor that work's ending is proof this prompt was read.
         if (
-          promptTaken &&
-          (event.type === 'turn_complete' ||
-            !adapter.getConfig().followUp.consumptionReported)
+          event.type === 'turn_complete'
+            ? event.answeredByContinuation !== true
+            : promptTaken && !adapter.getConfig().followUp.consumptionReported
         ) {
-          noteResultsTaken();
+          notePromptRead();
         }
         // Writing its reply: no longer in the gap between two waits.
         if (
@@ -8891,9 +8865,6 @@ export class TeamExecutorService
           arrived === 'cancelled';
         if (ended) {
           outcome = arrived;
-        }
-        if (arrived === 'completed' && !extras.compaction) {
-          this.callBroker.noteTurnCompleted(runId, caller);
         }
         // A lead whose turn is HELD has finished its reply and
         // waits only on its background sub-agents; a message delivered into it
@@ -8920,12 +8891,6 @@ export class TeamExecutorService
         enqueue(async () => {
           if (ended) {
             announceCompacting(false);
-          }
-          if (
-            (arrived === 'failed' || arrived === 'cancelled') &&
-            !extras.compaction
-          ) {
-            redeliverJoinedResults(caller);
           }
           if (ended && callContext === undefined) {
             // On the chain, so a drop this turn reported ahead of its terminal
@@ -10016,7 +9981,11 @@ export class TeamExecutorService
           if (ownsLivePlane && endsReasoningStretch(event)) {
             this.partials.endThinking(runId, ownerKey, node.id);
           }
-          await persistItem(node.id, mapped.kind, mapped.role, {
+          const later =
+            callId !== null && ownsLivePlane && report !== ''
+              ? this.callBroker.noteLateReport(runId, callId, report)
+              : null;
+          const row = await persistItem(node.id, mapped.kind, mapped.role, {
             ...mapped.payload,
             ...(ownsLivePlane
               ? this.partials.thoughtFields(
@@ -10030,6 +9999,7 @@ export class TeamExecutorService
             ...(callId ? { callId } : {}),
             ...usageOwner(mapped.kind),
             ...turnStamp(mapped.kind, callId),
+            ...(later === null ? {} : { [LATER_REPORT_KEY]: later }),
           });
           if (callId !== null && ownsLivePlane) {
             noteCalleeWork(callId, node, event);
@@ -10079,8 +10049,8 @@ export class TeamExecutorService
           // A call that has settled took an earlier answer as its result: this
           // one reaches its caller too. Before the restore below lets go of
           // the run, so a wake it starts is counted first.
-          if (callId !== null && ownsLivePlane && report !== '') {
-            this.callBroker.noteLateReport(runId, callId, report);
+          if (callId !== null && later !== null) {
+            this.callBroker.deliverLateReport(runId, callId, row.id, later);
           }
           // AFTER the terminal row, which is the continuation ENDING: the badge
           // goes back to whatever this stretch took it from.
@@ -10851,29 +10821,24 @@ export class TeamExecutorService
       node: TeamMember,
       turn: NodeTurnResult,
     ): void => {
-      const resetsAt = ownTurnResetOf(node, turn);
-      if (resetsAt !== null) {
-        this.callBroker.promiseOwnTurnReset(
-          runId,
-          node.id,
-          node.name ?? node.id,
-          resetsAt,
-        );
-      }
-    };
-
-    /** When the limit that ended the lead's own `turn` resets, or null for any other ending. */
-    const ownTurnResetOf = (
-      node: TeamMember,
-      turn: NodeTurnResult,
-    ): string | null => {
       if (turn.outcome !== 'failed' || !leadIds.has(node.id)) {
-        return null;
+        return;
       }
       const failure = readCalleeFailure(turn.error, (message) =>
         this.adapterFor(node.agent).failureFrom(message),
       );
-      return failure.failureClass === 'rate_limited' ? failure.resetsAt : null;
+      if (
+        failure.failureClass !== 'rate_limited' ||
+        failure.resetsAt === null
+      ) {
+        return;
+      }
+      this.callBroker.promiseOwnTurnReset(
+        runId,
+        node.id,
+        node.name ?? node.id,
+        failure.resetsAt,
+      );
     };
 
     /** One member turn keeps its pass slot and caller identity across attempts. */
@@ -12475,7 +12440,7 @@ export class TeamExecutorService
           const recordSwept = releaseNodeTurn(node.id)
             ? sweepApprovals(node.id)
             : retireCards();
-          results?.returned(ownTurnResetOf(node, settledTurn) === null);
+          results?.returned();
           endConversationTurn(node.id);
           await recordSwept();
           continuationHandles.delete(node.id);
@@ -12486,22 +12451,20 @@ export class TeamExecutorService
             failedMembers.delete(node.id);
           }
           try {
-            if (outcome === 'completed' || !leftForBoot()) {
-              await this.nodeStateDao.setStatus(
-                runId,
-                node.id,
-                {
-                  status: outcome,
-                  endedAt: Date.now(),
-                  error: outcome === 'failed' ? 'member turn failed' : null,
-                },
-                em,
-              );
-              await persistItem(node.id, 'status', null, {
-                nodeId: node.id,
+            await this.nodeStateDao.setStatus(
+              runId,
+              node.id,
+              {
                 status: outcome,
-              });
-            }
+                endedAt: Date.now(),
+                error: outcome === 'failed' ? 'member turn failed' : null,
+              },
+              em,
+            );
+            await persistItem(node.id, 'status', null, {
+              nodeId: node.id,
+              status: outcome,
+            });
             promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
@@ -13405,6 +13368,10 @@ export class TeamExecutorService
               // A turn that drops it — or is already ending and refuses it —
               // has it woken for again once that turn has ended.
               onBusy: (rewake) => {
+                if (results !== undefined) {
+                  results.busy();
+                  return;
+                }
                 const deliveryId = randomUUID();
                 if (
                   conversationHandle(caller)?.sendUserMessage({
@@ -13416,7 +13383,6 @@ export class TeamExecutorService
                   promptDeliveries.set(deliveryId, {
                     caller,
                     redeliver: rewake,
-                    ...(results === undefined ? {} : { taken: results.taken }),
                   });
                 } else {
                   redeliverWhenEnded(caller, rewake);

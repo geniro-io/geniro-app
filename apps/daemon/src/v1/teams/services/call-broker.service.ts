@@ -188,8 +188,7 @@ const USER_MESSAGE_NOTE =
 
 /** What a wait on a report that rides a message of geniro's is answered with. */
 const IN_MESSAGE_NOTE =
-  'Its result is in a message geniro has sent you, delivered right after this one unless you already have it: read it there. ' +
-  'If that message fails to reach you, geniro sends the result again.';
+  'It has finished, and its result comes to you in a message from geniro: read it there if you have it, else go on with other work or end your turn. Do not wait for it here.';
 
 /** What a caller released by {@link STOPPING} is told to do next. */
 const DAEMON_STOPPING_NOTE =
@@ -225,21 +224,16 @@ interface CallReport {
    * ended before its caller took it ({@link WakeResults.returned}).
    */
   told: boolean;
-  /**
-   * A wake carrying the whole of it is out: until that is taken or returned,
-   * nothing else hands the report over.
-   */
+  /** A wake that starts a turn carries it: nothing else hands it over until that ended. */
   inFlight: boolean;
   /** How the call ended, once its callee settled — what the caller's card of it shows. */
   outcome?: CallSettleOutcome;
-  /** The callee's report from after the call returned (`CallBroker.noteLateReport`). */
-  later?: true;
 }
 
 /**
  * Wakes in a row that ended before their conversation took the results they
  * carried: at this many geniro starts it for them no more until a turn of it
- * completes, so two failures never wake each other without end.
+ * reads its prompt, so two failures never wake each other without end.
  */
 const UNREAD_WAKES_MAX = 2;
 
@@ -2221,7 +2215,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         ) {
           return final;
         }
-        const [own] = pendingReportsOf(state, callId);
+        const owed = pendingReportsOf(state, callId);
         state.capability.persistItem(callerMemberId, 'call_result', null, {
           callId,
           callerNodeId: callerMemberId,
@@ -2239,25 +2233,18 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           ...(untrustedFolder !== null && final.status === 'error'
             ? { untrustedFolder }
             : {}),
-          ...(mode !== 'async' && own !== undefined
-            ? { collectable: true }
-            : {}),
-          ...(own?.told === true && !own.inFlight ? { told: true } : {}),
+          ...(mode !== 'async' && owed.length > 0 ? { collectable: true } : {}),
           ...final,
         } satisfies CallResultPayload);
         const ownReason = call.ownCancelReason;
-        if (
-          ownReason !== null &&
-          final.status !== 'ok' &&
-          pendingReportsOf(state, callId).length > 0
-        ) {
+        if (ownReason !== null && final.status !== 'ok' && owed.length > 0) {
           state.ownCancellations.set(callId, {
             owner: caller,
             calleeId: callee.id,
             reason: ownReason,
             reported: false,
           });
-          this.markCollected(state, caller, pendingReportsOf(state, callId));
+          this.markCollected(state, caller, owed);
         }
         // The conversation that made this call may be HELD waiting for it —
         // and only now, with it gone from `activeCalls`, can that wait see it
@@ -2581,8 +2568,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The answer to a wait on a report that rides a message geniro has already
-   * sent `caller` — of `callId`, or of any of its calls — or null.
+   * The answer to a wait on a report a wake of `caller` carries — of
+   * `callId`, or of any of its calls — or null.
    */
   private inMessageAnswer(
     state: RunCallState,
@@ -2598,9 +2585,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return report === undefined
       ? null
       : {
-          status: 'already_collected',
+          status: 'pending',
           call_id: report.callId,
-          can_receive_new: true,
+          agent: report.calleeId,
           note: IN_MESSAGE_NOTE,
         };
   }
@@ -2790,9 +2777,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   ): void {
     for (const report of reports) {
       state.pendingReports.delete(report);
+      state.collectedCalls.add(report.callId);
     }
     for (const [callId, taken] of byCall(reports)) {
-      state.collectedCalls.add(callId);
       state.capability.persistItem(
         callerNodeOf(caller),
         'await_collected',
@@ -2800,9 +2787,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         {
           callId,
           callerNodeId: callerNodeOf(caller),
-          ...(pendingReportsOf(state, callId).length === 0
-            ? {}
-            : { reports: taken.map((report) => report.id) }),
+          reports: taken.map((report) => report.id),
         } satisfies AwaitCollectedPayload,
       );
     }
@@ -3571,12 +3556,17 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
-  /** The CLI of `callId`'s callee took its wake prompt: the results in it are collected. */
-  confirmWakeResults(runId: string, callId: string): void {
-    const call = this.runs.get(runId)?.activeCalls.get(callId);
-    if (call?.wakingResults?.taken() === true) {
+  /**
+   * A turn of `caller`'s conversation read its prompt: the results in a wake of
+   * the call it answers are collected, and it can be woken for others again.
+   */
+  notePromptRead(runId: string, caller: string): void {
+    const state = this.runs.get(runId);
+    const call = state && callInConversation(state, caller);
+    if (call?.failReason === null && call.wakingResults?.taken() === true) {
       call.wakingResults = null;
     }
+    state?.unreadWakes.delete(caller);
   }
 
   /**
@@ -4123,13 +4113,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     this.drainWhenFree(runId, state, caller);
   }
 
-  /** Wake a caller no turn of which runs for what its calls owe it, as after a restart. */
-  drainIdleCaller(runId: string, caller: string): void {
-    if (this.runs.get(runId)?.capability.isNodeLive(caller) === false) {
-      this.drainCaller(runId, caller);
-    }
-  }
-
   /**
    * The drain itself, once the conversation has no call on it — run now, or
    * as soon as the call that holds it has settled.
@@ -4270,45 +4253,55 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * call's is. An earlier report nothing has handed over yet goes with it as
    * `earlier_text`; one a wake already carries does not.
    *
-   * Called by the executor BEFORE the stretch stops holding the run open, for
-   * the reason {@link noteCalleeSettling} is. On a call still open the report
-   * waits in {@link stretchReportOf} for the call to settle.
+   * Answers the report's envelope for the executor to keep on the row that ends
+   * the stretch, so neither is ever stored without the other, and to hand to
+   * {@link deliverLateReport} BEFORE the stretch stops holding the run open, for
+   * the reason {@link noteCalleeSettling} is. Null when nobody is owed it; on a
+   * call still open it waits in {@link stretchReportOf} for the call to settle.
    */
-  noteLateReport(runId: string, callId: string, text: string): void {
+  noteLateReport(
+    runId: string,
+    callId: string,
+    text: string,
+  ): CallEnvelope | null {
     const state = this.runs.get(runId);
     const open = state?.activeCalls.get(callId);
-    if (open !== undefined) {
-      if (open.turnEnded) {
-        open.stretchReport = text;
-      }
-      return;
+    if (open?.turnEnded === true) {
+      open.stretchReport = text;
     }
     const thread = state?.threads.get(callId);
-    if (
-      !state ||
-      !thread ||
+    return open !== undefined ||
+      thread === undefined ||
       thread.mode === 'fire_and_forget' ||
-      state.ownCancellations.has(callId)
-    ) {
+      state?.ownCancellations.has(callId) === true
+      ? null
+      : {
+          status: 'ok',
+          result: {
+            call_id: callId,
+            agent: thread.calleeId,
+            text,
+            later_report: true,
+            note: laterReportNote(thread.calleeId, callId),
+          } satisfies CallSettledResult,
+        };
+  }
+
+  /** Hand over the report {@link noteLateReport} answered, once row `id` keeps it. */
+  deliverLateReport(
+    runId: string,
+    callId: string,
+    id: string,
+    envelope: CallEnvelope,
+  ): void {
+    const state = this.runs.get(runId);
+    const thread = state?.threads.get(callId);
+    if (!state || !thread) {
       return;
     }
     const { owner, calleeId } = thread;
-    const report = laterReport({
-      id: randomUUID(),
-      callId,
-      owner,
-      calleeId,
-      text,
-    });
+    const report = settledReport({ id, callId, owner, calleeId }, envelope);
     state.pendingReports.add(report);
-    const conversation = callerConversationOf(owner);
-    // Ahead of any wake for it, so a restart finds the report.
-    state.capability.persistItem(callerNodeOf(owner), 'await_collected', null, {
-      callId,
-      callerNodeId: callerNodeOf(owner),
-      ...(conversation === null ? {} : { callerConversationId: conversation }),
-      laterReport: { id: report.id, text },
-    } satisfies AwaitCollectedPayload);
     for (const resume of state.laterReportWaiters.get(callId) ?? []) {
       resume();
     }
@@ -4967,7 +4960,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         this.unreadLine(state, owner),
         this.stillOpenOf(state, owner, [...questions, ...results]),
       ),
-      this.wakeResults(state, owner, finished),
+      this.wakeResults(state, owner, asked, finished),
     );
     if (started === null) {
       return false;
@@ -4986,104 +4979,79 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The results of `finished` as a wake of `owner` carries them, or null when
-   * it finished none. Taken, each that went whole is collected; one that was
-   * cut is `await_agent`'s to hand over from the moment that is known.
+   * What a wake of `owner` carries of `finished`, or null when that is nothing.
+   * One too long for the message is left to `await_agent`.
    */
   private wakeResults(
     state: RunCallState,
     owner: string,
+    asked: readonly WakeAsked[],
     finished: readonly WakeFinished[],
   ): WakeResults | null {
     if (finished.length === 0) {
       return null;
     }
     const handed = finished.flatMap(({ reports }) => reports);
-    let whole = handed;
     let took = false;
-    const text = Promise.all(
-      finished.map(async ({ callId, callee, reports }) => ({
-        callId,
-        callee,
-        envelope: withCallId(await envelopeOf(reports), callId),
-      })),
-    ).then((results) => {
-      const laid = wakeResultsText(results);
-      whole = handed.filter(({ callId }) => !laid.cut.has(callId));
-      for (const report of handed.filter(({ callId }) =>
-        laid.cut.has(callId),
-      )) {
+    const giveBack = (): void => {
+      for (const report of handed) {
         report.inFlight = false;
+        report.told = false;
       }
-      return laid.text;
-    });
+    };
     return {
-      text,
+      text: Promise.all(
+        finished.map(async ({ callId, callee, reports }) => ({
+          callId,
+          callee,
+          envelope: withCallId(await envelopeOf(reports), callId),
+        })),
+      ).then((results) => {
+        const { text, left } = wakeResultsText(results);
+        for (const report of handed.filter(({ callId }) => left.has(callId))) {
+          report.inFlight = false;
+        }
+        return text;
+      }),
       taken: () => {
         const current = this.runs.get(state.runId);
-        if (took) {
-          return true;
-        }
-        if (current === undefined || current.capability.isCancelled()) {
-          return false;
+        if (took || !current || current.capability.isCancelled()) {
+          return took;
         }
         took = true;
-        current.unreadWakes.delete(owner);
-        this.markCollected(current, owner, whole);
-        this.keepTold(
+        this.markCollected(
           current,
           owner,
-          handed.filter(
-            (report) =>
-              !whole.includes(report) && current.pendingReports.has(report),
-          ),
+          handed.filter((report) => report.inFlight),
         );
         return true;
       },
-      returned: (retry = true) => {
+      returned: () => {
         if (took) {
           return;
         }
-        for (const report of handed) {
-          report.inFlight = false;
-          report.told = false;
-        }
-        const current = this.runs.get(state.runId);
+        giveBack();
         // A callee's own caller hears that the call failed and decides: the
-        // results wait for the next turn that conversation completes.
-        current?.unreadWakes.set(
+        // results wait for the next turn of that conversation.
+        const unread = this.runs.get(state.runId)?.unreadWakes;
+        unread?.set(
           owner,
-          retry && callerConversationOf(owner) === null
-            ? (current.unreadWakes.get(owner) ?? 0) + 1
+          callerConversationOf(owner) === null
+            ? (unread.get(owner) ?? 0) + 1
             : UNREAD_WAKES_MAX,
         );
       },
+      busy: () => {
+        giveBack();
+        for (const { callId } of asked) {
+          const parked = state.activeCalls.get(callId)?.parked;
+          if (parked) {
+            parked.ownerTold = false;
+          }
+        }
+        state.capability.tellLiveNode(owner, wakePrompt(asked, finished, true));
+      },
     };
-  }
-
-  /** Keep, past a restart, that `owner` knows of reports it has yet to read whole. */
-  private keepTold(
-    state: RunCallState,
-    owner: string,
-    reports: readonly CallReport[],
-  ): void {
-    for (const [callId, told] of byCall(reports)) {
-      state.capability.persistItem(
-        callerNodeOf(owner),
-        'await_collected',
-        null,
-        {
-          callId,
-          callerNodeId: callerNodeOf(owner),
-          told: told.map((report) => report.id),
-        } satisfies AwaitCollectedPayload,
-      );
-    }
-  }
-
-  /** `caller`'s conversation completed a turn: it can be woken for its results again. */
-  noteTurnCompleted(runId: string, caller: string): void {
-    this.runs.get(runId)?.unreadWakes.delete(caller);
   }
 
   /** `owner`'s calls still running that a wake about `told` does not name. */
@@ -5138,7 +5106,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
               callee: this.calleeName(state, owner, newest.calleeId),
               calleeNodeId: newest.calleeId,
               outcome: newest.outcome ?? null,
-              ...(newest.later === true ? { later: true } : {}),
+              ...(newest.id === callId ? {} : { later: true }),
               reports,
             },
           ];
@@ -5322,7 +5290,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     this.markTold(runId, state, key, asked, finished, callId);
-    const results = this.wakeResults(state, key, finished);
+    const results = this.wakeResults(state, key, asked, finished);
     call.wakingResults = results;
     this.releaseHold(
       state,
@@ -7449,35 +7417,23 @@ async function envelopeOf(
       };
 }
 
-/** What a callee reported by itself after its call had returned. */
-function laterReport({
-  id,
-  callId,
-  owner,
-  calleeId,
-  text,
-}: Pick<CallReport, 'id' | 'callId' | 'owner' | 'calleeId'> & {
-  text: string;
-}): CallReport {
+/** A report of a call that has ended, as nobody has been told of it yet. */
+function settledReport(
+  of: Pick<CallReport, 'id' | 'callId' | 'owner' | 'calleeId'>,
+  envelope: CallEnvelope,
+): CallReport {
   return {
-    id,
-    callId,
-    owner,
-    calleeId,
-    settled: Promise.resolve({
-      status: 'ok',
-      result: {
-        call_id: callId,
-        agent: calleeId,
-        text,
-        later_report: true,
-        note: laterReportNote(calleeId, callId),
-      } satisfies CallSettledResult,
-    }),
+    ...of,
+    settled: Promise.resolve(envelope),
     told: false,
     inFlight: false,
-    outcome: { status: 'completed', result: cappedRowText(text) },
-    later: true,
+    outcome:
+      envelope.status === 'ok'
+        ? {
+            status: 'completed',
+            result: cappedRowText(answersOf(envelope.result) ?? ''),
+          }
+        : { status: 'failed', result: null },
   };
 }
 
@@ -7562,7 +7518,6 @@ const RESULT_ROW_KEYS: Record<
   contextWindowTokens: true,
   untrustedFolder: true,
   collectable: true,
-  told: true,
 };
 
 /** The envelope a `call_result` row stored, or null for a row that holds none. */
@@ -7580,44 +7535,19 @@ function storedEnvelope(payload: Record<string, unknown>): CallEnvelope | null {
 
 /**
  * The reports an earlier daemon left uncollected, collectable again — and
- * untold unless a row says the caller knows of them.
+ * untold, since no row records whether that daemon got to wake the caller.
  */
 function restoredReports(records: readonly CallSeedRecord[]): Set<CallReport> {
   const restored = new Set<CallReport>();
-  for (const record of records) {
-    const of = {
-      callId: record.callId,
-      owner: callerKey(
-        record.callerMemberId,
-        record.callerConversationId ?? null,
-      ),
-      calleeId: record.calleeMemberId,
-    };
-    for (const report of record.reports ?? []) {
-      const told = report.told === true;
-      if ('text' in report) {
-        restored.add({
-          ...laterReport({ ...of, id: report.id, text: report.text }),
-          told,
-        });
-        continue;
-      }
-      const envelope = storedEnvelope(report.payload);
+  for (const { callId, calleeMemberId: calleeId, ...record } of records) {
+    const owner = callerKey(
+      record.callerMemberId,
+      record.callerConversationId ?? null,
+    );
+    for (const { id, payload } of record.reports ?? []) {
+      const envelope = storedEnvelope(payload);
       if (envelope !== null) {
-        restored.add({
-          ...of,
-          id: report.id,
-          settled: Promise.resolve(envelope),
-          told,
-          inFlight: false,
-          outcome:
-            envelope.status === 'ok'
-              ? {
-                  status: 'completed',
-                  result: cappedRowText(answersOf(envelope.result) ?? ''),
-                }
-              : { status: 'failed', result: null },
-        });
+        restored.add(settledReport({ id, callId, owner, calleeId }, envelope));
       }
     }
   }

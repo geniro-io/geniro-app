@@ -59,7 +59,7 @@ describe('the members owed a report', () => {
     calls: [],
     failedCalls: [],
     monitors: [],
-    owedReports: memberIds.map((memberId) => ({ memberId })),
+    owedReports: memberIds,
   });
 
   it('keep a record alone, are read back whole, and join another record’s once each', () => {

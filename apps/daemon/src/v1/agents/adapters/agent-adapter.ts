@@ -3506,7 +3506,6 @@ export abstract class AgentAdapter {
             this.getConfig().followUp.consumptionReported,
           promptText: opening.prompt,
           onPromptTaken: turnInput.onPromptTaken,
-          onFollowUpTaken: turnInput.onFollowUpTaken,
           // A driver that owns the channel wins over the adapter's payload
           // builder — the two are alternatives, not a pair, and `sendUserMessage`
           // consults this one first. Bound only when the driver defines it, so

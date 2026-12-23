@@ -85,8 +85,8 @@ export type NodeStatus = z.infer<typeof NodeStatusSchema>;
  *
  * The call kinds: `call_started` (a caller invoked call_agent — attributed to
  * the CALLER member), `call_result` (the call's envelope settled — also the
- * caller's), and `await_collected` (a call's report was collected, or, with
- * `laterReport`, is kept until it is). The callee's own turn streams as regular items under the
+ * caller's), and `await_collected` (an async result was picked up via
+ * await_agent). The callee's own turn streams as regular items under the
  * callee's member id. `call_question` (a call-initiated callee raised
  * AskUserQuestion — parked, awaiting the caller) and `call_answer` (how it
  * resolved: answered via answer_agent, TTL timeout, or orphaned by the caller

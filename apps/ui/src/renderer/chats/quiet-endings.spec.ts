@@ -121,20 +121,6 @@ describe('withQuietEndings', () => {
     expect(withQuietEndings(rows)).toBe(rows);
   });
 
-  it.each([
-    { laterReport: { id: 'r-1', text: 'done after all' } },
-    { told: ['call-2'] },
-  ])('still adds one for a failure nobody collected yet, beside %j', (kept) => {
-    const laid = withQuietEndings([
-      ended('CALLEE_FAILED[crashed]: claude exited with code 1'),
-      row('await_collected', { callId: 'call-2', ...kept }),
-    ]);
-
-    expect(laid.filter((entry) => entry.id.endsWith(':ending'))).toHaveLength(
-      1,
-    );
-  });
-
   it('still adds one for a stop, which the caller’s own cancel_agent counts as collecting', () => {
     const laid = withQuietEndings([
       ended(STOPPED),

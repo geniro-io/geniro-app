@@ -200,8 +200,6 @@ export interface CliTurnOptions {
   promptText?: string;
   /** Runs once, when that echo arrives. */
   onPromptTaken?: () => void;
-  /** Runs when the echo of a follow-up written into this turn arrives. */
-  onFollowUpTaken?: (deliveryId: string) => void;
   /**
    * Encode a mid-turn approval-mode change as the stdin line the CLI expects.
    * Undefined = THIS turn cannot be re-moded, and `setApprovalMode` is a no-op
@@ -3561,10 +3559,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         (followUp) => followUp.text === event.text,
       );
       if (index !== -1) {
-        const [taken] = turn.unconsumedFollowUps.splice(index, 1);
-        if (taken!.deliveryId !== null) {
-          turn.options.onFollowUpTaken?.(taken!.deliveryId);
-        }
+        turn.unconsumedFollowUps.splice(index, 1);
         armSilenceDeadline(turn);
       }
       return;

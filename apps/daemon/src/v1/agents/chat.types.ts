@@ -10484,11 +10484,8 @@ export interface RestartContinuation {
   monitors: RestartContinuationMonitor[];
   /** Background commands the stop ended, told to their owner in its continuation. */
   commands: RestartContinuationCommand[];
-  /**
-   * Members whose own conversation calls still owe a report they have not
-   * read, woken for it. Absent when there is none.
-   */
-  owedReports?: RestartContinuationTurn[];
+  /** Members to wake for a report a call of theirs still owes them; absent when none. */
+  owedReports?: string[];
 }
 
 export interface RestartContinuationTurn {
@@ -11481,31 +11478,21 @@ export interface CallSeedRecord {
   collected?: true;
 }
 
-/**
- * One uncollected report of a call: its own result, as its `call_result` row
- * holds it, or the text of a later one ({@link AwaitCollectedPayload}).
- */
-export type CallSeedReport = {
+/** One uncollected report of a call, its envelope among the keys of `payload`. */
+export interface CallSeedReport {
+  /** The call's id for its own result, the row's for a later one. */
   id: string;
-  /** Its caller already knows of it, so nothing wakes it for the report again. */
-  told?: true;
-} & ({ payload: Record<string, unknown> } | { text: string });
+  payload: Record<string, unknown>;
+}
 
 /**
- * An `await_collected` row: `callId`'s caller took what the call owed it —
- * the `reports` named (the call's id is its own result), else all of it so far.
- * With `laterReport` or `told` nothing was taken: the row keeps what the callee
- * reported after the call had returned, or says the caller knows of the reports
- * named and has yet to read them whole.
+ * An `await_collected` row: which of `callId`'s reports ({@link CallSeedReport})
+ * its caller collected — all of them so far on an older row that names none.
  */
 export interface AwaitCollectedPayload {
   callId: string;
   callerNodeId: string;
-  /** As on {@link CallStartedPayload}. */
-  callerConversationId?: string;
   reports?: string[];
-  laterReport?: { id: string; text: string };
-  told?: string[];
 }
 
 /**
@@ -11638,8 +11625,6 @@ export interface CallResultPayload {
   untrustedFolder?: UntrustedFolder;
   /** A sync call whose wait ended before it did: its result waits for `await_agent` or a wake. */
   collectable?: true;
-  /** The caller had its chance at the call: nothing wakes it for this result. */
-  told?: true;
 }
 
 /**

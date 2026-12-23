@@ -182,14 +182,6 @@ function payloadPath<T = string | null>(
   return eb.fn<T>('json_extract', [eb.ref('payload'), eb.val(path)]);
 }
 
-/** An `await_collected` row that keeps a later report (`AwaitCollectedPayload`). */
-function keepsLaterReport(eb: ExpressionBuilder<ChatTextDatabase, 'items'>) {
-  return eb.and([
-    eb('kind', '=', 'await_collected'),
-    eb(payloadPath(eb, '$.laterReport.id'), 'is not', null),
-  ]);
-}
-
 /** A row's `insideTurn` stamp read as 0 or 1 — absent reads as 0. */
 function insideTurnOf(eb: ExpressionBuilder<ChatTextDatabase, 'items'>) {
   return eb.fn<number>('coalesce', [
@@ -584,10 +576,7 @@ export class ItemDao extends BaseDao<Item> {
             ]),
             eb.and([
               eb('member_id', '=', memberId),
-              eb.or([
-                eb('kind', 'in', ['call_started', 'call_result']),
-                keepsLaterReport(eb),
-              ]),
+              eb('kind', 'in', ['call_started', 'call_result']),
               eb(payloadPath(eb, '$.callerConversationId'), 'is', null),
             ]),
             eb.and([
@@ -2801,11 +2790,10 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
-   * The start, settle and later-report rows of these calls — a conversation's
-   * own calls, read by id rather than over every call the run made. A start and
-   * a later report sit in their caller's flow (`inCall` names no call of
-   * theirs), so they are matched on their payload, among the run's few rows of
-   * those kinds.
+   * The start and settle rows of these calls — a conversation's own calls, read
+   * by id rather than over every call the run made. A start sits in its
+   * caller's flow (`inCall` names no call of its own), so it is matched on its
+   * payload, among the run's few rows of that kind.
    */
   async callRowsOf(
     runId: string,
@@ -2823,10 +2811,7 @@ export class ItemDao extends BaseDao<Item> {
         .selectFrom('items')
         .select('id')
         .where('run_id', '=', runId)
-        .where('kind', 'in', ['call_started', 'await_collected'])
-        .where((eb) =>
-          eb.or([eb('kind', '=', 'call_started'), keepsLaterReport(eb)]),
-        )
+        .where('kind', '=', 'call_started')
         .where('deleted_at', 'is', null)
         .where((eb) => payloadRef(eb, 'call_id', stamped), 'in', [...callIds])
         .execute()

@@ -1987,20 +1987,18 @@ export type CallHoldRelease =
   | { kind: 'cancelled' };
 
 /**
- * The finished calls' results a wake hands over, said after its prompt.
- * `text` is a promise because a call wakes its caller as it settles, before its
- * envelope is made; it never waits on the write chain and never rejects.
- * `taken` runs once the woken CLI showed it took the message: until then the
- * wake alone holds them (one that was cut, `await_agent` too). `returned` runs
- * when the wake ended without that, before the turn end that drains the owner:
- * they are owed again, and that drain wakes it for them once more — not with
- * `retry` false, for an owner something else continues later.
+ * The finished calls' results a wake that STARTS a turn hands over, said after
+ * its prompt; until one of the three below runs, nothing else hands them over.
  */
 export interface WakeResults {
+  /** A promise: a call wakes its caller as it settles, before its envelope is made. Never waits on the write chain, never rejects. */
   text: Promise<string>;
-  /** False when the run is stopping, which leaves nothing taken. */
+  /** The CLI took the message. False when the run is stopping, which leaves nothing taken. */
   taken: () => boolean;
-  returned: (retry?: boolean) => void;
+  /** The wake ended untaken, before the turn end that drains the owner and so wakes it again. */
+  returned: () => void;
+  /** The conversation turned out to be working: it is told in short, and collects with `await_agent`. */
+  busy: () => void;
 }
 
 /** One pool member a call can run under: its 1-based number, resolved. */
@@ -2230,8 +2228,6 @@ export type CallEnvelope =
       status: 'already_collected';
       call_id: string;
       can_receive_new: true;
-      /** Where the report is, when a message of geniro's carries it. */
-      note?: string;
     }
   | {
       /** The callee's turn is open and has produced nothing for too long. */

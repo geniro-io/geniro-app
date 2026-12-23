@@ -21,6 +21,16 @@ const BRIEF =
   'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd). Репо /Users/x/geniro-app.';
 
 describe('itemToWire', () => {
+  it('leaves out the copy of a later report the daemon keeps on the row that ends it', () => {
+    const wire = itemToWire(
+      row('turn_complete', {
+        callId: 'call-1',
+        laterReport: { status: 'ok', result: { text: 'the full report' } },
+      }),
+    );
+    expect(wire.payload).toEqual({ callId: 'call-1' });
+  });
+
   it('serves a call written from its brief with the title the brief gives now', () => {
     const wire = itemToWire(
       row('call_started', {

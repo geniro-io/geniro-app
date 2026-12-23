@@ -3597,7 +3597,7 @@ describe('TeamExecutorService', () => {
     expect(claude.starts[1]!.input.prompt).toBe('the callee result is ready');
   });
 
-  it('hands results to a turn that took the conversation first, counted taken when it ends without dropping them', async () => {
+  it('sends no results into a turn that took the conversation first, and has it told in short', async () => {
     const { service, claude, callBroker } = setup();
     const register = vi.spyOn(callBroker, 'registerRun');
     await service.startRun({
@@ -3607,129 +3607,22 @@ describe('TeamExecutorService', () => {
       prompt: 'go',
     });
     await drain();
-    const capability = register.mock.calls.at(-1)![1];
-    const dropped = vi.fn();
-    const taken = vi.fn();
-    const returned = vi.fn();
-    const turn = claude.starts[0]!;
-    capability.wakeNode('a', 'call-1 is done', {
+    const results = {
       text: Promise.resolve('REPORT ONE'),
-      taken: dropped,
-      returned,
-    });
-    capability.wakeNode('a', 'call-2 is done', {
-      text: Promise.resolve('REPORT TWO'),
-      taken,
-      returned,
-    });
-    await drain();
-    const sent = turn.sendUserMessage.mock.calls.map(
-      ([message]) => message as { text: string; deliveryId: string },
-    );
-    expect(sent.map((message) => message.text)).toEqual([
-      'call-1 is done\n\nREPORT ONE',
-      'call-2 is done\n\nREPORT TWO',
-    ]);
-    turn.emit({ type: 'text', text: 'still on the first task' });
-    await drain();
-    expect(taken).not.toHaveBeenCalled();
-
-    turn.emit({
-      type: 'follow_up_dropped',
-      deliveryIds: [sent[0]!.deliveryId],
-    });
-    completeTurn(turn, 'done');
-    await drain();
-
-    expect(taken).toHaveBeenCalledTimes(1);
-    expect(dropped).not.toHaveBeenCalled();
-    expect(claude.starts[1]!.input.prompt).toBe('call-1 is done\n\nREPORT ONE');
-    claude.starts[1]!.input.onPromptTaken!();
-    expect(dropped).toHaveBeenCalled();
-  });
-
-  it('counts results that joined a turn taken once the CLI echoes them, so a failure after that delivers nothing again', async () => {
-    const { service, claude, callBroker } = setup();
-    const register = vi.spyOn(callBroker, 'registerRun');
-    await service.startRun({
-      slug: 'calls',
-      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    const taken = vi.fn(() => true);
-    register.mock.calls.at(-1)![1].wakeNode('a', 'call-1 is done', {
-      text: Promise.resolve('REPORT ONE'),
-      taken,
+      taken: vi.fn(() => true),
       returned: vi.fn(),
-    });
+      busy: vi.fn(),
+    };
+    register.mock.calls.at(-1)![1].wakeNode('a', 'call-1 is done', results);
     await drain();
-    const turn = claude.starts[0]!;
-    const [{ deliveryId }] = turn.sendUserMessage.mock.calls[0]!;
-    turn.input.onFollowUpTaken!(deliveryId);
-    expect(taken).toHaveBeenCalledTimes(1);
+    expect(results.busy).toHaveBeenCalledTimes(1);
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
 
-    turn.emit({ type: 'error', message: 'usage limit' });
-    turn.finish();
+    completeTurn(claude.starts[0]!, 'done');
     await drain();
-
-    expect(taken).toHaveBeenCalledTimes(1);
     expect(claude.starts).toHaveLength(1);
-  });
-
-  it('gives results back when a Stop ended the turn they had joined before it read them', async () => {
-    const { service, claude, callBroker } = setup();
-    const register = vi.spyOn(callBroker, 'registerRun');
-    const run = await service.startRun({
-      slug: 'calls',
-      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    const returned = vi.fn();
-    register.mock.calls.at(-1)![1].wakeNode('a', 'call-1 is done', {
-      text: Promise.resolve('REPORT ONE'),
-      taken: () => false,
-      returned,
-    });
-    await drain();
-    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
-
-    await service.cancel(run.id);
-    await drain();
-
-    expect(returned).toHaveBeenCalledTimes(1);
-    expect(claude.starts).toHaveLength(1);
-  });
-
-  it('delivers results again that joined a turn which then failed without saying what it had read', async () => {
-    const { service, claude, callBroker } = setup();
-    const register = vi.spyOn(callBroker, 'registerRun');
-    await service.startRun({
-      slug: 'calls',
-      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    const taken = vi.fn();
-    register.mock.calls.at(-1)![1].wakeNode('a', 'call-1 is done', {
-      text: Promise.resolve('REPORT ONE'),
-      taken,
-      returned: vi.fn(),
-    });
-    await drain();
-    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
-
-    claude.starts[0]!.emit({ type: 'error', message: 'usage limit' });
-    claude.starts[0]!.finish();
-    await drain();
-
-    expect(taken).not.toHaveBeenCalled();
-    expect(claude.starts).toHaveLength(2);
-    expect(claude.starts[1]!.input.prompt).toBe('call-1 is done\n\nREPORT ONE');
+    expect(results.taken).not.toHaveBeenCalled();
+    expect(results.returned).not.toHaveBeenCalled();
   });
 
   it('forgets a tell the turn took, so its end delivers nothing again', async () => {
@@ -12245,8 +12138,8 @@ describe('TeamExecutorService — agent calls', () => {
     ).toMatchObject({ status: 'already_collected' });
   });
 
-  it('starts nobody again at once for a result whose turn met a usage limit that names its reset', async () => {
-    const { service, claude, callBroker } = setup();
+  it('takes the ending of work the CLI was still at for no sign that it read the result', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
     const run = await service.startRun({
       slug: 'c',
       team: CALL_WF,
@@ -12264,17 +12157,26 @@ describe('TeamExecutorService — agent calls', () => {
     completeTurn(claude.starts[0]!, 'I will report back');
     completeTurn(claude.starts[1]!, 'the work, done');
     await drain();
+    const collected = () =>
+      itemDao.items.filter((row) => row.kind === 'await_collected');
 
     claude.starts[2]!.emit({
-      type: 'error',
-      message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: 'the older work is over',
+      answeredByContinuation: true,
     });
     claude.starts[2]!.finish();
     await drain();
+    expect(collected()).toEqual([]);
+    expect(claude.starts).toHaveLength(4);
+    expect(claude.starts[3]!.input.prompt).toContain('"text":"the work, done"');
 
-    expect(claude.starts).toHaveLength(3);
-    await service.cancel(run.id);
+    completeTurn(claude.starts[3]!, 'read it');
     await drain();
+    expect(collected()).toHaveLength(1);
+    expect(claude.starts).toHaveLength(4);
   });
 
   it('run cancel fans to in-flight callee sub-turns', async () => {
@@ -13415,8 +13317,9 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
 
       expect(cursor.starts).toHaveLength(1);
-      expect(cursor.starts[0]!.input.prompt).toContain('Use the serif font.');
-      expect(cursor.starts[0]!.input.prompt).toContain('Use the red theme.');
+      for (const report of ['Use the serif font.', 'Use the red theme.']) {
+        expect(cursor.starts[0]!.input.prompt.split(report)).toHaveLength(2);
+      }
       completeTurn(cursor.starts[0]!, 'Built it.');
       await drain();
       completeTurn(claude.starts[0]!, 'done');
@@ -15267,6 +15170,41 @@ describe('TeamExecutorService — agent calls', () => {
       ),
     };
 
+    it('hands a lead’s next pool member the result once when its wake met a limit unread', async () => {
+      const { service, claude, cursor, callBroker } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'build it',
+      });
+      await drain();
+      await callBroker.callAgent(run.id, 'orch', {
+        title: 'review',
+        agent: 'helper',
+        message: 'review app.ts',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'waiting');
+      completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
+      await drain();
+      claude.starts[2]!.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      claude.starts[2]!.finish();
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(
+        cursor.starts[0]!.input.prompt.split('REVIEW-PASSED'),
+      ).toHaveLength(2);
+      completeTurn(cursor.starts[0]!, 'read');
+      await drain();
+      expect(cursor.starts).toHaveLength(1);
+    });
+
     it('hands a trigger-fed root to its backup after a limit, keeping its calls and transcript', async () => {
       const { service, claude, cursor, callBroker, itemDao, nodeDao, runDao } =
         setup();
@@ -15338,7 +15276,7 @@ describe('TeamExecutorService — agent calls', () => {
       expect(cursor.starts[1]!.input.prompt).toContain('call-1');
       expect(
         await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
-      ).toMatchObject({ status: 'already_collected', call_id: 'call-1' });
+      ).toMatchObject({ status: 'pending', call_id: 'call-1' });
       expect(cursor.starts[1]!.input.prompt).toContain('review passed');
       completeTurn(cursor.starts[1]!, 'done');
       await drain();
@@ -23113,11 +23051,11 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         const record = readRestartContinuation(
           next.runDao.runs.get(runId)!.restartContinuation,
         );
-        expect(record?.held).toBe(cause === 'crash');
-        expect(await next.service.continueAfterRestart(runId, record!)).toBe(
-          'continued',
-        );
-        await drain();
+        if (record !== null) {
+          expect(record.held).toBe(cause === 'crash');
+          await next.service.continueAfterRestart(runId, record);
+          await drain();
+        }
         return next;
       }
 
@@ -23142,8 +23080,9 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         await quit(ctx);
 
         const next = await bootAgain(ctx, runId);
-        expect(next.claude.starts[0]!.input.prompt).toContain('[geniro]');
-        expect(times(await readAll(next), 'FIRST-REPORT')).toBe(1);
+        const prompts = await readAll(next);
+        expect(prompts).toHaveLength(1);
+        expect(times(prompts, 'FIRST-REPORT')).toBe(1);
         expect(next.runDao.runs.get(runId)?.status).toBe('completed');
       });
 
@@ -23166,35 +23105,71 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         },
       );
 
-      it('delivers only the later report once the first was read', async () => {
+      it.each([
+        ['a quit cut off the turn that was to read it', false],
+        ['a crash right after the row that ends its work', true],
+      ])(
+        'delivers only the later report, by itself, after %s',
+        async (_when, crashes) => {
+          const { ctx, runId } = await wokenLead();
+          completeTurn(ctx.claude.starts[2]!, 'read');
+          await drain();
+          ctx.claude.starts[1]!.emitOffTurn({
+            type: 'turn_complete',
+            usage: null,
+            stopReason: 'end_turn',
+            finalText: 'LATER-REPORT',
+          });
+          await drain();
+          expect(ctx.claude.starts).toHaveLength(4);
+          if (crashes) {
+            const { seq } = ctx.itemDao.items.find((row) =>
+              row.payload.includes('LATER-REPORT'),
+            )!;
+            ctx.itemDao.items = ctx.itemDao.items.filter(
+              (row) => row.seq <= seq,
+            );
+          } else {
+            await quit(ctx);
+          }
+
+          const prompts = await readAll(
+            await bootAgain(ctx, runId, crashes ? 'crash' : 'quit'),
+          );
+          expect(prompts).toHaveLength(1);
+          expect(times(prompts, 'LATER-REPORT')).toBe(1);
+          expect(times(prompts, 'FIRST-REPORT')).toBe(0);
+        },
+      );
+
+      it('delivers nothing again when the turn had read it before the quit', async () => {
         const { ctx, runId } = await wokenLead();
         ctx.claude.starts[2]!.input.onPromptTaken!();
-        completeTurn(ctx.claude.starts[2]!, 'read');
         await drain();
-        ctx.callBroker.noteLateReport(runId, 'call-1', 'LATER-REPORT');
-        await drain();
-        expect(ctx.claude.starts).toHaveLength(4);
         await quit(ctx);
 
-        const prompts = await readAll(await bootAgain(ctx, runId));
-        expect(times(prompts, 'LATER-REPORT')).toBe(1);
-        expect(times(prompts, 'FIRST-REPORT')).toBe(0);
+        expect((await bootAgain(ctx, runId)).claude.starts).toEqual([]);
       });
 
-      it.each([
-        ['whole', 'FIRST-REPORT'],
-        ['cut', `FIRST-REPORT ${'x'.repeat(40_000)}`],
-      ])(
-        'delivers nothing again when the turn had read it %s before the quit',
-        async (_how, report) => {
-          const { ctx, runId } = await wokenLead(report);
-          ctx.claude.starts[2]!.input.onPromptTaken!();
+      it.each(['Stop, then Quit', 'Quit, then Stop', 'Stop once Quit began'])(
+        'starts nothing after %s',
+        async (order) => {
+          const { ctx, runId } = await wokenLead();
+          if (order === 'Stop, then Quit') {
+            await ctx.service.cancel(runId);
+            await quit(ctx);
+          } else if (order === 'Quit, then Stop') {
+            await quit(ctx);
+            await ctx.service.cancel(runId);
+          } else {
+            ctx.service.beforeApplicationShutdown();
+            await ctx.service.cancel(runId);
+            await ctx.registry.onApplicationShutdown();
+          }
           await drain();
-          await quit(ctx);
 
-          const prompts = await readAll(await bootAgain(ctx, runId));
-          expect(prompts).toHaveLength(1);
-          expect(times(prompts, 'FIRST-REPORT')).toBe(0);
+          expect(ctx.runDao.runs.get(runId)?.status).toBe('cancelled');
+          expect((await bootAgain(ctx, runId)).claude.starts).toEqual([]);
         },
       );
     });

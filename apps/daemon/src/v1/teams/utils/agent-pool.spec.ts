@@ -473,21 +473,6 @@ describe('poolHandOffPrompt', () => {
 });
 
 describe('callPoolHandOffPrompt', () => {
-  it('carries what a call reported after it had returned', () => {
-    expect(
-      callPoolHandOffPrompt('Finish the checks.', [
-        {
-          kind: 'await_collected',
-          role: null,
-          payload: JSON.stringify({
-            callId: 'call-1',
-            laterReport: { id: 'r-1', text: 'the full report' },
-          }),
-        },
-      ]),
-    ).toContain('the full report');
-  });
-
   it('keeps the original task when recent tool output fills the history budget', () => {
     const prompt = callPoolHandOffPrompt('Finish the checks.', [
       {

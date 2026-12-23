@@ -24,13 +24,13 @@ import { ErrorText } from '../components/error-text';
 import { McpDialogButton } from '../components/mcp-dialog-button';
 import type { CliCopy } from '../components/mcp-section';
 import { RowActionsMenu } from '../components/row-actions-menu';
-import { SettingRow } from '../components/setting-row';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { cn } from '../components/ui/utils';
 import {
   VALUE_ROW_CLASS,
   VALUE_ROW_PRESS_CLASS,
   ValueRow,
+  ValueRowControl,
   ValueRows,
 } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
@@ -446,7 +446,7 @@ function BackupTools({
       data-slot="backup-tools"
       className="@container flex flex-col divide-y divide-border rounded-card bg-card shadow-panel-sm">
       {mcp.invalidConfigDir === null ? (
-        <SettingRow width="compact" label="MCP">
+        <ValueRowControl label="MCP servers">
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
@@ -493,9 +493,9 @@ function BackupTools({
                 : undefined
             }
           />
-        </SettingRow>
+        </ValueRowControl>
       ) : (
-        <ErrorText className="px-3 py-1.5 text-xs break-words">
+        <ErrorText className="px-[14px] py-[9px] text-xs break-words">
           {mcp.invalidConfigDir}
         </ErrorText>
       )}

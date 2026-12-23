@@ -3,7 +3,7 @@ import { type ComponentProps, useState } from 'react';
 import { ErrorText } from '../components/error-text';
 import { McpDialogButton } from '../components/mcp-dialog-button';
 import { NoteBox } from '../components/note-box';
-import { SettingRow } from '../components/setting-row';
+import { ValueRowControl, ValueRows } from '../components/ui/value-row';
 import {
   McpAllowListControl,
   type McpAllowListControlProps,
@@ -61,8 +61,8 @@ export function MemberMcpRow({
   return (
     <>
       {mcp.invalidConfigDir === null ? (
-        <div className="@container flex flex-col divide-y divide-border rounded-card bg-card shadow-panel-sm">
-          <SettingRow width="compact" label="MCP">
+        <ValueRows>
+          <ValueRowControl label="MCP servers">
             <McpDialogButton
               variant="chip"
               chipNamesItself={false}
@@ -80,7 +80,7 @@ export function MemberMcpRow({
               onRefresh={mcp.refresh}
               {...actions}
             />
-          </SettingRow>
+          </ValueRowControl>
           {allowList ? (
             <McpAllowListControl
               ariaLabel="Servers this member loads"
@@ -89,7 +89,7 @@ export function MemberMcpRow({
               {...allowList}
             />
           ) : null}
-        </div>
+        </ValueRows>
       ) : (
         <ErrorText id="member-config-dir-error" className="text-xs break-words">
           {mcp.invalidConfigDir}

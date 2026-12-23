@@ -73,7 +73,9 @@ export function ValueRowBody({
       {value === undefined || value === null ? null : (
         <span data-slot="value-row-value" className={valueVariants({ ink })}>
           {typeof value === 'string' ? (
-            <span className="min-w-0 truncate tabular-nums">{value}</span>
+            <span className="min-w-0 truncate tabular-nums max-sm:line-clamp-2 max-sm:whitespace-normal">
+              {value}
+            </span>
           ) : (
             value
           )}

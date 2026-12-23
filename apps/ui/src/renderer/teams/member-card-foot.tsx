@@ -44,7 +44,7 @@ export function MemberCardFoot({
         data-slot="member-problem"
         aria-label={problem.label}
         className={cn(
-          'flex min-w-0 cursor-pointer items-center gap-[6px] rounded-sm text-[12px] leading-[17px] font-medium focus-outline max-sm:text-[13px]',
+          '-my-[4px] flex min-w-0 cursor-pointer items-center gap-[6px] rounded-sm py-[4px] max-sm:-my-[12px] max-sm:py-[12px] text-[12px] leading-[17px] font-medium focus-outline max-sm:text-[13px]',
           problem.blocking ? 'text-destructive' : 'text-attention',
         )}
         onClick={problem.onFix}>

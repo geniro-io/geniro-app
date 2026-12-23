@@ -14,7 +14,7 @@ const meta = {
   args: {
     value: 'inherit',
     onChange: () => {},
-    appMode: 'coauthor',
+    inherited: 'coauthor',
     inheritsFrom: 'app',
   },
   decorators: [
@@ -46,14 +46,14 @@ function Rows(): React.JSX.Element {
         <CommitMarkingRow
           key={value}
           value={value}
-          appMode="coauthor"
+          inherited="coauthor"
           inheritsFrom="app"
           onChange={() => {}}
         />
       ))}
       <CommitMarkingRow
         value="inherit"
-        appMode={null}
+        inherited={null}
         inheritsFrom="team"
         onChange={() => {}}
       />

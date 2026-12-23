@@ -10,21 +10,24 @@ import type {
 import {
   ApprovalModeSelect,
   approvalOptions,
-  MODE_LABELS,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
 import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
-import { configDirName } from '../chats/settings-attention';
 import type { PendingTexts } from '../components/committed-text';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
 import { MemberModelName } from './member-model-name';
 import { memberChoice, memberChoicePatch } from './member-schema';
 import type { MemberView } from './member-sheet';
-import { backupsWords, toolsWords } from './member-words';
+import {
+  approvalWords,
+  backupsWords,
+  settingsApart,
+  toolsWords,
+} from './member-words';
 import { ProjectDot } from './project-mark';
 import { rememberMemberAgent } from './team-doc';
 import {
@@ -69,41 +72,6 @@ export function agentSwitchPatch(agent: AgentKind): MemberPatch {
   };
 }
 
-function sentence(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** The team's model settings the project's differ in, past the CLI and the model. */
-function otherTeamSettings(
-  team: TeamMember,
-  project: TeamMember,
-  sources: Pick<MemberProfileSources, 'configProfiles'>,
-): string[] {
-  if (team.agent !== project.agent || team.model !== project.model) {
-    return [];
-  }
-  return [
-    team.effort === project.effort
-      ? null
-      : team.effort === undefined
-        ? 'Default effort'
-        : sentence(team.effort),
-    team.contextWindow === project.contextWindow
-      ? null
-      : (team.contextWindow ?? 'Default window'),
-    team.configDir === project.configDir
-      ? null
-      : team.configDir === undefined
-        ? 'Default profile'
-        : configDirName(team.configDir, sources.configProfiles),
-    team.autoCompactPercent === project.autoCompactPercent
-      ? null
-      : team.autoCompactPercent === undefined
-        ? 'Auto-compact off'
-        : `Auto-compact ${team.autoCompactPercent}%`,
-  ].filter((part) => part !== null);
-}
-
 /**
  * What a member runs on, as the first block of its panel: its model with the
  * CLI, effort and profile behind one menu, its backups, its approvals and its
@@ -146,6 +114,12 @@ export function MemberRunsOn({
     scope?.difference.resettable.includes(part)
       ? { onReset: () => scope.onReset(part) }
       : {};
+  const [teamSettings] =
+    scope === null ||
+    scope.teamMember.agent !== member.agent ||
+    scope.teamMember.model !== member.model
+      ? ['']
+      : settingsApart(scope.teamMember, member, sources.configProfiles);
   const valueOf = (part: MemberPart, words: string): React.ReactNode =>
     changed(part) ? (
       <>
@@ -192,9 +166,7 @@ export function MemberRunsOn({
               runsOn={scope.teamMember}
               withAgent
             />
-            {otherTeamSettings(scope.teamMember, member, sources)
-              .map((part) => ` · ${part}`)
-              .join('')}
+            {teamSettings === '' ? null : ` · ${teamSettings}`}
           </TeamValueLine>
         ) : null}
       </div>
@@ -221,9 +193,7 @@ export function MemberRunsOn({
               color={scope.color}
               resetLabel="Use the team’s approvals"
               {...resetOf('approvals')}>
-              {MODE_LABELS.find(
-                (mode) => mode.value === scope.teamMember.approval,
-              )?.label ?? scope.teamMember.approval}
+              {approvalWords(scope.teamMember.approval)}
             </TeamValueLine>
           ) : null}
         </div>

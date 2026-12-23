@@ -35,13 +35,13 @@ const FROM: Record<CommitMarkingInheritsFrom, string> = {
 export function CommitMarkingRow({
   value,
   onChange,
-  appMode,
+  inherited,
   inheritsFrom,
 }: {
   value: CommitMarkingChoice;
   onChange: (next: CommitMarkingChoice) => void;
-  /** The app's commit marking from Settings; null until it is read. */
-  appMode: CommitAttributionMode | null;
+  /** What an inheriting scope resolves to; null until it is read. */
+  inherited: CommitAttributionMode | null;
   inheritsFrom: CommitMarkingInheritsFrom;
 }): React.JSX.Element {
   return (
@@ -54,9 +54,9 @@ export function CommitMarkingRow({
       triggerLabel={
         value !== 'inherit'
           ? labelOf(value)
-          : appMode === null
+          : inherited === null
             ? 'Inherit'
-            : `Inherit · ${labelOf(appMode)}`
+            : labelOf(inherited)
       }
       groups={[
         {

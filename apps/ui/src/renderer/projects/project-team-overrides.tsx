@@ -484,7 +484,8 @@ export function ProjectTeamOverrides({
           </Button>
         )}
       </div>
-      {teamError === null ? null : (
+      {teamError === null ||
+      (overlay === null && overlayState.error !== null) ? null : (
         <NoteBox className="text-destructive">{teamError}</NoteBox>
       )}
       {overlayState.stale ? (

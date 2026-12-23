@@ -181,14 +181,18 @@ function StageOwners({
  * others: a row is padded 12px and its badge is 22px, so the badge centre and
  * the rail sit at x 22–23; RAIL_SPLIT is the badge centre's y on a card's path
  * row and on a stage-list row; a branch's elbow runs from the rail to the
- * badge at the end of a 44px node column, at the stage-list row's centre.
+ * badge at the end of the node column, at the stage-list row's centre.
  */
 const RAIL_X = 'left-[22px]';
 const RAIL_SPLIT = {
   path: { above: 'h-[18px]', below: 'top-[18px]' },
   row: { above: 'h-[20px]', below: 'top-[20px]' },
 } as const;
-const NODE_COLUMN = 'w-[44px]';
+const NODE_COLUMN = 'w-[var(--node-column)]';
+const NODE_COLUMN_WIDTH = {
+  straight: '[--node-column:22px]',
+  forked: '[--node-column:44px]',
+};
 const BRANCH_ELBOW = 'top-[20px] left-[23px] w-[11px]';
 
 /** One row of the stage list: a press, a tint on hover, its centre line shared. */
@@ -303,7 +307,7 @@ export function StageCard({
         />
       </span>
       {hasWarning ? (
-        <span className="pl-[56px] text-[12px] text-attention">
+        <span className="pl-[calc(var(--node-column)+12px)] text-[12px] text-attention">
           A responsible member is no longer in the team
         </span>
       ) : null}
@@ -480,7 +484,12 @@ export function StageJourney({
     <div data-slot="stage-journey" className="flex flex-col">
       <SettingsList
         aria-label="Stages"
-        className="divide-y-0 overflow-hidden shadow-panel-sm">
+        className={cn(
+          'divide-y-0 overflow-hidden shadow-panel-sm',
+          NODE_COLUMN_WIDTH[
+            placed.some((entry) => entry.branches > 1) ? 'forked' : 'straight'
+          ],
+        )}>
         <li className="flex">
           <EntryCard
             members={members}

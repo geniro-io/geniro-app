@@ -424,6 +424,7 @@ export function MemberSheet({
       nameWanted.current = false;
       shownView.current = viewKey;
       nameRef.current?.focus();
+      nameRef.current?.select();
       return;
     }
     const from = shownView.current;

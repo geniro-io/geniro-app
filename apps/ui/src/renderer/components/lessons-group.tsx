@@ -151,7 +151,7 @@ export function LessonsRow({
             ? CHOICES.find((choice) => choice.id === value)!.label
             : appMode === null
               ? 'Inherit'
-              : `Inherit · ${appWord(appMode)}`
+              : 'On'
       }
       groups={[
         {

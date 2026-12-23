@@ -20,7 +20,7 @@ let root: Root;
 
 function render(
   value: CommitMarkingChoice,
-  appMode: CommitAttributionMode | null,
+  inherited: CommitAttributionMode | null,
   onChange: (next: CommitMarkingChoice) => void,
   inheritsFrom: CommitMarkingInheritsFrom = 'app',
 ): void {
@@ -28,7 +28,7 @@ function render(
     root.render(
       <CommitMarkingRow
         value={value}
-        appMode={appMode}
+        inherited={inherited}
         inheritsFrom={inheritsFrom}
         onChange={onChange}
       />,
@@ -70,7 +70,7 @@ describe('ownCommitMarking', () => {
 describe('CommitMarkingRow', () => {
   it('names on the row what an inheriting scope resolves to', () => {
     render('inherit', 'author', () => undefined);
-    expect(container.textContent).toContain('Inherit · Author');
+    expect(container.textContent).toBe('Commit markingAuthor');
   });
 
   it('hands the picked choice to its caller once, and nothing for the one already pressed', () => {

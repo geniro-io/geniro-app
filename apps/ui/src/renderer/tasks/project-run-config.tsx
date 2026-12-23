@@ -328,7 +328,7 @@ export function ProjectRunConfig({
           </div>
 
           <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-            Agent or team
+            <span className="shrink-0">Agent or team</span>
             <TargetSelect
               value={target ?? ''}
               teams={teams}

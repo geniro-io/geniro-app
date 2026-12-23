@@ -67,17 +67,19 @@ export function ProjectsLibrary({
         title="Projects"
         onBack={onBack}
         actions={
-          <Button
-            type="button"
-            data-tour="new-project"
-            className={cn(
-              'gap-[6px] rounded-control max-sm:rounded-full max-sm:px-0',
-              PHONE_TOUCH_TILE_CLASS,
-            )}
-            onClick={onNew}>
-            <Plus aria-hidden="true" className="size-[14px] shrink-0" />
-            <span className="max-sm:sr-only">New project</span>
-          </Button>
+          projects?.length === 0 ? null : (
+            <Button
+              type="button"
+              data-tour="new-project"
+              className={cn(
+                'gap-[6px] rounded-control max-sm:rounded-full max-sm:px-0',
+                PHONE_TOUCH_TILE_CLASS,
+              )}
+              onClick={onNew}>
+              <Plus aria-hidden="true" className="size-[14px] shrink-0" />
+              <span className="max-sm:sr-only">New project</span>
+            </Button>
+          )
         }
         column={WIDE_PAGE_COLUMN}
       />

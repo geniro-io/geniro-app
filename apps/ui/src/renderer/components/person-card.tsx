@@ -75,11 +75,13 @@ export function PersonCard({
             className="truncate text-[14px] leading-[20px] font-semibold max-sm:text-[15px] max-sm:font-medium">
             {name}
           </span>
-          <span
-            title={jobTitle}
-            className="min-h-[17px] truncate text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px]">
-            {job}
-          </span>
+          {job ? (
+            <span
+              title={jobTitle}
+              className="truncate text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px]">
+              {job}
+            </span>
+          ) : null}
         </span>
       </span>
       <span

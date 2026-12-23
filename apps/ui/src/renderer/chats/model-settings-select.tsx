@@ -1072,7 +1072,9 @@ export function ModelSettingsSelect(
     .join(' · ');
   const triggerLabel =
     look === 'row' ? (
-      <span className="min-w-0 truncate text-foreground">{wholeText}</span>
+      <span className="min-w-0 truncate text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal">
+        {wholeText}
+      </span>
     ) : chipProfile === null ? (
       modelText
     ) : (

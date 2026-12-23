@@ -1743,7 +1743,10 @@ export function Teams({
     const words =
       fix === undefined
         ? 'Needs setup'
-        : fix.label === 'Sign in' && fixable?.agent && fixable.server === null
+        : !narrow &&
+            fix.label === 'Sign in' &&
+            fixable?.agent &&
+            fixable.server === null
           ? `Sign in to ${agentLabelOf(fixable.agent)}`
           : fix.label;
     return {
@@ -2014,7 +2017,7 @@ export function Teams({
         )}
         <CommitMarkingRow
           value={team.commitAttribution ?? 'inherit'}
-          appMode={appCommitMarking?.mode ?? null}
+          inherited={appCommitMarking?.mode ?? null}
           inheritsFrom="app"
           onChange={(next) =>
             editTeam((current) => ({

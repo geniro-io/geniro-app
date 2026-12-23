@@ -462,7 +462,10 @@ export function ProjectDetail({
           onOpenTeam={onOpenTeam}
         />
       )}
-      {apis === null ? null : (
+      {apis === null ||
+      (scope !== null &&
+        scope.overlay.overlay === null &&
+        scope.overlay.error !== null) ? null : (
         <ProjectKeptOverlays
           apis={apis}
           projectId={project.id}
@@ -588,7 +591,9 @@ export function ProjectDetail({
         />
         <CommitMarkingRow
           value={project.commitAttribution ?? 'inherit'}
-          appMode={appCommitMarking?.mode ?? null}
+          inherited={
+            scope?.team?.commitAttribution ?? appCommitMarking?.mode ?? null
+          }
           inheritsFrom="team"
           onChange={(next) =>
             void patchProject({ commitAttribution: ownCommitMarking(next) })

@@ -18,6 +18,7 @@ paths:
 ## One card per question
 
 - A standing `ask_user_question` card belongs to the TURN, not the MCP call (`utils/standing-questions.ts`): an abandoned call detaches, an identical re-ask adopts, an early answer is held for the next ask, a reworded question is a new card. The key is title + questions.
+- A delivered answer is repeated to the same key asked again within two minutes, in the same turn by the same asker, with no card and worded as the earlier answer, not a new permission (`UserQuestionBroker`, in memory, so a restart forgets it): an answer can reach the call and miss the model. Never after a dismissal, nor for a question with pages or a picture.
 - Every CLI is offered `ask_user_question`, in chat and member turns alike (user decision): it is the only question tool that carries pages. A CLI's own question tool stays beside it (it is the one `plan` mode can call). cursor's `cursor/ask_question` is not used.
 - Every question to the user goes through a question tool, never into the reply text; no outcome text tells an agent otherwise.
 - An `unanswerable` row written while the turn goes on carries `cause: 'withdrawn'`.

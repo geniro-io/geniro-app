@@ -1,4 +1,7 @@
-import { MAX_ANSWER_LENGTH } from '../../../agents/chat.types';
+import {
+  type HostQuestionOutcome,
+  MAX_ANSWER_LENGTH,
+} from '../../../agents/chat.types';
 import { MAX_HOST_QUESTION_TITLE_LENGTH } from '../../../agents/utils/host-question';
 import {
   MAX_QUESTION_ATTACHMENTS,
@@ -105,15 +108,14 @@ export function readHostQuestionTitle(
  * refusal read as an answer. The answer is bounded on the way out for the
  * reason it is bounded on the way in — it reaches the model as one message.
  */
-export function hostQuestionResultText(
-  outcome:
-    | { status: 'answered'; answer: string }
-    | { status: 'declined' }
-    | { status: 'posted' }
-    | { status: 'unavailable'; reason: string },
-): string {
+export function hostQuestionResultText(outcome: HostQuestionOutcome): string {
   if (outcome.status === 'answered') {
-    return `The user responded: ${outcome.answer.slice(0, MAX_ANSWER_LENGTH)}`;
+    const answer = outcome.answer.slice(0, MAX_ANSWER_LENGTH);
+    if (outcome.repeatedAfterMs === undefined) {
+      return `The user responded: ${answer}`;
+    }
+    const seconds = Math.round(outcome.repeatedAfterMs / 1000);
+    return `No new card was shown: this exact question was already answered ${seconds} seconds ago in this turn. What follows is that earlier answer, not a new one and not a new permission: if you already acted on it, do not do it again. For a new decision, ask with words that say what changed.\nThe earlier answer: ${answer}`;
   }
   if (outcome.status === 'declined') {
     return 'The user dismissed the question without answering. Continue without their answer; if you still need it, ask again with this tool, never as text in your reply.';

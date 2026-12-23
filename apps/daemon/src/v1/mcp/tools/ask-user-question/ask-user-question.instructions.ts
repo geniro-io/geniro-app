@@ -17,6 +17,8 @@ export function askUserQuestionInstructions(answeringACall: boolean): string {
     'The answer comes back as text; when it cannot be put to them the result says so and you continue in your reply instead. ' +
     'If the call times out, the card is STILL on screen and the person may still be answering it: call this tool again with the ' +
     'IDENTICAL title and questions to keep waiting — that re-attaches to the same card and returns their answer as soon as it ' +
-    'arrives, including one given while you were not waiting. Changing a word raises a second card and asks them twice.'
+    'arrives, including one given while you were not waiting. Changing a word raises a second card and asks them twice. ' +
+    'The same words asked again within two minutes of an answer, in the same turn, raise no card: you get that answer back, marked as the earlier one (not for a question with pages or a picture). ' +
+    'For a new decision, say in the question what changed.'
   );
 }

@@ -274,7 +274,7 @@ export interface HostQuestion {
  * ask again in its reply — precisely the two things that would be false here.
  */
 export type HostQuestionOutcome =
-  | { status: 'answered'; answer: string }
+  | { status: 'answered'; answer: string; repeatedAfterMs?: number }
   | { status: 'declined' }
   | { status: 'posted' }
   | { status: 'unavailable'; reason: string };

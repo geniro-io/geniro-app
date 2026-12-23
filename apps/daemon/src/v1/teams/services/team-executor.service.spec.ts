@@ -29386,6 +29386,53 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
   });
 
+  it('answers a member that asks the answered question again from that answer, with no second card', async () => {
+    const { service, cursor, userQuestions, approvals, itemDao } =
+      questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const cards = () =>
+      itemDao.items.filter((i) => i.kind === 'approval_request');
+    const answered = async (answer: string) => {
+      approvals.resolve(
+        run.id,
+        approvals.listByRun(run.id)[0]!.requestId,
+        true,
+        answer,
+      );
+      await drain();
+    };
+    const first = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    await answered('Postgres');
+    expect(await first).toEqual({ status: 'answered', answer: 'Postgres' });
+
+    const again = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    expect(cards()).toHaveLength(1);
+    expect(await again).toMatchObject({
+      status: 'answered',
+      answer: 'Postgres',
+      repeatedAfterMs: expect.any(Number),
+    });
+
+    completeTurn(cursor.starts[0]!, 'done');
+    await drain();
+    await service.sendMessage(run.id, 'and again');
+    await drain();
+    void userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    expect(cards()).toHaveLength(2);
+    completeTurn(cursor.starts[1]!, 'done');
+    await drain();
+  });
+
   it('sends a callee’s question to its caller, offered only in that callee conversation', async () => {
     const { service, cursor, userQuestions, callBroker, itemDao } =
       questionSetup();

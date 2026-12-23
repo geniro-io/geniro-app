@@ -99,6 +99,22 @@ describe('hostQuestionResultText', () => {
     expect(declined).toMatch(/dismissed/i);
     expect(unavailable).toContain('the turn ended');
   });
+
+  it('words a repeated answer as the earlier one, so an approval is not read twice', () => {
+    const repeated = hostQuestionResultText({
+      status: 'answered',
+      answer: 'Merge',
+      repeatedAfterMs: 21_400,
+    });
+
+    expect(repeated).not.toContain('The user responded');
+    expect(repeated).toMatch(/no new card/i);
+    expect(repeated).toContain('21 seconds ago');
+    expect(repeated).toMatch(/not a new permission/i);
+    expect(repeated).toMatch(/do not do it again/i);
+    expect(repeated).toMatch(/say what changed/i);
+    expect(repeated.endsWith('Merge')).toBe(true);
+  });
 });
 
 describe('the deferred arm', () => {

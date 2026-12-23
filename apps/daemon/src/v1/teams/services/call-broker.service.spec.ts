@@ -9222,6 +9222,30 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     expect(listed(broker, 'other')).toEqual([]);
   });
 
+  it('narrows the list to the one member named, leaving the other’s conversations out', async () => {
+    const { broker } = harness({
+      calleesOf: new Map([['orch', [HELPER, WRITER]]]),
+      instantOutcome: warmLarge,
+    });
+    for (const agent of ['helper', 'writer']) {
+      await broker.callAgent('run-1', 'orch', {
+        title: 'why',
+        agent,
+        message: 'm',
+      });
+    }
+    const agentsListed = (agent?: string) =>
+      (
+        broker.listThreads('run-1', 'orch', agent) as {
+          result: { threads: { agent: string }[] };
+        }
+      ).result.threads.map((thread) => thread.agent);
+
+    expect(agentsListed()).toEqual(['helper', 'writer']);
+    expect(agentsListed('writer')).toEqual(['writer']);
+    expect(agentsListed('Helper')).toEqual(['helper']);
+  });
+
   it('refuses to continue a cold, over-half-full conversation, and lists it as refused', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);
@@ -10900,6 +10924,13 @@ describe('CallBroker — a later report of a settled call', () => {
         }
       ).result.threads[0];
     expect(listed()).toMatchObject({ status: 'idle' });
+    expect(broker.listThreads('run-1', 'orch', 'Helper')).toMatchObject({
+      result: { threads: [{ agent: 'helper' }] },
+    });
+    expect(broker.listThreads('run-1', 'orch', 'nobody')).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining('call list_agent_threads()'),
+    });
     expect(
       await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
     ).toEqual(alreadyCollected('call-1'));

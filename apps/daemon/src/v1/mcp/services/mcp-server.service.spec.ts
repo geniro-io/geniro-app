@@ -6634,7 +6634,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       isError: boolean;
     };
     expect(result.isError).toBe(false);
-    expect(spy).toHaveBeenCalledWith('run-1', 'orch');
+    expect(spy).toHaveBeenCalledWith('run-1', 'orch', undefined);
     // A turn answering a call lists its OWN conversation's threads.
     await post(
       service(callBroker),
@@ -6643,7 +6643,11 @@ describe('McpServerService — what the descriptions tell a model', () => {
       rpc('tools/call', { name: 'list_agent_threads', arguments: {} }),
       'call-1',
     );
-    expect(spy).toHaveBeenLastCalledWith('run-1', callerKey('orch', 'call-1'));
+    expect(spy).toHaveBeenLastCalledWith(
+      'run-1',
+      callerKey('orch', 'call-1'),
+      undefined,
+    );
     expect(JSON.parse(result.content[0]!.text)).toMatchObject({
       status: 'ok',
       result: { threads: [] },
@@ -6655,13 +6659,24 @@ describe('McpServerService — what the descriptions tell a model', () => {
       'orch',
       rpc('tools/call', {
         name: 'list_agent_threads',
-        arguments: { agent: 'helper' },
+        arguments: { thread: 'call-1' },
       }),
     );
     expect(
       (refused().result as { content: { text: string }[] }).content[0]!.text,
     ).toContain('unknown argument');
     expect(spy).toHaveBeenCalledTimes(2);
+
+    await post(
+      service(callBroker),
+      'run-1',
+      'orch',
+      rpc('tools/call', {
+        name: 'list_agent_threads',
+        arguments: { agent: 'helper' },
+      }),
+    );
+    expect(spy).toHaveBeenLastCalledWith('run-1', 'orch', 'helper');
   });
 
   it('passes resume_cold through to the broker, and refuses it without a thread', async () => {

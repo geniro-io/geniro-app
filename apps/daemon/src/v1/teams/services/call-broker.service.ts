@@ -2267,10 +2267,21 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     /** WHO is asking — a caller key, as `callAgent` takes one. */
     caller: string,
+    /** One callee to narrow to, by id or name. */
+    agent?: string,
   ): CallEnvelope {
     const state = this.runs.get(runId);
     if (!state) {
       return RUN_NOT_ACTIVE;
+    }
+    const callees = state.capability.calleesOf.get(callerNodeOf(caller)) ?? [];
+    const only = agent === undefined ? null : resolveCallee(callees, agent);
+    if (agent !== undefined && only === null) {
+      const callable = callees.map((c) => c.name).join(', ') || 'none';
+      return {
+        status: 'error',
+        error: `UNKNOWN_AGENT: '${agent}' is not a member of this team you can call (callable: ${callable}); call list_agent_threads() for every conversation`,
+      };
     }
     const now = Date.now();
     const byConversation = new Map<
@@ -2306,6 +2317,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
     }
     const threads = [...byConversation.values()]
+      .filter((found) => only === null || found.calleeId === only.id)
       .map((found) => {
         const settled = [...found.settled].sort(byCallNumber);
         const running = [...found.running].sort(byCallNumber);

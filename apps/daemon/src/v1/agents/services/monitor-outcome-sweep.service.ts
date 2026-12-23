@@ -377,6 +377,7 @@ export class MonitorOutcomeSweep {
           started === undefined
             ? null
             : (asNumber(started.input.timeout_ms) ??
+              asNumber(started.input.timeoutMs) ??
               MONITOR_TIMEOUT_DEFAULT_MS);
         return [
           monitor.id,

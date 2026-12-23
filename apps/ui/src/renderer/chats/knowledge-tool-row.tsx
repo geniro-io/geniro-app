@@ -291,7 +291,11 @@ function readEntry(
   text: string | null,
   failed: boolean,
 ): KnowledgeToolEntry | null {
-  const handle = textArg(args, 'handle');
+  // The daemon takes these other names for the handle, so a call may carry one.
+  const handle = ['handle', 'name'].reduce<string | null>(
+    (found, key) => found ?? textArg(args, key),
+    null,
+  );
   if (handle === null) {
     return null;
   }

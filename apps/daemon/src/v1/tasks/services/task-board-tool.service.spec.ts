@@ -1680,6 +1680,15 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     ]);
   });
 
+  it('takes project on board_vocabulary, and says it does not narrow the answer', async () => {
+    const plain = await call('board_vocabulary', {});
+    const answer = await call('board_vocabulary', { project: 'GEN' });
+
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain('`project` does not narrow this answer');
+    expect(jsonOf(answer.text)).toEqual(jsonOf(plain.text));
+  });
+
   it('lists the machine’s vocabulary, and a CLI’s models when asked', async () => {
     await call('create_task', {
       project: 'GEN',

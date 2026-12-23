@@ -41,3 +41,18 @@ describe('readMilestone', () => {
     expect(readMilestone({ text: 'x', summary: 'y' })).toHaveProperty('error');
   });
 });
+
+describe('readMilestone, another name for the text', () => {
+  it('reads title as the text', () => {
+    expect(readMilestone({ title: 'Found the cause' })).toEqual({
+      text: 'Found the cause',
+      kind: 'progress',
+    });
+  });
+
+  it('refuses a text and a title that disagree', () => {
+    expect(readMilestone({ text: 'One step', title: 'Another' })).toEqual({
+      error: expect.stringContaining('send text once'),
+    });
+  });
+});

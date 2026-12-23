@@ -30,7 +30,7 @@ const meta: Meta<typeof KnowledgeList> = {
         }),
         aKnowledgeHead({
           id: 'c',
-          title: 'How we name branches',
+          title: 'Atlas — How we name branches',
           approvedAt: null,
         }),
       ],
@@ -41,11 +41,12 @@ const meta: Meta<typeof KnowledgeList> = {
       reload: () => {},
     },
     totals: {
-      all: 3,
-      waiting: 1,
-      archived: 1,
-      overall: 3,
-      holding: new Set(['project:p1', 'global']),
+      shown: { active: 3, waiting: 1, archived: 1 },
+      everywhere: { active: 3, waiting: 1, archived: 1 },
+      byPlace: new Map([
+        ['project:p1', { active: 2, waiting: 1, archived: 1 }],
+        ['global', { active: 1, waiting: 0, archived: 0 }],
+      ]),
     },
     status: 'active',
     onStatus: () => {},
@@ -54,9 +55,11 @@ const meta: Meta<typeof KnowledgeList> = {
     showSearch: true,
     place: null,
     places: PLACES,
-    holding: new Set(['project:p1', 'global']),
+    placesSettled: true,
     onPlace: () => {},
     selectedId: 'b',
+    revealId: null,
+    onRevealed: () => {},
     agentsOff: false,
     newDisabled: false,
     onOpen: () => {},
@@ -70,6 +73,31 @@ type Story = StoryObj<typeof KnowledgeList>;
 export const Rows: Story = {};
 
 export const Searching: Story = { args: { query: 'gateway' } };
+
+export const OnePlace: Story = {
+  args: {
+    place: 'global',
+    totals: {
+      shown: { active: 1, waiting: 0, archived: 0 },
+      everywhere: { active: 3, waiting: 1, archived: 1 },
+      byPlace: new Map([['global', { active: 1, waiting: 0, archived: 0 }]]),
+    },
+    list: {
+      documents: [
+        aKnowledgeHead({
+          id: 'b',
+          title: 'Release checklist',
+          place: 'global',
+        }),
+      ],
+      meaningNote: null,
+      error: null,
+      hasMore: false,
+      loadMore: () => {},
+      reload: () => {},
+    },
+  },
+};
 
 const none = {
   documents: [],

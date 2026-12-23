@@ -26,31 +26,20 @@ export interface KnowledgeListState {
   error: string | null;
   hasMore: boolean;
   loadMore: () => void;
+  /** Reads as many documents again as are held. */
   reload: () => void;
 }
 
-const PAGE = 50;
+/** TWIN: `KNOWLEDGE_LIST_LIMIT_MAX` in `apps/daemon/src/v1/knowledge/knowledge.types.ts`. */
+export const LIST_LIMIT = 200;
 
-/** The daemon's list cap: every document waiting as new is read at once. */
-const PROPOSED_LIMIT = 200;
-
-/**
- * The "All" list: the active documents and the new ones waiting for review,
- * newest first; a search keeps its ranking and lists the waiting ones last.
- */
+/** The "All" list: the active documents, then the new ones waiting for review. */
 export function withProposed(
   active: readonly KnowledgeHead[],
   proposed: readonly KnowledgeHead[],
-  searching: boolean,
 ): KnowledgeHead[] {
   const held = new Set(active.map((row) => row.id));
-  const extra = proposed.filter((row) => !held.has(row.id));
-  const rows = [...active, ...extra];
-  return searching
-    ? rows
-    : rows.toSorted(
-        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
-      );
+  return [...active, ...proposed.filter((row) => !held.has(row.id))];
 }
 
 /**
@@ -61,7 +50,10 @@ export function useKnowledgeList(
   apis: DaemonApis | null,
   client: DaemonClient | null,
   { place, status, q }: KnowledgeQuery,
-): KnowledgeListState {
+): KnowledgeListState & {
+  /** Takes the last read of a document just read into its row. */
+  adoptRead: (document: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) => void;
+} {
   const [documents, setDocuments] = useState<KnowledgeHead[] | null>(null);
   const [proposed, setProposed] = useState<KnowledgeHead[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -70,7 +62,7 @@ export function useKnowledgeList(
   const generation = useRef(0);
 
   const read = useLatestCallback(
-    (cursor: string | null) => {
+    (cursor: string | null, atLeast = 0) => {
       if (apis === null) {
         return;
       }
@@ -83,23 +75,33 @@ export function useKnowledgeList(
                 place: place ?? undefined,
                 status: 'waiting',
                 q: query,
-                limit: PROPOSED_LIMIT,
+                limit: LIST_LIMIT,
               })
               .then((page) =>
                 page.documents.filter((row) => row.status === 'proposed'),
               )
               .catch(() => null)
           : Promise.resolve(null);
-      void Promise.all([
+      const pageAt = (at: string | null) =>
         apis.knowledge.listKnowledge({
           place: place ?? undefined,
           status,
           q: query,
-          limit: PAGE,
-          cursor: cursor ?? undefined,
-        }),
-        waiting,
-      ])
+          limit: LIST_LIMIT,
+          cursor: at ?? undefined,
+        });
+      const pages = async () => {
+        const first = await pageAt(cursor);
+        const rows = [...first.documents];
+        let after = first.next;
+        while (after !== null && rows.length < atLeast) {
+          const more = await pageAt(after);
+          rows.push(...more.documents);
+          after = more.next;
+        }
+        return { ...first, documents: rows, next: after };
+      };
+      void Promise.all([pages(), waiting])
         .then(([page, proposedRows]) => {
           if (mine !== generation.current) {
             return;
@@ -143,13 +145,23 @@ export function useKnowledgeList(
     };
   }, [client, read]);
 
-  const searching = q.trim().length > 0;
+  const reload = useLatestCallback(() => read(null, documents?.length), [read]);
+  const adoptRead = useLatestCallback(
+    ({ id, lastReadAt }: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) =>
+      setDocuments(
+        (held) =>
+          held?.map((row) => (row.id === id ? { ...row, lastReadAt } : row)) ??
+          null,
+      ),
+    [],
+  );
+
   const shown = useMemo(
     () =>
       documents === null || status !== 'active'
         ? documents
-        : withProposed(documents, proposed, searching),
-    [documents, proposed, status, searching],
+        : withProposed(documents, proposed),
+    [documents, proposed, status],
   );
 
   return {
@@ -158,7 +170,8 @@ export function useKnowledgeList(
     error,
     hasMore: next !== null,
     loadMore: () => read(next),
-    reload: () => read(null),
+    reload,
+    adoptRead,
   };
 }
 
@@ -191,21 +204,20 @@ export function useKnowledgeCounts(
   return counts;
 }
 
-/** What the quick filters count: All, Waiting and Archived, in the place on show. */
+export type KnowledgeFigures = Record<KnowledgeStatusFilter, number>;
+
 export interface KnowledgeTotals {
-  all: number;
-  waiting: number;
-  archived: number;
-  /** Every document not archived, whatever place is on show. */
-  overall: number;
-  /** The places that hold at least one document. */
-  holding: ReadonlySet<string>;
+  shown: KnowledgeFigures;
+  everywhere: KnowledgeFigures;
+  byPlace: ReadonlyMap<string, KnowledgeFigures>;
 }
 
+const NO_FIGURES: KnowledgeFigures = { active: 0, waiting: 0, archived: 0 };
+
 /**
- * The counts the store holds, read again on every knowledge write. `all` adds
- * the new documents waiting for review to the active ones, and `archived` is
- * what is left of a place's documents.
+ * The counts the store holds, read again on every knowledge write. `active`
+ * adds the new documents waiting for review to the active ones, and `archived`
+ * is what is left of a place's documents.
  */
 export function useKnowledgeTotals(
   apis: DaemonApis | null,
@@ -218,7 +230,7 @@ export function useKnowledgeTotals(
   );
   const read = useLatestCallback(() => {
     void apis?.knowledge
-      .listKnowledge({ status: 'waiting', limit: PROPOSED_LIMIT })
+      .listKnowledge({ status: 'waiting', limit: LIST_LIMIT })
       .then((page) => {
         const by = new Map<string, number>();
         for (const row of page.documents) {
@@ -244,31 +256,31 @@ export function useKnowledgeTotals(
     };
   }, [apis, client, read]);
 
-  if (counts === null || proposedBy === null) {
-    return null;
-  }
-  const rows =
-    place === null
-      ? counts.places
-      : counts.places.filter((row) => row.place === place);
-  let all = 0;
-  let archived = 0;
-  let overall = 0;
-  for (const row of counts.places) {
-    overall += row.active + (proposedBy.get(row.place) ?? 0);
-  }
-  for (const row of rows) {
-    const proposed = proposedBy.get(row.place) ?? 0;
-    all += row.active + proposed;
-    archived += Math.max(row.documents - row.active - proposed, 0);
-  }
-  return {
-    all,
-    waiting: place === null ? counts.waiting : (rows[0]?.waiting ?? 0),
-    archived,
-    overall,
-    holding: new Set(
-      counts.places.filter((row) => row.documents > 0).map((row) => row.place),
-    ),
-  };
+  return useMemo(() => {
+    if (counts === null || proposedBy === null) {
+      return null;
+    }
+    const byPlace = new Map<string, KnowledgeFigures>();
+    const everywhere = { ...NO_FIGURES };
+    for (const row of counts.places) {
+      if (row.documents === 0) {
+        continue;
+      }
+      const active = row.active + (proposedBy.get(row.place) ?? 0);
+      const figures = {
+        active,
+        waiting: row.waiting,
+        archived: Math.max(row.documents - active, 0),
+      };
+      byPlace.set(row.place, figures);
+      everywhere.active += figures.active;
+      everywhere.waiting += figures.waiting;
+      everywhere.archived += figures.archived;
+    }
+    return {
+      shown: place === null ? everywhere : (byPlace.get(place) ?? NO_FIGURES),
+      everywhere,
+      byPlace,
+    };
+  }, [counts, proposedBy, place]);
 }

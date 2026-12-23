@@ -244,7 +244,7 @@ export function useNotice(): NoticeApi {
   );
 }
 
-/** The notice on screen, drawn bottom-centre over its positioned parent without moving anything. */
+/** The notice on screen, drawn bottom-centre over its positioned parent without moving anything, and above a phone's row of actions that carries `data-notice-above`. */
 export function NoticeHost(): React.JSX.Element | null {
   const shown = useContext(ShownNoticeContext);
   const controls = useContext(NoticeControlsContext);
@@ -274,7 +274,7 @@ export function NoticeHost(): React.JSX.Element | null {
   return (
     <div
       data-slot="notice-host"
-      className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center">
+      className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center [main:has([data-notice-above])_&]:bottom-[81px]">
       <div
         key={seq}
         className={cn(

@@ -40,6 +40,7 @@ async function showVersion(
           document={aKnowledgeDocument()}
           revisions={[head]}
           onRestore={async () => undefined}
+          onRestoreDocument={() => undefined}
         />
       </AgentIdentityContext.Provider>,
     );

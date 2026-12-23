@@ -73,7 +73,7 @@ export function StandingFacts({
             data-slot="agent-standing-what"
             className={cn(
               'min-w-0 truncate',
-              wraps && 'max-sm:whitespace-normal',
+              wraps && 'max-sm:wrap-anywhere max-sm:whitespace-normal',
             )}>
             {standing.what}
           </span>

@@ -4031,11 +4031,12 @@ describe('AgentsTab — the inspector blocks', () => {
         />,
       );
 
-      expect(
-        el
-          .querySelector('[data-slot="agent-standing-what"]')!
-          .classList.contains('max-sm:whitespace-normal'),
-      ).toBe(wraps);
+      const { classList } = el.querySelector(
+        '[data-slot="agent-standing-what"]',
+      )!;
+      expect(classList.contains('max-sm:whitespace-normal')).toBe(wraps);
+      // A name with no space wraps nowhere without this.
+      expect(classList.contains('max-sm:wrap-anywhere')).toBe(wraps);
     },
   );
 

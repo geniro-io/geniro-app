@@ -2,7 +2,15 @@
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { stubFocusVisible } from '../../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
@@ -75,10 +83,12 @@ function Harness({
   anchor,
   rect,
   side = 'bottom',
+  body = 'body',
 }: {
   anchor?: 'ancestor' | 'viewport';
   rect?: Partial<DOMRect>;
   side?: 'top' | 'bottom';
+  body?: React.ReactNode;
 }): React.JSX.Element {
   const ref = { current: null as HTMLButtonElement | null };
   const setRef = (node: HTMLButtonElement | null): void => {
@@ -104,7 +114,7 @@ function Harness({
         align="end"
         anchor={anchor}
         label="panel">
-        body
+        {body}
       </Popover>
     </span>
   );
@@ -247,25 +257,108 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
     }
   });
 
-  it('stays in the window once the keyboard cuts it above the trigger', () => {
-    setWidth(390);
-    const restore = stubPanelBox({ height: 900, width: 390 });
-    try {
-      const height = window.innerHeight;
+  describe('while a field in it is typed in', () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 0,
+      pageTop: 0,
+      height: 0,
+    });
+
+    beforeEach(() => {
+      setWidth(390);
+      vi.stubGlobal('visualViewport', viewport);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    /** A window `full` px tall that a keyboard leaves `seen` px of, `pan` px down; `scrolled` as iOS reports that pan. */
+    function keyboard(
+      full: number,
+      seen: number,
+      pan: number,
+      scrolled: boolean,
+    ): void {
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(
+        full,
+      );
+      vi.stubGlobal('scrollY', scrolled ? pan : 0);
+      Object.assign(viewport, { height: seen, offsetTop: pan, pageTop: pan });
+      act(() => {
+        viewport.dispatchEvent(new Event('resize'));
+      });
+    }
+
+    function typedPanel(rect: Partial<DOMRect>, height: number): HTMLElement {
+      onTestFinished(stubPanelBox({ height, width: 390 }));
+      const panel = panelOf(
+        render(<Harness anchor="viewport" rect={rect} body={<textarea />} />),
+      )!;
+      act(() => panel.querySelector('textarea')!.focus());
+      return panel;
+    }
+
+    it('stands over a keyboard laid on a full window, however the browser counts the pan', () => {
+      const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 383);
+
+      for (const scrolled of [true, false]) {
+        keyboard(745, 342, 99, scrolled);
+        expect(panel.style.bottom).toBe('312px'); // 745 − (99 + 342) + 8
+        expect(panel.style.maxHeight).toBe('326px');
+        expect(panel.style.top).toBe('');
+      }
+    });
+
+    it('stands over a keyboard that cut the window above the trigger', () => {
+      const panel = typedPanel({ top: 362, bottom: 392, right: 380 }, 383);
+
+      keyboard(342, 342, 0, false);
+
+      expect(panel.style.bottom).toBe('8px');
+      expect(panel.style.maxHeight).toBe('326px');
+    });
+
+    it('stays at its trigger while it fits beside it over the keyboard', () => {
+      // iOS panned 99px: the trigger's rect counts from what is seen.
+      const panel = typedPanel({ top: 40, bottom: 70, right: 380 }, 150);
+
+      keyboard(745, 342, 99, true);
+
+      expect(panel.style.top).toBe('175px'); // 70 + 99 + 6
+      expect(panel.style.bottom).toBe('');
+    });
+
+    it('keeps its trigger while another field is typed in', () => {
+      const field = document.body.appendChild(document.createElement('input'));
+      onTestFinished(stubPanelBox({ height: 383, width: 390 }));
       const panel = panelOf(
         render(
           <Harness
             anchor="viewport"
-            rect={{ top: height + 20, bottom: height + 50, right: 380 }}
+            rect={{ top: 380, bottom: 410, right: 380 }}
           />,
         ),
-      );
+      )!;
+      act(() => field.focus());
 
-      expect(panel?.style.bottom).toBe('8px');
-      expect(panel?.style.maxHeight).toBe(`${height - 16}px`);
-    } finally {
-      restore();
-    }
+      keyboard(745, 342, 0, false);
+
+      expect(panel.style.bottom).toBe('394px');
+      expect(panel.style.maxHeight).toBe('366px');
+    });
+
+    it('goes back to its trigger once the typing ends', () => {
+      const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 300);
+      keyboard(745, 342, 0, false);
+      expect(panel.style.bottom).toBe('411px');
+
+      act(() => panel.querySelector('textarea')!.blur());
+      keyboard(745, 745, 0, false);
+
+      expect(panel.style.top).toBe('416px');
+    });
   });
 });
 

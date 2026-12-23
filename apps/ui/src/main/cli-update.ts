@@ -16,7 +16,7 @@ import { descriptorFor } from './agents/agent-descriptors';
 import { execProbe } from './cli-probe-gate';
 import { probeVersion } from './cli-version';
 import { probeEnv } from './probe-env';
-import { resolveBinary } from './resolve-binary';
+import { foreignNotice, resolveCli } from './resolve-cli';
 
 const execFileAsync = promisify(execFile);
 
@@ -248,7 +248,7 @@ export async function runCliUpdate(
   settings: Settings,
   verification: CliUpdateVerification = NO_VERIFICATION,
 ): Promise<CliUpdateResult> {
-  const path = resolveBinary(kind, settings.cliPaths[kind]);
+  const path = resolveCli(kind, settings.cliPaths[kind]);
   if (!path) {
     return {
       kind,
@@ -260,6 +260,14 @@ export async function runCliUpdate(
     };
   }
   const previousVersion = await probeVersion(kind, path);
+  // True once the updater has relinked the name to another program: nothing of this CLI is left to read.
+  const takenOver = (): boolean =>
+    resolveCli(kind, settings.cliPaths[kind]) === null &&
+    descriptorFor(kind).isForeignBinary?.(path) === true;
+  const readVersion = async (): Promise<string | null> =>
+    takenOver()
+      ? null
+      : probeVersion(kind, resolveCli(kind, settings.cliPaths[kind]) ?? path);
   try {
     await execFileAsync(path, [...descriptorFor(kind).updateArgs], {
       timeout: UPDATE_TIMEOUT_MS,
@@ -285,10 +293,7 @@ export async function runCliUpdate(
       // then exited non-zero has still changed what the next turn will run, and
       // a card reporting the pre-run version would be describing a binary that
       // is no longer there.
-      version: await probeVersion(
-        kind,
-        resolveBinary(kind, settings.cliPaths[kind]) ?? path,
-      ),
+      version: await readVersion(),
       output: said,
       reason: updateFailureReason(
         kind,
@@ -299,13 +304,24 @@ export async function runCliUpdate(
       ),
     };
   }
-  const readVersion = (): Promise<string | null> =>
-    probeVersion(kind, resolveBinary(kind, settings.cliPaths[kind]) ?? path);
   const settled = await settledVersion(
     previousVersion,
     readVersion,
     verification,
   );
+  if (takenOver()) {
+    const reason =
+      foreignNotice(kind, settings.cliPaths[kind])?.text ??
+      `${kind}'s updater finished, but no working ${kind} was found afterwards.`;
+    return {
+      kind,
+      ok: false,
+      previousVersion,
+      version: null,
+      output: reason,
+      reason,
+    };
+  }
   if (settled.unchanged) {
     const reason = `${kind}'s updater finished, but ${kind} still answers ${settled.version}.`;
     return {

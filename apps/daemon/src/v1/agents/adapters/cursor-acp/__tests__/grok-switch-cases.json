@@ -1,0 +1,64 @@
+{
+  "binaries": [
+    {
+      "file": "agent-host-2.0.9-macos-aarch64",
+      "grok": true
+    },
+    {
+      "file": "cursor-agent",
+      "grok": false
+    }
+  ],
+  "records": [
+    {
+      "record": "{\"schema\":1,\"state\":\"active\"}",
+      "switched": true
+    },
+    {
+      "record": "{\"schema\":1,\"state\":\"pending\"}",
+      "switched": true
+    },
+    {
+      "record": "{\"schema\":2,\"state\":\"active\"}",
+      "switched": true
+    },
+    {
+      "record": "{\"schema\":1,\"state\":\"done\"}",
+      "switched": false
+    },
+    {
+      "record": "{\"schema\":\"1\",\"state\":\"active\"}",
+      "switched": false
+    },
+    {
+      "record": "{\"state\":\"active\"}",
+      "switched": false
+    },
+    {
+      "record": "[{\"schema\":1,\"state\":\"active\"}]",
+      "switched": false
+    },
+    {
+      "record": "not json",
+      "switched": false
+    },
+    {
+      "record": null,
+      "switched": false
+    }
+  ],
+  "configDirs": [
+    {
+      "env": "CURSOR_CONFIG_DIR",
+      "recordDir": "."
+    },
+    {
+      "env": "XDG_CONFIG_HOME",
+      "recordDir": "cursor"
+    },
+    {
+      "env": "HOME",
+      "recordDir": ".cursor"
+    }
+  ]
+}

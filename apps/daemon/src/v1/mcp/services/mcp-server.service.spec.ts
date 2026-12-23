@@ -4298,7 +4298,7 @@ describe('McpServerService — the host preamble names every tool', () => {
     ).toEqual([]);
     expect(section).toContain('`execute` runs a short JavaScript you write');
     expect(section).toContain('`await geniro.<name>(input)`');
-    expect(section).toContain('`geniro.describe(name)`');
+    expect(section).toContain('`await geniro.describe(name)`');
     expect(section).not.toContain('Where your CLI lists tools by name only');
   });
 });

@@ -161,6 +161,36 @@ const PROMISE_WATCH_SOURCE = `(() => {
 })()`;
 
 /**
+ * What a `describe` answers: a promise, as every other function's answer is,
+ * that also reads as its own text, so a script that left out `await` still
+ * gets it. Evaluated before `Promise` is wrapped.
+ */
+const DESCRIBED_ANSWER_SOURCE = `(() => {
+  const Resolved = Promise;
+  const texts = new WeakMap();
+  const methods = Object.getOwnPropertyNames(String.prototype).filter(
+    (name) => name !== 'constructor' && typeof String.prototype[name] === 'function');
+  const wrap = (text) => {
+    const answer = Resolved.resolve(text);
+    const reads = {
+      length: text.length,
+      toJSON: () => text,
+      [Symbol.toPrimitive]: () => text,
+      [Symbol.iterator]: () => text[Symbol.iterator](),
+    };
+    for (const name of methods) {
+      reads[name] = (...args) => text[name](...args);
+    }
+    for (const key of Reflect.ownKeys(reads)) {
+      Object.defineProperty(answer, key, { value: reads[key] });
+    }
+    texts.set(answer, text);
+    return answer;
+  };
+  return { wrap, textOf: (value) => texts.get(value) };
+})()`;
+
+/**
  * The worker's own source, run with `eval` like `vacuum-database.ts`'s: it
  * loads QuickJS, then waits for ONE script. Each script gets a fresh worker,
  * so nothing a script leaves behind — an unsettled promise, a leaked handle, a
@@ -308,12 +338,25 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     return handle;
   };
 
+  const described = vm.unwrapResult(
+    vm.evalCode(${JSON.stringify(DESCRIBED_ANSWER_SOURCE)}, 'described.js'),
+  );
+  const describedAnswer = vm.getProp(described, 'wrap');
+  const describedTextOf = vm.getProp(described, 'textOf');
+  described.dispose();
+  const describedText = (value) => {
+    const read = vm.unwrapResult(vm.callFunction(describedTextOf, vm.undefined, value));
+    const text = vm.typeof(read) === 'string' ? vm.getString(read) : undefined;
+    read.dispose();
+    return text;
+  };
+
   const consoleObject = vm.newObject();
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const fn = vm.newFunction(level, (...args) => {
       const text = args
         .map((arg) => {
-          const value = vm.typeof(arg) === 'string' ? vm.getString(arg) : dump(arg);
+          const value = vm.typeof(arg) === 'string' ? vm.getString(arg) : (describedText(arg) ?? dump(arg));
           return typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
         })
         .join(' ');
@@ -355,7 +398,10 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
       const text = Object.prototype.hasOwnProperty.call(describes, name)
         ? describes[name]
         : ns + '.' + name + ' is not offered to this agent' + absent + '. Offered: ' + functions.join(', ');
-      return vm.newString(text);
+      const handle = vm.newString(text);
+      const answer = vm.callFunction(describedAnswer, vm.undefined, handle);
+      handle.dispose();
+      return vm.unwrapResult(answer);
     });
     if (!functions.includes('describe')) {
       vm.setProp(target, 'describe', describe);

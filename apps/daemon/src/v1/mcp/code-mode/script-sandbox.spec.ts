@@ -492,6 +492,59 @@ describe('ScriptSandbox', () => {
     expect(unknown).toContain('not offered');
   });
 
+  it('answers describe as a promise, as every other function does', async () => {
+    const { outcome } = run(
+      "const read = geniro.describe('echo'); return [read instanceof Promise, await read, await read.catch(() => 'caught'), await geniro.describe('nope').catch(() => 'caught')];",
+    );
+    const result = await outcome;
+    expect(result).toMatchObject({ ok: true });
+    const [isPromise, text, afterCatch, unknown] = (
+      result as { value: unknown[] }
+    ).value;
+    expect(isPromise).toBe(true);
+    expect(text).toBe('geniro.echo(input)');
+    expect(afterCatch).toBe('geniro.echo(input)');
+    expect(unknown).toContain('not offered');
+  });
+
+  it('still reads as its text in a script that does not await it', async () => {
+    const { outcome, logs } = run(
+      `const d = geniro.describe('echo');
+      console.log(d);
+      return {
+        joined: 'see ' + d,
+        templated: \`\${d}\`,
+        length: d.length,
+        has: d.includes('echo'),
+        parts: d.split('.'),
+        first: d.slice(0, 6),
+        letters: [...d].length,
+        json: JSON.stringify({ d }),
+        nested: { d },
+        listed: [d],
+        returned: d,
+      };`,
+    );
+
+    expect(await outcome).toEqual({
+      ok: true,
+      value: {
+        joined: 'see geniro.echo(input)',
+        templated: 'geniro.echo(input)',
+        length: 18,
+        has: true,
+        parts: ['geniro', 'echo(input)'],
+        first: 'geniro',
+        letters: 18,
+        json: '{"d":"geniro.echo(input)"}',
+        nested: { d: 'geniro.echo(input)' },
+        listed: ['geniro.echo(input)'],
+        returned: 'geniro.echo(input)',
+      },
+    });
+    expect(logs).toEqual(['log: geniro.echo(input)']);
+  });
+
   it('reports each describe to the parent, in the order the script reads them', async () => {
     const { outcome, described } = run(
       "geniro.describe('echo'); geniro.describe('nope'); return geniro.describe('echo').length;",

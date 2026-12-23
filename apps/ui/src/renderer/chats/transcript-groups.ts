@@ -6086,12 +6086,11 @@ function waitPayload(wait: MemberCallWait | undefined): {
   if (wait === undefined) {
     return {};
   }
+  const [callee = null, ...others] = wait.calleeMemberIds;
   return {
     waitCallId: wait.callId,
-    ...(wait.calleeMemberId === null
-      ? {}
-      : { waitCallee: wait.calleeMemberId }),
-    ...(wait.more === 0 ? {} : { waitMore: wait.more }),
+    ...(callee === null ? {} : { waitCallee: callee }),
+    ...(others.length === 0 ? {} : { waitMore: others.length }),
     ...(wait.inScript ? { waitInScript: true } : {}),
   };
 }

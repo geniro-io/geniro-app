@@ -9011,8 +9011,8 @@ export function Chats({
     [runState.calls],
   );
   const memberWaits = useMemo(
-    () => memberCallWaits(items, runState.calls),
-    [items, runState.calls],
+    () => memberCallWaits(items, runState.calls, activeRun?.callsWaiting),
+    [items, runState.calls, activeRun?.callsWaiting],
   );
   const [answeredFromDock, setAnsweredFromDock] = useState<{
     runId: string | null;

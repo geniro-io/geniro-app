@@ -218,35 +218,36 @@ describe('WorkingRow', () => {
     expect(container.textContent).not.toContain('running Bash');
   });
 
-  it('names the agent the agent waits on, without the call id', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <WorkingRow waiting={{ callee: 'Tony Stark', more: 0 }} />,
-    );
+  it.each([
+    {
+      wait: 'a direct wait',
+      waiting: { callee: 'Tony Stark', more: 0 },
+      words: 'Waiting for agents: Tony Stark',
+      paused: true,
+    },
+    {
+      wait: 'a running script',
+      waiting: { callee: 'Tony Stark', more: 1, inScript: true },
+      words: 'Running a script · waiting for Tony Stark +1',
+      paused: false,
+    },
+  ])(
+    'names whom $wait waits for without the call id, pausing only outside a script',
+    ({ waiting, words, paused }) => {
+      const container = render(<WorkingRow waiting={waiting} />);
 
-    expect(container.textContent).toContain('Waiting for agents: Tony Stark');
-    expect(container.textContent).not.toContain('call-');
-    expect(container.textContent).toContain('0s');
-    expect(container.textContent).not.toContain('Working…');
-  });
-
-  it('says a script runs while it waits inside one, with the spinner and the other agents counted', () => {
-    const container = render(
-      <WorkingRow
-        waiting={{ callee: 'Tony Stark', more: 1, inScript: true }}
-      />,
-    );
-
-    expect(container.textContent).toContain(
-      'Running a script · waiting for Tony Stark +1',
-    );
-    expect(container.textContent).not.toContain('Waiting for agents');
-    expect(container.querySelector('[data-slot="spinner"]')).not.toBeNull();
-    expect(container.querySelector('svg.lucide-pause')).toBeNull();
-    expect(
-      container.querySelector('[title^="Running a script"]')?.className,
-    ).toContain('max-sm:whitespace-normal');
-  });
+      expect(container.textContent).toContain(words);
+      expect(container.textContent).not.toContain('call-');
+      expect(container.textContent).not.toContain('Working…');
+      expect(container.querySelector('svg.lucide-pause') !== null).toBe(paused);
+      expect(container.querySelector('[data-slot="spinner"]') !== null).toBe(
+        !paused,
+      );
+      expect(
+        container.querySelector(`[title="${words}"]`)?.className,
+      ).toContain('max-sm:whitespace-normal');
+    },
+  );
 
   it('gives a named call wait and a held turn precedence over the agents', () => {
     const awaited = render(

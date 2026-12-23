@@ -8836,6 +8836,86 @@ describe('Chats team runs', () => {
     expect(pill()).not.toContain('On a monitor');
   });
 
+  it('says a lead’s script is running only while the thread’s status does not say it waits', async () => {
+    const step = (seq: number, payload: Record<string, unknown>): ChatItem => ({
+      ...wfItem(seq, 'tool_call', 'orch'),
+      payload,
+    });
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [
+        { ...heldCall('call-5', 'running', 2), callerConversationId: null },
+      ],
+    });
+    api.listRunItems.mockResolvedValue([
+      {
+        ...wfItem(1, 'status', 'orch'),
+        payload: { nodeId: 'orch', status: 'running' },
+      },
+      step(2, {
+        id: 's1',
+        name: 'mcp__geniro__execute',
+        input: {
+          description: 'Check the dry run',
+          code: "const all = await Promise.all([\n  sh.run('pnpm check'),\n  geniro.await_agent({ call_id: 'call-5' }),\n]);",
+        },
+      }),
+      step(3, {
+        id: 's1#2',
+        name: 'mcp__geniro__await_agent',
+        input: { call_id: 'call-5' },
+        parentCallId: 's1',
+      }),
+      step(4, {
+        id: 's1#1',
+        name: 'Bash',
+        input: { command: 'pnpm check' },
+        parentCallId: 's1',
+      }),
+    ]);
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: [
+          { id: 'orch', name: 'Orch', agent: 'claude', approval: 'auto' },
+          { id: 'helper', name: 'Helper', agent: 'claude', approval: 'auto' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('w1', true);
+    await clickRun(container, 'Review team');
+    const workingRows = (): string =>
+      [...container.querySelectorAll('.live-row-in')]
+        .map((row) => row.textContent)
+        .join(' ');
+    const card = (): string | null | undefined =>
+      [...container.querySelectorAll('[data-slot="agent-cards"] > li')]
+        .map((each) => each.querySelector('[data-slot="agent-title"]'))
+        .find((title) => title?.textContent?.includes('Orch'))
+        ?.querySelector('[data-slot="agent-status"]')?.textContent;
+    const pill = (): string | null | undefined =>
+      container.querySelector('[data-slot="thread-status"]')?.textContent;
+
+    expect(workingRows()).toContain('Running a script · waiting for Helper');
+    expect(card()).toBe('Running a script');
+
+    // The called agent parks on its monitor: the thread now reads as waiting.
+    await act(async () => {
+      emitRunStatus({ runId: 'w1', status: null, callsWaiting: 'monitor' });
+    });
+
+    expect(pill()).toContain('On a monitor');
+    expect(workingRows()).toContain('Waiting for agents: Helper');
+    expect(workingRows()).not.toContain('Running');
+    expect(card()).toBe('Waiting for agents');
+  });
+
   it('a team run’s ring offers no Compact now', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     teamApi.getTeam.mockResolvedValue({

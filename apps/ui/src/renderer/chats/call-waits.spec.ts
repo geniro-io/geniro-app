@@ -65,8 +65,7 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-3',
-      calleeMemberId: 'engineer',
-      more: 0,
+      calleeMemberIds: ['engineer'],
     });
   });
 
@@ -81,8 +80,7 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-1',
-      calleeMemberId: 'engineer',
-      more: 1,
+      calleeMemberIds: ['engineer', 'qa'],
     });
   });
 
@@ -118,8 +116,7 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-1',
-      calleeMemberId: 'poet',
-      more: 0,
+      calleeMemberIds: ['poet'],
     });
   });
 
@@ -177,8 +174,7 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-3',
-      calleeMemberId: 'engineer',
-      more: 0,
+      calleeMemberIds: ['engineer'],
       inScript: true,
     });
   });
@@ -216,8 +212,32 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-3',
-      calleeMemberId: 'engineer',
-      more: 0,
+      calleeMemberIds: ['engineer'],
+    });
+  });
+
+  it('claims no running script for a step whose script is not in the window', () => {
+    const waits = memberCallWaits(
+      [step('s1:1', 's1', AWAIT, { call_id: 'call-3' })],
+      [call({ callId: 'call-3' })],
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['engineer'],
+    });
+  });
+
+  it('claims no running script while the thread’s own status says it waits', () => {
+    const waits = memberCallWaits(
+      [script('s1', SCRIPT), step('s1:1', 's1', AWAIT, { call_id: 'call-3' })],
+      [call({ callId: 'call-3' })],
+      'monitor',
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['engineer'],
     });
   });
 
@@ -236,8 +256,7 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-1',
-      calleeMemberId: 'engineer',
-      more: 1,
+      calleeMemberIds: ['engineer', 'qa'],
       inScript: true,
     });
   });

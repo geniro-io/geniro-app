@@ -319,10 +319,9 @@ export function ownStanding({
   status: RunStatusKind;
   /** What the user owes it on an open card. */
   asks: RunAwaiting | null;
-  /** The call it waits for inside its turn, and how many more beside it. */
+  /** Whom it waits for inside its turn, one entry per awaited call. */
   awaited: {
-    calleeMemberId: string | null;
-    more: number;
+    calleeMemberIds: readonly (string | null)[];
     inScript?: boolean;
   } | null;
   /** The background work its finished reply keeps its turn open for. */
@@ -352,11 +351,7 @@ export function ownStanding({
     if (awaited !== null) {
       const waiting = agentStanding({
         status: 'held',
-        waits: callWaits(
-          awaited.more === 0
-            ? [awaited.calleeMemberId]
-            : out.map(({ calleeMemberId }) => calleeMemberId),
-        ),
+        waits: callWaits(awaited.calleeMemberIds),
       });
       return awaited.inScript
         ? {

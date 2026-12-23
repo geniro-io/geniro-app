@@ -4932,8 +4932,7 @@ describe('withLiveText', () => {
         'orch',
         {
           callId: 'call-3',
-          calleeMemberId: 'poet',
-          more: 1,
+          calleeMemberIds: ['poet', 'critic'],
           inScript: true as const,
         },
       ],

@@ -243,6 +243,7 @@ import {
   HOST_MCP_SERVER_NAME,
   hostCardQuestions,
   hostQuestionCardInput,
+  repeatedQuestionRow,
 } from '../../agents/utils/host-question';
 import { standingProposalCardId } from '../../agents/utils/host-teams';
 import { threadCardFields } from '../../agents/utils/host-thread-message';
@@ -2864,7 +2865,7 @@ export class TeamExecutorService
     if (driving !== undefined) {
       driving.stopped = true;
     }
-    this.userQuestions?.forgetAnswers(runId);
+    this.userQuestions?.stopAsking(runId);
     // Before the cancel, which can end a process at once: that ending says it
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
@@ -10128,7 +10129,17 @@ export class TeamExecutorService
                         origin,
                       )
                     : askUser(questions, title, signal, artifacts, origin),
-              { answersAtOnce: deferQuestions },
+              {
+                answersAtOnce: deferQuestions,
+                noteRepeat: (questions, origin) =>
+                  persistItem(node.id, 'system', null, {
+                    ...repeatedQuestionRow(questions, origin),
+                    nodeId: node.id,
+                    ...(callContext === undefined
+                      ? {}
+                      : { callId: callContext.callId }),
+                  }),
+              },
             )
           : null;
       this.turnFolders?.oweMoveNote(runId, sessionKey);
@@ -10246,11 +10257,14 @@ export class TeamExecutorService
       };
       if (disposeQuestions !== null) {
         const endQuestions = (): void => {
+          const stopped = this.userQuestions?.stopped(runId, caller) === true;
           disposeQuestions();
           if (callContext === undefined) {
             this.keepMemberAsker(runId, node.id);
           }
-          handOverQuestion();
+          if (!stopped) {
+            handOverQuestion();
+          }
           keepAskedCaller();
           standingQuestions.sweep({
             status: 'unavailable',
@@ -12683,7 +12697,7 @@ export class TeamExecutorService
           }
           throw runBusy(`${root.name ?? root.id} is finishing a turn`);
         }
-        this.userQuestions?.forgetAnswers(runId);
+        this.userQuestions?.forgetAnswers(runId, callerKey(root.id, null));
         told.push(rootDeliveryId);
         rootDeliveries.set(rootDeliveryId, {
           delivery: shared,
@@ -12805,7 +12819,10 @@ export class TeamExecutorService
           `${callee.name ?? callee.id} can't take a message while it works — its CLI accepts none mid-turn, or the turn is ending`,
         );
       }
-      this.userQuestions?.forgetAnswers(runId);
+      this.userQuestions?.forgetAnswers(
+        runId,
+        callerKey(callee.id, conversationId),
+      );
       noteCallMessage(callId, storedText ?? text);
       // A callee that is itself a caller may be waiting on ITS callees — in
       // the conversation this call speaks in.

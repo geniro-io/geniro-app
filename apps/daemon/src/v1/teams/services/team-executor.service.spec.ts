@@ -29457,6 +29457,135 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
   });
 
+  const answerUserCard = async (
+    approvals: ReturnType<typeof questionSetup>['approvals'],
+    runId: string,
+    answer: string,
+  ) => {
+    approvals.resolve(
+      runId,
+      approvals.listByRun(runId)[0]!.requestId,
+      true,
+      answer,
+    );
+    await drain();
+  };
+
+  async function leadAndCalled() {
+    const harness = questionSetup();
+    const { service, userQuestions, callBroker, approvals, itemDao } = harness;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const lead = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    await answerUserCard(approvals, run.id, 'Postgres');
+    await lead;
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const inCall = callerKey('callee', 'call-1');
+    const first = userQuestions.ask(run.id, inCall, QUESTIONS, null);
+    await drain();
+    callBroker.answerAgent(run.id, 'a', {
+      call_id: 'call-1',
+      answer: 'Postgres',
+    });
+    await first;
+    const askLead = () => userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    const askCallee = () => userQuestions.ask(run.id, inCall, QUESTIONS, null);
+    const rows = (kind: string) => itemDao.items.filter((i) => i.kind === kind);
+    return { ...harness, run, askLead, askCallee, rows };
+  }
+
+  it('keeps the lead’s memory when a message of the user’s reaches only the called member', async () => {
+    const { service, run, askLead, askCallee, rows } = await leadAndCalled();
+    await service.sendCallMessage(run.id, 'callee', 'call-1', 'not that one');
+    await drain();
+
+    const lead = askLead();
+    void askCallee();
+    await drain();
+
+    expect(rows('approval_request')).toHaveLength(1);
+    expect(rows('call_question')).toHaveLength(2);
+    expect((await lead).status).toBe('already_answered');
+    await service.cancel(run.id);
+    await drain();
+  });
+
+  it('keeps the called member’s memory when a message reaches only the lead', async () => {
+    const { service, run, askLead, askCallee, rows } = await leadAndCalled();
+    await service.sendMessage(run.id, 'carry on');
+    await drain();
+
+    const callee = askCallee();
+    void askLead();
+    await drain();
+
+    expect(rows('call_question')).toHaveLength(1);
+    expect(rows('approval_request')).toHaveLength(2);
+    expect((await callee).status).toBe('already_answered');
+    await service.cancel(run.id);
+    await drain();
+  });
+
+  it('draws each member’s repeat as one quiet row where that member’s work is drawn', async () => {
+    const { service, run, askLead, askCallee, rows } = await leadAndCalled();
+
+    await askLead();
+    await askCallee();
+    await drain();
+
+    const repeats = rows('system')
+      .map((i) => JSON.parse(i.payload) as Record<string, unknown>)
+      .filter((payload) => payload.caption === 'Already answered');
+    expect(repeats).toMatchObject([
+      { message: 'Which database?', nodeId: 'a' },
+      { message: 'Which database?', nodeId: 'callee', callId: 'call-1' },
+    ]);
+    expect(repeats[0]).not.toHaveProperty('callId');
+    await service.cancel(run.id);
+    await drain();
+  });
+
+  it('raises no card for any member once Stop was pressed, and keeps none standing', async () => {
+    const { service, claude, userQuestions, deferred, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const held = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    await service.cancel(run.id);
+    await drain();
+
+    const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Another');
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    expect((await late).status).toBe('unavailable');
+    expect((await held).status).toBe('unavailable');
+    expect(deferred).toEqual([]);
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(1);
+  });
+
   it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
     const { service, claude, userQuestions, approvals } = questionSetup();
     const run = await service.startRun({

@@ -100,8 +100,13 @@ export function readHostQuestionTitle(
     : trimmed.slice(0, MAX_HOST_QUESTION_TITLE_LENGTH);
 }
 
+// TWIN PARSER: `REPEATED_QUESTION` in `apps/ui/src/renderer/chats/script-payload.ts`.
 const ALREADY_ANSWERED_RESULT =
   'ALREADY_ANSWERED: this call got no answer and showed no card, because these exact words were answered earlier in this turn. The old answer is quoted below as history. It is not a new permission: if you lost it, go on from it, and do not repeat an action you already took. For a new decision, change the wording to say what changed.';
+
+/** Opens a quoted old answer, so no flag copies the words after it. */
+export const QUOTED_ANSWER_OPENING =
+  'History only, not an answer to this call.';
 
 /**
  * The old answer of an `already_answered` call, sent as a part of its own so
@@ -111,7 +116,7 @@ export function earlierAnswerText(earlier: {
   said: string;
   at: string;
 }): string {
-  return `History only, not an answer to this call. Given at ${earlier.at}: «${earlier.said.slice(0, MAX_ANSWER_LENGTH)}»`;
+  return `${QUOTED_ANSWER_OPENING} Given at ${earlier.at}: «${earlier.said.slice(0, MAX_ANSWER_LENGTH)}»`;
 }
 
 /**

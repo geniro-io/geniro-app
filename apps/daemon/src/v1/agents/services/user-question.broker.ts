@@ -6,7 +6,7 @@ import type {
   RowOrigin,
 } from '../chat.types';
 import { StandingQuestions } from '../utils/standing-questions';
-import { HostSinkBroker } from './host-sink.broker';
+import { HostSinkBroker, type HostSinkOptions } from './host-sink.broker';
 
 /**
  * A Markdown picture, or a bare path the card draws as one.
@@ -19,8 +19,23 @@ const PICTURE =
 interface DeliveredAnswer {
   said: string;
   at: string;
-  /** The run's count of `forgetAnswers` when the question was asked. */
-  heardBefore: number;
+}
+
+/** What one installed asker remembers; it goes when the asker does. */
+interface AskerMemory {
+  answered: Map<string, DeliveredAnswer>;
+  /** Counts `forgetAnswers`, so an answer still on its way is not taken back. */
+  forgot: number;
+  stopped: boolean;
+  noteRepeat?: UserQuestionSinkOptions['noteRepeat'];
+}
+
+export interface UserQuestionSinkOptions extends HostSinkOptions {
+  /** Draws a repeated question in the thread, since it raises no card. */
+  noteRepeat?: (
+    questions: HostQuestion[],
+    origin: RowOrigin | undefined,
+  ) => Promise<unknown>;
 }
 
 /**
@@ -45,15 +60,51 @@ export type HostQuestionAsker = (
 @Injectable()
 export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
   /** Keyed by the turn's own asker, so another turn or member never reads it. */
-  private readonly delivered = new WeakMap<
-    HostQuestionAsker,
-    Map<string, DeliveredAnswer>
-  >();
-  private readonly forgotten = new Map<string, number>();
+  private readonly memories = new WeakMap<HostQuestionAsker, AskerMemory>();
 
-  /** The user spoke or pressed Stop: nothing the run heard before counts. */
-  forgetAnswers(runId: string): void {
-    this.forgotten.set(runId, (this.forgotten.get(runId) ?? 0) + 1);
+  override register(
+    runId: string,
+    memberId: string,
+    sink: HostQuestionAsker,
+    options: UserQuestionSinkOptions = {},
+  ): () => void {
+    this.memories.set(sink, {
+      answered: new Map(),
+      forgot: 0,
+      stopped: false,
+      noteRepeat: options.noteRepeat,
+    });
+    return super.register(runId, memberId, sink, options);
+  }
+
+  /** A message of the user's reached this member: what it heard before is over. */
+  forgetAnswers(runId: string, memberId: string): void {
+    this.forget(this.sinkOf(runId, memberId));
+  }
+
+  /** The user pressed Stop: no turn standing now may put a question up. */
+  stopAsking(runId: string): void {
+    for (const asker of this.sinksOfRun(runId)) {
+      this.forget(asker);
+      const memory = this.memories.get(asker);
+      if (memory) {
+        memory.stopped = true;
+      }
+    }
+  }
+
+  /** Whether Stop was pressed at the turn this member is asking from. */
+  stopped(runId: string, memberId: string): boolean {
+    const asker = this.sinkOf(runId, memberId);
+    return asker !== undefined && this.memories.get(asker)?.stopped === true;
+  }
+
+  private forget(asker: HostQuestionAsker | undefined): void {
+    const memory = asker && this.memories.get(asker);
+    if (memory) {
+      memory.answered.clear();
+      memory.forgot += 1;
+    }
   }
 
   /** Whether this member can currently be asked — gates the tool listing. */
@@ -83,15 +134,20 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     origin?: RowOrigin,
   ): Promise<HostQuestionOutcome> {
     const asker = this.sinkOf(runId, memberId);
+    const memory = asker && this.memories.get(asker);
+    if (memory?.stopped) {
+      return { status: 'unavailable', reason: 'the user pressed Stop' };
+    }
     const key = repeatKey(title, questions, artifacts);
-    const heardBefore = this.forgotten.get(runId) ?? 0;
-    const earlier =
-      asker && key !== null ? this.delivered.get(asker)?.get(key) : undefined;
-    if (earlier !== undefined && earlier.heardBefore === heardBefore) {
-      return {
-        status: 'already_answered',
-        earlier: { said: earlier.said, at: earlier.at },
-      };
+    const forgot = memory?.forgot;
+    const earlier = key === null ? undefined : memory?.answered.get(key);
+    if (earlier !== undefined) {
+      await memory?.noteRepeat?.(questions, origin)?.catch((err: unknown) => {
+        this.logger.error(
+          `run ${runId}/${memberId} could not note a repeated question: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+      return { status: 'already_answered', earlier };
     }
     const outcome = await this.deliver(
       runId,
@@ -100,15 +156,16 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
       'ask the user',
       (sink) => sink(questions, title, signal, artifacts, origin),
     );
-    if (asker && key !== null && outcome.status === 'answered') {
-      const answers =
-        this.delivered.get(asker) ?? new Map<string, DeliveredAnswer>();
-      answers.set(key, {
+    if (
+      memory &&
+      key !== null &&
+      outcome.status === 'answered' &&
+      memory.forgot === forgot
+    ) {
+      memory.answered.set(key, {
         said: outcome.answer,
         at: new Date().toISOString(),
-        heardBefore,
       });
-      this.delivered.set(asker, answers);
     }
     return outcome;
   }
@@ -120,15 +177,7 @@ function repeatKey(
   questions: HostQuestion[],
   artifacts: readonly string[],
 ): string | null {
-  const shown = [
-    title ?? '',
-    ...questions.flatMap((q) => [
-      q.question,
-      q.header ?? '',
-      ...q.options.flatMap((o) => [o.label, o.description ?? '']),
-    ]),
-  ];
-  return artifacts.length > 0 || shown.some((text) => PICTURE.test(text))
+  return artifacts.length > 0 || questions.some((q) => PICTURE.test(q.question))
     ? null
     : StandingQuestions.keyFor(title, questions);
 }

@@ -125,6 +125,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
           { type: 'text', text: earlierAnswerText(outcome.earlier) },
         ],
         isError: true,
+        expected: true,
       };
     }
     // None of the other outcomes is a tool FAILURE: a dismissal and an

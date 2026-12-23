@@ -218,6 +218,7 @@ import {
   hostCardQuestions,
   hostQuestionCardInput,
   isHostQuestionCall,
+  repeatedQuestionRow,
 } from '../utils/host-question';
 import {
   hostResourceResultText,
@@ -4691,6 +4692,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.cancel(run.id);
       return;
     }
+    this.userQuestions.stopAsking(run.id);
     this.sessions.noteUserStop(run.id);
     this.registry.cancel(run.id);
   }
@@ -4738,7 +4740,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // converge on the same registry key, so a wrong-endpoint call must 400
     // instead of silently cancelling the other kind's run.
     let run = assertChatRun(await this.runDao.getById(runId, em), runId);
-    this.userQuestions.forgetAnswers(runId);
+    this.userQuestions.stopAsking(runId);
     // Ahead of every early return below: a Stop ends the thread's monitors
     // whether or not a turn was in flight, and wakes nobody — what they had
     // already printed is dropped too.
@@ -8394,7 +8396,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             }
           : null;
       const disposeAsker = mcpEndpoint
-        ? this.userQuestions.register(runId, SINGLE_AGENT_NODE, askUser)
+        ? this.userQuestions.register(runId, SINGLE_AGENT_NODE, askUser, {
+            noteRepeat: async (questions, origin) =>
+              this.persist(
+                em,
+                runId,
+                await this.seqs.reserve(runId),
+                'system',
+                null,
+                repeatedQuestionRow(questions, origin),
+              ),
+          })
         : null;
       // The listing says whether the call returns at once. Stored with the
       // sink and gone with it, so a later turn of the same run is described
@@ -9700,8 +9712,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // it, and for the same reason on its own terms — the persist chain
           // has just been drained, so a report landing after this point would
           // reserve a seq against a turn that has finished writing.
+          const stopped = this.userQuestions.stopped(runId, SINGLE_AGENT_NODE);
           disposeHostTools();
-          await handOverQuestion();
+          if (!stopped) {
+            await handOverQuestion();
+          }
           standingQuestions.sweep({
             status: 'unavailable',
             reason: TURN_ENDED_UNANSWERED,
@@ -10253,7 +10268,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       throw busy;
     }
     if (joined === undefined) {
-      this.userQuestions.forgetAnswers(runId);
+      this.userQuestions.forgetAnswers(runId, SINGLE_AGENT_NODE);
     }
     if (joined !== undefined) {
       return this.persist(

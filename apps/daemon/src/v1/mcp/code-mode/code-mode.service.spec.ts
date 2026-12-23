@@ -6,6 +6,7 @@ import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
+import type { FlagBroker } from '../../agents/services/flag.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ScriptWaits } from '../../agents/services/script-waits.registry';
@@ -16,7 +17,7 @@ import type {
   McpListContext,
   McpToolResult,
 } from '../mcp.types';
-import type { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
+import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { AskUserQuestionTool } from '../tools/ask-user-question/ask-user-question.tool';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
 import {
@@ -59,6 +60,10 @@ afterAll(() => sandbox.onModuleDestroy());
 function setup(
   sinkOverrides: Partial<CodeModeSink> = {},
   scriptWaits?: ScriptWaits,
+  toolFailures = {
+    threw: () => {},
+    answered: () => {},
+  } as unknown as ToolFailureFlagsService,
 ): {
   service: CodeModeService;
   approvals: ApprovalRegistry;
@@ -101,10 +106,7 @@ function setup(
     sandbox,
     sinks,
     approvals,
-    {
-      threw: () => {},
-      answered: () => {},
-    } as unknown as ToolFailureFlagsService,
+    toolFailures,
     { publishUsageSignal: () => {} } as unknown as AgentEventBus,
     NAMES_EVERY_PATH,
     new FilesCapability(new GeniroToolsModeService(), new ProcessRegistry()),
@@ -326,6 +328,34 @@ describe('CodeModeService — the answered question asked again by a script', ()
 
     expect(answerOf(result).result).toEqual(['A', 'refused B', 'refused C']);
     expect(asked).toHaveLength(1);
+  });
+
+  it('raises no flag however often a script repeats, and names no repeat as a call to fix', async () => {
+    const raised: unknown[] = [];
+    const flags = new ToolFailureFlagsService({
+      raiseAutomatic: async (_runId: string, input: unknown) => {
+        raised.push(input);
+        return 'F-000001';
+      },
+    } as unknown as FlagBroker);
+    const { service } = setup({}, undefined, flags);
+    const { tools } = asking();
+    await service.execute(
+      `await geniro.ask_user_question(${QUESTION});`,
+      context(),
+      tools,
+    );
+
+    for (let pass = 0; pass < 4; pass += 1) {
+      const again = await service.execute(
+        `return await geniro.ask_user_question(${QUESTION});`,
+        context(),
+        tools,
+      );
+      expect(answerOf(again)).not.toHaveProperty('started');
+    }
+
+    expect(raised).toEqual([]);
   });
 
   it('fails a script that lost its answer with the history of it, never a value', async () => {

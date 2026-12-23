@@ -2680,6 +2680,89 @@ describe('ChatService', () => {
         expect(outcome).not.toHaveProperty('answer');
         expect(outcome).not.toHaveProperty('earlier');
       });
+
+      it('draws the repeat as one quiet row, in place of a card', async () => {
+        const { claude, askAgain, itemDao } = await answeredTurn();
+
+        await askAgain();
+
+        const rows = itemDao.items
+          .filter((i) => i.kind === 'system')
+          .map((i) => JSON.parse(i.payload) as Record<string, unknown>)
+          .filter((payload) => payload.caption === 'Already answered');
+        expect(rows).toEqual([
+          {
+            severity: 'info',
+            caption: 'Already answered',
+            message: 'Merge it?',
+            woke: false,
+          },
+        ]);
+        await settle(claude);
+      });
+
+      it('raises no card for any question once Stop was pressed, even as the turn ends', async () => {
+        const { service, claude, run, userQuestions, cards } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        await service.cancel(run.id);
+        await drain();
+
+        const late = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+
+        expect(cards()).toBe(1);
+        expect((await late).status).toBe('unavailable');
+        await settle(claude);
+        const afterwards = await userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          MERGE,
+          null,
+        );
+        await drain();
+        expect(afterwards.status).toBe('unavailable');
+        expect(cards()).toBe(1);
+      });
+
+      it('keeps no card standing that was up when Stop was pressed, though the turn reports it completed', async () => {
+        const { service, claude, run, userQuestions, runDao, itemDao } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const held = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+        await service.cancel(run.id);
+        await settle(claude);
+
+        expect((await held).status).toBe('unavailable');
+        expect(runDao.runs.get(run.id)?.pendingQuestion ?? null).toBeNull();
+        expect(
+          itemDao.items.filter((i) => i.kind === 'unanswerable'),
+        ).toHaveLength(1);
+      });
+
+      it('raises no card on a team thread that archiving stops', async () => {
+        const { service, userQuestions, runDao } = setup();
+        const team = await runDao.create({ teamId: 'wf-1', status: 'running' });
+        const asker = vi.fn(async () => ({ status: 'posted' as const }));
+        userQuestions.register(team.id, 'lead', asker);
+
+        await service.archive(team.id);
+        const late = await userQuestions.ask(team.id, 'lead', MERGE, null);
+
+        expect(late.status).toBe('unavailable');
+        expect(asker).not.toHaveBeenCalled();
+      });
     });
 
     describe('the pages a question card carries', () => {

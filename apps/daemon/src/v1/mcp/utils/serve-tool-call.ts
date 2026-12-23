@@ -27,6 +27,7 @@ export function wireResult({
   answerFollows: _answerFollows,
   failedInCall: _failedInCall,
   noteThenJson: _noteThenJson,
+  expected: _expected,
   ...result
 }: McpToolResult): CallToolResult {
   if (result.images === undefined) {

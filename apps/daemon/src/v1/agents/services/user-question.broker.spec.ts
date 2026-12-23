@@ -177,25 +177,33 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     expect(asker).toHaveBeenCalledTimes(1);
   });
 
-  it('asks again once the run forgot, and keeps what another run heard', async () => {
+  it('forgets only the member a message reached, and nothing of another run', async () => {
     const { broker, asker } = turn();
-    const elsewhere = vi.fn(async (): Promise<HostQuestionOutcome> => ({
+    const helper = vi.fn(async (): Promise<HostQuestionOutcome> => ({
       status: 'answered',
       answer: 'Wait',
     }));
+    const elsewhere = vi.fn(async (): Promise<HostQuestionOutcome> => ({
+      status: 'answered',
+      answer: 'Merge',
+    }));
+    broker.register('run-1', 'helper', helper);
     broker.register('run-2', 'lead', elsewhere);
     await broker.ask('run-1', 'lead', merge(), null);
+    await broker.ask('run-1', 'helper', merge(), null);
     await broker.ask('run-2', 'lead', merge(), null);
 
-    broker.forgetAnswers('run-1');
+    broker.forgetAnswers('run-1', 'helper');
     await broker.ask('run-1', 'lead', merge(), null);
+    await broker.ask('run-1', 'helper', merge(), null);
     await broker.ask('run-2', 'lead', merge(), null);
 
-    expect(asker).toHaveBeenCalledTimes(2);
+    expect(asker).toHaveBeenCalledTimes(1);
+    expect(helper).toHaveBeenCalledTimes(2);
     expect(elsewhere).toHaveBeenCalledTimes(1);
   });
 
-  it('does not take back an answer that arrives after the run forgot', async () => {
+  it('does not take back an answer that arrives after the member forgot', async () => {
     const broker = new UserQuestionBroker();
     let answer: (outcome: HostQuestionOutcome) => void = () => undefined;
     const asker = vi.fn(
@@ -206,13 +214,71 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     );
     broker.register('run-1', 'lead', asker);
     const asked = broker.ask('run-1', 'lead', merge(), null);
-    broker.forgetAnswers('run-1');
+    broker.forgetAnswers('run-1', 'lead');
     answer({ status: 'answered', answer: 'Merge' });
     await asked;
 
     void broker.ask('run-1', 'lead', merge(), null);
 
     expect(asker).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts no question up for any member once Stop was pressed, until a new turn', async () => {
+    const { broker, asker } = turn();
+    const helper = vi.fn(async (): Promise<HostQuestionOutcome> => ({
+      status: 'posted',
+    }));
+    const elsewhere = vi.fn(async (): Promise<HostQuestionOutcome> => ({
+      status: 'posted',
+    }));
+    broker.register('run-1', 'helper', helper);
+    broker.register('run-2', 'lead', elsewhere);
+    await broker.ask('run-1', 'lead', merge(), null);
+
+    broker.stopAsking('run-1');
+    const stopped = { status: 'unavailable', reason: 'the user pressed Stop' };
+    expect(await broker.ask('run-1', 'lead', merge(), null)).toEqual(stopped);
+    expect(
+      await broker.ask('run-1', 'lead', merge({ question: 'New one?' }), null),
+    ).toEqual(stopped);
+    expect(await broker.ask('run-1', 'helper', merge(), null)).toEqual(stopped);
+    await broker.ask('run-2', 'lead', merge(), null);
+
+    expect(asker).toHaveBeenCalledTimes(1);
+    expect(helper).not.toHaveBeenCalled();
+    expect(elsewhere).toHaveBeenCalledTimes(1);
+    expect(broker.stopped('run-1', 'lead')).toBe(true);
+    broker.register('run-1', 'lead', asker);
+    expect(broker.stopped('run-1', 'lead')).toBe(false);
+  });
+
+  it('tells the turn about each repeat, so it can be shown, and survives that failing', async () => {
+    const broker = new UserQuestionBroker();
+    const noteRepeat = vi.fn(async () => {
+      throw new Error('disk full');
+    });
+    broker.register(
+      'run-1',
+      'lead',
+      async () => ({ status: 'answered', answer: 'Merge' }),
+      { noteRepeat },
+    );
+    const origin = { scriptCallId: 'x1#2' };
+    await broker.ask('run-1', 'lead', merge(), null);
+    expect(noteRepeat).not.toHaveBeenCalled();
+
+    const repeat = await broker.ask(
+      'run-1',
+      'lead',
+      merge(),
+      null,
+      undefined,
+      [],
+      origin,
+    );
+
+    expect(repeat.status).toBe('already_answered');
+    expect(noteRepeat).toHaveBeenCalledExactlyOnceWith(merge(), origin);
   });
 
   it.each<[string, HostQuestionOutcome]>([
@@ -239,15 +305,6 @@ describe('UserQuestionBroker — the answered question asked again', () => {
       merge({ question: 'Merge this? Screenshot:\n/tmp/before.PNG' }),
       [],
     ],
-    [
-      'a picture in an option’s description',
-      merge({
-        options: [
-          { label: 'Merge', description: 'As shown: /tmp/after.webp.' },
-        ],
-      }),
-      [],
-    ],
   ])(
     'asks again for a question with %s, whose content can change under the same words',
     async (_what, questions, artifacts) => {
@@ -265,6 +322,15 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     [
       'names a relative path',
       merge({ question: 'Delete docs/brand/logo.png?' }),
+    ],
+    [
+      'has a picture path in an option’s plain text',
+      merge({
+        options: [
+          { label: 'Keep /tmp/a.png', description: 'As in /tmp/after.webp.' },
+        ],
+        header: '![x](/tmp/b.png)',
+      }),
     ],
   ])(
     'still remembers a question that only %s in plain text',

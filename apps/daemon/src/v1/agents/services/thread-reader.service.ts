@@ -2637,7 +2637,7 @@ export function pagedAnswer(
   }
   return chunkOf(
     {
-      note: 'This answer is longer than one page: join the `text` of every chunk (follow next.offset), then parse it as JSON.',
+      note: 'This answer is longer than one page: join the `text` of every chunk (follow `next` with every field it holds), then parse it as JSON.',
     },
     JSON.stringify(answer),
     offset,

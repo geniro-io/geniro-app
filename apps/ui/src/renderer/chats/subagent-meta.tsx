@@ -20,11 +20,14 @@ function MetaChip({
   children,
   slot,
   onPhone,
+  alone = false,
 }: {
   icon: React.ReactNode;
   children: React.ReactNode;
   slot: string;
   onPhone: boolean;
+  /** The plate's only chip, which a narrow column has room for. */
+  alone?: boolean;
 }): React.JSX.Element {
   return (
     <span
@@ -32,6 +35,7 @@ function MetaChip({
       className={cn(
         'flex shrink-0 items-center gap-0.5 tabular-nums',
         !onPhone && 'compact:hidden',
+        !onPhone && !alone && '@max-[720px]/work-block:hidden',
       )}>
       {icon}
       {children}
@@ -43,19 +47,16 @@ function DetailRow({
   label,
   value,
   indent = false,
-  className,
 }: {
   label: string;
   value: React.ReactNode;
   indent?: boolean;
-  className?: string;
 }): React.JSX.Element {
   return (
     <div
       className={cn(
         'flex items-baseline justify-between gap-4',
         indent && 'pl-3',
-        className,
       )}>
       <span className="text-muted-foreground">{label}</span>
       <span className="tabular-nums text-foreground">{value}</span>
@@ -132,7 +133,7 @@ export function SubagentMetaChips({
 }: {
   /** The delegate's own name, so the popover says what it is describing. */
   title: string;
-  /** Stated in the popover on a phone, whose header leaves it off. */
+  /** Stated in the popover, whose row may cut it. */
   kind: string | null;
   model: string | null;
   view: SubagentFiguresView;
@@ -216,14 +217,15 @@ export function SubagentMetaChips({
               {`≈${formatExactUsd(costUsd)}`}
             </MetaChip>
           )}
-          {took === null ? null : (
+          {lead === null && took !== null ? (
             <MetaChip
               onPhone={false}
+              alone
               slot="subagent-meta-duration"
               icon={<Timer aria-hidden="true" className="size-3" />}>
               {formatElapsed(took)}
             </MetaChip>
-          )}
+          ) : null}
           {tasks === null ? null : (
             <MetaChip
               onPhone={lead === 'tasks'}
@@ -238,9 +240,7 @@ export function SubagentMetaChips({
         data-slot="subagent-meta-detail"
         className="flex flex-col gap-1 text-xs">
         {model === null ? null : <DetailRow label="Model" value={model} />}
-        {kind === null ? null : (
-          <DetailRow label="Type" value={kind} className="sm:hidden" />
-        )}
+        {kind === null ? null : <DetailRow label="Type" value={kind} />}
         {requests === null ? null : (
           <DetailRow label="Requests (model calls)" value={requests} />
         )}

@@ -4844,6 +4844,36 @@ describe('ChatService', () => {
         expect(approvals.listByRun(run.id)).toHaveLength(1);
       });
 
+      it('holds the queue’s own send back from a question asked inside a running turn, until it is answered', async () => {
+        const { service, claude, userQuestions, approvals } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hi');
+        const answer = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await drain();
+        const [card] = approvals.listByRun(run.id);
+        expect(card).toMatchObject({ question: true });
+        const queued = () =>
+          service.sendMessage(run.id, 'queued earlier', [], {
+            waitForAnswer: true,
+          });
+
+        await expect(queued()).rejects.toMatchObject({
+          errorCode: 'RUN_AWAITS_ANSWER',
+          statusCode: 409,
+        });
+        expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
+
+        approvals.resolve(run.id, card!.requestId, true, 'Postgres');
+        expect(await answer).toMatchObject({ status: 'answered' });
+        await queued();
+        expect(claude.handles[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+      });
+
       it('lets the queue’s send through once no card waits', async () => {
         const { service, cursor } = setup();
         const run = await asking(service);

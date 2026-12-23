@@ -279,6 +279,7 @@ export class CodexAdapter extends AgentAdapter {
         // status when timed out"), hence "wait again".
         agentNote:
           '## Work you leave running\n\nSub-agents you spawn are NOT waited for when you end your turn: your answer goes back at once, without their results. Before your final answer, wait for every sub-agent still running with wait_agent, giving it a long timeout (minutes); if it times out, wait again — never check on them with sleep, list_agents or shell commands in a loop. Background commands are not waited for either: run a command whose result you need in the foreground.',
+        stretchEndUnreportedReason: null,
       },
       // `CODEX_TOOL_NAMES` is every tool this adapter maps, and none publishes
       // an artifact.

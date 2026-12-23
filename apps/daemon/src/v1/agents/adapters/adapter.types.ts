@@ -5000,6 +5000,11 @@ export interface AdapterConfig {
      * once per session.
      */
     readonly agentNote: string | null;
+    /**
+     * Non-null when nothing tells geniro that a stretch this CLI ran by itself
+     * between turns has ended, so no call may be kept open for one.
+     */
+    readonly stretchEndUnreportedReason: string | null;
   };
 
   /**

@@ -16,6 +16,8 @@ alwaysApply: false
 ## Deferred questions
 
 - For a CLI that will not hold a call open (`hostQuestionDeferredReason`, cursor) the tool answers `posted` at once and the answer arrives as the next message. Never reintroduce polling.
+- A question asked in work the CLI does by itself after a turn is deferred on every CLI, since no turn holds the call: `keepAsker` (a chat), `keepMemberAsker` (a member's own conversation, never a callee's). It is refused once the process is gone, so nothing asks after a Stop.
+- Auto-compaction waits while such a card stands, or its turn would retire the question.
 - The card outlives the turn and is retired by a new turn (`sweepDeferred` → `unanswerable`). Write the verdict row and clear `Run.pendingQuestion` BEFORE the answer message goes out.
 - One per run, rehydrated at boot; a different second question is refused. A row with no known `kind` (`question`, `plan`, `project`) is cleared at boot; no compatibility readers.
 - `propose_plan` and `save_project_instructions` take the same column and one-card rule. A project card's failure after Apply is `stale`, never `unavailable`.
@@ -33,6 +35,6 @@ alwaysApply: false
 
 ## Team runs
 
-- The sink is registered per `callerKey(member, conversation)` and dropped with the turn.
+- The sink is registered per `callerKey(member, conversation)` and dropped with the turn; a member's own conversation then gets the deferred one.
 - A member's own conversation gets a card in its flow. A deferred one lives in `Run.pendingMemberQuestions` (one per member), rehydrated at boot, retired by a user message or archive, never by the queue's own send (`waitForAnswer`), which is refused `RUN_AWAITS_ANSWER` while any question of the run waits, one a running turn asks or one being put up included; its verdict leaves the column first, then wakes that member's own conversation.
 - A callee's question parks on its caller (`CallBroker.parkQuestion`). A deferred one holds the call after the callee's turn and continues it with the answer, or with word that none came; it never fails the call. Its pages travel with it on the `call_question` row and the envelope (user decision).

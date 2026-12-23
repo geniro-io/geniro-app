@@ -129,6 +129,10 @@ interface TrackedCall {
   settled: { state: StartedCall['state']; answer: string } | null;
 }
 
+/** Said with every refused name while the caller's CLI works by itself. */
+const BETWEEN_TURNS_NOTE =
+  "No turn is running: background work ended and your CLI went on by itself, not on a message. A tool your last turn had is back on your next turn, which the user's next message starts. Say what you need it for and publish a button with publish_action whose press sends you that message, then end your turn";
+
 /** What a call is answered with when the script stopped before it went out. */
 const NOT_SENT = 'not sent: the script stopped before this call went out';
 
@@ -1468,6 +1472,9 @@ function namespacesOf(script: ScriptCall): ScriptNamespace[] {
     {
       name: GENIRO_NAMESPACE,
       functions,
+      ...(script.sink.betweenTurns(script.context.caller)
+        ? { absentNote: BETWEEN_TURNS_NOTE }
+        : {}),
       describes: {
         ...Object.fromEntries(
           [...script.functions].map(([name, fn]) => [

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { LESSON_CORRECTION } from '../__fixtures__/lessons';
@@ -1613,6 +1616,92 @@ describe('groupTranscript', () => {
         since: '2026-12-14T09:00:00.000Z',
         doing: 'running pnpm test',
       });
+    });
+
+    const calleeRow = (
+      kind: ChatItem['kind'],
+      payload: Record<string, unknown>,
+    ): ChatItem => item(kind, { ...payload, callId: 'call-1' }, 'poet');
+
+    const REFUSED_EVENTS: Record<string, () => ChatItem[]> = {
+      shell_info: () => [calleeRow('shell_info', { id: 't1', workId: 'w1' })],
+      shell_open: () => [calleeRow('shell_open', { id: 't1', workId: 'w1' })],
+      subagent_info: () => [
+        calleeRow('subagent_info', { id: 'a1', backgroundOpen: false }),
+      ],
+      notice: () => [
+        calleeRow('system', { severity: 'info', message: 'MCP degraded.' }),
+      ],
+      follow_up_dropped: () => [
+        calleeRow('system', {
+          severity: 'warning',
+          message: 'Your message was not sent.',
+          unsentMessages: ['d1'],
+        }),
+      ],
+      tool_result: () => [
+        calleeRow('shell_open', { id: 't9', workId: 't9' }),
+        calleeRow('tool_result', { id: 't9', name: 'shell', result: 'done' }),
+      ],
+    };
+
+    const BOOKKEEPING: Record<string, () => ChatItem[]> = {
+      'the caller’s message to the callee': () => [
+        item(
+          'call_answer',
+          { callId: 'call-1', calleeNodeId: 'poet', message: 'Any news?' },
+          'orch',
+        ),
+      ],
+      'the broker’s own hold row': () => [
+        calleeRow('system', { heldCall: { waitingOn: 1 } }),
+      ],
+    };
+
+    it('refuses exactly the events the daemon does not count as output', () => {
+      const source = readFileSync(
+        join(
+          __dirname,
+          '../../../../daemon/src/v1/agents/utils/event-to-item.ts',
+        ),
+        'utf8',
+      );
+      const body =
+        /export function restatesRunAsWorking\(.*?\n\}/s.exec(source)?.[0] ??
+        '';
+      const refused = [...body.matchAll(/event\.type === '(\w+)'/g)].map(
+        (match) => match[1],
+      );
+
+      expect(refused.sort()).toEqual(Object.keys(REFUSED_EVENTS).sort());
+    });
+
+    it.each(Object.entries({ ...REFUSED_EVENTS, ...BOOKKEEPING }))(
+      'stays flagged through %s, until the callee says something',
+      (_name, rows) => {
+        const items = [...stallItems(), ...rows()];
+
+        expect(callBlockOf(items).stalled).not.toBeNull();
+
+        items.push(calleeRow('message', { text: 'Back now.' }));
+        expect(callBlockOf(items).stalled).toBeNull();
+      },
+    );
+
+    it.each<[string, ChatItem['kind'], Record<string, unknown>]>([
+      ['words', 'message', { text: 'Counting.' }],
+      ['thinking', 'reasoning', { text: 'Hm.' }],
+      ['a new tool', 'tool_call', { id: 't2', name: 'Bash', input: {} }],
+      ['a tool’s answer', 'tool_result', { id: 't2', result: 'ok' }],
+      ['a launched sub-agent', 'subagent_info', { backgroundOpen: true }],
+      ['the end of its turn', 'turn_complete', { stopReason: 'end_turn' }],
+      ['its turn failing', 'error', { message: 'Gone.' }],
+      ['its turn starting again', 'status', { status: 'running' }],
+      ['the daemon’s retraction', 'system', { stalledCall: false }],
+    ])('is taken off by %s', (_name, kind, payload) => {
+      expect(
+        callBlockOf([...stallItems(), calleeRow(kind, payload)]).stalled,
+      ).toBeNull();
     });
   });
 

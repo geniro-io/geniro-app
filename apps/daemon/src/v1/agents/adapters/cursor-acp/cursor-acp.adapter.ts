@@ -546,6 +546,8 @@ export class CursorAcpAdapter extends AgentAdapter {
         // after the turn starts a turn of its own (`CommandEndWakeService`).
         agentNote:
           '## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they finish, and you will be prompted with their reports. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never read their transcripts to check on them, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. A background COMMAND does not keep your turn open: when one you left running finishes after your turn has ended, you are started again with a message naming it, its exit code and where its output is, so end your turn rather than poll it. When your next step needs its result in this turn, wait for it with AwaitShell.',
+        stretchEndUnreportedReason:
+          'ACP answers only a session/prompt, so what the agent says between prompts gets no ending',
       },
       // None of its tool calls publishes an artifact: across a 43k-row run its
       // names were titles (`Read File`, `grep`) or the command it ran.

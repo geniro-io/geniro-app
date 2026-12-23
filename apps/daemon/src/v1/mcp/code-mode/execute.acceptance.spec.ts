@@ -454,6 +454,30 @@ describe('execute — the sandbox', () => {
     expect(executeAnswerOf(reply).result).toBe('GeniroToolError');
   });
 
+  it.each([
+    [
+      'says a tool is back on the next turn while the CLI works by itself',
+      true,
+    ],
+    ['says nothing of turns to an agent inside one', false],
+  ])('%s', async (_title, betweenTurns) => {
+    const { server, codeMode } = build();
+    lendSink(codeMode, { betweenTurns });
+
+    const reply = await executeCall(
+      server,
+      `
+        const refused = await geniro.save_project_instructions({}).catch((err) => err.message);
+        return [refused, geniro.describe('save_project_instructions')];
+      `,
+    );
+
+    for (const text of executeAnswerOf(reply).result as string[]) {
+      expect(text).toContain('is not offered to this agent');
+      expect(text.includes('publish_action')).toBe(betweenTurns);
+    }
+  });
+
   it('names the functions a script described on every kind of answer, and counts none of them as a call', async () => {
     const { server, codeMode, approvals } = build();
     const { rows, deliverLater } = lendSink(codeMode, {

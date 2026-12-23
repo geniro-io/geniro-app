@@ -436,6 +436,8 @@ interface ActiveCall {
    * the caller a partial answer as completed.
    */
   cancelledOwing: boolean;
+  /** What the callee's process reported by itself since its last turn ended, or null. */
+  stretchReport: string | null;
   /**
    * How many calls the transcript last said this HELD call waits for, so the
    * card's count follows them down as they finish — written again only when
@@ -2002,6 +2004,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       madeIn: callEntryInConversation(state, caller)?.[0] ?? null,
       everHeld: false,
       cancelledOwing: false,
+      stretchReport: null,
       reportedWaitingOn: 0,
       published: new Map(),
       publishedActions: new Map(),
@@ -4148,16 +4151,23 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * call's is. A result still uncollected rides along as `earlier_text`.
    *
    * Called by the executor BEFORE the stretch stops holding the run open, for
-   * the reason {@link noteCalleeSettling} is.
+   * the reason {@link noteCalleeSettling} is. On a call still open the report
+   * waits in {@link stretchReportOf} for the call to settle.
    */
   noteLateReport(runId: string, callId: string, report: string): void {
     const state = this.runs.get(runId);
+    const open = state?.activeCalls.get(callId);
+    if (open !== undefined) {
+      if (open.turnEnded) {
+        open.stretchReport = report;
+      }
+      return;
+    }
     const thread = state?.threads.get(callId);
     if (
       !state ||
       !thread ||
       thread.mode === 'fire_and_forget' ||
-      state.activeCalls.has(callId) ||
       state.ownCancellations.has(callId)
     ) {
       return;
@@ -5005,8 +5015,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     });
     call.everHeld = true;
     call.heldSince = Date.now();
-    // Nothing of the callee's own can arrive while it waits, so its silence
-    // window would be timing the calls it is waiting on — which have their own.
+    // Its silence window would be timing the calls it is waiting on, which
+    // have their own; `reviewHold` arms it again for a stretch.
     stopSilenceWatch(call);
     if (open > 0) {
       const callee = this.calleeName(state, call.owner, call.calleeId);
@@ -5095,9 +5105,12 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       if (
         !hasPendingResetWake(state, key) &&
         state.capability.monitorsOwed?.(key) !== true &&
+        !waitsForStretch(state, call) &&
         call.parked?.deferred !== true
       ) {
         this.releaseHold(state, call, { kind: 'settle' });
+      } else {
+        this.armSilenceWatch(runId, callId, call);
       }
       return;
     }
@@ -5209,7 +5222,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     );
   }
 
-  /** A held callee's monitor ended unannounced: settle the call if nothing else is owed. */
+  /** A held callee's monitor or off-turn stretch ended: settle the call if nothing else is owed. */
   reviewHeldCallee(runId: string, caller: string): void {
     const state = this.runs.get(runId);
     const held = state === undefined ? undefined : heldCallOf(state, caller);
@@ -5684,10 +5697,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return null;
   }
 
+  /** What the callee of an open call reported by itself since its last turn, or null. */
+  stretchReportOf(runId: string, callId: string): string | null {
+    return this.runs.get(runId)?.activeCalls.get(callId)?.stretchReport ?? null;
+  }
+
   /** A turn of the callee begins: its silence is measured from here. */
   noteCalleeTurnStarted(runId: string, callId: string): void {
     const call = this.runs.get(runId)?.activeCalls.get(callId);
     if (call) {
+      call.stretchReport = null;
       call.turnSince = Date.now();
       this.armSilenceWatch(runId, callId, call);
     }
@@ -6297,6 +6316,15 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     this.armSilenceWatch(runId, callId, call);
   }
 
+  /** A callee's process closed: between turns, what it left open went with it. */
+  noteCalleeProcessClosed(runId: string, callId: string): void {
+    const call = this.runs.get(runId)?.activeCalls.get(callId);
+    if (call?.turnEnded === true) {
+      call.openToolCalls.clear();
+      call.turnWait = null;
+    }
+  }
+
   /**
    * The CLI holds the callee's turn open for background work it started, or
    * lets go of it (`open` 0): the callee has stopped and waits, so nothing
@@ -6468,7 +6496,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     callId: string,
     call: ActiveCall,
   ): void {
-    const silenceMs = silenceWindowOf(call);
+    const state = this.runs.get(runId);
+    const silenceMs = state === undefined ? null : silenceWindowOf(state, call);
     if (silenceMs === null || call.stalledSince !== null) {
       stopSilenceWatch(call);
       return;
@@ -6628,12 +6657,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return 'not_stalled';
     }
     const silentFor = elapsedText(Date.now() - call.stalledSince);
-    if (
-      state.capability.resumeCallee?.(callId, {
-        prompt: callResumedPrompt(silentFor),
-        note: CALL_RESUMED_NOTE,
-      }) !== true
-    ) {
+    const resumed = {
+      prompt: callResumedPrompt(silentFor),
+      note: CALL_RESUMED_NOTE,
+    };
+    if (state.capability.resumeCallee?.(callId, resumed) !== true) {
       return 'not_running';
     }
     call.stalledSince = null;
@@ -6647,6 +6675,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       stalledCall: false,
       message: `You resumed ${callee}: its silent process was stopped after ${silentFor}, and the call goes on in the same conversation.`,
     });
+    this.releaseHold(state, call, { kind: 'wake', ...resumed });
     this.announceCallsWaiting(state);
     return 'done';
   }
@@ -7011,13 +7040,21 @@ function heldCallOf(
   return entry !== undefined && entry[1].hold !== null ? entry : undefined;
 }
 
+function waitsForStretch(state: RunCallState, call: ActiveCall): boolean {
+  return state.capability.callWaitsForStretch?.(call.conversationId) === true;
+}
+
 /**
  * Whether `call`'s conversation is still owed work a hold would wait for: a
  * call of its own still running, a result it has not been woken for, a
- * usage-limit continue promised to it, or the outcome of its own deferred
- * question.
+ * usage-limit continue promised to it, the outcome of its own deferred
+ * question, its monitors, or the end of a stretch its process runs by itself.
  */
 function owesHold(state: RunCallState, call: ActiveCall): boolean {
+  return owesBesideStretch(state, call) || waitsForStretch(state, call);
+}
+
+function owesBesideStretch(state: RunCallState, call: ActiveCall): boolean {
   const key = calleeKeyOf(call);
   return (
     call.answerOwed !== null ||
@@ -7041,16 +7078,17 @@ function isFinishedWork(state: RunCallState, call: ActiveCall): boolean {
 
 /**
  * How long `call`'s callee may be silent before the call reads stalled, or null
- * while its silence is explained: no turn of it runs, a card or its caller's
+ * while its silence is explained: it does not run, a card or its caller's
  * answer holds it, or it waits on sub-agents and background work it started.
  */
-function silenceWindowOf(call: ActiveCall): number | null {
+function silenceWindowOf(state: RunCallState, call: ActiveCall): number | null {
   if (
     call.queued ||
     call.blockedOnVerdicts > 0 ||
     call.parked !== null ||
-    call.hold !== null ||
-    call.turnWait !== null
+    call.turnWait !== null ||
+    (call.hold !== null &&
+      (owesBesideStretch(state, call) || !waitsForStretch(state, call)))
   ) {
     return null;
   }
@@ -7488,6 +7526,9 @@ function toEnvelope(
       agent: calleeId,
       ...poolEnvelopeFields(outcome, preferred),
       text: outcome.finalText ?? '',
+      ...(outcome.earlierText !== undefined
+        ? { earlier_text: outcome.earlierText }
+        : {}),
       ...(stillOut > 0 ? { delegates_still_running: stillOut } : {}),
       ...(callsOut > 0 ? { calls_still_running: callsOut } : {}),
       ...(commandsOut > 0 ? { commands_still_running: commandsOut } : {}),

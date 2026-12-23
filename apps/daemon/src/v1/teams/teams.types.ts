@@ -1871,6 +1871,8 @@ export interface ShellStillOut {
 export interface CalleeTurnOutcome {
   status: 'completed' | 'failed' | 'cancelled';
   finalText: string | null;
+  /** The turn's own answer, when a report from after the turn became {@link finalText}. */
+  earlierText?: string;
   /**
    * WHY it ended that way, in the callee's own words where it had any.
    *
@@ -3280,6 +3282,12 @@ export interface RunCallCapability {
    */
   conversationWorksOffTurn?(conversationId: string): boolean;
   /**
+   * Whether an open call must wait for such a stretch: false on a CLI that
+   * never says a stretch ended, and for one parked on a request nobody will
+   * answer. Absent: none is waited for.
+   */
+  callWaitsForStretch?(conversationId: string): boolean;
+  /**
    * A conversation started or stopped being BLOCKED — inside a wait on its
    * own calls, on its own parked question, or on an approval card. A blocked
    * callee turn does not count against the run's active-turn cap, and is
@@ -3295,7 +3303,9 @@ export interface RunCallCapability {
   /**
    * Stop the turn of ONE running call and open another inside the same call,
    * in the same conversation, with `release`'s prompt — what a Resume press on
-   * a stalled call does. False when it has no turn to stop.
+   * a stalled call does. For a call held while its process works by itself,
+   * only that process is closed: the broker's hold opens the turn. False when
+   * there is neither to stop.
    */
   resumeCallee?(
     callId: string,

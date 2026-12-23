@@ -326,6 +326,7 @@ import {
   writeRunStatus,
 } from '../../agents/utils/run-status';
 import {
+  callConversationOf,
   callSessionKey,
   nodeSessionKey,
   runSessionKeyPrefix,
@@ -1469,6 +1470,9 @@ export class TeamExecutorService
 
   /** Each run's lead-only card sinks (`registerLeadCardSinks`), on the same terms. */
   private readonly leadCardDisposers = new Map<string, (() => void)[]>();
+
+  /** By session key, the disposer of each member's asker between turns ({@link keepMemberAsker}). */
+  private readonly keptAskers = new Map<string, () => void>();
 
   /** How the lead's `save_project_instructions` card is raised — set by `TeamCardsService`. */
   private leadProjectCards:
@@ -4214,6 +4218,12 @@ export class TeamExecutorService
       }
       disposers.delete(runId);
     }
+    for (const [key, dispose] of this.keptAskers) {
+      if (key.startsWith(runSessionKeyPrefix(runId))) {
+        dispose();
+        this.keptAskers.delete(key);
+      }
+    }
     this.monitorWakers.delete(runId);
     this.wakerStopped.delete(runId);
     this.wakesOpening.delete(runId);
@@ -4786,8 +4796,9 @@ export class TeamExecutorService
    * `save_project_instructions` and `save_plugin` (user decision: only the lead), offered while
    * it leads and only inside a turn of its own conversation — the one the
    * user talks to; between turns it is refused as an idle chat's is. Every
-   * member gets a goal writer's sink on the same terms, so only the lead
-   * writes the run's goals and the rest are known as the team's.
+   * member gets a goal writer's sink too, so only the lead writes the run's
+   * goals and the rest are known as the team's: a write waits for nobody, so
+   * the lead also has it in a stretch its CLI runs by itself.
    */
   private registerLeadCardSinks(
     runId: string,
@@ -4811,7 +4822,18 @@ export class TeamExecutorService
         node.id === lead && conversationId === null && ownTurnLive(node.id);
       if (this.goalWriters !== undefined) {
         disposers.push(
-          this.goalWriters.register(runId, node.id, { runId }, { offeredTo }),
+          this.goalWriters.register(
+            runId,
+            node.id,
+            { runId },
+            {
+              offeredTo: (conversationId) =>
+                offeredTo(conversationId) ||
+                (node.id === lead &&
+                  conversationId === null &&
+                  this.offTurnNodes.has(nodeSessionKey(runId, node.id))),
+            },
+          ),
         );
       }
       if (node.id !== lead) {
@@ -4942,6 +4964,39 @@ export class TeamExecutorService
       : [];
   }
 
+  /**
+   * Offer a member's own conversation `ask_user_question` once its turn is
+   * over, for what its CLI does by itself: no turn holds the call, so the card
+   * stands and the answer starts the next one.
+   */
+  private keepMemberAsker(runId: string, memberId: string): void {
+    if (
+      this.userQuestions === undefined ||
+      this.deleting.has(runId) ||
+      this.userQuestions.canAsk(runId, memberId)
+    ) {
+      return;
+    }
+    this.keptAskers.set(
+      nodeSessionKey(runId, memberId),
+      this.userQuestions.register(
+        runId,
+        memberId,
+        async (questions, title, _signal, artifacts = [], origin) =>
+          this.sessions.peek(nodeSessionKey(runId, memberId)) === null
+            ? { status: 'unavailable', reason: 'this run was stopped' }
+            : this.askMemberDeferred(
+                runId,
+                memberId,
+                questions,
+                title,
+                artifacts,
+                origin,
+              ),
+      ),
+    );
+  }
+
   /** A member's own question on a CLI that will not hold the call open. */
   private askMemberDeferred(
     runId: string,
@@ -5068,6 +5123,7 @@ export class TeamExecutorService
     hostToolNodes: readonly TeamMember[],
     cwdOf: () => string | null,
     approvalOf: (node: TeamMember) => ChatApprovalMode,
+    turnLive: (caller: string) => boolean,
     persistItem: (
       memberId: string | null,
       kind: ItemKind,
@@ -5154,6 +5210,7 @@ export class TeamExecutorService
           },
           lateResultJoinsTurn: () =>
             joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
+          betweenTurns: (caller) => !turnLive(caller),
           folder: cwdOf,
         }),
       ),
@@ -7780,6 +7837,13 @@ export class TeamExecutorService
       try {
         await writeStretchEnding(held, endedByRow);
       } finally {
+        const conversationId = callConversationOf(sessionKey);
+        if (conversationId !== null) {
+          this.callBroker.reviewHeldCallee(
+            runId,
+            callerKey(held.memberId, conversationId),
+          );
+        }
         held.release?.(
           endedByRow &&
             held.callId === null &&
@@ -7823,6 +7887,81 @@ export class TeamExecutorService
         status: held.restoreTo,
         ...(held.callId ? { callId: held.callId } : {}),
       });
+    };
+
+    /** What a callee's event says of its silence before it becomes a row. */
+    const noteCalleeSpeech = (callId: string, event: AgentEvent): void => {
+      if (event.type === 'turn_held') {
+        this.callBroker.noteCalleeTurnHeld(
+          runId,
+          callId,
+          event.open,
+          event.unit ?? 'agent',
+        );
+      } else if (SPEAKS_WITHOUT_A_ROW.has(event.type)) {
+        this.callBroker.noteCalleeActivity(runId, callId);
+      }
+    };
+
+    /** The tool calls and background delegates a callee has open, for its silence window. */
+    const noteCalleeWork = (
+      callId: string,
+      node: TeamMember,
+      event: AgentEvent,
+    ): void => {
+      // A tool call in flight holds the watchdog off until it answers: the
+      // callee is waiting on its own work, however long that takes (a delegate
+      // can run for many minutes and say nothing on the wire).
+      if (event.type === 'tool_call') {
+        this.callBroker.noteCalleeToolStarted(runId, callId, event.id, {
+          label: openToolLabel(event.name, event.input, HOST_MCP_SERVER_NAME),
+          delegate: this.adapterFor(node.agent)
+            .getConfig()
+            .subagents.launchToolNames.includes(event.name),
+        });
+      } else if (event.type === 'tool_result') {
+        this.callBroker.noteCalleeToolFinished(runId, callId, event.id);
+      } else if (
+        event.type === 'subagent_info' &&
+        (event.parentToolUseId === null || event.parentToolUseId === undefined)
+      ) {
+        // A BACKGROUND delegate is the same wait, outliving the tool call that
+        // launched it — a cursor turn is held open for its delegates with
+        // nothing on the wire until they end. Keyed apart from tool ids, since
+        // a delegate's id IS its launching call's, which already answered.
+        const unit = `delegate:${event.id}`;
+        if (event.backgroundOpen === true) {
+          this.callBroker.noteCalleeToolStarted(runId, callId, unit, {
+            label: 'a background sub-agent',
+            delegate: true,
+          });
+        } else if (
+          event.backgroundOpen === false ||
+          (event.backgroundOutcome !== null &&
+            event.backgroundOutcome !== undefined)
+        ) {
+          this.callBroker.noteCalleeToolFinished(runId, callId, unit);
+        }
+      }
+    };
+
+    /** Close the process working by itself inside `callId`; false when none does. */
+    const closeCallStretch = (
+      callId: string,
+      reason: string,
+      cause?: SessionCloseCause,
+    ): boolean => {
+      const keys = [...this.offTurnNodes]
+        .filter(
+          ([key, stretch]) =>
+            key.startsWith(runSessionKeyPrefix(runId)) &&
+            stretch.callId === callId,
+        )
+        .map(([key]) => key);
+      for (const key of keys) {
+        this.sessions.close(key, reason, cause);
+      }
+      return keys.length > 0;
     };
 
     /** End `memberId`'s open stretch inside `callId` ahead of the call's own ending. */
@@ -8671,16 +8810,7 @@ export class TeamExecutorService
           this.callBroker.noteOwnerReplying(runId, caller);
         }
         if (callContext !== undefined) {
-          if (event.type === 'turn_held') {
-            this.callBroker.noteCalleeTurnHeld(
-              runId,
-              callContext.callId,
-              event.open,
-              event.unit ?? 'agent',
-            );
-          } else if (SPEAKS_WITHOUT_A_ROW.has(event.type)) {
-            this.callBroker.noteCalleeActivity(runId, callContext.callId);
-          }
+          noteCalleeSpeech(callContext.callId, event);
         }
         const arrived = terminalStatus(event);
         const ended =
@@ -9441,62 +9571,7 @@ export class TeamExecutorService
                 this.partials.retire(runId, ownerKey, node.id);
               }
               if (callContext) {
-                // A tool call in flight holds the watchdog off until it
-                // answers: the callee is waiting on its own work, however long
-                // that takes (a delegate can run for many minutes and say
-                // nothing on the wire).
-                if (event.type === 'tool_call') {
-                  this.callBroker.noteCalleeToolStarted(
-                    runId,
-                    callContext.callId,
-                    event.id,
-                    {
-                      label: openToolLabel(
-                        event.name,
-                        event.input,
-                        HOST_MCP_SERVER_NAME,
-                      ),
-                      delegate: this.adapterFor(node.agent)
-                        .getConfig()
-                        .subagents.launchToolNames.includes(event.name),
-                    },
-                  );
-                } else if (event.type === 'tool_result') {
-                  this.callBroker.noteCalleeToolFinished(
-                    runId,
-                    callContext.callId,
-                    event.id,
-                  );
-                } else if (
-                  event.type === 'subagent_info' &&
-                  (event.parentToolUseId === null ||
-                    event.parentToolUseId === undefined)
-                ) {
-                  // A BACKGROUND delegate is the same wait, outliving the tool
-                  // call that launched it — a cursor turn is held open for its
-                  // delegates with nothing on the wire until they end. Keyed
-                  // apart from tool ids, since a delegate's id IS its launching
-                  // call's, which already answered.
-                  const unit = `delegate:${event.id}`;
-                  if (event.backgroundOpen === true) {
-                    this.callBroker.noteCalleeToolStarted(
-                      runId,
-                      callContext.callId,
-                      unit,
-                      { label: 'a background sub-agent', delegate: true },
-                    );
-                  } else if (
-                    event.backgroundOpen === false ||
-                    (event.backgroundOutcome !== null &&
-                      event.backgroundOutcome !== undefined)
-                  ) {
-                    this.callBroker.noteCalleeToolFinished(
-                      runId,
-                      callContext.callId,
-                      unit,
-                    );
-                  }
-                }
+                noteCalleeWork(callContext.callId, node, event);
                 // This callee is demonstrably alive — restart its silence
                 // watchdog. The broker holds a promise and nothing else, so
                 // this seam is the only place a callee's output is visible.
@@ -9709,6 +9784,9 @@ export class TeamExecutorService
             return;
           }
           const callId = callContext ? callContext.callId : null;
+          if (callId !== null && ownsLivePlane) {
+            noteCalleeSpeech(callId, event);
+          }
           // A stretch's spend counts from nothing, as a turn's does.
           if (event.type === 'off_turn_started') {
             if (ownsLivePlane) {
@@ -9872,6 +9950,12 @@ export class TeamExecutorService
             ...usageOwner(mapped.kind),
             ...turnStamp(mapped.kind, callId),
           });
+          if (callId !== null && ownsLivePlane) {
+            noteCalleeWork(callId, node, event);
+            if (restatesRunAsWorking(event)) {
+              this.callBroker.noteCalleeActivity(runId, callId);
+            }
+          }
           if (
             mayRetire &&
             mapped.kind === 'message' &&
@@ -9953,17 +10037,26 @@ export class TeamExecutorService
        */
       const onBetweenTurnApproval = (request: {
         toolName: string;
-      }): boolean | null =>
-        (questionCapable &&
-          isUnattendedApproval(approval) &&
-          !isUserQuestion(
-            adapter.getConfig().questionToolName,
-            request.toolName,
-          )) ||
-        teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
-        (this.mcpGrants?.allows(runId, request.toolName) ?? false)
-          ? true
-          : null;
+      }): boolean | null => {
+        if (
+          (questionCapable &&
+            isUnattendedApproval(approval) &&
+            !isUserQuestion(
+              adapter.getConfig().questionToolName,
+              request.toolName,
+            )) ||
+          teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
+          (this.mcpGrants?.allows(runId, request.toolName) ?? false)
+        ) {
+          return true;
+        }
+        if (callContext !== undefined) {
+          enqueue(() => {
+            this.callBroker.reviewHeldCallee(runId, caller);
+          });
+        }
+        return null;
+      };
       // One registry key per CONVERSATION, never per member: a member
       // can hold its own turn and several callee turns at once, and a key
       // serving two concurrent turns would have the second refused — which the
@@ -10153,6 +10246,9 @@ export class TeamExecutorService
       if (disposeQuestions !== null) {
         const endQuestions = (): void => {
           disposeQuestions();
+          if (callContext === undefined) {
+            this.keepMemberAsker(runId, node.id);
+          }
           handOverQuestion();
           keepAskedCaller();
           standingQuestions.sweep({
@@ -10214,6 +10310,9 @@ export class TeamExecutorService
               await persistPartialTail(tail, callId);
               this.partials.retire(runId, owner, node.id);
             }
+          }
+          if (callContext) {
+            this.callBroker.noteCalleeProcessClosed(runId, callContext.callId);
           }
           // The process that owed this stretch's terminal event is gone, so
           // nothing else could ever end it — the second of the two endings
@@ -11318,6 +11417,21 @@ export class TeamExecutorService
         });
       });
 
+    /** `outcome` answering with what the callee reported by itself after its turn, when it did. */
+    const withStretchReport = (
+      callId: string,
+      outcome: CalleeTurnOutcome,
+    ): CalleeTurnOutcome => {
+      const report = this.callBroker.stretchReportOf(runId, callId);
+      return report === null || outcome.status !== 'completed'
+        ? outcome
+        : {
+            ...outcome,
+            finalText: report,
+            ...(outcome.finalText ? { earlierText: outcome.finalText } : {}),
+          };
+    };
+
     /**
      * One fresh callee turn per CallBroker call. Items stream under the
      * CALLEE's nodeId and the node_state row is upserted per call (the latest
@@ -11677,6 +11791,7 @@ export class TeamExecutorService
                   return;
                 }
               }
+              result = withStretchReport(callId, result);
               // Not held: the call settles now, and a monitor its callee
               // started has nobody left to wake.
               this.monitors?.stopConversation(runId, calleeCaller, 'teardown');
@@ -11847,7 +11962,7 @@ export class TeamExecutorService
                   callId,
                   reported.status === 'completed'
                     ? {
-                        ...reported,
+                        ...withStretchReport(callId, reported),
                         shellsStillOut: await shellsOutOfConversation(
                           node.id,
                           callId,
@@ -12788,6 +12903,7 @@ export class TeamExecutorService
         hostToolNodes,
         () => cwd,
         (node) => resolveApproval(node).mode,
+        (caller) => liveConversations.has(caller),
         persistItem,
       );
       this.registerFlagSinks(runId, hostToolNodes);
@@ -13009,6 +13125,22 @@ export class TeamExecutorService
             this.sessions.holdsWorkFor(callSessionKey(runId, conversationId)),
           conversationWorksOffTurn: (conversationId) =>
             this.offTurnNodes.has(callSessionKey(runId, conversationId)),
+          callWaitsForStretch: (conversationId) => {
+            const key = callSessionKey(runId, conversationId);
+            const stretch = this.offTurnNodes.get(key);
+            const node =
+              stretch === undefined
+                ? null
+                : agentNodeOfConversation(
+                    callerKey(stretch.memberId, conversationId),
+                  );
+            return (
+              node !== null &&
+              this.sessions.peek(key)?.parked !== true &&
+              this.adapterFor(node.agent).getConfig().backgroundWork
+                .stretchEndUnreportedReason === null
+            );
+          },
           monitorsOwed: (caller) =>
             this.monitors?.isRunningFor(runId, caller) === true ||
             this.monitorOutputHeld(runId, caller),
@@ -13052,19 +13184,19 @@ export class TeamExecutorService
             startingCalls.get(callId)?.abort();
             const subTurn = subTurns.get(callId);
             subTurn?.handle.cancel();
+            closeCallStretch(callId, 'its call was stopped', 'user-stop');
             return subTurn !== undefined;
           },
           leadsInTurn: () => this.workingRoots.get(runId) ?? [],
           monitorsOf: (caller) =>
             this.monitors?.stillRunning(runId, caller) ?? [],
           resumeCallee: (callId, release) => {
-            const subTurn = subTurns.get(callId);
-            if (
-              subTurn === undefined ||
-              cancelRequested ||
-              cancelledCalls.has(callId)
-            ) {
+            if (cancelRequested || cancelledCalls.has(callId)) {
               return false;
+            }
+            const subTurn = subTurns.get(callId);
+            if (subTurn === undefined) {
+              return closeCallStretch(callId, 'its stalled call was resumed');
             }
             callResumes.set(callId, release);
             subTurn.handle.cancel();

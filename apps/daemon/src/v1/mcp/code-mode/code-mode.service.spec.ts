@@ -85,6 +85,7 @@ function setup(
       return Promise.resolve();
     },
     lateResultJoinsTurn: () => false,
+    betweenTurns: () => false,
     folder: () => null,
     policy: () => ({
       mode: 'ask',

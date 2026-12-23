@@ -143,7 +143,7 @@ describe('useOpenRequests', () => {
     const state = await mount(apis, client, THREADS);
 
     await act(async () => {
-      state.current.answer(state.current.requests[0]!, true, 'Red');
+      void state.current.answer(state.current.requests[0]!, true, 'Red');
     });
 
     expect(sendVerdict).toHaveBeenCalledWith('run-1', 'req-run-1', true, 'Red');
@@ -157,7 +157,7 @@ describe('useOpenRequests', () => {
     const state = await mount(apis, client, THREADS);
 
     await act(async () => {
-      state.current.answer(
+      void state.current.answer(
         state.current.requests[1]!,
         true,
         undefined,

@@ -207,7 +207,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     memberId: string | null,
     requestId: string,
     card: DeferredCard,
-    respond: DeferredCardResponder,
+    respond: (allow: boolean, answer?: string) => void | Promise<void>,
     question = false,
   ): void {
     this.approvals.track({

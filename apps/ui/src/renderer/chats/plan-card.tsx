@@ -125,7 +125,7 @@ export function PlanCard({
   foldKey?: string;
   /** The fold, when the card around it owns it. */
   fold?: CardFold;
-  onRespond: (allow: boolean, answer?: string) => void;
+  onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { text, tooLong, send } = useVerdictNote(respond);

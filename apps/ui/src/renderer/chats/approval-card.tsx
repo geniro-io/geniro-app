@@ -1557,7 +1557,7 @@ function PermissionCard({
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
-  ) => void;
+  ) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const layout = useCardLayout();
@@ -1931,7 +1931,7 @@ function ThreadMessageApproval({
   headline?: React.ReactNode;
   foldKey?: string;
   fold?: CardFold;
-  onRespond: (allow: boolean) => void;
+  onRespond: (allow: boolean) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   // Line breaks are control characters the scan would flag, so they are read as spaces.

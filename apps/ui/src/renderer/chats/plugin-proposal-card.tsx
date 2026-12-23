@@ -143,7 +143,7 @@ export function PluginProposalCard({
   foldKey?: string;
   /** The fold, when the card around it owns it. */
   fold?: CardFold;
-  onRespond: (allow: boolean) => void;
+  onRespond: (allow: boolean) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const [showCommand, setShowCommand] = useState(false);

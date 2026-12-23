@@ -426,7 +426,7 @@ export type DeferredCardResponder = (
   allow: boolean,
   answer?: string,
   optionId?: string,
-) => void | Promise<void>;
+) => void;
 
 /**
  * Who writes a deferred card's rows and delivers its verdict for one kind of

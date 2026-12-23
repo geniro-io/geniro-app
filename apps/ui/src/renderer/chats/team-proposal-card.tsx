@@ -177,7 +177,7 @@ interface TeamProposalCardProps {
   memoryKey?: string;
   /** The answered card's fold, when the card around it owns it. */
   fold?: CardFold;
-  onRespond: (allow: boolean, answer?: string) => void;
+  onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
   /** Open the saved team in the editor; absent, nothing offers to. */
   onOpenTeam?: (slug: string) => void;
   /** Open the project a card saved without touching the team; absent, nothing offers to. */

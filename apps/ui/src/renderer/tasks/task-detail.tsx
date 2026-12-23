@@ -162,6 +162,7 @@ export function TaskDetail({
   onUploadFiles,
   onDetachFile,
   starting = false,
+  banner,
   working = false,
   projectTaskKey = null,
   projectFolder = null,
@@ -203,6 +204,8 @@ export function TaskDetail({
   onDetachFile?: (attachmentId: string) => void;
   /** This card's run is being started right now. */
   starting?: boolean;
+  /** Why this card's last action failed, pinned over it. */
+  banner?: React.ReactNode;
   /** The daemon's queue reads an agent working this card — what its board card draws. */
   working?: boolean;
   /** The board's prefix, for this card's identifier — `GEN` of `GEN-12`. */
@@ -995,6 +998,11 @@ export function TaskDetail({
           }
           className="max-w-3xl">
           <div data-slot="task-detail" className="flex flex-col gap-[14px]">
+            {banner === undefined ? null : (
+              <div className="sticky -top-[12px] z-10 -mt-[12px] bg-background pt-[12px]">
+                {banner}
+              </div>
+            )}
             <div className="flex flex-col gap-[6px]">
               {titleNode}
               <p className="text-[12px] text-hint">{factsNode}</p>
@@ -1019,6 +1027,7 @@ export function TaskDetail({
         sub={factsNode}
         topBar={topBar}
         actions={actions}
+        banner={banner}
         tabs={tabs}
         footer={footer ?? undefined}
         width={tablet ? TABLET_WIDTH : width}

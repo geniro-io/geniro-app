@@ -43,7 +43,7 @@ export function approveWords(
     return {
       question: `Approve this ${what}?`,
       description:
-        'The next read returns this text. A run already going keeps its index until it ends.',
+        'The next read returns this text. A run already going keeps its list until it ends.',
       label: 'Approve',
     };
   }

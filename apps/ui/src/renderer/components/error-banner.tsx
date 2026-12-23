@@ -5,7 +5,10 @@ import { readableDaemonError } from '../daemon-api';
 import { CopyableDetails, DetailsToggle } from './error-details';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
@@ -167,12 +170,14 @@ export function ErrorBanner({
             type="button"
             variant="ghost"
             size="icon"
-            className={cn(
+            className={
               sm
-                ? '-mx-[calc((24px-1.25rem)/2)] size-[24px] focus-visible:outline-offset-[-2px]'
-                : 'size-6',
-              PHONE_TOUCH_REACH_TALL_CLASS,
-            )}
+                ? cn(
+                    '-mx-[calc((24px-1.25rem)/2)] size-[24px] focus-visible:outline-offset-[-2px]',
+                    PHONE_TOUCH_REACH_TALL_CLASS,
+                  )
+                : cn('size-6', PHONE_TOUCH_REACH_CLASS)
+            }
             // The accessible name follows the tone: "Dismiss error" on a strip that
             // reports no error is the kind of small lie a screen-reader user has no
             // way to check.

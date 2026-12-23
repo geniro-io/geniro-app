@@ -218,6 +218,31 @@ describe('TaskWorkplaceService', () => {
     );
   });
 
+  it.each<[string, boolean]>([
+    ['a worktree', true],
+    ['the checkout', false],
+  ])(
+    'refuses a card that works in %s of a folder that is gone',
+    async (_, createWorktree) => {
+      const gone = join(root, 'gone');
+      const card = await cardIn({ createWorktree }, { folder: gone });
+
+      await expect(service.read(card.id)).rejects.toMatchObject({
+        errorCode: 'INVALID_TASK_FOLDER',
+      });
+    },
+  );
+
+  it('answers an attached card whose folder is gone, as its thread does not use it', async () => {
+    const runId = await thread({ cwd: repo, status: 'completed' });
+    const card = await cardIn(
+      {},
+      { folder: join(root, 'gone'), runId, runAttachedAt: new Date() },
+    );
+
+    expect(await service.read(card.id)).toMatchObject({ place: 'thread' });
+  });
+
   it('refuses an unknown card', async () => {
     await expect(service.read('nope')).rejects.toMatchObject({
       errorCode: 'TASK_NOT_FOUND',

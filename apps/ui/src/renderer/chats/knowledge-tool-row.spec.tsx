@@ -510,7 +510,7 @@ describe('the panel of documents a call named', () => {
       },
     );
 
-  it('lists each document with its title, when to read it, its place and whether it is reviewed', async () => {
+  it('lists each document with its title, when to read it and its place', async () => {
     draw(search());
     expect(container.querySelector('[data-slot="knowledge-peek"]')).toBeNull();
     await press();
@@ -520,13 +520,12 @@ describe('the panel of documents a call named', () => {
     expect(commit).toContain('Commit format');
     expect(commit).toContain('Writing a commit.');
     expect(commit).toContain('global');
-    expect(commit).not.toContain('search only');
     const checklist =
       container.querySelector('[data-knowledge-doc="release-checklist"]')
         ?.textContent ?? '';
     expect(checklist).toContain('Release checklist');
     expect(checklist).toContain('project');
-    expect(checklist).toContain('search only');
+    expect(checklist).not.toContain('search only');
   });
 
   it('opens Knowledge on a document only from its own link, never on a press of the row', async () => {
@@ -605,6 +604,48 @@ describe('the documents a panel reads as they stand now', () => {
   const docOf = (handle: string): string =>
     container.querySelector(`[data-knowledge-doc="${handle}"]`)?.textContent ??
     '';
+
+  it('says which document new chats list, as the Knowledge list does, once it is read as it stands', async () => {
+    drawWith(async (lookup) =>
+      'handle' in lookup
+        ? [
+            aKnowledgeHead({
+              handle: lookup.handle,
+              ...(lookup.handle === 'commit-format'
+                ? { place: 'global', projectId: null }
+                : { approvedAt: null }),
+            }),
+          ]
+        : [],
+    );
+    await press();
+    await settle();
+
+    expect(docOf('commit-format')).toContain('in every new chat');
+    expect(docOf('release-checklist')).not.toContain('in every new chat');
+    expect(container.textContent).not.toContain('search only');
+  });
+
+  it('claims no listing before the document is read as it stands', async () => {
+    drawWith(() => new Promise(() => {}));
+    await press();
+
+    expect(container.textContent).not.toContain('in every new chat');
+    expect(container.textContent).not.toContain('search only');
+  });
+
+  it('claims no listing for an archived document, which new chats do not list', async () => {
+    drawWith(async (lookup) =>
+      'handle' in lookup
+        ? [aKnowledgeHead({ handle: lookup.handle, status: 'archived' })]
+        : [],
+    );
+    await press();
+    await settle();
+
+    expect(docOf('release-checklist')).toContain('archived');
+    expect(container.textContent).not.toContain('in every new chat');
+  });
 
   it('asks the loader for each handle the call named, once the panel opens', async () => {
     const loader = vi.fn().mockResolvedValue([]);
@@ -988,14 +1029,12 @@ describe('knowledgeToolDocsOf', () => {
         title: 'Commit format',
         whenToRead: 'Writing a commit.',
         level: 'global',
-        reviewed: true,
       },
       {
         handle: 'release-checklist',
         title: 'Release checklist',
         whenToRead: 'Cutting a release.',
         level: 'project',
-        reviewed: false,
       },
     ]);
   });

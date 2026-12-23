@@ -48,4 +48,21 @@ describe('KnowledgeFacts', () => {
     expect(facts?.textContent).toContain(' by Cursor');
     expect(facts?.textContent).not.toContain('cursor-agent');
   });
+
+  it('gives the small copy button of the handle a press box as wide as it is tall on a phone', () => {
+    const document = aKnowledgeDocument();
+    act(() =>
+      root.render(
+        <KnowledgeFacts document={document} changedAt={document.updatedAt} />,
+      ),
+    );
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Details')!
+        .click(),
+    );
+
+    const copy = container.querySelector('[aria-label="Copy reference"]')!;
+    expect(copy.className.split(/\s+/)).toContain('max-sm:after:min-w-touch');
+  });
 });

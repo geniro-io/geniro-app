@@ -210,13 +210,13 @@ export function KnowledgeFacts({
         )}
       </div>
       <Expand open={open}>
-        <dl className="m-0 grid grid-cols-[172px_minmax(0,1fr)] items-center gap-x-[16px] gap-y-[6px] px-[14px] pt-[8px] @max-[440px]:grid-cols-[72px_minmax(0,1fr)]">
+        <dl className="m-0 grid grid-cols-[172px_minmax(0,1fr)] items-center gap-x-[16px] gap-y-[6px] px-[14px] pt-[8px] max-sm:pt-[10px] @max-[440px]:grid-cols-[72px_minmax(0,1fr)]">
           <Detail label="Handle">
             <span className="type-mono wrap-anywhere">{document.handle}</span>
             <CopyButton
               text={referenceOf(document.handle)}
               label="Copy reference"
-              className="size-[20px] text-hint"
+              className="size-[20px] text-hint max-sm:after:min-w-touch"
             />
           </Detail>
           <Detail label="Version">{document.rev}</Detail>
@@ -332,6 +332,7 @@ export function KnowledgeDocumentView({
   onApprove,
   onReject,
   onRestoreRevision,
+  revisit = 0,
 }: {
   apis: DaemonApis;
   document: KnowledgeDocumentDetailDto;
@@ -350,6 +351,8 @@ export function KnowledgeDocumentView({
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
   onRestoreRevision: (revisionId: string) => Promise<void>;
+  /** Moves when the daemon can be reached again, so what failed is read again. */
+  revisit?: number;
 }): React.JSX.Element {
   const [asSource, setAsSource] = useState(false);
   const applied = appliedRevisions(revisions);
@@ -453,6 +456,7 @@ export function KnowledgeDocumentView({
           document={document}
           revisions={revisions}
           onRestore={onRestoreRevision}
+          revisit={revisit}
           onRestoreDocument={onRestore}
         />
       </Panel>

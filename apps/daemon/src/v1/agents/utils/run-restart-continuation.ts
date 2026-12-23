@@ -47,6 +47,7 @@ export function readRestartContinuation(
     failedCalls: asArray(record?.failedCalls).flatMap(readFailedCall),
     monitors: asArray(record?.monitors).flatMap(readMonitor),
     commands: asArray(record?.commands).flatMap(readCommand),
+    ...owedReportsOf(asArray(record?.owedReports).flatMap(readTurn)),
   };
   return isEmptyContinuation(continuation) ? null : continuation;
 }
@@ -67,8 +68,21 @@ export function isEmptyContinuation(
     continuation.turns.length === 0 &&
     continuation.calls.length === 0 &&
     continuation.failedCalls.length === 0 &&
-    continuation.monitors.length === 0
+    continuation.monitors.length === 0 &&
+    (continuation.owedReports ?? []).length === 0
   );
+}
+
+function owedReportsOf(
+  members: readonly RestartContinuationTurn[],
+): Pick<RestartContinuation, 'owedReports'> {
+  return members.length === 0
+    ? {}
+    : {
+        owedReports: [
+          ...new Map(members.map((entry) => [entry.memberId, entry])).values(),
+        ],
+      };
 }
 
 /**
@@ -118,6 +132,10 @@ export function mergeRestartContinuations(
       ...older.commands.filter((command) => !added.has(commandKey(command))),
       ...newer.commands,
     ],
+    ...owedReportsOf([
+      ...(older.owedReports ?? []),
+      ...(newer.owedReports ?? []),
+    ]),
   };
 }
 

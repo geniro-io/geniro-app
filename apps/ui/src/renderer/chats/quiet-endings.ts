@@ -3,6 +3,15 @@ import { QUIET_ENDING_KEY, readAgentCallEvents } from './agent-event-payload';
 import { callResultStatus } from './transcript-groups';
 import { payloadBoolean, payloadString } from './transcript-payload';
 
+/** An `await_collected` row that only keeps a report, or that its caller knows of it. */
+function collectsNothing(payload: unknown): boolean {
+  return (
+    payload !== null &&
+    typeof payload === 'object' &&
+    ('laterReport' in payload || 'told' in payload)
+  );
+}
+
 /**
  * `rows` with a card's row after each failed or stopped call whose ending no
  * wake or told row of its caller says: the caller cancelled it itself, or the
@@ -35,7 +44,7 @@ export function withQuietEndings(
       }
     } else if (row.kind === 'await_collected') {
       const callId = payloadString(row.payload, 'callId');
-      if (callId !== null) {
+      if (callId !== null && !collectsNothing(row.payload)) {
         collected.add(callId);
       }
     } else if (row.kind === 'system') {

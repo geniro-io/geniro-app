@@ -527,10 +527,20 @@ describe('ItemDao (in-memory sqlite)', () => {
         callId: 'nested',
         callerConversationId: 'incoming',
       });
+      await add(6, 'root', 'await_collected', { callId: 'call-1' });
+      await add(7, 'root', 'await_collected', {
+        callId: 'call-1',
+        laterReport: { id: 'r-1', text: 'the full report' },
+      });
+      await add(8, 'root', 'await_collected', {
+        callId: 'nested',
+        callerConversationId: 'incoming',
+        laterReport: { id: 'r-2', text: 'the nested report' },
+      });
       await dao.createMany(
-        Array.from({ length: 210 }, (_, i) => ({
+        Array.from({ length: 207 }, (_, i) => ({
           runId: 'run-a',
-          seq: 6 + i,
+          seq: 9 + i,
           memberId: 'helper',
           kind: 'message' as const,
           role: null,
@@ -540,7 +550,12 @@ describe('ItemDao (in-memory sqlite)', () => {
       await insert('another-run', 1);
       expect(
         (await dao.nodePoolContextRows('run-a', 'root')).map((row) => row.seq),
-      ).toEqual([0, 1, 2]);
+      ).toEqual([0, 1, 2, 7]);
+      expect(
+        (await dao.callRowsOf('run-a', ['call-1', 'nested'])).map(
+          (row) => row.seq,
+        ),
+      ).toEqual([2, 5, 7, 8]);
       await dao.createMany(
         Array.from({ length: 210 }, (_, i) => ({
           runId: 'run-a',

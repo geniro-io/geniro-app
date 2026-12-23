@@ -3512,6 +3512,8 @@ export interface AgentTurnInput {
    * without `followUp.consumptionReported`.
    */
   onPromptTaken?: () => void;
+  /** Its twin for a message sent into the running turn, by its `deliveryId`. */
+  onFollowUpTaken?: (deliveryId: string) => void;
   /** How long the turn may be silent before it is failed; absent, the usual deadline. */
   silenceDeadlineMs?: number;
   /**

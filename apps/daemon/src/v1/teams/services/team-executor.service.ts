@@ -2251,6 +2251,12 @@ export class TeamExecutorService
           prompt: await ownPrompt(memberId),
         })),
     );
+    const owedReports = [
+      ...new Set((record.owedReports ?? []).map((entry) => entry.memberId)),
+    ].filter(
+      (memberId) =>
+        !wakeIds.includes(memberId) && (message === null || memberId !== lead),
+    );
     const owedNews = (
       memberId: string,
       conversationId: string | null,
@@ -2327,6 +2333,9 @@ export class TeamExecutorService
           owedNews(memberId, null);
         }
       }
+      for (const memberId of owedReports) {
+        this.callBroker.drainIdleCaller(runId, callerKey(memberId, null));
+      }
     };
     if (this.liveRuns.has(runId)) {
       if (leadTurn && lead !== null) {
@@ -2338,7 +2347,7 @@ export class TeamExecutorService
     const named = [
       ...(leadTurn && lead !== null ? [nameOf(lead)] : []),
       ...calls.map(({ call }) => call.callId),
-      ...wakes.map(({ memberId }) => nameOf(memberId)),
+      ...[...wakes.map(({ memberId }) => memberId), ...owedReports].map(nameOf),
     ];
     const continuing = {
       severity: 'info',
@@ -6101,6 +6110,15 @@ export class TeamExecutorService
       ),
       monitors: [],
       commands: [],
+      owedReports: seed.records
+        .filter(
+          (call) =>
+            (call.reports ?? []).some((report) => report.told !== true) &&
+            (call.callerConversationId ?? null) === null &&
+            !carded.has(call.callerMemberId) &&
+            !turns.has(call.callerMemberId),
+        )
+        .map((call) => ({ memberId: call.callerMemberId })),
     });
     if (isEmptyContinuation(record)) {
       return null;
@@ -6575,7 +6593,7 @@ export class TeamExecutorService
      */
     const promptDeliveries = new Map<
       string,
-      { caller: string; redeliver?: () => void; taken?: () => void }
+      { caller: string; redeliver?: () => void; taken?: () => boolean }
     >();
     /** Dropped prompts' redeliveries, by the conversation whose turn ends. */
     const droppedPrompts = new Map<string, (() => void)[]>();
@@ -6589,9 +6607,9 @@ export class TeamExecutorService
       ]);
     };
     /**
-     * `caller`'s turn failed: a failure names no message its CLI still held
-     * queued, so results that joined it are delivered again rather than
-     * counted taken.
+     * `caller`'s turn failed or was stopped: neither names every message its
+     * CLI still held queued, so results that joined it are delivered again
+     * rather than counted taken.
      */
     const redeliverJoinedResults = (caller: string): void => {
       for (const [deliveryId, prompted] of promptDeliveries) {
@@ -8701,6 +8719,11 @@ export class TeamExecutorService
       };
       const input: AgentTurnInput = {
         onPromptTaken: noteResultsTaken,
+        onFollowUpTaken: (deliveryId) => {
+          if (promptDeliveries.get(deliveryId)?.taken?.() === true) {
+            promptDeliveries.delete(deliveryId);
+          }
+        },
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
         prompt: withCarriedContext(
@@ -8869,6 +8892,9 @@ export class TeamExecutorService
         if (ended) {
           outcome = arrived;
         }
+        if (arrived === 'completed' && !extras.compaction) {
+          this.callBroker.noteTurnCompleted(runId, caller);
+        }
         // A lead whose turn is HELD has finished its reply and
         // waits only on its background sub-agents; a message delivered into it
         // ends the hold, so it stops counting in `rootsWorking` until the hold
@@ -8895,7 +8921,10 @@ export class TeamExecutorService
           if (ended) {
             announceCompacting(false);
           }
-          if (arrived === 'failed' && !extras.compaction) {
+          if (
+            (arrived === 'failed' || arrived === 'cancelled') &&
+            !extras.compaction
+          ) {
             redeliverJoinedResults(caller);
           }
           if (ended && callContext === undefined) {
@@ -10822,24 +10851,29 @@ export class TeamExecutorService
       node: TeamMember,
       turn: NodeTurnResult,
     ): void => {
+      const resetsAt = ownTurnResetOf(node, turn);
+      if (resetsAt !== null) {
+        this.callBroker.promiseOwnTurnReset(
+          runId,
+          node.id,
+          node.name ?? node.id,
+          resetsAt,
+        );
+      }
+    };
+
+    /** When the limit that ended the lead's own `turn` resets, or null for any other ending. */
+    const ownTurnResetOf = (
+      node: TeamMember,
+      turn: NodeTurnResult,
+    ): string | null => {
       if (turn.outcome !== 'failed' || !leadIds.has(node.id)) {
-        return;
+        return null;
       }
       const failure = readCalleeFailure(turn.error, (message) =>
         this.adapterFor(node.agent).failureFrom(message),
       );
-      if (
-        failure.failureClass !== 'rate_limited' ||
-        failure.resetsAt === null
-      ) {
-        return;
-      }
-      this.callBroker.promiseOwnTurnReset(
-        runId,
-        node.id,
-        node.name ?? node.id,
-        failure.resetsAt,
-      );
+      return failure.failureClass === 'rate_limited' ? failure.resetsAt : null;
     };
 
     /** One member turn keeps its pass slot and caller identity across attempts. */
@@ -12392,9 +12426,8 @@ export class TeamExecutorService
         markRootWorking(node.id, false, monitorProgress);
         const lastTurn = releaseNodeTurn(node.id);
         const recordSwept = lastTurn ? sweepApprovals(node.id) : null;
-        endConversationTurn(node.id);
-        // After the drain that turn end ran, which would wake for them at once.
         results?.returned();
+        endConversationTurn(node.id);
         const outcome = cancelRequested ? 'cancelled' : 'failed';
         if (outcome === 'failed') {
           failedMembers.add(node.id);
@@ -12442,8 +12475,8 @@ export class TeamExecutorService
           const recordSwept = releaseNodeTurn(node.id)
             ? sweepApprovals(node.id)
             : retireCards();
+          results?.returned(ownTurnResetOf(node, settledTurn) === null);
           endConversationTurn(node.id);
-          results?.returned();
           await recordSwept();
           continuationHandles.delete(node.id);
           const { outcome } = finish();
@@ -12453,20 +12486,22 @@ export class TeamExecutorService
             failedMembers.delete(node.id);
           }
           try {
-            await this.nodeStateDao.setStatus(
-              runId,
-              node.id,
-              {
+            if (outcome === 'completed' || !leftForBoot()) {
+              await this.nodeStateDao.setStatus(
+                runId,
+                node.id,
+                {
+                  status: outcome,
+                  endedAt: Date.now(),
+                  error: outcome === 'failed' ? 'member turn failed' : null,
+                },
+                em,
+              );
+              await persistItem(node.id, 'status', null, {
+                nodeId: node.id,
                 status: outcome,
-                endedAt: Date.now(),
-                error: outcome === 'failed' ? 'member turn failed' : null,
-              },
-              em,
-            );
-            await persistItem(node.id, 'status', null, {
-              nodeId: node.id,
-              status: outcome,
-            });
+              });
+            }
             promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
@@ -13039,7 +13074,10 @@ export class TeamExecutorService
           const woke = cancelRequested
             ? 'stopped'
             : runFinished
-              ? await reopenRun(monitorProgress)
+              ? await reopenRun(monitorProgress).catch((err: unknown) => {
+                  steps.onStopped('stopped');
+                  throw err;
+                })
               : 'awake';
           if (woke !== 'awake') {
             steps.onStopped(woke);

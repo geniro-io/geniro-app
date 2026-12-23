@@ -1,14 +1,14 @@
 import type {
+  AwaitCollectedPayload,
   CallConversation,
   CallResultPayload,
-  CallSeedAsyncResult,
   CallSeedRecord,
   CallStartedPayload,
   KindRowsView,
   MessageDeliveryFailure,
   RunCallSeed,
 } from '../chat.types';
-import { asNumber, parseJsonColumn } from './json-util';
+import { asArray, asNumber, asRecord, parseJsonColumn } from './json-util';
 import { positive } from './positive-figure';
 
 /** One transcript row, as much of it as the fold reads. */
@@ -95,6 +95,35 @@ function cacheFactsOf(
   };
 }
 
+/** One `await_collected` row, onto what its call still owes. */
+function foldCollected(
+  record: CallSeedRecord,
+  row: Partial<Record<keyof AwaitCollectedPayload, unknown>>,
+): void {
+  const owed = record.reports ?? [];
+  if (Array.isArray(row.told)) {
+    record.reports = owed.map((report) =>
+      asArray(row.told).includes(report.id)
+        ? { ...report, told: true }
+        : report,
+    );
+    return;
+  }
+  const later = asRecord(row.laterReport);
+  if (later !== null) {
+    const id = readString(later.id);
+    const text = readString(later.text);
+    if (id !== null && text !== null) {
+      record.reports = [...owed, { id, text }];
+    }
+    return;
+  }
+  record.collected = true;
+  record.reports = Array.isArray(row.reports)
+    ? owed.filter((report) => !asArray(row.reports).includes(report.id))
+    : [];
+}
+
 /**
  * Fold a run's `call_started` / `call_result` rows into what a later pass of
  * the run needs to carry its calls on — see `RunCallSeed`.
@@ -135,8 +164,8 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
     }
     if (row.kind === 'await_collected') {
       const record = records.get(readString(delivery.callId) ?? '');
-      if (record?.asyncResult !== undefined) {
-        record.asyncResult = { collected: true };
+      if (record !== undefined) {
+        foldCollected(record, delivery);
       }
       continue;
     }
@@ -222,19 +251,22 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
           }
         : {};
       const cache = cacheFactsOf(fields, row.createdAt);
-      const asyncResult: Pick<CallSeedRecord, 'asyncResult'> =
-        fields.mode === 'async'
+      const owed: Pick<CallSeedRecord, 'reports'> =
+        fields.mode === 'async' || fields.collectable === true
           ? {
-              asyncResult: {
-                collected: false,
-                payload: delivery,
-              } satisfies CallSeedAsyncResult,
+              reports: [
+                {
+                  id: callId,
+                  payload: delivery,
+                  ...(fields.told === true ? { told: true } : {}),
+                },
+              ],
             }
           : {};
       const existing = records.get(callId);
       if (existing) {
         existing.sessionId = sessionId;
-        Object.assign(existing, member, cache, asyncResult);
+        Object.assign(existing, member, cache, owed);
       } else {
         // A result whose start is missing (a transcript window, an older
         // build) is still a settled call — resumable when it says so.
@@ -247,7 +279,7 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
           sessionId,
           ...member,
           ...cache,
-          ...asyncResult,
+          ...owed,
         });
       }
     }

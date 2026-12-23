@@ -1443,6 +1443,26 @@ describe('cancelling a session turn', () => {
         followUpConsumptionReported: true,
       };
 
+      it('names a follow-up its echo says was taken, once', () => {
+        const onFollowUpTaken = vi.fn();
+        const { child, handle } = openAnsweredTurn({
+          ...absorbing,
+          buildFollowUpPayload: (message) => message.text,
+          onFollowUpTaken,
+        });
+        handle!.sendUserMessage({
+          text: 'one more thing',
+          images: [],
+          deliveryId: 'd-1',
+        });
+
+        line(child, { taken: PROMPT });
+        expect(onFollowUpTaken).not.toHaveBeenCalled();
+        line(child, { taken: 'one more thing' });
+        line(child, { taken: 'one more thing' });
+        expect(onFollowUpTaken.mock.calls).toEqual([['d-1']]);
+      });
+
       it('ends the turn on the continuation’s result — one ending, nothing routed around', async () => {
         const onPromptTaken = vi.fn();
         const { child, handle, events, betweenTurns } = openAnsweredTurn({

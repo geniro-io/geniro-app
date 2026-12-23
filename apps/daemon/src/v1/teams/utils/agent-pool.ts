@@ -489,6 +489,7 @@ function poolTranscriptPrompt(
         'tool_result',
         'call_started',
         'call_result',
+        'await_collected',
       ].includes(row.kind),
     )
     .map((row) => {

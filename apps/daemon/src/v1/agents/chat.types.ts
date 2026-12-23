@@ -10484,6 +10484,11 @@ export interface RestartContinuation {
   monitors: RestartContinuationMonitor[];
   /** Background commands the stop ended, told to their owner in its continuation. */
   commands: RestartContinuationCommand[];
+  /**
+   * Members whose own conversation calls still owe a report they have not
+   * read, woken for it. Absent when there is none.
+   */
+  owedReports?: RestartContinuationTurn[];
 }
 
 export interface RestartContinuationTurn {
@@ -11470,16 +11475,38 @@ export interface CallSeedRecord {
    * fails it.
    */
   continuedAfterRestart?: true;
-  /**
-   * An async call's result as the transcript holds it: `collected` once an
-   * `await_collected` row follows its newest `call_result`, else that row's
-   * payload, which `await_agent` hands over after a restart.
-   */
-  asyncResult?: CallSeedAsyncResult;
+  /** What the call still owes its caller, oldest first, handed over after a restart. */
+  reports?: CallSeedReport[];
+  /** Its caller has collected at least one report of it. */
+  collected?: true;
 }
 
-export type CallSeedAsyncResult =
-  { collected: true } | { collected: false; payload: Record<string, unknown> };
+/**
+ * One uncollected report of a call: its own result, as its `call_result` row
+ * holds it, or the text of a later one ({@link AwaitCollectedPayload}).
+ */
+export type CallSeedReport = {
+  id: string;
+  /** Its caller already knows of it, so nothing wakes it for the report again. */
+  told?: true;
+} & ({ payload: Record<string, unknown> } | { text: string });
+
+/**
+ * An `await_collected` row: `callId`'s caller took what the call owed it —
+ * the `reports` named (the call's id is its own result), else all of it so far.
+ * With `laterReport` or `told` nothing was taken: the row keeps what the callee
+ * reported after the call had returned, or says the caller knows of the reports
+ * named and has yet to read them whole.
+ */
+export interface AwaitCollectedPayload {
+  callId: string;
+  callerNodeId: string;
+  /** As on {@link CallStartedPayload}. */
+  callerConversationId?: string;
+  reports?: string[];
+  laterReport?: { id: string; text: string };
+  told?: string[];
+}
 
 /**
  * The AGENT-POOL member a team member's turn ran on, as the turn's usage rows
@@ -11609,6 +11636,10 @@ export interface CallResultPayload {
   contextWindowTokens?: number;
   /** The folder the callee's CLI refused until the user trusts it. */
   untrustedFolder?: UntrustedFolder;
+  /** A sync call whose wait ended before it did: its result waits for `await_agent` or a wake. */
+  collectable?: true;
+  /** The caller had its chance at the call: nothing wakes it for this result. */
+  told?: true;
 }
 
 /**

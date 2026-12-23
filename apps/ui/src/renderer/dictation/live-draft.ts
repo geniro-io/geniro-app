@@ -10,7 +10,7 @@ export interface TextChange {
   text: string;
 }
 
-/** The smallest single change between two texts; `caret` says which of equal characters the user typed. */
+/** The smallest single change between two texts; `caret`, where the new characters end, says which of equal ones they are. */
 export function changeBetween(
   before: string,
   after: string,
@@ -132,7 +132,11 @@ export class LiveDraft {
         : `${before === '' || /\s$/.test(before) ? '' : ' '}${words.join(' ')}${
             after === '' || /^\s/.test(after) ? '' : ' '
           }`;
-    return changeBetween(this.text, before + spoken + after);
+    return changeBetween(
+      this.text,
+      before + spoken + after,
+      start + spoken.length,
+    );
   }
 
   write(words: readonly string[]): void {
@@ -150,7 +154,7 @@ export class LiveDraft {
       this.text = this.text.slice(0, start) + this.text.slice(end);
     }
     this.closed = [];
-    this.open = { start: 0, end: 0 };
+    this.open = { start: this.text.length, end: this.text.length };
   }
 }
 

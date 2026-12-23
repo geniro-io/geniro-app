@@ -471,7 +471,7 @@ export class Dictation {
       written.closed = words.fixedWords.length;
     }
     draft.write(spoken());
-    written.writer.write(field, draft.text);
+    written.writer.write(field, draft);
   }
 
   /** Takes over what the user did to the draft since the last write. */
@@ -519,7 +519,7 @@ export class Dictation {
       this.follow(run);
       change(run.written);
       const { draft, writer } = run.written;
-      writer.finish(field, draft.text, draft.untouched);
+      writer.finish(field, draft);
       return true;
     }
     return (target?.place ?? run.place).rewrite((text) => {

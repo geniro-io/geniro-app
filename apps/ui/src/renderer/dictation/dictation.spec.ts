@@ -583,6 +583,16 @@ describe('while the recording goes on', () => {
     expect(field.area.value).toBe('one typed two');
   });
 
+  it('takes the caret along to the end of the words, also before a space', async () => {
+    await start('Сначала  потом push', 8);
+    await says(heard('', 'сделай'), heard('', 'сделай кометы и'));
+    expect(field.area.selectionStart).toBe('Сначала сделай кометы и'.length);
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe('Сначала сделай commit потом push');
+    expect(field.area.selectionStart).toBe('Сначала сделай commit'.length);
+  });
+
   it('keeps the caret where the user put it', async () => {
     await start('draft text', 0);
     await says(heard('one', ''));

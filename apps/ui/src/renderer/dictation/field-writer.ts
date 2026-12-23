@@ -1,4 +1,9 @@
-import { caretAfter, changeBetween, type TextChange } from './live-draft';
+import {
+  caretAfter,
+  changeBetween,
+  type LiveDraft,
+  type TextChange,
+} from './live-draft';
 
 /** Scroll positions are fractions of a pixel. */
 const BOTTOM_SLACK = 2;
@@ -46,13 +51,14 @@ export class FieldWriter {
 
   constructor(private readonly original: string) {}
 
-  write(field: HTMLTextAreaElement, text: string): void {
+  /** `end` is where the dictated words end: a caret at their end goes on with them. */
+  write(field: HTMLTextAreaElement, { text, end }: LiveDraft): void {
     if (field.value !== text) {
       this.replace(
         field,
         text,
         viewOf(field),
-        changeBetween(field.value, text),
+        changeBetween(field.value, text, end),
       );
     }
   }
@@ -61,12 +67,15 @@ export class FieldWriter {
    * Writes the last text as one step of the field's history: the partials are
    * undone first, so one undo takes the whole dictation out.
    */
-  finish(field: HTMLTextAreaElement, text: string, untouched: boolean): void {
+  finish(
+    field: HTMLTextAreaElement,
+    { text, end, untouched }: LiveDraft,
+  ): void {
     if (field.value === text && (this.commands === 0 || !untouched)) {
       return;
     }
     const view = viewOf(field);
-    const change = changeBetween(field.value, text);
+    const change = changeBetween(field.value, text, end);
     if (untouched && this.unwind(field) && text === this.original) {
       announce(field);
     }

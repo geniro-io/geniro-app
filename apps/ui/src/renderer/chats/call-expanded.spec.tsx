@@ -145,6 +145,23 @@ describe('an opened call row', () => {
     expect(container.querySelector('[data-role="call-subagent"]')).toBeNull();
   });
 
+  it('boxes that sub-agent as one row with its bot icon, under no Sub-agents header', () => {
+    act(() =>
+      root.render(<CallActivityBlock blocks={[blockOf()]} nodes={NODES} />),
+    );
+    open();
+    const boxed = container.querySelector(
+      '[data-slot="call-nested"] > [data-role="subagent-block"]',
+    )!;
+    expect(boxed).not.toBeNull();
+    const icon = boxed.querySelector('svg.lucide-bot')!;
+    expect(icon).not.toBeNull();
+    expect(icon.closest('[class*="compact:[&_svg]:hidden"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="call-expanded"]')!.textContent,
+    ).not.toContain('Sub-agents');
+  });
+
   it('opens the whole conversation of THIS call through the host from a filled button with its icon, and reads its newest steps from the daemon', async () => {
     const openConversation = vi.fn();
     const listCallMessages = vi.fn(() =>

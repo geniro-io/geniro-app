@@ -9,16 +9,23 @@ import { createLiveValue } from '../components/live-value';
 import { ApprovalRequestBodyContext } from './approval-request-body';
 import { CHAT_LIVE_KEY, type LiveState } from './live-text';
 import { LiveTextStoreContext } from './live-text-store';
-import { NewMessagesContext } from './new-messages-divider';
+import {
+  NewMessagesContext,
+  type NewMessagesMarks,
+  NO_NEW_MESSAGES,
+} from './new-messages-divider';
 import { RetryContext } from './retry-context';
 import { NestedThreadContext } from './subagent-context';
 import { TranscriptEntryView } from './transcript-entry';
 import {
+  buildSubagentBlocks,
   buildTurnBlocks,
   groupTranscript,
+  type TranscriptEntry,
   transcriptEntryKey,
 } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
+import { JumpMarkContext } from './use-transcript-jump';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1137,5 +1144,154 @@ describe('TurnBlock — the New messages line inside a half-read turn', () => {
     expect(line()!.previousElementSibling?.textContent).toContain(
       'Read already.',
     );
+  });
+});
+
+describe('TurnBlock — adjacent sub-agents share one block', () => {
+  const launch = (id: string, description: string): ChatItem =>
+    item(
+      'tool_call',
+      {
+        id,
+        name: 'Task',
+        input: { description, subagent_type: 'Explore', prompt: 'Look.' },
+      },
+      'writer',
+    );
+  const said = (id: string, text: string): ChatItem =>
+    item('message', { text, parentToolUseId: id }, 'writer', 'assistant');
+  const ended = (id: string, isError = false): ChatItem =>
+    item('tool_result', { id, name: null, result: 'Done.', isError }, 'writer');
+
+  const entriesOf = (rows: ChatItem[]): TranscriptEntry[] =>
+    buildTurnBlocks(buildSubagentBlocks(groupTranscript(rows), rows));
+
+  const render = (
+    entries: TranscriptEntry[],
+    marks: NewMessagesMarks = NO_NEW_MESSAGES,
+    jumpKey: string | null = null,
+  ): void => {
+    act(() => {
+      root.render(
+        <NewMessagesContext.Provider value={marks}>
+          <JumpMarkContext.Provider
+            value={
+              jumpKey === null ? null : { seq: 0, cardId: null, key: jumpKey }
+            }>
+            {entries.map((entry, index) => (
+              <TranscriptEntryView
+                key={index}
+                entry={entry}
+                nodes={NODES}
+                chatAgentName="claude"
+                soloAgent
+              />
+            ))}
+          </JumpMarkContext.Provider>
+        </NewMessagesContext.Provider>,
+      );
+    });
+  };
+
+  const groups = (): HTMLElement[] =>
+    [
+      ...container.querySelectorAll<HTMLElement>('[data-role="block-shell"]'),
+    ].filter((shell) =>
+      shell
+        .querySelector('[data-slot="block-header"]')
+        ?.textContent?.includes('Sub-agents'),
+    );
+  const rowsOf = (group: HTMLElement): (string | null)[] =>
+    [...group.querySelectorAll('[data-role="subagent-block"]')].map((row) =>
+      row.getAttribute('data-subagent'),
+    );
+
+  const three = (): ChatItem[] => [
+    launch('a', 'First'),
+    launch('b', 'Second'),
+    launch('c', 'Third'),
+    said('a', 'looking'),
+    said('b', 'looking'),
+    said('c', 'looking'),
+    ended('a'),
+    ended('b', true),
+  ];
+
+  it('heads the run with a count of it and of the ones still working', () => {
+    render(entriesOf(three()));
+
+    expect(groups()).toHaveLength(1);
+    expect(rowsOf(groups()[0]!)).toEqual(['a', 'b', 'c']);
+    expect(
+      groups()[0]!.querySelector('[data-slot="block-meta"]')?.textContent,
+    ).toBe('3 · 1 running');
+  });
+
+  it('draws a lone sub-agent as a block of one', () => {
+    render(entriesOf([launch('a', 'Only'), ended('a')]));
+
+    expect(groups()).toHaveLength(1);
+    expect(
+      groups()[0]!.querySelector('[data-slot="block-meta"]')?.textContent,
+    ).toBe('1');
+  });
+
+  it('starts a new block after anything else the turn drew', () => {
+    render(
+      entriesOf([
+        launch('a', 'First'),
+        said('a', 'looking'),
+        item('message', { text: 'One more.' }, 'writer', 'assistant'),
+        launch('b', 'Second'),
+        said('b', 'looking'),
+      ]),
+    );
+
+    expect(groups().map(rowsOf)).toEqual([['a'], ['b']]);
+  });
+
+  it('gives every row its own jump anchor, and marks the one landed on', () => {
+    render(entriesOf(three()), NO_NEW_MESSAGES, 'subagent:b');
+
+    const anchors = [
+      ...groups()[0]!.querySelectorAll<HTMLElement>('[data-row-seq]'),
+    ];
+    expect(anchors.map((anchor) => anchor.dataset.jumpKey)).toEqual([
+      'subagent:a',
+      'subagent:b',
+      'subagent:c',
+    ]);
+    expect(
+      anchors.map((anchor) => anchor.className.includes('bg-accent/60')),
+    ).toEqual([false, true, false]);
+  });
+
+  it('draws the New messages line between the rows of a half-read block', () => {
+    const read = [launch('a', 'First'), said('a', 'looking')];
+    const fresh = [launch('b', 'Second'), said('b', 'looking')];
+    const entries = entriesOf([...read, ...fresh]);
+    const turn = entries.find((entry) => entry.type === 'turn-block')!;
+    render(entries, {
+      line: {
+        key: transcriptEntryKey(turn),
+        inside: true,
+        from: read.at(-1)!.seq,
+      },
+      flat: false,
+      spaces: [],
+    });
+
+    const line = container.querySelector('[data-slot="new-messages-divider"]')!;
+    const group = groups()[0]!;
+    expect(group.contains(line)).toBe(true);
+    const [first, second] = group.querySelectorAll(
+      '[data-role="subagent-block"]',
+    );
+    expect(
+      first!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      line.compareDocumentPosition(second!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
   });
 });

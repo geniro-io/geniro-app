@@ -43,9 +43,22 @@ let root: Root | null = null;
 let seen: AppProcessesState | null = null;
 const openRoot = mountRoots();
 
-function Probe({ apis }: { apis: DaemonApis }): null {
-  seen = useAppProcesses(apis, true);
+function Probe({
+  apis,
+  enabled,
+}: {
+  apis: DaemonApis;
+  enabled: boolean;
+}): null {
+  seen = useAppProcesses(apis, enabled);
   return null;
+}
+
+async function show(apis: DaemonApis, enabled: boolean): Promise<void> {
+  await act(async () => {
+    root?.render(<Probe apis={apis} enabled={enabled} />);
+    await vi.advanceTimersByTimeAsync(0);
+  });
 }
 
 function apisAnswering(...answers: (AppProcessesDto | Error)[]): DaemonApis {
@@ -67,10 +80,7 @@ async function poll(): Promise<void> {
 
 async function mount(apis: DaemonApis): Promise<void> {
   root = openRoot().root;
-  await act(async () => {
-    root?.render(<Probe apis={apis} />);
-    await vi.advanceTimersByTimeAsync(0);
-  });
+  await show(apis, true);
 }
 
 beforeEach(() => {
@@ -115,6 +125,46 @@ describe('useAppProcesses', () => {
     await mount(apisAnswering(unreadable(0)));
 
     expect(seen?.data?.unavailableReason).toBe(UNREADABLE);
+  });
+
+  it('keeps the newer figures when a poll of a closed panel answers late', async () => {
+    let answerLate: (value: AppProcessesDto) => void = () => {};
+    const late = new Promise<AppProcessesDto>((resolve) => {
+      answerLate = resolve;
+    });
+    const readAppProcesses = vi
+      .fn()
+      .mockReturnValueOnce(late)
+      .mockResolvedValueOnce(reading(200, '2026-10-04T12:00:06.000Z'))
+      .mockResolvedValue(unreadable(0));
+    const apis = { chats: { readAppProcesses } } as unknown as DaemonApis;
+    await mount(apis);
+    await show(apis, false);
+    await show(apis, true);
+
+    await act(async () => {
+      answerLate(reading(100, '2026-10-04T12:00:00.000Z'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await poll();
+
+    expect(seen?.error).toBe(UNREADABLE);
+    expect(seen?.data?.total.rssBytes).toBe(200);
+  });
+
+  it('says why the latest reading failed, not why an earlier one did', async () => {
+    await mount(
+      apisAnswering(
+        reading(100, '2026-10-04T12:00:00.000Z'),
+        unreadable(0),
+        new Error('offline'),
+      ),
+    );
+    await poll();
+    await poll();
+
+    expect(seen?.data?.total.rssBytes).toBe(100);
+    expect(seen?.error).toContain('could not read the app’s processes');
   });
 
   it('keeps the last readable figures when the request itself fails', async () => {

@@ -316,7 +316,7 @@ describe('GraphView', () => {
     }
   });
 
-  it('gives a node the height its card is drawn at, so a card whose labels wrap pushes the row under it down', async () => {
+  it('gives a node the height its card is drawn at, so a card whose title takes two lines pushes the row under it down', async () => {
     const threads = graphThreadsOf(8);
     const first = threads[0]!.id;
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
@@ -693,12 +693,49 @@ describe('GraphView', () => {
           ]),
         ),
       ).toEqual({ [first!.id]: 'Worktree', [second!.id]: 'Checkout' });
-      expect(
-        threadCard(second!.id).querySelector('[data-slot="thread-card-labels"]')
-          ?.classList,
-      ).toContain('max-sm:overflow-hidden');
+      for (const token of ['flex-wrap', 'h-[18px]', 'overflow-hidden']) {
+        expect(
+          threadCard(second!.id).querySelector(
+            '[data-slot="thread-card-labels"]',
+          )?.classList,
+        ).toContain(token);
+      }
     },
   );
+
+  it('keeps the board card next to the state, so what is left out of one line is the labels after it', async () => {
+    const [first] = graphThreadsOf(1);
+    await draw({
+      threads: [
+        {
+          ...first!,
+          view: {
+            ...first!.view,
+            workplace: 'checkout',
+            agentLabel: 'Claude',
+            pullRequest: { number: 7, state: 'open', url: null },
+            boardCard: {
+              identifier: 'GEN-1',
+              title: 'card',
+              status: 'in_progress',
+            },
+          },
+        },
+      ],
+    });
+
+    expect(
+      [
+        ...threadCard(first!.id).querySelector(
+          '[data-slot="thread-card-labels"]',
+        )!.children,
+      ].map((chip) => (chip as HTMLElement).dataset.slot),
+    ).toEqual(
+      ['status', 'board-card', 'pull-request', 'workplace', 'agent'].map(
+        (name) => `thread-card-${name}`,
+      ),
+    );
+  });
 
   it('keeps the flow and each open card’s chat mounted while the page is hidden and measures 0×0', async () => {
     const previous = globalThis.ResizeObserver;

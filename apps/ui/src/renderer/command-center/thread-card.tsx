@@ -397,11 +397,10 @@ function ThreadTitle({
 /**
  * A thread's head on a card: the status glyph at the left, its title (two
  * lines, then an ellipsis, unless `wrapTitle` is off), and one chip line —
- * the state, the agent or team, the pull request and the board card. The
- * project is not a chip: the block it stands in names it. A head that never
- * wraps its title keeps one chip line too, as does one that says a workplace
- * on a phone, and leaves out whole the chips that do not fit. `aside` is drawn
- * at the end of the head.
+ * the state, the board card, the pull request, the workplace and the agent or
+ * team, in that order, so those that do not fit are left out whole from the
+ * end. The project is not a chip: the block it stands in names it. `aside` is
+ * drawn at the end of the head.
  */
 export function ThreadCardHead({
   slot,
@@ -446,12 +445,7 @@ export function ThreadCardHead({
       </div>
       <div
         data-slot={`${slot}-labels`}
-        className={cn(
-          'flex min-w-0 flex-wrap items-center gap-[5px]',
-          !wrapTitle && 'h-[18px] overflow-hidden',
-          identity.workplace !== null &&
-            'max-sm:h-[18px] max-sm:overflow-hidden',
-        )}>
+        className="flex h-[18px] min-w-0 flex-wrap items-center gap-[5px] overflow-hidden">
         {status === null ? null : (
           <ThreadStatusChip
             attention={attention}
@@ -463,6 +457,18 @@ export function ThreadCardHead({
         {status?.flag === 'beside' ? (
           <DecisionLabel slot={`${slot}-flag`} />
         ) : null}
+        {identity.boardCard === null ? null : (
+          <BoardCardLabel
+            card={identity.boardCard}
+            slot={`${slot}-board-card`}
+          />
+        )}
+        {identity.pullRequest === null ? null : (
+          <PullRequestLabel
+            pullRequest={identity.pullRequest}
+            slot={`${slot}-pull-request`}
+          />
+        )}
         {identity.workplace === null ? null : (
           <WorkplaceLabel
             workplace={identity.workplace}
@@ -481,18 +487,6 @@ export function ThreadCardHead({
             }
             yields={false}
             besideFlag={status?.flag === 'beside'}
-          />
-        )}
-        {identity.pullRequest === null ? null : (
-          <PullRequestLabel
-            pullRequest={identity.pullRequest}
-            slot={`${slot}-pull-request`}
-          />
-        )}
-        {identity.boardCard === null ? null : (
-          <BoardCardLabel
-            card={identity.boardCard}
-            slot={`${slot}-board-card`}
           />
         )}
       </div>

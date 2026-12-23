@@ -164,7 +164,7 @@ export function RunTaskDialog({
         )}
 
         {place === null ? null : <CheckoutNotes place={place} />}
-        {expectsCheckout && error !== null ? (
+        {task !== null && !task.runAttached && error !== null ? (
           <div
             data-slot="run-task-place-error"
             className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px]">

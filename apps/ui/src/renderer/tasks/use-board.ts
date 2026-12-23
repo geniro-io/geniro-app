@@ -18,6 +18,7 @@ import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useAutopilotLimitLapse } from '../projects/use-autopilot-limit-lapse';
 import { useProjectQueues } from '../projects/use-project-queues';
+import { failureCause } from '../strip-failure';
 import type { NewTaskAttachments } from './new-task-dialog';
 import { RETRY_READ_SLACK_MS, soonestRetryInMs } from './queue-holds';
 import {
@@ -1166,7 +1167,7 @@ export function useBoard(
         return true;
       } catch (err: unknown) {
         takeBack();
-        setError(describeDaemonError(err), task.projectId);
+        setError(failureCause(err).said, task.projectId);
         return false;
       } finally {
         setStartingTaskId(null);

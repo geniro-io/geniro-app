@@ -109,6 +109,41 @@ const figureShape = (text: string | null): string =>
   text?.replace(/\d/g, '0') ?? '';
 
 /**
+ * Whether the phone status line would cut the state's word with the workplace
+ * spelled out beside it, from the parts' own widths: the workplace word is
+ * measured even while its glyph stands for it.
+ */
+function statusWordCut(line: HTMLElement): boolean {
+  const word = line.querySelector<HTMLElement>(
+    '[data-slot="chat-header-status-word"]',
+  );
+  const place = line.querySelector<HTMLElement>(
+    '[data-slot="thread-workplace-word"]',
+  );
+  const glyph = line.firstElementChild;
+  if (word === null || place === null || !(glyph instanceof HTMLElement)) {
+    return false;
+  }
+  const flag = line.querySelector<HTMLElement>(
+    '[data-slot="chat-header-flag"]',
+  );
+  const px = (value: string): number => Number.parseFloat(value) || 0;
+  const parts = [
+    glyph.offsetWidth,
+    word.scrollWidth,
+    ...(flag === null
+      ? []
+      : [flag.offsetWidth + px(getComputedStyle(flag).marginLeft)]),
+    place.scrollWidth,
+  ];
+  return (
+    parts.reduce((total, part) => total + part, 0) +
+      px(getComputedStyle(line).columnGap) * (parts.length - 1) >
+    line.clientWidth
+  );
+}
+
+/**
  * The room the title has with the readout drawn beside the buttons and without
  * it, from the parts' own widths alone: the readout and the kind badge count
  * in their rows whether they stand there or wait out of the flow, so the
@@ -1293,6 +1328,21 @@ export function ChatHeader({
     .filter((part): part is string => part !== null && part !== undefined)
     .join(' · ');
   const phoneWorkplace = workplace === null ? null : WORKPLACE_META[workplace];
+  const [measureStatusLine, statusLineSize, statusLine] =
+    useElementSize<HTMLDivElement>();
+  const [workplaceAsGlyph, setWorkplaceAsGlyph] = React.useState(false);
+  React.useLayoutEffect(() => {
+    if (statusLine === null || statusLineSize.width === 0) {
+      return;
+    }
+    setWorkplaceAsGlyph(statusWordCut(statusLine));
+  }, [
+    statusLine,
+    statusLineSize.width,
+    pill.label,
+    flagBeside,
+    phoneWorkplace,
+  ]);
   const workingCount = members.filter(isWorkingMember).length;
 
   const headerActions: HeaderAction[] = [
@@ -1533,6 +1583,7 @@ export function ChatHeader({
             {label}
           </h2>
           <div
+            ref={measureStatusLine}
             data-slot="chat-header-status-line"
             className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[3px] overflow-hidden text-[12px] text-muted-foreground">
             <span className="flex w-[15px] shrink-0">
@@ -1564,8 +1615,24 @@ export function ChatHeader({
                 <span
                   data-slot="thread-workplace"
                   title={phoneWorkplace.label}
-                  className="shrink-0 whitespace-nowrap">
-                  · {phoneWorkplace.shortLabel}
+                  className="relative flex shrink-0 items-center whitespace-nowrap">
+                  {workplaceAsGlyph ? (
+                    <span
+                      data-slot="thread-workplace-glyph"
+                      role="img"
+                      aria-label={phoneWorkplace.label}
+                      className="ml-[3px] flex">
+                      <phoneWorkplace.icon
+                        aria-hidden="true"
+                        className="size-[12px] shrink-0"
+                      />
+                    </span>
+                  ) : null}
+                  <span
+                    data-slot="thread-workplace-word"
+                    className={cn(workplaceAsGlyph && 'invisible absolute')}>
+                    · {phoneWorkplace.shortLabel}
+                  </span>
                 </span>
               )}
             </span>

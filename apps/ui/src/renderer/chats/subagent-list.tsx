@@ -223,7 +223,6 @@ export function SubagentRow({
         ) : (
           <button
             type="button"
-            data-shelf-leaves=""
             // `text-xs font-normal` is an OVERRIDE, not decoration:
             // `styles/global.css` gives every bare `button` the base 15px at
             // medium weight, so without it this row would render half again the

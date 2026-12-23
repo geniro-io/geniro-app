@@ -4,15 +4,12 @@ export const FOCUSABLE_SELECTOR =
 
 /**
  * The controls of `container` Tab visits, in order. A control a roving
- * tabindex has taken out of the tab order (`tabindex="-1"`), or one inside an
- * `inert` element, is not a stop.
+ * tabindex has taken out of the tab order (`tabindex="-1"`) is not a stop.
  */
 export function tabStops(container: HTMLElement): HTMLElement[] {
   return [
     ...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-  ].filter(
-    (element) => element.tabIndex >= 0 && element.closest('[inert]') === null,
-  );
+  ].filter((element) => element.tabIndex >= 0);
 }
 
 /**

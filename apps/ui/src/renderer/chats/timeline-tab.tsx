@@ -14,6 +14,7 @@ import { ProgressRing } from '../components/ui/progress-ring';
 import { Row } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Tag } from '../components/ui/tag';
+import { cn } from '../components/ui/utils';
 import {
   goalCounts,
   goalsFigure,
@@ -22,8 +23,11 @@ import {
   OUTCOME_LABEL,
 } from './goals-list';
 import type { RunGoals } from './goals-section';
-import { shelfChip } from './shelf-chip';
-import { ShelfListOnly } from './shelf-overflow';
+import {
+  SHELF_LABEL_CLASS,
+  SHELF_WIDE_ONLY_CLASS,
+  shelfChip,
+} from './shelf-chip';
 import { type RunStages, StagesSection } from './stages-section';
 import {
   ThreadTimeline,
@@ -89,16 +93,12 @@ export function TimelineChip({
   const figure = goalsFigure(goals.goals);
   const label = timelineLabel(goals.goals, progress);
   const invitesGoals = goals.goals.length === 0 && goals.actions !== undefined;
-  const listName = invitesGoals ? null : (
-    <ShelfListOnly>
-      <span>Timeline</span>
-    </ShelfListOnly>
-  );
+  // Folded, the chip carries one pair: the stages, else the goals.
+  const goalsClass = progress === null ? undefined : SHELF_WIDE_ONLY_CLASS;
   return (
     <button
       type="button"
       data-slot="timeline-chip"
-      data-shelf-leaves=""
       aria-label={label}
       title={label}
       onClick={onOpen}
@@ -119,7 +119,6 @@ export function TimelineChip({
               className="size-3.5 shrink-0 text-info"
             />
           )}
-          {listName}
           <span
             data-slot="timeline-stage-figure"
             className="text-muted-foreground tabular-nums">
@@ -128,18 +127,25 @@ export function TimelineChip({
         </>
       )}
       {progress !== null && figure === null && !invitesGoals ? null : (
-        <Target aria-hidden="true" className="size-3.5 shrink-0" />
+        <Target
+          aria-hidden="true"
+          className={cn('size-3.5 shrink-0', goalsClass)}
+        />
       )}
-      {progress === null ? listName : null}
       {figure === null ? null : (
         <span
           data-slot="timeline-goals-figure"
-          className="text-muted-foreground tabular-nums">
+          className={cn('text-muted-foreground tabular-nums', goalsClass)}>
           {figure}
         </span>
       )}
       {invitesGoals ? (
-        <span data-slot="timeline-set-goals" className="text-muted-foreground">
+        <span
+          data-slot="timeline-set-goals"
+          className={cn(
+            'text-muted-foreground',
+            goalsClass ?? SHELF_LABEL_CLASS,
+          )}>
           Set goals
         </span>
       ) : null}

@@ -1,12 +1,4 @@
-import {
-  ArchiveRestore,
-  ArrowUp,
-  ScanSearch,
-  Search,
-  Square,
-  Trash2,
-  Zap,
-} from 'lucide-react';
+import { ArrowUp, ScanSearch, Search, Square, Trash2, Zap } from 'lucide-react';
 import {
   Fragment,
   useContext,
@@ -154,7 +146,7 @@ import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { readSurfaceRow } from './a2ui-payload';
-import { ActionAnnouncement, ChatActionChips } from './action-chip';
+import { ChatActionChips } from './action-chip';
 import { type ActivityPreset, type ActivityWindow } from './activity-window';
 import {
   type AgentActivity,
@@ -272,11 +264,13 @@ import {
   type PullRequestGroup,
   ResetWakeChip,
   RunningMonitorChips,
+  RunningShellChips,
   RunningSubagentChips,
   TaskListChip,
   TeamNotesChip,
   ThreadProjectChip,
   ThreadPullRequestChips,
+  UnarchiveChip,
   WaitingMessagesChip,
 } from './composer-shelf';
 import { createComposerText, useComposerTextFact } from './composer-text';
@@ -12935,23 +12929,25 @@ export function Chats({
   );
   const renderComposerShelf = (): React.JSX.Element => (
     <ComposerShelf
-      key={activeRunId ?? ''}
       trailing={queueSummary}
       // The status counters, right-anchored, so they run VOLATILE → DURABLE:
       // a command comes and goes many times a turn, a task list outlives it.
-      shellChip={{
-        shells: sidePanelLive.shells,
-        // Only a TEAM's rows are labelled. A 1:1 chat
-        // has one agent, so the name would be the same word
-        // down every row — and the popover is 22rem, where
-        // a redundant column costs the command its width.
-        agentNameOf: activeRun?.teamId ? sidePanelLive.shellAgents : undefined,
-        leftRunningOf: sidePanelLive.shellsLeftRunning,
-        onOpen: setOpenShell,
-        onKill: handleKillShell,
-      }}
       status={
         <>
+          <RunningShellChips
+            key={activeRunId ?? ''}
+            shells={sidePanelLive.shells}
+            // Only a TEAM's rows are labelled. A 1:1 chat
+            // has one agent, so the name would be the same word
+            // down every row — and the popover is 22rem, where
+            // a redundant column costs the command its width.
+            agentNameOf={
+              activeRun?.teamId ? sidePanelLive.shellAgents : undefined
+            }
+            leftRunningOf={sidePanelLive.shellsLeftRunning}
+            onOpen={setOpenShell}
+            onKill={handleKillShell}
+          />
           <RunningMonitorChips
             monitors={runState.monitors}
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
@@ -13010,19 +13006,21 @@ export function Chats({
               onOpen={openProgressTimeline}
             />
           )}
-          {activeRun?.teamId ? (
-            <WorkingAgentsChip
-              rows={startedAgents}
-              leadId={runLead}
-              runWorking={isWorkingFilterStatus(activeRunStatus)}
-              runId={activeRun.id}
-              api={chatApi}
-              client={client}
-              work={startedAgentsWork}
-              onOpenConversation={(row) => setCallPopup({ row, target: null })}
-            />
-          ) : null}
         </>
+      }
+      pinned={
+        activeRun?.teamId ? (
+          <WorkingAgentsChip
+            rows={startedAgents}
+            leadId={runLead}
+            runWorking={isWorkingFilterStatus(activeRunStatus)}
+            runId={activeRun.id}
+            api={chatApi}
+            client={client}
+            work={startedAgentsWork}
+            onOpenConversation={(row) => setCallPopup({ row, target: null })}
+          />
+        ) : undefined
       }>
       {/* FIRST in the row, and the one chip here that is
             not about what the thread produced: the composer
@@ -13032,15 +13030,9 @@ export function Chats({
             inside it — that rule ranks READINGS by how long
             they last, and this is a control. */}
       {activeRunArchived ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="gap-1.5 px-2 text-xs text-muted-foreground"
-          onClick={() => activeRunId && handleUnarchiveOpenRun(activeRunId)}>
-          <ArchiveRestore className="size-3 shrink-0" />
-          Archived — unarchive to continue
-        </Button>
+        <UnarchiveChip
+          onUnarchive={() => activeRunId && handleUnarchiveOpenRun(activeRunId)}
+        />
       ) : null}
       {/* A continue geniro has PROMISED and not made — a
             control as much as a reading (calling it off is
@@ -13099,13 +13091,7 @@ export function Chats({
     </ComposerShelf>
   );
   const composerShelf = drawShelf ? (
-    <>
-      <ActionAnnouncement
-        actions={chatActions.actions}
-        phases={chatActions.phases}
-      />
-      {renderComposerShelf()}
-    </>
+    renderComposerShelf()
   ) : queueRows.length === 0 ? null : (
     <div data-slot="queue-line" className="flex items-center gap-1.5 px-1">
       {queueSummary}

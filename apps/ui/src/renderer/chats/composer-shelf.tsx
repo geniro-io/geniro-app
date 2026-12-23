@@ -1,5 +1,9 @@
 import {
   AlarmClock,
+  ArchiveRestore,
+  ChevronLeft,
+  ChevronRight,
+  FileDiff,
   FolderGit2,
   GitCompare,
   GitPullRequest,
@@ -26,7 +30,6 @@ import { DiffFigures } from '../components/diff-figures';
 import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
-import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -59,15 +62,18 @@ import {
 } from './run-status';
 import {
   SHELF_CHIP_WRAPPER_CLASS,
+  SHELF_COMPACT_ONLY_CLASS,
   SHELF_COUNTER_CLASS,
   SHELF_COUNTER_TRIGGER_CLASS,
+  SHELF_LABEL_CLASS,
   SHELF_STATIC_COUNTER_CLASS,
   SHELF_STATUS_GROUP_CLASS,
+  SHELF_WIDE_ONLY_CLASS,
   shelfChip,
 } from './shelf-chip';
-import { SHELF_MORE_SIZER_SLOT, useShelfFit } from './shelf-fit';
+import { ShelfCompactProvider, useShelfFit } from './shelf-fit';
+import { ShelfFoldable } from './shelf-foldable';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
-import { ShelfListOnly, ShelfOverflow } from './shelf-overflow';
 import { ShelfPanelHeader } from './shelf-panel-header';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
@@ -103,27 +109,23 @@ import { WorkflowChip, workflowShellStatus } from './workflow-block';
 const SHELF_FOCUS_INSIDE_CLASS =
   '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset [&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]';
 
-/**
- * An item the row has no room for leaves the flow, unseen, so it can still be
- * measured; it stays inside the row, from the edge its group stands at.
- */
-const SHELF_HIDDEN_ITEM_CLASS =
-  '[&>[data-shelf-hidden]]:pointer-events-none [&>[data-shelf-hidden]]:invisible [&>[data-shelf-hidden]]:absolute [&>[data-shelf-hidden]]:top-0 [&>[data-shelf-hidden]]:w-max [&>[data-shelf-squeezed]]:min-w-0 [&>[data-shelf-squeezed]]:shrink';
+/** Chips scroll sideways only when even their glyphs do not fit; a side with more fades out under its arrow. */
+const SHELF_SCROLLER_CLASS =
+  '-mx-[3px] flex min-w-0 flex-1 scroll-px-8 items-center gap-1.5 overflow-x-auto overflow-y-hidden px-[3px] [scrollbar-width:none] data-[more=both]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_32px,var(--foreground)_calc(100%-32px),transparent_calc(100%-10px))] data-[more=left]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_32px)] data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-32px),transparent_calc(100%-10px))]';
 
 /**
  * The row of small cards directly above the composer.
  *
- * ONE LINE, always. What sits here is whatever the thread has produced that
- * the user might want to reach without scrolling the transcript, and anything
- * added later is another chip in this row, not another line above the composer.
- * Each KIND of thing is one short chip — one pull request shows itself,
- * several are one chip with the list behind it.
+ * ONE LINE. What sits here is whatever the thread has produced that the user
+ * might want to reach without scrolling the transcript, and anything added
+ * later is another chip in this row, not another line above the composer. Each
+ * KIND of thing is one short chip — one pull request shows itself, several are
+ * one chip with the list behind it.
  *
- * The row shows only WHOLE chips. When they do not all fit, the content chips
- * are kept from the left and the status counters from the right end, and an
- * "N more" chip after the shown content chips counts the rest (`useShelfFit`).
- * Its press opens a list over the row holding the hidden chips, each with its
- * own press and panel (`ShelfOverflow`).
+ * When the chips do not fit with their words, every one folds to its glyph and
+ * figure (`useShelfFit`), and a chip that then says too little to act on opens
+ * its data first (`ShelfFoldable`). Glyphs that still do not fit scroll
+ * sideways, with an arrow on each side that has more.
  *
  * Every item is a `shelfChip` (`shelf-chip.ts`): a COUNTER for a reading, an
  * ACTION for a press, separate, with one gap between any two.
@@ -135,99 +137,168 @@ const SHELF_HIDDEN_ITEM_CLASS =
  *
  * `trailing` follows the content chips: the message queue's summary and its
  * Pause, while anything is queued. `status` is the compact counter cluster at
- * the row's right end, led by the Terminals chip (`shellChip`), whose steady
- * list is read here once for the row and the overflow list alike. It runs
- * VOLATILE → DURABLE left to right: the chip that comes and goes most sits
- * furthest from the edge.
+ * the row's right end. It runs VOLATILE → DURABLE left to right: the chip that
+ * comes and goes most sits furthest from the edge. `pinned` stands after it
+ * and never scrolls away: who is working on the thread.
  */
 export function ComposerShelf({
   children,
   trailing,
-  shellChip,
   status,
+  pinned,
 }: {
   children: React.ReactNode;
   trailing?: React.ReactNode;
-  shellChip?: React.ComponentProps<typeof RunningShellChips>;
   status?: React.ReactNode;
+  pinned?: React.ReactNode;
 }): React.JSX.Element {
   const row = useRef<HTMLDivElement>(null);
-  const fit = useShelfFit(row);
-  const shells = useSteadyShells(shellChip?.shells ?? NO_SHELLS);
-  const counters =
-    shellChip === undefined && status === undefined ? undefined : (
-      <>
-        {shellChip === undefined ? null : (
-          <ShellsChip {...shellChip} shells={shells} />
-        )}
-        {status}
-      </>
-    );
+  const scroller = useRef<HTMLDivElement>(null);
+  const fit = useShelfFit(row, scroller);
+  const { left, right } = fit.more;
   return (
-    <div
-      ref={row}
-      data-slot="composer-shelf"
-      className={cn(
-        'flex min-h-7 items-center gap-1.5 px-1 pointer-coarse:min-h-[44px]',
-        SHELF_FOCUS_INSIDE_CLASS,
-      )}>
+    <ShelfCompactProvider value={fit.compact}>
       <div
-        data-slot="composer-shelf-chips"
+        ref={row}
+        data-slot="composer-shelf"
         className={cn(
-          'relative flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-hidden *:shrink-0',
-          SHELF_HIDDEN_ITEM_CLASS,
-          '[&>[data-shelf-hidden]]:left-0',
+          'flex min-h-7 items-center gap-1.5 px-1 pointer-coarse:min-h-[44px]',
+          SHELF_FOCUS_INSIDE_CLASS,
         )}>
-        {children}
-        {trailing}
-        <ShelfOverflow fit={fit}>
-          {children}
-          {trailing}
-          {counters}
-        </ShelfOverflow>
-        {[9, 99].map((count) => (
-          <span
-            key={count}
-            aria-hidden="true"
-            data-slot={SHELF_MORE_SIZER_SLOT}
-            data-digits={String(count).length}
-            className={cn(
-              shelfChip({ role: 'action', tone: 'neutral' }),
-              'pointer-events-none invisible absolute top-0 left-0 tabular-nums',
-            )}>
-            <FoldChevron open={false} />
-            {count} more
-          </span>
-        ))}
-      </div>
-      {counters === undefined ? null : (
-        <div
-          data-slot="shelf-status"
-          className={cn(
-            SHELF_STATUS_GROUP_CLASS,
-            'relative',
-            SHELF_HIDDEN_ITEM_CLASS,
-            '[&>[data-shelf-hidden]]:right-0',
-          )}>
-          {counters}
+        <div className="relative flex min-w-0 flex-1 self-stretch">
+          <div
+            ref={scroller}
+            data-slot="shelf-scroller"
+            data-more={
+              left && right
+                ? 'both'
+                : left
+                  ? 'left'
+                  : right
+                    ? 'right'
+                    : undefined
+            }
+            className={SHELF_SCROLLER_CLASS}>
+            <div
+              data-slot="composer-shelf-chips"
+              className="flex shrink-0 items-center gap-1.5 *:shrink-0 empty:hidden">
+              {children}
+              {trailing}
+            </div>
+            {status === undefined ? null : (
+              <div
+                data-slot="shelf-status"
+                className={SHELF_STATUS_GROUP_CLASS}>
+                {status}
+              </div>
+            )}
+          </div>
+          {left ? (
+            <ShelfEdge side="left" needsUser={fit.needsUser.left} />
+          ) : null}
+          {right ? (
+            <ShelfEdge side="right" needsUser={fit.needsUser.right} />
+          ) : null}
         </div>
-      )}
-    </div>
+        {pinned === undefined ? null : (
+          <div
+            data-slot="shelf-pinned"
+            className="flex shrink-0 items-center empty:hidden">
+            {pinned}
+          </div>
+        )}
+      </div>
+    </ShelfCompactProvider>
   );
 }
 
-const NO_SHELLS: readonly ShellRun[] = [];
+/** That chips stand out of sight on one side of the scrolled row, in the attention hue while one of them needs the user. */
+function ShelfEdge({
+  side,
+  needsUser,
+}: {
+  side: 'left' | 'right';
+  needsUser: boolean;
+}): React.JSX.Element {
+  const Glyph = side === 'left' ? ChevronLeft : ChevronRight;
+  return (
+    <Glyph
+      aria-hidden="true"
+      data-slot="shelf-edge"
+      data-side={side}
+      data-needs-user={needsUser ? '' : undefined}
+      className={cn(
+        'pointer-events-none absolute top-1/2 size-3.5 -translate-y-1/2',
+        side === 'left' ? '-left-[3px]' : '-right-[3px]',
+        needsUser ? 'text-attention' : 'text-muted-foreground',
+      )}
+    />
+  );
+}
+
+const ARCHIVED_WORDS = 'Archived — unarchive to continue';
+
+/** The archived chat's one way back to its composer: a press unarchives, or on the folded shelf opens a panel that says so and does. */
+export function UnarchiveChip({
+  onUnarchive,
+}: {
+  onUnarchive: () => void;
+}): React.JSX.Element {
+  const className = cn(
+    shelfChip({ role: 'counter', className: 'shrink-0' }),
+    'cursor-pointer bg-transparent text-muted-foreground shadow-none in-data-shelf-compact:bg-card in-data-shelf-compact:shadow-[inset_0_0_0_1px_var(--border)]',
+  );
+  const face = (
+    <>
+      <ArchiveRestore aria-hidden="true" className="shrink-0" />
+      <span className={cn('whitespace-nowrap', SHELF_LABEL_CLASS)}>
+        {ARCHIVED_WORDS}
+      </span>
+    </>
+  );
+  return (
+    <ShelfFoldable
+      slot="unarchive-chip"
+      label={ARCHIVED_WORDS}
+      panelLabel="Archived chat"
+      className={className}
+      face={face}
+      wide={
+        <button
+          type="button"
+          data-slot="unarchive-chip"
+          className={className}
+          onClick={onUnarchive}>
+          {face}
+        </button>
+      }>
+      {(close) => (
+        <div className="flex flex-col gap-2 text-xs">
+          <p className="m-0">{ARCHIVED_WORDS}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={() => {
+              close();
+              onUnarchive();
+            }}>
+            Unarchive
+          </Button>
+        </div>
+      )}
+    </ShelfFoldable>
+  );
+}
 
 /** A status counter's face: its glyph, tinted while what it counts is working, and the figure. */
 function StatusFigure({
   icon,
-  name,
   live,
   children,
 }: {
   icon: React.ComponentType<{ className?: string; live?: boolean }>;
-  /** What the figure counts, said in the overflow list. */
-  name: string;
   live?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -239,7 +310,6 @@ function StatusFigure({
         className={cn('size-3.5 shrink-0', live && 'text-info')}
       />
       <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
-        <ShelfListOnly>{name} </ShelfListOnly>
         {children}
       </span>
     </>
@@ -315,7 +385,10 @@ export function ResetWakeChip({
       trigger={
         <>
           <AlarmClock className="size-3.5 text-muted-foreground" />
-          <span className="font-medium">Continues at {at}</span>
+          <span className="font-medium">
+            <span className={SHELF_LABEL_CLASS}>Continues at </span>
+            {at}
+          </span>
         </>
       }>
       {(close) => (
@@ -401,7 +474,6 @@ export function FolderChangesChip({
     <button
       type="button"
       data-slot="folder-changes-chip"
-      data-shelf-leaves=""
       aria-label={label}
       title={label}
       onClick={onOpen}
@@ -410,27 +482,42 @@ export function FolderChangesChip({
         tone: comments.drafts > 0 ? 'attention' : 'neutral',
         className: 'shrink-0',
       })}>
-      <GitCompare aria-hidden="true" className="size-3.5 shrink-0" />
+      <GitCompare
+        aria-hidden="true"
+        className={cn('size-3.5 shrink-0', SHELF_WIDE_ONLY_CLASS)}
+      />
+      {/* Folded, GitCompare reads as the pull request's glyph. */}
+      <FileDiff
+        aria-hidden="true"
+        className={cn('size-3.5 shrink-0', SHELF_COMPACT_ONLY_CLASS)}
+      />
       {figures === null ? (
-        <span className="shrink-0 whitespace-nowrap">Changes</span>
+        <span className={cn('shrink-0 whitespace-nowrap', SHELF_LABEL_CLASS)}>
+          Changes
+        </span>
       ) : (
         <>
           <span className="shrink-0 whitespace-nowrap tabular-nums">
             {figures.files}
-            {floor ? '+' : ''} {noun}
+            {floor ? '+' : ''}
+            <span className={SHELF_LABEL_CLASS}> {noun}</span>
           </span>
-          <DiffFigures
-            added={figures.added}
-            removed={figures.removed}
-            className="text-[11px]"
-          />
+          <span className={cn('empty:hidden', SHELF_LABEL_CLASS)}>
+            <DiffFigures
+              added={figures.added}
+              removed={figures.removed}
+              className="text-[11px]"
+            />
+          </span>
         </>
       )}
-      <ReviewCommentsMark
-        counts={comments}
-        slot="folder-changes-comments"
-        size="header"
-      />
+      <span className={cn('empty:hidden', SHELF_LABEL_CLASS)}>
+        <ReviewCommentsMark
+          counts={comments}
+          slot="folder-changes-comments"
+          size="header"
+        />
+      </span>
     </button>
   );
 }
@@ -540,7 +627,12 @@ function PullRequestListChip({
               open > 0 ? 'text-info' : 'text-muted-foreground',
             )}
           />
-          <span className="tabular-nums">{count}</span>
+          <span className="tabular-nums">
+            {results.length}
+            <span className={SHELF_LABEL_CLASS}>
+              {count.slice(String(results.length).length)}
+            </span>
+          </span>
         </>
       }>
       {(close) => (
@@ -647,7 +739,6 @@ export function ThreadPullRequestChips({
                             variant="ghost"
                             size="icon"
                             data-slot="pull-request-review"
-                            data-shelf-leaves=""
                             aria-label={`Review the changes of ${pullRequestLabel(result.ref, true)}`}
                             title="Review changes"
                             className="max-sm:size-[40px]"
@@ -706,7 +797,6 @@ export function ThreadPullRequestChips({
               type="button"
               variant="ghost"
               size="sm"
-              data-shelf-leaves=""
               className="w-full justify-start px-2 font-normal text-muted-foreground hover:text-foreground"
               onClick={() => {
                 close();
@@ -732,14 +822,13 @@ export function ThreadPullRequestChips({
  * closed under a row being pressed. The panel opens UPWARD — `Popover` does no
  * collision detection, and downward would cover the textarea.
  */
-function ShellsChip({
+export function RunningShellChips({
   shells,
   agentNameOf,
   leftRunningOf,
   onOpen,
   onKill,
 }: {
-  /** Already steady (`useSteadyShells`). */
   shells: readonly ShellRun[];
   /**
    * Which agent started each command — see {@link ShellRows}. This is the ONE
@@ -755,11 +844,12 @@ function ShellsChip({
 }): React.JSX.Element | null {
   // The rows cover the whole run — the daemon's own list fills in a command the
   // loaded window started before — so the count is the rows'.
-  const count = shells.length;
+  const steady = useSteadyShells(shells);
+  const count = steady.length;
   if (count === 0) {
     return null;
   }
-  const detached = shells.filter((shell) => shell.background).length;
+  const detached = steady.filter((shell) => shell.background).length;
   return (
     <HoverPopover
       slot="running-shells"
@@ -773,7 +863,7 @@ function ShellsChip({
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
       trigger={
-        <StatusFigure name="Terminals" icon={TerminalGlyph} live>
+        <StatusFigure icon={TerminalGlyph} live>
           {count}
         </StatusFigure>
       }>
@@ -783,7 +873,7 @@ function ShellsChip({
         aside={detached === 0 ? undefined : `${detached} in the background`}
       />
       <ShellRows
-        shells={shells}
+        shells={steady}
         agentNameOf={agentNameOf}
         leftRunningOf={leftRunningOf}
         onOpen={onOpen}
@@ -791,13 +881,6 @@ function ShellsChip({
       />
     </HoverPopover>
   );
-}
-
-/** {@link ShellsChip} for a conversation that draws it outside the composer shelf. */
-export function RunningShellChips(
-  props: React.ComponentProps<typeof ShellsChip>,
-): React.JSX.Element {
-  return <ShellsChip {...props} shells={useSteadyShells(props.shells)} />;
 }
 
 /**
@@ -858,7 +941,7 @@ export function RunningMonitorChips({
         shownGroups === undefined ? 'max-h-80' : 'max-h-[26rem]',
       )}
       trigger={
-        <StatusFigure name="Monitors" icon={MonitorGlyph} live>
+        <StatusFigure icon={MonitorGlyph} live>
           {count}
         </StatusFigure>
       }>
@@ -956,7 +1039,7 @@ export function RunningSubagentChips({
         groups ? 'max-h-[26rem]' : 'max-h-64',
       )}
       trigger={
-        <StatusFigure name="Sub-agents" icon={SubagentGlyph} live>
+        <StatusFigure icon={SubagentGlyph} live>
           {count}
         </StatusFigure>
       }>
@@ -1051,7 +1134,7 @@ export function TaskListChip({
         groups && 'max-h-[26rem] overflow-y-auto',
       )}
       trigger={
-        <StatusFigure name="Tasks" icon={TaskIcon}>
+        <StatusFigure icon={TaskIcon}>
           <TaskCount done={done} total={total} />
         </StatusFigure>
       }>
@@ -1083,17 +1166,40 @@ export function ThreadProjectChip({
   if (!project) {
     return null;
   }
-  return (
-    <span
-      data-slot="project-chip"
-      title={`Project: ${project.name} (fixed for this thread)`}
-      className={cn(SHELF_STATIC_COUNTER_CLASS, 'max-w-[14rem]')}>
+  const title = `Project: ${project.name} (fixed for this thread)`;
+  const className = cn(SHELF_STATIC_COUNTER_CLASS, 'max-w-[14rem]');
+  const face = (
+    <>
       <FolderGit2
         aria-hidden="true"
         className="size-3 shrink-0 text-muted-foreground"
       />
-      <span className="min-w-0 truncate text-foreground">{project.name}</span>
-    </span>
+      <span
+        className={cn('min-w-0 truncate text-foreground', SHELF_LABEL_CLASS)}>
+        {project.name}
+      </span>
+    </>
+  );
+  return (
+    <ShelfFoldable
+      slot="project-chip"
+      label={`Project: ${project.name}`}
+      title={title}
+      panelLabel="Project"
+      className={className}
+      face={face}
+      wide={
+        <span data-slot="project-chip" title={title} className={className}>
+          {face}
+        </span>
+      }>
+      <p className="m-0 max-w-[20rem] text-xs break-words">
+        {project.name}
+        <span className="block text-muted-foreground">
+          Fixed for this thread
+        </span>
+      </p>
+    </ShelfFoldable>
   );
 }
 
@@ -1133,11 +1239,7 @@ export function TeamNotesChip({
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[22rem]"
-      trigger={
-        <StatusFigure name="Team notes" icon={NotebookPen}>
-          {count.figure}
-        </StatusFigure>
-      }>
+      trigger={<StatusFigure icon={NotebookPen}>{count.figure}</StatusFigure>}>
       {(close) => (
         <div className="flex flex-col gap-1 text-xs">
           <ShelfPanelHeader
@@ -1155,7 +1257,6 @@ export function TeamNotesChip({
                 <li key={note.seq}>
                   <button
                     type="button"
-                    data-shelf-leaves=""
                     onClick={() => {
                       close();
                       onOpen(note.seq);
@@ -1186,7 +1287,6 @@ export function TeamNotesChip({
             type="button"
             variant="ghost"
             size="sm"
-            data-shelf-leaves=""
             onClick={() => {
               close();
               onOpen(null);
@@ -1229,11 +1329,7 @@ export function WaitingMessagesChip({
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[min(20rem,calc(100vw_-_2rem))] overflow-y-auto"
-      trigger={
-        <StatusFigure name="Waiting messages" icon={Mail}>
-          {count}
-        </StatusFigure>
-      }>
+      trigger={<StatusFigure icon={Mail}>{count}</StatusFigure>}>
       {() => (
         <div className="flex flex-col gap-1 text-xs">
           <ShelfPanelHeader
@@ -1341,12 +1437,15 @@ export function ActiveWorkflowChips({
   }
   return (
     <>
-      <WorkflowChip entry={current} onReveal={onReveal} />
+      <WorkflowChip
+        entry={current}
+        onReveal={onReveal}
+        folded={running.length > 1}
+      />
       {running.length > 1 ? (
         <button
           type="button"
           data-slot="all-workflows"
-          data-shelf-leaves=""
           title="Show every workflow this thread is running"
           aria-label={`Show all ${running.length} workflows this thread is running`}
           // A CHIP of its own, not a segment: the joining was asked for on
@@ -1361,8 +1460,8 @@ export function ActiveWorkflowChips({
           onClick={() => revealWorkflows(runId)}>
           <WorkflowIcon aria-hidden="true" className="size-3.5 shrink-0" />
           <span>
-            All {running.length}
-            <ShelfListOnly> workflows</ShelfListOnly>
+            <span className={SHELF_LABEL_CLASS}>All </span>
+            {running.length}
           </span>
         </button>
       ) : null}

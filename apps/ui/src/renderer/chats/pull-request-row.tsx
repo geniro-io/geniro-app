@@ -35,8 +35,13 @@ import {
   AcceptanceLabel,
   outcomeSentence,
 } from './run-outcome';
-import { shelfChip } from './shelf-chip';
-import { ShelfListOnly } from './shelf-overflow';
+import {
+  SHELF_COMPACT_ONLY_CLASS,
+  SHELF_LABEL_CLASS,
+  SHELF_WIDE_ONLY_CLASS,
+  shelfChip,
+} from './shelf-chip';
+import { ShelfFoldable } from './shelf-foldable';
 
 /**
  * How one state is drawn — the single mapping, so the panel's list, the sidebar
@@ -475,7 +480,6 @@ export function PullRequestListRow({
   return (
     <ChatLink
       data-slot="pull-request-list-row"
-      data-shelf-leaves=""
       href={pullRequest?.url ?? ref.url}
       title={
         outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`
@@ -568,38 +572,71 @@ export function ThreadPullRequestChip({
   );
   const label =
     outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`;
-  return (
-    <ChatLink
-      data-slot="pull-request-chip"
-      data-shelf-leaves=""
-      href={ref.url}
-      title={label}
-      className={cn(
-        shelfChip({
-          role: 'counter',
-          tone: failingChecks(result) ? 'destructive' : 'neutral',
-        }),
-        'shrink-0',
-      )}>
+  const className = cn(
+    shelfChip({
+      role: 'counter',
+      tone: failingChecks(result) ? 'destructive' : 'neutral',
+    }),
+    'shrink-0',
+  );
+  const face = (
+    <>
       {pullRequest === null ? (
-        <UnknownStateIcon result={result} />
+        <>
+          <span className={cn('contents', SHELF_WIDE_ONLY_CLASS)}>
+            <UnknownStateIcon result={result} />
+          </span>
+          {/* A dashed circle alone would not say this is a pull request. */}
+          <GitPullRequest
+            aria-hidden="true"
+            className={cn(
+              'size-3.5 shrink-0 text-muted-foreground',
+              SHELF_COMPACT_ONLY_CLASS,
+            )}
+          />
+        </>
       ) : (
         <PullRequestStateIcon pullRequest={pullRequest} />
       )}
-      <span className="tabular-nums">
-        {pullRequest === null ? (
-          <ShelfListOnly>{ref.kind === 'gitlab' ? 'MR ' : 'PR '}</ShelfListOnly>
-        ) : null}
-        {name}
-      </span>
+      <span className={cn('tabular-nums', SHELF_LABEL_CLASS)}>{name}</span>
       {pullRequest === null ? null : (
-        <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+        <span
+          className={cn(
+            'shrink-0 whitespace-nowrap text-muted-foreground',
+            SHELF_LABEL_CLASS,
+          )}>
           {lookOf(pullRequest).word}
         </span>
       )}
       {outcome === null ? null : (
-        <AcceptanceIcon acceptance={outcome.acceptance} />
+        <span className={SHELF_LABEL_CLASS}>
+          <AcceptanceIcon acceptance={outcome.acceptance} />
+        </span>
       )}
-    </ChatLink>
+    </>
+  );
+  return (
+    <ShelfFoldable
+      slot="pull-request-chip"
+      label={label}
+      panelLabel="Pull request"
+      className={className}
+      panelClassName="w-[24rem] p-1.5"
+      face={face}
+      wide={
+        <ChatLink
+          data-slot="pull-request-chip"
+          href={ref.url}
+          title={label}
+          className={className}>
+          {face}
+        </ChatLink>
+      }>
+      <PullRequestListRow
+        result={result}
+        showRepo={showRepo}
+        outcome={outcome}
+      />
+    </ShelfFoldable>
   );
 }

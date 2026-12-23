@@ -81,11 +81,6 @@ const PHONE_ACROSS: React.CSSProperties = {
  */
 const MIN_PANEL_PX = 120;
 
-/** Where the viewport panel around this one stands: a panel inside it measures again as that one moves. */
-const OuterPanelBoxContext = React.createContext<React.CSSProperties | null>(
-  null,
-);
-
 /** The other side. */
 function flip(side: 'top' | 'bottom'): 'top' | 'bottom' {
   return side === 'top' ? 'bottom' : 'top';
@@ -195,7 +190,6 @@ export function Popover({
    */
   const [panelEl, setPanelEl] = React.useState<HTMLDivElement | null>(null);
   const [box, setBox] = React.useState<React.CSSProperties | null>(null);
-  const outerBox = React.useContext(OuterPanelBoxContext);
 
   // Measured on open, and re-measured while open on scroll or resize — a fixed
   // panel does not travel with its trigger, so without this it would sit where
@@ -271,7 +265,7 @@ export function Popover({
     };
     measure();
     return followTrigger(() => panelRef.current, measure);
-  }, [open, anchor, side, align, triggerRef, panelEl, outerBox]);
+  }, [open, anchor, side, align, triggerRef, panelEl]);
 
   React.useEffect(() => {
     if (!open) {
@@ -443,9 +437,7 @@ export function Popover({
         children
       ) : (
         <MenuAnchorContext.Provider value="viewport">
-          <OuterPanelBoxContext.Provider value={box}>
-            {children}
-          </OuterPanelBoxContext.Provider>
+          {children}
         </MenuAnchorContext.Provider>
       )}
     </div>

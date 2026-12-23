@@ -18193,6 +18193,47 @@ describe('Chats sidebar list', () => {
     expect(rowAction(container, 'Archive My chat')).not.toBeNull();
   });
 
+  it('keeps a restored thread when a read of it, sent before the reconnect’s list, arrives after that list', async () => {
+    const listed: ChatRun[] = [settledRun];
+    let held: ((rows: ChatRun[]) => void) | null = null;
+    api.listChats.mockImplementation(
+      (params?: { runId?: string }): Promise<ChatRun[]> => {
+        if (params?.runId === undefined) {
+          return Promise.resolve(listed);
+        }
+        // The first read of the run is the slow one.
+        return held === null
+          ? new Promise((resolve) => {
+              held = resolve;
+            })
+          : Promise.resolve(listed);
+      },
+    );
+    let answer: (run: ChatRun) => void = () => undefined;
+    api.archiveChat.mockImplementation(
+      () =>
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, emitRunsChanged, fireDisconnect, fireReconnect } =
+      makeClient();
+    const container = await mount(client);
+    await archiveRow(container);
+    await act(async () => emitRunsChanged([archivedRun]));
+    await act(async () => answer(archivedRun));
+    // Another device restores it while this window is cut off.
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+
+    await act(async () => held!([archivedRun]));
+
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+  });
+
   it('stays on the archived shelf when another device archived the thread again before the Unarchive answer arrived', async () => {
     api.listChats.mockImplementation(
       (params?: { scope?: string }): Promise<ChatRun[]> =>

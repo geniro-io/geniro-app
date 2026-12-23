@@ -2365,6 +2365,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           if (read === undefined || deletedRunIdsRef.current.has(runId)) {
             return undefined;
           }
+          // A list asked for after this read is the newer word on the run.
+          if (listAskedAtRef.current > askedAfter) {
+            return takeInRun(runId);
+          }
           const row = filedAsNow(read, askedAfter);
           takenInRef.current.set(runId, refreshGenerationRef.current);
           const pages = pagesRef.current;

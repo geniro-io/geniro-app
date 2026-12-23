@@ -1285,7 +1285,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
   });
 
   it('reserves the image note out of the typing budget', async () => {
-    // The note ("1 image attached — sent as the next message") is appended to
+    // The note ("1 image attached — see the next message") is appended to
     // the answer on BOTH submit paths, and the answer-on-click path has no
     // Submit button to disable — so if the note were not charged here, a
     // full-length typed answer plus a paste would put the verdict past the wire
@@ -1307,7 +1307,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     // Exactly the note's length, not merely "smaller" — a vaguer assertion
     // would pass on any unrelated shrinkage.
     expect(before - after).toBe(
-      '\n(1 image attached — sent as the next message)'.length,
+      '\n(1 image attached — see the next message)'.length,
     );
   });
 

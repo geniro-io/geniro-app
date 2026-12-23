@@ -23501,7 +23501,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       runId: 'r1',
       requestId: 'q-1',
       answerWithImagesDto: {
-        answer: '\n(1 image attached — sent as the next message)',
+        answer: '\n(1 image attached — see the next message)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
@@ -23652,7 +23652,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       runId: 'r1',
       requestId: 'thread_question#1',
       answerWithImagesDto: {
-        answer: 'Right\n(1 image attached — sent as the next message)',
+        answer: 'Right\n(1 image attached — see the next message)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
@@ -23707,7 +23707,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       runId: 'r1',
       requestId: 'thread_question#1',
       answerWithImagesDto: {
-        answer: '\n(1 image attached — sent as the next message)',
+        answer: '\n(1 image attached — see the next message)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });

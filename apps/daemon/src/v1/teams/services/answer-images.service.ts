@@ -16,6 +16,7 @@ import {
   ApprovalRegistry,
   type PendingApproval,
 } from '../../agents/services/approval-registry';
+import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ChatService } from '../../agents/services/chat.service';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { relayTargetOf } from '../../agents/utils/thread-question-relay';
@@ -49,6 +50,7 @@ export class AnswerImagesService {
     private readonly executor: TeamExecutorService,
     private readonly bus: AgentEventBus,
     private readonly notices: RunNoticeWriter,
+    private readonly attachments: AttachmentStoreService,
   ) {}
 
   /** Accept the answer or throw; the same answer sent again is accepted once. */
@@ -116,14 +118,38 @@ export class AnswerImagesService {
     images: SendMessageImage[],
     handedOver: Promise<void>,
   ): Promise<void> {
-    await handedOver;
+    let stopped = false;
+    const stops = this.bus
+      .allStatuses()
+      .pipe(
+        filter(
+          (event) => event.runId === runId && event.status === 'cancelled',
+        ),
+      )
+      .subscribe(() => {
+        stopped = true;
+      });
+    try {
+      await handedOver;
+      await this.sendUnless(() => stopped, runId, images);
+    } finally {
+      stops.unsubscribe();
+    }
+  }
+
+  private async sendUnless(
+    stopped: () => boolean,
+    runId: string,
+    images: SendMessageImage[],
+  ): Promise<void> {
     for (let refusals = 0; ; refusals += 1) {
       const run = await this.runDao.getById(runId, this.em.fork());
       if (run === null) {
         return;
       }
-      if (refusals > 0 && run.status === 'cancelled') {
-        await this.lost(runId, images.length, 'the thread was stopped');
+      // The pictures would start the stopped thread again.
+      if (stopped()) {
+        await this.keepUnsent(runId, images);
         return;
       }
       try {
@@ -138,7 +164,7 @@ export class AnswerImagesService {
       } catch (err) {
         const code = err instanceof ConflictException ? err.errorCode : null;
         if (code !== 'RUN_BUSY' && code !== 'RUN_AWAITS_ANSWER') {
-          await this.lost(runId, images.length, messageOf(err));
+          await this.keepUnsent(runId, images, messageOf(err));
           return;
         }
         await this.nextChance(runId, code === 'RUN_BUSY' ? refusals : null);
@@ -173,11 +199,17 @@ export class AnswerImagesService {
     });
   }
 
-  private lost(runId: string, count: number, reason: string): Promise<void> {
-    return this.notices.warn(
+  private keepUnsent(
+    runId: string,
+    images: SendMessageImage[],
+    reason?: string,
+  ): Promise<void> {
+    return this.notices.notSent(
       runId,
-      `${count === 1 ? 'The picture' : `The ${count} pictures`} sent with your answer did not reach the agent: ${reason}. Send ${count === 1 ? 'it' : 'them'} again as a message.`,
-      'Picture not sent',
+      images.map((image) =>
+        this.attachments.save(runId, image.mediaType, image.data),
+      ),
+      reason,
     );
   }
 }

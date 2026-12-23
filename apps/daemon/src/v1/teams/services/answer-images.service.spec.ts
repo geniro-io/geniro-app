@@ -11,6 +11,7 @@ import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
+import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { AnswerImagesService, BUSY_RECHECKS_MS } from './answer-images.service';
 import type { TeamExecutorService } from './team-executor.service';
@@ -34,7 +35,11 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
   const sendTeam = vi.fn(async () => {
     log.push('pictures');
   });
-  const warn = vi.fn(() => Promise.resolve());
+  const notSent = vi.fn(() => Promise.resolve(true));
+  const save = vi.fn((_runId: string, mediaType: string) => ({
+    id: 'stored.png',
+    mediaType,
+  }));
   const service = new AnswerImagesService(
     fakeEntityManager(),
     {
@@ -44,7 +49,8 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     { sendMessage: sendChat } as unknown as ChatService,
     { sendAnswerImages: sendTeam } as unknown as TeamExecutorService,
     bus,
-    { warn } as unknown as RunNoticeWriter,
+    { notSent } as unknown as RunNoticeWriter,
+    { save } as unknown as AttachmentStoreService,
   );
   const ask = (requestId = 'q-1', runId = 'run-1') => {
     let handOver = (): void => undefined;
@@ -77,7 +83,7 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     row,
     sendChat,
     sendTeam,
-    warn,
+    notSent,
     answer: (text = 'CSV', images = IMAGES) =>
       service.answer('run-1', 'q-1', text, images, 'remote'),
   };
@@ -181,7 +187,7 @@ describe('AnswerImagesService', () => {
 
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.sendChat).toHaveBeenCalledTimes(3);
-    expect(h.warn).not.toHaveBeenCalled();
+    expect(h.notSent).not.toHaveBeenCalled();
   });
 
   it('keeps pictures back while the next question stands, until its answer’s turn ends', async () => {
@@ -198,32 +204,54 @@ describe('AnswerImagesService', () => {
     expect(h.sendChat).toHaveBeenCalledTimes(2);
   });
 
-  it('says in the thread that the pictures were not sent when the user stopped it or it refused them', async () => {
-    const stopped = harness();
-    stopped.sendChat.mockRejectedValueOnce(busy());
-    const first = stopped.ask();
-    stopped.answer();
-    first.handOver();
-    await drain();
-    stopped.row.status = 'cancelled';
-    stopped.settle('cancelled');
-    await drain();
-    expect(stopped.sendChat).toHaveBeenCalledTimes(1);
-    expect(stopped.warn).toHaveBeenCalledWith(
-      'run-1',
-      expect.stringContaining('the thread was stopped'),
-      'Picture not sent',
-    );
+  const STORED = [{ id: 'stored.png', mediaType: 'image/png' }];
 
-    const archived = harness();
-    archived.sendChat.mockRejectedValueOnce(
+  it.each([
+    { when: 'before the first try', refused: false },
+    { when: 'after a refused try', refused: true },
+  ])(
+    'leaves the pictures in the thread as a message not sent once the user stops it $when, starting nothing',
+    async ({ refused }) => {
+      const h = harness();
+      if (refused) {
+        h.sendChat.mockRejectedValueOnce(busy());
+      }
+      const card = h.ask();
+      h.answer();
+      if (refused) {
+        card.handOver();
+        await drain();
+      }
+      h.settle('cancelled');
+      card.handOver();
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(h.sendChat).toHaveBeenCalledTimes(refused ? 1 : 0);
+      expect(h.notSent).toHaveBeenCalledTimes(1);
+      expect(h.notSent).toHaveBeenCalledWith('run-1', STORED, undefined);
+
+      h.answer();
+      await drain();
+      expect(card.respond).toHaveBeenCalledTimes(1);
+      expect(h.notSent).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('leaves pictures the thread refuses in it too, with the reason', async () => {
+    const h = harness();
+    h.sendChat.mockRejectedValueOnce(
       new ConflictException('RUN_ARCHIVED', 'this chat is archived'),
     );
-    const second = archived.ask();
-    archived.answer();
-    second.handOver();
+    const card = h.ask();
+    h.answer();
+    card.handOver();
     await drain();
-    expect(archived.warn).toHaveBeenCalledTimes(1);
+
+    expect(h.notSent).toHaveBeenCalledWith(
+      'run-1',
+      STORED,
+      'this chat is archived',
+    );
   });
 
   describe('a thread’s question relayed to the manager', () => {

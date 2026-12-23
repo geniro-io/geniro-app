@@ -328,7 +328,7 @@ function keptInEntry(value: string, prefixes: string[]): string {
 
 /** The tail `imagesAttachedNote` appends to an answer that carries pictures. */
 const IMAGES_NOTE_PATTERN =
-  /\n\(\d+ images? attached — sent as the next message\)$/;
+  /\n\(\d+ images? attached — (?:see|sent as) the next message\)$/;
 
 /**
  * The labels one question's answer picked, read back off the answer the card
@@ -615,7 +615,7 @@ function OptionPreviews({
 export function imagesAttachedNote(count: number): string {
   return count === 0
     ? ''
-    : `\n(${count === 1 ? '1 image' : `${count} images`} attached — sent as the next message)`;
+    : `\n(${count === 1 ? '1 image' : `${count} images`} attached — see the next message)`;
 }
 
 function QuestionCard({

@@ -283,7 +283,7 @@ import { isProjectChat } from '../utils/project-chat';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
-import { runBusy } from '../utils/run-busy';
+import { awaitsAnswer, runBusy } from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
   mergeRestartContinuations,
@@ -7015,10 +7015,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
         : null;
     if (options.waitForAnswer === true && this.awaitsCardAnswer(runId)) {
-      throw new ConflictException(
-        'RUN_AWAITS_ANSWER',
-        'a card is waiting for your answer — your message goes out after it',
-      );
+      throw awaitsAnswer();
     }
     if (signInHold && run.agentKind !== null && !this.registry.has(runId)) {
       throw awaitsSignIn(

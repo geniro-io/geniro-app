@@ -884,6 +884,36 @@ describe('TeamCardsService — a member’s own question', () => {
     ]);
   });
 
+  it('says the run waits for an answer from the moment a member asks until every card is closed', async () => {
+    const { service, rowsOf, approvals, wakeLead } = harness();
+    expect(service.awaitsMemberAnswer(RUN)).toBe(false);
+
+    const asking = service.askMember(RUN, 'worker', QUESTIONS, null, 'handed');
+    expect(approvals.listByRun(RUN)).toEqual([]);
+    expect(service.awaitsMemberAnswer(RUN)).toBe(true);
+    expect(service.awaitsMemberAnswer(`${RUN}0`)).toBe(false);
+    await asking;
+    await service.askMember(RUN, 'other', QUESTIONS, null);
+
+    approvals.resolve(RUN, 'handed', true, 'Postgres');
+    await settle(wakeLead);
+    expect(service.awaitsMemberAnswer(RUN)).toBe(true);
+    approvals.resolve(
+      RUN,
+      rowsOf('approval_request')[0]!.payload.id as string,
+      false,
+    );
+    expect(service.awaitsMemberAnswer(RUN)).toBe(false);
+  });
+
+  it('does not count the lead’s other cards as a question waiting for an answer', async () => {
+    const { service, approvals } = harness();
+    await service.proposeProjectInstructions(RUN, CHANGE);
+
+    expect(approvals.listByRun(RUN)).toHaveLength(1);
+    expect(service.awaitsMemberAnswer(RUN)).toBe(false);
+  });
+
   it('closes every standing member question when the user writes instead of answering', async () => {
     const { service, runs, rowsOf, approvals } = harness();
     await service.askMember(RUN, 'worker', QUESTIONS, null);

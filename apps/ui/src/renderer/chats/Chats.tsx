@@ -6163,7 +6163,15 @@ export function Chats({
       releaseHeld: releaseHeldRows,
       isWorking: () => streamingRef.current,
       onHeldForAnswer: (runId) => {
-        if (runId === activeRunIdRef.current) {
+        const parked = parkedReason({
+          streaming: true,
+          held: holdingRef.current.has(runId),
+          awaitingCalls: awaitingCallsRef.current.has(runId),
+          rootsIdle: rootsIdleRef.current.has(runId),
+          subagentsOut: false,
+          shellsOut: false,
+        });
+        if (runId === activeRunIdRef.current && parked === null) {
           setStreaming(false);
         }
       },

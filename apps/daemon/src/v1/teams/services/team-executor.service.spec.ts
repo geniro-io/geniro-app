@@ -28143,6 +28143,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       onScreen?: string;
     }[] = [];
     const retired: string[] = [];
+    const waiting = { card: false };
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
     harness.service.useMemberQuestionCards({
@@ -28167,12 +28168,14 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       retireForUserMessage: async (runId) => {
         retired.push(runId);
       },
+      awaitsAnswer: () => waiting.card,
     });
     return {
       ...harness,
       userQuestions,
       deferred,
       retired,
+      waiting,
       deferredArtifacts,
       deferredOrigins,
     };
@@ -28250,6 +28253,59 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await service.sendMessage(run.id, 'never mind, use SQLite');
     await drain();
     expect(retired).toEqual([run.id]);
+  });
+
+  it('holds the queue’s own send back while a member’s card waits, and lets a press or an answered card through', async () => {
+    const { service, cursor, itemDao, retired, waiting } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(cursor.starts[0]!, 'asked');
+    await drain();
+    const userRows = () =>
+      itemDao.items.filter(
+        (item) => item.kind === 'message' && item.role === 'user',
+      ).length;
+    const queued = (id: string) =>
+      service.sendMessage(
+        run.id,
+        'queued earlier',
+        [],
+        id,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+
+    waiting.card = true;
+    await expect(queued('queued-1')).rejects.toMatchObject({
+      errorCode: 'RUN_AWAITS_ANSWER',
+      statusCode: 409,
+    });
+    await drain();
+    expect(retired).toEqual([]);
+    expect(userRows()).toBe(1);
+    expect(cursor.starts).toHaveLength(1);
+
+    waiting.card = false;
+    const sent = await queued('queued-1');
+    await drain();
+    completeTurn(cursor.starts[1]!, 'read it');
+    await drain();
+    expect(userRows()).toBe(2);
+
+    waiting.card = true;
+    expect((await queued('queued-1')).id).toBe(sent.id);
+    await service.sendMessage(run.id, 'never mind, use SQLite');
+    await drain();
+    expect(cursor.starts).toHaveLength(3);
+    expect(retired).toEqual([run.id, run.id]);
   });
 
   describe('the pages a question card carries', () => {
@@ -28950,6 +29006,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     service.useMemberQuestionCards({
       ask,
       retireForUserMessage: async () => {},
+      awaitsAnswer: () => false,
     });
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -29072,6 +29129,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       service.useMemberQuestionCards({
         ask,
         retireForUserMessage: async () => {},
+        awaitsAnswer: () => false,
       });
       cursor.holdsQuestionCallsOpen = true;
       const run = await service.startRun({

@@ -2273,6 +2273,8 @@ export interface MemberQuestionCards {
   ): Promise<HostQuestionOutcome>;
   /** The user wrote to the run instead of answering: close every standing one. */
   retireForUserMessage(runId: string): Promise<void>;
+  /** Whether a card {@link retireForUserMessage} would close is up, or on its way up. */
+  awaitsAnswer(runId: string): boolean;
 }
 
 /**

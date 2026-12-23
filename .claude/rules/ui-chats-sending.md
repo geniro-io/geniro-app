@@ -32,7 +32,7 @@ paths:
 
 - A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that stopping turn refused, which goes first. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
 - The live announce drains once, on the transition into held; `queueMayDrainAfterReplay` treats a held run as drainable. The run row and the composer's holding map follow one rule (`heldAfterAnnounce`).
-- The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect, at once when that change was heard while the refused send was out. Its Send now stays live.
+- The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends, in a chat and a team run alike; members a team still has at work keep its Stop. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect, at once when that change was heard while the refused send was out. Its Send now stays live.
 
 ## Send now
 

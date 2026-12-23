@@ -31,7 +31,10 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import {
+  ApprovalRegistry,
+  type PendingApproval,
+} from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
@@ -162,6 +165,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           origin,
         ),
       retireForUserMessage: (runId) => this.retireMemberQuestions(runId),
+      awaitsAnswer: (runId) => this.awaitsMemberAnswer(runId),
     });
   }
 
@@ -796,12 +800,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
    * starts a turn a press could otherwise still answer into.
    */
   retireMemberQuestions(runId: string): Promise<void> {
-    const open = this.approvals
-      .listByRun(runId)
-      .filter(
-        (entry) =>
-          entry.toolName === HOST_QUESTION_TOOL && entry.deferred === true,
-      );
+    const open = this.standingMemberQuestions(runId);
     for (const entry of open) {
       this.approvals.abandon(runId, entry.requestId);
     }
@@ -814,6 +813,23 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         `team run ${runId} could not retire its members' questions: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
+  }
+
+  /** Whether a member's question waits for the user, one still being put up included. */
+  awaitsMemberAnswer(runId: string): boolean {
+    return (
+      this.standingMemberQuestions(runId).length > 0 ||
+      [...this.asking.keys()].some((claim) => claim.startsWith(`${runId}::`))
+    );
+  }
+
+  private standingMemberQuestions(runId: string): PendingApproval[] {
+    return this.approvals
+      .listByRun(runId)
+      .filter(
+        (entry) =>
+          entry.toolName === HOST_QUESTION_TOOL && entry.deferred === true,
+      );
   }
 
   /** Close `requestIds` — and, with `everyListed`, every card the column still names. */

@@ -16984,6 +16984,66 @@ describe('Chats queued messages — a team run', () => {
     expect(container.querySelector('[data-queued-client-id]')).toBeNull();
   });
 
+  it('holds a team’s queued message back from an open question, keeping Stop only while its members work', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'running',
+        rootsWorking: 1,
+        title: null,
+        agentKind: null,
+        teamId: 'review-team',
+        cwd: '/proj',
+        model: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    teamApi.sendTeamRunMessage.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/teams/runs/w1/messages failed (409): ' +
+          JSON.stringify({
+            code: 'RUN_AWAITS_ANSWER',
+            message: 'a card is waiting for your answer',
+          }),
+      ),
+    );
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const stop = (): Element | null =>
+      container.querySelector('button[aria-label="Stop"]');
+    await type(container, 'later');
+    await clickButton(container, 'Queue');
+
+    await act(async () => {
+      emitRunStatus({ runId: 'w1', status: null, rootsWorking: 0 });
+    });
+    expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(1);
+    expect(teamApi.sendTeamRunMessage.mock.calls[0]?.[0]).toMatchObject({
+      sendMessageDto: { text: 'later', waitForAnswer: true },
+    });
+    expect(queueText(container)).toContain('later');
+    expect(stop()).not.toBeNull();
+
+    await act(async () => {
+      emitRunStatus({ runId: 'w1', status: 'completed', noTerminalItem: true });
+    });
+    expect(queueText(container)).toContain('later');
+    expect(stop()).toBeNull();
+    expect(container.textContent).not.toContain('waiting for your answer');
+  });
+
   it('keeps a team run running while its calls work, and announces the reply of its Manager', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {

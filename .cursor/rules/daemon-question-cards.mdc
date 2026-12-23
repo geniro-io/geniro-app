@@ -30,5 +30,5 @@ alwaysApply: false
 ## Team runs
 
 - The sink is registered per `callerKey(member, conversation)` and dropped with the turn.
-- A member's own conversation gets a card in its flow. A deferred one lives in `Run.pendingMemberQuestions` (one per member), rehydrated at boot, retired by a user message or archive; its verdict leaves the column first, then wakes that member's own conversation.
+- A member's own conversation gets a card in its flow. A deferred one lives in `Run.pendingMemberQuestions` (one per member), rehydrated at boot, retired by a user message or archive, never by the queue's own send (`waitForAnswer`), which is refused `RUN_AWAITS_ANSWER` while one stands or is being put up; its verdict leaves the column first, then wakes that member's own conversation.
 - A callee's question parks on its caller (`CallBroker.parkQuestion`). A deferred one holds the call after the callee's turn and continues it with the answer, or with word that none came; it never fails the call. Its pages travel with it on the `call_question` row and the envelope (user decision).

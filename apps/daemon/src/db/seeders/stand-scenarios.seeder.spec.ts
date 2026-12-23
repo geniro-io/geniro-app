@@ -2354,7 +2354,7 @@ describe('StandScenariosSeeder', () => {
       20_000,
     );
 
-    it('hands the recording to the builder, then collects the call with await_agent when woken', async () => {
+    it('hands the recording to the builder, then notes the report its wake carries', async () => {
       await seed(['command-center']);
       const geniro = await openGeniroStandIn();
       const stream = openStub(join(userDataRoot, 'stand-cli', 'claude'), [
@@ -2373,7 +2373,7 @@ describe('StandScenariosSeeder', () => {
         stream.child.stdin.write(userText('The builder reported.'));
         await until(
           () => resultsOf(stream.lines).length === 2,
-          'the call to be collected',
+          'the report to be noted',
         );
         stream.child.stdin.end();
         expect(await stream.exit).toBe(0);
@@ -2387,7 +2387,6 @@ describe('StandScenariosSeeder', () => {
               mode: 'async',
             },
           },
-          { name: 'await_agent', arguments: { timeout_ms: 1000 } },
         ]);
         expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
           'The builder is recording; its report comes back here.',

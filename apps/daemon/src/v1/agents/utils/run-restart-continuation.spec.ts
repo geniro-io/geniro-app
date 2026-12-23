@@ -493,7 +493,7 @@ describe('restartContinuationPrompt', () => {
     );
   });
 
-  it('names every call that continues and says to collect them all', () => {
+  it('names every call that continues and says their results come by themselves', () => {
     expect(
       restartContinuationPrompt('restart', {
         working: 'turn',
@@ -504,7 +504,7 @@ describe('restartContinuationPrompt', () => {
         monitors: [],
       }),
     ).toBe(
-      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Still open: call-3 (critic), call-4 (writer) continue; collect them with await_agent.',
+      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Still open: call-3 (critic), call-4 (writer) continue; each result comes to you when that call finishes.',
     );
   });
 

@@ -1978,11 +1978,25 @@ export type CallHoldRelease =
       kind: 'wake';
       prompt: string;
       note: string;
+      /** The finished calls' results, said after `prompt` — see {@link WakeResults}. */
+      results?: Promise<string>;
       /** Woken by its monitors' output — counted against their own budget. */
       monitor?: true;
     }
   | { kind: 'settle' }
   | { kind: 'cancelled' };
+
+/**
+ * The finished calls' results a wake hands over, said after its prompt.
+ * `text` is a promise because a call wakes its caller as it settles, before its
+ * envelope is made; it never waits on the write chain and never rejects.
+ * `taken` runs once the woken CLI showed it took the message: until then the
+ * results stay collectable.
+ */
+export interface WakeResults {
+  text: Promise<string>;
+  taken: () => void;
+}
 
 /** One pool member a call can run under: its 1-based number, resolved. */
 export interface CalleePoolAttempt {
@@ -3182,6 +3196,8 @@ export interface RunCallCapability {
       wake: boolean;
       folder?: string;
       trustedFolder?: string;
+      /** The finished calls' results, said after `message` — see {@link WakeResults}. */
+      results?: Promise<string>;
     },
   ): Promise<CalleeTurnOutcome>;
   /**
@@ -3335,7 +3351,7 @@ export interface RunCallCapability {
    * the broker continues as a call instead (`CallBroker.startOwnerTurn`). The
    * broker then falls back to what it did before this existed.
    */
-  wakeNode(caller: string, prompt: string): boolean;
+  wakeNode(caller: string, prompt: string, results?: WakeResults): boolean;
   /**
    * Hand `prompt` to a caller's conversation that is WORKING, as a message
    * joining its running turn — for a callee, the turn of the call it is

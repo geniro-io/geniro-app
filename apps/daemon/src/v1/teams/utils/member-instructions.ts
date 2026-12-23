@@ -96,15 +96,15 @@ export function callSurfaceText(
   const via =
     geniroTools === 'code'
       ? `via the tools of this app's MCP server — ${CODE_MODE_DIRECT_TOOLS.join(', ')} — listed as ${tool}<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute`
-      : `via the call_agent tool of this app's MCP server, listed as ${tool}call_agent; await_agent collects async results`;
+      : `via the call_agent tool of this app's MCP server, listed as ${tool}call_agent; await_agent collects an async result inside your running turn`;
   const lines = callees.map(
     (callee) => `- ${calleeSummary(callee, CALLEE_DESCRIPTION_MAX)}`,
   );
   const questionLine =
     questionToolName !== null
-      ? `A callee may pause with a {"status":"question"} envelope: answer via answer_agent when your role/context makes you confident; otherwise ask the user with your ${questionToolName} tool, putting each screenshot the callee's question names into yours as \`![caption](/full/path.png)\`, and relay their answer. Then collect the final result with await_agent.`
+      ? `A callee may pause with a {"status":"question"} envelope: answer via answer_agent when your role/context makes you confident; otherwise ask the user with your ${questionToolName} tool, putting each screenshot the callee's question names into yours as \`![caption](/full/path.png)\`, and relay their answer. The final result comes to you as any async call's does.`
       : 'A callee may pause with a {"status":"question"} envelope: answer via answer_agent from your role/context — you cannot escalate to the user; an unanswered question times the call out.';
-  return `May call (${via}):\n${lines.join('\n')}\n${questionLine}\nPrefer async calls: launch them, keep working or end your turn, and you are started again when a call finishes or asks you something — do not sit waiting on a callee while you have other work.\nWhen you learn something that changes a RUNNING call's work — the user corrects what they asked for — send it into that call at once with message_agent(call_id, message) instead of waiting for the call to finish.\nWhen a call has become POINTLESS — its premise refuted, its task withdrawn, or its own output showing it is building the wrong thing — stop it with cancel_agent(call_id, reason) and say so to the user. A slow callee is not that case: check in with await_agent(timeout_ms) instead.\nBefore continuing an earlier conversation with call_agent(thread), above all after a pause, check it with list_agent_threads. ${COLD_RESUME_RULE}${answeringACall ? `\n${ANSWERING_WITH_CALLS_OUT}` : ''}`;
+  return `May call (${via}):\n${lines.join('\n')}\n${questionLine}\nPrefer async calls: launch them, keep working or end your turn, and you are started again when a call finishes or asks you something, with its result or its question in the message — do not sit waiting on a callee while you have other work.\nWhen you learn something that changes a RUNNING call's work — the user corrects what they asked for — send it into that call at once with message_agent(call_id, message) instead of waiting for the call to finish.\nWhen a call has become POINTLESS — its premise refuted, its task withdrawn, or its own output showing it is building the wrong thing — stop it with cancel_agent(call_id, reason) and say so to the user. A slow callee is not that case: check in with await_agent(timeout_ms) instead.\nBefore continuing an earlier conversation with call_agent(thread), above all after a pause, check it with list_agent_threads. ${COLD_RESUME_RULE}${answeringACall ? `\n${ANSWERING_WITH_CALLS_OUT}` : ''}`;
 }
 
 /**

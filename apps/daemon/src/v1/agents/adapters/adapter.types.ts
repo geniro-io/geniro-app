@@ -3507,6 +3507,11 @@ export interface TurnAutoCompact {
 export interface AgentTurnInput {
   /** The user's message text for this turn. */
   prompt: string;
+  /**
+   * Runs when the CLI echoes this turn's own prompt as taken. Never on a CLI
+   * without `followUp.consumptionReported`.
+   */
+  onPromptTaken?: () => void;
   /** How long the turn may be silent before it is failed; absent, the usual deadline. */
   silenceDeadlineMs?: number;
   /**

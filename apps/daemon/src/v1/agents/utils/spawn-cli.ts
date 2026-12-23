@@ -198,6 +198,8 @@ export interface CliTurnOptions {
    * of it — see {@link TurnState.promptTaken}.
    */
   promptText?: string;
+  /** Runs once, when that echo arrives. */
+  onPromptTaken?: () => void;
   /**
    * Encode a mid-turn approval-mode change as the stdin line the CLI expects.
    * Undefined = THIS turn cannot be re-moded, and `setApprovalMode` is a no-op
@@ -3550,6 +3552,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         event.text === turn.options.promptText
       ) {
         turn.promptTaken = true;
+        turn.options.onPromptTaken?.();
         return;
       }
       const index = turn.unconsumedFollowUps.findIndex(

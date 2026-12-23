@@ -3586,6 +3586,54 @@ describe('TeamExecutorService', () => {
     expect(claude.starts[1]!.input.prompt).toBe('the callee result is ready');
   });
 
+  it('hands results to a turn that took the conversation first, counted taken when it ends without dropping them', async () => {
+    const { service, claude, callBroker } = setup();
+    const register = vi.spyOn(callBroker, 'registerRun');
+    await service.startRun({
+      slug: 'calls',
+      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const capability = register.mock.calls.at(-1)![1];
+    const dropped = vi.fn();
+    const taken = vi.fn();
+    const turn = claude.starts[0]!;
+    capability.wakeNode('a', 'call-1 is done', {
+      text: Promise.resolve('REPORT ONE'),
+      taken: dropped,
+    });
+    capability.wakeNode('a', 'call-2 is done', {
+      text: Promise.resolve('REPORT TWO'),
+      taken,
+    });
+    await drain();
+    const sent = turn.sendUserMessage.mock.calls.map(
+      ([message]) => message as { text: string; deliveryId: string },
+    );
+    expect(sent.map((message) => message.text)).toEqual([
+      'call-1 is done\n\nREPORT ONE',
+      'call-2 is done\n\nREPORT TWO',
+    ]);
+    turn.emit({ type: 'text', text: 'still on the first task' });
+    await drain();
+    expect(taken).not.toHaveBeenCalled();
+
+    turn.emit({
+      type: 'follow_up_dropped',
+      deliveryIds: [sent[0]!.deliveryId],
+    });
+    completeTurn(turn, 'done');
+    await drain();
+
+    expect(taken).toHaveBeenCalledTimes(1);
+    expect(dropped).not.toHaveBeenCalled();
+    expect(claude.starts[1]!.input.prompt).toBe('call-1 is done\n\nREPORT ONE');
+    claude.starts[1]!.input.onPromptTaken!();
+    expect(dropped).toHaveBeenCalled();
+  });
+
   it('forgets a tell the turn took, so its end delivers nothing again', async () => {
     const { service, claude, callBroker } = setup();
     const register = vi.spyOn(callBroker, 'registerRun');
@@ -12023,18 +12071,62 @@ describe('TeamExecutorService — agent calls', () => {
     expect(JSON.parse(String(notice?.payload))).toMatchObject({
       wake: [{ callId: 'call-1', reason: 'finished' }],
     });
-    const told = JSON.stringify(woken[0]!.input);
-    expect(told).toContain('await_agent');
-    expect(told).toContain('call-1');
+    expect(woken[0]!.input.prompt).toContain('"text":"the work, done"');
     // The run waits for that turn rather than closing under it.
     expect(runDao.runs.get(run.id)?.status).toBe('running');
-    const collected = await callBroker.awaitAgent(run.id, 'orch', {
-      call_id: 'call-1',
-    });
-    expect(collected.status).toBe('ok');
+    const collected = () =>
+      itemDao.items.filter((row) => row.kind === 'await_collected');
+    expect(collected()).toEqual([]);
+    // Words of work the kept process was still ending are no proof of it.
+    woken[0]!.emit({ type: 'text', text: 'The build is over too.' });
+    await drain();
+    expect(collected()).toEqual([]);
+    woken[0]!.input.onPromptTaken!();
+    await drain();
+    expect(collected()).toHaveLength(1);
+    expect(
+      await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'already_collected' });
     completeTurn(woken[0]!, 'reported back');
     await drain();
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    expect(claude.starts).toHaveLength(3);
+    expect(collected()).toHaveLength(1);
+  });
+
+  it('keeps a result collectable when the turn woken with it dies before its first word', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'do the work',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'I will report back');
+    completeTurn(claude.starts[1]!, 'the work, done');
+    await drain();
+    const woken = claude.starts[2]!;
+    expect(woken.input.prompt).toContain('"text":"the work, done"');
+
+    woken.emit({ type: 'error', message: 'the process died' });
+    woken.finish();
+    await drain();
+
+    expect(
+      itemDao.items.filter((row) => row.kind === 'await_collected'),
+    ).toEqual([]);
+    expect(claude.starts).toHaveLength(3);
+    expect(
+      await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'ok', result: { text: 'the work, done' } });
   });
 
   it('run cancel fans to in-flight callee sub-turns', async () => {
@@ -13164,14 +13256,13 @@ describe('TeamExecutorService — agent calls', () => {
       expect(cursor.starts[0]!.input.resumeSessionId ?? null).toBeNull();
       expect(cursor.starts[0]!.input.prompt).toContain('build feature A');
       expect(cursor.starts[0]!.input.prompt).toContain(
-        'await_agent(call_id: "call-2")',
+        '"text":"Use the red theme."',
       );
+      cursor.starts[0]!.emit({ type: 'text', text: 'Reading it.' });
+      await drain();
       await expect(
         callBroker.awaitAgent(run.id, engIn, { call_id: 'call-2' }),
-      ).resolves.toMatchObject({
-        status: 'ok',
-        result: { text: 'Use the red theme.' },
-      });
+      ).resolves.toMatchObject({ status: 'already_collected' });
       completeTurn(cursor.starts[0]!, 'Built it.');
       await drain();
       await expect(
@@ -13462,13 +13553,11 @@ describe('TeamExecutorService — agent calls', () => {
       expect(resumed.input.mcpEndpoint?.url).toMatch(/\/eng\/call-1$/);
       expect(resumed.input.resumeSessionId).toBe('s-eng');
       expect(claude.sessionsOpened).toBe(processes);
-      expect(resumed.input.prompt).toContain('await_agent(call_id: "call-2")');
-      expect(resumed.input.prompt).toContain(
-        "still answering your caller's call",
+      expect(resumed.input.prompt).toContain('"text":"RESEARCH RESULT"');
+      // The rule for this turn's answer is still said last.
+      expect(resumed.input.prompt).toMatch(
+        /<\/call-result-\w+>\n\n\[geniro\] You are still answering your caller's call/,
       );
-      expect(
-        await callBroker.awaitAgent(run.id, engIn, { call_id: 'call-2' }),
-      ).toMatchObject({ status: 'ok', result: { text: 'RESEARCH RESULT' } });
 
       completeTurn(resumed, 'REPORT WITH RESEARCH');
       await drain();
@@ -22830,7 +22919,9 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await drain();
 
       const fresh = ctx.claude.starts.slice(before);
-      const lead = fresh.find((t) => t.input.prompt.includes('collect it'));
+      const lead = fresh.find((t) =>
+        t.input.prompt.includes('Still open: call-1'),
+      );
       const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
       expect(lead!.input.prompt).toMatch(
         /^\[geniro\] The app was quit while you were working\. That stop was geniro's, not the user's: /,
@@ -23153,10 +23244,12 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await drain();
 
       const fresh = ctx.claude.starts.slice(before);
-      const lead = fresh.find((t) => t.input.prompt.includes('collect it'));
+      const lead = fresh.find((t) =>
+        t.input.prompt.includes('Still open: call-1'),
+      );
       const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
       expect(lead!.input.prompt).toMatch(
-        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; collect it with await_agent\(call-1\)\.\n\nYour earlier session could not be resumed after the restart/,
+        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; its result comes to you when it finishes\.\n\nYour earlier session could not be resumed after the restart/,
       );
       expect(callee!.input.resumeSessionId).toBe('sess-callee');
       const rows = ctx.itemDao.items.filter((i) => i.runId === ctx.run.id);
@@ -23284,9 +23377,9 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       expect(geniro).toHaveLength(1);
       expect(geniro[0]!.input.prompt).toContain('on this call');
       expect(geniro[0]!.input.resumeSessionId).toBe('sess-callee');
-      expect(fresh.some((t) => t.input.prompt.includes('collect it'))).toBe(
-        false,
-      );
+      expect(
+        fresh.some((t) => t.input.prompt.includes('Still open: call-1')),
+      ).toBe(false);
       completeTurn(geniro[0]!, 'all done');
       await drain();
     });
@@ -25387,7 +25480,7 @@ describe('TeamExecutorService — work still out when a process ends', () => {
       'cd web && pnpm dev:web',
     ]);
     expect(envelope.result.note).toBe(
-      "callee answered while 1 command(s) it started in the background were still running: `cd web && pnpm dev:web`. Its work may not be finished: they keep running after this result. When callee reports after they end, that report is delivered to you as a later result of this call, collected with await_agent(call_id: 'call-1'), and you are woken for it if your turn has ended. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').",
+      "callee answered while 1 command(s) it started in the background were still running: `cd web && pnpm dev:web`. Its work may not be finished: they keep running after this result. When callee reports after they end, that report is a later result of this call: you are started again with it if your turn has ended, and await_agent(call_id: 'call-1') collects it while you work. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').",
     );
   });
 

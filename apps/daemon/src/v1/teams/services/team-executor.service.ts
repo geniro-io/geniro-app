@@ -555,6 +555,14 @@ const SPEAKS_WITHOUT_A_ROW: ReadonlySet<AgentEvent['type']> = new Set<
  */
 const MAX_CALL_WAKES = 10;
 
+/** A wake's prompt with the finished calls' results after it, when it hands any over. */
+async function withWakeResults(
+  prompt: string,
+  results: Promise<string> | undefined,
+): Promise<string> {
+  return results === undefined ? prompt : `${prompt}\n\n${await results}`;
+}
+
 /**
  * How many times one call may be continued inside itself with its callee's
  * monitor output — a budget of its own, so a CI watch reporting step after
@@ -6562,11 +6570,11 @@ export class TeamExecutorService
      * (`follow_up_dropped`) has its `redeliver` run once that turn has ended
      * (`endConversationTurn`); one the turn ended without dropping, it took.
      * Registered even with nothing to redeliver, so a dropped tell is never
-     * read as the user's own message.
+     * read as the user's own message. `taken` runs for one it took.
      */
     const promptDeliveries = new Map<
       string,
-      { caller: string; redeliver?: () => void }
+      { caller: string; redeliver?: () => void; taken?: () => void }
     >();
     /** Dropped prompts' redeliveries, by the conversation whose turn ends. */
     const droppedPrompts = new Map<string, (() => void)[]>();
@@ -6894,6 +6902,7 @@ export class TeamExecutorService
       for (const [deliveryId, prompted] of promptDeliveries) {
         if (prompted.caller === caller) {
           promptDeliveries.delete(deliveryId);
+          prompted.taken?.();
         }
       }
       const dropped = droppedPrompts.get(caller) ?? [];
@@ -8081,6 +8090,8 @@ export class TeamExecutorService
         /** Written ahead of a carried compaction's summary row, once it has one. */
         compactionNotice?: string;
         trustedFolder?: string;
+        /** Runs once the CLI showed it took the prompt. */
+        onPromptTaken?: () => void;
       } = {},
     ): Promise<{
       handle: AgentTurnHandle;
@@ -8661,7 +8672,17 @@ export class TeamExecutorService
         }
       };
       const trustedFolder = callContext?.trustedFolder ?? extras.trustedFolder;
+      const noteResultsTaken = (): void => {
+        if (extras.compaction) {
+          return;
+        }
+        if (callContext !== undefined) {
+          this.callBroker.confirmWakeResults(runId, callContext.callId);
+        }
+        extras.onPromptTaken?.();
+      };
       const input: AgentTurnInput = {
+        onPromptTaken: noteResultsTaken,
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
         prompt: withCarriedContext(
@@ -8801,6 +8822,16 @@ export class TeamExecutorService
             event.type === 'turn_complete');
         if (promptTaken && callContext !== undefined && !extras.compaction) {
           this.callBroker.confirmWakingMessages(runId, callContext.callId);
+        }
+        // A kept process may still be ending work of its own as this turn
+        // opens, so its first words are no proof on a CLI that says itself
+        // when it took the prompt.
+        if (
+          promptTaken &&
+          (event.type === 'turn_complete' ||
+            !adapter.getConfig().followUp.consumptionReported)
+        ) {
+          noteResultsTaken();
         }
         // Writing its reply: no longer in the gap between two waits.
         if (
@@ -10798,6 +10829,7 @@ export class TeamExecutorService
         resumeSessionId?: string | null;
         images?: TurnImage[];
         trustedFolder?: string;
+        onPromptTaken?: () => void;
       },
     ): Promise<Awaited<ReturnType<typeof beginAgentTurn>>> => {
       const sessionKey = nodeSessionKey(runId, node.id);
@@ -11445,7 +11477,7 @@ export class TeamExecutorService
      */
     const launchCalleeTurn = async (
       callee: TeamMember,
-      message: string,
+      brief: string,
       callId: string,
       resumeSessionId: string | null,
       conversationId: string,
@@ -11454,11 +11486,13 @@ export class TeamExecutorService
         wake,
         folder,
         trustedFolder,
+        results,
       }: {
         pool?: CalleePoolPlan;
         wake: boolean;
         folder?: string;
         trustedFolder?: string;
+        results?: Promise<string>;
       },
     ): Promise<CalleeTurnOutcome> => {
       /** Whether the run, or the call's own caller, has stopped this call. */
@@ -11866,6 +11900,8 @@ export class TeamExecutorService
 
       liveSubTurns += 1;
       try {
+        const message =
+          results === undefined ? brief : await withWakeResults(brief, results);
         if (cancelRequested) {
           return cancelledOutcome;
         }
@@ -12000,8 +12036,12 @@ export class TeamExecutorService
             } else {
               callWakes += 1;
             }
-            currentMessage = [
+            const wakePrompt = await withWakeResults(
               release.prompt,
+              release.results,
+            );
+            currentMessage = [
+              wakePrompt,
               ...this.callBroker.takeQueuedMessages(runId, callId),
               ...waiting.messages,
               release.note,
@@ -12292,6 +12332,7 @@ export class TeamExecutorService
       prompt: string,
       images: TurnImage[],
       monitorProgress = false,
+      onPromptTaken?: () => void,
     ): Promise<void> => {
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
@@ -12311,6 +12352,7 @@ export class TeamExecutorService
           images,
           resumeSessionId:
             nodeSessionIds.get(node.id) ?? resumeSessions.get(node.id) ?? null,
+          ...(onPromptTaken !== undefined ? { onPromptTaken } : {}),
         }));
       } catch (err) {
         endStart(node.id);
@@ -12932,7 +12974,8 @@ export class TeamExecutorService
      * cancelled meanwhile or refuses to wake — `stopped` (stopped, archived,
      * being deleted) or `superseded` (a user's message claimed the run for its
      * next pass meanwhile); `onBusy` when the conversation is working again,
-     * handed what opens this turn once more; `start` opens it.
+     * handed what opens this turn once more; `start` opens it, once `ready`
+     * is done: what that waits for must stay off the write chain.
      */
     let wakesOpening = 0;
     const scheduleOwnTurn = (
@@ -12943,6 +12986,7 @@ export class TeamExecutorService
         onStopped: (why: 'stopped' | 'superseded') => void;
         onBusy: (rewake: () => void) => void;
         start: () => Promise<void> | void;
+        ready?: Promise<unknown>;
       },
     ): void => {
       liveSubTurns += 1;
@@ -12982,7 +13026,11 @@ export class TeamExecutorService
           wakesOpening -= 1;
         }
       };
-      enqueue(deliver);
+      if (steps.ready === undefined) {
+        enqueue(deliver);
+        return;
+      }
+      void steps.ready.then(() => enqueue(deliver));
     };
     // A monitor's output reaches a member's OWN conversation as a turn of its
     // own once the one it is in has ended — `wakeNode`'s path, which exists
@@ -13243,7 +13291,7 @@ export class TeamExecutorService
                     entry.toolName === HOST_QUESTION_TOOL,
                 )),
           tellLiveNode: tellConversation,
-          wakeNode: (caller, prompt) => {
+          wakeNode: (caller, news, results) => {
             const memberId = callerNodeOf(caller);
             const node = nodesById.get(memberId);
             // A member's OWN conversation only: a callee conversation has no turn
@@ -13265,7 +13313,15 @@ export class TeamExecutorService
             // Cancelled meanwhile — every callee dies with the run, so there
             // is nothing left for this turn to answer or collect — or a run
             // that refuses to wake: nothing to do.
+            let prompt = news;
             scheduleOwnTurn(memberId, caller, false, {
+              ...(results === undefined
+                ? {}
+                : {
+                    ready: withWakeResults(news, results.text).then((whole) => {
+                      prompt = whole;
+                    }),
+                  }),
               onStopped: () => undefined,
               // A follow-up raced the wake and the conversation is working
               // again: hand it the message inside that turn rather than
@@ -13286,13 +13342,14 @@ export class TeamExecutorService
                   promptDeliveries.set(deliveryId, {
                     caller,
                     redeliver: rewake,
+                    ...(results === undefined ? {} : { taken: results.taken }),
                   });
                 } else {
                   redeliverWhenEnded(caller, rewake);
                 }
               },
               start: () => {
-                void continueNode(node, prompt, []);
+                void continueNode(node, prompt, [], false, results?.taken);
               },
             });
             return true;

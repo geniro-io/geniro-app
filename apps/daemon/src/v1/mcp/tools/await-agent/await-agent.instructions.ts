@@ -6,7 +6,8 @@ import {
 /** What a model reads about `await_agent`. */
 export function awaitAgentInstructions(): string {
   return (
-    'Collect the result envelope of one of YOUR earlier async call_agent calls (or of a sync call that paused on a question). ' +
+    'Collect, inside your running turn, the result envelope of one of YOUR earlier async call_agent calls (or of a sync call that paused on a question). ' +
+    'A call that finishes after your turn has ended needs none of this: the message that starts you again carries its result, and only one that says it was cut is read whole here. ' +
     'Blocks until that callee finishes or the wait\'s window (timeout_ms) ends — or returns early with a {"status":"question"} envelope when that callee, or ANY other callee of yours, pauses to ask; ' +
     'check the envelope\'s call_id: when it names a different call, "still_running" names the call you were waiting on. ' +
     'Every call stays collectable after you answer via answer_agent. ' +
@@ -22,6 +23,6 @@ export function awaitAgentInstructions(): string {
     'with its call_id, leaving the rest collectable; call it again to get the next one. Prefer this over waiting on one call while others run. ' +
     `${CALL_RESULT_PAGES} ` +
     `${CALL_RESULT_ACTIONS} ` +
-    'Do not sit in await_agent while you have other work to do: an open call notifies you by starting a new turn when it finishes or asks, so it is fine to end your turn and collect then.'
+    'Do not sit in await_agent while you have other work to do: an open call starts a new turn of yours, with its result or its question, when it finishes or asks, so it is fine to end your turn.'
   );
 }

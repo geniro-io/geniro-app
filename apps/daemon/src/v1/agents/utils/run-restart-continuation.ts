@@ -262,8 +262,8 @@ export function restartContinuationPrompt(
       .join(', ');
     parts.push(
       calls.length === 1
-        ? `Still open: ${named} continues; collect it with await_agent(${calls[0]!.callId}).`
-        : `Still open: ${named} continue; collect them with await_agent.`,
+        ? `Still open: ${named} continues; its result comes to you when it finishes.`
+        : `Still open: ${named} continue; each result comes to you when that call finishes.`,
     );
   }
   if (failedCalls.length > 0) {

@@ -1144,6 +1144,7 @@ export function Menu({
                         const row = event.currentTarget;
                         hover.enterRow(
                           pointOf(event),
+                          row,
                           item.value,
                           submenuFor,
                           () => hoverRow(index, item, row),
@@ -1152,6 +1153,7 @@ export function Menu({
                       onMouseLeave={(event) =>
                         hover.leaveRow(
                           event.nativeEvent,
+                          event.currentTarget,
                           item.value,
                           submenuFor,
                           document.getElementById(submenuPanelId),

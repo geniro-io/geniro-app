@@ -81,7 +81,7 @@ export function LibraryCard({
         )}
         <div
           data-slot="library-card-line"
-          className="flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:text-[15px] max-sm:leading-[20px]">
+          className="flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:text-[15px] max-sm:leading-[1.45]">
           {line}
         </div>
       </div>
@@ -96,7 +96,7 @@ export function LibraryCardName({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <h3 className="m-0 min-w-0 truncate text-[14px] leading-[20px] font-semibold max-sm:text-[16px] max-sm:leading-[22px]">
+    <h3 className="m-0 min-w-0 truncate text-[14px] leading-[20px] font-semibold max-sm:text-[16px] max-sm:leading-[1.45]">
       {children}
     </h3>
   );

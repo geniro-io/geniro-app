@@ -1354,7 +1354,7 @@ export const STAND_STUB_PROMPTS = {
   chatter: 'stand:chatter',
   /** A team lead like `teamLead` whose builder and reviewer both play `chatter`: two members streaming live text at once. No other prompt may be part of it: the stub takes the first prompt a message contains. */
   chatterTeamLead: 'stand:busy-team-lead',
-  /** A team lead that calls the builder alone with `backgroundTeamMember`, ends its turn, and collects the call with `await_agent` when woken. */
+  /** A team lead that calls the builder alone with `backgroundTeamMember`, ends its turn, and notes the report its wake carries. */
   backgroundTeamLead: 'stand:background-team-lead',
   /** A member that starts one background command and ends its turn; once the release file exists the command ends and the member works on by itself until the resume file exists beside it, then reports. */
   backgroundTeamMember: 'stand:background-team-member',
@@ -1690,12 +1690,11 @@ const inOrder = (handle) => {
   let chain = Promise.resolve();
   return (message) => { chain = chain.then(() => handle(message)); };
 };
-const collectOnWake = (server, tools) => inOrder(async (message) => {
+const sayOnWake = (text) => (server, tools) => (message) => {
   send(initLine(tools));
   send(replayLine(message));
-  await useGeniroTools(server, null, [{ name: 'await_agent', input: { timeout_ms: 1000 } }]);
-  say('Noted the report.');
-});
+  say(text);
+};
 const relayOnWake = (server, tools) => inOrder(async (message) => {
   send(initLine(tools));
   const asked = textOf(message).match(/question in (call-\\d+)/);
@@ -1739,7 +1738,7 @@ const stateCall = (state) => {
   return { agent: 'builder', prompt: PROMPTS[member], title: title, task: title + '.' };
 };
 const builderLeadTurn = (state) => leadTurn({ calls: [stateCall(state)], intro: 'Handing it to the builder.', outro: 'The builder is on it; its report comes back here.' });
-const backgroundTeamLeadTurn = leadTurn({ calls: [stateCall('command')], intro: 'Handing the recording to the builder.', outro: 'The builder is recording; its report comes back here.', toolNames: ['call_agent', 'await_agent'], onWake: collectOnWake });
+const backgroundTeamLeadTurn = leadTurn({ calls: [stateCall('command')], intro: 'Handing the recording to the builder.', outro: 'The builder is recording; its report comes back here.', onWake: sayOnWake('Noted the report.') });
 const teamStatesTurn = (message) => {
   const words = (textOf(message).split(PROMPTS.teamStates)[1] || '').split('\\n')[0].split(' ').filter(Boolean);
   const states = words.filter((word) => word !== '--await');
@@ -1755,7 +1754,7 @@ const teamStatesTurn = (message) => {
   return leadTurn({ calls: states.map(stateCall), intro: 'Putting the team into those states.', outro: waits ? 'Every call is in.' : 'Every call is out.', toolNames: ['call_agent', 'await_agent', 'answer_agent'], waits: waits, onWake: relayOnWake })();
 };
 const REVIEW_CALL = { ...TEAM_CALLS[1], prompt: PROMPTS.teamMember };
-const callingMemberTurn = leadTurn({ calls: [REVIEW_CALL], intro: 'Asking the reviewer.', outro: 'Waiting for the reviewer.', onWake: (server, tools) => (message) => { send(initLine(tools)); send(replayLine(message)); say('Done: the review is in.'); } });
+const callingMemberTurn = leadTurn({ calls: [REVIEW_CALL], intro: 'Asking the reviewer.', outro: 'Waiting for the reviewer.', onWake: sayOnWake('Done: the review is in.') });
 const awaitingMemberTurn = leadTurn({ calls: [REVIEW_CALL], intro: 'Asking the reviewer and waiting.', outro: 'Done: the review is in.', toolNames: ['call_agent', 'await_agent'], waits: true });
 const askingMemberTurn = () => {
   const turn = holdingMessages(['AskUserQuestion']);

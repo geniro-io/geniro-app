@@ -1436,6 +1436,19 @@ function completeTurn(turn: FakeTurn, finalText: string): void {
   turn.finish();
 }
 
+function hitLimit(turn: FakeTurn): void {
+  turn.emit({
+    type: 'error',
+    message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+  });
+  turn.finish();
+}
+
+const FIRST_PAGE = { artifact_id: 'first-page', title: 'Evidence', version: 1 };
+
+/** Over a third of what one wake may carry, so two results that repeat it do not both fit. */
+const SHARED_WORDS = 'the same words '.repeat(800);
+
 let dir: string;
 
 beforeAll(() => {
@@ -3584,6 +3597,35 @@ describe('TeamExecutorService', () => {
 
     expect(claude.starts).toHaveLength(2);
     expect(claude.starts[1]!.input.prompt).toBe('the callee result is ready');
+  });
+
+  it('sends no results into a turn that took the conversation first, and has it told in short', async () => {
+    const { service, claude, callBroker } = setup();
+    const register = vi.spyOn(callBroker, 'registerRun');
+    await service.startRun({
+      slug: 'calls',
+      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const results = {
+      text: Promise.resolve('REPORT ONE'),
+      carried: new Set<string>(),
+      taken: vi.fn(() => true),
+      returned: vi.fn(),
+      busy: vi.fn(),
+    };
+    register.mock.calls.at(-1)![1].wakeNode('a', 'call-1 is done', results);
+    await drain();
+    expect(results.busy).toHaveBeenCalledTimes(1);
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    expect(claude.starts).toHaveLength(1);
+    expect(results.taken).not.toHaveBeenCalled();
+    expect(results.returned).not.toHaveBeenCalled();
   });
 
   it('forgets a tell the turn took, so its end delivers nothing again', async () => {
@@ -12023,18 +12065,121 @@ describe('TeamExecutorService — agent calls', () => {
     expect(JSON.parse(String(notice?.payload))).toMatchObject({
       wake: [{ callId: 'call-1', reason: 'finished' }],
     });
-    const told = JSON.stringify(woken[0]!.input);
-    expect(told).toContain('await_agent');
-    expect(told).toContain('call-1');
+    expect(woken[0]!.input.prompt).toContain('"text":"the work, done"');
     // The run waits for that turn rather than closing under it.
     expect(runDao.runs.get(run.id)?.status).toBe('running');
-    const collected = await callBroker.awaitAgent(run.id, 'orch', {
-      call_id: 'call-1',
-    });
-    expect(collected.status).toBe('ok');
+    const collected = () =>
+      itemDao.items.filter((row) => row.kind === 'await_collected');
+    expect(collected()).toEqual([]);
+    // Words of work the kept process was still ending are no proof of it.
+    woken[0]!.emit({ type: 'text', text: 'The build is over too.' });
+    await drain();
+    expect(collected()).toEqual([]);
+    woken[0]!.input.onPromptTaken!();
+    await drain();
+    expect(collected()).toHaveLength(1);
+    expect(
+      await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'already_collected' });
     completeTurn(woken[0]!, 'reported back');
     await drain();
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    expect(claude.starts).toHaveLength(3);
+    expect(collected()).toHaveLength(1);
+  });
+
+  it('hands a result over again when the turn woken with it dies before its first word', async () => {
+    const { service, claude, callBroker, itemDao, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'do the work',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'I will report back');
+    completeTurn(claude.starts[1]!, 'the work, done');
+    await drain();
+    const woken = claude.starts[2]!;
+    expect(woken.input.prompt).toContain('"text":"the work, done"');
+
+    woken.emit({ type: 'error', message: 'the process died' });
+    woken.finish();
+    await drain();
+
+    expect(
+      itemDao.items.filter((row) => row.kind === 'await_collected'),
+    ).toEqual([]);
+    // geniro starts it again by itself, once…
+    expect(claude.starts).toHaveLength(4);
+    expect(claude.starts[3]!.input.prompt).toContain('"text":"the work, done"');
+    claude.starts[3]!.emit({ type: 'error', message: 'the process died' });
+    claude.starts[3]!.finish();
+    await drain();
+    expect(claude.starts).toHaveLength(4);
+    expect(runDao.runs.get(run.id)?.status).toBe('failed');
+
+    // …and then as soon as a turn of that agent has completed.
+    await service.sendMessage(run.id, 'carry on');
+    await drain();
+    completeTurn(claude.starts[4]!, 'carrying on');
+    await drain();
+    expect(claude.starts).toHaveLength(6);
+    expect(claude.starts[5]!.input.prompt).toContain('"text":"the work, done"');
+    completeTurn(claude.starts[5]!, 'read it');
+    await drain();
+    expect(claude.starts).toHaveLength(6);
+    expect(
+      await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'already_collected' });
+  });
+
+  it('takes the ending of work the CLI was still at for no sign that it read the result', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'do the work',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'I will report back');
+    completeTurn(claude.starts[1]!, 'the work, done');
+    await drain();
+    const collected = () =>
+      itemDao.items.filter((row) => row.kind === 'await_collected');
+
+    claude.starts[2]!.emit({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: 'the older work is over',
+      answeredByContinuation: true,
+    });
+    claude.starts[2]!.finish();
+    await drain();
+    expect(collected()).toEqual([]);
+    expect(claude.starts).toHaveLength(4);
+    expect(claude.starts[3]!.input.prompt).toContain('"text":"the work, done"');
+
+    completeTurn(claude.starts[3]!, 'read it');
+    await drain();
+    expect(collected()).toHaveLength(1);
+    expect(claude.starts).toHaveLength(4);
   });
 
   it('run cancel fans to in-flight callee sub-turns', async () => {
@@ -13145,6 +13290,153 @@ describe('TeamExecutorService — agent calls', () => {
       return { ...harness, run, eng, res: claude.starts[2]! };
     }
 
+    it.each([
+      ['before', false],
+      ['after', true],
+    ])(
+      'hands the next pool member every result once, the earlier wake’s and the one a limit met %s it was read',
+      async (_when, read) => {
+        const { claude, cursor, callBroker, run, eng, res } =
+          await engineerDelegating(true);
+        completeTurn(eng, 'Research is still running.');
+        await drain();
+        completeTurn(res, 'Use the red theme.');
+        await drain();
+        const first = claude.starts[3]!;
+        first.input.onPromptTaken!();
+        await callBroker.callAgent(run.id, engIn, {
+          title: 'fonts',
+          agent: 'res',
+          message: 'now the fonts',
+          mode: 'async',
+        });
+        await drain();
+        completeTurn(first, 'Asked for the fonts too.');
+        await drain();
+        completeTurn(claude.starts[4]!, 'Use the serif font.');
+        await drain();
+        const second = claude.starts[5]!;
+        expect(second.input.prompt).not.toContain('Use the red theme.');
+        if (read) {
+          second.input.onPromptTaken!();
+          await drain();
+        }
+        second.emit({
+          type: 'error',
+          message:
+            "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        });
+        second.finish();
+        await drain();
+
+        expect(cursor.starts).toHaveLength(1);
+        for (const report of ['Use the serif font.', 'Use the red theme.']) {
+          expect(cursor.starts[0]!.input.prompt.split(report)).toHaveLength(2);
+        }
+        completeTurn(cursor.starts[0]!, 'Built it.');
+        await drain();
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      },
+    );
+
+    it('leaves a result its callee was only told of out of the next pool member’s history, and hands it over once', async () => {
+      const { claude, cursor, eng, res } = await engineerDelegating(true);
+      completeTurn(res, 'Use the red theme.');
+      await drain();
+      eng.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      eng.finish();
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(cursor.starts[0]!.input.prompt).not.toContain(
+        'Use the red theme.',
+      );
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 's-cursor' });
+      completeTurn(cursor.starts[0]!, 'Research asked for.');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      expect(
+        cursor.starts[1]!.input.prompt.split('Use the red theme.'),
+      ).toHaveLength(2);
+      completeTurn(cursor.starts[1]!, 'Built it.');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
+    it('keeps an earlier result, page included, in the next pool member’s history when the report its callee was woken with quotes it', async () => {
+      const { claude, cursor, callBroker, sessions, run, eng, res } =
+        await engineerDelegating(true);
+      // The researcher's own process must outlive its answer on a small machine too.
+      sessions.setLimit(4);
+      callBroker.notePublishedArtifact(run.id, 'call-2', FIRST_PAGE);
+      completeTurn(eng, 'Research is still running.');
+      await drain();
+      completeTurn(res, 'Use the red theme.');
+      await drain();
+      const first = claude.starts[3]!;
+      first.input.onPromptTaken!();
+      await callBroker.callAgent(run.id, engIn, {
+        title: 'fonts',
+        agent: 'res',
+        message: 'now the fonts',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(first, 'Asked for the fonts too.');
+      await drain();
+      res.emitOffTurn({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: 'end_turn',
+        finalText: 'Confirmed: Use the red theme.',
+      });
+      await drain();
+      completeTurn(claude.starts[4]!, 'Use the serif font.');
+      await drain();
+      const second = claude.starts[5]!;
+      expect(second.input.prompt).toContain('Confirmed: Use the red theme.');
+      expect(second.input.prompt).not.toContain(FIRST_PAGE.artifact_id);
+      second.input.onPromptTaken!();
+      hitLimit(second);
+      await drain();
+
+      const prompt = cursor.starts[0]!.input.prompt;
+      expect(prompt.split('Confirmed: Use the red theme.')).toHaveLength(2);
+      expect(prompt).toContain(FIRST_PAGE.artifact_id);
+    });
+
+    it('keeps a result its callee’s wake only named in the next pool member’s history', async () => {
+      const { claude, cursor, callBroker, run, eng, res } =
+        await engineerDelegating(true);
+      await callBroker.callAgent(run.id, engIn, {
+        title: 'fonts',
+        agent: 'res',
+        message: 'now the fonts',
+        mode: 'async',
+      });
+      await drain();
+      callBroker.notePublishedArtifact(run.id, 'call-3', FIRST_PAGE);
+      completeTurn(res, `${SHARED_WORDS} ${'x'.repeat(12_000)}`);
+      completeTurn(claude.starts[3]!, SHARED_WORDS);
+      await drain();
+      completeTurn(eng, 'Both are out.');
+      await drain();
+      const wake = claude.starts[4]!;
+      expect(wake.input.prompt).toContain('await_agent(call_id: "call-3")');
+      wake.input.onPromptTaken!();
+      await callBroker.awaitAgent(run.id, engIn, { call_id: 'call-3' });
+      hitLimit(wake);
+      await drain();
+
+      expect(cursor.starts[0]!.input.prompt).toContain(FIRST_PAGE.artifact_id);
+    });
+
     it('hands a held call to its next pool member when its wake hits a usage limit', async () => {
       const { claude, cursor, callBroker, run, eng, res } =
         await engineerDelegating(true);
@@ -13164,14 +13456,13 @@ describe('TeamExecutorService — agent calls', () => {
       expect(cursor.starts[0]!.input.resumeSessionId ?? null).toBeNull();
       expect(cursor.starts[0]!.input.prompt).toContain('build feature A');
       expect(cursor.starts[0]!.input.prompt).toContain(
-        'await_agent(call_id: "call-2")',
+        '"text":"Use the red theme."',
       );
+      cursor.starts[0]!.emit({ type: 'text', text: 'Reading it.' });
+      await drain();
       await expect(
         callBroker.awaitAgent(run.id, engIn, { call_id: 'call-2' }),
-      ).resolves.toMatchObject({
-        status: 'ok',
-        result: { text: 'Use the red theme.' },
-      });
+      ).resolves.toMatchObject({ status: 'already_collected' });
       completeTurn(cursor.starts[0]!, 'Built it.');
       await drain();
       await expect(
@@ -13462,13 +13753,11 @@ describe('TeamExecutorService — agent calls', () => {
       expect(resumed.input.mcpEndpoint?.url).toMatch(/\/eng\/call-1$/);
       expect(resumed.input.resumeSessionId).toBe('s-eng');
       expect(claude.sessionsOpened).toBe(processes);
-      expect(resumed.input.prompt).toContain('await_agent(call_id: "call-2")');
-      expect(resumed.input.prompt).toContain(
-        "still answering your caller's call",
+      expect(resumed.input.prompt).toContain('"text":"RESEARCH RESULT"');
+      // The rule for this turn's answer is still said last.
+      expect(resumed.input.prompt).toMatch(
+        /<\/call-result-\w+>\n\n\[geniro\] You are still answering your caller's call/,
       );
-      expect(
-        await callBroker.awaitAgent(run.id, engIn, { call_id: 'call-2' }),
-      ).toMatchObject({ status: 'ok', result: { text: 'RESEARCH RESULT' } });
 
       completeTurn(resumed, 'REPORT WITH RESEARCH');
       await drain();
@@ -14992,6 +15281,166 @@ describe('TeamExecutorService — agent calls', () => {
       ),
     };
 
+    it.each([
+      ['unread', false],
+      ['after reading it', true],
+    ])(
+      'hands a lead’s next pool member the result once when its wake met a limit %s',
+      async (_when, read) => {
+        const { service, claude, cursor, callBroker } = setup();
+        const run = await service.startRun({
+          slug: 'root-pool',
+          team: ROOT_POOL_WF,
+          cwd: dir,
+          prompt: 'build it',
+        });
+        await drain();
+        await callBroker.callAgent(run.id, 'orch', {
+          title: 'review',
+          agent: 'helper',
+          message: 'review app.ts',
+          mode: 'async',
+        });
+        await drain();
+        completeTurn(claude.starts[0]!, 'waiting');
+        completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
+        await drain();
+        if (read) {
+          claude.starts[2]!.input.onPromptTaken!();
+          await drain();
+        }
+        claude.starts[2]!.emit({
+          type: 'error',
+          message:
+            "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        });
+        claude.starts[2]!.finish();
+        await drain();
+
+        expect(cursor.starts).toHaveLength(1);
+        expect(
+          cursor.starts[0]!.input.prompt.split('REVIEW-PASSED'),
+        ).toHaveLength(2);
+        completeTurn(cursor.starts[0]!, 'read');
+        await drain();
+        expect(cursor.starts).toHaveLength(1);
+      },
+    );
+
+    it('leaves a result a lead was only told of out of its next pool member’s history, and hands it over once', async () => {
+      const { service, claude, cursor, callBroker } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'build it',
+      });
+      await drain();
+      await callBroker.callAgent(run.id, 'orch', {
+        title: 'review',
+        agent: 'helper',
+        message: 'review app.ts',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
+      await drain();
+      claude.starts[0]!.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      claude.starts[0]!.finish();
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(cursor.starts[0]!.input.prompt).not.toContain('REVIEW-PASSED');
+      completeTurn(cursor.starts[0]!, 'waiting');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      expect(
+        cursor.starts[1]!.input.prompt.split('REVIEW-PASSED'),
+      ).toHaveLength(2);
+      completeTurn(cursor.starts[1]!, 'done');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+    });
+
+    it('keeps an earlier result, page included, in a lead’s next pool member’s history when the report it was woken with quotes it', async () => {
+      const { service, claude, cursor, callBroker } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'build it',
+      });
+      await drain();
+      await callBroker.callAgent(run.id, 'orch', {
+        title: 'review',
+        agent: 'helper',
+        message: 'review app.ts',
+        mode: 'async',
+      });
+      await drain();
+      callBroker.notePublishedArtifact(run.id, 'call-1', FIRST_PAGE);
+      completeTurn(claude.starts[0]!, 'waiting');
+      completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
+      await drain();
+      claude.starts[2]!.input.onPromptTaken!();
+      completeTurn(claude.starts[2]!, 'read');
+      await drain();
+      claude.starts[1]!.emitOffTurn({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: 'end_turn',
+        finalText: 'Confirmed: REVIEW-PASSED',
+      });
+      await drain();
+      const second = claude.starts[3]!;
+      expect(second.input.prompt).toContain('Confirmed: REVIEW-PASSED');
+      expect(second.input.prompt).not.toContain(FIRST_PAGE.artifact_id);
+      second.input.onPromptTaken!();
+      hitLimit(second);
+      await drain();
+
+      const prompt = cursor.starts[0]!.input.prompt;
+      expect(prompt.split('Confirmed: REVIEW-PASSED')).toHaveLength(2);
+      expect(prompt).toContain(FIRST_PAGE.artifact_id);
+    });
+
+    it('keeps a result a lead’s wake only named in its next pool member’s history', async () => {
+      const { service, claude, cursor, callBroker } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'build it',
+      });
+      await drain();
+      for (const title of ['review', 'tests']) {
+        await callBroker.callAgent(run.id, 'orch', {
+          title,
+          agent: 'helper',
+          message: title,
+          mode: 'async',
+        });
+        await drain();
+      }
+      callBroker.notePublishedArtifact(run.id, 'call-2', FIRST_PAGE);
+      completeTurn(claude.starts[1]!, `${SHARED_WORDS} ${'x'.repeat(12_000)}`);
+      completeTurn(claude.starts[2]!, SHARED_WORDS);
+      await drain();
+      completeTurn(claude.starts[0]!, 'waiting');
+      await drain();
+      const wake = claude.starts[3]!;
+      expect(wake.input.prompt).toContain('await_agent(call_id: "call-2")');
+      wake.input.onPromptTaken!();
+      await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-2' });
+      hitLimit(wake);
+      await drain();
+
+      expect(cursor.starts[0]!.input.prompt).toContain(FIRST_PAGE.artifact_id);
+    });
+
     it('hands a trigger-fed root to its backup after a limit, keeping its calls and transcript', async () => {
       const { service, claude, cursor, callBroker, itemDao, nodeDao, runDao } =
         setup();
@@ -15063,7 +15512,8 @@ describe('TeamExecutorService — agent calls', () => {
       expect(cursor.starts[1]!.input.prompt).toContain('call-1');
       expect(
         await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
-      ).toMatchObject({ status: 'ok', result: { text: 'review passed' } });
+      ).toMatchObject({ status: 'pending', call_id: 'call-1' });
+      expect(cursor.starts[1]!.input.prompt).toContain('review passed');
       completeTurn(cursor.starts[1]!, 'done');
       await drain();
       expect(runDao.runs.get(run.id)?.status).toBe('completed');
@@ -22317,6 +22767,11 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       woken.emit({ type: 'error', message: "You've hit your usage limit" });
       woken.finish();
       await drain();
+      const again = ctx.claude.starts.at(-1)!;
+      expect(again).not.toBe(woken);
+      again.emit({ type: 'error', message: "You've hit your usage limit" });
+      again.finish();
+      await drain();
 
       expect(ctx.runDao.runs.get(run.id)?.status).toBe('failed');
     });
@@ -22368,9 +22823,12 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     await drain();
     const woken = ctx.claude.starts.slice(2);
     expect(woken).toHaveLength(1);
-    woken[0]!.emit({ type: 'error', message: 'the CLI died' });
-    woken[0]!.finish();
-    await drain();
+    for (const at of [2, 3]) {
+      ctx.claude.starts[at]!.emit({ type: 'error', message: 'the CLI died' });
+      ctx.claude.starts[at]!.finish();
+      await drain();
+    }
+    expect(ctx.claude.starts).toHaveLength(4);
 
     expect(ctx.runDao.runs.get(run.id)?.status).toBe('failed');
     expect(closingRows(ctx, run.id)).toEqual(['team_completed', 'team_failed']);
@@ -22776,6 +23234,183 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       return cutOffAt(ctx, run, 'call-2', false, 'quit');
     }
 
+    describe('with a finished call’s report its caller has not read', () => {
+      type Ctx = ReturnType<typeof setup>;
+
+      /** A lead woken with call-1's result: its wake turn runs and has read nothing yet. */
+      async function wokenLead(
+        report = 'FIRST-REPORT',
+      ): Promise<{ ctx: Ctx; runId: string }> {
+        const ctx = setup();
+        const run = await ctx.service.startRun({
+          slug: 'bg',
+          team: CALL_TEAM,
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        await ctx.callBroker.callAgent(run.id, 'a', {
+          title: 'work',
+          agent: 'callee',
+          message: 'build it',
+          mode: 'async',
+        });
+        await drain();
+        ctx.claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-lead' });
+        completeTurn(ctx.claude.starts[0]!, 'waiting');
+        completeTurn(ctx.claude.starts[1]!, report);
+        await drain();
+        expect(ctx.claude.starts).toHaveLength(3);
+        return { ctx, runId: run.id };
+      }
+
+      async function quit(ctx: Ctx): Promise<void> {
+        stopCause.peek.mockReturnValueOnce('quit');
+        ctx.service.beforeApplicationShutdown();
+        await ctx.registry.onApplicationShutdown();
+        await drain();
+      }
+
+      /** The next daemon on the same rows: the boot reconcile, then the drain after listen. */
+      async function bootAgain(
+        before: Ctx,
+        runId: string,
+        cause: InterruptCause = 'quit',
+      ): Promise<Ctx> {
+        const next = setup();
+        next.itemDao.items = [...before.itemDao.items];
+        next.runDao.runs.set(runId, before.runDao.runs.get(runId)!);
+        for (const [key, row] of before.nodeDao.rows) {
+          next.nodeDao.rows.set(key, row);
+        }
+        await next.service.reconcileOrphanedRuns(cause);
+        const record = readRestartContinuation(
+          next.runDao.runs.get(runId)!.restartContinuation,
+        );
+        if (record !== null) {
+          expect(record.held).toBe(cause === 'crash');
+          await next.service.continueAfterRestart(runId, record);
+          await drain();
+        }
+        return next;
+      }
+
+      /** Complete every turn of the lead's as it opens; the prompts it read. */
+      async function readAll({ claude }: Ctx): Promise<string[]> {
+        const prompts: string[] = [];
+        while (prompts.length < claude.starts.length) {
+          const turn = claude.starts[prompts.length]!;
+          prompts.push(turn.input.prompt);
+          expect(prompts.length).toBeLessThan(6);
+          completeTurn(turn, 'read');
+          await drain();
+        }
+        return prompts;
+      }
+
+      const times = (prompts: readonly string[], text: string): number =>
+        prompts.join('\n').split(text).length - 1;
+
+      it('delivers it by itself after a quit cut off the turn that was to read it', async () => {
+        const { ctx, runId } = await wokenLead();
+        await quit(ctx);
+
+        const next = await bootAgain(ctx, runId);
+        const prompts = await readAll(next);
+        expect(prompts).toHaveLength(1);
+        expect(times(prompts, 'FIRST-REPORT')).toBe(1);
+        expect(next.runDao.runs.get(runId)?.status).toBe('completed');
+      });
+
+      it.each(['quit', 'self-update', 'crash'] as const)(
+        'delivers it by itself after a %s before the turn that was to read it began',
+        async (cause) => {
+          const { ctx, runId } = await wokenLead();
+          const { seq } = ctx.itemDao.items.find(
+            (row) => row.runId === runId && row.kind === 'call_result',
+          )!;
+          ctx.itemDao.items = ctx.itemDao.items.filter(
+            (row) => row.runId !== runId || row.seq <= seq,
+          );
+
+          const next = await bootAgain(ctx, runId, cause);
+          const prompts = await readAll(next);
+          expect(prompts).toHaveLength(1);
+          expect(times(prompts, 'FIRST-REPORT')).toBe(1);
+          expect(next.runDao.runs.get(runId)?.status).toBe('completed');
+        },
+      );
+
+      it.each([
+        ['a quit cut off the turn that was to read it', false],
+        ['a crash right after the row that ends its work', true],
+      ])(
+        'delivers only the later report, by itself, after %s',
+        async (_when, crashes) => {
+          const { ctx, runId } = await wokenLead();
+          completeTurn(ctx.claude.starts[2]!, 'read');
+          await drain();
+          ctx.claude.starts[1]!.emitOffTurn({
+            type: 'turn_complete',
+            usage: null,
+            stopReason: 'end_turn',
+            finalText: 'LATER-REPORT',
+          });
+          await drain();
+          expect(ctx.claude.starts).toHaveLength(4);
+          if (crashes) {
+            const { seq } = ctx.itemDao.items.findLast(
+              (row) =>
+                row.memberId === 'callee' && row.kind === 'turn_complete',
+            )!;
+            ctx.itemDao.items = ctx.itemDao.items.filter(
+              (row) => row.seq <= seq,
+            );
+          } else {
+            await quit(ctx);
+          }
+
+          const prompts = await readAll(
+            await bootAgain(ctx, runId, crashes ? 'crash' : 'quit'),
+          );
+          expect(prompts).toHaveLength(1);
+          expect(times(prompts, 'LATER-REPORT')).toBe(1);
+          expect(times(prompts, 'FIRST-REPORT')).toBe(0);
+        },
+      );
+
+      it('delivers nothing again when the turn had read it before the quit', async () => {
+        const { ctx, runId } = await wokenLead();
+        ctx.claude.starts[2]!.input.onPromptTaken!();
+        await drain();
+        await quit(ctx);
+
+        expect((await bootAgain(ctx, runId)).claude.starts).toEqual([]);
+      });
+
+      it.each(['Stop, then Quit', 'Quit, then Stop', 'Stop once Quit began'])(
+        'starts nothing after %s',
+        async (order) => {
+          const { ctx, runId } = await wokenLead();
+          if (order === 'Stop, then Quit') {
+            await ctx.service.cancel(runId);
+            await quit(ctx);
+          } else if (order === 'Quit, then Stop') {
+            await quit(ctx);
+            await ctx.service.cancel(runId);
+          } else {
+            ctx.service.beforeApplicationShutdown();
+            await ctx.service.cancel(runId);
+            await ctx.registry.onApplicationShutdown();
+          }
+          await drain();
+
+          expect(ctx.runDao.runs.get(runId)?.status).toBe('cancelled');
+          expect((await bootAgain(ctx, runId)).claude.starts).toEqual([]);
+        },
+      );
+    });
+
     it('resumes a cut-off call on a thread in its session with its brief given again when the session never saved it', async () => {
       const ctx = await cutOffOnThread();
       ctx.claude.briefLessSessions.add('sess-callee');
@@ -22830,7 +23465,9 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await drain();
 
       const fresh = ctx.claude.starts.slice(before);
-      const lead = fresh.find((t) => t.input.prompt.includes('collect it'));
+      const lead = fresh.find((t) =>
+        t.input.prompt.includes('Still open: call-1'),
+      );
       const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
       expect(lead!.input.prompt).toMatch(
         /^\[geniro\] The app was quit while you were working\. That stop was geniro's, not the user's: /,
@@ -23153,10 +23790,12 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await drain();
 
       const fresh = ctx.claude.starts.slice(before);
-      const lead = fresh.find((t) => t.input.prompt.includes('collect it'));
+      const lead = fresh.find((t) =>
+        t.input.prompt.includes('Still open: call-1'),
+      );
       const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
       expect(lead!.input.prompt).toMatch(
-        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; collect it with await_agent\(call-1\)\.\n\nYour earlier session could not be resumed after the restart/,
+        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; its result comes to you when it finishes\.\n\nYour earlier session could not be resumed after the restart/,
       );
       expect(callee!.input.resumeSessionId).toBe('sess-callee');
       const rows = ctx.itemDao.items.filter((i) => i.runId === ctx.run.id);
@@ -23284,9 +23923,9 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       expect(geniro).toHaveLength(1);
       expect(geniro[0]!.input.prompt).toContain('on this call');
       expect(geniro[0]!.input.resumeSessionId).toBe('sess-callee');
-      expect(fresh.some((t) => t.input.prompt.includes('collect it'))).toBe(
-        false,
-      );
+      expect(
+        fresh.some((t) => t.input.prompt.includes('Still open: call-1')),
+      ).toBe(false);
       completeTurn(geniro[0]!, 'all done');
       await drain();
     });
@@ -25387,7 +26026,7 @@ describe('TeamExecutorService — work still out when a process ends', () => {
       'cd web && pnpm dev:web',
     ]);
     expect(envelope.result.note).toBe(
-      "callee answered while 1 command(s) it started in the background were still running: `cd web && pnpm dev:web`. Its work may not be finished: they keep running after this result. When callee reports after they end, that report is delivered to you as a later result of this call, collected with await_agent(call_id: 'call-1'), and you are woken for it if your turn has ended. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').",
+      "callee answered while 1 command(s) it started in the background were still running: `cd web && pnpm dev:web`. Its work may not be finished: they keep running after this result. When callee reports after they end, that report is a later result of this call: you are started again with it if your turn has ended, and await_agent(call_id: 'call-1') collects it while you work. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').",
     );
   });
 

@@ -1978,11 +1978,30 @@ export type CallHoldRelease =
       kind: 'wake';
       prompt: string;
       note: string;
+      /** The finished calls' results, said after `prompt` — see {@link WakeResults}. */
+      results?: WakeResults;
       /** Woken by its monitors' output — counted against their own budget. */
       monitor?: true;
     }
   | { kind: 'settle' }
   | { kind: 'cancelled' };
+
+/**
+ * The finished calls' results a wake that STARTS a turn hands over, said after
+ * its prompt; until one of the three below runs, nothing else hands them over.
+ */
+export interface WakeResults {
+  /** A promise: a call wakes its caller as it settles, before its envelope is made. Never waits on the write chain, never rejects. */
+  text: Promise<string>;
+  /** The reports whose envelope the text holds in full, by id; known once it resolves. */
+  carried: ReadonlySet<string>;
+  /** The CLI took the message. False when the run is stopping, which leaves nothing taken. */
+  taken: () => boolean;
+  /** The wake ended untaken, before the turn end that drains the owner and so wakes it again. */
+  returned: () => void;
+  /** The conversation turned out to be working: it is told in short, and collects with `await_agent`. */
+  busy: () => void;
+}
 
 /** One pool member a call can run under: its 1-based number, resolved. */
 export interface CalleePoolAttempt {
@@ -3182,6 +3201,8 @@ export interface RunCallCapability {
       wake: boolean;
       folder?: string;
       trustedFolder?: string;
+      /** The finished calls' results, said after `message` — see {@link WakeResults}. */
+      results?: WakeResults;
     },
   ): Promise<CalleeTurnOutcome>;
   /**
@@ -3309,7 +3330,7 @@ export interface RunCallCapability {
    */
   resumeCallee?(
     callId: string,
-    release: { prompt: string; note: string },
+    release: { prompt: string; note: string; results?: WakeResults },
   ): boolean;
   /** A callee conversation's call is now held — output waiting for it can go. */
   callHeld?(caller: string): void;
@@ -3335,7 +3356,7 @@ export interface RunCallCapability {
    * the broker continues as a call instead (`CallBroker.startOwnerTurn`). The
    * broker then falls back to what it did before this existed.
    */
-  wakeNode(caller: string, prompt: string): boolean;
+  wakeNode(caller: string, prompt: string, results?: WakeResults): boolean;
   /**
    * Hand `prompt` to a caller's conversation that is WORKING, as a message
    * joining its running turn — for a callee, the turn of the call it is

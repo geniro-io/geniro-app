@@ -1444,10 +1444,15 @@ describe('cancelling a session turn', () => {
       };
 
       it('ends the turn on the continuation’s result — one ending, nothing routed around', async () => {
-        const { child, handle, events, betweenTurns } =
-          openAnsweredTurn(absorbing);
+        const onPromptTaken = vi.fn();
+        const { child, handle, events, betweenTurns } = openAnsweredTurn({
+          ...absorbing,
+          onPromptTaken,
+        });
 
+        expect(onPromptTaken).not.toHaveBeenCalled();
         line(child, { taken: PROMPT });
+        expect(onPromptTaken).toHaveBeenCalledTimes(1);
         line(child, {
           continuationDone: true,
           finalText: 'Nine runs started.',

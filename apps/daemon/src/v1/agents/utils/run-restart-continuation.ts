@@ -47,6 +47,9 @@ export function readRestartContinuation(
     failedCalls: asArray(record?.failedCalls).flatMap(readFailedCall),
     monitors: asArray(record?.monitors).flatMap(readMonitor),
     commands: asArray(record?.commands).flatMap(readCommand),
+    ...owedReportsOf(
+      asArray(record?.owedReports).flatMap((id) => asString(id) ?? []),
+    ),
   };
   return isEmptyContinuation(continuation) ? null : continuation;
 }
@@ -67,8 +70,15 @@ export function isEmptyContinuation(
     continuation.turns.length === 0 &&
     continuation.calls.length === 0 &&
     continuation.failedCalls.length === 0 &&
-    continuation.monitors.length === 0
+    continuation.monitors.length === 0 &&
+    (continuation.owedReports ?? []).length === 0
   );
+}
+
+function owedReportsOf(
+  memberIds: readonly string[],
+): Pick<RestartContinuation, 'owedReports'> {
+  return memberIds.length === 0 ? {} : { owedReports: [...new Set(memberIds)] };
 }
 
 /**
@@ -118,6 +128,10 @@ export function mergeRestartContinuations(
       ...older.commands.filter((command) => !added.has(commandKey(command))),
       ...newer.commands,
     ],
+    ...owedReportsOf([
+      ...(older.owedReports ?? []),
+      ...(newer.owedReports ?? []),
+    ]),
   };
 }
 
@@ -262,8 +276,8 @@ export function restartContinuationPrompt(
       .join(', ');
     parts.push(
       calls.length === 1
-        ? `Still open: ${named} continues; collect it with await_agent(${calls[0]!.callId}).`
-        : `Still open: ${named} continue; collect them with await_agent.`,
+        ? `Still open: ${named} continues; its result comes to you when it finishes.`
+        : `Still open: ${named} continue; each result comes to you when that call finishes.`,
     );
   }
   if (failedCalls.length > 0) {

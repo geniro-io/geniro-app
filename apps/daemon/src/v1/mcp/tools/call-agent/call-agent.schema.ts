@@ -39,7 +39,7 @@ export function callAgentSchema(): Record<string, unknown> {
           type: 'string',
           enum: [...CALL_MODES],
           description:
-            'async (preferred) returns a call_id at once — keep working or end your turn, you are notified when it finishes or asks, then collect it with await_agent; sync (the default when omitted) blocks until the result; fire_and_forget never returns a result.',
+            'async (preferred) returns a call_id at once — keep working or end your turn, and the result of a call that finishes after your turn has ended comes to you by itself; sync (the default when omitted) blocks until the result; fire_and_forget never returns a result.',
         },
         async: {
           type: 'boolean',

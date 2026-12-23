@@ -1,18 +1,18 @@
 import type {
   CallConversation,
   CallResultPayload,
-  CallSeedAsyncResult,
   CallSeedRecord,
   CallStartedPayload,
   KindRowsView,
   MessageDeliveryFailure,
   RunCallSeed,
 } from '../chat.types';
-import { asNumber, parseJsonColumn } from './json-util';
+import { asArray, asNumber, asRecord, parseJsonColumn } from './json-util';
 import { positive } from './positive-figure';
 
 /** One transcript row, as much of it as the fold reads. */
 export interface CallSeedRow {
+  id?: string;
   kind: string;
   payload: unknown;
   /** When the row was written — a `call_result`'s is when its call ended. */
@@ -20,9 +20,10 @@ export interface CallSeedRow {
 }
 
 /**
- * The rows {@link readCallSeed} folds: every call row, and the `system` rows
+ * The rows {@link readCallSeed} folds: every call row, the `system` rows
  * carrying the notices that acknowledge failed deliveries to their sender or
- * marking a call the daemon continued after a restart.
+ * marking a call the daemon continued after a restart, and the `turn_complete`
+ * rows keeping a later report.
  */
 export const CALL_RECORDS: KindRowsView = {
   name: 'call-records',
@@ -32,12 +33,22 @@ export const CALL_RECORDS: KindRowsView = {
     'call_answer',
     'await_collected',
     'system',
+    'turn_complete',
   ],
   keep: (row) =>
-    row.kind !== 'system' ||
-    row.payload.includes('"messageDeliveryNotices"') ||
-    row.payload.includes(`"${RESTART_CONTINUED_KEY}"`),
+    row.kind === 'turn_complete'
+      ? row.payload.includes(`"${LATER_REPORT_KEY}"`)
+      : row.kind !== 'system' ||
+        row.payload.includes('"messageDeliveryNotices"') ||
+        row.payload.includes(`"${RESTART_CONTINUED_KEY}"`),
 };
+
+/**
+ * The key of a callee's `turn_complete` row keeping the envelope its caller is
+ * owed for it: a report from after the call had returned. Never on the wire
+ * (`item-wire.ts`): the row's own message already carries the words.
+ */
+export const LATER_REPORT_KEY = 'laterReport';
 
 /**
  * The `system` payload key naming the call the daemon continued after an
@@ -135,8 +146,24 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
     }
     if (row.kind === 'await_collected') {
       const record = records.get(readString(delivery.callId) ?? '');
-      if (record?.asyncResult !== undefined) {
-        record.asyncResult = { collected: true };
+      if (record !== undefined) {
+        const { reports } = delivery;
+        record.collected = true;
+        record.reports = record.reports?.filter(
+          (report) =>
+            Array.isArray(reports) && !asArray(reports).includes(report.id),
+        );
+      }
+      continue;
+    }
+    if (row.kind === 'turn_complete') {
+      const record = records.get(readString(delivery.callId) ?? '');
+      const later = asRecord(delivery[LATER_REPORT_KEY]);
+      if (record !== undefined && later !== null) {
+        record.reports = [
+          ...(record.reports ?? []),
+          { id: row.id ?? '', payload: later },
+        ];
       }
       continue;
     }
@@ -222,19 +249,14 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
           }
         : {};
       const cache = cacheFactsOf(fields, row.createdAt);
-      const asyncResult: Pick<CallSeedRecord, 'asyncResult'> =
-        fields.mode === 'async'
-          ? {
-              asyncResult: {
-                collected: false,
-                payload: delivery,
-              } satisfies CallSeedAsyncResult,
-            }
+      const owed: Pick<CallSeedRecord, 'reports'> =
+        fields.mode === 'async' || fields.collectable === true
+          ? { reports: [{ id: callId, payload: delivery }] }
           : {};
       const existing = records.get(callId);
       if (existing) {
         existing.sessionId = sessionId;
-        Object.assign(existing, member, cache, asyncResult);
+        Object.assign(existing, member, cache, owed);
       } else {
         // A result whose start is missing (a transcript window, an older
         // build) is still a settled call — resumable when it says so.
@@ -247,7 +269,7 @@ export function readCallSeed(rows: readonly CallSeedRow[]): RunCallSeed {
           sessionId,
           ...member,
           ...cache,
-          ...asyncResult,
+          ...owed,
         });
       }
     }

@@ -24,15 +24,19 @@ import { member } from '../__tests__/team-builders';
 import type {
   CalleePoolPlan,
   CalleeTurnOutcome,
+  CallHoldRelease,
   RunCallCapability,
   TeamMember,
+  WakeResults,
 } from '../teams.types';
 import { poolMemberNode } from '../utils/agent-pool';
+import { CALL_SILENCE_MS } from '../utils/call-activity';
 import {
   PUBLISHED_ACTIONS_NOTE,
   PUBLISHED_PAGES_NOTE,
 } from '../utils/callee-text';
 import { callerKey } from '../utils/caller-key';
+import { WAKE_RESULTS_MAX_CHARS } from '../utils/wake-results';
 import { AWAIT_GAP_GRACE_MS, CallBroker } from './call-broker.service';
 import {
   POOL_COOLDOWN_FALLBACK_MS,
@@ -44,6 +48,32 @@ const alreadyCollected = (callId: string) => ({
   call_id: callId,
   can_receive_new: true,
 });
+
+const inMessage = (callId: string) => ({
+  status: 'pending',
+  call_id: callId,
+  agent: 'helper',
+  note: expect.stringContaining('comes to you in a message') as string,
+});
+
+/** What the executor does as a callee's own stretch ends on a report: keep it on the row that ends it, then hand it over. */
+function lateReport(
+  { broker, items = [] }: { broker: CallBroker; items?: RecordedItem[] },
+  callId: string,
+  text: string,
+): void {
+  const laterReport = broker.noteLateReport('run-1', callId, text);
+  if (laterReport !== null) {
+    const id = `row-${items.length}`;
+    items.push({
+      id,
+      memberId: 'helper',
+      kind: 'turn_complete',
+      payload: { callId, laterReport },
+    });
+    broker.deliverLateReport('run-1', callId, id, laterReport);
+  }
+}
 
 const HELPER: TeamMember = member('helper', {
   name: 'Helper',
@@ -73,6 +103,7 @@ function settledWith(
 }
 
 interface RecordedItem {
+  id?: string;
   memberId: string | null;
   kind: ItemKind;
   payload: Record<string, unknown>;
@@ -95,7 +126,7 @@ function harness(options?: {
   /** Instant turns record no resumable session (thread continuation off). */
   noSession?: boolean;
   /** Whether a caller can be woken; default: never (the pre-wake behaviour). */
-  wakeNode?: (memberId: string, prompt: string) => boolean;
+  wakeNode?: RunCallCapability['wakeNode'];
   /** Whether a working caller takes a message; default: never. */
   tellLiveNode?: RunCallCapability['tellLiveNode'];
   /** The agents a user's message goes to — `orch` unless named. */
@@ -144,6 +175,7 @@ function harness(options?: {
     pool?: CalleePoolPlan;
     folder?: string;
     trustedFolder?: string;
+    results?: WakeResults;
   }[];
   deferred: Deferred[];
   /** Call ids launched as WAKES, which skip the active-turn cap's queue. */
@@ -165,6 +197,7 @@ function harness(options?: {
     pool?: CalleePoolPlan;
     folder?: string;
     trustedFolder?: string;
+    results?: WakeResults;
   }[] = [];
   const deferred: Deferred[] = [];
   const wakes: string[] = [];
@@ -197,6 +230,7 @@ function harness(options?: {
         ...(launch.trustedFolder !== undefined
           ? { trustedFolder: launch.trustedFolder }
           : {}),
+        ...(launch.results !== undefined ? { results: launch.results } : {}),
       });
       if (mode === 'throw') {
         return Promise.reject(new Error('spawn exploded'));
@@ -2080,7 +2114,9 @@ describe('CallBroker — parked questions (M4)', () => {
     );
     expect(wakes).toHaveLength(1);
     expect(wakes[0]!.memberId).toBe('orch');
-    expect(wakes[0]!.prompt).toContain('await_agent(call_id: "call-1")');
+    expect(wakes[0]!.prompt).toContain(
+      'Helper has finished call-1. Read its result below',
+    );
     expect(items.find((item) => item.kind === 'system')?.payload).toMatchObject(
       {
         wake: [
@@ -2106,10 +2142,9 @@ describe('CallBroker — parked questions (M4)', () => {
       resetsAt: null,
       sessionId: null,
     });
-    const collected = await broker.awaitAgent('run-1', 'orch', {
-      call_id: 'call-1',
-    });
-    expect(collected.status).toBe('ok');
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toEqual(inMessage('call-1'));
   });
 
   it('tells a WORKING caller its async call finished, inside its running turn', async () => {
@@ -3430,6 +3465,26 @@ describe('CallBroker — what a call is really doing', () => {
         (row) => row.callId === 'call-1' && row.stalledCall === true,
       );
 
+    it('stays stalled through a message that opens a new turn, until the callee speaks', async () => {
+      const h = await workingByItself();
+      hold(h);
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      const state = () =>
+        h.broker.callActivities('run-1')?.get('call-1')?.state;
+      expect(state()).toBe('stalled');
+
+      expect(h.broker.messageHeldCall('run-1', 'call-1', 'Stuck?')).toBe(true);
+      h.broker.noteCalleeTurnStarted('run-1', 'call-1');
+      expect(state()).toBe('stalled');
+      const ended = () =>
+        stallRows(h.items).filter((row) => row.stalledCall === false);
+      expect(ended()).toEqual([]);
+
+      h.broker.noteCalleeActivity('run-1', 'call-1');
+      expect(state()).toBe('working');
+      expect(ended()).toEqual([{ callId: 'call-1', stalledCall: false }]);
+    });
+
     it('reads as working, then as stalled once silent for its window', async () => {
       const h = await workingByItself();
       hold(h);
@@ -3496,6 +3551,7 @@ describe('CallBroker — what a call is really doing', () => {
           h.deferred[1]!.resolve(limited);
           await vi.advanceTimersByTimeAsync(0);
           h.broker.noteCalleeTurnStarted('run-1', 'call-1');
+          h.broker.notePromptRead('run-1', callerKey('helper', 'call-1'));
           hold(h);
         },
       ],
@@ -4447,7 +4503,7 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
     await startAsync(broker);
     await flush();
     await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
-    broker.noteLateReport('run-1', 'call-1', 'all four runs finished');
+    lateReport({ broker }, 'call-1', 'all four runs finished');
 
     broker.registerRun('run-1', capability, readCallSeed(items));
 
@@ -4459,13 +4515,15 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
     });
   });
 
-  it('a restarted daemon hands over a result the earlier one left uncollected, once, and wakes its caller once to collect it', async () => {
+  it('a restarted daemon hands over a result the earlier one left uncollected, once, in the one wake of its caller', async () => {
     const before = harness();
     await startAsync(before.broker);
     await flush();
     const stored = before.items.find((item) => item.kind === 'call_result');
 
-    const wakeNode = vi.fn(() => true);
+    const wakeNode = vi.fn<NonNullable<RunCallCapability['wakeNode']>>(
+      () => true,
+    );
     const after = harness({ isNodeLive: () => false, wakeNode });
     const restarted = new CallBroker();
     restarted.registerRun(
@@ -4480,6 +4538,7 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
     expect(wakeNode.mock.calls[0]).toEqual([
       'orch',
       expect.stringContaining('call-1'),
+      expect.anything(),
     ]);
     expect(
       after.items.find((item) => item.kind === 'system')?.payload,
@@ -4488,10 +4547,14 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
         { callId: 'call-1', status: 'completed', result: 'done by helper' },
       ],
     });
-    expect(await restarted.awaitAgent('run-1', 'orch', {})).toEqual({
-      status: 'ok',
-      result: stored!.payload.result,
-    });
+    expect(await restarted.awaitAgent('run-1', 'orch', {})).toEqual(
+      inMessage('call-1'),
+    );
+    const results = wakeNode.mock.calls[0]![2]!;
+    expect(await results.text).toContain(
+      JSON.stringify({ status: 'ok', result: stored!.payload.result }),
+    );
+    results.taken();
     expect(
       await restarted.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
     ).toEqual(alreadyCollected('call-1'));
@@ -6213,6 +6276,7 @@ describe('CallBroker — waking a caller when a usage limit resets', () => {
     expect(wakeNode).toHaveBeenCalledExactlyOnceWith(
       'orch',
       expect.stringContaining('has reset'),
+      undefined,
     );
   });
 
@@ -8068,8 +8132,14 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
     await finishSubCall(h, 1, 'the research');
 
     expect(release()).toMatchObject({ kind: 'wake' });
-    const wake = release() as { kind: 'wake'; prompt: string; note: string };
-    expect(wake.prompt).toContain('await_agent(call_id: "call-2")');
+    const wake = release() as {
+      kind: 'wake';
+      prompt: string;
+      note: string;
+      results: WakeResults;
+    };
+    expect(wake.prompt).toContain('has finished call-2. Read its result below');
+    expect(await wake.results.text).toContain('"text":"the research"');
     // Said last, after anything added to the prompt before the turn starts.
     expect(wake.note).toContain("still answering your caller's call");
     // Continued inside call-1 — no "Picked back up" call made for the Manager.
@@ -8092,10 +8162,11 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
         timeout_ms: 10,
       }),
     ).toMatchObject({ status: 'pending', call_id: 'call-1' });
-    // The Engineer collects its research in the woken turn.
+    // The Engineer has its research once the woken turn speaks.
+    h.broker.notePromptRead('run-1', ENGINEER);
     expect(
       await h.broker.awaitAgent('run-1', ENGINEER, { call_id: 'call-2' }),
-    ).toMatchObject({ status: 'ok', result: { text: 'the research' } });
+    ).toEqual(alreadyCollected('call-2'));
   });
 
   it('tells a held callee, woken inside its call, how many team notes it has not read', async () => {
@@ -8709,6 +8780,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
       // The reset fires while the woken turn is still running: nothing holds
       // the call yet, and the Engineer is not reachable by a turn of its own.
       await vi.advanceTimersByTimeAsync(72 * 60_000);
+      h.broker.notePromptRead('run-1', ENGINEER);
       const hold = h.broker.holdCall('run-1', 'call-1');
 
       // The turn's end does not settle the call: the news is delivered inside it.
@@ -8936,6 +9008,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
       h.broker.noteCalleeSettling('run-1', 'call-2', settledWith());
       h.deferred[1]!.resolve(RATE_LIMITED);
       await settle();
+      h.broker.notePromptRead('run-1', ENGINEER);
       const held = released(h.broker.holdCall('run-1', 'call-1')!);
 
       h.broker.cancelResetWakes('run-1');
@@ -9119,6 +9192,47 @@ describe('CallBroker — a callee question asked through a tool call that alread
       calleeNodeId: 'helper',
       outcome: 'continues',
     });
+  });
+
+  it('wakes the caller with the answer of an asker that went on without one', async () => {
+    const wakes: (WakeResults | undefined)[] = [];
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode: (_caller, _prompt, results) => {
+        wakes.push(results);
+        return true;
+      },
+    });
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'work',
+      agent: 'helper',
+      message: 'build it',
+      mode: 'async',
+    });
+    h.broker.parkQuestion('run-1', 'call-1', {
+      question: 'Which branch?',
+      options: [],
+      payload: null,
+      deferred: true,
+    });
+    expect(wakes).toEqual([undefined]);
+    h.broker.drainCaller('run-1', 'orch');
+    expect(
+      h.items.find((item) => item.payload.orphanQuestion !== undefined)?.payload
+        .orphanQuestion,
+    ).toMatchObject({ outcome: 'continues' });
+
+    const outcome = settledWith({ finalText: 'built it on main' });
+    h.broker.noteCalleeSettling('run-1', 'call-1', outcome);
+    h.deferred[0]!.resolve(outcome);
+    await flush();
+
+    expect(wakes).toHaveLength(2);
+    expect(await wakes[1]!.text).toContain('built it on main');
+    expect(
+      h.items.find((item) => item.kind === 'call_result')!.payload,
+    ).not.toHaveProperty('told');
   });
 });
 
@@ -9796,7 +9910,7 @@ describe('CallBroker — pages published inside a call', () => {
     expect(result.commands_still_running).toBe(3);
     expect(result.running_commands).toEqual(['cd api && pnpm dev:api', cut]);
     expect(result.note).toBe(
-      `helper answered while 3 command(s) it started in the background were still running: \`cd api && pnpm dev:api\`; \`${cut}\`. Its work may not be finished: they keep running after this result. When helper reports after they end, that report is delivered to you as a later result of this call, collected with await_agent(call_id: 'call-1'), and you are woken for it if your turn has ended. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').`,
+      `helper answered while 3 command(s) it started in the background were still running: \`cd api && pnpm dev:api\`; \`${cut}\`. Its work may not be finished: they keep running after this result. When helper reports after they end, that report is a later result of this call: you are started again with it if your turn has ended, and await_agent(call_id: 'call-1') collects it while you work. It can be asked to stop them in its conversation (call_agent with thread: 'call-1').`,
     );
   });
 
@@ -10805,6 +10919,36 @@ describe('CallBroker — a callee started in a subfolder', () => {
     expect(resumed).toEqual({ resumed: true });
     expect(after.launches[0]!.folder).toBe(join('services', 'api'));
   });
+
+  it('says a call a restart cut off is no longer stalled', () => {
+    const before = harness({ launch: 'defer' });
+    void call(before, {});
+    const after = harness({ launch: 'defer' });
+    const restarted = new CallBroker();
+    restarted.registerRun(
+      'run-1',
+      after.capability,
+      readCallSeed(before.items),
+    );
+    restarted.resumeCall(
+      'run-1',
+      {
+        callId: 'call-1',
+        caller: 'orch',
+        calleeId: 'helper',
+        conversationId: 'call-1',
+        mode: 'async',
+        sessionId: 'sess-cut',
+        member: null,
+        note: 'continued',
+      },
+      'pick it up',
+    );
+
+    expect(
+      after.items.find((row) => row.payload.message === 'continued')?.payload,
+    ).toMatchObject({ callId: 'call-1', stalledCall: false });
+  });
 });
 
 describe('CallBroker — a later report of a settled call', () => {
@@ -10813,13 +10957,17 @@ describe('CallBroker — a later report of a settled call', () => {
       setImmediate(resolve);
     });
 
-  it('wakes an idle caller with the later report and hands it over under the same call id', async () => {
-    const wakes: { memberId: string; prompt: string }[] = [];
+  it('wakes an idle caller with the later report, under the same call id', async () => {
+    const wakes: {
+      memberId: string;
+      prompt: string;
+      results: WakeResults | undefined;
+    }[] = [];
     const { broker, items, deferred } = harness({
       launch: 'defer',
       isNodeLive: () => false,
-      wakeNode: (memberId, prompt) => {
-        wakes.push({ memberId, prompt });
+      wakeNode: (memberId, prompt, results) => {
+        wakes.push({ memberId, prompt, results });
         return true;
       },
     });
@@ -10832,14 +10980,13 @@ describe('CallBroker — a later report of a settled call', () => {
     expect((await sync).status).toBe('ok');
     expect(wakes).toEqual([]);
 
-    broker.noteLateReport('run-1', 'call-1', 'full report');
+    lateReport({ broker }, 'call-1', 'full report');
 
     expect(wakes).toHaveLength(1);
     expect(wakes[0]!.memberId).toBe('orch');
     expect(wakes[0]!.prompt).toContain(
-      'kept working after call-1 returned to you',
+      'kept working after call-1 returned to you, and has now sent its report. Read it below',
     );
-    expect(wakes[0]!.prompt).toContain('await_agent(call_id: "call-1")');
     const notice = items.find(
       (i) => i.kind === 'system' && i.memberId === 'orch',
     );
@@ -10855,9 +11002,8 @@ describe('CallBroker — a later report of a settled call', () => {
         },
       ],
     });
-    expect(
-      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
-    ).toMatchObject({
+    const text = await wakes[0]!.results!.text;
+    expect(JSON.parse(/^\{.*\}$/m.exec(text)![0])).toEqual({
       status: 'ok',
       result: {
         call_id: 'call-1',
@@ -10923,7 +11069,7 @@ describe('CallBroker — a later report of a settled call', () => {
 
     const waiting = broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
     await settle();
-    broker.noteLateReport('run-1', 'call-1', 'video ready');
+    lateReport({ broker }, 'call-1', 'video ready');
     expect(await waiting).toMatchObject({
       status: 'ok',
       result: { call_id: 'call-1', text: 'video ready', later_report: true },
@@ -10966,7 +11112,7 @@ describe('CallBroker — a later report of a settled call', () => {
 
     const waiting = broker.awaitAgent('run-1', 'orch', {});
     await settle();
-    broker.noteLateReport('run-1', 'call-1', 'build done');
+    lateReport({ broker }, 'call-1', 'build done');
     working.delete('call-1');
     expect(await waiting).toMatchObject({
       status: 'ok',
@@ -10997,7 +11143,7 @@ describe('CallBroker — a later report of a settled call', () => {
     deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
     await sync;
 
-    broker.noteLateReport('run-1', 'call-1', 'full report');
+    lateReport({ broker }, 'call-1', 'full report');
 
     expect(tells).toHaveLength(1);
     expect(tells[0]).toContain(
@@ -11023,7 +11169,7 @@ describe('CallBroker — a later report of a settled call', () => {
     deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
     await settle();
 
-    broker.noteLateReport('run-1', 'call-1', 'later report');
+    lateReport({ broker }, 'call-1', 'later report');
 
     expect(
       await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
@@ -11058,7 +11204,7 @@ describe('CallBroker — a later report of a settled call', () => {
     deferred[0]!.resolve(settledWith({ finalText: 'quietly done' }));
     await settle();
 
-    broker.noteLateReport('run-1', 'call-1', 'later report');
+    lateReport({ broker }, 'call-1', 'later report');
 
     expect(wakeNode).not.toHaveBeenCalled();
     expect(
@@ -11086,7 +11232,7 @@ describe('CallBroker — a later report of a settled call', () => {
     expect(again).toEqual(alreadyCollected('call-1'));
     expect(JSON.stringify(again)).not.toContain('first answer');
 
-    broker.noteLateReport('run-1', 'call-1', 'newer report');
+    lateReport({ broker }, 'call-1', 'newer report');
     const waits = await Promise.all([
       broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
       broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
@@ -11149,7 +11295,7 @@ describe('CallBroker — a later report of a settled call', () => {
       mode: 'async',
     });
 
-    broker.noteLateReport('run-1', 'call-1', 'too early');
+    lateReport({ broker }, 'call-1', 'too early');
     expect(wakeNode).not.toHaveBeenCalled();
 
     deferred[0]!.resolve(settledWith({ finalText: 'the real answer' }));
@@ -11184,8 +11330,8 @@ describe('CallBroker — a later report of a settled call', () => {
     );
     await settle();
 
-    broker.noteLateReport('run-1', 'call-1', 'later report');
-    broker.noteLateReport('run-1', 'call-9', 'later report');
+    lateReport({ broker }, 'call-1', 'later report');
+    lateReport({ broker }, 'call-9', 'later report');
 
     expect(wakeNode).not.toHaveBeenCalled();
     expect(
@@ -11207,8 +11353,8 @@ describe('CallBroker — a later report of a settled call', () => {
     deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
     await settle();
 
-    broker.noteLateReport('run-1', 'call-1', 'report one');
-    broker.noteLateReport('run-1', 'call-1', 'report two');
+    lateReport({ broker }, 'call-1', 'report one');
+    lateReport({ broker }, 'call-1', 'report two');
 
     expect(
       await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
@@ -11231,10 +11377,10 @@ describe('CallBroker — a later report of a settled call', () => {
     });
     deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
     await settle();
-    broker.noteLateReport('run-1', 'call-1', 'report one');
+    lateReport({ broker }, 'call-1', 'report one');
     await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
 
-    broker.noteLateReport('run-1', 'call-1', 'report two');
+    lateReport({ broker }, 'call-1', 'report two');
 
     const collected = await broker.awaitAgent('run-1', 'orch', {
       call_id: 'call-1',
@@ -11351,5 +11497,752 @@ describe('a call made again in a folder the user trusted', () => {
       '/work/shop',
       undefined,
     ]);
+  });
+});
+
+describe('CallBroker — a finished call’s result inside the wake', () => {
+  const RESEARCHER: TeamMember = member('res');
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  const engineerIn = (callId: string): string => callerKey('helper', callId);
+  const collections = (items: readonly RecordedItem[]): unknown[] =>
+    items
+      .filter(
+        (item) =>
+          item.kind === 'await_collected' &&
+          !('laterReport' in item.payload || 'told' in item.payload),
+      )
+      .map((item) => item.payload.callId);
+
+  /** A Manager whose turns have all ended, and every wake it was given. */
+  function idleCaller(options: Parameters<typeof harness>[0] = {}) {
+    const wakes: { prompt: string; results: WakeResults | undefined }[] = [];
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode: (_caller, prompt, results) => {
+        wakes.push({ prompt, results });
+        return true;
+      },
+      ...options,
+    });
+    const start = (agent = 'helper') =>
+      h.broker.callAgent('run-1', 'orch', {
+        title: 'why',
+        agent,
+        message: 'm',
+        mode: 'async',
+      });
+    const settle = async (index: number, outcome: CalleeTurnOutcome) => {
+      h.broker.noteCalleeSettling('run-1', h.launches[index]!.callId, outcome);
+      h.deferred[index]!.resolve(outcome);
+      await flush();
+    };
+    const collect = (callId: string) =>
+      h.broker.awaitAgent('run-1', 'orch', { call_id: callId });
+    return { ...h, wakes, start, settle, collect };
+  }
+
+  /** The envelopes a wake's text holds, in the order it lists them. */
+  const envelopesIn = (text: string): unknown[] =>
+    [...text.matchAll(/<(call-result-[0-9a-f]+)>\n(.*)\n<\/\1>/g)].map(
+      (match) => JSON.parse(match[2]!) as unknown,
+    );
+
+  it('hands over the envelope await_agent would, pages, buttons and notes included, and counts it collected once the caller took it', async () => {
+    const h = idleCaller();
+    await h.start();
+    h.broker.notePublishedArtifact('run-1', 'call-1', {
+      artifact_id: 'plan',
+      title: 'Plan',
+      version: 1,
+    });
+    await h.settle(0, settledWith({ finalText: 'the whole report' }));
+
+    expect(h.wakes).toHaveLength(1);
+    const [envelope] = envelopesIn(await h.wakes[0]!.results!.text);
+    const stored = h.items.find((item) => item.kind === 'call_result')!;
+    expect(envelope).toEqual({ status: 'ok', result: stored.payload.result });
+    expect(envelope).toMatchObject({
+      result: {
+        call_id: 'call-1',
+        text: 'the whole report',
+        artifacts: [{ artifact_id: 'plan', title: 'Plan', version: 1 }],
+        note: PUBLISHED_PAGES_NOTE,
+      },
+    });
+    expect(collections(h.items)).toEqual([]);
+
+    h.wakes[0]!.results!.taken();
+    h.wakes[0]!.results!.taken();
+
+    expect(collections(h.items)).toEqual(['call-1']);
+    expect(await h.collect('call-1')).toEqual(alreadyCollected('call-1'));
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(1);
+  });
+
+  it('keeps a result its caller never took collectable, across a daemon restart too, and wakes for it again there', async () => {
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'the report' }));
+    expect(h.wakes).toHaveLength(1);
+
+    const next = idleCaller();
+    const restarted = new CallBroker();
+    restarted.registerRun('run-1', next.capability, readCallSeed(h.items));
+    restarted.drainCaller('run-1', 'orch');
+    expect(next.wakes).toHaveLength(1);
+    expect(await next.wakes[0]!.results!.text).toContain('the report');
+    next.wakes[0]!.results!.taken();
+
+    const last = idleCaller();
+    const again = new CallBroker();
+    again.registerRun(
+      'run-1',
+      last.capability,
+      readCallSeed([...h.items, ...next.items]),
+    );
+    again.drainCaller('run-1', 'orch');
+    expect(last.wakes).toEqual([]);
+
+    h.wakes[0]!.results!.returned();
+    expect(await h.collect('call-1')).toMatchObject({
+      status: 'ok',
+      result: { text: 'the report' },
+    });
+  });
+
+  it('wakes again, once, for a result whose wake ended before its caller took it', async () => {
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'the report' }));
+    h.wakes[0]!.results!.returned();
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(2);
+    expect(await h.wakes[1]!.results!.text).toContain('the report');
+
+    h.wakes[1]!.results!.returned();
+    h.broker.drainCaller('run-1', 'orch');
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(2);
+
+    h.broker.notePromptRead('run-1', 'orch');
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(3);
+    h.wakes[2]!.results!.returned();
+    expect(await h.collect('call-1')).toMatchObject({ status: 'ok' });
+  });
+
+  it('wakes once for a new report after two wakes went unread, and holds the old one for the next completed turn', async () => {
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'first answer' }));
+    for (const index of [0, 1]) {
+      h.wakes[index]!.results!.returned();
+      h.broker.drainCaller('run-1', 'orch');
+    }
+    expect(h.wakes).toHaveLength(2);
+
+    lateReport(h, 'call-1', 'full report');
+    expect(h.wakes).toHaveLength(3);
+    expect(envelopesIn(await h.wakes[2]!.results!.text)).toEqual([
+      {
+        status: 'ok',
+        result: expect.objectContaining({
+          text: 'full report',
+          earlier_text: 'first answer',
+        }),
+      },
+    ]);
+    h.wakes[2]!.results!.returned();
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(3);
+  });
+
+  it('tells a caller whose conversation is working again in short, and wakes it with the results if it ends without collecting them', async () => {
+    let live = false;
+    const told: string[] = [];
+    const h = idleCaller({
+      isNodeLive: () => live,
+      tellLiveNode: (_caller, prompt) => {
+        told.push(prompt);
+        return true;
+      },
+    });
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'THE-REPORT' }));
+    expect(await h.collect('call-1')).toEqual(inMessage('call-1'));
+
+    live = true;
+    h.wakes[0]!.results!.busy();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('await_agent(call_id: "call-1")');
+    expect(told[0]).not.toContain('THE-REPORT');
+
+    live = false;
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(2);
+    h.wakes[1]!.results!.busy();
+    expect(await h.collect('call-1')).toMatchObject({
+      status: 'ok',
+      result: { text: 'THE-REPORT' },
+    });
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(2);
+  });
+
+  it('wakes for the result of a sync call that outlived its wait, after a daemon restart too', async () => {
+    let live = true;
+    const h = idleCaller({ isNodeLive: () => live });
+    const waiting = h.broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    h.broker.interruptWaits('run-1', 'orch');
+    expect(await waiting).toMatchObject({ status: 'pending' });
+    live = false;
+    await h.settle(0, settledWith({ finalText: 'the report' }));
+
+    const next = idleCaller();
+    const restarted = new CallBroker();
+    restarted.registerRun('run-1', next.capability, readCallSeed(h.items));
+    restarted.drainCaller('run-1', 'orch');
+    expect(next.wakes).toHaveLength(1);
+    expect(await next.wakes[0]!.results!.text).toContain('the report');
+  });
+
+  it('hands a result back to await_agent when its wake ended before the results were even laid out', async () => {
+    const h = idleCaller();
+    await h.start();
+    const outcome = settledWith({ finalText: 'the report' });
+    h.broker.noteCalleeSettling('run-1', 'call-1', outcome);
+    h.wakes[0]!.results!.returned();
+    h.deferred[0]!.resolve(outcome);
+    await h.wakes[0]!.results!.text;
+
+    expect(await h.collect('call-1')).toMatchObject({
+      status: 'ok',
+      result: { text: 'the report' },
+    });
+  });
+
+  it('hands a result over in the next pass after a Stop left its wake unread', async () => {
+    let cancelled = false;
+    const h = idleCaller();
+    h.capability.isCancelled = () => cancelled;
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'the report' }));
+    cancelled = true;
+    h.wakes[0]!.results!.returned();
+    expect(collections(h.items)).toEqual([]);
+
+    const next = idleCaller();
+    h.broker.registerRun('run-1', next.capability, null);
+    h.broker.notePromptRead('run-1', 'orch');
+    h.broker.drainCaller('run-1', 'orch');
+    expect(next.wakes).toHaveLength(1);
+    expect(await next.wakes[0]!.results!.text).toContain('the report');
+  });
+
+  it('leaves a result its caller took alone when that turn ends', async () => {
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'x'.repeat(40_000) }));
+    await h.wakes[0]!.results!.text;
+    h.wakes[0]!.results!.taken();
+    h.wakes[0]!.results!.returned();
+
+    h.broker.drainCaller('run-1', 'orch');
+    expect(h.wakes).toHaveLength(1);
+  });
+
+  it('collects nothing for a run stopped before its caller took the wake', async () => {
+    let cancelled = false;
+    const h = idleCaller();
+    h.capability.isCancelled = () => cancelled;
+    await h.start();
+    await h.settle(0, settledWith());
+    await h.wakes[0]!.results!.text;
+    cancelled = true;
+    h.wakes[0]!.results!.taken();
+
+    expect(collections(h.items)).toEqual([]);
+  });
+
+  it('carries every finished call of one wake, a failed one as its error, beside a question still answered with answer_agent', async () => {
+    let live = true;
+    const h = idleCaller({
+      isNodeLive: () => live,
+      calleesOf: new Map([['orch', [HELPER, WRITER, RESEARCHER]]]),
+    });
+    await h.start('helper');
+    await h.start('writer');
+    await h.start('res');
+    await h.settle(0, settledWith({ finalText: 'built' }));
+    await h.settle(
+      1,
+      settledWith({
+        status: 'failed',
+        finalText: null,
+        error: 'boom',
+        failureClass: 'crashed',
+      }),
+    );
+    h.broker.parkQuestion('run-1', 'call-3', {
+      question: 'Which source?',
+      options: [],
+      payload: {},
+      deliver: () => true,
+      fail: () => {},
+    });
+    live = false;
+    h.broker.drainCaller('run-1', 'orch');
+
+    expect(h.wakes).toHaveLength(1);
+    expect(h.wakes[0]!.prompt).toContain('answer_agent(call_id: "call-3"');
+    const [built, failed, ...rest] = envelopesIn(
+      await h.wakes[0]!.results!.text,
+    );
+    expect(built).toMatchObject({ status: 'ok', result: { text: 'built' } });
+    expect(failed).toMatchObject({
+      status: 'error',
+      call_id: 'call-2',
+      error: expect.stringContaining('boom'),
+    });
+    expect(rest).toEqual([]);
+
+    h.wakes[0]!.results!.taken();
+    expect(collections(h.items)).toEqual(['call-1', 'call-2']);
+  });
+
+  it('hands over no result with a question alone', async () => {
+    const h = idleCaller();
+    await h.start();
+    h.broker.parkQuestion('run-1', 'call-1', {
+      question: 'Which source?',
+      options: [],
+      payload: {},
+      deliver: () => true,
+      fail: () => {},
+    });
+    expect(h.wakes).toHaveLength(1);
+    expect(h.wakes[0]!.results).toBeUndefined();
+  });
+
+  it('hands over no result with word that a call stalled', async () => {
+    vi.useFakeTimers();
+    try {
+      const quiet = idleCaller();
+      await quiet.start();
+      await vi.advanceTimersByTimeAsync(CALL_SILENCE_MS + 60_000);
+      expect(quiet.wakes).toHaveLength(1);
+      expect(quiet.wakes[0]!.prompt).toContain('has stalled');
+      expect(quiet.wakes[0]!.results).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hands over a later report alone when a wake already carries the first', async () => {
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: 'first answer' }));
+    await h.wakes[0]!.results!.text;
+
+    lateReport(h, 'call-1', 'full report');
+    h.wakes[0]!.results!.taken();
+    expect(collections(h.items)).toEqual(['call-1']);
+
+    expect(h.wakes).toHaveLength(2);
+    const second = await h.wakes[1]!.results!.text;
+    expect(second).toContain('full report');
+    expect(second).not.toContain('first answer');
+    expect(await h.collect('call-1')).toEqual(inMessage('call-1'));
+    h.wakes[1]!.results!.taken();
+    expect(await h.collect('call-1')).toEqual(alreadyCollected('call-1'));
+  });
+
+  type Step =
+    | 'result'
+    | 'report'
+    | 'read'
+    | 'fail'
+    | 'await'
+    | 'turn begins'
+    | 'turn ends';
+  const ORDERS: Step[][] = [
+    ['result', 'read', 'report', 'read'],
+    ['result', 'report', 'read', 'read'],
+    ['turn begins', 'result', 'report', 'turn ends', 'read'],
+    ['turn begins', 'result', 'turn ends', 'report', 'read', 'read'],
+    ['result', 'turn begins', 'report', 'read', 'turn ends', 'read'],
+    ['result', 'fail', 'report', 'read', 'read'],
+    ['result', 'report', 'fail', 'read', 'read'],
+    ['result', 'report', 'read', 'fail', 'read'],
+    ['result', 'read', 'report', 'fail', 'fail', 'await'],
+    ['result', 'fail', 'fail', 'report', 'turn begins', 'await', 'turn ends'],
+    ['result', 'await', 'read', 'report', 'await', 'read'],
+    ['result', 'report', 'await', 'fail', 'await', 'read'],
+    ['turn begins', 'result', 'await', 'report', 'await', 'turn ends'],
+  ];
+  const PLAYS = ORDERS.flatMap((steps) =>
+    [1, 2].flatMap((calls) =>
+      [
+        null,
+        ...steps.flatMap((_, at) => (at < steps.indexOf('result') ? [] : [at])),
+      ].map((restartAfter) => ({
+        steps,
+        calls,
+        restartAfter,
+        name: `${steps.join(', ')} — ${calls} call(s)${restartAfter === null ? '' : `, restarted after step ${restartAfter + 1}`}`,
+      })),
+    ),
+  );
+
+  it.each(PLAYS)(
+    'hands every report over exactly once: $name',
+    async ({ steps, calls, restartAfter }) => {
+      const ids = Array.from({ length: calls }, (_, at) => `call-${at + 1}`);
+      const read: string[] = [];
+      let live = false;
+      let daemon = idleCaller({ isNodeLive: () => live });
+      let broker = daemon.broker;
+      let rows: RecordedItem[] = [];
+      let nextWake = 0;
+      for (const _ of ids) {
+        await daemon.start();
+      }
+      const turnEnded = (): void => {
+        live = false;
+        broker.notePromptRead('run-1', 'orch');
+        broker.drainCaller('run-1', 'orch');
+      };
+      const readWake = async (): Promise<void> => {
+        const wake = daemon.wakes[nextWake];
+        if (wake !== undefined) {
+          nextWake += 1;
+          read.push(await wake.results!.text);
+          wake.results!.taken();
+        }
+      };
+      const play: Record<Step, () => Promise<void> | void> = {
+        result: async () => {
+          for (const [at, id] of ids.entries()) {
+            await daemon.settle(at, settledWith({ finalText: `<${id}:1>` }));
+          }
+        },
+        report: () => {
+          for (const id of ids) {
+            lateReport({ broker, items: daemon.items }, id, `<${id}:2>`);
+          }
+        },
+        read: readWake,
+        fail: () => {
+          daemon.wakes[nextWake]?.results!.returned();
+          nextWake += 1;
+          broker.drainCaller('run-1', 'orch');
+        },
+        await: async () => {
+          for (const id of ids) {
+            const answer = await broker.awaitAgent('run-1', 'orch', {
+              call_id: id,
+            });
+            if (answer.status === 'ok') {
+              read.push(JSON.stringify(answer.result));
+            }
+          }
+        },
+        'turn begins': () => {
+          live = true;
+        },
+        'turn ends': turnEnded,
+      };
+      const restart = (): void => {
+        rows = [...rows, ...daemon.items];
+        live = false;
+        nextWake = 0;
+        daemon = idleCaller({ isNodeLive: () => live });
+        broker = new CallBroker();
+        broker.registerRun('run-1', daemon.capability, readCallSeed(rows));
+        broker.drainCaller('run-1', 'orch');
+      };
+
+      for (const [at, step] of steps.entries()) {
+        await play[step]();
+        if (at === restartAfter) {
+          restart();
+        }
+      }
+      turnEnded();
+      while (daemon.wakes.length > nextWake) {
+        await readWake();
+        turnEnded();
+      }
+
+      const all = read.join('\n');
+      const times = (text: string): number => all.split(text).length - 1;
+      expect(
+        ids.flatMap((id) => [times(`<${id}:1>`), times(`<${id}:2>`)]),
+      ).toEqual(ids.flatMap(() => [1, 1]));
+      expect(await broker.awaitAgent('run-1', 'orch', {})).toMatchObject({
+        status: 'error',
+        error: expect.stringContaining('NO_OPEN_CALLS'),
+      });
+      restart();
+      expect(daemon.wakes).toEqual([]);
+    },
+  );
+
+  it('leaves a result too long for the wake to be read whole with await_agent', async () => {
+    const long = 'word '.repeat(WAKE_RESULTS_MAX_CHARS / 5 + 1);
+    const h = idleCaller();
+    await h.start();
+    await h.settle(0, settledWith({ finalText: long }));
+    const text = await h.wakes[0]!.results!.text;
+    expect(text).toContain(
+      'too long for this message. Read it with await_agent(call_id: "call-1")',
+    );
+
+    h.wakes[0]!.results!.taken();
+
+    expect(collections(h.items)).toEqual([]);
+    expect(await h.collect('call-1')).toMatchObject({ result: { text: long } });
+  });
+
+  it('continues a callee whose own call has settled with the result, which the row of that call leaves out', async () => {
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: (caller) => caller === 'orch',
+      calleesOf: new Map([
+        ['orch', [HELPER]],
+        ['helper', [RESEARCHER]],
+      ]),
+    });
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'build',
+      agent: 'helper',
+      message: 'feature A',
+      mode: 'async',
+    });
+    await h.broker.callAgent('run-1', engineerIn('call-1'), {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    h.deferred[0]!.resolve(settledWith({ sessionId: 'sess-1' }));
+    await flush();
+    const research = settledWith({ finalText: 'the research' });
+    h.broker.noteCalleeSettling('run-1', 'call-2', research);
+    h.deferred[1]!.resolve(research);
+    await flush();
+
+    expect(h.launches[2]).toMatchObject({
+      callId: 'call-3',
+      resumeSessionId: 'sess-1',
+    });
+    expect(await h.launches[2]!.results!.text).toContain('the research');
+    expect(h.launches[2]!.message).not.toContain('the research');
+    const opened = h.items.filter((item) => item.kind === 'call_started');
+    expect(opened.at(-1)!.payload.message).toBe(h.launches[2]!.message);
+
+    h.broker.notePromptRead('run-1', engineerIn('call-1'));
+    expect(collections(h.items)).toEqual(['call-2']);
+  });
+
+  it('hands a held call its result again when the turn it woke completed without reading it', async () => {
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: (caller) => caller === 'orch',
+      calleesOf: new Map([
+        ['orch', [HELPER]],
+        ['helper', [RESEARCHER]],
+      ]),
+    });
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'build',
+      agent: 'helper',
+      message: 'feature A',
+      mode: 'async',
+    });
+    await h.broker.callAgent('run-1', engineerIn('call-1'), {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    const first = h.broker.holdCall('run-1', 'call-1')!;
+    const research = settledWith({ finalText: 'the research' });
+    h.broker.noteCalleeSettling('run-1', 'call-2', research);
+    h.deferred[1]!.resolve(research);
+    expect(await first).toMatchObject({ kind: 'wake' });
+
+    const again = await h.broker.holdCall('run-1', 'call-1')!;
+
+    expect(await (again as { results: WakeResults }).results.text).toContain(
+      'the research',
+    );
+    h.broker.notePromptRead('run-1', engineerIn('call-1'));
+    expect(collections(h.items)).toEqual(['call-2']);
+    expect(h.broker.holdCall('run-1', 'call-1')).toBeNull();
+  });
+
+  it.each([
+    ['a Stop of the run', false],
+    ['a Stop of its call', true],
+  ])(
+    'gives a callee’s result back when %s came before its CLI said it took it',
+    async (_what, stopsCall) => {
+      let cancelled = false;
+      const h = harness({
+        launch: 'defer',
+        isNodeLive: (caller) => caller === 'orch',
+        calleesOf: new Map([
+          ['orch', [HELPER]],
+          ['helper', [RESEARCHER]],
+        ]),
+      });
+      h.capability.isCancelled = () => cancelled;
+      await h.broker.callAgent('run-1', 'orch', {
+        title: 'build',
+        agent: 'helper',
+        message: 'feature A',
+        mode: 'async',
+      });
+      await h.broker.callAgent('run-1', engineerIn('call-1'), {
+        title: 'research',
+        agent: 'res',
+        message: 'look it up',
+        mode: 'async',
+      });
+      h.deferred[0]!.resolve(settledWith({ sessionId: 'sess-1' }));
+      await flush();
+      const research = settledWith({ finalText: 'the research' });
+      h.broker.noteCalleeSettling('run-1', 'call-2', research);
+      h.deferred[1]!.resolve(research);
+      await flush();
+      expect(h.launches[2]!.callId).toBe('call-3');
+
+      if (stopsCall) {
+        h.broker.settleStall('run-1', 'helper', 'call-3', 'stop');
+      } else {
+        cancelled = true;
+      }
+      h.broker.notePromptRead('run-1', engineerIn('call-1'));
+      h.deferred[2]!.resolve(settledWith({ status: 'cancelled' }));
+      await flush();
+
+      expect(collections(h.items)).toEqual([]);
+      expect(
+        await h.broker.awaitAgent('run-1', engineerIn('call-1'), {
+          call_id: 'call-2',
+        }),
+      ).toMatchObject({ status: 'ok', result: { text: 'the research' } });
+    },
+  );
+
+  it('starts no further call for a result whose picked-up call failed unread, and hands it over in the next call that conversation completes', async () => {
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: (caller) => caller === 'orch',
+      calleesOf: new Map([
+        ['orch', [HELPER]],
+        ['helper', [RESEARCHER]],
+      ]),
+    });
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'build',
+      agent: 'helper',
+      message: 'feature A',
+      mode: 'async',
+    });
+    await h.broker.callAgent('run-1', engineerIn('call-1'), {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    h.deferred[0]!.resolve(settledWith({ sessionId: 'sess-1' }));
+    await flush();
+    const research = settledWith({ finalText: 'the research' });
+    h.broker.noteCalleeSettling('run-1', 'call-2', research);
+    h.deferred[1]!.resolve(research);
+    await flush();
+    expect(h.launches[2]!.callId).toBe('call-3');
+
+    h.deferred[2]!.resolve(
+      settledWith({ status: 'failed', finalText: null, error: 'it died' }),
+    );
+    h.broker.drainCaller('run-1', engineerIn('call-1'));
+    await flush();
+    expect(h.launches).toHaveLength(3);
+    expect(collections(h.items)).toEqual([]);
+
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'go on',
+      agent: 'helper',
+      message: 'carry on',
+      thread: 'call-1',
+      mode: 'async',
+    });
+    h.broker.notePromptRead('run-1', engineerIn('call-1'));
+    const release = await h.broker.holdCall('run-1', 'call-4');
+    expect(release).toMatchObject({ kind: 'wake' });
+    expect(await (release as { results: WakeResults }).results.text).toContain(
+      'the research',
+    );
+    h.broker.notePromptRead('run-1', engineerIn('call-1'));
+    expect(collections(h.items)).toEqual(['call-2']);
+  });
+
+  it('hands the result over again when the user resumes a callee that went silent on it', async () => {
+    vi.useFakeTimers();
+    try {
+      const resumed: CallHoldRelease[] = [];
+      const h = harness({
+        launch: 'defer',
+        isNodeLive: (caller) => caller === 'orch',
+        calleesOf: new Map([
+          ['orch', [HELPER]],
+          ['helper', [RESEARCHER]],
+        ]),
+        resumeCallee: (_callId, release) => {
+          resumed.push({ kind: 'wake', ...release });
+          return true;
+        },
+      });
+      await h.broker.callAgent('run-1', 'orch', {
+        title: 'build',
+        agent: 'helper',
+        message: 'feature A',
+        mode: 'async',
+      });
+      await h.broker.callAgent('run-1', engineerIn('call-1'), {
+        title: 'research',
+        agent: 'res',
+        message: 'look it up',
+        mode: 'async',
+      });
+      const hold = h.broker.holdCall('run-1', 'call-1');
+      h.deferred[1]!.resolve(settledWith({ finalText: 'the research' }));
+      await hold;
+      h.broker.noteCalleeTurnStarted('run-1', 'call-1');
+      await vi.advanceTimersByTimeAsync(CALL_SILENCE_MS + 60_000);
+
+      expect(h.broker.settleStall('run-1', 'helper', 'call-1', 'resume')).toBe(
+        'done',
+      );
+      const [release] = resumed as { results?: WakeResults }[];
+      expect(await release!.results!.text).toContain('the research');
+      expect(collections(h.items)).toEqual([]);
+      h.broker.notePromptRead('run-1', engineerIn('call-1'));
+      expect(collections(h.items)).toEqual(['call-2']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

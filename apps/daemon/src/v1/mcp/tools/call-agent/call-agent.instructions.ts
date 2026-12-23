@@ -21,7 +21,7 @@ export function callAgentInstructions(
     `Invoke another member of your team and get its result envelope. Callable now: ${callable}. A member waiting on your own answer cannot be called. ` +
     'Choose by what each agent says it does; when none of them fits the task, do it yourself or ask the user rather than forcing it on the closest one. ' +
     'PREFER mode "async" for any task that is not a quick lookup: a sync call blocks you for the whole of the callee\'s work, and you are the one the user and your other callees are waiting on. ' +
-    'After an async call you do NOT wait for it: carry on with other work, launch more calls in parallel, or END YOUR TURN — when a callee finishes or asks you a question after your turn has ended, you are started again with a message naming the call, and you collect it with await_agent. ' +
+    "After an async call you do NOT wait for it: carry on with other work, launch more calls in parallel, or END YOUR TURN — when a callee finishes or asks you a question after your turn has ended, you are started again with a message that carries the call's result or its question. A result that came whole in that message is collected: do not call await_agent for it. " +
     // A callee reads "end your turn" as leave-with-what-you-have;
     // for it, the turn ending is not the call ending.
     (answeringACall ? `${ANSWERING_A_CALL} ${ANSWERING_WITH_CALLS_OUT} ` : '') +
@@ -30,7 +30,7 @@ export function callAgentInstructions(
     'An envelope of {"status":"question",...} means the callee PAUSED to ask you something: answer it with answer_agent ' +
     'only when your role/context makes you confident; otherwise ask the user yourself and relay their answer. ' +
     'A question envelope\'s "artifacts" names the pages it is about: when you ask the user, pass their artifact_id values in ask_user_question\'s artifacts so the card shows them. ' +
-    'After answering, collect the final result with await_agent(call_id). ' +
+    "After answering, go on or end your turn: the final result comes to you like any async call's. " +
     'Check the envelope\'s call_id: a question from ANOTHER of your calls can arrive here too, and then "still_running" names this call, which you collect later with await_agent. ' +
     `${CALL_RESULT_PAGES} ` +
     `${CALL_RESULT_ACTIONS} ` +

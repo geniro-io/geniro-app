@@ -10481,6 +10481,8 @@ export interface RestartContinuation {
   monitors: RestartContinuationMonitor[];
   /** Background commands the stop ended, told to their owner in its continuation. */
   commands: RestartContinuationCommand[];
+  /** Members to wake for a report a call of theirs still owes them; absent when none. */
+  owedReports?: string[];
 }
 
 export interface RestartContinuationTurn {
@@ -11467,16 +11469,28 @@ export interface CallSeedRecord {
    * fails it.
    */
   continuedAfterRestart?: true;
-  /**
-   * An async call's result as the transcript holds it: `collected` once an
-   * `await_collected` row follows its newest `call_result`, else that row's
-   * payload, which `await_agent` hands over after a restart.
-   */
-  asyncResult?: CallSeedAsyncResult;
+  /** What the call still owes its caller, oldest first, handed over after a restart. */
+  reports?: CallSeedReport[];
+  /** Its caller has collected at least one report of it. */
+  collected?: true;
 }
 
-export type CallSeedAsyncResult =
-  { collected: true } | { collected: false; payload: Record<string, unknown> };
+/** One uncollected report of a call, its envelope among the keys of `payload`. */
+export interface CallSeedReport {
+  /** The call's id for its own result, the row's for a later one. */
+  id: string;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * An `await_collected` row: which of `callId`'s reports ({@link CallSeedReport})
+ * its caller collected — all of them so far on an older row that names none.
+ */
+export interface AwaitCollectedPayload {
+  callId: string;
+  callerNodeId: string;
+  reports?: string[];
+}
 
 /**
  * The AGENT-POOL member a team member's turn ran on, as the turn's usage rows
@@ -11606,6 +11620,8 @@ export interface CallResultPayload {
   contextWindowTokens?: number;
   /** The folder the callee's CLI refused until the user trusts it. */
   untrustedFolder?: UntrustedFolder;
+  /** A sync call whose wait ended before it did: its result waits for `await_agent` or a wake. */
+  collectable?: true;
 }
 
 /**

@@ -1393,7 +1393,7 @@ describe('CallBlock', () => {
       );
     };
 
-    it('is taken off by the daemon’s word that output came back, and by any later row of the callee', () => {
+    it('is taken off by the daemon’s word that output came back, and by nothing the call’s own rows say', () => {
       draw([
         ...stalledRows(),
         item('system', { callId: 'call-1', stalledCall: false }, 'poet'),
@@ -1409,7 +1409,7 @@ describe('CallBlock', () => {
           'poet',
         ),
       ]);
-      expect(strip()).toBeNull();
+      expect(strip()).not.toBeNull();
     });
 
     it('offers Resume and Stop call on the stalled row alone, each naming its call', async () => {

@@ -409,8 +409,9 @@ export interface CallBlockEntry {
    * (`markStalled`). It is a claim about the CALL, not about the run: the call
    * is still open and nothing has been cancelled.
    *
-   * A `stalledCall: false` row CLEARS it, drawing nothing unless it carries a
-   * message, and so does any later row {@link endsStall} accepts.
+   * Only the daemon's own `stalledCall: false` row or the call's settle CLEARS
+   * it: a new turn's rows are not the callee speaking, and Resume stands until
+   * the daemon says it does. That row draws nothing unless it carries a message.
    *
    * The row itself deliberately stays in the caller's MAIN flow rather than
    * claiming into this block — a warning folded inside a collapsed card is a
@@ -3619,22 +3620,20 @@ export function groupTranscript(
   //
   // Items arrive in seq order, so one pass decides it.
   const stalledCalls = new Map<string, ChatItem>();
-  const detachedCommands = new Set<string>();
   for (const item of items) {
     const callId = payloadString(item.payload, 'callId');
-    if (item.kind === 'shell_open') {
-      detachedCommands.add(payloadString(item.payload, 'id') ?? '');
-    }
     if (callId === null) {
       continue;
     }
-    if (
-      item.kind === 'system' &&
-      payloadBoolean(item.payload, 'stalledCall') === true
-    ) {
-      stalledCalls.set(callId, item);
-    } else if (endsStall(item, detachedCommands)) {
+    if (item.kind === 'call_result') {
       stalledCalls.delete(callId);
+    } else if (item.kind === 'system') {
+      const stalled = payloadBoolean(item.payload, 'stalledCall');
+      if (stalled === true) {
+        stalledCalls.set(callId, item);
+      } else if (stalled === false) {
+        stalledCalls.delete(callId);
+      }
     }
   }
   // Calls held for their callee's own calls, read the same way and for the
@@ -4651,43 +4650,6 @@ export function isPoolHandOff(item: ChatItem): boolean {
   }
   const member = (item.payload as { member?: unknown } | null)?.member;
   return typeof member === 'number' && Number.isInteger(member);
-}
-
-/**
- * Whether `item` shows a quiet callee is not quiet: its own output, its turn
- * starting or ending, the call ending, or the daemon's retraction.
- *
- * TWIN PARSER: `restatesRunAsWorking` in
- * `apps/daemon/src/v1/agents/utils/event-to-item.ts`, which gates
- * `CallBroker.noteCalleeActivity`. A row left out here costs nothing, since the
- * daemon writes `stalledCall: false` for every stall it ends; a row wrongly
- * let in takes Resume off a call that is still stalled.
- */
-function endsStall(item: ChatItem, detached: ReadonlySet<string>): boolean {
-  switch (item.kind) {
-    case 'message':
-      return item.role !== 'user';
-    case 'tool_result':
-      // A detached command's call is answered when the command ends.
-      return !detached.has(payloadString(item.payload, 'id') ?? '');
-    case 'subagent_info':
-      return payloadBoolean(item.payload, 'backgroundOpen') === true;
-    case 'system':
-      return payloadBoolean(item.payload, 'stalledCall') === false;
-    case 'reasoning':
-    case 'tool_call':
-    case 'approval_request':
-    case 'task_list':
-    case 'workflow_info':
-    case 'turn_complete':
-    case 'turn_cancelled':
-    case 'error':
-    case 'status':
-    case 'call_result':
-      return true;
-    default:
-      return false;
-  }
 }
 
 interface CallBlockInputs {

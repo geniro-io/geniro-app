@@ -28,6 +28,13 @@ function floatsOf(pcm: Uint8Array): Float32Array {
   return samples;
 }
 
+/** Whisper goes on in the style of its hint: a bare list makes it drop capitals and full stops, so the list ends as a sentence does. */
+export function vocabularyHint(words: readonly string[]): string[] {
+  return words.map((word, i) =>
+    i === words.length - 1 && !/[.!?]$/.test(word) ? `${word}.` : word,
+  );
+}
+
 /** The package ships ESM alone, and the CommonJS build turns a written `import()` into the `require` it refuses. */
 const importModule = new Function('id', 'return import(id)') as (
   id: 'transcribe-cpp',
@@ -86,7 +93,7 @@ export class Transcriber {
         timestamps: 'none',
         signal,
         ...(language === null ? {} : { language }),
-        ...(words.length === 0 ? {} : { vocabulary: words }),
+        ...(words.length === 0 ? {} : { vocabulary: vocabularyHint(words) }),
       });
       const text = result.text.trim();
       if (text !== '') {

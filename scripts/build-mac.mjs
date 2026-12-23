@@ -258,7 +258,7 @@ function assertDaemonSqliteLoads(app) {
   );
 }
 
-/** Starts the packaged speech worker as the daemon does and asks for a model that is not there: only a worker whose native library loaded can say the file is missing. */
+/** Starts the packaged speech worker as the daemon does and asks for a model that is not there: only a worker whose native library loaded can say the file is missing. JSON messages, not the daemon's 'advanced' ones: this Node cannot read what Electron's writes. */
 async function assertSpeechWorkerLoads(app) {
   const worker = fork(
     join(app, 'Contents', 'Resources', 'daemon', 'dist', 'v1', 'speech', 'worker', 'speech-worker.js'),
@@ -267,7 +267,6 @@ async function assertSpeechWorkerLoads(app) {
       execPath: join(app, 'Contents', 'MacOS', 'Geniro'),
       execArgv: [],
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-      serialization: 'advanced',
     },
   );
   const answer = await new Promise((resolve) => {

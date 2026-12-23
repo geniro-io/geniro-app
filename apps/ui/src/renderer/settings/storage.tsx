@@ -191,7 +191,7 @@ const MODEL_ABOUT =
   'The downloaded search model. Turning search by meaning off keeps it; deleting it turns the feature off, and turning it on again downloads it.';
 
 const SPEECH_MODEL_ABOUT =
-  'The downloaded speech model that turns dictation into text. Turning voice input off keeps it.';
+  'Downloaded to turn dictation into text. Turning voice input off keeps it.';
 
 /** The first sentence of an explanation is the row's line; the rest sits behind its "?". */
 function firstSentence(text: string): string {

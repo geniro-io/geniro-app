@@ -326,6 +326,63 @@ describe('ProjectDetail · project details beside a refused instruction', () => 
   });
 });
 
+describe('ProjectDetail · a team that did not load', () => {
+  it('never says the project has no instructions, and Retry reads the team and the project’s settings of it', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    let connected = false;
+    const answer = <T,>(value: T) =>
+      vi.fn(() =>
+        connected
+          ? Promise.resolve(value)
+          : Promise.reject(new Error('Failed to fetch')),
+      );
+    const api = apisWith({ getProjectChat: async () => ({ chat: null }) });
+    Object.assign(api.teams, {
+      getTeam: answer({
+        team: {
+          name: 'Review crew',
+          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
+          triggers: [{ kind: 'first-message', member: 'lead' }],
+          instructionBlocks: [],
+        },
+        hash: 'h1',
+      }),
+      getTeamOverlay: answer({
+        overlay: {
+          instructionBlocks: [
+            { id: 'b1', title: 'Style', text: 'Short', audience: ['lead'] },
+          ],
+        },
+        hash: 'h2',
+        orphans: [],
+      }),
+    });
+    const drawn = await draw(
+      page(aProject({ id: 'p1', teamSlug: 'review-crew' }), api),
+    );
+    const row = (): HTMLElement =>
+      drawn.querySelector('[data-section-row="instructions"]')!;
+    expect(row().textContent).toBe('Instructions');
+    await act(async () => row().click());
+    expect(drawn.textContent).not.toContain('No instructions');
+
+    connected = true;
+    await act(async () =>
+      [...drawn.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Retry')!
+        .click(),
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        drawn.querySelector('[data-slot="project-instructions"]')?.textContent,
+      ).toContain('Style'),
+    );
+  });
+});
+
 describe('ProjectDetail · commit marking', () => {
   async function renderWith(
     project: ProjectDto,

@@ -107,6 +107,31 @@ function OverlayErrorNote({
   );
 }
 
+/** What stands where the project's team is drawn until both the team and the project's settings of it are read. */
+export function TeamUnread({
+  scope,
+  layout,
+}: {
+  scope: ProjectTeamScopeState;
+  layout?: 'block' | 'inline';
+}): React.JSX.Element {
+  const { overlay, team, teamError } = scope;
+  const message =
+    (overlay.overlay === null ? overlay.error : null) ??
+    (team === null ? teamError : null);
+  return message === null ? (
+    <LoadingState>Loading the team…</LoadingState>
+  ) : (
+    <LoadFailed
+      what="this project’s team settings"
+      message={message}
+      technical={overlay.overlay === null ? overlay.errorTechnical : null}
+      layout={layout}
+      onRetry={() => void scope.readAgain()}
+    />
+  );
+}
+
 /** Draws with one member's text for the project as it stands now: a commit of typed text redraws only this. */
 function LiveExtraInstructions({
   store,
@@ -519,8 +544,7 @@ export function ProjectTeamOverrides({
           </Button>
         )}
       </div>
-      {teamError === null ||
-      (overlay === null && overlayState.error !== null) ? null : (
+      {teamError === null || team === null ? null : (
         <NoteBox className="text-destructive">{teamError}</NoteBox>
       )}
       {overlayState.stale ? (
@@ -566,16 +590,7 @@ export function ProjectTeamOverrides({
       ))}
 
       {team === null || overlay === null ? (
-        overlay === null && overlayState.error !== null ? (
-          <LoadFailed
-            what="this project’s team settings"
-            message={overlayState.error}
-            technical={overlayState.errorTechnical}
-            onRetry={() => void overlayState.reload()}
-          />
-        ) : teamError === null ? (
-          <LoadingState>Loading the team…</LoadingState>
-        ) : null
+        <TeamUnread scope={scope} />
       ) : (
         <PersonGrid label={`${team.name} members`}>
           {members.map((member) => {

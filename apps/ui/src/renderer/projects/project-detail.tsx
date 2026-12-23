@@ -78,6 +78,7 @@ import { projectTeamInstructionsOf } from './project-team-instructions';
 import {
   ProjectKeptOverlays,
   ProjectTeamOverrides,
+  TeamUnread,
 } from './project-team-overrides';
 import {
   type OverlaySaveReport,
@@ -484,11 +485,10 @@ export function ProjectDetail({
               <span className="text-destructive">{`${blocksToFix} to fix`}</span>
             ) : (
               instructionsWord(
-                project.instructionBlocks.length +
-                  (scope === null
-                    ? 0
-                    : (projectTeamInstructionsOf(scope, project.name)?.count ??
-                      0)),
+                project.instructionBlocks.length,
+                scope === null
+                  ? 0
+                  : projectTeamInstructionsOf(scope, project.name)?.count,
               )
             )
           }
@@ -664,6 +664,12 @@ export function ProjectDetail({
               ? null
               : projectTeamInstructionsOf(scope, project.name)
           }
+          teamUnread={
+            scope === null ||
+            (scope.team !== null && scope.overlay.overlay !== null) ? null : (
+              <TeamUnread scope={scope} layout="inline" />
+            )
+          }
           addSlot={addSlot}
           flushRef={instructionsFlush}
           actionsRef={instructionsActions}
@@ -821,6 +827,13 @@ export function ProjectDetail({
   );
 }
 
-function instructionsWord(count: number): string {
-  return count === 0 ? 'None' : String(count);
+/** How many instructions a run here reads; nothing until the team's part of them is read. */
+function instructionsWord(
+  own: number,
+  team: number | undefined,
+): string | undefined {
+  if (team === undefined) {
+    return undefined;
+  }
+  return own + team === 0 ? 'None' : String(own + team);
 }

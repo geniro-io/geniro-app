@@ -143,12 +143,15 @@ export function ProjectInstructionsForm({
   onSaved,
   onError,
   team = null,
+  teamUnread,
   addSlot,
 }: {
   /** The daemon's latest copy, adopted whenever no edit is waiting on it. */
   project: ProjectDto;
   /** The default team's part of the list — its blocks for some members and the members' extra texts — once read; null for none. */
   team?: ProjectTeamInstructions | null;
+  /** Stands for the team's part while it is not read: the list then never claims to be empty. */
+  teamUnread?: React.ReactNode;
   /** Where the page's header holds Add instruction; null draws none. */
   addSlot: HTMLElement | null;
   api: DaemonApis['projects'] | null;
@@ -427,21 +430,24 @@ export function ProjectInstructionsForm({
             </>,
             addSlot,
           )}
-      <InstructionBlockList
-        empty={total === 0}
-        emptyLabel={`No instructions in ${project.name} yet.`}>
-        {ids.map((id) => (
-          <LiveBlockCard
-            key={id}
-            store={store}
-            id={id}
-            sizes={sizes}
-            onEdit={editBlock}
-            onRemove={removeBlock}
-          />
-        ))}
-        {team?.rows}
-      </InstructionBlockList>
+      {total === 0 && teamUnread ? null : (
+        <InstructionBlockList
+          empty={total === 0}
+          emptyLabel={`No instructions in ${project.name} yet.`}>
+          {ids.map((id) => (
+            <LiveBlockCard
+              key={id}
+              store={store}
+              id={id}
+              sizes={sizes}
+              onEdit={editBlock}
+              onRemove={removeBlock}
+            />
+          ))}
+          {team?.rows}
+        </InstructionBlockList>
+      )}
+      {teamUnread}
     </div>
   );
 }

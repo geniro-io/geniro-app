@@ -1,13 +1,17 @@
 import {
+  Brain,
+  ChartColumn,
   Download,
+  FileText,
+  FolderGit2,
   History,
   MessagesSquare,
   MoreHorizontal,
   Pencil,
   Plus,
+  Route,
   Sparkles,
   Trash2,
-  TriangleAlert,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -35,20 +39,18 @@ import { AnalyzeThreadDialog } from '../chats/analyze-thread-dialog';
 import { useBeforeSendGuard } from '../chats/before-send-guards';
 import { startChangeChat } from '../chats/improvement-chat-setup';
 import { mcpConfigActions } from '../chats/mcp-config-actions';
-import { modelNameWhileListing } from '../chats/model-options';
 import { openSystemChat, teamChatSubject } from '../chats/system-chat';
-import { useAgentModels } from '../chats/use-agent-models';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import {
-  CommitMarkingGroup,
+  CommitMarkingRow,
   ownCommitMarking,
-} from '../components/commit-marking-group';
+} from '../components/commit-marking-row';
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
-import { LEAD_TITLE, LeadTag } from '../components/lead-mark';
+import { LEAD_TITLE } from '../components/lead-mark';
 import {
   type LiveValue,
   useLiveValue,
@@ -59,21 +61,23 @@ import {
 import { LoadingState } from '../components/load-state';
 import type { CliCopy } from '../components/mcp-section';
 import { MemberAvatar } from '../components/member-avatar';
-import { MemberRow } from '../components/member-row';
+import {
+  AddPersonCard,
+  PersonCard,
+  PersonGrid,
+} from '../components/person-card';
 import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
-import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
-import { Tag } from '../components/ui/tag';
+import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
-import { WarnPill } from '../components/warn-pill';
 import {
   createDaemonApis,
   daemonErrorCode,
@@ -90,28 +94,27 @@ import { renamedNotice, teamPlace } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { useProjectRefs } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
+import { plural } from '../plural';
 import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
-import { PoolToolsRows } from './agent-pool-editor';
 import { HeldProblems } from './held-problems';
 import { InstructionsCard } from './instructions-card';
-import {
-  LiveInstructionSizeCard,
-  LiveTeamInstructionSizes,
-} from './live-instruction-sizes';
+import { LiveTeamInstructionSizes } from './live-instruction-sizes';
 import {
   LiveTeamPart,
   memberIdentitiesOf,
   memberIdentityOf,
   memberNamesOf,
 } from './live-team-part';
+import { MemberBackup, MemberBackups } from './member-backups';
+import { type MemberCardProblem, MemberCardFoot } from './member-card-foot';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberPerformance } from './member-performance';
+import { personOf } from './member-person';
 import { memberLabels } from './member-pick';
 import { type MemberProblem, memberProblemsOf } from './member-problems';
-import { MemberRowModel } from './member-row-model';
 import { MemberRunsOn } from './member-runs-on';
-import { MemberSheet } from './member-sheet';
+import { MEMBER_VIEW_BACK_OWNERS, MemberSheet } from './member-sheet';
 import {
   type MemberField,
   validateInstructionBlock,
@@ -146,9 +149,7 @@ import { TeamStatsTab } from './team-insights';
 import { type TeamMemoryFate, TeamMemoryFatePick } from './team-memory-fate';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
-import { TeamOpening, TeamPage, type TeamTab } from './team-page';
-import { groupMemberFindings } from './team-problems';
-import { teamFiguresOf, TeamSummary as TeamSummaryStrip } from './team-summary';
+import { TeamOpening, TeamPage, type TeamSection } from './team-page';
 import { TeamDeleteProjects, TeamUsedBy } from './team-used-by';
 import { validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
@@ -179,12 +180,6 @@ import { useTeamMemories } from './use-team-memories';
 import { useTeamScopes } from './use-team-scopes';
 import { useTeamFigures, useTeamStats } from './use-team-stats';
 import { useTeamVersions } from './use-team-versions';
-import {
-  ProblemBanner,
-  type TeamProblem,
-  type TeamProblemMember,
-  WarningPill,
-} from './warning-pill';
 
 const NO_MEMBERS: readonly TeamMember[] = [];
 
@@ -320,9 +315,8 @@ export function Teams({
   onOpenRequestHandled?: () => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
   onOpenSettings?: (section: 'agents' | 'mcp') => void;
-  /** Opens a project's page, where its overrides of this team are edited. */
-  /** Open a project's page — on Who runs it, where its changes of this team are listed. */
-  onOpenProject?: (projectId: string, tab: 'team') => void;
+  /** Opens a project's page, where its changes of this team are compared and edited. */
+  onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
   onOpenThread?: (runId: string, draft?: string) => void;
   /** Bumped by the shell when the Teams tab is pressed while it is on show. */
@@ -455,7 +449,7 @@ export function Teams({
     stageId: string | null;
     add: boolean;
   } | null>(null);
-  const [tab, setTab] = useState<TeamTab>('setup');
+  const [section, setSection] = useState<TeamSection | null>(null);
   const memorySearch = useOwnLiveValue('');
   const memoryQuery = useSettledLiveValue(memorySearch, SEARCH_DEBOUNCE_MS);
   const sheetMemberId = selection?.id ?? null;
@@ -464,7 +458,7 @@ export function Teams({
   // The full read holds the daemon for long on a big ledger, so it waits for
   // something on screen that draws it, and is kept once read.
   const statsShown =
-    tab === 'stats' ||
+    section === 'stats' ||
     (sheetMemberId !== null && resultsShownFor === sheetMemberId);
   const [statsSlug, setStatsSlug] = useState<string | null>(null);
   const statsKey = statsShown
@@ -651,7 +645,7 @@ export function Teams({
     setNotice(null);
     markSaved(null, null);
     setStagesDialog(null);
-    setTab('setup');
+    setSection(null);
     setLeavePrompt(false);
     void refreshList();
   }, [refreshList]);
@@ -1419,14 +1413,7 @@ export function Teams({
     [selected, patchMember],
   );
 
-  // The inspector's model rows come from the selected member's CLI under its
-  // own profile — each listing is an account fact.
   const selectedConfigDir = selected?.configDir ?? null;
-  const selectedModels = useAgentModels(
-    selected === null ? null : (apis?.agents ?? null),
-    selected?.agent ?? null,
-    selectedConfigDir,
-  );
   // What this member loads wherever the run lands: the user's global servers
   // plus whatever its own config directory brings.
   const memberMcp = useNodeMcp(
@@ -1562,30 +1549,39 @@ export function Teams({
     api,
     activeSlug ?? '',
     sizesDraft,
-    active && (selected !== null || tab === 'setup' || tab === 'stats'),
+    active && (section === 'instructions' || section === 'stats'),
   );
   const freshSessionBases = useFreshSessionBases(
     api,
     activeSlug ?? null,
-    active && tab === 'stats',
+    active && section === 'stats',
   );
-  const blockName = useLatestCallback((blockId: string): string => {
-    const block = teamStore
-      .get()
-      ?.instructionBlocks.find((b) => b.id === blockId);
-    return block?.title.trim() || blockId;
-  }, []);
-
   const leaveForPhone = usePhoneBackEntry(
     'team',
     narrow && active && (team !== null || opening !== null) && !leavePrompt,
     () => void leaveToLibrary(),
-    { stackedOwners: ['team-member'] },
+    {
+      stackedOwners: [
+        'team-section',
+        'team-member',
+        ...MEMBER_VIEW_BACK_OWNERS,
+      ],
+    },
   );
+  const closeSectionForPhone = usePhoneBackEntry(
+    'team-section',
+    narrow && active && team !== null && section !== null,
+    () => setSection(null),
+  );
+  const openSection = (next: TeamSection): void => {
+    setSelection(null);
+    setSection(next);
+  };
   const closeSheetForPhone = usePhoneBackEntry(
     'team-member',
     narrow && active && selected !== null,
     () => setSelection(null),
+    { stackedOwners: MEMBER_VIEW_BACK_OWNERS },
   );
   const homeSignalSeen = useRef(phoneHomeSignal);
   useEffect(() => {
@@ -1726,45 +1722,36 @@ export function Teams({
       teamHealth.health?.members.find((entry) => entry.memberId === memberId),
       signIn.get(memberId) ?? [],
     );
-  const teamProblemsOf = (live: readonly TeamMember[]): TeamProblem[] => {
-    const labels = memberLabels(live);
-    const problemMemberOf = (member: TeamMember): TeamProblemMember => ({
-      id: member.id,
-      name: labels.get(member.id) ?? member.id,
-      avatar: member.avatar,
-    });
-    return [
-      ...live.flatMap((member): TeamProblem[] => {
-        const issues = problems.members.get(member.id) ?? [];
-        return issues.length === 0
-          ? []
-          : [
-              {
-                key: `member:${member.id}`,
-                members: [problemMemberOf(member)],
-                message: issues[0]!.message,
-                level: 'error',
-                fix: { label: 'Fix', run: () => openMember(member.id) },
-              },
-            ];
-      }),
-      ...groupMemberFindings(
-        live.flatMap((member) =>
-          setupProblemsOf(member.id).map((problem) => ({
-            member: problemMemberOf(member),
-            problem,
-          })),
-        ),
-        agentLabelOf,
-        memberFixes.fixOf,
-      ),
-      ...teamWideProblems.map((message): TeamProblem => ({
-        key: `team:${message}`,
-        members: [],
-        message,
-        level: 'error',
-      })),
-    ];
+  const cardProblemOf = (
+    member: TeamMember,
+    label: string,
+  ): MemberCardProblem | null => {
+    const issues = problems.members.get(member.id) ?? [];
+    const setup = setupProblemsOf(member.id);
+    if (issues.length === 0 && setup.length === 0) {
+      return null;
+    }
+    const blocking =
+      issues.length > 0 || setup.some((problem) => problem.level === 'error');
+    const fixable = setup.find(
+      (problem) => memberFixes.fixOf(problem) !== undefined,
+    );
+    const fix =
+      issues.length > 0 || fixable === undefined
+        ? undefined
+        : memberFixes.fixOf(fixable);
+    const words =
+      fix === undefined
+        ? 'Needs setup'
+        : fix.label === 'Sign in' && fixable?.agent && fixable.server === null
+          ? `Sign in to ${agentLabelOf(fixable.agent)}`
+          : fix.label;
+    return {
+      words,
+      label: `${words} for ${label}`,
+      blocking,
+      onFix: fix?.run ?? (() => openMember(member.id)),
+    };
   };
   const warningStageIds = new Set(
     problems.team.warnings.flatMap((issue) =>
@@ -1873,31 +1860,28 @@ export function Teams({
     </>
   );
 
-  const teamSaveState = (
-    <TeamSaveState
-      status={autosave.status}
-      held={
-        staleCopy && activeSlug !== null
-          ? 'changed-elsewhere'
-          : chatWorking
-            ? 'chat-working'
-            : invalid
-              ? 'error'
-              : null
+  const teamSaveStateProps: React.ComponentProps<typeof TeamSaveState> = {
+    status: autosave.status,
+    held:
+      staleCopy && activeSlug !== null
+        ? 'changed-elsewhere'
+        : chatWorking
+          ? 'chat-working'
+          : invalid
+            ? 'error'
+            : null,
+    chatWorkingLabel: 'The builder chat is changing this team',
+    elsewhereLabel: 'Changed elsewhere — your edits are not saved',
+    ...(builderChat.reading === null
+      ? {}
+      : { onOpenChat: () => onOpenThread?.(builderChat.reading!.id) }),
+    onReload: () => {
+      if (activeSlug !== null) {
+        void openTeam(activeSlug);
       }
-      chatWorkingLabel="The builder chat is changing this team"
-      elsewhereLabel="Changed elsewhere — your edits are not saved"
-      {...(builderChat.reading === null
-        ? {}
-        : { onOpenChat: () => onOpenThread?.(builderChat.reading!.id) })}
-      onReload={() => {
-        if (activeSlug !== null) {
-          void openTeam(activeSlug);
-        }
-      }}
-      onRetry={() => void flushTeam()}
-    />
-  );
+    },
+    onRetry: () => void flushTeam(),
+  };
 
   const banner = (
     <>
@@ -1918,115 +1902,154 @@ export function Teams({
     </>
   );
 
-  const defaultFor = teamScopes.failed
-    ? []
-    : teamScopes.scopes
-        .filter((scope) => scope.defaultTeamSlug === activeSlug)
-        .map((scope) => scope.projectName);
-  const setupTab = (
-    <MenuAnchorContext.Provider value="viewport">
-      <div className="flex flex-col gap-[22px]">
-        <SettingsGroup
-          className="[&>header_h2]:type-group-title"
-          title="Members"
-          count={members.length}
-          help={`The lead ${LEAD_TITLE.charAt(0).toLowerCase()}${LEAD_TITLE.slice(1)}. A row’s model button changes that member’s model for the whole team.`}
-          actions={
-            <Button type="button" variant="ghost" onClick={addMember}>
-              <Plus aria-hidden="true" />
-              Add member
-            </Button>
-          }>
-          <SettingsList
-            data-slot="team-members"
-            className="overflow-hidden"
-            aria-label="Members">
-            <LiveTeamPart store={teamStore} read={memberIdentitiesOf}>
-              {(open) => {
-                const labels = memberLabels(open.members);
-                return open.members.map((member) => {
-                  const issues = problems.members.get(member.id) ?? [];
-                  const setup = setupProblemsOf(member.id);
-                  const firstSetupFix = setup
-                    .map((problem) => memberFixes.fixOf(problem))
-                    .find((fix) => fix !== undefined);
-                  const firstFix =
-                    issues.length > 0 ? 'Fix' : (firstSetupFix?.label ?? null);
-                  const pillRun =
-                    issues.length > 0 || firstSetupFix === undefined
-                      ? () => openMember(member.id)
-                      : firstSetupFix.run;
-                  const hasProblem = issues.length > 0 || setup.length > 0;
-                  const blocking =
-                    issues.length > 0 ||
-                    setup.some((problem) => problem.level === 'error');
-                  return (
-                    <MemberRow
-                      key={member.id}
-                      label={`Open ${labels.get(member.id) ?? member.id}`}
-                      onOpen={() => openMember(member.id)}
-                      selected={selected?.id === member.id}
-                      avatar={
-                        <MemberAvatar
-                          name={labels.get(member.id) ?? member.id}
-                          avatar={member.avatar}
-                          colorKey={member.id}
-                          size={28}
-                        />
-                      }
-                      name={labels.get(member.id) ?? member.id}
-                      marks={
-                        <>
-                          {member.id === handlerKnown ? <LeadTag /> : null}
-                          {(member.pool?.length ?? 0) > 0 ? (
-                            <Tag
-                              className="sm:hidden"
-                              title={`${member.pool?.length} ${member.pool?.length === 1 ? 'fallback' : 'fallbacks'}`}>
-                              {`+${member.pool?.length}`}
-                            </Tag>
-                          ) : null}
-                          {hasProblem ? (
-                            <WarnPill
-                              asButton
-                              tone={blocking ? 'destructive' : 'attention'}
-                              aria-label={`${firstFix ?? 'Needs setup'} for ${labels.get(member.id) ?? member.id}`}
-                              className="h-[18px] text-[11px]/[16px] focus-outline-inset"
-                              icon={
-                                <TriangleAlert
-                                  aria-hidden="true"
-                                  className="size-[12px]"
-                                />
-                              }
-                              onClick={() => pillRun()}>
-                              <span className="max-sm:sr-only">
-                                {firstFix ?? 'Needs setup'}
-                              </span>
-                            </WarnPill>
-                          ) : null}
-                        </>
-                      }
-                      role={member.role}
-                      control={
-                        <MemberRowModel
-                          agentsApi={apis?.agents ?? null}
-                          capabilities={capabilities}
-                          capabilitiesLoading={capabilitiesLoading}
-                          sources={profileSources}
-                          member={member}
-                          onPatch={(patch) => patchMember(member.id, patch)}
-                        />
-                      }
-                    />
-                  );
-                });
-              }}
-            </LiveTeamPart>
-          </SettingsList>
-        </SettingsGroup>
+  const toFix = (count: number): React.ReactNode => (
+    <span className="text-destructive">{`${count} to fix`}</span>
+  );
+  const blockProblems = [...problems.blocks.values()].filter(
+    (issues) => issues.length > 0,
+  ).length;
+  const usedBy = teamScopes.scopes.filter((scope) => scope.active).length;
+  const runs = teamFigures.data?.runs;
+  const teamFace = (
+    <>
+      <LiveTeamPart store={teamStore} read={memberIdentitiesOf}>
+        {(open) => {
+          const labels = memberLabels(open.members);
+          return (
+            <PersonGrid label="Members">
+              {open.members.map((member) => {
+                const label = labels.get(member.id) ?? member.id;
+                const lead = member.id === handlerKnown;
+                const person = personOf(label, member.role, lead);
+                return (
+                  <PersonCard
+                    key={member.id}
+                    label={`Open ${label}`}
+                    onOpen={() => openMember(member.id)}
+                    selected={selected?.id === member.id}
+                    avatar={(size) => (
+                      <MemberAvatar
+                        name={label}
+                        avatar={member.avatar}
+                        colorKey={member.id}
+                        size={size}
+                      />
+                    )}
+                    name={person.name}
+                    job={person.job}
+                    jobTitle={lead ? LEAD_TITLE : person.job}
+                    foot={
+                      <MemberCardFoot
+                        agentsApi={apis?.agents ?? null}
+                        capabilities={capabilities}
+                        capabilitiesLoading={capabilitiesLoading}
+                        sources={profileSources}
+                        member={member}
+                        problem={cardProblemOf(member, label)}
+                        onPatch={(patch) => patchMember(member.id, patch)}
+                      />
+                    }
+                  />
+                );
+              })}
+              <AddPersonCard label="Add member" onAdd={addMember} />
+            </PersonGrid>
+          );
+        }}
+      </LiveTeamPart>
+      <ValueRows>
+        <ValueRow
+          data-section-row="stages"
+          icon={<Route />}
+          label="Stages"
+          value={
+            problems.stageFields.length > 0
+              ? toFix(problems.stageFields.length)
+              : stages.length === 0
+                ? 'None'
+                : String(stages.length)
+          }
+          onClick={() => openSection('stages')}
+        />
+        <ValueRow
+          data-section-row="instructions"
+          icon={<FileText />}
+          label="Instructions"
+          value={
+            blockProblems > 0
+              ? toFix(blockProblems)
+              : team.instructionBlocks.length === 0
+                ? 'None'
+                : String(team.instructionBlocks.length)
+          }
+          onClick={() => openSection('instructions')}
+        />
+        {activeSlug === null ? null : (
+          <>
+            <ValueRow
+              data-section-row="memory"
+              icon={<Brain />}
+              label="Memory"
+              value={
+                teamMemories.entries === null
+                  ? undefined
+                  : teamMemories.entries.length === 0
+                    ? 'Empty'
+                    : `${teamMemories.entries.length}${teamMemories.more ? '+' : ''}`
+              }
+              onClick={() => openSection('memory')}
+            />
+            <ValueRow
+              data-section-row="stats"
+              icon={<ChartColumn />}
+              label="Statistics"
+              value={
+                runs === undefined
+                  ? undefined
+                  : runs === 0
+                    ? 'No runs yet'
+                    : plural(runs, 'run', 'runs')
+              }
+              onClick={() => openSection('stats')}
+            />
+          </>
+        )}
+        <CommitMarkingRow
+          value={team.commitAttribution ?? 'inherit'}
+          appMode={appCommitMarking?.mode ?? null}
+          inheritsFrom="app"
+          onChange={(next) =>
+            editTeam((current) => ({
+              ...current,
+              commitAttribution: ownCommitMarking(next) ?? undefined,
+            }))
+          }
+        />
+        {activeSlug === null ? null : (
+          <ValueRow
+            data-section-row="used-by"
+            icon={<FolderGit2 />}
+            label="Used by"
+            value={
+              teamScopes.failed
+                ? 'Could not read'
+                : teamScopes.loaded !== true
+                  ? undefined
+                  : usedBy === 0
+                    ? 'No projects'
+                    : plural(usedBy, 'project', 'projects')
+            }
+            onClick={() => openSection('used-by')}
+          />
+        )}
+      </ValueRows>
+    </>
+  );
 
-        <SettingsGroup
-          title="Stages"
-          count={stages.length === 0 ? null : stages.length}>
+  const sectionContent = (shown: TeamSection): React.ReactNode => {
+    switch (shown) {
+      case 'stages':
+        return (
           <div data-slot="team-stages" className="flex flex-col gap-[8px]">
             <LiveTeamPart store={teamStore} read={memberNamesOf}>
               {(open) => {
@@ -2068,21 +2091,9 @@ export function Teams({
               }}
             </LiveTeamPart>
           </div>
-        </SettingsGroup>
-
-        <SettingsGroup
-          title="Instructions"
-          count={
-            team.instructionBlocks.length === 0
-              ? null
-              : `${team.instructionBlocks.length} ${team.instructionBlocks.length === 1 ? 'block' : 'blocks'}`
-          }
-          actions={
-            <Button type="button" variant="ghost" onClick={addBlock}>
-              <Plus aria-hidden="true" />
-              Add block
-            </Button>
-          }>
+        );
+      case 'instructions':
+        return (
           <div data-slot="team-instructions">
             <LiveTeamPart store={teamStore} read={memberNamesOf}>
               {(open) => (
@@ -2099,58 +2110,102 @@ export function Teams({
               )}
             </LiveTeamPart>
           </div>
-        </SettingsGroup>
-
-        <CommitMarkingGroup
-          value={team.commitAttribution ?? 'inherit'}
-          appMode={appCommitMarking?.mode ?? null}
-          inheritsFrom="app"
-          onChange={(next) =>
-            editTeam((current) => ({
-              ...current,
-              commitAttribution: ownCommitMarking(next) ?? undefined,
-            }))
-          }
-        />
-
-        {activeSlug === null ? null : (
+        );
+      case 'memory':
+        return activeSlug === null ? null : (
+            <TeamMemoryPanel
+              apis={apis}
+              slug={activeSlug}
+              teamName={team.name}
+              memories={teamMemories}
+              query={memoryQuery}
+              search={memorySearch}
+              lessons={{
+                value: team.lessons,
+                appMode: appLessonsMode,
+                onChange: (value) =>
+                  editTeam((current) => ({ ...current, lessons: value })),
+              }}
+            />
+        );
+      case 'stats':
+        return (
+          <div className="flex flex-col gap-[28px]">
+            <LiveTeamPart store={teamStore} read={memberNamesOf}>
+              {(open) => {
+                const labels = memberLabels(open.members);
+                return (
+                  <TeamStatsTab
+                    stats={teamStats.data}
+                    loading={teamStats.loading}
+                    error={teamStats.error}
+                    onRetry={teamStats.reload}
+                    memberOf={(memberId) => {
+                      const member = open.members.find(
+                        (entry) => entry.id === memberId,
+                      );
+                      return member === undefined
+                        ? null
+                        : {
+                            name: labels.get(memberId) ?? memberId,
+                            avatar: member.avatar,
+                          };
+                    }}
+                    stageTitleOf={(stageId) =>
+                      stages.find((stage) => stage.id === stageId)?.title ??
+                      stageId
+                    }
+                  />
+                );
+              }}
+            </LiveTeamPart>
+            <SettingsGroup
+              title="Instruction size"
+              description="What each member’s every turn carries before its prompt.">
+              <div data-slot="team-instruction-size">
+                <LiveTeamPart store={teamStore} read={memberNamesOf}>
+                  {(open) => (
+                    <LiveTeamInstructionSizes
+                      sizes={instructionSizes}
+                      members={open.members}
+                      labels={memberLabels(open.members)}
+                    />
+                  )}
+                </LiveTeamPart>
+              </div>
+            </SettingsGroup>
+            <SettingsGroup
+              title="Fresh session"
+              help="What a member’s new CLI session already holds before any work, in the team’s newest runs.">
+              <div data-slot="team-fresh-session-base">
+                <LiveTeamPart store={teamStore} read={memberNamesOf}>
+                  {(open) => (
+                    <TeamFreshSessionBases
+                      members={open.members}
+                      labels={memberLabels(open.members)}
+                      bases={freshSessionBases.bases?.members ?? null}
+                      loading={freshSessionBases.loading}
+                      error={freshSessionBases.error}
+                    />
+                  )}
+                </LiveTeamPart>
+              </div>
+            </SettingsGroup>
+          </div>
+        );
+      case 'used-by':
+        return activeSlug === null ? null : (
           <TeamUsedBy
             api={api}
             slug={activeSlug}
             readKey={active}
             reading={teamScopes}
             team={team}
-            {...(onOpenProject === undefined
-              ? {}
-              : {
-                  onOpenProject: (projectId: string) =>
-                    onOpenProject(projectId, 'team'),
-                })}
+            {...(onOpenProject === undefined ? {} : { onOpenProject })}
           />
-        )}
-      </div>
-    </MenuAnchorContext.Provider>
-  );
-
-  const runsOnGroup =
-    selected === null ? null : (
-      <MemberRunsOn
-        agentsApi={apis?.agents ?? null}
-        capabilities={capabilities}
-        capabilitiesLoading={capabilitiesLoading}
-        member={selected}
-        teamMember={selected}
-        sources={profileSources}
-        onBrowseConfigDir={() => void chooseMemberConfigDir()}
-        onPatch={patchSelected}
-        pool={{
-          onChange: (pool) => patchSelected({ pool }),
-          pickFolder: () => window.geniro.pickProjectFolder(),
-          scope: null,
-        }}
-        pendingTexts={pendingTexts}
-      />
-    );
+        );
+    }
+  };
 
   const memberAllowCapability =
     selected === null
@@ -2248,39 +2303,15 @@ export function Teams({
       </LiveTeamPart>
     );
 
-  const poolTools =
-    selected === null ? null : (
-      <PoolToolsRows
-        key={selected.id}
-        members={selected.pool ?? []}
-        agentsApi={apis?.agents ?? null}
-        capabilities={capabilities}
-        registryState={memberRegistryState}
-        mcpRegistryApi={apis?.mcpRegistry ?? null}
-        onSetCopy={writeMemberCopy}
-        mcpSignIn={mcpSignIn.pool}
-        onChange={(pool) => patchSelected({ pool })}
-      />
-    );
-
-  const sheetSizeLine =
-    selected === null ? null : (
-      <div data-slot="member-instruction-size">
-        <LiveInstructionSizeCard
-          sizes={instructionSizes}
-          memberId={selected.id}
-          blockName={blockName}
-        />
-      </div>
-    );
+  const selectedStats =
+    selected === null
+      ? null
+      : (teamStats.data?.byMember.find((row) => row.memberId === selected.id) ??
+        null);
   const sheetPerformance =
     selected === null ? null : (
       <MemberPerformance
-        row={
-          teamStats.data?.byMember.find(
-            (row) => row.memberId === selected.id,
-          ) ?? null
-        }
+        row={selectedStats}
         answered={teamStats.data !== null}
         error={teamStats.error}
         onRetry={teamStats.reload}
@@ -2298,24 +2329,23 @@ export function Teams({
             const committed =
               open.members.find((entry) => entry.id === selected.id) ??
               selected;
+            const label =
+              memberLabels(open.members).get(selected.id) ?? selected.id;
+            const backups = committed.pool ?? [];
+            const setBackups = (
+              pool: TeamAgentPoolMember[] | undefined,
+            ): void => patchMember(selected.id, { pool });
             return (
               <MemberSheet
-                member={selected}
-                committedName={committed.name}
-                subtitle={[
-                  agentLabelOf(selected.agent),
-                  selected.model === undefined
-                    ? undefined
-                    : modelNameWhileListing(selectedModels, selected.model),
+                member={committed}
+                person={personOf(
+                  label,
                   committed.role,
-                ]
-                  .filter(
-                    (part) =>
-                      part !== undefined && part !== null && part !== '',
-                  )
-                  .join(' · ')}
-                teamName={team.name}
-                saveState={teamSaveState}
+                  selected.id === handlerKnown,
+                )}
+                saveTrouble={
+                  <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+                }
                 issuesFor={selectedIssues}
                 problems={[
                   ...(problems.members.get(selected.id) ?? []).map(
@@ -2334,14 +2364,60 @@ export function Teams({
                 fullScreen={narrow}
                 active={active}
                 focusName={focusNameOf === selected.id}
-                runsOn={runsOnGroup}
-                tools={
-                  <div className="flex flex-col gap-[8px]">
-                    {toolsGroup}
-                    {poolTools}
-                  </div>
-                }
-                sizeLine={sheetSizeLine}
+                openTools={selection?.mcpOpen === true}
+                runsOn={(onOpen) => (
+                  <MemberRunsOn
+                    agentsApi={apis?.agents ?? null}
+                    capabilities={capabilities}
+                    capabilitiesLoading={capabilitiesLoading}
+                    member={committed}
+                    sources={profileSources}
+                    onBrowseConfigDir={() => void chooseMemberConfigDir()}
+                    onPatch={(patch) => patchMember(selected.id, patch)}
+                    onOpen={onOpen}
+                    pendingTexts={pendingTexts}
+                  />
+                )}
+                backups={(onOpen) => (
+                  <MemberBackups
+                    backups={backups}
+                    agentsApi={apis?.agents ?? null}
+                    defaultAgent={committed.agent}
+                    memberAutoCompactPercent={committed.autoCompactPercent}
+                    sources={profileSources}
+                    onChange={setBackups}
+                    onOpen={(index) => onOpen({ name: 'backup', index })}
+                  />
+                )}
+                backup={(index) => {
+                  const backup = backups[index];
+                  return backup === undefined ? null : (
+                    <MemberBackup
+                      key={index}
+                      index={index}
+                      backup={backup}
+                      memberApproval={committed.approval}
+                      agentsApi={apis?.agents ?? null}
+                      mcpRegistryApi={apis?.mcpRegistry ?? null}
+                      capabilities={capabilities}
+                      capabilitiesLoading={capabilitiesLoading}
+                      sources={profileSources}
+                      registryState={memberRegistryState}
+                      mcpSignIn={mcpSignIn.pool}
+                      pickFolder={() => window.geniro.pickProjectFolder()}
+                      onSetCopy={writeMemberCopy}
+                      onChange={(next) =>
+                        setBackups(
+                          backups.map((entry, at) =>
+                            at === index ? next : entry,
+                          ),
+                        )
+                      }
+                      pendingTexts={pendingTexts}
+                    />
+                  );
+                }}
+                tools={toolsGroup}
                 commitPlaceholder={commitAddress(
                   appCommitMarking?.addressTemplate ??
                     DEFAULT_COMMIT_ADDRESS_TEMPLATE,
@@ -2353,6 +2429,15 @@ export function Teams({
                   },
                 )}
                 performance={sheetPerformance}
+                {...(selectedStats === null
+                  ? {}
+                  : {
+                      resultsValue: plural(
+                        selectedStats.turns,
+                        'turn',
+                        'turns',
+                      ),
+                    })}
                 onResultsShown={() => setResultsShownFor(selected.id)}
                 removeWarning={removeWarningOf(selected.id)}
                 canRemove={members.length > 1}
@@ -2373,137 +2458,24 @@ export function Teams({
       {memberFixes.dialogs}
       <TeamPage
         title={team.name}
-        saveState={teamSaveState}
+        saveState={<TeamSaveState {...teamSaveStateProps} />}
         onBack={narrow ? leaveForPhone : () => void leaveToLibrary()}
-        headerActions={headerActions}
-        summary={
-          <LiveTeamPart store={teamStore} read={memberNamesOf}>
-            {(open) => {
-              const labels = memberLabels(open.members);
-              const teamProblems = teamProblemsOf(open.members);
-              return (
-                <TeamSummaryStrip
-                  people={open.members.map((member) => ({
-                    key: member.id,
-                    name: labels.get(member.id) ?? member.id,
-                    avatar: member.avatar,
-                  }))}
-                  memberCount={members.length}
-                  stageCount={stages.length}
-                  figures={teamFiguresOf(teamFigures.data)}
-                  defaultFor={defaultFor}
-                  warning={
-                    <WarningPill
-                      problems={teamProblems}
-                      onGoToMember={openMember}
-                    />
-                  }
-                  banner={
-                    <ProblemBanner
-                      problems={teamProblems}
-                      onGoToMember={openMember}
-                    />
-                  }
-                />
-              );
-            }}
-          </LiveTeamPart>
+        headerActions={
+          section === null ? (
+            headerActions
+          ) : section === 'instructions' ? (
+            <Button type="button" variant="ghost" onClick={addBlock}>
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">Add instruction</span>
+            </Button>
+          ) : null
         }
+        section={section}
+        onCloseSection={narrow ? closeSectionForPhone : () => setSection(null)}
         banner={banner}
-        tab={tab}
-        onTab={setTab}
-        memoryCount={
-          memoryQuery.trim() === '' &&
-          teamMemories.entries !== null &&
-          teamMemories.entries.length > 0
-            ? teamMemories.entries.length
-            : null
-        }
-        setupTab={setupTab}
-        memoryTab={
-          activeSlug === null ? null : (
-            <TeamMemoryPanel
-              apis={apis}
-              slug={activeSlug}
-              teamName={team.name}
-              memories={teamMemories}
-              query={memoryQuery}
-              search={memorySearch}
-              lessons={{
-                value: team.lessons,
-                appMode: appLessonsMode,
-                onChange: (value) =>
-                  editTeam((current) => ({ ...current, lessons: value })),
-              }}
-            />
-          )
-        }
-        statsTab={
-          <div className="flex flex-col gap-[28px]">
-            <LiveTeamPart store={teamStore} read={memberNamesOf}>
-              {(open) => {
-                const labels = memberLabels(open.members);
-                return (
-                  <TeamStatsTab
-                    stats={teamStats.data}
-                    loading={teamStats.loading}
-                    error={teamStats.error}
-                    onRetry={teamStats.reload}
-                    memberOf={(memberId) => {
-                      const member = open.members.find(
-                        (entry) => entry.id === memberId,
-                      );
-                      return member === undefined
-                        ? null
-                        : {
-                            name: labels.get(memberId) ?? memberId,
-                            avatar: member.avatar,
-                          };
-                    }}
-                    stageTitleOf={(stageId) =>
-                      stages.find((stage) => stage.id === stageId)?.title ??
-                      stageId
-                    }
-                  />
-                );
-              }}
-            </LiveTeamPart>
-            <SettingsGroup
-              title="Instruction size"
-              description="What each member’s every turn carries before its prompt.">
-              <div data-slot="team-instruction-size">
-                <LiveTeamPart store={teamStore} read={memberNamesOf}>
-                  {(open) => (
-                    <LiveTeamInstructionSizes
-                      sizes={instructionSizes}
-                      members={open.members}
-                      labels={memberLabels(open.members)}
-                    />
-                  )}
-                </LiveTeamPart>
-              </div>
-            </SettingsGroup>
-            <SettingsGroup
-              title="Fresh session"
-              help="What a member’s new CLI session already holds before any work, in the team’s newest runs.">
-              <div data-slot="team-fresh-session-base">
-                <LiveTeamPart store={teamStore} read={memberNamesOf}>
-                  {(open) => (
-                    <TeamFreshSessionBases
-                      members={open.members}
-                      labels={memberLabels(open.members)}
-                      bases={freshSessionBases.bases?.members ?? null}
-                      loading={freshSessionBases.loading}
-                      error={freshSessionBases.error}
-                    />
-                  )}
-                </LiveTeamPart>
-              </div>
-            </SettingsGroup>
-          </div>
-        }
-        sheet={sheet}
-      />
+        sheet={sheet}>
+        {section === null ? teamFace : sectionContent(section)}
+      </TeamPage>
 
       <TeamMetaDialog
         open={renameOpen}
@@ -2693,17 +2665,25 @@ export function Teams({
 /**
  * The header's save state, subscribed alone: a write redraws this line, not
  * the page. `held` is what the page knows holds autosave back, which outranks
- * what the last write did.
+ * what the last write did. `onlyTrouble` draws nothing while saves go well.
  */
 function TeamSaveState({
   status,
   held,
+  onlyTrouble = false,
   ...actions
 }: {
   status: LiveValue<AutosaveState>;
   held: 'changed-elsewhere' | 'chat-working' | 'error' | null;
-} & Omit<React.ComponentProps<typeof SaveState>, 'state'>): React.JSX.Element {
+  onlyTrouble?: boolean;
+} & Omit<
+  React.ComponentProps<typeof SaveState>,
+  'state'
+>): React.JSX.Element | null {
   const state = useLiveValue(status);
+  if (onlyTrouble && held === null && state !== 'failed') {
+    return null;
+  }
   return (
     <SaveState
       state={

@@ -1,5 +1,5 @@
-import { MoreHorizontal, RotateCcw } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import { isCommitAddress } from '../../shared/commit-identity';
 import type { ProfileColor } from '../../shared/contracts';
@@ -13,63 +13,64 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
-import { HelpHint } from '../components/help-hint';
 import { LiveInput } from '../components/live-text-fields';
-import {
-  type LiveValue,
-  useLiveValue,
-  useLiveValueFact,
-  useOwnLiveValue,
-} from '../components/live-value';
+import { useLiveValueFact } from '../components/live-value';
 import { type AvatarLook, MemberAvatar } from '../components/member-avatar';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
-import { ReadOnlyText } from '../components/read-only-text';
-import { SettingsGroup } from '../components/settings-group';
+import { RowActionsMenu } from '../components/row-actions-menu';
 import { SideSheet } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
-import { Menu, type MenuItem } from '../components/ui/menu';
+import type { MenuItem } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
-import { Tag } from '../components/ui/tag';
-import { PHONE_TOUCH_REACH_ROW_CLASS } from '../components/ui/touch-reach';
-import { cn } from '../components/ui/utils';
+import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   TABLET_MAX_WIDTH_PX,
   useNarrowViewport,
 } from '../components/use-narrow-viewport';
+import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { type HeldProblemEntry, HeldProblems } from './held-problems';
 import type { MemberField } from './member-validate';
-import { ProjectTag } from './project-mark';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
-/** The member in one project's scope: its shared parts read-only, its notes for that project editable. */
+/** A page inside the member's panel; the panel's own face is no view. */
+export type MemberView =
+  | {
+      name:
+        | 'backups'
+        | 'tools'
+        | 'role'
+        | 'instructions'
+        | 'character'
+        | 'commit'
+        | 'extra'
+        | 'results';
+    }
+  | { name: 'backup'; index: number };
+
+/** The history entries a phone holds for the panel's own pages, over the member's. */
+export const MEMBER_VIEW_BACK_OWNERS = [
+  'member-view',
+  'member-backup',
+] as const;
+
+/** The member in one project's scope: its shared parts read-only, its text for that project editable. */
 export interface MemberSheetProject {
   name: string;
   color?: ProfileColor | null;
+  teamName: string;
   extraInstructions: string;
   onExtraInstructions: (text: string) => void;
-  /** Every overridden setting and the pool back to the team's; null while nothing is overridden. */
-  onRestoreTeamSettings: (() => void) | null;
+  /** Everything the project set on this member back to the team's; null while nothing differs. */
+  onReset: (() => void) | null;
+  onResetBackups: (() => void) | null;
+  onResetTools: (() => void) | null;
   /** Opens the team's page, once this project's pending save is written. */
-  onManageTeam: () => void;
+  onOpenTeam: () => void;
 }
-
-export type MemberSection = 'runs-on' | 'instructions' | 'tools' | 'results';
-
-const SECTION_TITLES: Record<MemberSection, string> = {
-  'runs-on': 'Runs on',
-  instructions: 'Instructions',
-  tools: 'Tools',
-  results: 'Results',
-};
-
-const RUNS_ON_HINT =
-  'Row 1 is the member’s own CLI and model. Calls and team turns, including the root agent, try the fallbacks below it in order when one cannot run. A fallback that hit a usage limit is skipped until it resets, then the root moves back to it. A calling agent can pick a specific one at your request.';
-
-const TOOLS_HINT = 'Every member can call every other member.';
 
 /** A field's label at the left, its hint at the right of the same line. */
 function FieldRow({
@@ -170,23 +171,14 @@ function MemberInputField({
   );
 }
 
-const COMMIT_ADDRESS_TITLE =
-  'The address this member’s commits carry instead of the generated one, such as an address on your domain that has a Gravatar, or a GitHub App’s noreply address.';
+const COMMIT_ADDRESS_HINT =
+  'Its commits carry this address instead of the generated one, such as one on your domain that has a Gravatar, or a GitHub App’s noreply address.';
 
 function commitAddressProblem(typed: string): string | null {
   const address = typed.trim();
   return address === '' || isCommitAddress(address)
     ? null
     : 'Not an address; commits use the generated one.';
-}
-
-/** A text read from a store, so the field around it keeps still while it changes. */
-function LiveString({
-  store,
-}: {
-  store: LiveValue<string>;
-}): React.JSX.Element {
-  return <>{useLiveValue(store)}</>;
 }
 
 function fieldErrorsOf(
@@ -200,31 +192,22 @@ function fieldErrorsOf(
   ));
 }
 
-/**
- * The team's own fields of a member. The sheet's head redraws with a
- * committed name or role; these fields hold their typed text and stay still.
- */
-const MemberRoleFields = memo(function MemberRoleFields({
+/** The name and the role: what the other members see. */
+const RoleFields = memo(function RoleFields({
   member,
-  shownName,
   issuesFor,
   pendingTexts,
   nameRef,
-  commitPlaceholder,
-  sizeLine,
   onPatch,
 }: {
   member: TeamMember;
-  shownName: LiveValue<string>;
   issuesFor: (field: MemberField) => string[];
   pendingTexts: PendingTexts | null;
   nameRef: React.RefObject<HTMLInputElement | null>;
-  commitPlaceholder: string | undefined;
-  sizeLine: React.ReactNode;
   onPatch: (patch: MemberPatch) => void;
 }): React.JSX.Element {
   return (
-    <fieldset className="m-0 flex min-w-0 flex-col gap-[18px] border-0 p-0">
+    <>
       <FieldRow label="Name" htmlFor="member-name">
         <MemberInputField
           pending={pendingTexts}
@@ -232,86 +215,28 @@ const MemberRoleFields = memo(function MemberRoleFields({
           id="member-name"
           aria-label="Name"
           value={member.name}
-          placeholder="Name"
+          placeholder="Name · Job"
           aria-invalid={issuesFor('name').length > 0 || undefined}
           onCommit={(next) => onPatch({ name: next })}
         />
         {fieldErrorsOf(issuesFor, 'name')}
       </FieldRow>
-      <FieldRow
-        label="Role"
-        htmlFor="member-role"
-        hint="other members see this">
+      <FieldRow label="Role" htmlFor="member-role">
         <MemberTextField
           pending={pendingTexts}
           id="member-role"
           title="Role"
           value={member.role ?? ''}
-          rows={3}
+          rows={6}
           placeholder="Reviews a diff or branch and reports findings by severity."
           onCommit={(next) => onPatch({ role: next || undefined })}
         />
         {fieldErrorsOf(issuesFor, 'role')}
       </FieldRow>
-      <FieldRow
-        label="Instructions"
-        htmlFor="member-instructions"
-        hint={
-          <>
-            only <LiveString store={shownName} /> sees this
-          </>
-        }>
-        <MemberTextField
-          pending={pendingTexts}
-          id="member-instructions"
-          title="Instructions"
-          value={member.instructions ?? ''}
-          rows={5}
-          onCommit={(next) => onPatch({ instructions: next || undefined })}
-        />
-        {fieldErrorsOf(issuesFor, 'instructions')}
-      </FieldRow>
-      <FieldRow label="Character" htmlFor="member-character">
-        <MemberTextField
-          pending={pendingTexts}
-          id="member-character"
-          title="Character"
-          value={member.character ?? ''}
-          rows={2}
-          placeholder="Terse and precise."
-          onCommit={(next) => onPatch({ character: next || undefined })}
-        />
-        {fieldErrorsOf(issuesFor, 'character')}
-      </FieldRow>
-      {commitPlaceholder === undefined ? null : (
-        <FieldRow
-          label="Commit address"
-          htmlFor="member-commit-email"
-          title={COMMIT_ADDRESS_TITLE}
-          hint="signs its commits">
-          <MemberInputField
-            pending={pendingTexts}
-            id="member-commit-email"
-            aria-label="Commit address"
-            value={member.commitEmail ?? ''}
-            placeholder={commitPlaceholder}
-            inputMode="email"
-            autoComplete="off"
-            spellCheck={false}
-            problem={commitAddressProblem}
-            onCommit={(next) =>
-              onPatch({ commitEmail: next.trim() || undefined })
-            }
-          />
-          {fieldErrorsOf(issuesFor, 'commitEmail')}
-        </FieldRow>
-      )}
-      {sizeLine}
-    </fieldset>
+    </>
   );
 });
 
-/** A text the shared team holds, read-only in a project's scope, tagged as the team's. */
 function TeamText({
   label,
   text,
@@ -323,96 +248,54 @@ function TeamText({
     <div
       data-slot="member-team-text"
       className="flex min-w-0 flex-col gap-[6px]">
-      <div className="flex min-w-0 items-center gap-[8px]">
-        <Label className="text-[12px] font-normal text-muted-foreground">
-          {label}
-        </Label>
-        <Tag variant="neutral">Team</Tag>
-      </div>
-      <ReadOnlyText
-        title={label}
-        text={text ?? ''}
-        lines={3}
-        emptyLabel="Not set on the team."
-      />
+      <Label className="text-[12px] font-normal text-muted-foreground">
+        {label}
+      </Label>
+      <p className="m-0 text-[13px] leading-[1.5] break-words whitespace-pre-wrap max-sm:text-[15px]">
+        {text?.trim() ? text : 'Not set on the team.'}
+      </p>
     </div>
   );
 }
 
-/** The sheet's jump row: a press scrolls its group to the top of the sheet. */
-function SectionJumps({
-  sections,
-  onJump,
-}: {
-  sections: readonly MemberSection[];
-  onJump: (section: MemberSection) => void;
-}): React.JSX.Element {
-  return (
-    <nav
-      aria-label="Member sections"
-      data-slot="member-sheet-jumps"
-      className={cn(
-        '-mx-[16px] flex gap-[6px] overflow-x-auto px-[16px] pb-[10px] [scrollbar-width:none]',
-        PHONE_TOUCH_REACH_ROW_CLASS,
-        'max-sm:pb-[16px]',
-      )}>
-      {sections.map((section) => (
-        <Button
-          key={section}
-          type="button"
-          variant="outline"
-          size="sm"
-          data-jump={section}
-          className="shrink-0 rounded-pill"
-          onClick={() => onJump(section)}>
-          {SECTION_TITLES[section]}
-        </Button>
-      ))}
-    </nav>
-  );
-}
-
 /**
- * Everything about one member, beside the page rather than over it, in one
- * scroll: what it runs on (its own CLI and model, then its fallbacks), its
- * instructions, its tools and how it has worked, with a jump row under the
- * head. It is non-modal — another card switches it — and on a phone it
- * becomes a page of its own with a back arrow. Problems the editor would
- * refuse stay pinned at its top.
+ * Everything about one member, beside the page rather than over it: rows that
+ * state what it runs on, its texts and its results, each opening a page of its
+ * own inside the panel with a ‹ back. Another card switches the member; on a
+ * phone the panel is a page. Problems the editor would refuse, and what the
+ * member needs before it runs, stay pinned at its top.
  */
 export function MemberSheet({
   member,
-  committedName,
-  subtitle,
+  person,
   issuesFor,
   problems,
   fullScreen,
   active,
   focusName = false,
+  openTools = false,
   runsOn,
+  backups,
+  backup,
   tools,
-  sizeLine,
   commitPlaceholder,
   performance,
+  resultsValue,
   onResultsShown,
   removeWarning,
   canRemove,
   uploadAvatar,
   project = null,
-  teamName,
-  saveState,
+  saveTrouble,
   pendingTexts = null,
   onPatch,
   onRemove,
   onClose,
 }: {
-  /** What the fields start from; a committed name or role need not be in it yet. */
   member: TeamMember;
-  /** The member's name as last committed, when `member` may predate it. */
-  committedName?: string;
+  /** The member as the page names it: the panel's title and the line under it. */
+  person: { name: string; job: string };
   project?: MemberSheetProject | null;
-  /** The line under the name: "cursor · gpt-5 · QA". */
-  subtitle: string;
   issuesFor: (field: MemberField) => string[];
   /**
    * Problems to keep in view: a plain string is an editor refusal, an object a
@@ -422,27 +305,30 @@ export function MemberSheet({
   fullScreen: boolean;
   /** Whether the screen holding the sheet is on view; a hidden one hears no keys. */
   active: boolean;
-  /** Put the cursor in Name as the sheet opens (a member just added). */
+  /** Open on the Name field (a member just added). */
   focusName?: boolean;
-  /** The Runs on chain: its own CLI and model, the fallbacks, the approvals. */
-  runsOn: React.ReactNode;
-  /** Its MCP servers, and each fallback's. */
+  /** Open on the tools, for a fix that opens the MCP window there. */
+  openTools?: boolean;
+  /** The model, the backups, the approvals and the tools as rows. */
+  runsOn: (open: (view: MemberView) => void) => React.ReactNode;
+  backups: (open: (view: MemberView) => void) => React.ReactNode;
+  /** One backup's own settings; null once it is gone. */
+  backup: (index: number) => React.ReactNode;
   tools: React.ReactNode;
-  sizeLine: React.ReactNode;
-  /** The address the member's commits carry while it has none of its own; absent hides the Commit address field. */
+  /** The address the member's commits carry while it has none of its own; absent hides the Commit address row. */
   commitPlaceholder?: string;
-  /** How it has worked for the team: its figures and the analyses' marks; null draws no Results group. */
+  /** How it has worked for the team: its figures and the analyses' marks. */
   performance: React.ReactNode;
-  /** The Results group came into view (scrolled to, or its jump pressed): the heavy read may start. */
+  /** The Results row's value, once its figures are read. */
+  resultsValue?: string;
+  /** Results opened: the heavy read may start. */
   onResultsShown?: () => void;
   /** What removing breaks (stages it owns, the first message), or null. */
   removeWarning: string | null;
   canRemove: boolean;
   uploadAvatar: (base64: string) => Promise<string>;
-  /** The team's name, which the phone's back bar names. */
-  teamName?: string;
-  /** The page's save state, drawn under the title in a phone's bar. */
-  saveState?: React.ReactNode;
+  /** The page's save state while it needs the user, which a phone's panel would cover. */
+  saveTrouble?: React.ReactNode;
   /** The owner's registry of typed text, committed before it writes. */
   pendingTexts?: PendingTexts | null;
   onPatch: (patch: MemberPatch) => void;
@@ -457,70 +343,113 @@ export function MemberSheet({
     maxWidth: 720,
     handleEdge: 'left',
   });
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const avatarRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLButtonElement | null>(null);
-  const nameRef = useRef<HTMLInputElement | null>(null);
-  const sectionRefs = useRef<
-    Partial<Record<MemberSection, HTMLElement | null>>
-  >({});
-  const name = committedName ?? member.name;
-  const shownName = name || member.id;
-  const patch = useLatestCallback(onPatch, []);
-  const resultsShown = useLatestCallback(
-    () => onResultsShown?.(),
-    [onResultsShown],
+  const [view, setView] = useState<MemberView | null>(
+    focusName ? { name: 'role' } : openTools ? { name: 'tools' } : null,
   );
-  const shownNameStore = useOwnLiveValue(shownName);
-  useLayoutEffect(() => {
-    shownNameStore.set(shownName);
-  }, [shownNameStore, shownName]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const avatarRef = useRef<HTMLButtonElement | null>(null);
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  const nameWanted = useRef(focusName);
+  const shownName = member.name || member.id;
+  const patch = useLatestCallback(onPatch, []);
 
   useEffect(() => {
-    if (focusName) {
-      nameRef.current?.focus();
+    if (openTools) {
+      setView({ name: 'tools' });
     }
-  }, [member.id, focusName]);
+  }, [openTools]);
 
-  const hasResults = performance !== null && performance !== undefined;
-  useEffect(() => {
-    const results = sectionRefs.current.results;
-    if (!hasResults || !active || !results) {
-      return;
+  const open = useLatestCallback((next: MemberView): void => {
+    if (next.name === 'results') {
+      onResultsShown?.();
     }
-    if (typeof IntersectionObserver === 'undefined') {
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        resultsShown();
-        observer.disconnect();
+    setView(next);
+  }, [onResultsShown]);
+
+  const inBackup = view?.name === 'backup';
+  const backupContent =
+    view?.name === 'backup' ? backup(view.index) : undefined;
+  const backupGone = backupContent === null;
+  const leaveView = usePhoneBackEntry(
+    'member-view',
+    fullScreen && active && view !== null,
+    () => setView(null),
+    { stackedOwners: ['member-backup'] },
+  );
+  const leaveBackup = usePhoneBackEntry(
+    'member-backup',
+    fullScreen && active && inBackup,
+    () => setView({ name: 'backups' }),
+  );
+  const goBack = (): void => {
+    if (inBackup) {
+      if (fullScreen) {
+        leaveBackup();
+      } else {
+        setView({ name: 'backups' });
       }
-    });
-    observer.observe(results);
-    return () => observer.disconnect();
-  }, [hasResults, active, member.id, resultsShown]);
-
-  const sections: MemberSection[] = hasResults
-    ? ['runs-on', 'instructions', 'tools', 'results']
-    : ['runs-on', 'instructions', 'tools'];
-  const jumpTo = (section: MemberSection): void => {
-    if (section === 'results') {
-      resultsShown();
+    } else if (fullScreen) {
+      leaveView();
+    } else {
+      setView(null);
     }
-    sectionRefs.current[section]?.scrollIntoView({
-      block: 'start',
-      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        ? 'auto'
-        : 'smooth',
-    });
+  };
+  useEffect(() => {
+    if (backupGone) {
+      setView({ name: 'backups' });
+    }
+  }, [backupGone]);
+
+  const viewKey =
+    view === null
+      ? null
+      : view.name === 'backup'
+        ? `backup-${view.index}`
+        : view.name;
+  const shownView = useRef<string | null>(viewKey);
+  const faceScroll = useRef(0);
+  useEffect(() => {
+    if (nameWanted.current && view?.name === 'role') {
+      nameWanted.current = false;
+      shownView.current = viewKey;
+      nameRef.current?.focus();
+      return;
+    }
+    const from = shownView.current;
+    if (from === viewKey) {
+      return;
+    }
+    shownView.current = viewKey;
+    const root = rootRef.current;
+    const body = root?.querySelector('[data-slot="side-sheet-body"]');
+    if (body) {
+      body.scrollTop = viewKey === null ? faceScroll.current : 0;
+    }
+    const returned =
+      viewKey === null ||
+      (viewKey === 'backups' && from?.startsWith('backup-') === true);
+    const target =
+      (returned
+        ? root?.querySelector<HTMLElement>(`[data-view="${from}"]`)
+        : null) ??
+      root?.querySelector<HTMLElement>('[data-slot="side-sheet-back"]') ??
+      null;
+    target?.focus({ preventScroll: true });
+  }, [viewKey, view]);
+
+  const openRow = (next: MemberView): void => {
+    faceScroll.current =
+      rootRef.current?.querySelector('[data-slot="side-sheet-body"]')
+        ?.scrollTop ?? 0;
+    open(next);
   };
 
   const menuItems: MenuItem[] =
     project === null
       ? [
+          { value: 'rename', label: 'Rename…' },
           { value: 'picture', label: 'Change picture…' },
           {
             value: 'remove',
@@ -532,62 +461,44 @@ export function MemberSheet({
               : { subLabel: 'A team keeps at least one member.' }),
           },
         ]
-      : [{ value: 'manage', label: 'Manage team' }];
+      : [{ value: 'team', label: `Open ${project.teamName}` }];
 
   const actions = (
-    <>
-      <Button
-        ref={menuRef}
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-menu-trigger
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        aria-label={`More actions for ${shownName}`}
-        title="More actions"
-        onClick={() => setMenuOpen((open) => !open)}>
-        <MoreHorizontal aria-hidden="true" />
-      </Button>
-      <Menu
-        open={menuOpen}
-        groups={[{ items: menuItems }]}
-        anchor="viewport"
-        triggerRef={menuRef}
-        align="end"
-        side="bottom"
-        onSelect={(value) => {
-          setMenuOpen(false);
-          if (value === 'picture') {
-            setPickerOpen(true);
-          } else if (value === 'remove') {
-            setRemoveOpen(true);
-          } else if (value === 'manage') {
-            project?.onManageTeam();
-          }
-        }}
-        onClose={() => setMenuOpen(false)}
-      />
-    </>
+    <RowActionsMenu
+      label={`More actions for ${shownName}`}
+      items={menuItems}
+      onSelect={(value) => {
+        if (value === 'rename') {
+          nameWanted.current = true;
+          openRow({ name: 'role' });
+        } else if (value === 'picture') {
+          setPickerOpen(true);
+        } else if (value === 'remove') {
+          setRemoveOpen(true);
+        } else if (value === 'team') {
+          project?.onOpenTeam();
+        }
+      }}
+    />
   );
 
   const lead = (
-    <span className="relative shrink-0">
+    <span className="relative flex shrink-0">
       <button
         ref={avatarRef}
         type="button"
         data-menu-trigger
         aria-haspopup="dialog"
         aria-expanded={pickerOpen}
-        aria-label={`Change ${name || 'this member'}’s avatar`}
+        aria-label={`Change ${member.name || 'this member'}’s avatar`}
         disabled={project !== null}
         className="rounded-pill focus-outline"
-        onClick={() => setPickerOpen((open) => !open)}>
+        onClick={() => setPickerOpen((wasOpen) => !wasOpen)}>
         <MemberAvatar
           name={shownName}
           avatar={member.avatar}
           colorKey={member.id}
-          size={40}
+          size={44}
         />
       </button>
       <Popover
@@ -610,68 +521,292 @@ export function MemberSheet({
     </span>
   );
 
-  const banner =
-    problems.length === 0 ? undefined : (
-      <HeldProblems
-        problems={problems}
-        slot="member-sheet-problems"
-        role="status"
-      />
-    );
-
-  const section = (
-    id: MemberSection,
-    children: React.ReactNode,
-    hint?: string,
-  ): React.JSX.Element => (
-    <div
-      ref={(node) => {
-        sectionRefs.current[id] = node;
-      }}
-      data-section={id}
-      className="scroll-mt-[4px]">
-      <SettingsGroup title={SECTION_TITLES[id]} help={hint}>
-        {children}
-      </SettingsGroup>
-    </div>
+  const face = (
+    <>
+      {runsOn(openRow)}
+      {fieldErrorsOf(issuesFor, 'settings')}
+      {fieldErrorsOf(issuesFor, 'pool')}
+      {project === null ? (
+        <ValueRows>
+          <ValueRow
+            label="Role"
+            data-view="role"
+            text={member.role}
+            value={member.role?.trim() ? undefined : 'Not set'}
+            onClick={() => openRow({ name: 'role' })}
+          />
+          <ValueRow
+            label="Instructions"
+            data-view="instructions"
+            text={member.instructions}
+            value={member.instructions?.trim() ? undefined : 'Not set'}
+            onClick={() => openRow({ name: 'instructions' })}
+          />
+          <ValueRow
+            label="Character"
+            data-view="character"
+            value={member.character?.trim().split('\n')[0] || 'Not set'}
+            onClick={() => openRow({ name: 'character' })}
+          />
+        </ValueRows>
+      ) : (
+        <ValueRows>
+          <ValueRow
+            label={`Only in ${project.name}`}
+            data-view="extra"
+            text={project.extraInstructions}
+            value={
+              project.extraInstructions.trim() === ''
+                ? 'Add instructions'
+                : undefined
+            }
+            onClick={() => openRow({ name: 'extra' })}
+          />
+          <ValueRow
+            label="Team instructions"
+            data-view="instructions"
+            text={member.instructions}
+            value={member.instructions?.trim() ? undefined : 'Not set'}
+            onClick={() => openRow({ name: 'instructions' })}
+          />
+        </ValueRows>
+      )}
+      <ValueRows>
+        <ValueRow
+          label="Results"
+          data-view="results"
+          value={resultsValue}
+          onClick={() => openRow({ name: 'results' })}
+        />
+        {project !== null || commitPlaceholder === undefined ? null : (
+          <ValueRow
+            label="Commit address"
+            data-view="commit"
+            value={member.commitEmail ?? 'Automatic'}
+            onClick={() => openRow({ name: 'commit' })}
+          />
+        )}
+      </ValueRows>
+    </>
   );
 
+  const viewOf = (
+    shown: MemberView,
+  ): { title: string; sub: string; body: React.ReactNode } => {
+    switch (shown.name) {
+      case 'backups':
+        return {
+          title: 'Backups',
+          sub: `${person.name} switches to these when a limit is hit`,
+          body: backups(openRow),
+        };
+      case 'backup':
+        return {
+          title: `Backup ${shown.index + 1}`,
+          sub: person.name,
+          body: backupContent,
+        };
+      case 'tools':
+        return { title: 'Tools', sub: person.name, body: tools };
+      case 'role':
+        return {
+          title: 'Role',
+          sub: 'The other members see this',
+          body: (
+            <RoleFields
+              member={member}
+              issuesFor={issuesFor}
+              pendingTexts={pendingTexts}
+              nameRef={nameRef}
+              onPatch={patch}
+            />
+          ),
+        };
+      case 'instructions':
+        return project === null
+          ? {
+              title: 'Instructions',
+              sub: `Only ${person.name} sees this`,
+              body: (
+                <>
+                  <MemberTextField
+                    pending={pendingTexts}
+                    id="member-instructions"
+                    title="Instructions"
+                    aria-label="Instructions"
+                    value={member.instructions ?? ''}
+                    rows={16}
+                    onCommit={(next) =>
+                      patch({ instructions: next || undefined })
+                    }
+                  />
+                  {fieldErrorsOf(issuesFor, 'instructions')}
+                </>
+              ),
+            }
+          : {
+              title: 'Team instructions',
+              sub: `Edited on ${project.teamName}’s page`,
+              body: (
+                <>
+                  <TeamText label="Role" text={member.role} />
+                  <TeamText label="Instructions" text={member.instructions} />
+                </>
+              ),
+            };
+      case 'character':
+        return {
+          title: 'Character',
+          sub: `How ${person.name} writes`,
+          body: (
+            <>
+              <MemberTextField
+                pending={pendingTexts}
+                id="member-character"
+                title="Character"
+                aria-label="Character"
+                value={member.character ?? ''}
+                rows={4}
+                placeholder="Terse and precise."
+                onCommit={(next) => patch({ character: next || undefined })}
+              />
+              {fieldErrorsOf(issuesFor, 'character')}
+            </>
+          ),
+        };
+      case 'commit':
+        return {
+          title: 'Commit address',
+          sub: `Signs ${person.name}’s commits`,
+          body: (
+            <>
+              <MemberInputField
+                pending={pendingTexts}
+                id="member-commit-email"
+                aria-label="Commit address"
+                value={member.commitEmail ?? ''}
+                placeholder={commitPlaceholder}
+                inputMode="email"
+                autoComplete="off"
+                spellCheck={false}
+                problem={commitAddressProblem}
+                onCommit={(next) =>
+                  patch({ commitEmail: next.trim() || undefined })
+                }
+              />
+              {fieldErrorsOf(issuesFor, 'commitEmail')}
+              <p className="m-0 type-description text-muted-foreground">
+                {COMMIT_ADDRESS_HINT}
+              </p>
+            </>
+          ),
+        };
+      case 'extra':
+        return {
+          title: `Only in ${project?.name ?? ''}`,
+          sub: `Added after ${person.name}’s own instructions`,
+          body: (
+            <MemberTextField
+              pending={pendingTexts}
+              id="member-project-instructions"
+              title={`Instructions only in ${project?.name ?? ''}`}
+              aria-label={`Instructions only in ${project?.name ?? ''}`}
+              value={project?.extraInstructions ?? ''}
+              rows={12}
+              onCommit={(text) => project?.onExtraInstructions(text)}
+            />
+          ),
+        };
+      case 'results':
+        return { title: 'Results', sub: person.name, body: performance };
+    }
+  };
+
+  const shown = view === null ? null : viewOf(view);
+
+  const reset =
+    project === null
+      ? null
+      : view === null
+        ? {
+            run: project.onReset,
+            question: `Reset ${person.name} to the team?`,
+            description: `The model, backups, approvals and tools ${project.name} changed go back to ${project.teamName}’s. Text written only for ${project.name} stays.`,
+          }
+        : view.name === 'backups'
+          ? {
+              run: project.onResetBackups,
+              question: `Use the team’s backups for ${person.name}?`,
+              description: `The backups ${project.name} set for this member are removed.`,
+            }
+          : view.name === 'tools'
+            ? {
+                run: project.onResetTools,
+                question: `Use the team’s tools for ${person.name}?`,
+                description: `The servers ${project.name} switched for this member go back to ${project.teamName}’s.`,
+              }
+            : null;
   const footer =
-    project === null ? undefined : project.onRestoreTeamSettings === null ? (
-      <p
-        data-slot="member-team-settings"
-        className="m-0 text-[12.5px] text-muted-foreground">
-        Every setting is the team’s in {project.name}.
-      </p>
-    ) : (
+    reset === null || reset.run === null ? undefined : (
       <ConfirmActionButton
-        data-slot="member-restore-team-settings"
+        data-slot="member-reset-to-team"
         variant="ghost"
-        className="gap-[8px] rounded-control"
-        question={`Restore the team’s settings for ${shownName}?`}
-        description={`Every setting, the fallbacks and the MCP switches ${project.name} changed for this member go back to the team’s. Its extra instructions for ${project.name} stay.`}
-        confirmLabel="Restore"
-        busyLabel="Restoring…"
-        onConfirm={project.onRestoreTeamSettings}>
+        className="gap-[8px] rounded-control text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
+        question={reset.question}
+        description={reset.description}
+        confirmLabel="Reset"
+        busyLabel="Resetting…"
+        onConfirm={reset.run}>
         <RotateCcw aria-hidden="true" />
-        Restore team settings
+        Reset to team
       </ConfirmActionButton>
+    );
+
+  const banner =
+    shown !== null ||
+    (problems.length === 0 && (!fullScreen || !saveTrouble)) ? undefined : (
+      <div className="flex flex-col gap-[10px]">
+        {fullScreen ? saveTrouble : null}
+        {problems.length === 0 ? null : (
+          <HeldProblems
+            problems={problems}
+            slot="member-sheet-problems"
+            role="status"
+          />
+        )}
+      </div>
     );
 
   return (
     <div
+      ref={rootRef}
       data-slot="member-sheet"
       data-member-id={member.id}
       className="contents">
       <SideSheet
         open={active}
         onClose={onClose}
-        title={shownName}
-        lead={lead}
-        sub={subtitle}
+        label={shownName}
+        title={shown?.title ?? person.name}
+        lead={shown === null ? lead : undefined}
+        sub={
+          shown?.sub ??
+          (project === null
+            ? person.job
+            : [person.job, `in ${project.name}`]
+                .filter((part) => part !== '')
+                .join(' '))
+        }
         actions={actions}
+        {...(shown === null
+          ? {}
+          : {
+              back: {
+                label: inBackup ? 'Back to backups' : `Back to ${person.name}`,
+                onBack: goBack,
+              },
+            })}
         banner={banner}
-        tabs={<SectionJumps sections={sections} onJump={jumpTo} />}
         footer={footer}
         width={width}
         placement={tablet ? 'over' : 'beside'}
@@ -689,69 +824,9 @@ export function MemberSheet({
             />
           )
         }
-        phoneBar={{
-          title:
-            project === null
-              ? (teamName ?? shownName)
-              : `${project.name} · Team`,
-          sub: saveState,
-        }}
-        bodyClassName="gap-[24px]">
-        {section(
-          'runs-on',
-          <>
-            {runsOn}
-            {fieldErrorsOf(issuesFor, 'settings')}
-            {fieldErrorsOf(issuesFor, 'pool')}
-          </>,
-          RUNS_ON_HINT,
-        )}
-        {section(
-          'instructions',
-          project === null ? (
-            <MemberRoleFields
-              member={member}
-              shownName={shownNameStore}
-              issuesFor={issuesFor}
-              pendingTexts={pendingTexts}
-              nameRef={nameRef}
-              commitPlaceholder={commitPlaceholder}
-              sizeLine={sizeLine}
-              onPatch={patch}
-            />
-          ) : (
-            <div className="flex min-w-0 flex-col gap-[18px]">
-              <TeamText label="Role" text={member.role} />
-              <TeamText label="Instructions" text={member.instructions} />
-              <FieldRow
-                label={
-                  <span className="flex min-w-0 items-center gap-[8px]">
-                    {`Extra for ${project.name}`}
-                    <ProjectTag
-                      projectName={project.name}
-                      color={project.color}
-                    />
-                    <HelpHint subject={`Extra for ${project.name}`}>
-                      {`Added after its own instructions in ${project.name}’s runs only. The team’s text is edited on the team’s page.`}
-                    </HelpHint>
-                  </span>
-                }
-                htmlFor="member-project-instructions">
-                <MemberTextField
-                  pending={pendingTexts}
-                  id="member-project-instructions"
-                  title={`Extra instructions for ${project.name}`}
-                  value={project.extraInstructions}
-                  rows={4}
-                  onCommit={project.onExtraInstructions}
-                />
-              </FieldRow>
-              {sizeLine}
-            </div>
-          ),
-        )}
-        {section('tools', tools, TOOLS_HINT)}
-        {hasResults ? section('results', performance) : null}
+        phonePage
+        bodyClassName="gap-[16px] pt-[4px] pb-[24px]">
+        {shown === null ? face : shown.body}
       </SideSheet>
       <ConfirmDialog
         open={removeOpen}

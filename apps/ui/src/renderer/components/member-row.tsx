@@ -1,7 +1,5 @@
-import { ChevronRight } from 'lucide-react';
 import type React from 'react';
 
-import { NavListItem } from './nav-list-item';
 import { cn } from './ui/utils';
 
 /**
@@ -67,83 +65,6 @@ function MemberRowLead({
         {lines}
       </span>
     </>
-  );
-}
-
-/** The cell a member row's size sits in. */
-export const MEMBER_ROW_SIZE_CLASS = 'w-[44px] shrink-0 text-right';
-
-/**
- * One member as a row of a block (a `SettingsList` with `overflow-hidden`):
- * padding 9/12, items 12 apart on one centre line — the avatar, the name
- * (13/500) with its `marks` (the lead, a pool, a problem, what a
- * project changed) over the role line (12.5, secondary), then at the right
- * the `meta` (`claude · fable`) and the `size` (`~3.3k`) in the hint
- * colour and a chevron. Text gives way with an ellipsis, the role before the
- * name. The whole row opens the member; hover is a tint, the open member
- * keeps the chips tone.
- */
-export function MemberRow({
-  label,
-  onOpen,
-  avatar,
-  name,
-  marks,
-  role,
-  meta,
-  size,
-  sizeSlot,
-  control,
-  selected = false,
-}: {
-  /** The accessible name of the row's press, `Open Tess`. */
-  label: string;
-  onOpen: () => void;
-  avatar: React.ReactNode;
-  name: string;
-  marks?: React.ReactNode;
-  role?: React.ReactNode;
-  meta?: React.ReactNode;
-  size?: React.ReactNode;
-  /** In place of `size`, a part that draws its own {@link MEMBER_ROW_SIZE_CLASS} cell, or nothing. */
-  sizeSlot?: React.ReactNode;
-  /** A control at the right, before the chevron (a member's model chip); not drawn on a phone, where the row opens the member. */
-  control?: React.ReactNode;
-  selected?: boolean;
-}): React.JSX.Element {
-  return (
-    <NavListItem
-      active={false}
-      activateLabel={label}
-      onActivate={onOpen}
-      data={{
-        'data-slot': 'member-row',
-        ...(selected ? { 'data-selected': 'true' } : {}),
-      }}
-      className={cn(
-        'rounded-none px-[12px] py-[9px] transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:py-[11px]',
-        selected && 'bg-accent is-hover:bg-accent',
-      )}
-      contentClassName="flex-row items-center gap-[12px]">
-      <MemberRowLead avatar={avatar} name={name} marks={marks} role={role} />
-      <span className="flex min-w-0 shrink-[2] items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint tabular-nums">
-        {meta === undefined ? null : (
-          <span className="min-w-0 truncate max-sm:hidden">{meta}</span>
-        )}
-        {size === undefined ? null : (
-          <span className={MEMBER_ROW_SIZE_CLASS}>{size}</span>
-        )}
-        {sizeSlot}
-        {control === undefined ? null : (
-          <span
-            data-slot="member-row-control"
-            className="flex max-w-[280px] min-w-0 items-center gap-[6px] text-foreground max-sm:hidden">
-            {control}
-          </span>
-        )}
-        <ChevronRight aria-hidden="true" className="size-[14px] shrink-0" />
-      </span>
-    </NavListItem>
   );
 }
 

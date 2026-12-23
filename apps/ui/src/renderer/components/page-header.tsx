@@ -19,6 +19,12 @@ export const PAGE_BODY_SCROLL =
 export const WIDE_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
+/** A breadcrumb parent: its name, or its name with the press that goes there. */
+export type PageHeaderParent = string | { label: string; onPress: () => void };
+
+const labelOfParent = (parent: PageHeaderParent): string =>
+  typeof parent === 'string' ? parent : parent.label;
+
 /**
  * The sheet's page header: a 46px band with a hairline under it. The title is
  * the page's one heading; breadcrumb parents, a count and a save state sit
@@ -51,7 +57,7 @@ export function PageHeader({
   /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
   titleTail?: React.ReactNode;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
-  parents?: readonly string[];
+  parents?: readonly PageHeaderParent[];
   /** Null or absent draws nothing; a library's count is null until its first read lands. */
   count?: number | null;
   /** A status beside the title, such as a `SaveState`. */
@@ -59,7 +65,7 @@ export function PageHeader({
   actions?: React.ReactNode;
   /** The classes of the page's content column, shared with the column under the header. */
   column: string;
-  /** Back to the first parent: its crumb is a press, and a phone draws a ‹. */
+  /** Back to the nearest parent, which a phone draws as a ‹; a lone or first parent given by name alone is this press too. */
   onBack?: () => void;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
@@ -109,7 +115,7 @@ export function PageHeader({
         type="button"
         variant="ghost"
         size="icon"
-        aria-label={`Back to ${parents[0] ?? 'the list'}`}
+        aria-label={`Back to ${parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!)}`}
         className="-ml-[8px] hidden size-touch max-sm:inline-flex"
         onClick={onBack}>
         <ChevronLeft className="size-[20px]" />
@@ -192,15 +198,26 @@ export function PageHeader({
           column,
         )}>
         {backSlot}
-        {parents.map((parent, index) => (
-          <React.Fragment key={parent}>
-            {index === 0 && onBack !== undefined ? (
+        {parents.map((parent, index) => {
+          const label = labelOfParent(parent);
+          const press =
+            typeof parent !== 'string'
+              ? parent.onPress
+              : index === 0
+                ? onBack
+                : undefined;
+          return (
+          <React.Fragment key={label}>
+            {press !== undefined ? (
               <button
                 type="button"
                 data-slot="page-header-parent"
-                onClick={onBack}
-                className="shrink-0 cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden">
-                {parent}
+                onClick={press}
+                className={cn(
+                  'cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden',
+                  index === 0 ? 'shrink-0' : 'min-w-[48px] truncate',
+                )}>
+                {label}
               </button>
             ) : (
               <span
@@ -208,7 +225,7 @@ export function PageHeader({
                   'shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground',
                   onBack !== undefined && 'max-sm:hidden',
                 )}>
-                {parent}
+                {label}
               </span>
             )}
             <span
@@ -220,7 +237,8 @@ export function PageHeader({
               ›
             </span>
           </React.Fragment>
-        ))}
+          );
+        })}
         {titleBlock}
         {actionsSlot}
       </div>

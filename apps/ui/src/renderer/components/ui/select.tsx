@@ -6,6 +6,11 @@ import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 import { ChipChevron, chipVariants } from './chip';
 import { Menu, type MenuGroup } from './menu';
 import { cn } from './utils';
+import {
+  VALUE_ROW_CLASS,
+  VALUE_ROW_PRESS_CLASS,
+  ValueRowBody,
+} from './value-row';
 
 export type { MenuGroup as SelectGroup };
 
@@ -28,6 +33,11 @@ const triggerVariants = cva(
         ),
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
+        /** A whole value row of a settings block (`value-row.tsx`): `rowLabel` at the left, the value at the right. */
+        row: cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS),
+        /** A value read as plain text that opens its menu, its chevron shown on hover and focus. */
+        plain:
+          'group/plain -mx-[6px] h-[26px] max-w-[calc(100%+12px)] gap-[4px] rounded-control px-[6px] text-[12px] text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:text-foreground focus-outline aria-expanded:bg-accent aria-expanded:text-foreground',
       },
     },
     defaultVariants: { variant: 'default' },
@@ -66,6 +76,7 @@ export function Select({
   variant,
   placeholder,
   triggerLabel,
+  rowLabel,
   searchPlaceholder,
   leadingIcon,
   disabled = false,
@@ -97,6 +108,8 @@ export function Select({
    * own `min-w-0` if it needs to give up width.
    */
   triggerLabel?: React.ReactNode;
+  /** What a `row` trigger's row is called; the other variants draw none. */
+  rowLabel?: React.ReactNode;
   /** Provided = the menu gets a filter field. */
   searchPlaceholder?: string;
   /** Glyph on the TRIGGER itself (the folder chip's folder icon). */
@@ -131,6 +144,8 @@ export function Select({
 } & VariantProps<typeof triggerVariants>): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const ghost = variant === 'ghost';
+  const plain = variant === 'plain';
+  const row = variant === 'row';
   const phone = useNarrowViewport();
   const label = labelOf(groups, value);
   // Handed to the menu so it can measure this trigger when it has to escape a
@@ -143,7 +158,8 @@ export function Select({
       data-slot={ghost ? 'select-chip' : 'select'}
       className={cn(
         'relative inline-flex',
-        ghost ? 'w-auto' : 'w-full',
+        ghost || plain ? 'w-auto' : 'w-full',
+        plain && 'max-w-full min-w-0',
         flexible && 'min-w-0 shrink',
       )}>
       <button
@@ -172,13 +188,32 @@ export function Select({
           className,
         )}
         onClick={() => setOpen((current) => !current)}>
-        {leadingIcon}
-        <span className={cn('truncate', !ghost && 'flex-1 text-left')}>
-          {triggerLabel ?? label ?? placeholder ?? ''}
-        </span>
-        <ChipChevron
-          className={cn(!ghost && 'size-[14px] text-hint opacity-100')}
-        />
+        {row ? (
+          <ValueRowBody
+            icon={leadingIcon}
+            label={rowLabel}
+            value={triggerLabel ?? label ?? placeholder ?? ''}
+            opens="menu"
+          />
+        ) : (
+          <>
+            {leadingIcon}
+            <span
+              className={cn(
+                'truncate',
+                !ghost && !plain && 'flex-1 text-left',
+              )}>
+              {triggerLabel ?? label ?? placeholder ?? ''}
+            </span>
+            <ChipChevron
+              className={cn(
+                !ghost && !plain && 'size-[14px] text-hint opacity-100',
+                plain &&
+                  'opacity-0 group-focus-visible/plain:opacity-100 group-aria-expanded/plain:opacity-100 group-hover/plain:opacity-100',
+              )}
+            />
+          </>
+        )}
       </button>
       {phone ? (
         <BottomSheet
@@ -210,8 +245,8 @@ export function Select({
         groups={groups}
         value={value ?? undefined}
         searchPlaceholder={searchPlaceholder}
-        side={side}
-        align={align}
+        side={side ?? (row ? 'bottom' : undefined)}
+        align={align ?? (row ? 'end' : undefined)}
         triggerRef={triggerRef}
         labelledBy={id}
         stayOpenOnPick={stayOpenOnPick}

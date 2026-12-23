@@ -37,6 +37,11 @@ export interface MemberProblem {
   loginUnreadable?: boolean;
 }
 
+/** A backup as the member's panel numbers it: the daemon counts the member itself as the pool's first. */
+function backupName(poolMember: number): string {
+  return `backup ${poolMember - 1}`;
+}
+
 export const SERVER_REPEATS_COLLAPSE_AT = 3;
 
 export const SERVER_REPEAT_TEXT: Partial<Record<MemberProblemKind, string>> = {
@@ -86,7 +91,7 @@ function collapseServerRepeats(
     const who =
       problem.poolMember === null
         ? 'this member'
-        : `fallback ${problem.poolMember}`;
+        : backupName(problem.poolMember);
     return [
       {
         ...problem,
@@ -124,7 +129,13 @@ export function memberProblemsOf(
       memberId,
       kind: problem.kind,
       level: problem.level,
-      message: problem.message,
+      message:
+        problem.poolMember === null
+          ? problem.message
+          : problem.message.replace(
+              `fallback ${problem.poolMember}`,
+              backupName(problem.poolMember),
+            ),
       agent: problem.agent,
       configDir: problem.configDir,
       server: problem.server,

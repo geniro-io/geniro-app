@@ -1,4 +1,10 @@
-import { Bot, UsersRound as TeamIcon } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bot,
+  ChevronDown,
+  UserRound,
+  UsersRound as TeamIcon,
+} from 'lucide-react';
 import { useContext, useRef } from 'react';
 
 import type {
@@ -22,10 +28,18 @@ import {
 } from '../chats/choice-model-settings';
 import { teamSlugOf } from '../chats/composer-values';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
+import { useModelDisplayName } from '../chats/use-model-display-name';
+import { Button } from '../components/ui/button';
 import { Chip, ChipChevron } from '../components/ui/chip';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Popover } from '../components/ui/popover';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import {
+  VALUE_ROW_CLASS,
+  VALUE_ROW_PRESS_CLASS,
+  ValueRowBody,
+} from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
 import { TeamPortraitStack } from '../projects/team-portrait-stack';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -114,6 +128,8 @@ export function ProjectRunConfig({
   open,
   onOpenChange,
   onUpdate,
+  look = 'chip',
+  onOpenTeam,
 }: {
   project: ProjectRunDefaults;
   teams: readonly (TargetTeam & Partial<Pick<TeamSummaryDto, 'portrait'>>)[];
@@ -143,6 +159,10 @@ export function ProjectRunConfig({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdate: (patch: ProjectRunConfigPatch) => void;
+  /** `heading` is the name of who runs the project as a section's title; `row` a whole settings row, "Runs with". */
+  look?: 'chip' | 'heading' | 'row';
+  /** Opens the team's own page; absent offers no such press. */
+  onOpenTeam?: (slug: string) => void;
 }): React.JSX.Element {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -190,8 +210,72 @@ export function ProjectRunConfig({
       ? undefined
       : teams.find((candidate) => candidate.slug === teamSlug)?.portrait;
 
-  return (
-    <div className="relative max-w-full min-w-0">
+  const modelName = useModelDisplayName(
+    look === 'row' && teamSlug === null ? agentsApi : null,
+    target === null || teamSlug !== null ? null : (target as CliKind),
+    look === 'row' ? project.model : null,
+    project.configDir,
+  );
+  const triggerProps = {
+    type: 'button' as const,
+    ref: triggerRef,
+    'aria-label': 'Project run settings',
+    'data-tour': 'project-run-config',
+    'data-run-set': runSet ? 'true' : 'false',
+    'data-menu-trigger': true,
+    'aria-expanded': open,
+    title: label === null ? 'Choose who runs tasks' : `Runs as ${label}`,
+    onClick: () => {
+      onOpenChange(!open);
+    },
+  };
+  const trigger =
+    look === 'row' ? (
+      <button
+        {...triggerProps}
+        className={cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS)}>
+        <ValueRowBody
+          icon={<UserRound />}
+          label="Runs with"
+          opens="menu"
+          value={
+            label === null ? (
+              <span className="truncate text-attention">
+                Choose who runs tasks
+              </span>
+            ) : (
+              <span className="truncate text-foreground">
+                {[
+                  label,
+                  modelName ?? 'Default model',
+                  project.effort === null
+                    ? null
+                    : project.effort.charAt(0).toUpperCase() +
+                      project.effort.slice(1),
+                ]
+                  .filter((part) => part !== null)
+                  .join(' · ')}
+              </span>
+            )
+          }
+        />
+      </button>
+    ) : look === 'heading' ? (
+      <h2 className="m-0 flex min-w-0">
+        <button
+          {...triggerProps}
+          className={cn(
+            'flex min-w-0 cursor-pointer items-center gap-[5px] rounded-sm text-[13px] font-semibold text-foreground focus-outline max-sm:text-[15px]',
+            PHONE_TOUCH_REACH_CLASS,
+          )}>
+          <span className="min-w-0 truncate">{label}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-[14px] shrink-0 text-hint"
+          />
+        </button>
+      </h2>
+    ) : (
       <Chip
         asChild
         interactive
@@ -201,17 +285,7 @@ export function ProjectRunConfig({
         tone={target === null ? 'muted' : 'active'}
         className={cn('max-w-full', target === null && 'text-attention')}
         data-menu-trigger>
-        <button
-          type="button"
-          ref={triggerRef}
-          aria-label="Project run settings"
-          data-tour="project-run-config"
-          data-run-set={runSet ? 'true' : 'false'}
-          aria-expanded={open}
-          title={label === null ? 'Choose who runs tasks' : `Runs as ${label}`}
-          onClick={() => {
-            onOpenChange(!open);
-          }}>
+        <button {...triggerProps}>
           {teamPortrait !== undefined ? (
             <TeamPortraitStack portrait={teamPortrait} />
           ) : teamSlug !== null ? (
@@ -226,6 +300,11 @@ export function ProjectRunConfig({
           <ChipChevron />
         </button>
       </Chip>
+    );
+
+  return (
+    <div className="relative max-w-full min-w-0">
+      {trigger}
       <Popover
         open={open}
         onClose={() => {
@@ -233,14 +312,16 @@ export function ProjectRunConfig({
         }}
         triggerRef={triggerRef}
         side="bottom"
-        align="start"
+        align={look === 'row' ? 'end' : 'start'}
         anchor="viewport"
         focusInside
         label="Project run settings"
         className="w-80 p-3">
         <div className="flex flex-col gap-3">
           <div className="flex min-w-0 flex-col">
-            <span className="text-[13px] font-semibold">Runs as</span>
+            <span className="text-[13px] font-semibold">
+              {look === 'chip' ? 'Runs as' : 'Runs with'}
+            </span>
             <span className="text-[12px] text-muted-foreground">
               What every task here runs as, unless the task says otherwise.
             </span>
@@ -343,6 +424,19 @@ export function ProjectRunConfig({
               Approval
               <Chip>{TEAM_APPROVAL_TEXT}</Chip>
             </div>
+          ) : null}
+          {teamSlug !== null && onOpenTeam !== undefined ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-[6px] self-start max-sm:h-touch"
+              onClick={() => {
+                onOpenChange(false);
+                onOpenTeam(teamSlug);
+              }}>
+              Open {label}
+              <ArrowUpRight aria-hidden="true" className="size-[14px]" />
+            </Button>
           ) : null}
         </div>
       </Popover>

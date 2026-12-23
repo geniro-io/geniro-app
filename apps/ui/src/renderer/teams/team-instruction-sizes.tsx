@@ -13,7 +13,7 @@ import {
   CATEGORY_LABEL,
   categoryColorOf,
   categoryTotalsOf,
-} from './instruction-size-card';
+} from './instruction-size-categories';
 
 /**
  * How much instruction text each member's every turn carries before its

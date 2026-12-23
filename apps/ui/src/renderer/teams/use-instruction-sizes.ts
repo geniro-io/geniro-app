@@ -193,11 +193,3 @@ export function useInstructionSizes(
 
   return store;
 }
-
-/** One member's measurement, for the one line that draws it. */
-export function useMemberInstructionSize(
-  sizes: LiveValue<InstructionSizesState>,
-  memberId: string,
-): MemberInstructionSize | null {
-  return useLiveValueFact(sizes, (state) => state.sizes?.get(memberId) ?? null);
-}

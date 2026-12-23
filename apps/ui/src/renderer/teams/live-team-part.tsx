@@ -46,7 +46,7 @@ export function memberIdentitiesOf(team: Team | null): string {
   );
 }
 
-/** One member's label, beside its name and role. */
+/** One member's label, beside every text its panel shows. */
 export function memberIdentityOf(team: Team | null, memberId: string): string {
   const member = team?.members.find((entry) => entry.id === memberId);
   return team === null || member === undefined
@@ -55,6 +55,9 @@ export function memberIdentityOf(team: Team | null, memberId: string): string {
         memberLabels(team.members).get(memberId),
         member.name,
         member.role,
+        member.instructions,
+        member.character,
+        member.commitEmail,
       ]);
 }
 

@@ -1,6 +1,5 @@
 import type { PracticeStepId } from '../../shared/contracts';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
-import { tabId, tabPanelId } from '../components/tab-strip';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
 
 export interface CoachTarget {
@@ -100,6 +99,8 @@ function tourTarget(name: string): HTMLElement | null {
 const CONFIG_PROJECT_FIELD =
   '[aria-label="Project this configuration binds its runs to"]';
 
+const RUN_CONFIG = '[data-tour="project-run-config"]';
+
 function tourStep(name: string, text: string): CoachTarget | null {
   const element = tourTarget(name);
   return element === null ? null : { element, text };
@@ -149,7 +150,7 @@ function projectTarget(context: CoachContext): CoachTarget | null {
     );
   }
   if (context.projectName !== null) {
-    return runDefaultsTarget('Runs as') ?? navTarget('projects');
+    return runDefaultsTarget('Runs with') ?? navTarget('projects');
   }
   return (
     tourStep(
@@ -189,17 +190,6 @@ function configTarget(
   );
 }
 
-function unselectedTab(
-  tab: 'team' | 'settings' | 'instructions',
-): HTMLElement | null {
-  const element = document.getElementById(tabId('project', tab));
-  return element !== null &&
-    visible(element) &&
-    element.getAttribute('aria-selected') !== 'true'
-    ? element
-    : null;
-}
-
 /** The way onto the sample project's page: its card in the gallery, else Projects. */
 function intoProject(projectName: string | null): CoachTarget | null {
   if (projectName === null) {
@@ -224,16 +214,18 @@ function teamTarget(
   if (picked !== null) {
     return picked;
   }
-  const chooser = firstVisible('[aria-label^="Choose a team for"]');
+  const chooser = firstVisible(
+    '[aria-label="Agent or team for this project"]',
+  );
   if (chooser !== null) {
     return {
       element: chooser,
-      text: 'Open Choose a team… and pick a team. Its members then run this project.',
+      text: 'Open Agent or team and pick a team. Its members then run this project.',
     };
   }
-  const whoRuns = unselectedTab('team');
-  return whoRuns !== null
-    ? { element: whoRuns, text: 'Open the Who runs it tab.' }
+  const runsWith = firstVisible(`[data-slot="project-page"] ${RUN_CONFIG}`);
+  return runsWith !== null
+    ? { element: runsWith, text: 'Open Runs with.' }
     : intoProject(context.projectName);
 }
 
@@ -246,6 +238,13 @@ function ruleTarget(context: CoachContext): CoachTarget | null {
     };
   }
   if (context.runsAsTeam) {
+    const onlyHere = firstVisible('[data-slot="side-sheet"] [data-view="extra"]');
+    if (onlyHere !== null) {
+      return {
+        element: onlyHere,
+        text: `Open Only in ${context.projectName ?? 'this project'} to give this member a rule for it.`,
+      };
+    }
     const team = firstVisible('[data-slot="project-team"]');
     const member =
       team?.querySelector<HTMLElement>('[aria-label="Open Reviewer"]') ??
@@ -257,30 +256,20 @@ function ruleTarget(context: CoachContext): CoachTarget | null {
         text: 'Open a member to give it a rule only for this project.',
       };
     }
-    const whoRuns = unselectedTab('team');
-    return whoRuns !== null
-      ? { element: whoRuns, text: 'Open the Who runs it tab.' }
-      : intoProject(context.projectName);
+    return intoProject(context.projectName);
   }
-  const panel = document.getElementById(tabPanelId('project', 'instructions'));
-  const add =
-    panel === null || panel.hidden
-      ? null
-      : ([...panel.querySelectorAll<HTMLElement>('button')].find(
-          (button) =>
-            (button.getAttribute('aria-label') ??
-              button.textContent?.trim()) === 'Add instruction' &&
-            visible(button),
-        ) ?? null);
+  const add = firstVisible('[data-tour="project-add-instruction"]');
   if (add !== null) {
     return {
       element: add,
       text: 'Press Add instruction, pick Every run, then write a rule, for example: run the end-to-end tests.',
     };
   }
-  const instructions = unselectedTab('instructions');
+  const instructions = firstVisible(
+    '[data-slot="project-page"] [data-section-row="instructions"]',
+  );
   return instructions !== null
-    ? { element: instructions, text: 'Open the Instructions tab.' }
+    ? { element: instructions, text: 'Open Instructions.' }
     : intoProject(context.projectName);
 }
 

@@ -2100,10 +2100,11 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.dataset.section);
 
-  it('lists the fifteen sections in the nav’s order', async () => {
+  it('lists the sixteen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
+      'voice',
       'system-analysis',
       'storage',
       'changelog',
@@ -2903,6 +2904,14 @@ describe('Settings — every catalog row is drawn on its screen', () => {
 
   beforeEach(() => {
     geniro.getRemoteAccess.mockReset().mockResolvedValue(LISTENING_REMOTE);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        enumerateDevices: () => Promise.resolve([]),
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      },
+    });
   });
 
   const WAITING_TAB = 'memory.waitingForReview';

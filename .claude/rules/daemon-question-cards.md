@@ -32,7 +32,7 @@ paths:
 
 ## Pictures in an answer
 
-- `AnswerImagesService` resolves the card first and sends the pictures as the next message only once `PendingApproval.handedOver` settles, so every question's responder returns that promise. Pictures never retire another question (`sparesQuestion`, `sendAnswerImages`).
+- `AnswerImagesService` resolves the card first and sends the pictures as the next message only once `PendingApproval.handedOver` settles, so every question's responder returns that promise. Pictures never retire another question (`sparesQuestion`, `sendAnswerImages`), and never start a thread the user stopped: they stay in it as a message marked not sent (`RunNoticeWriter.notSent`).
 
 ## Pages on a question
 

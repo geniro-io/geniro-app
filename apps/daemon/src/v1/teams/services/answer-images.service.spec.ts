@@ -10,8 +10,8 @@ import {
 import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
-import type { ChatService } from '../../agents/services/chat.service';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
+import type { ChatService } from '../../agents/services/chat.service';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { AnswerImagesService, BUSY_RECHECKS_MS } from './answer-images.service';
 import type { TeamExecutorService } from './team-executor.service';
@@ -84,6 +84,7 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     sendChat,
     sendTeam,
     notSent,
+    save,
     answer: (text = 'CSV', images = IMAGES) =>
       service.answer('run-1', 'q-1', text, images, 'remote'),
   };
@@ -251,6 +252,28 @@ describe('AnswerImagesService', () => {
       'run-1',
       STORED,
       'this chat is archived',
+    );
+  });
+
+  it('loses pictures it still holds when the daemon restarts: nothing of them is stored, and the same answer is refused', async () => {
+    const before = harness();
+    before.sendChat.mockRejectedValue(busy());
+    const card = before.ask();
+    before.answer();
+    card.handOver();
+    await drain();
+    expect(card.respond).toHaveBeenCalledTimes(1);
+    expect(before.sendChat).toHaveBeenCalledTimes(1);
+    expect(before.save).not.toHaveBeenCalled();
+    expect(before.notSent).not.toHaveBeenCalled();
+
+    const after = harness();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(after.sendChat).not.toHaveBeenCalled();
+    expect(after.notSent).not.toHaveBeenCalled();
+    expect(() => after.answer()).toThrow(
+      expect.objectContaining({ errorCode: 'QUESTION_CLOSED' }),
     );
   });
 

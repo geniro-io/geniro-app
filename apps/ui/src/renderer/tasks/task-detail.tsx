@@ -990,7 +990,9 @@ export function TaskDetail({
           className="max-w-3xl">
           <div data-slot="task-detail" className="flex flex-col gap-[14px]">
             {banner === undefined ? null : (
-              <div className="sticky top-0 z-10 bg-background">{banner}</div>
+              <div className="sticky -top-[12px] z-10 -mt-[12px] bg-background pt-[12px]">
+                {banner}
+              </div>
             )}
             <div className="flex flex-col gap-[6px]">
               {titleNode}

@@ -110,6 +110,28 @@ export const Reading: Story = {
   args: { data: null, loading: true },
 };
 
+/** A reading failed: the last readable figures stay, under when they were read. */
+export const ReadingFailed: Story = {
+  args: {
+    error: 'the process table could not be read — ps failed or timed out',
+  },
+};
+
+/** The process table was never read, so there is nothing to keep. */
+export const NeverRead: Story = {
+  args: {
+    data: {
+      ...READING,
+      threads: [],
+      geniro: null,
+      leftover: null,
+      total: { processes: 0, cpuPercent: 0, rssBytes: 0 },
+      unavailableReason:
+        'the process table could not be read — ps failed or timed out',
+    },
+  },
+};
+
 /** More threads than the list shows: the rest behind Show all. */
 export const ManyThreads: Story = {
   args: {

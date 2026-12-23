@@ -1,3 +1,5 @@
+import type * as ChildProcess from 'node:child_process';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const execFile = vi.hoisted(() => vi.fn());
@@ -36,6 +38,47 @@ describe('runPs', () => {
     };
     expect(execFile.mock.calls[0]?.[0]).toBe('ps');
     expect(options.env.LC_ALL).toBe('C');
+  });
+
+  it('takes the answer `ps` had ready while the daemon could not read it', async () => {
+    const real =
+      await vi.importActual<typeof ChildProcess>('node:child_process');
+    execFile.mockImplementation(real.execFile);
+
+    const reading = runPs(['-o', 'pid=', '-p', String(process.pid)], 1024, 500);
+    const until = Date.now() + 1_500;
+    while (Date.now() < until) {
+      // The event loop is held past the timeout.
+    }
+
+    expect((await reading)?.trim()).toBe(String(process.pid));
+  });
+
+  it('still gives up on a `ps` that does not answer while the daemon listens', async () => {
+    vi.useFakeTimers();
+    try {
+      let done: Callback = () => {};
+      const kill = vi.fn(() => {
+        done(new Error('killed'), '');
+        return true;
+      });
+      execFile.mockImplementation(
+        (_cmd: string, _args: string[], _opts: unknown, callback: Callback) => {
+          done = callback;
+          return { kill };
+        },
+      );
+      const reading = runPs(['-ax'], 1024, 1_000);
+
+      await vi.advanceTimersByTimeAsync(900);
+      expect(kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(kill).toHaveBeenCalledTimes(1);
+      expect(await reading).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('answers null when `ps` fails, rather than an empty table', async () => {

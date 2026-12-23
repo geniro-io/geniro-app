@@ -41,7 +41,7 @@ import { RunProcessAttribution } from './run-process-attribution.service';
 import { RunProcessReaper } from './run-process-reaper.service';
 
 const PS_UNREADABLE =
-  'the process table could not be read — `ps` failed or timed out';
+  'the process table could not be read — ps failed or timed out';
 
 /** Kept to one decimal: `ps` reports no finer, and sums drift past it. */
 function roundCpu(value: number): number {

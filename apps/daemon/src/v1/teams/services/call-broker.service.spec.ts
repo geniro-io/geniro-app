@@ -3551,6 +3551,7 @@ describe('CallBroker — what a call is really doing', () => {
           h.deferred[1]!.resolve(limited);
           await vi.advanceTimersByTimeAsync(0);
           h.broker.noteCalleeTurnStarted('run-1', 'call-1');
+          h.broker.notePromptRead('run-1', callerKey('helper', 'call-1'));
           hold(h);
         },
       ],
@@ -8779,6 +8780,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
       // The reset fires while the woken turn is still running: nothing holds
       // the call yet, and the Engineer is not reachable by a turn of its own.
       await vi.advanceTimersByTimeAsync(72 * 60_000);
+      h.broker.notePromptRead('run-1', ENGINEER);
       const hold = h.broker.holdCall('run-1', 'call-1');
 
       // The turn's end does not settle the call: the news is delivered inside it.
@@ -9006,6 +9008,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
       h.broker.noteCalleeSettling('run-1', 'call-2', settledWith());
       h.deferred[1]!.resolve(RATE_LIMITED);
       await settle();
+      h.broker.notePromptRead('run-1', ENGINEER);
       const held = released(h.broker.holdCall('run-1', 'call-1')!);
 
       h.broker.cancelResetWakes('run-1');
@@ -12049,6 +12052,43 @@ describe('CallBroker — a finished call’s result inside the wake', () => {
 
     h.broker.notePromptRead('run-1', engineerIn('call-1'));
     expect(collections(h.items)).toEqual(['call-2']);
+  });
+
+  it('hands a held call its result again when the turn it woke completed without reading it', async () => {
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: (caller) => caller === 'orch',
+      calleesOf: new Map([
+        ['orch', [HELPER]],
+        ['helper', [RESEARCHER]],
+      ]),
+    });
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'build',
+      agent: 'helper',
+      message: 'feature A',
+      mode: 'async',
+    });
+    await h.broker.callAgent('run-1', engineerIn('call-1'), {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    const first = h.broker.holdCall('run-1', 'call-1')!;
+    const research = settledWith({ finalText: 'the research' });
+    h.broker.noteCalleeSettling('run-1', 'call-2', research);
+    h.deferred[1]!.resolve(research);
+    expect(await first).toMatchObject({ kind: 'wake' });
+
+    const again = await h.broker.holdCall('run-1', 'call-1')!;
+
+    expect(await (again as { results: Promise<string> }).results).toContain(
+      'the research',
+    );
+    h.broker.notePromptRead('run-1', engineerIn('call-1'));
+    expect(collections(h.items)).toEqual(['call-2']);
+    expect(h.broker.holdCall('run-1', 'call-1')).toBeNull();
   });
 
   it.each([

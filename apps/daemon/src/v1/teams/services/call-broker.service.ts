@@ -5169,6 +5169,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return null;
     }
     const key = calleeKeyOf(call);
+    // Its turn completed on work of the process's own, without reading them:
+    // this hold hands them over again.
+    if (call.wakingResults !== null) {
+      call.wakingResults.returned();
+      call.wakingResults = null;
+      state.unreadWakes.delete(key);
+    }
     // A question it was already woken for, and ended again without answering,
     // is orphaned — `drainWhenFree`'s rule, which bounds a wake to one apiece.
     for (const [subId, sub] of state.activeCalls) {
@@ -6256,11 +6263,23 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       : threadEntriesOf(state, conversationId).map(([callId]) => callId);
   }
 
-  /** The ids of the settled calls `caller` made — its results, whatever told it of them. */
-  settledCallsBy(runId: string, caller: string): string[] {
+  /** The ids of the settled calls whose result `caller` has read. */
+  readCallsOf(runId: string, caller: string): string[] {
     return [...(this.runs.get(runId)?.threads ?? [])]
-      .filter(([, thread]) => thread.owner === caller)
+      .filter(
+        ([callId, thread]) =>
+          thread.owner === caller && !this.owesResult(runId, callId),
+      )
       .map(([callId]) => callId);
+  }
+
+  /** Whether `callId`'s own result is still on its way to its caller, which must not read it anywhere else first. */
+  owesResult(runId: string, callId: string): boolean {
+    const state = this.runs.get(runId);
+    return (
+      state !== undefined &&
+      pendingReportsOf(state, callId).some((report) => report.id === callId)
+    );
   }
 
   /**

@@ -1,9 +1,4 @@
 import { randomFenceTag } from '../../agents/utils/fence-tag';
-import {
-  asRecord,
-  asString,
-  parseJsonColumn,
-} from '../../agents/utils/json-util';
 import { THREAD_MESSAGES_TURN_MAX_CHARS } from '../../agents/utils/thread-message-text';
 import type { CallEnvelope } from '../teams.types';
 
@@ -52,15 +47,3 @@ export function wakeResultsText(results: readonly WakeResultEnvelope[]): {
     left,
   };
 }
-
-/** Whether `prompt` hands over the result this `call_result` row keeps. */
-export function carriesResult(prompt: string, payload: string): boolean {
-  const row = asRecord(parseJsonColumn(payload));
-  const said =
-    asString(asRecord(row?.result)?.text) ?? asString(row?.error) ?? '';
-  return (
-    prompt.includes(`\n${asString(row?.callId)}, from `) &&
-    prompt.includes(JSON.stringify(said).slice(1, -1))
-  );
-}
-

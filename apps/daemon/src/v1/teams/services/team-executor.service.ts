@@ -6670,7 +6670,10 @@ export class TeamExecutorService
      */
     const cancelledCalls = new Set<string>();
     /** Calls whose stalled turn is being stopped to go on, and what they go on with. */
-    const callResumes = new Map<string, { prompt: string; note: string }>();
+    const callResumes = new Map<
+      string,
+      { prompt: string; note: string; results?: Promise<string> }
+    >();
     // The run's lead — where the seed goes, and where a follow-up goes while
     // the run is live.
     const leadIds = new Set<string>(run.lead === null ? [] : [run.lead]);
@@ -10841,6 +10844,17 @@ export class TeamExecutorService
       );
     };
 
+    /** A member's own conversation for a session that lacks it, without the results still on their way to it. */
+    const ownHistory = async (memberId: string): Promise<Item[]> =>
+      (await this.itemDao.nodePoolContextRows(runId, memberId, em)).filter(
+        (row) =>
+          row.kind !== 'call_result' ||
+          !this.callBroker.owesResult(
+            runId,
+            asString(asRecord(parseJsonColumn(row.payload))?.callId) ?? '',
+          ),
+      );
+
     /** One member turn keeps its pass slot and caller identity across attempts. */
     const beginNodeTurn = async (
       node: TeamMember,
@@ -10894,11 +10908,7 @@ export class TeamExecutorService
           nodeSessionIds.delete(node.id);
           resumeSessions.delete(node.id);
           nodePoolExcerpts.delete(node.id);
-          const history = await this.itemDao.nodePoolContextRows(
-            runId,
-            node.id,
-            em,
-          );
+          const history = await ownHistory(node.id);
           if (sessionId !== null || history.length > 0) {
             prompt = nodePoolHandOffPrompt(
               prompt,
@@ -11068,7 +11078,7 @@ export class TeamExecutorService
         currentPrompt = nodePoolHandOffPrompt(
           prompt,
           node.id,
-          await this.itemDao.nodePoolContextRows(runId, node.id, em),
+          await ownHistory(node.id),
         );
       };
       const startAttempt = async (): Promise<
@@ -11149,7 +11159,7 @@ export class TeamExecutorService
         currentPrompt = nodePoolHandOffPrompt(
           prompt,
           node.id,
-          await this.itemDao.nodePoolContextRows(runId, node.id, em),
+          await ownHistory(node.id),
         );
         resumeSessionId = null;
       }
@@ -12149,7 +12159,7 @@ export class TeamExecutorService
                 runId,
                 [
                   ...calls,
-                  ...this.callBroker.settledCallsBy(
+                  ...this.callBroker.readCallsOf(
                     runId,
                     callerKey(callee.id, conversationId),
                   ),

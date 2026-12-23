@@ -556,21 +556,12 @@ class FakeItemDao {
         : rows.slice(-window.limit);
   }
   async callRowsOf(runId: string, callIds: readonly string[]): Promise<Item[]> {
-    return this.ofKinds(runId, [
-      'call_started',
-      'call_result',
-      'await_collected',
-    ]).filter((row) => {
-      const payload = JSON.parse(row.payload) as {
-        callId?: string;
-        laterReport?: unknown;
-      };
-      return (
-        payload.callId !== undefined &&
-        callIds.includes(payload.callId) &&
-        (row.kind !== 'await_collected' || payload.laterReport !== undefined)
-      );
-    });
+    return this.ofKinds(runId, ['call_started', 'call_result']).filter(
+      (row) => {
+        const payload = JSON.parse(row.payload) as { callId?: string };
+        return payload.callId !== undefined && callIds.includes(payload.callId);
+      },
+    );
   }
   async maxSeq(runId: string): Promise<number> {
     const seqs = this.items.filter((i) => i.runId === runId).map((i) => i.seq);
@@ -730,9 +721,7 @@ class FakeItemDao {
               (payload.callId === null || payload.callId === undefined) &&
               (payload.parentToolUseId === null ||
                 payload.parentToolUseId === undefined)) ||
-              ((['call_started', 'call_result'].includes(row.kind) ||
-                (row.kind === 'await_collected' &&
-                  payload.laterReport !== undefined)) &&
+              (['call_started', 'call_result'].includes(row.kind) &&
                 (payload.callerConversationId === null ||
                   payload.callerConversationId === undefined))))
         );
@@ -13326,6 +13315,35 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('leaves a result its callee was only told of out of the next pool member’s history, and hands it over once', async () => {
+      const { claude, cursor, eng, res } = await engineerDelegating(true);
+      completeTurn(res, 'Use the red theme.');
+      await drain();
+      eng.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      eng.finish();
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(cursor.starts[0]!.input.prompt).not.toContain(
+        'Use the red theme.',
+      );
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 's-cursor' });
+      completeTurn(cursor.starts[0]!, 'Research asked for.');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      expect(
+        cursor.starts[1]!.input.prompt.split('Use the red theme.'),
+      ).toHaveLength(2);
+      completeTurn(cursor.starts[1]!, 'Built it.');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
     it('hands a held call to its next pool member when its wake hits a usage limit', async () => {
       const { claude, cursor, callBroker, run, eng, res } =
         await engineerDelegating(true);
@@ -15203,6 +15221,44 @@ describe('TeamExecutorService — agent calls', () => {
       completeTurn(cursor.starts[0]!, 'read');
       await drain();
       expect(cursor.starts).toHaveLength(1);
+    });
+
+    it('leaves a result a lead was only told of out of its next pool member’s history, and hands it over once', async () => {
+      const { service, claude, cursor, callBroker } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'build it',
+      });
+      await drain();
+      await callBroker.callAgent(run.id, 'orch', {
+        title: 'review',
+        agent: 'helper',
+        message: 'review app.ts',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
+      await drain();
+      claude.starts[0]!.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      claude.starts[0]!.finish();
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(cursor.starts[0]!.input.prompt).not.toContain('REVIEW-PASSED');
+      completeTurn(cursor.starts[0]!, 'waiting');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      expect(
+        cursor.starts[1]!.input.prompt.split('REVIEW-PASSED'),
+      ).toHaveLength(2);
+      completeTurn(cursor.starts[1]!, 'done');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
     });
 
     it('hands a trigger-fed root to its backup after a limit, keeping its calls and transcript', async () => {
@@ -23123,8 +23179,9 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
           await drain();
           expect(ctx.claude.starts).toHaveLength(4);
           if (crashes) {
-            const { seq } = ctx.itemDao.items.find((row) =>
-              row.payload.includes('LATER-REPORT'),
+            const { seq } = ctx.itemDao.items.findLast(
+              (row) =>
+                row.memberId === 'callee' && row.kind === 'turn_complete',
             )!;
             ctx.itemDao.items = ctx.itemDao.items.filter(
               (row) => row.seq <= seq,

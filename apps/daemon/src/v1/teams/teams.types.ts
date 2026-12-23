@@ -3328,7 +3328,7 @@ export interface RunCallCapability {
    */
   resumeCallee?(
     callId: string,
-    release: { prompt: string; note: string },
+    release: { prompt: string; note: string; results?: Promise<string> },
   ): boolean;
   /** A callee conversation's call is now held — output waiting for it can go. */
   callHeld?(caller: string): void;

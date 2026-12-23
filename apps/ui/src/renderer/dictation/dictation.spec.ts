@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from 'vitest';
 
 import { DEFAULT_VOICE_INPUT } from '../../shared/contracts';
 import {
@@ -54,8 +62,8 @@ function deferred<T>(): {
 
 let microphone: FakeMicrophone;
 let deps: {
-  [K in keyof DictationDeps]: ReturnType<typeof vi.fn>;
-} & DictationDeps;
+  [K in keyof DictationDeps]: Mock<DictationDeps[K]>;
+};
 let dictation: Dictation;
 
 function fieldFor(
@@ -100,7 +108,7 @@ beforeEach(() => {
     settings: vi.fn(() => DEFAULT_VOICE_INPUT),
     onHomeless: vi.fn(),
     onUnseenFailure: vi.fn(),
-  } as unknown as typeof deps;
+  };
   dictation = new Dictation(deps);
   document.execCommand = vi.fn(
     (_command: string, _ui?: boolean, words?: string) => {
@@ -118,7 +126,6 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.replaceChildren();
-  vi.useRealTimers();
 });
 
 describe('a dictation', () => {
@@ -128,7 +135,7 @@ describe('a dictation', () => {
     field.area.focus();
     field.area.setSelectionRange(7, 7);
 
-    dictation.press(field.place);
+    dictation.press(field.place, 0);
     expect(phase()).toBe('asking');
     await settle();
     expect(phase()).toBe('recording');
@@ -172,7 +179,7 @@ describe('a dictation', () => {
     dictation.register(first);
     dictation.register(second);
     await dictation.start(first.place);
-    dictation.press(second.place);
+    dictation.press(second.place, 0);
     await settle();
     expect(microphone.start).toHaveBeenCalledTimes(1);
     expect(first.area.value).toBe(SPOKEN);
@@ -193,7 +200,7 @@ describe('a dictation', () => {
     await dictation.start(field.place);
     dictation.finish();
     await settle();
-    const cancelled = deps.transcribe.mock.calls[0]![2] as AbortSignal;
+    const cancelled = deps.transcribe.mock.calls[0]![2];
     dictation.cancel();
     expect(cancelled.aborted).toBe(true);
     answer.resolve(SPOKEN);
@@ -219,23 +226,20 @@ describe('a dictation', () => {
 
 describe('holding to talk', () => {
   it('goes on recording after a short press and ends with a held one', async () => {
-    vi.useFakeTimers({ toFake: ['performance'] });
     const field = fieldFor('a');
     dictation.register(field);
 
-    dictation.press(field.place);
+    dictation.press(field.place, 0);
     await settle();
-    vi.advanceTimersByTime(HOLD_MS - 1);
-    dictation.release();
+    dictation.release(HOLD_MS - 1);
     expect(phase()).toBe('recording');
-    dictation.press(field.place);
+    dictation.press(field.place, 5_000);
     await settle();
     expect(field.area.value).toBe(SPOKEN);
 
-    dictation.press(field.place);
+    dictation.press(field.place, 10_000);
     await settle();
-    vi.advanceTimersByTime(HOLD_MS);
-    dictation.release();
+    dictation.release(10_000 + HOLD_MS);
     expect(phase()).toBe('transcribing');
   });
 });
@@ -290,6 +294,44 @@ describe('what goes wrong', () => {
     );
     expect(field.area.value).toBe(SPOKEN);
     expect(dictation.state.get().notices).toEqual({});
+  });
+
+  it('keeps the recording when a Retry is cancelled, and says so', async () => {
+    const field = fieldFor('a');
+    dictation.register(field);
+    deps.transcribe.mockRejectedValueOnce(new Error('daemon gone'));
+    await dictation.start(field.place);
+    dictation.finish();
+    await settle();
+
+    deps.transcribe.mockReturnValueOnce(deferred<string>().promise);
+    dictation.retry('a');
+    dictation.cancel();
+    expect(dictation.state.get()).toMatchObject({
+      active: null,
+      notices: { a: 'failed' },
+    });
+
+    dictation.retry('a');
+    await settle();
+    expect(field.area.value).toBe(SPOKEN);
+  });
+
+  it('writes a retried recording into its field drawn again since', async () => {
+    const field = fieldFor('a');
+    const leave = dictation.register(field);
+    field.append.mockReturnValue(false);
+    deps.transcribe.mockRejectedValueOnce(new Error('daemon gone'));
+    await dictation.start(field.place);
+    dictation.finish();
+    await settle();
+    leave();
+    const again = fieldFor('a');
+    dictation.register(again);
+    dictation.retry('a');
+    await settle();
+    expect(again.area.value).toBe(SPOKEN);
+    expect(deps.onHomeless).not.toHaveBeenCalled();
   });
 
   it('lets a discarded recording go, and the field dictates again', async () => {
@@ -370,6 +412,48 @@ describe('what goes wrong', () => {
       expect(phase()).toBeNull();
     },
   );
+});
+
+describe('the offer of the model', () => {
+  const focused = (yes: boolean): void => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(yes);
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('goes with the last field of its draft', () => {
+    const leave = dictation.register(fieldFor('a'));
+    const leaveTwin = dictation.register(fieldFor('a'));
+    dictation.offer('a');
+    leave();
+    expect(dictation.state.get().offer).toBe('a');
+    leaveTwin();
+    expect(dictation.state.get().offer).toBeNull();
+  });
+
+  it('records when the model arrives with its field on screen', async () => {
+    focused(true);
+    const field = fieldFor('a');
+    dictation.register(field);
+    dictation.offer('a');
+    dictation.startOffered(field.place);
+    await settle();
+    expect(phase()).toBe('recording');
+    expect(dictation.state.get().offer).toBeNull();
+  });
+
+  it('never opens the microphone once the user is in another app', async () => {
+    focused(false);
+    const field = fieldFor('a');
+    dictation.register(field);
+    dictation.offer('a');
+    dictation.startOffered(field.place);
+    await settle();
+    expect(microphone.start).not.toHaveBeenCalled();
+    expect(dictation.state.get().offer).toBeNull();
+  });
 });
 
 describe('the field the shortcut writes into', () => {

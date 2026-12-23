@@ -12,6 +12,7 @@ import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
+import { HOLD_MS } from './dictation';
 import { DictationHost } from './dictation-host';
 import type * as recorderModule from './recorder';
 import type { RecorderEvents } from './recorder';
@@ -215,6 +216,82 @@ describe('dictating into a message field', () => {
     await press(document.body, COMMAND_D);
     expect(dictation.state.get().active?.key).toBe('thread');
     expect(fakes.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('a click on the microphone starts one recording and goes on after it', async () => {
+    await show(<Field key="a" id="a" />);
+    const microphone = button('Dictate (⌘D)')!;
+    act(() => {
+      microphone.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true, button: 0 }),
+      );
+    });
+    await flush();
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+      if (microphone.isConnected) {
+        microphone.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, detail: 1 }),
+        );
+      }
+    });
+    await flush();
+    expect(dictation.state.get().active?.phase).toBe('recording');
+    expect(fakes.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('the microphone pressed with the keyboard goes on recording through a later click elsewhere', async () => {
+    await show(<Field key="a" id="a" />);
+    act(() => button('Dictate (⌘D)')!.click());
+    await flush();
+    await new Promise((resolve) => {
+      setTimeout(resolve, HOLD_MS + 50);
+    });
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    });
+    expect(dictation.state.get().active?.phase).toBe('recording');
+  });
+
+  it('a held ⌘D ends when ⌘ is let go, since macOS holds back the letter’s keyup', async () => {
+    await show(<Field key="a" id="a" />);
+    field('a').focus();
+    await press(field('a'), COMMAND_D);
+    await new Promise((resolve) => {
+      setTimeout(resolve, HOLD_MS + 50);
+    });
+    await press(field('a'), { key: 'Meta', code: 'MetaLeft' }, 'keyup');
+    expect(field('a').value).toBe('сделай commit');
+  });
+
+  it('Enter and Escape held on neither send the words nor stop the agent', async () => {
+    await show(<Field key="a" id="a" />);
+    field('a').focus();
+    for (const key of ['Enter', 'Escape']) {
+      await press(field('a'), COMMAND_D);
+      await press(field('a'), { key, code: key });
+      expect(dictation.state.get().active).toBeNull();
+      await press(field('a'), { key, code: key, repeat: true });
+      await press(field('a'), { key, code: key }, 'keyup');
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(stopAgent).not.toHaveBeenCalled();
+
+    await press(field('a'), { key: 'Enter', code: 'Enter' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a denied microphone says where to allow it', async () => {
+    window.geniro.askMicrophoneAccess = () => Promise.resolve('denied');
+    const openSettings = vi.fn(() => Promise.resolve());
+    window.geniro.openMicrophoneSettings = openSettings;
+    await show(<Field key="a" id="a" />);
+    field('a').focus();
+    await press(field('a'), COMMAND_D);
+    expect(container.textContent).toContain('can’t use the microphone');
+    act(() => button('Open System Settings')!.click());
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(fakes.start).not.toHaveBeenCalled();
   });
 
   it('a kept recording is written by Retry', async () => {

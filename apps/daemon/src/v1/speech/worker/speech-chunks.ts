@@ -1,4 +1,4 @@
-import { SPEECH_SAMPLE_RATE, type SampleRange } from '../speech.types';
+import { type SampleRange, SPEECH_SAMPLE_RATE } from '../speech.types';
 
 /** Kept around every stretch of speech, so no word is clipped. */
 const EDGE = SPEECH_SAMPLE_RATE / 4;

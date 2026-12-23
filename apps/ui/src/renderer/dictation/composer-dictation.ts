@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { isComposerSendKey } from '../chats/composer-keys';
 import { useLiveValueFact } from '../components/live-value';
+import { swallowHeldKey } from '../components/ui/held-key';
 import { isRemoteRuntime } from '../remote/remote-session';
 import type {
   DictationNotice,
@@ -114,6 +115,11 @@ export function useComposerDictation(
       }
       event.preventDefault();
       event.stopPropagation();
+      if (event.repeat) {
+        return;
+      }
+      // Held on, the key would go on to stop the agent or send the message.
+      swallowHeldKey();
       if (cancels) {
         dictation.cancel();
       } else {

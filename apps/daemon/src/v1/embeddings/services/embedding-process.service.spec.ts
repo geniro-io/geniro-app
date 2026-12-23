@@ -283,6 +283,22 @@ describe('EmbeddingProcessService', () => {
     ).not.toBe(String(first));
   });
 
+  it('rejects the requests of a stopped child that a new one replaced', async () => {
+    const service = start();
+    await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+    const left = expect(
+      service.request({ op: 'getMeta', key: 'slow' }, 60_000),
+    ).rejects.toThrow('the embedding process exited with code 0');
+    await pause(50);
+
+    service.stop();
+    expect(
+      await service.request({ op: 'getMeta', key: 'next' }, ANSWER_MS),
+    ).toBe('next');
+    await left;
+    expect(service.alive).toBe(true);
+  });
+
   it('closeAll ends the child and refuses every later request', async () => {
     const service = start();
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);

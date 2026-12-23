@@ -522,10 +522,6 @@ export function installRemoteBridge(): void {
       invoke(IPC.deleteSpeechModel) as ReturnType<
         GeniroApi['deleteSpeechModel']
       >,
-    getMicrophoneAccess: () =>
-      invoke(IPC.getMicrophoneAccess) as ReturnType<
-        GeniroApi['getMicrophoneAccess']
-      >,
     askMicrophoneAccess: () =>
       invoke(IPC.askMicrophoneAccess) as ReturnType<
         GeniroApi['askMicrophoneAccess']

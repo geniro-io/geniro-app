@@ -11,25 +11,25 @@ import { HttpServerModule, setupMiddlewares } from '@packages/http-server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HttpBootstrapModule } from '../../../__tests__/http-bootstrap.module';
-import { REMOTE_VIA_HEADER, REMOTE_VIA_VALUE } from '../../../auth/remote-marker';
+import {
+  REMOTE_VIA_HEADER,
+  REMOTE_VIA_VALUE,
+} from '../../../auth/remote-marker';
 import { MAX_REQUEST_BODY_BYTES } from '../../agents/chat.types';
 import {
   SPEECH_WORKER_LAUNCH,
   SpeechProcessService,
 } from '../services/speech-process.service';
-import { SPEECH_MAX_PCM_BYTES } from '../speech.types';
 import { SpeechModule } from '../speech.module';
+import { SPEECH_MAX_PCM_BYTES } from '../speech.types';
 
-const FAKE_WORKER = join(
-  __dirname,
-  '..',
-  '__tests__',
-  'fake-speech-worker.js',
-);
+const FAKE_WORKER = join(__dirname, '..', '__tests__', 'fake-speech-worker.js');
 const MODEL_DIR = '/models/whisper';
 const ONE_SECOND = Buffer.alloc(32_000, 1);
 
-@Module({ imports: [HttpBootstrapModule, HttpServerModule.forRoot({}), SpeechModule] })
+@Module({
+  imports: [HttpBootstrapModule, HttpServerModule.forRoot({}), SpeechModule],
+})
 class SpeechHttpModule {}
 
 describe('/v1/speech', () => {

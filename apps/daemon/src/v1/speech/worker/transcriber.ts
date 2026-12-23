@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import type { Session, TranscribeModel, VadSession } from 'transcribe-cpp';
+import type * as transcribeCpp from 'transcribe-cpp';
 
 import {
   SPEECH_MODEL_FILE,
@@ -31,16 +31,16 @@ function floatsOf(pcm: Uint8Array): Float32Array {
 /** The package ships ESM alone, and the CommonJS build turns a written `import()` into the `require` it refuses. */
 const importModule = new Function('id', 'return import(id)') as (
   id: 'transcribe-cpp',
-) => Promise<typeof import('transcribe-cpp')>;
+) => Promise<typeof transcribeCpp>;
 
 /** The only file that knows `transcribe-cpp`. */
 export class Transcriber {
   private constructor(
     readonly modelDir: string,
-    private readonly vadModel: TranscribeModel,
-    private readonly vad: VadSession,
-    private readonly model: TranscribeModel,
-    private readonly session: Session,
+    private readonly vadModel: transcribeCpp.TranscribeModel,
+    private readonly vad: transcribeCpp.VadSession,
+    private readonly model: transcribeCpp.TranscribeModel,
+    private readonly session: transcribeCpp.Session,
   ) {}
 
   static async load(modelDir: string): Promise<Transcriber> {

@@ -18,9 +18,9 @@ import { dictation, setDictationSurroundings } from './window-dictation';
 const HOMELESS_NOTICE_MS = 10 * 60_000;
 
 /** A press of the microphone button or the shortcut on one field. */
-export function pressDictation(place: DictationPlace): void {
+export function pressDictation(place: DictationPlace, at: number): void {
   if (dictation.state.get().active !== null || isVoiceInputReady()) {
-    dictation.press(place);
+    dictation.press(place, at);
   } else {
     dictation.offer(place.key);
   }
@@ -85,16 +85,17 @@ export function DictationHost({
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) {
-        pressDictation(target.place);
+        pressDictation(target.place, event.timeStamp);
       }
     };
     // macOS holds back a letter's keyup while ⌘ is down, so letting go of ⌘ ends a hold too.
     const onKeyUp = (event: KeyboardEvent): void => {
       if (event.code === 'KeyD' || event.key === 'Meta') {
-        dictation.release();
+        dictation.release(event.timeStamp);
       }
     };
-    const onRelease = (): void => dictation.release();
+    const onRelease = (event: Event): void =>
+      dictation.release(event.timeStamp);
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('blur', onRelease);

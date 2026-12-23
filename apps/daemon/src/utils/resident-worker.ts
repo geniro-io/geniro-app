@@ -46,6 +46,7 @@ export type ResidentWorkerEvent =
   | { kind: 'crashed'; reason: string; restartInMs: number };
 
 interface PendingRequest {
+  running: Running;
   op: string;
   resolve: (result: unknown) => void;
   reject: (err: Error) => void;
@@ -206,10 +207,10 @@ export abstract class ResidentWorker<
     child.stderr?.on('data', (chunk: string) => this.output('warn', chunk));
     child.on('message', (message: unknown) => this.answer(message));
     child.on('error', (err) =>
-      this.exited(child, `could not start: ${err.message}`),
+      this.exited(running, `could not start: ${err.message}`),
     );
     child.on('exit', (code, signal) =>
-      this.exited(child, `exited with ${signal ?? `code ${String(code)}`}`),
+      this.exited(running, `exited with ${signal ?? `code ${String(code)}`}`),
     );
     const running: Running = {
       child,
@@ -249,7 +250,13 @@ export abstract class ResidentWorker<
           ),
         );
       }, timeoutMs);
-      this.pending.set(id, { op: request.op, resolve, reject, timer });
+      this.pending.set(id, {
+        running,
+        op: request.op,
+        resolve,
+        reject,
+        timer,
+      });
       try {
         running.child.send({ id, ...request }, (err) => {
           if (err) {
@@ -296,20 +303,21 @@ export abstract class ResidentWorker<
     }
   }
 
-  private exited(child: ChildProcess, how: string): void {
-    const running = this.running;
-    if (!running || running.child !== child) {
+  private exited(running: Running, how: string): void {
+    running.terminator.disarm();
+    const failure = `the ${this.options.label} process ${how}`;
+    for (const [id, waiting] of this.pending) {
+      if (waiting.running === running) {
+        clearTimeout(waiting.timer);
+        waiting.reject(this.options.unavailable(failure));
+        this.pending.delete(id);
+      }
+    }
+    if (this.running !== running) {
       return;
     }
     this.running = null;
     this.clearIdle();
-    running.terminator.disarm();
-    const failure = `the ${this.options.label} process ${how}`;
-    for (const [id, waiting] of this.pending) {
-      clearTimeout(waiting.timer);
-      waiting.reject(this.options.unavailable(failure));
-      this.pending.delete(id);
-    }
     if (running.stopping || this.shuttingDown) {
       this.events.next({ kind: 'stopped' });
       return;

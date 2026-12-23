@@ -369,10 +369,6 @@ export function createPreloadStub(
       note('deleteSpeechModel');
       return Promise.resolve(ABSENT_SPEECH_MODEL);
     },
-    getMicrophoneAccess: () => {
-      note('getMicrophoneAccess');
-      return Promise.resolve('granted');
-    },
     askMicrophoneAccess: () => {
       note('askMicrophoneAccess');
       return Promise.resolve('granted');

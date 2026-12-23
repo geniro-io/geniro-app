@@ -11,6 +11,7 @@ import { useComposerPressClass } from '../chats/send-button';
 import { ErrorBanner } from '../components/error-banner';
 import { useLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
+import { swallowHeldKey } from '../components/ui/held-key';
 import { Popover } from '../components/ui/popover';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { Spinner } from '../components/ui/spinner';
@@ -47,6 +48,15 @@ const ROUND_CLASS =
 /** Keeps the caret in the field: a pressed button would take focus from it. */
 const keepFocus = (event: React.MouseEvent): void => event.preventDefault();
 
+/** A click made with a key: its repeats would press or send in the field that takes focus next. */
+const pressedByKey = (event: React.MouseEvent): boolean => {
+  const byKey = event.detail === 0;
+  if (byKey) {
+    swallowHeldKey();
+  }
+  return byKey;
+};
+
 function clock(seconds: number): string {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
@@ -68,8 +78,7 @@ function DictationOffer({
   // Said yes here and still waiting here: the model's arrival is the go-ahead.
   useEffect(() => {
     if (offered && ready) {
-      dictation.offer(null);
-      void dictation.start(place);
+      dictation.startOffered(place);
     }
   }, [offered, ready, place]);
   const busy = model?.phase === 'downloading' || model?.phase === 'checking';
@@ -178,13 +187,14 @@ export function DictationButton({
         onMouseDown={keepFocus}
         onPointerDown={(event) => {
           if (event.button === 0 && isVoiceInputReady()) {
-            pressDictation(place);
+            pressDictation(place, event.timeStamp);
           }
         }}
         onClick={(event) => {
           // A pointer already started it on the way down; this is the keyboard, or the offer.
-          if (event.detail === 0 || !isVoiceInputReady()) {
-            pressDictation(place);
+          if (pressedByKey(event) || !isVoiceInputReady()) {
+            pressDictation(place, event.timeStamp);
+            dictation.release(event.timeStamp);
           }
         }}>
         <Mic aria-hidden="true" className="size-4 shrink-0" />
@@ -287,7 +297,10 @@ export function DictationRow({
         aria-label="Cancel dictation (Esc)"
         title="Cancel dictation (Esc)"
         onMouseDown={keepFocus}
-        onClick={() => dictation.cancel()}>
+        onClick={(event) => {
+          pressedByKey(event);
+          dictation.cancel();
+        }}>
         <X aria-hidden="true" className="size-4 shrink-0" />
       </Button>
       {phase === 'asking' ? (
@@ -328,7 +341,8 @@ export function DictationInsertButton({
       title="Insert text (Enter)"
       aria-disabled={waits}
       onMouseDown={keepFocus}
-      onClick={() => {
+      onClick={(event) => {
+        pressedByKey(event);
         if (!waits) {
           dictation.finish();
         }

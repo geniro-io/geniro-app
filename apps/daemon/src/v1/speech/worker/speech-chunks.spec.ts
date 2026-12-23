@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SPEECH_SAMPLE_RATE, type SampleRange } from '../speech.types';
+import { type SampleRange, SPEECH_SAMPLE_RATE } from '../speech.types';
 import { chunkSamples, speechChunks } from './speech-chunks';
 
 const at = (...seconds: [number, number][]): SampleRange[] =>

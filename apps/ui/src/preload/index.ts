@@ -258,10 +258,6 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.deleteSpeechModel) as ReturnType<
       GeniroApi['deleteSpeechModel']
     >,
-  getMicrophoneAccess: () =>
-    ipcRenderer.invoke(IPC.getMicrophoneAccess) as ReturnType<
-      GeniroApi['getMicrophoneAccess']
-    >,
   askMicrophoneAccess: () =>
     ipcRenderer.invoke(IPC.askMicrophoneAccess) as ReturnType<
       GeniroApi['askMicrophoneAccess']

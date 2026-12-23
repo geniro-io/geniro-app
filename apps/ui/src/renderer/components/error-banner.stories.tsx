@@ -58,6 +58,15 @@ export const WarningWithAction: Story = {
   },
 };
 
+/** It goes only with an answer to it, so it has no close button. */
+export const WithoutDismiss: Story = {
+  args: {
+    message: 'Couldn’t turn the recording into text. The recording is kept.',
+    action: RETRY,
+    onDismiss: undefined,
+  },
+};
+
 /** The message wraps inside the strip; the glyph and the controls stay on its first line. */
 export const LongMessage: Story = {
   args: {

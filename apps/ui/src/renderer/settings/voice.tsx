@@ -139,7 +139,7 @@ export function parseWords(typed: string): string[] {
 export function wordsProblem(typed: string): string | null {
   const words = parseWords(typed);
   if (words.length > DICTATION_WORDS_MAX) {
-    return `At most ${DICTATION_WORDS_MAX} words: ${words.length} are listed. The last ones are not saved until some are removed.`;
+    return `At most ${DICTATION_WORDS_MAX} words: ${words.length} are listed. The list is not saved until some are removed.`;
   }
   const long = words.find((word) => word.length > DICTATION_WORD_MAX_CHARS);
   return long === undefined

@@ -289,7 +289,6 @@ type SettingsWriteFields = Pick<
 /** Voice input as the renderer reaches it: the model, and what macOS says about the microphone. */
 export interface VoiceInputDeps {
   model: SpeechModelService;
-  microphoneAccess: () => MicrophoneAccess;
   askMicrophoneAccess: () => Promise<MicrophoneAccess>;
   openMicrophoneSettings: () => Promise<void>;
 }
@@ -889,11 +888,6 @@ export function registerIpc(
     IPC.deleteSpeechModel,
     denyRemotely('deletes the speech model on the computer running geniro'),
     () => voice().model.deleteModel(),
-  );
-  handle(
-    IPC.getMicrophoneAccess,
-    denyRemotely('reads the microphone access of the computer running geniro'),
-    () => voice().microphoneAccess(),
   );
   handle(
     IPC.askMicrophoneAccess,

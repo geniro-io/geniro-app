@@ -20,6 +20,8 @@ process.on('message', ({ id, op, ...request }) => {
     return;
   }
   const [first] = request.words;
+  console.log(...request.words);
+  console.error(...request.words);
   if (first === 'slow') {
     cancelSlow = () => process.send({ id, ok: false, error: 'run aborted' });
     process.send({ slowStarted: true });

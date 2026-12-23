@@ -2678,8 +2678,6 @@ export interface GeniroApi {
   cancelSpeechModelDownload(): Promise<SpeechModelState>;
   /** Delete the speech model's folder. */
   deleteSpeechModel(): Promise<SpeechModelState>;
-  /** What macOS says now, asking nobody. */
-  getMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Ask macOS for the microphone; it shows its own question only the first time. */
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Open the macOS Microphone privacy pane. */
@@ -3260,7 +3258,6 @@ export const IPC = {
   downloadSpeechModel: 'geniro:downloadSpeechModel',
   cancelSpeechModelDownload: 'geniro:cancelSpeechModelDownload',
   deleteSpeechModel: 'geniro:deleteSpeechModel',
-  getMicrophoneAccess: 'geniro:getMicrophoneAccess',
   askMicrophoneAccess: 'geniro:askMicrophoneAccess',
   openMicrophoneSettings: 'geniro:openMicrophoneSettings',
   getGitInfo: 'geniro:getGitInfo',

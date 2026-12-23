@@ -129,24 +129,28 @@ export class Dictation {
 
   private run: Run | null = null;
   private pressedAt: number | null = null;
-  private readonly fields = new Map<string, DictationField>();
+  private readonly fields = new Set<DictationField>();
   private readonly kept = new Map<string, KeptRecording>();
 
   constructor(private readonly deps: DictationDeps) {}
 
   register(field: DictationField): () => void {
     const { key } = field.place;
-    this.fields.set(key, field);
+    this.fields.add(field);
     return () => {
-      if (this.fields.get(key) === field) {
-        this.fields.delete(key);
+      this.fields.delete(field);
+      if (
+        this.state.get().offer === key &&
+        ![...this.fields].some((other) => other.place.key === key)
+      ) {
+        this.offer(null);
       }
     };
   }
 
   /** The field the shortcut writes into: the focused one, else the open thread's. */
   target(focused: EventTarget | null): DictationField | null {
-    const shown = [...this.fields.values()].filter(
+    const shown = [...this.fields].filter(
       (field) => this.isShown(field) && field.field()?.disabled === false,
     );
     return (
@@ -156,21 +160,21 @@ export class Dictation {
     );
   }
 
-  /** A press of the button or the key: starts, or ends what is being recorded. */
-  press(place: DictationPlace): void {
+  /** A press of the button or the key: starts, or ends what is being recorded. `at` is the event's own time, so a busy window never reads a tap as a hold. */
+  press(place: DictationPlace, at: number): void {
     if (this.run !== null) {
       this.finish();
       return;
     }
-    this.pressedAt = performance.now();
+    this.pressedAt = at;
     void this.start(place);
   }
 
   /** The press was let go: a held one ends here, a short one goes on recording. */
-  release(): void {
+  release(at: number): void {
     const { pressedAt } = this;
     this.pressedAt = null;
-    if (pressedAt !== null && performance.now() - pressedAt >= HOLD_MS) {
+    if (pressedAt !== null && at - pressedAt >= HOLD_MS) {
       this.finish();
     }
   }
@@ -203,7 +207,7 @@ export class Dictation {
           onFull: () => this.finish('full'),
         },
       );
-      if (this.run !== run || !this.isShownAt(place.key)) {
+      if (this.run !== run || this.shownAt(place) === null) {
         recorder.discard();
         this.end(run, null);
         return;
@@ -239,7 +243,7 @@ export class Dictation {
     if (run !== null) {
       run.controller.abort();
       run.recorder?.discard();
-      this.end(run, null);
+      this.end(run, this.kept.has(run.place.key) ? 'failed' : null);
     }
   }
 
@@ -249,7 +253,7 @@ export class Dictation {
       return;
     }
     const run: Run = {
-      place: this.fields.get(key)?.place ?? kept.place,
+      place: this.shownAt(kept.place)?.place ?? kept.place,
       controller: new AbortController(),
       recorder: null,
     };
@@ -279,6 +283,14 @@ export class Dictation {
     this.state.set((state) => ({ ...state, offer: key }));
   }
 
+  /** The offered model arrived: records at once, unless the user has turned to something else meanwhile. */
+  startOffered(place: DictationPlace): void {
+    this.offer(null);
+    if (document.hasFocus() && this.shownAt(place) !== null) {
+      void this.start(place);
+    }
+  }
+
   private async transcribe(
     run: Run,
     pcm: Int16Array,
@@ -299,7 +311,7 @@ export class Dictation {
       if (this.run === run) {
         this.kept.set(place.key, { place, pcm, after });
         this.end(run, 'failed');
-        if (!this.isShownAt(place.key)) {
+        if (this.shownAt(place) === null) {
           this.deps.onUnseenFailure(place.key);
         }
       }
@@ -313,10 +325,10 @@ export class Dictation {
       this.end(run, after === 'lost' ? 'no-microphone' : 'no-speech');
       return;
     }
-    const field = this.fields.get(place.key);
+    const field = this.shownAt(place);
     const written =
-      (field !== undefined && typeAtCaret(field, spoken)) ||
-      place.append(spoken);
+      (field !== null && typeAtCaret(field, spoken)) ||
+      (field?.place ?? place).append(spoken);
     this.end(run, written ? after : null);
     if (!written) {
       this.deps.onHomeless(spoken);
@@ -331,14 +343,19 @@ export class Dictation {
       levels: [...levels.slice(1), level],
       seconds,
     }));
-    if (!this.isShownAt(run.place.key)) {
+    if (this.shownAt(run.place) === null) {
       this.finish();
     }
   }
 
-  private isShownAt(key: string): boolean {
-    const field = this.fields.get(key);
-    return field !== undefined && this.isShown(field);
+  /** The field of this draft on screen: the very one the place came from when it is still there, else one drawn again since. */
+  private shownAt({ key, append }: DictationPlace): DictationField | null {
+    const shown = [...this.fields].filter(
+      (field) => field.place.key === key && this.isShown(field),
+    );
+    return (
+      shown.find((field) => field.place.append === append) ?? shown[0] ?? null
+    );
   }
 
   private isShown(field: DictationField): boolean {

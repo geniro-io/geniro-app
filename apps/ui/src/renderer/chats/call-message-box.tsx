@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -104,7 +103,6 @@ export function CallMessagePanel({
   const [text, setText] = useState('');
   const attachments = useAttachments();
   const field = useRef<HTMLTextAreaElement>(null);
-  const dictationKey = useId();
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -271,7 +269,10 @@ export function CallMessagePanel({
             />
           ) : undefined
         }
-        dictation={{ key: dictationKey, append: appendDictation }}
+        dictation={{
+          key: `call:${target.runId}:${callId}`,
+          append: appendDictation,
+        }}
         textareaProps={{
           ref: field,
           rows: 1,

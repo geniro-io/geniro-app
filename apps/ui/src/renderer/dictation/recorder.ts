@@ -91,15 +91,16 @@ export const startRecorder: StartRecorder = async (microphoneId, events) => {
   } catch (err) {
     throw new RecorderStartError(recorderFailureOf(err));
   }
-  const context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE });
+  let context: AudioContext | null = null;
   const release = (): void => {
     for (const track of stream.getTracks()) {
       track.stop();
     }
-    void context.close().catch(() => undefined);
+    void context?.close().catch(() => undefined);
   };
   let node: AudioWorkletNode;
   try {
+    context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE });
     await context.audioWorklet.addModule(
       new URL('dictation-recorder.js', document.baseURI).href,
     );

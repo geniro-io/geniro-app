@@ -75,7 +75,6 @@ import {
   askMicrophoneAccess,
   installMicrophonePermission,
   MICROPHONE_SETTINGS_URL,
-  microphoneAccessNow,
   readFakeMicrophone,
 } from './microphone-access';
 import {
@@ -1285,8 +1284,6 @@ function main(): void {
       () => autopilot.nudge(),
       {
         model: speechModel,
-        microphoneAccess: () =>
-          microphoneAccessNow(systemPreferences, fakeMicrophone),
         askMicrophoneAccess: () =>
           askMicrophoneAccess(systemPreferences, fakeMicrophone),
         openMicrophoneSettings: () =>

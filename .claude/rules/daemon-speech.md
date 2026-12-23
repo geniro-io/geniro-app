@@ -23,14 +23,14 @@ The window records 16 kHz mono, posts it to `POST /v1/speech/transcriptions` on 
 
 ## Never keep or log the sound or the words
 
-- A recording lives in memory only. The log carries the length, size, time and character count. A refusal's text never repeats the body, and limits are checked in the service, since the validation pipe logs a value it refuses. The child's output is dropped.
+- A recording lives in memory only: the window's, the daemon's while it passes through, and the child's. The log carries the length, size, time and character count. A refusal's text never repeats the body, and limits are checked in the service, since the validation pipe logs a value it refuses. The child's output is dropped.
 
 ## The window's side
 
 - Every `/v1/speech` route is desktop only, and so is the button (`isRemoteRuntime`): a page over plain http has no microphone.
-- `Dictation` (`dictation/dictation.ts`) is the window's one recording and lives outside the components. Its words go to the draft it began in: at the caret when that field is on screen, appended when it is not, into a notice with Copy when the draft is gone. A failed recording is kept until Retry or Discard.
+- `Dictation` (`dictation/dictation.ts`) is the window's one recording and lives outside the components. Its words go to the draft it began in: at the caret when that field is on screen, appended when it is not, into a notice with Copy when the draft is gone (a member's message box holds its draft only while it is drawn). A failed recording is kept until Retry or Discard, and cancelling a Retry keeps it. A field's key names its draft and stays the same when the field is drawn again.
 - A recording whose field leaves the screen ends and is transcribed: the microphone is never on with nothing on screen saying so.
-- Dictation never sends (user decision). While it runs, `MessageComposer` takes Escape and Enter ahead of every other handler: Escape cancels it and never stops the agent, Enter inserts.
+- Dictation never sends (user decision). While it runs, `MessageComposer` takes Escape and Enter ahead of every other handler: Escape cancels it and never stops the agent, Enter inserts, and a key held on does nothing more (`swallowHeldKey`).
 - macOS counts the commands agents run as part of Geniro, so a microphone grant covers them (user decision: accept and warn). `AGENTS_MICROPHONE_NOTICE` is said before macOS is asked and beside the setting; never ask for access from a place that has not said it.
 - A chosen microphone is asked for with `ideal`, so an unplugged one falls back to the system's.
 - The AudioWorklet is a file in `renderer/public/`: Vite inlines a small module as a `data:` URL, which the CSP refuses.

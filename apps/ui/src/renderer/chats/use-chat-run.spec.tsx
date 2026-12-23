@@ -1034,6 +1034,68 @@ describe('useChatRun', () => {
     });
   });
 
+  describe('the outcome a run recorded', () => {
+    const outcomeAt = (seq: number): ChatRun['outcome'] => ({
+      kind: 'success',
+      summary: `Outcome ${seq}`,
+      source: 'recorded',
+      seq,
+      at: '2026-12-13T10:00:00.000Z',
+      divergesFromGoals: false,
+      needsYou: 'Merge it',
+      mainPage: null,
+    });
+    const outcomeOf = (harness: Harness) =>
+      harness.state().runs.find((run) => run.id === 'r1')?.outcome;
+    const rowOf = (
+      updatedAt: string,
+      outcome: ChatRun['outcome'],
+    ): ChatRun => ({ ...run1, updatedAt, outcome });
+    const early = '2026-12-13T10:00:00.000Z';
+    const late = '2026-12-13T10:05:00.000Z';
+
+    async function listedOver(held: ChatRun, listed: ChatRun) {
+      chatApi.listChats.mockResolvedValue([held, run2]);
+      const { client } = makeClient();
+      const harness = await mount(client);
+      chatApi.listChats.mockResolvedValue([listed, run2]);
+      await act(async () => {
+        harness.state().refreshRuns();
+      });
+      return outcomeOf(harness);
+    }
+
+    it.each([
+      ['an equally dated', early],
+      ['a later dated', late],
+    ])(
+      'survives %s listing that was read before it was recorded',
+      async (_when, updatedAt) => {
+        await expect(
+          listedOver(rowOf(early, outcomeAt(10)), rowOf(updatedAt, null)),
+        ).resolves.toEqual(outcomeAt(10));
+      },
+    );
+
+    it('is taken from a listing when the announce was missed and the held row is dated later', async () => {
+      await expect(
+        listedOver(rowOf(late, null), rowOf(early, outcomeAt(12))),
+      ).resolves.toEqual(outcomeAt(12));
+    });
+
+    it.each([
+      [10, 12],
+      [12, 10],
+    ])('holds the newer of %i and a listed %i', async (mine, listed) => {
+      await expect(
+        listedOver(
+          rowOf(late, outcomeAt(mine)),
+          rowOf(early, outcomeAt(listed)),
+        ),
+      ).resolves.toEqual(outcomeAt(12));
+    });
+  });
+
   it('keeps a run this window created while an older listing was in flight', async () => {
     const { client } = makeClient();
     const harness = await mount(client);

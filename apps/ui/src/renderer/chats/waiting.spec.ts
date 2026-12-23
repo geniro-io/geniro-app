@@ -262,9 +262,9 @@ describe('a thread its Inbox card waits on', () => {
     row('again', 'running', '2026-01-01T00:04:00.000Z'),
   ];
   const boardWaits = new Map([
-    ['decide', 'decision'],
-    ['broke', 'failed'],
-    ['again', 'decision'],
+    ['decide', { kind: 'decision', text: 'Merge it' }],
+    ['broke', { kind: 'failed' }],
+    ['again', { kind: 'decision', text: 'Merge it' }],
   ] as const);
 
   it('waits on the user while its decision is open, and on a seen failure until it is retried or archived', () => {

@@ -92,10 +92,7 @@ function waitsKey(waits: ReadonlyMap<string, BoardWait> | null): string {
   if (waits === null) {
     return 'unread';
   }
-  return [...waits]
-    .map(([runId, wait]) => `${runId}:${wait}`)
-    .sort()
-    .join('|');
+  return JSON.stringify([...waits].sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /**

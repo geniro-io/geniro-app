@@ -65,16 +65,18 @@ describe('boardWaitsOf', () => {
     );
 
     expect([...waits].sort()).toEqual([
-      ['r-decide', 'decision'],
-      ['r-failed', 'failed'],
+      ['r-decide', { kind: 'decision', text: 'Share it with Sagar.' }],
+      ['r-failed', { kind: 'failed' }],
     ]);
-    expect([...waits].sort()).toEqual([...inbox].sort());
+    expect(
+      [...waits].map(([runId, wait]) => [runId, wait.kind]).sort(),
+    ).toEqual([...inbox].sort());
   });
 
   it('names no decision before the dismissals were first read, as the Inbox draws none', () => {
     const waits = boardWaitsOf(CARDS, { ...noticesOf(), notices: null });
 
-    expect([...waits]).toEqual([['r-failed', 'failed']]);
+    expect([...waits]).toEqual([['r-failed', { kind: 'failed' }]]);
   });
 });
 
@@ -92,9 +94,9 @@ describe('settledBoardWaits', () => {
 
     const waits = settledBoardWaits({ cards: CARDS, error: null }, noticesOf());
     expect([...(waits ?? [])].sort()).toEqual([
-      ['r-decide', 'decision'],
-      ['r-dismissed', 'decision'],
-      ['r-failed', 'failed'],
+      ['r-decide', { kind: 'decision', text: 'Share it with Sagar.' }],
+      ['r-dismissed', { kind: 'decision', text: 'Share it with Sagar.' }],
+      ['r-failed', { kind: 'failed' }],
     ]);
   });
 });
@@ -111,9 +113,10 @@ describe('a flag an agent raised', () => {
     expect(decisionTextOf(flagged.run, outcomeOutdatedOf(flagged))).toBe(
       'Try the search page at :4173',
     );
-    expect(boardWaitsOf([flagged], noticesOf()).get('r-flagged')).toBe(
-      'decision',
-    );
+    expect(boardWaitsOf([flagged], noticesOf()).get('r-flagged')).toEqual({
+      kind: 'decision',
+      text: 'Try the search page at :4173',
+    });
   });
 
   it('outranks an outcome the user already answered', () => {

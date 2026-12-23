@@ -567,7 +567,7 @@ export function CommandCenter({
     shown.some((card) => card.run.project?.id === project.id),
   );
   const decisionKey = [...boardWaitsOf(board.cards, managerNotices)]
-    .flatMap(([runId, wait]) => (wait === 'decision' ? [runId] : []))
+    .flatMap(([runId, wait]) => (wait.kind === 'decision' ? [runId] : []))
     .join(' ');
   const decisions = useMemo(
     () => new Set(decisionKey.split(' ')),

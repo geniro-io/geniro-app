@@ -95,8 +95,10 @@ export function boardAttentionOf(
   return needsDecision(card) ? 'decision' : 'finished';
 }
 
-/** What a board thread waits on the user for that no question card shows: a decision, or a failure. */
-export type BoardWait = Extract<BoardAttention, 'decision' | 'failed'>;
+/** What a board thread waits on the user for that no question card shows: a decision, with the words of what it asks, or a failure. */
+export type BoardWait =
+  | { kind: Extract<BoardAttention, 'decision'>; text: string }
+  | { kind: Extract<BoardAttention, 'failed'> };
 
 /**
  * Every board thread that waits on a decision or failed, by run id — the
@@ -112,8 +114,11 @@ export function boardWaitsOf(
   const waits = new Map<string, BoardWait>();
   for (const card of cards ?? []) {
     const attention = boardAttentionOf(card, dismissals, known);
-    if (attention === 'decision' || attention === 'failed') {
-      waits.set(card.run.id, attention);
+    const text = decisionTextOf(card.run, outcomeOutdatedOf(card));
+    if (attention === 'decision' && text !== null) {
+      waits.set(card.run.id, { kind: attention, text });
+    } else if (attention === 'failed') {
+      waits.set(card.run.id, { kind: attention });
     }
   }
   return waits;

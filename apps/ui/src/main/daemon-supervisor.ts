@@ -1,5 +1,6 @@
 import {
   type ChildProcess,
+  execFile,
   execFileSync,
   spawn as nodeSpawn,
 } from 'node:child_process';
@@ -60,6 +61,9 @@ const START_TIMEOUT_MS = 90_000;
  */
 const COMPACTING_START_TIMEOUT_MS = 30 * 60_000;
 const HEALTH_POLL_INTERVAL_MS = 200;
+/** `-a` runs a program with an application's scheduling priority (macOS). */
+export const TASKPOLICY_PATH = '/usr/sbin/taskpolicy';
+const TASKPOLICY_PROBE_TIMEOUT_MS = 10_000;
 /** Per-attempt cap on the /health fetch — a wedged-but-listening daemon must
  * not stall start() on undici's multi-minute default. */
 const HEALTH_FETCH_TIMEOUT_MS = 2_000;
@@ -321,6 +325,17 @@ export function defaultReadStartTime(pid: number): number | null {
   }
 }
 
+export function defaultProbeTaskpolicy(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      TASKPOLICY_PATH,
+      ['-a', '/usr/bin/true'],
+      { timeout: TASKPOLICY_PROBE_TIMEOUT_MS },
+      (err) => (err ? reject(err) : resolve()),
+    );
+  });
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -364,6 +379,9 @@ export interface DaemonSupervisorOptions {
   checkBusy?: (handle: DaemonHandle) => Promise<boolean>;
   readStartTime?: (pid: number) => number | null;
   killPid?: (pid: number, signal: NodeJS.Signals) => void;
+  platform?: NodeJS.Platform;
+  /** Rejects when `taskpolicy -a` cannot run a program here. */
+  probeTaskpolicy?: () => Promise<void>;
   resolveEntry?: () => string;
   bundledVersion?: (entry: string) => string | null;
   removePidfile?: (path: string) => void;
@@ -505,7 +523,10 @@ export class DaemonSupervisor {
   private servingSince = 0;
   private respawnAttempts = 0;
   private respawnTimer: ReturnType<typeof setTimeout> | null = null;
+  private priorityFallbackLogged = false;
 
+  private readonly platform: NodeJS.Platform;
+  private readonly probeTaskpolicy: () => Promise<void>;
   private readonly spawn: typeof nodeSpawn;
   private readonly readInfo: (path: string) => DaemonInfo | null;
   private readonly isAlive: (pid: number) => boolean;
@@ -543,6 +564,8 @@ export class DaemonSupervisor {
 
   constructor(options: DaemonSupervisorOptions = {}) {
     this.spawn = options.spawn ?? nodeSpawn;
+    this.platform = options.platform ?? process.platform;
+    this.probeTaskpolicy = options.probeTaskpolicy ?? defaultProbeTaskpolicy;
     this.readInfo = options.readDaemonInfo ?? readDaemonInfo;
     this.isAlive = options.isAlive ?? defaultIsAlive;
     this.checkHealth = options.checkHealth ?? defaultCheckHealth;
@@ -1009,6 +1032,24 @@ export class DaemonSupervisor {
     throw new Error(`daemon pid ${pid} remained alive after SIGKILL`);
   }
 
+  // `taskpolicy` becomes the daemon (same pid) and raises its main thread only.
+  // It is tried on `true` first, so a refusal never leaves a second daemon.
+  private async macCommand(args: string[]): Promise<[string, string[]]> {
+    try {
+      await this.probeTaskpolicy();
+    } catch (err) {
+      if (!this.priorityFallbackLogged) {
+        this.priorityFallbackLogged = true;
+        this.log(
+          'warn',
+          `starting the daemon at the ordinary priority — ${TASKPOLICY_PATH} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      return [process.execPath, args];
+    }
+    return [TASKPOLICY_PATH, ['-a', process.execPath, ...args]];
+  }
+
   private async spawnDaemon(entry: string): Promise<DaemonHandle> {
     // No credential is sourced here any more. `cursor-agent` authenticates from
     // its own `~/.cursor` login, so geniro stores no Cursor key and has none to
@@ -1025,9 +1066,6 @@ export class DaemonSupervisor {
     // a terminal with the right PATH.
     if (app.isPackaged) {
       await adoptLoginShellPath();
-    }
-    if (this.stopping) {
-      throw new Error('daemon supervisor stopped before daemon spawn');
     }
     // Settings cliPaths overrides ride the daemon env (GENIRO_-prefixed, so
     // they are stripped from every agent child); the daemon resolves them into
@@ -1049,7 +1087,16 @@ export class DaemonSupervisor {
     )
       ? [`--inspect=127.0.0.1:${DAEMON_INSPECT_PORT}`]
       : [];
-    const child = this.spawn(process.execPath, [...inspectArgs, entry], {
+    const daemonArgs = [...inspectArgs, entry];
+    // Only macOS waits here: elsewhere the spawn stays in the same tick.
+    const [command, args]: [string, string[]] =
+      this.platform === 'darwin'
+        ? await this.macCommand(daemonArgs)
+        : [process.execPath, daemonArgs];
+    if (this.stopping) {
+      throw new Error('daemon supervisor stopped before daemon spawn');
+    }
+    const child = this.spawn(command, args, {
       env: {
         ...daemonBaseEnv(process.env, app.isPackaged),
         PATH: withWellKnownDirs(process.env.PATH),

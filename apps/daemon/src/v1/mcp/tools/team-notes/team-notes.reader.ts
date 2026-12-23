@@ -201,21 +201,6 @@ function hiddenLine({ hidden }: TeamNotesReadOutcome): string | null {
     : `Left out: ${parts.join(' and ')} — add include_superseded: true to see ${hidden.replaced + hidden.settled === 1 ? 'it' : 'them'}.`;
 }
 
-/** The numbers asked for that no note was found under, once every page is shown. */
-function missingLine(
-  outcome: TeamNotesReadOutcome,
-  query: TeamNotesQuery,
-): string | null {
-  if (outcome.olderRemaining > 0) {
-    return null;
-  }
-  const shown = new Set(outcome.notes.map((entry) => entry.seq));
-  const missing = query.ids.filter((id) => !shown.has(id));
-  return missing.length === 0 || query.before !== null
-    ? null
-    : `No note found for number${missing.length === 1 ? '' : 's'} ${missing.join(', ')}.`;
-}
-
 function unreadHeader(
   outcome: TeamNotesReadOutcome,
   query: TeamNotesQuery,
@@ -254,10 +239,6 @@ export function teamNotesResultText(
           : searchHeader(outcome),
       ...fencedTeamNotes(outcome.notes, tag),
     );
-  }
-  const missing = missingLine(outcome, query);
-  if (missing !== null) {
-    lines.push('', missing);
   }
   const hidden = outcome.unreadOnly ? null : hiddenLine(outcome);
   if (hidden !== null) {

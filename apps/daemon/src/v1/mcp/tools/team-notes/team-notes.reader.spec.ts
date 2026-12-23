@@ -410,25 +410,4 @@ describe('readTeamNotes, notes by number', () => {
       expect(readTeamNotes({ ids })).toHaveProperty('error');
     }
   });
-
-  it('names the numbers no note was found under', () => {
-    const query = readTeamNotes({ ids: [10, 11] }) as TeamNotesQuery;
-
-    const text = teamNotesResultText(
-      {
-        status: 'read',
-        notes: [note({ seq: 10 })],
-        olderRemaining: 0,
-        nextBefore: null,
-        unread: 0,
-        unreadOnly: false,
-        seenLeftOut: 0,
-        ...NOTHING_LEFT,
-      },
-      query,
-    );
-
-    expect(text).toContain('No note found for number 11.');
-    expect(text).not.toContain('number 10');
-  });
 });

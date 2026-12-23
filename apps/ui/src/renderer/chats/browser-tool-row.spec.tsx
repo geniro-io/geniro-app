@@ -203,22 +203,3 @@ describe('a browser tool row', () => {
     ).toBeNull();
   });
 });
-
-describe('a browser_open that named its tab label', () => {
-  it('reads the label as the tab name, but not one beside ownCookies', () => {
-    const url = 'https://docs.acme.dev';
-
-    expect(
-      browserToolEntryOf(pair('browser_open', { url, label: 'API docs' })),
-    ).toMatchObject({ name: 'API docs' });
-    expect(
-      browserToolEntryOf(
-        pair('browser_open', {
-          url,
-          label: 'x',
-          ownCookies: { label: 'admin' },
-        }),
-      ),
-    ).toMatchObject({ name: null, ownLabel: 'admin' });
-  });
-});

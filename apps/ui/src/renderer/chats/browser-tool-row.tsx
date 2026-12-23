@@ -106,10 +106,7 @@ export function browserToolEntryOf(pair: ToolPair): BrowserToolEntry | null {
     key: readString(args.key),
     cookies,
     ownLabel: readString(ownCookies?.label),
-    // `label` alone is another name for `name`.
-    name:
-      readString(args.name) ??
-      (ownCookies === null ? readString(args.label) : null),
+    name: readString(args.name),
     waitingForApproval: text.startsWith(WAITING_FOR_APPROVAL),
     failure: failed && text !== '' ? refusalReason(text) : null,
   };

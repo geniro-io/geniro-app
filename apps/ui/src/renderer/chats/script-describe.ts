@@ -4,7 +4,7 @@ import type {
   ScriptCallView,
   ScriptView,
 } from './script-payload';
-import { recordOf } from './tool-result-text';
+import { knowledgeHandleArg, recordOf } from './tool-result-text';
 
 /**
  * What a code-mode script did, in words, read from the calls it made: a title
@@ -537,10 +537,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   }),
   knowledge_read: (input) => ({
     kind: 'read',
-    phrase: named(
-      'Read knowledge',
-      input.handle ?? input.name ?? input.id ?? input.slug,
-    ),
+    phrase: named('Read knowledge', knowledgeHandleArg(input)),
   }),
   knowledge_save: (input) => ({
     kind: 'create',

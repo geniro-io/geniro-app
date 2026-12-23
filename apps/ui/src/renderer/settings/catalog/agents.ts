@@ -24,8 +24,9 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
   },
   codeModeShell: {
     label: 'Scripts run commands',
-    description: "A script can run shell commands, asked like the agent's own.",
-    hint: "Code mode only. A script runs one-shot shell commands in the chat's folder, held to the chat's approval mode, the agent's own permission rules and Claude's Bash hooks, as the agent's own shell tool is. Off, agents run commands with their own shell tool. Applies from each chat's next turn.",
+    description:
+      "A script can run shell commands, within the chat's approval mode.",
+    hint: "Code mode only. A script runs one-shot shell commands in the chat's folder, held to the chat's approval mode, the agent's own permission rules and Claude's Bash hooks. In Auto, a command your deny rules name is refused, and one your ask rules name or a hook asks about still asks. A command Geniro cannot read in full also asks while you have deny rules for commands, or ask rules for commands beside a deny rule of any kind. Off, agents run commands with their own shell tool. Applies from each chat's next turn.",
   },
   codeModeEdits: {
     label: 'Scripts edit files',

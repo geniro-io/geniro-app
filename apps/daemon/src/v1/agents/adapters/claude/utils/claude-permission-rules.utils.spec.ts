@@ -4,7 +4,10 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ruleVerdict } from '../../../utils/script-action-policy';
+import {
+  decideScriptAction,
+  ruleVerdict,
+} from '../../../utils/script-action-policy';
 import type { ScriptPolicyPlace } from '../../adapter.types';
 import { ClaudeAdapter } from '../claude.adapter';
 
@@ -118,7 +121,49 @@ describe('ClaudeAdapter.readScriptPermissionRules', () => {
     },
   );
 
-  it('reads Edit(…) as every change to its path, a bare Edit or Write as its own tool everywhere, and ignores Write(…)', async () => {
+  it.each([
+    ['Edit(./locked.txt)', 'allow'],
+    ['Edit', 'allow'],
+    ['Write', 'allow'],
+    ['Write(./locked.txt)', 'allow'],
+    ['NotebookEdit', 'allow'],
+    ['Read(./.env)', 'allow'],
+    ['Read', 'allow'],
+    ['WebFetch(domain:example.com)', 'allow'],
+    ['mcp__github', 'allow'],
+    ['Bash(mkfs:*)', 'card'],
+  ])(
+    'keeps the card of a line nobody can read in auto while %s is denied in another file than the ask rule, and adds none where no command rule asks',
+    async (denied, alone) => {
+      const line = async (): Promise<string> => {
+        const reading = await adapter().readScriptPermissionRules(placeIn());
+        return decideScriptAction({
+          action: { class: 'command', command: 'echo $((1+1))', cwd },
+          mode: 'auto',
+          readOnly: false,
+          shellRefusal: null,
+          rules: 'rules' in reading ? reading.rules : null,
+          hook: null,
+          granted: false,
+          hostDecision: null,
+        }).kind;
+      };
+      writeJson(join(home, '.claude/settings.json'), {
+        permissions: { ask: ['Bash(gsutil rm:*)'] },
+      });
+      expect(await line()).toBe('allow');
+
+      writeJson(join(cwd, '.claude/settings.local.json'), {
+        permissions: { deny: [denied] },
+      });
+      expect(await line()).toBe('card');
+
+      writeJson(join(home, '.claude/settings.json'), {});
+      expect(await line()).toBe(alone);
+    },
+  );
+
+  it('reads Edit(…) as every change to its path, a bare Edit or Write as its own tool everywhere, and a denied Write(…) as a rule that matches nothing', async () => {
     writeJson(join(cwd, '.claude/settings.json'), {
       permissions: {
         deny: ['Edit(//etc/**)', 'Write(./docs/**)', 'Edit', 'Write'],
@@ -131,6 +176,7 @@ describe('ClaudeAdapter.readScriptPermissionRules', () => {
         ask: [],
         deny: [
           { kind: 'edit', base: '/', pattern: '/etc/**' },
+          { kind: 'other' },
           { kind: 'edit', base: '/', pattern: '**', only: 'edit' },
           { kind: 'edit', base: '/', pattern: '**', only: 'write' },
         ],

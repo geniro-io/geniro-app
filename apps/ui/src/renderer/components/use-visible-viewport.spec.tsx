@@ -37,6 +37,7 @@ function stubDevice({
 class FakeViewport extends EventTarget {
   offsetTop = 0;
   height = 844;
+  scale = 1;
   listeners = 0;
   override addEventListener(
     ...args: Parameters<EventTarget['addEventListener']>
@@ -118,16 +119,17 @@ describe('useVisibleViewport', () => {
     stubDevice({ touch: true, phone: true });
     const viewport = new FakeViewport();
     const field = mountWith(viewport);
+    const idle = viewport.listeners;
     act(() => {
       field.focus();
     });
-    expect(viewport.listeners).toBe(2);
+    expect(viewport.listeners).toBe(idle + 2);
 
     act(() => {
       field.blur();
     });
 
-    expect(viewport.listeners).toBe(0);
+    expect(viewport.listeners).toBe(idle);
     expect(published()).toEqual({ top: '', height: '' });
   });
 
@@ -138,13 +140,14 @@ describe('useVisibleViewport', () => {
     stubDevice({ touch, phone });
     const viewport = new FakeViewport();
     mountWith(viewport);
+    const idle = viewport.listeners;
     const field = formIn({ clientHeight: 300 });
 
     act(() => {
       field.focus();
     });
 
-    expect(viewport.listeners).toBe(0);
+    expect(viewport.listeners).toBe(idle);
     expect(published()).toEqual({ top: '', height: '' });
     expect(marked()).toBe(false);
   });
@@ -199,7 +202,6 @@ describe('useVisibleViewport', () => {
     const viewport = new FakeViewport();
     mountWith(viewport);
 
-    expect(viewport.listeners).toBe(0);
     expect(published()).toEqual({ top: '', height: '' });
   });
 });

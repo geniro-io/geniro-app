@@ -27862,6 +27862,40 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     expect(goalWriters.isTeamMember(run.id, 'ada')).toBe(true);
   });
 
+  it('lets the lead close goals in the work its CLI does by itself, and opens no card tool there', async () => {
+    const goalWriters = new GoalWritersBroker();
+    const teamProposals = new TeamProposalBroker();
+    const harness = setup(4870, { goalWriters, teamProposals });
+    const run = await harness.service.startRun({
+      slug: 'lead',
+      team: TEAM,
+      cwd: dir,
+      prompt: 'ship the feature',
+    });
+    await drain();
+    const lead = harness.claude.starts[0]!;
+    completeTurn(lead, 'waiting for the build');
+    await drain();
+    expect(goalWriters.canWrite(run.id, 'ada', null)).toBe(false);
+
+    lead.emitOffTurn({ type: 'text', text: 'The build ended.' });
+    await drain();
+
+    expect(goalWriters.canWrite(run.id, 'ada', null)).toBe(true);
+    expect(goalWriters.canWrite(run.id, 'ada', 'call-1')).toBe(false);
+    expect(goalWriters.canWrite(run.id, 'bob', null)).toBe(false);
+    expect(teamProposals.canPropose(run.id, 'ada', null)).toBe(false);
+
+    lead.emitOffTurn({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: 'end_turn',
+      finalText: 'Goals closed.',
+    });
+    await drain();
+    expect(goalWriters.canWrite(run.id, 'ada', null)).toBe(false);
+  });
+
   it('continues an idle run only through the trigger member', async () => {
     const { service, claude } = setup(4870);
     const run = await service.startRun({

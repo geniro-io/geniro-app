@@ -4744,8 +4744,9 @@ export class TeamExecutorService
    * `save_project_instructions` and `save_plugin` (user decision: only the lead), offered while
    * it leads and only inside a turn of its own conversation — the one the
    * user talks to; between turns it is refused as an idle chat's is. Every
-   * member gets a goal writer's sink on the same terms, so only the lead
-   * writes the run's goals and the rest are known as the team's.
+   * member gets a goal writer's sink too, so only the lead writes the run's
+   * goals and the rest are known as the team's: a write waits for nobody, so
+   * the lead also has it in a stretch its CLI runs by itself.
    */
   private registerLeadCardSinks(
     runId: string,
@@ -4769,7 +4770,18 @@ export class TeamExecutorService
         node.id === lead && conversationId === null && ownTurnLive(node.id);
       if (this.goalWriters !== undefined) {
         disposers.push(
-          this.goalWriters.register(runId, node.id, { runId }, { offeredTo }),
+          this.goalWriters.register(
+            runId,
+            node.id,
+            { runId },
+            {
+              offeredTo: (conversationId) =>
+                offeredTo(conversationId) ||
+                (node.id === lead &&
+                  conversationId === null &&
+                  this.offTurnNodes.has(nodeSessionKey(runId, node.id))),
+            },
+          ),
         );
       }
       if (node.id !== lead) {

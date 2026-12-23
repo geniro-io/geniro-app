@@ -50,19 +50,16 @@ const NO_STORE: CommandCenterSharedStore = {
 };
 
 /**
- * Put away a thread's finish as the Inbox's Dismiss does — the decision it
- * asked for read and set aside — so every surface that counts it stops.
+ * Put away the finish `finishKey` names, as the Inbox's Dismiss does — the
+ * decision it asked for read and set aside — so every surface that counts it
+ * stops.
  */
 export function dismissBoardFinish(
   store: CommandCenterSharedStore,
   runId: string,
+  finishKey: string,
 ): void {
-  const shared = store.get();
-  if (shared === null) {
-    return;
-  }
-  const card = shared.board.cards?.find((held) => held.run.id === runId);
-  shared.managerNotices.dismissDone(runId, null, card?.finishKey ?? null);
+  store.get()?.managerNotices.dismissDone(runId, null, finishKey);
 }
 
 /** The shell's reading as it stands; null while there is no store or nothing was read yet. */
@@ -92,10 +89,7 @@ function waitsKey(waits: ReadonlyMap<string, BoardWait> | null): string {
   if (waits === null) {
     return 'unread';
   }
-  return [...waits]
-    .map(([runId, wait]) => `${runId}:${wait}`)
-    .sort()
-    .join('|');
+  return JSON.stringify([...waits].sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /**

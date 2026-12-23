@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import type { RunWire } from '../../agents/chat.types';
+import type { CommandCenterColumn } from '../command-center.types';
+import { finishStands } from './board-column';
 
 const FINISH_KEY_HASH_CHARS = 16;
 
@@ -34,6 +36,19 @@ export function finishCarriesAttention(run: RunWire): boolean {
     run.outcome === undefined ||
     run.outcome.source === 'goals'
   );
+}
+
+/** When the thread last asked for the user: its finish, or a flag raised after it. */
+export function lastAskedAt(
+  run: Pick<RunWire, 'attentionAt' | 'flag'>,
+): string | null {
+  const finishedAt = run.attentionAt ?? null;
+  const flaggedAt = run.flag?.at;
+  return finishedAt !== null &&
+    flaggedAt !== undefined &&
+    Date.parse(flaggedAt) > Date.parse(finishedAt)
+    ? flaggedAt
+    : finishedAt;
 }
 
 /** A short, stable name for one failure of a thread: the time it last stopped. */
@@ -124,6 +139,16 @@ export function outcomeClosedBy(
   after: AfterOutcome | null | undefined,
 ): { seq: number } | null {
   return after?.reply ?? after?.laterTurn ?? null;
+}
+
+export function boardFinishKey(
+  run: RunWire,
+  column: CommandCenterColumn,
+  after: AfterOutcome | null | undefined,
+): string | null {
+  return finishStands(run, column)
+    ? finishKeyHash(run, outcomeClosedBy(after))
+    : null;
 }
 
 /**

@@ -65,16 +65,51 @@ describe('boardWaitsOf', () => {
     );
 
     expect([...waits].sort()).toEqual([
-      ['r-decide', 'decision'],
-      ['r-failed', 'failed'],
+      [
+        'r-decide',
+        {
+          kind: 'decision',
+          text: 'Share it with Sagar.',
+          finishKey: 'fk-r-decide',
+        },
+      ],
+      ['r-failed', { kind: 'failed' }],
     ]);
-    expect([...waits].sort()).toEqual([...inbox].sort());
+    expect(
+      [...waits].map(([runId, wait]) => [runId, wait.kind]).sort(),
+    ).toEqual([...inbox].sort());
   });
 
   it('names no decision before the dismissals were first read, as the Inbox draws none', () => {
     const waits = boardWaitsOf(CARDS, { ...noticesOf(), notices: null });
 
-    expect([...waits]).toEqual([['r-failed', 'failed']]);
+    expect([...waits]).toEqual([['r-failed', { kind: 'failed' }]]);
+  });
+});
+
+describe('a flag raised after a Dismiss', () => {
+  const dismissed = {
+    ...noticesOf([['r-again', 'fk-older']]),
+    doneDismissedAt: new Map([['r-again', '2026-11-27T10:05:00.000Z']]),
+  };
+  const finished = (flag: { at: string } | null) =>
+    boardCard('r-again', {
+      column: 'done',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+      outcome: { summary: 'Done.', needsYou: 'Share it with Sagar.' },
+      flag: flag === null ? null : { message: 'Merge it', seq: 41, ...flag },
+    });
+
+  it('waits again in the queue, while the dismissed finish stays away', () => {
+    expect(
+      boardWaitsOf(
+        [finished({ at: '2026-11-27T10:06:00.000Z' })],
+        dismissed,
+      ).has('r-again'),
+    ).toBe(true);
+    expect(boardWaitsOf([finished(null)], dismissed).has('r-again')).toBe(
+      false,
+    );
   });
 });
 
@@ -92,9 +127,23 @@ describe('settledBoardWaits', () => {
 
     const waits = settledBoardWaits({ cards: CARDS, error: null }, noticesOf());
     expect([...(waits ?? [])].sort()).toEqual([
-      ['r-decide', 'decision'],
-      ['r-dismissed', 'decision'],
-      ['r-failed', 'failed'],
+      [
+        'r-decide',
+        {
+          kind: 'decision',
+          text: 'Share it with Sagar.',
+          finishKey: 'fk-r-decide',
+        },
+      ],
+      [
+        'r-dismissed',
+        {
+          kind: 'decision',
+          text: 'Share it with Sagar.',
+          finishKey: 'fk-r-dismissed',
+        },
+      ],
+      ['r-failed', { kind: 'failed' }],
     ]);
   });
 });
@@ -111,9 +160,11 @@ describe('a flag an agent raised', () => {
     expect(decisionTextOf(flagged.run, outcomeOutdatedOf(flagged))).toBe(
       'Try the search page at :4173',
     );
-    expect(boardWaitsOf([flagged], noticesOf()).get('r-flagged')).toBe(
-      'decision',
-    );
+    expect(boardWaitsOf([flagged], noticesOf()).get('r-flagged')).toEqual({
+      kind: 'decision',
+      text: 'Try the search page at :4173',
+      finishKey: 'fk-r-flagged',
+    });
   });
 
   it('outranks an outcome the user already answered', () => {

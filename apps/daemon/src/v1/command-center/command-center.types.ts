@@ -387,6 +387,13 @@ export const DismissThreadDoneSchema = z
       .describe(
         'The manager chat seq of the Done row whose card is dismissed; left out, every Done row of the thread written so far is',
       ),
+    finishKey: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "The board card's finishKey the user saw, read only with no seq: a thread whose finish is another by now is left as it is",
+      ),
   })
   .meta({ id: 'DismissThreadDone' });
 

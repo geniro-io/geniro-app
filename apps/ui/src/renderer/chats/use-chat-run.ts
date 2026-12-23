@@ -280,6 +280,7 @@ function keepFresherRows(
       row.lastReadRootSeq,
     );
     if (Date.parse(mine.updatedAt) > Date.parse(row.updatedAt)) {
+      const outcome = laterOutcome(mine.outcome, row.outcome);
       return {
         ...mine,
         ...liveReadingsOf(row, (reading) => listedReading(row.id, reading)),
@@ -290,13 +291,16 @@ function keepFresherRows(
         stages,
         bumpedAt,
         lastReadRootSeq,
+        outcome,
       };
     }
+    const outcome = laterOutcome(row.outcome, mine.outcome);
     return stages === row.stages &&
       bumpedAt === row.bumpedAt &&
-      lastReadRootSeq === row.lastReadRootSeq
+      lastReadRootSeq === row.lastReadRootSeq &&
+      outcome === row.outcome
       ? row
-      : { ...row, stages, bumpedAt, lastReadRootSeq };
+      : { ...row, stages, bumpedAt, lastReadRootSeq, outcome };
   });
 }
 
@@ -316,6 +320,14 @@ function withMember(
     next.delete(id);
   }
   return next;
+}
+
+/** Recording an outcome moves no `updatedAt`. */
+function laterOutcome(
+  kept: ChatRun['outcome'],
+  other: ChatRun['outcome'],
+): ChatRun['outcome'] {
+  return (other?.seq ?? -1) > (kept?.seq ?? -1) ? other : kept;
 }
 
 /** A stage write moves no `updatedAt`; only the progress' `rev` orders two copies. */

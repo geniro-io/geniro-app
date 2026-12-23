@@ -38,17 +38,30 @@ export const ThreadFinishKeysContext = createContext<ThreadFinishKeys | null>(
   null,
 );
 
+/** When the thread last asked for the user: its finish, or a flag raised after it. */
+export function lastAskedAt(
+  run: Pick<CommandCenterCard['run'], 'attentionAt' | 'flag'>,
+): string | null {
+  const finishedAt = run.attentionAt ?? null;
+  const flaggedAt = run.flag?.at;
+  return finishedAt !== null &&
+    flaggedAt !== undefined &&
+    Date.parse(flaggedAt) > Date.parse(finishedAt)
+    ? flaggedAt
+    : finishedAt;
+}
+
 /**
  * Whether the finish `finishKey` names of `runId` is the one the user
- * dismissed: the same key, or — given when the thread last finished — a
- * dismissal made after that finish, which a key recorded under an earlier
- * reading of the same finish no longer matches.
+ * dismissed: the same key, or — given when the thread last asked
+ * ({@link lastAskedAt}) — a dismissal made after that, which a key recorded
+ * under an earlier reading of the same finish no longer matches.
  */
 export function isFinishDismissed(
   dismissals: ThreadDoneDismissals | null,
   runId: string,
   finishKey: string | null,
-  finishedAt: string | null = null,
+  askedAt: string | null = null,
 ): boolean {
   if (finishKey === null || dismissals === null) {
     return false;
@@ -58,9 +71,9 @@ export function isFinishDismissed(
   }
   const dismissedAt = dismissals.dismissedAt.get(runId);
   return (
-    finishedAt !== null &&
+    askedAt !== null &&
     dismissedAt !== undefined &&
-    Date.parse(dismissedAt) >= Date.parse(finishedAt)
+    Date.parse(dismissedAt) >= Date.parse(askedAt)
   );
 }
 

@@ -7466,6 +7466,12 @@ export interface DismissThreadDoneDto {
      * @memberof DismissThreadDoneDto
      */
     seq?: number;
+    /**
+     * The board card's finishKey the user saw, read only with no seq: a thread whose finish is another by now is left as it is
+     * @type {string}
+     * @memberof DismissThreadDoneDto
+     */
+    finishKey?: string;
 }
 /**
  * 

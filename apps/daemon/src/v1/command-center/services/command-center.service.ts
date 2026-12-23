@@ -22,7 +22,7 @@ import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { readAfterOutcome } from '../utils/after-outcome';
 import { boardColumnOf, finishStands } from '../utils/board-column';
-import { finishKeyHash, outcomeClosedBy } from '../utils/finish-key';
+import { boardFinishKey } from '../utils/finish-key';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
 import {
   cardText,
@@ -263,7 +263,7 @@ export class CommandCenterService {
                 text: cardText(reply.text, THREAD_LINE_MAX_CHARS) ?? '',
               },
         outcomeOutdated: after !== null,
-        finishKey: finished ? finishKeyHash(run, outcomeClosedBy(after)) : null,
+        finishKey: boardFinishKey(run, column, after),
       };
     });
     return cards.sort((a, b) =>

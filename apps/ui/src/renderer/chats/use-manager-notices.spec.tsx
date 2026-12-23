@@ -233,7 +233,7 @@ describe('useManagerNotices', () => {
     expect(seen?.doneDismissedThrough.has('thread-a')).toBe(false);
     expect(dismissCommandCenterThreadDone).toHaveBeenCalledWith({
       runId: 'thread-a',
-      dismissThreadDoneDto: {},
+      dismissThreadDoneDto: { finishKey: 'fk-a' },
     });
 
     await act(async () => {

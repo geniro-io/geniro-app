@@ -29,7 +29,7 @@ paths:
 - A ref the host could not answer still draws a row, explaining a missing CLI, login or access, with the fixing command in Terminal, never on a paired device.
 - Checks are worded as CI, so they never read as the thread's own state.
 - A recorded outcome is the daemon's (`DisplayedPullRequest.outcome`, `GET /v1/chats/:runId/outcomes`), never folded from the window.
-- `keepFresherRows`: what is written without moving `updatedAt` (a pin, a colour, the pull-request list, live readings) is decided by the listing, unless an announce of that very reading arrived while it was in flight.
+- `keepFresherRows`: what is written without moving `updatedAt` (a pin, a colour, the pull-request list, live readings) is decided by the listing, unless an announce of that very reading arrived while it was in flight. A recorded outcome is written that way too and is ordered by its `seq`.
 
 ## Stage progress
 

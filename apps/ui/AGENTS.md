@@ -81,7 +81,7 @@ The renderer decides when (`renderer/notifications/run-notifications.ts`); `main
 
 - The unread mark is the daemon's: `attentionAt` later than `seenAt`, both only moving forward. Report "seen" only while the thread is actually watched (`useWindowWatched`).
 - How far a thread was read is the daemon's too: `lastReadRootSeq`, one position for every device, apart from the unread mark (`ui-chats-transcript.md` → _How far a thread was read_).
-- What waits on the user is `chats/waiting.ts` over `boardWaitsOf`, one reading for every count, badge and ⇧⌘J. It never moves a row by itself (user decision).
+- What waits on the user is `chats/waiting.ts` over `boardWaitsOf`, one reading for every count, badge and ⇧⌘J. It never moves a row by itself (user decision). A `decision` wait carries its words, and the strip above the composer draws those, never the run row's, so the label cannot stand without them.
 - A flag never replaces or changes the thread's live state (user decision 2026-12-11): state and flag stand side by side.
 - An unknown run is adopted by fetching that one row, never by re-listing, and only on an announce of it doing something. `placeRun` re-files a row; `dropRun` is for permanent delete only; neither re-lists.
 - A scope switch never closes the open thread. Row actions read `run.archivedAt`, never the scope. The archive and Show all are paged; the desk never is.

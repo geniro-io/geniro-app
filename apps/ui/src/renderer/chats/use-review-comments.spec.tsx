@@ -208,6 +208,53 @@ describe('useReviewComments', () => {
     expect(seen!.sending).toBe('idle');
   });
 
+  it('hides the request at the press for a review sent at once, and only once taken for one that waited', async () => {
+    const hide = vi.fn();
+    const restore = vi.fn();
+    const replyTo = vi.fn(() => ({ hide, restore }));
+    let take!: () => void;
+    const api = chatApi({
+      sendChatReview: vi.fn(
+        () =>
+          new Promise<{ seq: number; sent: number }>((resolve) => {
+            take = () => resolve({ seq: 12, sent: 1 });
+          }),
+      ),
+    });
+    const props: Props = {
+      api,
+      teamApi: null,
+      client: EVENTS,
+      runId: 'run-1',
+      agentWorking: false,
+      replyTo,
+    };
+    await render(props);
+
+    await act(async () => {
+      void seen!.send('now');
+    });
+    expect(hide).toHaveBeenCalledTimes(1);
+    await act(async () => take());
+
+    await render({ ...props, agentWorking: true });
+    await act(async () => {
+      await seen!.send('later');
+    });
+    hide.mockClear();
+    await render({ ...props, agentWorking: false });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(api.sendChatReview).toHaveBeenCalledTimes(2);
+    expect(hide).not.toHaveBeenCalled();
+    await act(async () => take());
+    expect(hide).toHaveBeenCalledTimes(1);
+    expect(restore).not.toHaveBeenCalled();
+  });
+
   it('keeps a team review the run refused as busy, and sends it again with the same id', async () => {
     vi.useFakeTimers();
     const sendTeamReview = vi

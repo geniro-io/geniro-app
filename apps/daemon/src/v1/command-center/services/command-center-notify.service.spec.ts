@@ -845,12 +845,18 @@ describe('CommandCenterNotifyService', () => {
   });
 
   it.each([
-    ['dismissed after it last finished', 1, '2026-12-04T11:00:00.000Z'],
-    ['dismissed before it last finished', 2, '2026-12-04T09:00:00.000Z'],
-    ['never dismissed', 2, null],
+    ['dismissed after it last finished', 1, '2026-12-04T11:00:00.000Z', null],
+    ['dismissed before it last finished', 2, '2026-12-04T09:00:00.000Z', null],
+    ['never dismissed', 2, null, null],
+    [
+      'dismissed before the flag it raised since',
+      2,
+      '2026-12-04T11:00:00.000Z',
+      '2026-12-04T12:00:00.000Z',
+    ],
   ])(
     'leaves a thread %s with %i Done card(s) when a restart names its finish by another key',
-    async (_case, rows, dismissedAt) => {
+    async (_case, rows, dismissedAt, flaggedAt) => {
       await roster.join(MANAGER, [THREAD], 'auto', new Date());
       const done = {
         id: THREAD,
@@ -870,7 +876,15 @@ describe('CommandCenterNotifyService', () => {
       service.onModuleDestroy();
       service = makeService();
 
-      setThread({ ...done, outcome: { summary: 'Cache cleared', seq: 5 } });
+      setThread({
+        ...done,
+        outcome: { summary: 'Cache cleared', seq: 5 },
+        ...(flaggedAt === null
+          ? {}
+          : {
+              flag: { message: 'Ship?', seq: 6, at: flaggedAt, memberId: null },
+            }),
+      });
       await service.review(THREAD);
 
       expect(await managerRows()).toHaveLength(rows);

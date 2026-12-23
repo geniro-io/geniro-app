@@ -12,6 +12,7 @@ import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
+import { SECOND_PRESS_MS } from './composer-dictation';
 import { HOLD_MS } from './dictation';
 import { DictationHost } from './dictation-host';
 import type * as recorderModule from './recorder';
@@ -84,7 +85,11 @@ function Field({
           }
         },
       }}
-      actions={<button type="button">Send</button>}
+      actions={
+        <button type="button" onClick={send}>
+          Send
+        </button>
+      }
       stop={<button type="button">Stop</button>}>
       {null}
     </MessageComposer>
@@ -279,9 +284,32 @@ describe('dictating into a message field', () => {
     }
     expect(send).not.toHaveBeenCalled();
     expect(stopAgent).not.toHaveBeenCalled();
+  });
 
+  it('the second press of a double one never sends; a later one does', async () => {
+    await show(<Field key="a" id="a" />);
+    field('a').focus();
+    const click = (name: string, detail: number): void =>
+      act(() => {
+        button(name)!.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, detail }),
+        );
+      });
+
+    await press(field('a'), COMMAND_D);
+    click('Finish dictation (Enter)', 1);
+    await flush();
+    expect(field('a').value).toBe('сделай commit');
+    click('Send', 2);
     await press(field('a'), { key: 'Enter', code: 'Enter' });
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, SECOND_PRESS_MS);
+    });
+    click('Send', 1);
+    await press(field('a'), { key: 'Enter', code: 'Enter' });
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it('a denied microphone says where to allow it', async () => {

@@ -27,6 +27,32 @@ export interface ComposerDictationView {
   offered: boolean;
 }
 
+/** Longer than a double click, or Enter pressed twice by mistake. */
+export const SECOND_PRESS_MS = 500;
+
+/**
+ * Ends the recording at a press of the check mark or Enter. The words are in the
+ * field already, so Send can take the check mark's place at once: the second
+ * press of a double one would send the message.
+ */
+export function finishByPress(): void {
+  dictation.finish();
+  const swallow = (event: MouseEvent | KeyboardEvent): void => {
+    if (
+      event instanceof MouseEvent ? event.detail > 1 : event.key === 'Enter'
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  window.addEventListener('click', swallow, true);
+  window.addEventListener('keydown', swallow, true);
+  setTimeout(() => {
+    window.removeEventListener('click', swallow, true);
+    window.removeEventListener('keydown', swallow, true);
+  }, SECOND_PRESS_MS);
+}
+
 function fieldIn(root: HTMLElement | null): HTMLTextAreaElement | null {
   return (
     root?.querySelector<HTMLTextAreaElement>(
@@ -124,7 +150,7 @@ export function useComposerDictation(
       if (cancels) {
         dictation.cancel();
       } else {
-        dictation.finish();
+        finishByPress();
       }
     };
     const onCompose = ({ type }: CompositionEvent): void => {

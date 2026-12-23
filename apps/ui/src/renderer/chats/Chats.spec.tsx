@@ -23554,6 +23554,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     expect(pinned().querySelector('[role="alert"]')?.textContent).toBe(
       'Not sent: this question is no longer open',
     );
+    expect(container.textContent).toContain('Waiting on you · 1 question');
     expect(
       container.querySelector('h2')!.parentElement!.textContent,
     ).not.toContain('Needs your');

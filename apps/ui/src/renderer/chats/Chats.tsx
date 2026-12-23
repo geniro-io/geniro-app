@@ -6705,7 +6705,10 @@ export function Chats({
   );
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
-      const id = payloadString(item.payload, 'id');
+      const id =
+        item.kind === 'approval_request'
+          ? payloadString(item.payload, 'id')
+          : null;
       return id === null
         ? undefined
         : pictureAnswers.unsent.get(requestKeyOf(item.runId, id));

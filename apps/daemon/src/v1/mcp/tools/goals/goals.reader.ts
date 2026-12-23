@@ -135,7 +135,6 @@ function withGoalSynonyms(
     const renamed = applyArgSynonyms(
       goal as Record<string, unknown>,
       GOAL_SYNONYMS,
-      { canonicalWins: true },
     );
     if (!renamed.ok) {
       return renamed;

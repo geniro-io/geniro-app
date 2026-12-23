@@ -80,6 +80,25 @@ describe('goals called from a script that never read its description', () => {
     ]);
   });
 
+  it('writes nothing when a goal’s text and title disagree', async () => {
+    const { server, goals } = build();
+
+    const reply = await executeCall(
+      server,
+      `
+        try {
+          await geniro.goals({ action: 'add', goals: [{ text: 'Check CI', title: 'Get acceptance' }] });
+          return 'recorded';
+        } catch (e) {
+          return e.message;
+        }
+      `,
+    );
+
+    expect(String(executeAnswerOf(reply).result)).toContain('send text once');
+    expect(goals.add).not.toHaveBeenCalled();
+  });
+
   it('shows the call that closes a goal, not one that adds, when a close is refused', async () => {
     const { server, goals } = build();
 

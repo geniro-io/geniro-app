@@ -162,20 +162,28 @@ describe('readGoals', () => {
     expect(goalsSchema().properties).toHaveProperty('outcome');
   });
 
-  it('reads title as text, and text wins when both are sent', () => {
-    expect(
-      readGoals({
-        action: 'set',
-        goals: [{ title: 'Ship X', source: 'user' }],
-      }),
-    ).toEqual({ action: 'set', goals: [{ text: 'Ship X', source: 'user' }] });
-    expect(
-      readGoals({
-        action: 'set',
-        goals: [{ text: 'A', title: 'B', source: 'user' }],
-      }),
-    ).toEqual({ action: 'set', goals: [{ text: 'A', source: 'user' }] });
+  it('reads title as text, the same words under both names included', () => {
+    for (const goal of [
+      { title: 'Ship X' },
+      { text: 'Ship X', title: 'Ship X' },
+    ]) {
+      expect(
+        readGoals({ action: 'set', goals: [{ ...goal, source: 'user' }] }),
+      ).toEqual({ action: 'set', goals: [{ text: 'Ship X', source: 'user' }] });
+    }
   });
+
+  it.each(['set', 'add'])(
+    'refuses on %s a goal whose text and title disagree',
+    (action) => {
+      expect(
+        readGoals({
+          action,
+          goals: [{ text: 'A', title: 'B', source: 'user' }],
+        }),
+      ).toEqual({ error: expect.stringContaining('send text once') });
+    },
+  );
 
   it('refuses an unknown key in a goal, title beside it or not', () => {
     const read = readGoals({

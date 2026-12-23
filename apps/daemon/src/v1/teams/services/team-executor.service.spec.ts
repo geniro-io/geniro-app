@@ -1033,6 +1033,8 @@ interface FakeTurn {
   processExited: boolean;
   /** A cancel waits for the test to print the turn's ending, as a real CLI answers an interrupt later. */
   answersCancelLater: boolean;
+  /** The process stands on a request nobody has answered. */
+  parked: boolean;
 }
 
 class FakeAdapter {
@@ -1284,7 +1286,9 @@ class FakeAdapter {
         return !closed && live?.processExited !== true;
       },
       retired: false,
-      parked: false,
+      get parked(): boolean {
+        return live?.parked === true;
+      },
       shellsRunning: 0,
       detachedRunning: 0,
       runningCommands: [],
@@ -1347,6 +1351,7 @@ class FakeAdapter {
       sessionClosed: false,
       processExited: false,
       answersCancelLater: false,
+      parked: false,
     };
     this.starts.push(turn);
     return {
@@ -13777,6 +13782,177 @@ describe('TeamExecutorService — agent calls', () => {
       ).toMatchObject({ status: 'ok', result: { text: 'CI is green' } });
       await service.cancel(run.id);
       await drain();
+    });
+
+    describe('a callee working by itself while its call is open', () => {
+      const said = (text: string | null): AgentEvent => ({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: 'end_turn',
+        finalText: text,
+      });
+
+      /** The Engineer ended its turn on an interim answer with a monitor out, then its CLI went on by itself. */
+      async function engineerGoingOn(agent: 'claude' | 'cursor-agent') {
+        const harness = setup();
+        const monitor = { owed: true };
+        harness.service.setMonitorOutputHeld(() => monitor.owed);
+        const run = await harness.service.startRun({
+          slug: 'chain',
+          team: {
+            ...CHAIN,
+            members: CHAIN.members.map((node) =>
+              node.id === 'eng' ? { ...node, agent } : node,
+            ),
+          },
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        await harness.callBroker.callAgent(run.id, 'mgr', {
+          title: 'build',
+          agent: 'eng',
+          message: 'run the tests',
+          mode: 'async',
+        });
+        await drain();
+        const eng =
+          agent === 'claude'
+            ? harness.claude.starts[1]!
+            : harness.cursor.starts[0]!;
+        eng.emit({ type: 'session', sessionId: 's-eng' });
+        completeTurn(eng, 'Tests still run; this is not the result.');
+        await drain();
+        eng.emitOffTurn({ type: 'text', text: 'The tests ended.' });
+        await drain();
+        const endMonitor = async (): Promise<void> => {
+          monitor.owed = false;
+          harness.service.reviewMonitorHold(run.id, engIn);
+          await drain();
+        };
+        const results = (): unknown[] =>
+          harness.itemDao.items
+            .filter((item) => item.kind === 'call_result')
+            .map((item) => JSON.parse(item.payload) as unknown);
+        const answer = () =>
+          harness.callBroker.awaitAgent(run.id, 'mgr', { call_id: 'call-1' });
+        const finish = async (): Promise<void> => {
+          await harness.service.cancel(run.id);
+          await drain();
+        };
+        return { ...harness, run, eng, endMonitor, results, answer, finish };
+      }
+
+      it('hands the caller the last words of that work, once, not the interim answer given before it', async () => {
+        const { eng, endMonitor, results, answer, finish } =
+          await engineerGoingOn('claude');
+
+        await endMonitor();
+        expect(results()).toEqual([]);
+
+        eng.emitOffTurn(said('All 12 tests pass.'));
+        await drain();
+        expect(results()).toHaveLength(1);
+        expect(await answer()).toMatchObject({
+          status: 'ok',
+          result: {
+            text: 'All 12 tests pass.',
+            earlier_text: 'Tests still run; this is not the result.',
+          },
+        });
+        await finish();
+      });
+
+      it('answers with the newest of two stretches, and keeps waiting for the monitor between them', async () => {
+        const { eng, endMonitor, results, answer, finish } =
+          await engineerGoingOn('claude');
+        eng.emitOffTurn(said('First half passes.'));
+        await drain();
+        expect(results()).toEqual([]);
+        eng.emitOffTurn({ type: 'text', text: 'Second half.' });
+        await drain();
+        await endMonitor();
+        expect(results()).toEqual([]);
+
+        eng.emitOffTurn(said('Both halves pass.'));
+        await drain();
+
+        expect(results()).toHaveLength(1);
+        expect(await answer()).toMatchObject({
+          result: { text: 'Both halves pass.' },
+        });
+        await finish();
+      });
+
+      it.each<[string, (eng: FakeTurn, close: () => void) => void]>([
+        [
+          'ends without a message',
+          (eng) => eng.emitOffTurn({ type: 'late_work_ended' }),
+        ],
+        [
+          'fails',
+          (eng) => eng.emitOffTurn({ type: 'error', message: 'stream broke' }),
+        ],
+        ['loses its process', (_eng, close) => close()],
+        [
+          'stands on a question nobody can answer',
+          (eng) => {
+            eng.parked = true;
+            expect(
+              eng.betweenTurnApproval({ toolName: 'AskUserQuestion' }),
+            ).toBeNull();
+          },
+        ],
+      ])(
+        'closes the call on the earlier answer when that work %s',
+        async (_how, end) => {
+          const { run, eng, sessions, endMonitor, results, answer, finish } =
+            await engineerGoingOn('claude');
+          await endMonitor();
+          expect(results()).toEqual([]);
+
+          end(eng, () =>
+            sessions.close(callSessionKey(run.id, 'call-1'), 'it was reaped'),
+          );
+          await drain();
+
+          expect(results()).toHaveLength(1);
+          const answered = await answer();
+          expect(answered).toMatchObject({
+            result: { text: 'Tests still run; this is not the result.' },
+          });
+          expect(answered).not.toHaveProperty('result.earlier_text');
+          await finish();
+        },
+      );
+
+      it('does not wait on a CLI that never says such work ended', async () => {
+        const { endMonitor, results, finish } =
+          await engineerGoingOn('cursor-agent');
+
+        await endMonitor();
+
+        expect(results()).toHaveLength(1);
+        await finish();
+      });
+
+      it('stops the work with the call when the caller cancels it', async () => {
+        const { run, eng, endMonitor, callBroker, answer, finish } =
+          await engineerGoingOn('claude');
+        await endMonitor();
+
+        callBroker.cancelAgent(run.id, 'mgr', {
+          call_id: 'call-1',
+          reason: 'not needed any more',
+        });
+        await drain();
+
+        expect(eng.sessionClosed).toBe(true);
+        expect(await answer()).toMatchObject({
+          result: { state: 'cancelled' },
+        });
+        await finish();
+      });
     });
 
     it('refuses a host wake for a callee conversation — only a monitor reopens a held call — and counts nothing', async () => {

@@ -1871,6 +1871,8 @@ export interface ShellStillOut {
 export interface CalleeTurnOutcome {
   status: 'completed' | 'failed' | 'cancelled';
   finalText: string | null;
+  /** The turn's own answer, when a report from after the turn became {@link finalText}. */
+  earlierText?: string;
   /**
    * WHY it ended that way, in the callee's own words where it had any.
    *
@@ -3279,6 +3281,12 @@ export interface RunCallCapability {
    * the turn a finished detached command woke. Absent: it never is.
    */
   conversationWorksOffTurn?(conversationId: string): boolean;
+  /**
+   * Whether an open call must wait for such a stretch: false on a CLI that
+   * never says a stretch ended, and for one parked on a request nobody will
+   * answer. Absent: none is waited for.
+   */
+  callWaitsForStretch?(conversationId: string): boolean;
   /**
    * A conversation started or stopped being BLOCKED — inside a wait on its
    * own calls, on its own parked question, or on an approval card. A blocked

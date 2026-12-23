@@ -326,6 +326,7 @@ import {
   writeRunStatus,
 } from '../../agents/utils/run-status';
 import {
+  callConversationOf,
   callSessionKey,
   nodeSessionKey,
   runSessionKeyPrefix,
@@ -7737,6 +7738,13 @@ export class TeamExecutorService
       try {
         await writeStretchEnding(held, endedByRow);
       } finally {
+        const conversationId = callConversationOf(sessionKey);
+        if (conversationId !== null) {
+          this.callBroker.reviewHeldCallee(
+            runId,
+            callerKey(held.memberId, conversationId),
+          );
+        }
         held.release?.(
           endedByRow &&
             held.callId === null &&
@@ -9910,17 +9918,26 @@ export class TeamExecutorService
        */
       const onBetweenTurnApproval = (request: {
         toolName: string;
-      }): boolean | null =>
-        (questionCapable &&
-          isUnattendedApproval(approval) &&
-          !isUserQuestion(
-            adapter.getConfig().questionToolName,
-            request.toolName,
-          )) ||
-        teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
-        (this.mcpGrants?.allows(runId, request.toolName) ?? false)
-          ? true
-          : null;
+      }): boolean | null => {
+        if (
+          (questionCapable &&
+            isUnattendedApproval(approval) &&
+            !isUserQuestion(
+              adapter.getConfig().questionToolName,
+              request.toolName,
+            )) ||
+          teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
+          (this.mcpGrants?.allows(runId, request.toolName) ?? false)
+        ) {
+          return true;
+        }
+        if (callContext !== undefined) {
+          enqueue(() => {
+            this.callBroker.reviewHeldCallee(runId, caller);
+          });
+        }
+        return null;
+      };
       // One registry key per CONVERSATION, never per member: a member
       // can hold its own turn and several callee turns at once, and a key
       // serving two concurrent turns would have the second refused — which the
@@ -11275,6 +11292,21 @@ export class TeamExecutorService
         });
       });
 
+    /** `outcome` answering with what the callee reported by itself after its turn, when it did. */
+    const withStretchReport = (
+      callId: string,
+      outcome: CalleeTurnOutcome,
+    ): CalleeTurnOutcome => {
+      const report = this.callBroker.stretchReportOf(runId, callId);
+      return report === null || outcome.status !== 'completed'
+        ? outcome
+        : {
+            ...outcome,
+            finalText: report,
+            ...(outcome.finalText ? { earlierText: outcome.finalText } : {}),
+          };
+    };
+
     /**
      * One fresh callee turn per CallBroker call. Items stream under the
      * CALLEE's nodeId and the node_state row is upserted per call (the latest
@@ -11634,6 +11666,7 @@ export class TeamExecutorService
                   return;
                 }
               }
+              result = withStretchReport(callId, result);
               // Not held: the call settles now, and a monitor its callee
               // started has nobody left to wake.
               this.monitors?.stopConversation(runId, calleeCaller, 'teardown');
@@ -11804,7 +11837,7 @@ export class TeamExecutorService
                   callId,
                   reported.status === 'completed'
                     ? {
-                        ...reported,
+                        ...withStretchReport(callId, reported),
                         shellsStillOut: await shellsOutOfConversation(
                           node.id,
                           callId,
@@ -12951,6 +12984,22 @@ export class TeamExecutorService
             this.sessions.holdsWorkFor(callSessionKey(runId, conversationId)),
           conversationWorksOffTurn: (conversationId) =>
             this.offTurnNodes.has(callSessionKey(runId, conversationId)),
+          callWaitsForStretch: (conversationId) => {
+            const key = callSessionKey(runId, conversationId);
+            const stretch = this.offTurnNodes.get(key);
+            const node =
+              stretch === undefined
+                ? null
+                : agentNodeOfConversation(
+                    callerKey(stretch.memberId, conversationId),
+                  );
+            return (
+              node !== null &&
+              this.sessions.peek(key)?.parked !== true &&
+              this.adapterFor(node.agent).getConfig().backgroundWork
+                .stretchEndUnreportedReason === null
+            );
+          },
           monitorsOwed: (caller) =>
             this.monitors?.isRunningFor(runId, caller) === true ||
             this.monitorOutputHeld(runId, caller),
@@ -12994,6 +13043,14 @@ export class TeamExecutorService
             startingCalls.get(callId)?.abort();
             const subTurn = subTurns.get(callId);
             subTurn?.handle.cancel();
+            for (const [key, stretch] of this.offTurnNodes) {
+              if (
+                key.startsWith(runSessionKeyPrefix(runId)) &&
+                stretch.callId === callId
+              ) {
+                this.sessions.close(key, 'its call was stopped', 'user-stop');
+              }
+            }
             return subTurn !== undefined;
           },
           leadsInTurn: () => this.workingRoots.get(runId) ?? [],

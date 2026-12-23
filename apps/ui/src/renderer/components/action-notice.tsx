@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import { Button } from './ui/button';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
@@ -114,7 +114,7 @@ export function ActionNotice({
         type="button"
         variant="ghost"
         size="icon"
-        className={cn('shrink-0', PHONE_TOUCH_REACH_TALL_CLASS)}
+        className={cn('shrink-0', PHONE_TOUCH_REACH_CLASS)}
         aria-label="Dismiss"
         title="Dismiss"
         onClick={onDismiss}>
@@ -278,7 +278,7 @@ export function NoticeHost(): React.JSX.Element | null {
       <div
         key={seq}
         className={cn(
-          'pointer-events-auto',
+          'pointer-events-auto max-w-[calc(100%-16px)] min-w-0',
           closing && 'pointer-events-none animate-fade-out',
         )}>
         <ActionNotice

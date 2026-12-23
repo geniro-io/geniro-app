@@ -9,7 +9,10 @@ const { writeClipboardMock } = vi.hoisted(() => ({
 vi.mock('../clipboard', () => ({ writeClipboard: writeClipboardMock }));
 
 import { ErrorBanner } from './error-banner';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -48,15 +51,27 @@ function message(): HTMLElement {
 }
 
 describe('ErrorBanner', () => {
+  const dismissNames = (): string[] =>
+    container
+      .querySelector('button[aria-label="Dismiss error"]')!
+      .className.split(/\s+/);
+
   it('stretches its dismiss cross to a 40px phone press box without growing it', () => {
     render();
 
-    const names = container
-      .querySelector('button[aria-label="Dismiss error"]')!
-      .className.split(/\s+/);
-    expect(names).toEqual(
+    expect(dismissNames()).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
+    );
+    expect(dismissNames()).toContain('size-6');
+  });
+
+  it('keeps the compact strip’s press box as narrow as its cross, clear of the action beside it', () => {
+    render({ size: 'sm' });
+
+    expect(dismissNames()).toEqual(
       expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
     );
+    expect(dismissNames()).not.toContain('max-sm:after:min-w-touch');
   });
 
   it('closes on the dismiss control', () => {

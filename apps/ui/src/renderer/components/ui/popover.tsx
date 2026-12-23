@@ -11,7 +11,12 @@ import { swallowHeldKey } from './held-key';
 import { pointerWasLastInput } from './last-input';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
-import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
+import {
+  followTrigger,
+  panelFloor,
+  typingWindow,
+  uncappedRect,
+} from './panel-placement';
 import {
   focusHomeIfLost,
   focusOnNothing,
@@ -209,10 +214,21 @@ export function Popover({
       const panel = panelEl === null ? null : uncappedRect(panelEl);
       const height = panel?.height ?? 0;
       const width = panel?.width ?? 0;
+      const phone = mediaMatches(narrowViewportQuery());
+      const typing =
+        phone && panelEl?.contains(document.activeElement) === true
+          ? typingWindow()
+          : null;
+      const triggerTop = rect.top + (typing?.shift ?? 0);
+      const triggerBottom = rect.bottom + (typing?.shift ?? 0);
       // What each side actually has, once the 6px gap and the edge margin are
       // taken out of it.
-      const below = panelFloor() - rect.bottom - GAP_PX - EDGE_MARGIN_PX;
-      const above = rect.top - GAP_PX - EDGE_MARGIN_PX;
+      const below =
+        (typing?.bottom ?? panelFloor()) -
+        triggerBottom -
+        GAP_PX -
+        EDGE_MARGIN_PX;
+      const above = triggerTop - (typing?.top ?? 0) - GAP_PX - EDGE_MARGIN_PX;
       // FLIP rather than let it run off the edge. REPORTED as "этот поповер
       // иногда заезжает за пределы окна видимого", against a group's options
       // opened on the last row of the sidebar: the panel is `fixed` precisely
@@ -228,16 +244,25 @@ export function Popover({
       const fits = height === 0 || height <= wanted;
       const placed = !fits && other > wanted ? flip(side) : side;
       const room = placed === 'top' ? above : below;
+      // A panel typed in lets go of a trigger the keyboard leaves no room
+      // beside, and takes all of the window still seen.
+      const loose =
+        typing !== null &&
+        (height > Math.max(above, below) ||
+          triggerTop > typing.bottom ||
+          triggerBottom < typing.top);
       // A panel too tall for EITHER side scrolls inside itself rather than
       // overflowing — the last resort, and the reason this is a max rather
       // than a height.
-      const maxHeight = Math.max(MIN_PANEL_PX, room);
+      const maxHeight = loose
+        ? typing.bottom - typing.top - 2 * EDGE_MARGIN_PX
+        : Math.max(MIN_PANEL_PX, room);
       // The same clamp across, and each alignment keeps its OWN edge pinned:
       // swapping `end` to a computed `left` would make the panel paint at the
       // trigger's right edge on the first pass (width is 0 until it mounts)
       // and jump left on the second — the very flicker the hold below exists
       // to prevent.
-      const across = mediaMatches(narrowViewportQuery())
+      const across = phone
         ? PHONE_ACROSS
         : align === 'end'
           ? {
@@ -254,9 +279,14 @@ export function Popover({
             };
       setBox({
         position: 'fixed',
-        ...(placed === 'top'
-          ? { bottom: window.innerHeight - rect.top + GAP_PX }
-          : { top: rect.bottom + GAP_PX }),
+        ...(loose
+          ? { bottom: typing.height - typing.bottom + EDGE_MARGIN_PX }
+          : placed === 'top'
+            ? {
+                bottom:
+                  (typing?.height ?? window.innerHeight) - triggerTop + GAP_PX,
+              }
+            : { top: triggerBottom + GAP_PX }),
         ...across,
         maxHeight,
         overflowY: 'auto',
@@ -264,11 +294,20 @@ export function Popover({
       });
     };
     measure();
-    return followTrigger(
+    const stopFollowing = followTrigger(
       () => panelRef.current,
       measure,
       () => triggerRef?.current,
     );
+    // iOS lays its keyboard over the window, which itself never resizes.
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', measure);
+    viewport?.addEventListener('scroll', measure);
+    return () => {
+      stopFollowing();
+      viewport?.removeEventListener('resize', measure);
+      viewport?.removeEventListener('scroll', measure);
+    };
   }, [open, anchor, side, align, triggerRef, panelEl]);
 
   React.useEffect(() => {

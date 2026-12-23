@@ -1,3 +1,5 @@
+import { takesTyping } from '../use-soft-keyboard-open';
+
 /**
  * A panel's natural box, measured with its height cap lifted. Lifting it lets an
  * inner scroller grow to its content, which drops the scroll offset, so every
@@ -28,6 +30,34 @@ export function panelFloor(): number {
   return rect !== undefined && rect.height > 0
     ? Math.min(window.innerHeight, rect.top)
     : window.innerHeight;
+}
+
+export interface TypingWindow {
+  top: number;
+  bottom: number;
+  /** The full window's height, which a fixed `bottom` is counted from. */
+  height: number;
+  /** What turns a `getBoundingClientRect` offset into a fixed one. */
+  shift: number;
+}
+
+/**
+ * What the on-screen keyboard leaves of the window while a field is typed in,
+ * in the offsets `position: fixed` takes; null when nothing is typed in. iOS
+ * pans the page under a full window, and there a rect counts from the top of
+ * what is seen while a fixed box still counts from the window's own.
+ */
+export function typingWindow(): TypingWindow | null {
+  const viewport = window.visualViewport;
+  if (!viewport || !takesTyping(document.activeElement)) {
+    return null;
+  }
+  return {
+    top: viewport.offsetTop,
+    bottom: viewport.offsetTop + viewport.height,
+    height: document.documentElement.clientHeight,
+    shift: window.scrollY + viewport.offsetTop - viewport.pageTop,
+  };
 }
 
 function placeOf(element: HTMLElement | null | undefined): string {

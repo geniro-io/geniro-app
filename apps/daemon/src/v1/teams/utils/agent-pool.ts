@@ -13,6 +13,7 @@ import type {
   TeamAgentPoolMember,
   TeamMember,
 } from '../teams.types';
+import { carriesResult } from './wake-results';
 
 /**
  * A team member's POOL — the configurations a call to it may run under.
@@ -482,14 +483,16 @@ function poolTranscriptPrompt(
   lead: string,
 ): string {
   const history = rows
-    .filter((row) =>
-      [
-        'message',
-        'tool_call',
-        'tool_result',
-        'call_started',
-        'call_result',
-      ].includes(row.kind),
+    .filter(
+      (row) =>
+        [
+          'message',
+          'tool_call',
+          'tool_result',
+          'call_started',
+          'call_result',
+        ].includes(row.kind) &&
+        !(row.kind === 'call_result' && carriesResult(prompt, row.payload)),
     )
     .map((row) => {
       // Masked before the cut, which could otherwise leave part of a secret

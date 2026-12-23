@@ -13276,44 +13276,55 @@ describe('TeamExecutorService — agent calls', () => {
       return { ...harness, run, eng, res: claude.starts[2]! };
     }
 
-    it('hands the next pool member the results earlier wakes of the call delivered', async () => {
-      const { claude, cursor, callBroker, run, eng, res } =
-        await engineerDelegating(true);
-      completeTurn(eng, 'Research is still running.');
-      await drain();
-      completeTurn(res, 'Use the red theme.');
-      await drain();
-      const first = claude.starts[3]!;
-      first.input.onPromptTaken!();
-      await callBroker.callAgent(run.id, engIn, {
-        title: 'fonts',
-        agent: 'res',
-        message: 'now the fonts',
-        mode: 'async',
-      });
-      await drain();
-      completeTurn(first, 'Asked for the fonts too.');
-      await drain();
-      completeTurn(claude.starts[4]!, 'Use the serif font.');
-      await drain();
-      const second = claude.starts[5]!;
-      expect(second.input.prompt).not.toContain('Use the red theme.');
-      second.emit({
-        type: 'error',
-        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
-      });
-      second.finish();
-      await drain();
+    it.each([
+      ['before', false],
+      ['after', true],
+    ])(
+      'hands the next pool member every result once, the earlier wake’s and the one a limit met %s it was read',
+      async (_when, read) => {
+        const { claude, cursor, callBroker, run, eng, res } =
+          await engineerDelegating(true);
+        completeTurn(eng, 'Research is still running.');
+        await drain();
+        completeTurn(res, 'Use the red theme.');
+        await drain();
+        const first = claude.starts[3]!;
+        first.input.onPromptTaken!();
+        await callBroker.callAgent(run.id, engIn, {
+          title: 'fonts',
+          agent: 'res',
+          message: 'now the fonts',
+          mode: 'async',
+        });
+        await drain();
+        completeTurn(first, 'Asked for the fonts too.');
+        await drain();
+        completeTurn(claude.starts[4]!, 'Use the serif font.');
+        await drain();
+        const second = claude.starts[5]!;
+        expect(second.input.prompt).not.toContain('Use the red theme.');
+        if (read) {
+          second.input.onPromptTaken!();
+          await drain();
+        }
+        second.emit({
+          type: 'error',
+          message:
+            "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        });
+        second.finish();
+        await drain();
 
-      expect(cursor.starts).toHaveLength(1);
-      for (const report of ['Use the serif font.', 'Use the red theme.']) {
-        expect(cursor.starts[0]!.input.prompt.split(report)).toHaveLength(2);
-      }
-      completeTurn(cursor.starts[0]!, 'Built it.');
-      await drain();
-      completeTurn(claude.starts[0]!, 'done');
-      await drain();
-    });
+        expect(cursor.starts).toHaveLength(1);
+        for (const report of ['Use the serif font.', 'Use the red theme.']) {
+          expect(cursor.starts[0]!.input.prompt.split(report)).toHaveLength(2);
+        }
+        completeTurn(cursor.starts[0]!, 'Built it.');
+        await drain();
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      },
+    );
 
     it('leaves a result its callee was only told of out of the next pool member’s history, and hands it over once', async () => {
       const { claude, cursor, eng, res } = await engineerDelegating(true);
@@ -15188,40 +15199,51 @@ describe('TeamExecutorService — agent calls', () => {
       ),
     };
 
-    it('hands a lead’s next pool member the result once when its wake met a limit unread', async () => {
-      const { service, claude, cursor, callBroker } = setup();
-      const run = await service.startRun({
-        slug: 'root-pool',
-        team: ROOT_POOL_WF,
-        cwd: dir,
-        prompt: 'build it',
-      });
-      await drain();
-      await callBroker.callAgent(run.id, 'orch', {
-        title: 'review',
-        agent: 'helper',
-        message: 'review app.ts',
-        mode: 'async',
-      });
-      await drain();
-      completeTurn(claude.starts[0]!, 'waiting');
-      completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
-      await drain();
-      claude.starts[2]!.emit({
-        type: 'error',
-        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
-      });
-      claude.starts[2]!.finish();
-      await drain();
+    it.each([
+      ['unread', false],
+      ['after reading it', true],
+    ])(
+      'hands a lead’s next pool member the result once when its wake met a limit %s',
+      async (_when, read) => {
+        const { service, claude, cursor, callBroker } = setup();
+        const run = await service.startRun({
+          slug: 'root-pool',
+          team: ROOT_POOL_WF,
+          cwd: dir,
+          prompt: 'build it',
+        });
+        await drain();
+        await callBroker.callAgent(run.id, 'orch', {
+          title: 'review',
+          agent: 'helper',
+          message: 'review app.ts',
+          mode: 'async',
+        });
+        await drain();
+        completeTurn(claude.starts[0]!, 'waiting');
+        completeTurn(claude.starts[1]!, 'REVIEW-PASSED');
+        await drain();
+        if (read) {
+          claude.starts[2]!.input.onPromptTaken!();
+          await drain();
+        }
+        claude.starts[2]!.emit({
+          type: 'error',
+          message:
+            "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        });
+        claude.starts[2]!.finish();
+        await drain();
 
-      expect(cursor.starts).toHaveLength(1);
-      expect(
-        cursor.starts[0]!.input.prompt.split('REVIEW-PASSED'),
-      ).toHaveLength(2);
-      completeTurn(cursor.starts[0]!, 'read');
-      await drain();
-      expect(cursor.starts).toHaveLength(1);
-    });
+        expect(cursor.starts).toHaveLength(1);
+        expect(
+          cursor.starts[0]!.input.prompt.split('REVIEW-PASSED'),
+        ).toHaveLength(2);
+        completeTurn(cursor.starts[0]!, 'read');
+        await drain();
+        expect(cursor.starts).toHaveLength(1);
+      },
+    );
 
     it('leaves a result a lead was only told of out of its next pool member’s history, and hands it over once', async () => {
       const { service, claude, cursor, callBroker } = setup();

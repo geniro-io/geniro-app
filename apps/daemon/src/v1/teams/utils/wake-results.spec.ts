@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CallEnvelope } from '../teams.types';
-import { WAKE_RESULTS_MAX_CHARS, wakeResultsText } from './wake-results';
+import {
+  carriesResult,
+  WAKE_RESULTS_MAX_CHARS,
+  wakeResultsText,
+} from './wake-results';
 
 const answered = (callId: string, text: string) => ({
   callId,
@@ -53,5 +57,20 @@ describe('wakeResultsText', () => {
     expect(blocksOf(text).map((block) => JSON.parse(block) as unknown)).toEqual(
       [answered('call-2', 'short').envelope],
     );
+  });
+
+  it('knows which stored results a message already carries', () => {
+    const { text } = wakeResultsText([
+      answered('call-1', 'a "quoted"\nreport'),
+    ]);
+    const carries = (callId: string, said: string): boolean =>
+      carriesResult(
+        text,
+        JSON.stringify({ callId, status: 'ok', result: { text: said } }),
+      );
+
+    expect(carries('call-1', 'a "quoted"\nreport')).toBe(true);
+    expect(carries('call-1', 'an earlier one')).toBe(false);
+    expect(carries('call-2', 'a "quoted"\nreport')).toBe(false);
   });
 });

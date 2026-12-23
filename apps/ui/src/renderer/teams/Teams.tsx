@@ -2185,6 +2185,7 @@ export function Teams({
                       sizes={instructionSizes}
                       members={open.members}
                       labels={memberLabels(open.members)}
+                      blocks={team.instructionBlocks}
                     />
                   )}
                 </LiveTeamPart>

@@ -2501,6 +2501,25 @@ describe('Teams — a member’s always-on instruction size', () => {
     ]);
   });
 
+  it('opens a member’s row into what its size is made of, a block by its title', async () => {
+    await openBuilder();
+    await openSection('stats');
+    await wait(700);
+    const row = [
+      ...container.querySelectorAll('[data-slot="team-instruction-size-row"]'),
+    ].find((entry) => entry.textContent?.includes('Manager'))!;
+
+    await act(async () => row.querySelector('button')!.click());
+
+    expect(
+      [...row.querySelectorAll('li')].map((part) => part.textContent),
+    ).toEqual([
+      'Geniro preamble2,400~600',
+      'Team Settings4~1',
+      'Instructions4~1',
+    ]);
+  });
+
   const lastRequest = () =>
     (
       measureInstructionSizes.mock.calls.at(-1) as [

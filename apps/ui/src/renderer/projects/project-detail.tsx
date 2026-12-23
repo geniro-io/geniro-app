@@ -85,6 +85,7 @@ import {
   ProjectTeamScope,
   type ProjectTeamScopeState,
 } from './project-team-scope';
+import { ProjectTeamSizes } from './project-team-sizes';
 import { useProjectInstructionSizes } from './use-project-instruction-sizes';
 import type { RunConfigSources } from './use-run-config-sources';
 
@@ -684,7 +685,10 @@ export function ProjectDetail({
           onError={onError}
         />
         {section === 'instructions' ? (
-          <ProjectInstructionSizes sizes={instructionSizes} />
+          <ProjectInstructionSizes
+            sizes={instructionSizes}
+            team={scope === null ? null : <ProjectTeamSizes scope={scope} />}
+          />
         ) : null}
       </div>
     </>

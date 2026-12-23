@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 
 import { cssZoomOf } from '../components/ui/css-zoom';
+import { mediaMatches } from '../components/use-media-query';
 import { takesTyping } from '../components/use-soft-keyboard-open';
 import { watchPress } from '../components/watch-press';
 
@@ -59,6 +60,22 @@ function freeRoom(
     footerOver(field, scroller)?.getBoundingClientRect().height ?? 0;
   const covered = footer === 0 ? 0 : footer + gap * zoom;
   return { top, bottom: top + scrollerHeight * zoom - covered };
+}
+
+const SCROLL_PADDING = 'scroll-padding-bottom';
+
+// A browser scrolls the caret to its box's edge, which on a touch screen is
+// under the pinned buttons unless the box keeps their height as scroll padding.
+function keepOffFooter(field: HTMLElement, scroller: HTMLElement): void {
+  if (!mediaMatches('(pointer: coarse)')) {
+    return;
+  }
+  const footer =
+    footerOver(field, scroller)?.getBoundingClientRect().height ?? 0;
+  scroller.style.setProperty(
+    SCROLL_PADDING,
+    footer === 0 ? '' : `${footer / cssZoomOf(scroller) + FIELD_GAP}px`,
+  );
 }
 
 function caretAtEnd(field: HTMLElement): boolean {
@@ -192,6 +209,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
         frame = requestAnimationFrame(giveBackLines);
         return;
       }
+      keepOffFooter(field, scroller);
       // Only a field still in sight before the change: one scrolled away from stays away.
       const room = freeRoom(field, scroller, before);
       const box = field.getBoundingClientRect();
@@ -224,6 +242,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       height = box.clientHeight;
       observer?.observe(box);
       observer?.observe(field);
+      keepOffFooter(field, box);
       if (press.held()) {
         owed = true;
         return;
@@ -233,6 +252,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     const blurred = (event: FocusEvent): void => {
       if (event.target instanceof HTMLElement && event.target !== scroller) {
         observer?.unobserve(event.target);
+        scroller?.style.removeProperty(SCROLL_PADDING);
       }
     };
     root.addEventListener('focusin', focused);

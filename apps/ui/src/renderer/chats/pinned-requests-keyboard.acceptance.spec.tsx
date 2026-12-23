@@ -7,6 +7,7 @@ import {
   TranscriptCard,
   TranscriptCardFooter,
 } from '../components/transcript-card';
+import { keepTypedFieldInView } from '../components/use-visible-viewport';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -272,5 +273,56 @@ describe('a pinned question with the on-screen keyboard up', () => {
     press('mouseup');
 
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+  });
+
+  function pointer(kind: 'coarse' | 'fine'): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === `(pointer: ${kind})`,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  }
+
+  const scrollPadding = (): string =>
+    scroller().style.getPropertyValue('scroll-padding-bottom');
+
+  it('counts the pinned buttons out of what a touch browser scrolls the caret into', () => {
+    pointer('coarse');
+    show();
+    expect(scrollPadding()).toBe('');
+
+    focus(field());
+    expect(scrollPadding()).toBe(`${FOOTER_PX + FIELD_GAP_PX}px`);
+
+    act(() => field().blur());
+    expect(scrollPadding()).toBe('');
+  });
+
+  it('leaves the card’s scrolling alone with a mouse', () => {
+    pointer('fine');
+    show();
+    focus(field());
+
+    expect(scrollPadding()).toBe('');
+  });
+
+  it('is not put back under the buttons by the phone page around the card', () => {
+    pointer('coarse');
+    container.setAttribute('data-visible-viewport', '');
+    box.room = 130;
+    show();
+    scroller().style.overflowY = 'auto';
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    focus(field());
+    scroller().scrollTop = 0;
+
+    keepTypedFieldInView();
+
+    expect(field().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      freeBottom(),
+    );
+    expect(field().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      SCROLLER_TOP,
+    );
   });
 });

@@ -332,6 +332,7 @@ export function KnowledgeDocumentView({
   onApprove,
   onReject,
   onRestoreRevision,
+  revisit = 0,
 }: {
   apis: DaemonApis;
   document: KnowledgeDocumentDetailDto;
@@ -350,6 +351,8 @@ export function KnowledgeDocumentView({
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
   onRestoreRevision: (revisionId: string) => Promise<void>;
+  /** Moves when the daemon can be reached again, so what failed is read again. */
+  revisit?: number;
 }): React.JSX.Element {
   const [asSource, setAsSource] = useState(false);
   const applied = appliedRevisions(revisions);
@@ -453,6 +456,7 @@ export function KnowledgeDocumentView({
           document={document}
           revisions={revisions}
           onRestore={onRestoreRevision}
+          revisit={revisit}
           onRestoreDocument={onRestore}
         />
       </Panel>

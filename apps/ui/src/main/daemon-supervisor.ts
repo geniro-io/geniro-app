@@ -1,6 +1,5 @@
 import {
   type ChildProcess,
-  execFile,
   execFileSync,
   spawn as nodeSpawn,
 } from 'node:child_process';
@@ -63,7 +62,10 @@ const COMPACTING_START_TIMEOUT_MS = 30 * 60_000;
 const HEALTH_POLL_INTERVAL_MS = 200;
 /** `-a` runs a program with an application's scheduling priority (macOS). */
 export const TASKPOLICY_PATH = '/usr/sbin/taskpolicy';
-const TASKPOLICY_PROBE_TIMEOUT_MS = 10_000;
+/** Its exit codes for a flag it does not know and a program it cannot run. */
+const TASKPOLICY_REFUSAL_CODES = [64, 66];
+/** A line `taskpolicy` writes itself: it has not become the daemon. */
+const TASKPOLICY_REFUSAL = /^(\/usr\/sbin\/)?taskpolicy: .*/m;
 /** Per-attempt cap on the /health fetch — a wedged-but-listening daemon must
  * not stall start() on undici's multi-minute default. */
 const HEALTH_FETCH_TIMEOUT_MS = 2_000;
@@ -325,17 +327,6 @@ export function defaultReadStartTime(pid: number): number | null {
   }
 }
 
-export function defaultProbeTaskpolicy(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      TASKPOLICY_PATH,
-      ['-a', '/usr/bin/true'],
-      { timeout: TASKPOLICY_PROBE_TIMEOUT_MS },
-      (err) => (err ? reject(err) : resolve()),
-    );
-  });
-}
-
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -380,8 +371,6 @@ export interface DaemonSupervisorOptions {
   readStartTime?: (pid: number) => number | null;
   killPid?: (pid: number, signal: NodeJS.Signals) => void;
   platform?: NodeJS.Platform;
-  /** Rejects when `taskpolicy -a` cannot run a program here. */
-  probeTaskpolicy?: () => Promise<void>;
   resolveEntry?: () => string;
   bundledVersion?: (entry: string) => string | null;
   removePidfile?: (path: string) => void;
@@ -483,6 +472,9 @@ function migrationFailureText(report: DaemonMigrationError | null): string {
   return `${at}: ${report.message}${copies}`;
 }
 
+/** `taskpolicy` never ran the daemon, so a plain start cannot make a second one. */
+class TaskpolicyRefusedError extends Error {}
+
 /**
  * A start the daemon refused because a migration of the user's data failed — a
  * database step rolled back, or a file step stopped after the database
@@ -523,10 +515,9 @@ export class DaemonSupervisor {
   private servingSince = 0;
   private respawnAttempts = 0;
   private respawnTimer: ReturnType<typeof setTimeout> | null = null;
-  private priorityFallbackLogged = false;
+  private taskpolicyRefused = false;
 
   private readonly platform: NodeJS.Platform;
-  private readonly probeTaskpolicy: () => Promise<void>;
   private readonly spawn: typeof nodeSpawn;
   private readonly readInfo: (path: string) => DaemonInfo | null;
   private readonly isAlive: (pid: number) => boolean;
@@ -565,7 +556,6 @@ export class DaemonSupervisor {
   constructor(options: DaemonSupervisorOptions = {}) {
     this.spawn = options.spawn ?? nodeSpawn;
     this.platform = options.platform ?? process.platform;
-    this.probeTaskpolicy = options.probeTaskpolicy ?? defaultProbeTaskpolicy;
     this.readInfo = options.readDaemonInfo ?? readDaemonInfo;
     this.isAlive = options.isAlive ?? defaultIsAlive;
     this.checkHealth = options.checkHealth ?? defaultCheckHealth;
@@ -1032,24 +1022,6 @@ export class DaemonSupervisor {
     throw new Error(`daemon pid ${pid} remained alive after SIGKILL`);
   }
 
-  // `taskpolicy` becomes the daemon (same pid) and raises its main thread only.
-  // It is tried on `true` first, so a refusal never leaves a second daemon.
-  private async macCommand(args: string[]): Promise<[string, string[]]> {
-    try {
-      await this.probeTaskpolicy();
-    } catch (err) {
-      if (!this.priorityFallbackLogged) {
-        this.priorityFallbackLogged = true;
-        this.log(
-          'warn',
-          `starting the daemon at the ordinary priority — ${TASKPOLICY_PATH} failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-      return [process.execPath, args];
-    }
-    return [TASKPOLICY_PATH, ['-a', process.execPath, ...args]];
-  }
-
   private async spawnDaemon(entry: string): Promise<DaemonHandle> {
     // No credential is sourced here any more. `cursor-agent` authenticates from
     // its own `~/.cursor` login, so geniro stores no Cursor key and has none to
@@ -1088,32 +1060,61 @@ export class DaemonSupervisor {
       ? [`--inspect=127.0.0.1:${DAEMON_INSPECT_PORT}`]
       : [];
     const daemonArgs = [...inspectArgs, entry];
-    // Only macOS waits here: elsewhere the spawn stays in the same tick.
-    const [command, args]: [string, string[]] =
-      this.platform === 'darwin'
-        ? await this.macCommand(daemonArgs)
-        : [process.execPath, daemonArgs];
+    const env = {
+      ...daemonBaseEnv(process.env, app.isPackaged),
+      PATH: withWellKnownDirs(process.env.PATH),
+      // Run the daemon under Electron's bundled Node — no external runtime.
+      ELECTRON_RUN_AS_NODE: '1',
+      GENIRO_USER_DATA: app.getPath('userData'),
+      // Self-shutdown window. Set HERE and nowhere else: it is the promise
+      // that a UI is the only client, which is true exactly of the daemons
+      // this supervisor spawns.
+      GENIRO_IDLE_EXIT_MS: String(DAEMON_IDLE_EXIT_MS),
+      [SYSTEM_LOCALE_ENV]: app.getSystemLocale(),
+      ...cliPathsEnv(settings.cliPaths),
+      // No GENIRO_PORT: the daemon owns its default port and records the
+      // actual bound host + port in the pidfile, which we read back below.
+    };
+    // `taskpolicy` becomes the daemon (same pid) and raises its main thread only.
+    if (this.platform === 'darwin' && !this.taskpolicyRefused) {
+      try {
+        return await this.launch(
+          TASKPOLICY_PATH,
+          ['-a', process.execPath, ...daemonArgs],
+          env,
+        );
+      } catch (err) {
+        if (!(err instanceof TaskpolicyRefusedError)) {
+          throw err;
+        }
+        this.taskpolicyRefused = true;
+        this.log(
+          'warn',
+          `starting the daemon at the ordinary priority — ${err.message}`,
+        );
+      }
+    }
+    return this.launch(process.execPath, daemonArgs, env);
+  }
+
+  private async launch(
+    command: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+  ): Promise<DaemonHandle> {
     if (this.stopping) {
       throw new Error('daemon supervisor stopped before daemon spawn');
     }
-    const child = this.spawn(command, args, {
-      env: {
-        ...daemonBaseEnv(process.env, app.isPackaged),
-        PATH: withWellKnownDirs(process.env.PATH),
-        // Run the daemon under Electron's bundled Node — no external runtime.
-        ELECTRON_RUN_AS_NODE: '1',
-        GENIRO_USER_DATA: app.getPath('userData'),
-        // Self-shutdown window. Set HERE and nowhere else: it is the promise
-        // that a UI is the only client, which is true exactly of the daemons
-        // this supervisor spawns.
-        GENIRO_IDLE_EXIT_MS: String(DAEMON_IDLE_EXIT_MS),
-        [SYSTEM_LOCALE_ENV]: app.getSystemLocale(),
-        ...cliPathsEnv(settings.cliPaths),
-        // No GENIRO_PORT: the daemon owns its default port and records the
-        // actual bound host + port in the pidfile, which we read back below.
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const wrapped = command === TASKPOLICY_PATH;
+    let child: ChildProcess;
+    try {
+      child = this.spawn(command, args, {
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      throw wrapped ? new TaskpolicyRefusedError(String(err)) : err;
+    }
     this.child = child;
     this.owned = true;
     let deadline =
@@ -1124,7 +1125,23 @@ export class DaemonSupervisor {
     // Chunks do not follow line boundaries, so heartbeats are read from whole
     // lines only; the echo stays chunk by chunk.
     let pending = '';
+    const heard = { failure: null as Error | null, stdout: false, stderr: '' };
+    const closed = new Promise<void>((resolve) => {
+      child.once('close', () => resolve());
+    });
+    child.on('error', (err) => {
+      // Without a pid nothing was spawned; with one, a live daemon stays ours.
+      if (child.pid === undefined) {
+        heard.failure = err;
+      } else {
+        this.log(
+          'warn',
+          `the daemon process reported an error: ${err.message}`,
+        );
+      }
+    });
     child.stdout?.on('data', (b: Buffer) => {
+      heard.stdout = true;
       process.stdout.write(`[daemon] ${b}`);
       pending += b.toString('utf8');
       const lines = pending.split('\n');
@@ -1137,9 +1154,12 @@ export class DaemonSupervisor {
         }
       }
     });
-    child.stderr?.on('data', (b: Buffer) =>
-      process.stderr.write(`[daemon] ${b}`),
-    );
+    child.stderr?.on('data', (b: Buffer) => {
+      if (heard.stderr.length < 4_000) {
+        heard.stderr += b.toString('utf8');
+      }
+      process.stderr.write(`[daemon] ${b}`);
+    });
     child.on('exit', (code, signal) => {
       if (this.child !== child) {
         return;
@@ -1192,7 +1212,31 @@ export class DaemonSupervisor {
     });
 
     try {
-      return await this.awaitHealthy(child, () => deadline);
+      return await this.awaitHealthy(
+        child,
+        () => deadline,
+        () => heard.failure,
+      );
+    } catch (err) {
+      if (!wrapped) {
+        throw err;
+      }
+      if (heard.failure) {
+        throw new TaskpolicyRefusedError(heard.failure.message);
+      }
+      if (TASKPOLICY_REFUSAL_CODES.includes(child.exitCode ?? 0)) {
+        // Its message can arrive after the exit.
+        await Promise.race([closed, delay(KILL_CONFIRM_MS)]);
+        const said = TASKPOLICY_REFUSAL.exec(heard.stderr)?.[0];
+        if (
+          said &&
+          !heard.stdout &&
+          this.readInfo(pidfilePath())?.pid !== child.pid
+        ) {
+          throw new TaskpolicyRefusedError(said);
+        }
+      }
+      throw err;
     } finally {
       this.noteMigration(null);
     }
@@ -1214,8 +1258,17 @@ export class DaemonSupervisor {
   private async awaitHealthy(
     child: ChildProcess,
     deadline: () => number,
+    spawnFailure: () => Error | null,
   ): Promise<DaemonHandle> {
     while (Date.now() < deadline()) {
+      const failure = spawnFailure();
+      if (failure) {
+        // No `exit` follows a spawn that failed.
+        if (this.child === child) {
+          this.forget();
+        }
+        throw failure;
+      }
       if (this.stopping) {
         await this.stopChild(child);
         throw new Error('daemon supervisor stopped during daemon startup');

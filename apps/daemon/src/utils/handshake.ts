@@ -111,8 +111,8 @@ export interface DaemonInfo {
    * whole boot (lock, schema sync, listen). A supervisor deciding whether to
    * SIGTERM `pid` needs the kernel's own answer to compare against: pids are
    * recycled, so a bare liveness check cannot tell the daemon from whatever
-   * inherited its number. Read from `process.uptime()`, which is exact and free
-   * — the alternative is asking `ps` about ourselves.
+   * inherited its number. So it is the kernel's reading (`startTimeToRecord`):
+   * a pid may have run another program before node, as under `taskpolicy`.
    */
   pidStartedAtMs: number;
   /** ISO-8601 timestamp the daemon became healthy. */

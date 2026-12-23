@@ -1,4 +1,4 @@
-import type * as ChildProcessModule from 'node:child_process';
+import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
   mkdtempSync,
@@ -16,7 +16,6 @@ import type { Settings } from '../shared/contracts';
 import { DAEMON_INSPECT_PORT, DEFAULT_SETTINGS } from '../shared/contracts';
 
 const mocks = vi.hoisted(() => ({
-  execFile: vi.fn(),
   app: {
     isPackaged: false,
     getPath: vi.fn(() => '/tmp/geniro-supervisor-spec'),
@@ -33,10 +32,6 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock('node:child_process', async (importOriginal) => ({
-  ...(await importOriginal<typeof ChildProcessModule>()),
-  execFile: mocks.execFile,
-}));
 vi.mock('electron', () => ({ app: mocks.app }));
 vi.mock('./login-shell-path', () => ({
   loginShellPath: mocks.loginShellPath,
@@ -57,7 +52,6 @@ import {
   defaultCheckBusy,
   defaultCheckHealth,
   defaultCheckIdentity,
-  defaultProbeTaskpolicy,
   SYSTEM_LOCALE_ENV,
   TASKPOLICY_PATH,
 } from './daemon-supervisor';
@@ -1958,31 +1952,80 @@ describe('defaultCheckBusy', () => {
 describe('the priority the daemon is started at', () => {
   const ENTRY = '/bundle/daemon/dist/main.js';
   const INSPECT = `--inspect=127.0.0.1:${DAEMON_INSPECT_PORT}`;
+  const WARNING = 'warn starting the daemon at the ordinary priority — ';
+  const NO_TARGET = 'taskpolicy: posix_spawn: No such file or directory';
+  const NO_FLAG = '/usr/sbin/taskpolicy: illegal option -- a';
 
-  function onPlatform(
-    platform: NodeJS.Platform,
-    probe: () => Promise<void> = async () => undefined,
+  /** What happens to one spawned child; a child with none comes up healthy. */
+  type Fate = (child: FakeChild, write: () => void) => void;
+
+  /** Exits, and only then says why — the order a real child may take. */
+  const exits =
+    (code: number, stderr: string, stdout = ''): Fate =>
+    (child) => {
+      setTimeout(() => {
+        if (stdout) {
+          child.stdout.emit('data', Buffer.from(stdout));
+        }
+        child.exitCode = code;
+        child.emit('exit', code, null);
+        setTimeout(() => {
+          child.stderr.emit('data', Buffer.from(stderr));
+          child.emit('close', code, null);
+        }, 20);
+      }, 0);
+    };
+
+  const spawnFails: Fate = (child) => {
+    Object.assign(child, { pid: undefined });
+    setTimeout(() => {
+      child.emit('error', new Error('spawn ENOENT'));
+    }, 0);
+  };
+
+  function starting(
+    fates: (Fate | null)[] = [],
+    platform: NodeJS.Platform = 'darwin',
     extra: Partial<DaemonSupervisorOptions> = {},
-  ): { h: Harness; probed: () => number; logs: string[] } {
-    let probes = 0;
+  ): {
+    h: Harness;
+    children: FakeChild[];
+    spawned: { command: string; args: string[] }[];
+    logs: string[];
+  } {
+    let pidfile: DaemonInfo | null = null;
+    const children: FakeChild[] = [];
+    const spawned: { command: string; args: string[] }[] = [];
     const logs: string[] = [];
     const h = harness({
       pidfile: null,
       extra: {
         platform,
-        probeTaskpolicy: () => {
-          probes += 1;
-          return probe();
-        },
+        readDaemonInfo: () => pidfile,
+        spawn: ((command: string, args: string[]) => {
+          const child = new FakeChild(6_000 + children.length);
+          const write = (): void => {
+            pidfile = info({ pid: child.pid, version: '0.2.0' });
+          };
+          const fate = fates[children.length];
+          spawned.push({ command, args });
+          children.push(child);
+          if (fate) {
+            fate(child, write);
+          } else {
+            write();
+          }
+          return child;
+        }) as unknown as DaemonSupervisorOptions['spawn'],
         log: (level, message) => logs.push(`${level} ${message}`),
         ...extra,
       },
     });
-    return { h, probed: () => probes, logs };
+    return { h, children, spawned, logs };
   }
 
   it('starts the daemon through taskpolicy on macOS, its own flags after the program', async () => {
-    const { h, logs } = onPlatform('darwin');
+    const h = harness({ pidfile: null, extra: { platform: 'darwin' } });
 
     await h.supervisor.start();
 
@@ -1995,94 +2038,181 @@ describe('the priority the daemon is started at', () => {
       ENTRY,
     ]);
     expect(h.spawned[0]?.env?.ELECTRON_RUN_AS_NODE).toBe('1');
-    expect(logs).toEqual([]);
   });
 
-  it('starts it plainly when taskpolicy cannot run, and says so once', async () => {
-    const { h, probed, logs } = onPlatform('darwin', async () => {
-      throw new Error('spawn /usr/sbin/taskpolicy ENOENT');
-    });
-
-    await h.supervisor.start();
-    await h.supervisor.restart();
-
-    expect(probed()).toBe(2);
-    expect(h.spawned.map((s) => s.command)).toEqual([
-      process.execPath,
-      process.execPath,
-    ]);
-    expect(h.spawned[0]?.args).toEqual([INSPECT, ENTRY]);
-    expect(logs.filter((line) => line.includes('ordinary priority'))).toEqual([
-      `warn starting the daemon at the ordinary priority — ${TASKPOLICY_PATH} failed: spawn /usr/sbin/taskpolicy ENOENT`,
-    ]);
-  });
-
-  it('asks nothing of taskpolicy on another platform', async () => {
-    const { h, probed } = onPlatform('linux');
+  it('starts it plainly on another platform', async () => {
+    const { h, spawned } = starting([], 'linux');
 
     await h.supervisor.start();
 
-    expect(probed()).toBe(0);
-    expect(h.spawned[0]?.command).toBe(process.execPath);
-    expect(h.spawned[0]?.args).toEqual([INSPECT, ENTRY]);
+    expect(spawned).toEqual([
+      { command: process.execPath, args: [INSPECT, ENTRY] },
+    ]);
   });
 
-  it('starts no second daemon when the one behind taskpolicy dies during its start', async () => {
-    const { h } = onPlatform('darwin', async () => undefined, {
-      checkHealth: async () => false,
-    });
-    const starting = h.supervisor.start();
-    await vi.waitFor(() => expect(h.spawned).toHaveLength(1));
+  it.each([
+    ['cannot run the daemon', exits(66, `${NO_TARGET}\n`), NO_TARGET],
+    [
+      'does not know the flag',
+      exits(64, `${NO_FLAG}\nUsage: taskpolicy\n`),
+      NO_FLAG,
+    ],
+    ['cannot be spawned', spawnFails, 'spawn ENOENT'],
+  ])(
+    'starts it plainly once when taskpolicy %s, and stays plain',
+    async (_case, fate, said) => {
+      const { h, spawned, logs } = starting([fate]);
 
-    h.child.exitCode = 1;
-    h.child.emit('exit', 1, null);
+      await h.supervisor.start();
+      await h.supervisor.restart();
 
-    await expect(starting).rejects.toThrow(/exited during startup/);
-    expect(h.spawned).toHaveLength(1);
+      expect(spawned.map((s) => s.command)).toEqual([
+        TASKPOLICY_PATH,
+        process.execPath,
+        process.execPath,
+      ]);
+      expect(spawned[1]?.args).toEqual([INSPECT, ENTRY]);
+      expect(logs.filter((line) => line.startsWith(WARNING))).toEqual([
+        `${WARNING}${said}`,
+      ]);
+    },
+  );
+
+  it.each<[string, Fate, Partial<DaemonSupervisorOptions>]>([
+    ['exits with another code', exits(1, `${NO_TARGET}\n`), {}],
+    ['exits 66 without a word from taskpolicy', exits(66, 'boom\n'), {}],
+    [
+      'had printed before it exited',
+      exits(66, `${NO_TARGET}\n`, 'booting\n'),
+      {},
+    ],
+    [
+      'had written its pidfile',
+      (child, write) => {
+        write();
+        exits(66, `${NO_TARGET}\n`)(child, write);
+      },
+      { checkHealth: async () => false },
+    ],
+  ])(
+    'starts no second daemon when the first one %s',
+    async (_case, fate, extra) => {
+      const { h, spawned } = starting([fate], 'darwin', extra);
+
+      await expect(h.supervisor.start()).rejects.toThrow(
+        /exited during startup/,
+      );
+
+      expect(spawned).toHaveLength(1);
+    },
+  );
+
+  it('ends the start on a plain spawn that fails', async () => {
+    const { h, spawned } = starting([spawnFails], 'linux');
+
+    await expect(h.supervisor.start()).rejects.toThrow('spawn ENOENT');
+
+    expect(spawned).toHaveLength(1);
   });
 
-  it('spawns nothing when the app quits while taskpolicy is being tried', async () => {
-    let release = (): void => undefined;
-    const { h } = onPlatform(
-      'darwin',
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
+  it('tries the plain start no more than once', async () => {
+    const { h, spawned } = starting([exits(66, `${NO_TARGET}\n`), spawnFails]);
+
+    await expect(h.supervisor.start()).rejects.toThrow('spawn ENOENT');
+
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('keeps a live daemon that reports an error while starting', async () => {
+    const { h, children, spawned, logs } = starting([
+      (child, write) => {
+        setTimeout(() => {
+          child.emit('error', new Error('kill EPERM'));
+          write();
+        }, 0);
+      },
+    ]);
+
+    await h.supervisor.start();
+    await h.supervisor.stop();
+
+    expect(spawned).toHaveLength(1);
+    expect(children[0]?.signals).toContain('SIGTERM');
+    expect(logs).toContain(
+      'warn the daemon process reported an error: kill EPERM',
     );
-    const starting = h.supervisor.start();
-    const rejected = expect(starting).rejects.toThrow(
+  });
+
+  it('starts nothing more when the app quits while taskpolicy is failing', async () => {
+    let exited = (): void => undefined;
+    const exit = new Promise<void>((resolve) => {
+      exited = resolve;
+    });
+    const { h, children, spawned } = starting([
+      (child) => {
+        setTimeout(() => {
+          child.exitCode = 66;
+          child.emit('exit', 66, null);
+          exited();
+        }, 0);
+      },
+    ]);
+    const start = h.supervisor.start();
+    const rejected = expect(start).rejects.toThrow(
       /stopped before daemon spawn/,
     );
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
+    await exit;
 
     const stopping = h.supervisor.stop();
-    release();
+    children[0]?.stderr.emit('data', Buffer.from(`${NO_TARGET}\n`));
+    children[0]?.emit('close', 66, null);
 
     await stopping;
     await rejected;
-    expect(h.spawned).toEqual([]);
+    expect(spawned).toHaveLength(1);
   });
 
-  it('tries taskpolicy by running a program that does nothing', async () => {
-    mocks.execFile.mockImplementationOnce(
-      (_file, _args, _options, done: (err: Error | null) => void) => done(null),
-    );
-    await expect(defaultProbeTaskpolicy()).resolves.toBeUndefined();
-    expect(mocks.execFile).toHaveBeenLastCalledWith(
-      '/usr/sbin/taskpolicy',
-      ['-a', '/usr/bin/true'],
-      { timeout: 10_000 },
-      expect.any(Function),
-    );
+  it.each([
+    ['a program that does not exist', ['-a', '/nonexistent/geniro'], NO_TARGET],
+    [
+      'a flag it does not know',
+      ['-Q', '/usr/bin/true'],
+      '/usr/sbin/taskpolicy: illegal option -- Q',
+    ],
+  ])('reads what taskpolicy itself says of %s', async (_case, argv, said) => {
+    // Elsewhere a shell stands in, with the same code and the same words.
+    const code = argv[0] === '-a' ? 66 : 64;
+    const real = (): ChildProcess =>
+      process.platform === 'darwin'
+        ? nodeSpawn(TASKPOLICY_PATH, argv, { stdio: 'pipe' })
+        : nodeSpawn('/bin/sh', ['-c', `echo "${said}" >&2; exit ${code}`], {
+            stdio: 'pipe',
+          });
+    let pidfile: DaemonInfo | null = null;
+    const commands: string[] = [];
+    const logs: string[] = [];
+    const h = harness({
+      pidfile: null,
+      extra: {
+        platform: 'darwin',
+        readDaemonInfo: () => pidfile,
+        spawn: ((command: string) => {
+          commands.push(command);
+          if (command === TASKPOLICY_PATH) {
+            return real();
+          }
+          const child = new FakeChild(6_100);
+          pidfile = info({ pid: child.pid, version: '0.2.0' });
+          return child;
+        }) as unknown as DaemonSupervisorOptions['spawn'],
+        log: (level, message) => logs.push(`${level} ${message}`),
+      },
+    });
 
-    mocks.execFile.mockImplementationOnce(
-      (_file, _args, _options, done: (err: Error | null) => void) =>
-        done(new Error('exit code 64')),
-    );
-    await expect(defaultProbeTaskpolicy()).rejects.toThrow('exit code 64');
+    await h.supervisor.start();
+
+    expect(commands).toEqual([TASKPOLICY_PATH, process.execPath]);
+    expect(logs).toEqual([`${WARNING}${said}`]);
   });
 });
 

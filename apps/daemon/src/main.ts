@@ -30,6 +30,7 @@ import {
 import { closeInterruptedRuns } from './utils/interrupted-runs';
 import { writeCrashMark, writePidfile } from './utils/pidfile';
 import { readPreviousStop, writeLastError } from './utils/previous-stop';
+import { startTimeToRecord } from './utils/process-identity';
 import { MAX_REQUEST_BODY_BYTES } from './v1/agents/chat.types';
 import { RunDao } from './v1/agents/dao/run.dao';
 import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registry';
@@ -223,7 +224,8 @@ bootstrapper.addExtension(
           // the supervisor will stamp when deciding whether this daemon is its
           // own current build.
           entry: stampEntry(process.argv[1] ?? '', statSync),
-          pidStartedAtMs: Math.round(Date.now() - process.uptime() * 1000),
+          // Not `process.uptime()`: what ran in this pid before node is not in it.
+          pidStartedAtMs: startTimeToRecord(),
           startedAt: new Date(startedAt).toISOString(),
         };
         writePidfile(environment.pidfilePath, info);

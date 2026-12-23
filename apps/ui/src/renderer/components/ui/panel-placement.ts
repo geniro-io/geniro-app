@@ -40,9 +40,9 @@ function placeOf(element: HTMLElement | null | undefined): string {
 
 /**
  * Runs `measure` when a panel's trigger may have moved: the window resized,
- * something outside the panel scrolled, or a box around the trigger changed
- * size and moved it, as a column that mounts after a resize does. Answers the
- * stop.
+ * something outside the panel scrolled, a box around the trigger changed size
+ * and moved it (as a column that mounts after a resize does), or the panel the
+ * trigger stands in was moved. Answers the stop.
  */
 export function followTrigger(
   panel: () => HTMLElement | null,
@@ -62,20 +62,25 @@ export function followTrigger(
   };
   window.addEventListener('resize', follow);
   document.addEventListener('scroll', onScroll, true);
+  const followIfMoved = (): void => {
+    if (placeOf(trigger()) !== placed) {
+      follow();
+    }
+  };
   const boxes =
     typeof ResizeObserver === 'function'
-      ? new ResizeObserver(() => {
-          if (placeOf(trigger()) !== placed) {
-            follow();
-          }
-        })
+      ? new ResizeObserver(followIfMoved)
       : null;
-  for (let box = trigger(); boxes && box; box = box.parentElement) {
-    boxes.observe(box);
+  // A floating panel moves by its inline style, which changes no box's size.
+  const restyled = new MutationObserver(followIfMoved);
+  for (let box = trigger(); box; box = box.parentElement) {
+    boxes?.observe(box);
+    restyled.observe(box, { attributes: true, attributeFilter: ['style'] });
   }
   return () => {
     window.removeEventListener('resize', follow);
     document.removeEventListener('scroll', onScroll, true);
     boxes?.disconnect();
+    restyled.disconnect();
   };
 }

@@ -1132,6 +1132,59 @@ describe('Menu — a submenu beside the panel it came from', () => {
     ...el.querySelectorAll<HTMLElement>('[data-slot="menu-panel"]'),
   ];
 
+  it('moves a second level with its parent panel when that panel moves with no window resize', async () => {
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const panel = this.closest<HTMLElement>('[data-slot="menu-panel"]');
+        const left = Number.parseFloat(panel?.style.left || '0');
+        const top = Number.parseFloat(panel?.style.top || '0');
+        const width = panel ? PANEL_W : 0;
+        const height = panel ? PANEL_H : 0;
+        return {
+          top,
+          bottom: top + height,
+          left,
+          right: left + width,
+          width,
+          height,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    try {
+      const el = render(
+        <Menu
+          open
+          anchor="viewport"
+          triggerRef={anchorAt({
+            top: 100,
+            bottom: 140,
+            left: 100,
+            right: 200,
+          })}
+          side="bottom"
+          groups={NESTED}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />,
+      );
+      clickRow(el, 'Axis');
+      const [first, second] = levels(el);
+      const before = leftOf(second!);
+
+      await act(async () => {
+        first!.style.left = '500px';
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+
+      expect(leftOf(second!)).toBe(before + 400);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('lays a second level OVER the first, hiding it behind a back row, when neither side has room', () => {
     const { innerWidth } = window;
     Object.defineProperty(window, 'innerWidth', {

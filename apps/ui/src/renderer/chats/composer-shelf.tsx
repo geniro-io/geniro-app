@@ -111,7 +111,7 @@ const SHELF_FOCUS_INSIDE_CLASS =
 
 /** Chips scroll sideways only when even their glyphs do not fit; a side with more fades out under its arrow. */
 const SHELF_SCROLLER_CLASS =
-  '-mx-[3px] flex min-w-0 flex-1 scroll-px-8 items-center gap-1.5 overflow-x-auto overflow-y-hidden px-[3px] [scrollbar-width:none] data-[more=both]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_32px,var(--foreground)_calc(100%-32px),transparent_calc(100%-10px))] data-[more=left]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_32px)] data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-32px),transparent_calc(100%-10px))]';
+  '-mx-[3px] flex min-w-0 flex-1 scroll-px-[40px] items-center gap-[6px] overflow-x-auto overflow-y-hidden px-[3px] [scrollbar-width:none] data-[more=both]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))] data-[more=left]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px)] data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))]';
 
 /**
  * The row of small cards directly above the composer.
@@ -162,7 +162,7 @@ export function ComposerShelf({
         ref={row}
         data-slot="composer-shelf"
         className={cn(
-          'flex min-h-7 items-center gap-1.5 px-1 pointer-coarse:min-h-[44px]',
+          'flex min-h-7 items-center gap-[6px] px-1 pointer-coarse:min-h-[44px]',
           SHELF_FOCUS_INSIDE_CLASS,
         )}>
         <div className="relative flex min-w-0 flex-1 self-stretch">
@@ -181,7 +181,7 @@ export function ComposerShelf({
             className={SHELF_SCROLLER_CLASS}>
             <div
               data-slot="composer-shelf-chips"
-              className="flex shrink-0 items-center gap-1.5 *:shrink-0 empty:hidden">
+              className="flex shrink-0 items-center gap-[6px] *:shrink-0 empty:hidden">
               {children}
               {trailing}
             </div>
@@ -221,7 +221,7 @@ export function ComposerShelf({
 }
 
 /** How far in from each edge of the scrolled row its chips fade out. */
-const SHELF_FADE_PX = 32;
+const SHELF_FADE_PX = 40;
 
 /**
  * That chips stand out of sight on one side of the scrolled row, in the
@@ -264,7 +264,7 @@ function ShelfEdge({
       onMouseDown={(event) => event.preventDefault()}
       onClick={scroll}
       className={cn(
-        'absolute inset-y-0 flex w-8 cursor-pointer items-center',
+        'absolute inset-y-0 flex w-[40px] cursor-pointer items-center',
         left ? '-left-[3px] justify-start' : '-right-[3px] justify-end',
         needsUser ? 'text-attention' : 'text-muted-foreground',
       )}>

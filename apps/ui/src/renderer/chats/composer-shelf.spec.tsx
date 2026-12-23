@@ -1502,7 +1502,7 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     await click(edge('right'));
 
     expect(press.defaultPrevented).toBe(true);
-    expect(left).toBe(336);
+    expect(left).toBe(320);
     expect(panel()).toBeNull();
     await act(async () => {
       scroller.dispatchEvent(new Event('scroll'));

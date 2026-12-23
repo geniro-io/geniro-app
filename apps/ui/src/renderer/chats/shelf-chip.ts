@@ -110,4 +110,4 @@ export const SHELF_COUNTER_TRIGGER_CLASS = `${SHELF_COUNTER_CLASS} shrink-0`;
  * spaced like every other chip in the row.
  */
 export const SHELF_STATUS_GROUP_CLASS =
-  'ml-auto flex shrink-0 items-center gap-1.5 empty:hidden';
+  'ml-auto flex shrink-0 items-center gap-[6px] empty:hidden';

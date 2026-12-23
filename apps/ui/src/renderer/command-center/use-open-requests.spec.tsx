@@ -221,6 +221,9 @@ describe('useOpenRequests', () => {
         'run-2',
       ]);
       expect(onAnswered).toHaveBeenCalledWith('run-1');
+      expect(onAnswered.mock.invocationCallOrder[0]).toBeLessThan(
+        fake.noteVerdictApplied.mock.invocationCallOrder[0]!,
+      );
       expect(fake.noteVerdictApplied).toHaveBeenCalledWith(
         'run-1',
         'req-run-1',

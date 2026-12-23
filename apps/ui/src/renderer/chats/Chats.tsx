@@ -6517,7 +6517,7 @@ export function Chats({
     [teamApi, setError],
   );
 
-  const pictureAnswers = usePictureAnswers<ChatItem>(apis, client);
+  const pictureAnswers = usePictureAnswers<ChatItem>(apis);
   const respondApproval = useLatestCallback(
     (
       item: ChatItem,

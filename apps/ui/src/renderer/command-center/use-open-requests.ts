@@ -102,7 +102,7 @@ export function useOpenRequests(
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
-  const pictureAnswers = usePictureAnswers<OpenRequest>(apis, client);
+  const pictureAnswers = usePictureAnswers<OpenRequest>(apis);
   const generation = useRef(0);
   const key = askingKey(threads);
 
@@ -170,7 +170,12 @@ export function useOpenRequests(
             images,
             card: request,
           })
-          .then(close);
+          .then(() => {
+            close();
+            // After the mark `onAnswered` sets: the board lifts it on this, and
+            // a mark set later would hide the thread's next question.
+            client?.noteVerdictApplied(request.runId, request.requestId);
+          });
       }
       if (client === null) {
         setError('Not connected to the daemon — try again in a moment');

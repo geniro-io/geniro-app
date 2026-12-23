@@ -19,6 +19,10 @@ export const PAGE_BODY_SCROLL =
 export const WIDE_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
+/** The Teams and Projects pages' column: 1024px of content between its side paddings. */
+export const PEOPLE_PAGE_COLUMN =
+  'mx-auto w-full max-w-[1072px] px-[24px] max-sm:px-[16px]';
+
 /** A breadcrumb parent: its name, or its name with the press that goes there. */
 export type PageHeaderParent = string | { label: string; onPress: () => void };
 
@@ -34,7 +38,7 @@ const labelOfParent = (parent: PageHeaderParent): string =>
  * the page's 52px title row: a 22px title and no hairline. Given `onBack`,
  * the first parent is a press back to it, and a phone draws a ‹ before the
  * title instead of the parents. Given `phoneSub` as well, a phone draws a
- * detail page's bar: 54px with its hairline, a 15px title over a 12px line
+ * detail page's bar: 60px with its hairline, a 17px title over a 13px line
  * that starts under the title's text. The ‹ and the actions centre on the
  * title's line; on a phone each action is a 40px tile or 40px tall. The band is the `page-header` container, so actions can fold
  * their labels by the band's own width when a side panel narrows the page.
@@ -79,7 +83,7 @@ export function PageHeader({
       className={cn(
         'min-w-0 truncate text-foreground',
         stacked
-          ? 'text-[15px] leading-[22px] font-semibold'
+          ? 'text-[17px] leading-[22px] font-semibold'
           : 'type-page-header max-sm:type-phone-title',
       )}>
       {title}
@@ -116,7 +120,10 @@ export function PageHeader({
         variant="ghost"
         size="icon"
         aria-label={`Back to ${parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!)}`}
-        className="-ml-[8px] hidden size-touch max-sm:inline-flex"
+        className={cn(
+          'hidden size-touch max-sm:inline-flex',
+          stacked ? '-ml-[12px]' : '-ml-[8px]',
+        )}
         onClick={onBack}>
         <ChevronLeft className="size-[20px]" />
       </Button>
@@ -144,7 +151,7 @@ export function PageHeader({
   const titleBlock = stacked ? (
     <div
       className={cn(
-        'grid min-w-0 flex-1 gap-x-[10px]',
+        'grid min-w-0 flex-1 gap-x-[8px]',
         hasLead
           ? 'grid-cols-[auto_minmax(0,1fr)]'
           : 'grid-cols-[minmax(0,1fr)]',
@@ -164,7 +171,7 @@ export function PageHeader({
       </div>
       <span
         className={cn(
-          'row-start-2 flex min-w-0 items-center gap-[4px] truncate text-[12px] text-muted-foreground',
+          'row-start-2 -mt-px flex min-w-0 items-center gap-[4px] truncate text-[13px] leading-[19px] text-muted-foreground',
           hasLead && 'col-start-2',
         )}>
         {phoneSub}
@@ -186,14 +193,14 @@ export function PageHeader({
       className={cn(
         '@container/page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]',
         stacked
-          ? 'h-[54px]'
+          ? 'h-[60px]'
           : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
       )}>
       <div
         className={cn(
           'flex h-full',
           stacked
-            ? 'items-start gap-[6px] pt-[10px]'
+            ? 'items-start gap-[8px] pt-[13px]'
             : 'items-center gap-[10px]',
           column,
         )}>

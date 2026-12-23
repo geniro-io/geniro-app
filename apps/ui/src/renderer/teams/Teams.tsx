@@ -70,6 +70,7 @@ import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
 import { Button } from '../components/ui/button';
+import { DialogTakesBackContext } from '../components/ui/dialog';
 import { Menu, type MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
@@ -1636,7 +1637,7 @@ export function Teams({
 
   if (team === null) {
     return (
-      <>
+      <DialogTakesBackContext.Provider value={narrow}>
         <LiveTeamsLibrary
           apis={apis}
           client={client}
@@ -1696,7 +1697,7 @@ export function Teams({
             onChange={setKnowledgeFate}
           />
         </ConfirmDialog>
-      </>
+      </DialogTakesBackContext.Provider>
     );
   }
 
@@ -2469,7 +2470,7 @@ export function Teams({
     );
 
   return (
-    <>
+    <DialogTakesBackContext.Provider value={narrow}>
       {memberFixes.dialogs}
       <TeamPage
         title={team.name}
@@ -2646,34 +2647,36 @@ export function Teams({
         />
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={leavePrompt}
-        error={leavePrompt ? error : null}
-        title="Leave without saving?"
-        confirmLabel="Discard changes"
-        busyLabel="Leaving…"
-        onCancel={() => {
-          openAfterLeave.current = null;
-          setLeavePrompt(false);
-        }}
-        onConfirm={() => {
-          backToLibrary();
-          const slug = openAfterLeave.current;
-          openAfterLeave.current = null;
-          if (slug !== null) {
-            void openRequested(slug);
-          }
-        }}>
-        <p>
-          {chatWorking
-            ? 'The chat agent is still editing this team, so your changes are held back until its turn ends.'
-            : invalid
-              ? 'This team has problems the save would refuse, so your latest changes are held back until they are fixed.'
-              : 'Your latest changes could not be saved.'}{' '}
-          Leaving now discards them.
-        </p>
-      </ConfirmDialog>
-    </>
+      <DialogTakesBackContext.Provider value={false}>
+        <ConfirmDialog
+          open={leavePrompt}
+          error={leavePrompt ? error : null}
+          title="Leave without saving?"
+          confirmLabel="Discard changes"
+          busyLabel="Leaving…"
+          onCancel={() => {
+            openAfterLeave.current = null;
+            setLeavePrompt(false);
+          }}
+          onConfirm={() => {
+            backToLibrary();
+            const slug = openAfterLeave.current;
+            openAfterLeave.current = null;
+            if (slug !== null) {
+              void openRequested(slug);
+            }
+          }}>
+          <p>
+            {chatWorking
+              ? 'The chat agent is still editing this team, so your changes are held back until its turn ends.'
+              : invalid
+                ? 'This team has problems the save would refuse, so your latest changes are held back until they are fixed.'
+                : 'Your latest changes could not be saved.'}{' '}
+            Leaving now discards them.
+          </p>
+        </ConfirmDialog>
+      </DialogTakesBackContext.Provider>
+    </DialogTakesBackContext.Provider>
   );
 }
 

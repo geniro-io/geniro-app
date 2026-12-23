@@ -31,9 +31,7 @@ export function TeamValueLine({
         onReset === undefined ? 'min-h-[27px]' : 'pr-[9px]',
       )}>
       <ProjectDot color={color} />
-      <span className="min-w-0 truncate max-sm:whitespace-normal">
-        Team uses {children}
-      </span>
+      <span className="min-w-0 break-words">Team uses {children}</span>
       {onReset === undefined ? null : (
         <Button
           type="button"

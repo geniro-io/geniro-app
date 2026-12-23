@@ -22,23 +22,27 @@ export function backupsWords(
     : counted(rest.length + 1, 'backup', 'backups');
 }
 
-/** Which MCP servers a member gets. */
+/** Which MCP servers a member gets: how many, or which ones given `nameOf`, which names a Geniro server by its id. */
 export function toolsWords(
   member: Pick<
     TeamMember,
     'mcpDisabled' | 'mcpRegistryDisabled' | 'mcpAllowed'
   >,
+  nameOf?: (serverId: string) => string,
 ): string {
-  const off =
-    (member.mcpDisabled?.length ?? 0) +
-    (member.mcpRegistryDisabled?.length ?? 0);
+  const named = (servers: readonly string[]): string =>
+    nameOf === undefined ? String(servers.length) : servers.join(', ');
+  const off = [
+    ...(member.mcpDisabled ?? []),
+    ...(member.mcpRegistryDisabled ?? []).map((id) => nameOf?.(id) ?? id),
+  ];
   const loads =
     member.mcpAllowed === undefined
       ? null
       : member.mcpAllowed.length === 0
         ? 'None loaded'
-        : `Only ${member.mcpAllowed.length}`;
-  const parts = [loads, off === 0 ? null : `${off} off`].filter(
+        : `Only ${named(member.mcpAllowed)}`;
+  const parts = [loads, off.length === 0 ? null : `${named(off)} off`].filter(
     (part) => part !== null,
   );
   return parts.length === 0 ? 'All servers' : parts.join(' · ');
@@ -63,13 +67,15 @@ function parameterWords(id: string, value: string | undefined): string {
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${state}`;
 }
 
-/** What two versions of one member set differently past the CLI and the model, as each has it. */
+type ModelSettings = Omit<TeamAgentPoolMember, 'approval'>;
+
+/** What two versions of one member or backup set differently past the CLI and the model: each setting as the one and the other have it. */
 export function settingsApart(
-  one: TeamMember,
-  other: TeamMember,
+  one: ModelSettings,
+  other: ModelSettings,
   configProfiles: readonly ConfigProfile[],
-): [string, string] {
-  const words: ((member: TeamMember) => string)[] = [
+): [string, string][] {
+  const words: ((member: ModelSettings) => string)[] = [
     (member) =>
       member.effort === undefined
         ? 'Default effort'
@@ -81,7 +87,7 @@ export function settingsApart(
         ...Object.keys(other.modelParameters ?? {}),
       ]),
     ].map(
-      (id) => (member: TeamMember) =>
+      (id) => (member: ModelSettings) =>
         parameterWords(id, member.modelParameters?.[id]),
     ),
     (member) =>
@@ -93,9 +99,7 @@ export function settingsApart(
         ? 'Auto-compact off'
         : `Auto-compact ${member.autoCompactPercent}%`,
   ];
-  const apart = words.filter((word) => word(one) !== word(other));
-  return [
-    apart.map((word) => word(one)).join(' · '),
-    apart.map((word) => word(other)).join(' · '),
-  ];
+  return words
+    .map((word): [string, string] => [word(one), word(other)])
+    .filter(([was, now]) => was !== now);
 }

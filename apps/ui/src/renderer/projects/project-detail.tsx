@@ -32,7 +32,7 @@ import {
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
-  WIDE_PAGE_COLUMN,
+  PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
 import { Button } from '../components/ui/button';
@@ -733,7 +733,7 @@ export function ProjectDetail({
               ]
         }
         onBack={section === null ? onBack : closeSection}
-        column={WIDE_PAGE_COLUMN}
+        column={PEOPLE_PAGE_COLUMN}
         saveState={phoneSave}
         phoneSub=""
         actions={
@@ -803,7 +803,7 @@ export function ProjectDetail({
         className={cn(PAGE_BODY_SCROLL, 'outline-none')}>
         <div
           className={cn(
-            WIDE_PAGE_COLUMN,
+            PEOPLE_PAGE_COLUMN,
             'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
           )}>
           {banner}

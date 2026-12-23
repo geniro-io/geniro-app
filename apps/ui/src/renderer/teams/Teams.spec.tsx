@@ -1373,6 +1373,30 @@ describe('Teams — leaving the builder', () => {
     expect(pageOfEntry()).toEqual(expect.stringMatching(/^team:/));
   });
 
+  it('on a phone, Back over Remove member closes the question and keeps the member open', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    history.replaceState(null, '');
+    await openBuilder();
+    await edit();
+    await selectMember('Lead');
+    await pickMemberAction('Lead', 'Remove member');
+    await wait(50);
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await wait(50);
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      document.body.querySelector('[data-slot="member-sheet"]'),
+    ).not.toBeNull();
+  });
+
   it('on a phone, says inside a page of the member’s panel that the edit is not saved', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: true,

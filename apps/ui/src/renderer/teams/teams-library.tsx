@@ -10,7 +10,7 @@ import { DataState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
-  WIDE_PAGE_COLUMN,
+  PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { Button } from '../components/ui/button';
@@ -70,12 +70,12 @@ export function TeamsLibrary({
             {hasTeams ? <NewTeamButton onNew={onNew} iconOnPhone /> : null}
           </>
         }
-        column={WIDE_PAGE_COLUMN}
+        column={PEOPLE_PAGE_COLUMN}
       />
       <div className={PAGE_BODY_SCROLL}>
         <div
           className={cn(
-            WIDE_PAGE_COLUMN,
+            PEOPLE_PAGE_COLUMN,
             'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:pt-[16px]',
           )}>
           {error && summaries !== null ? <ErrorText>{error}</ErrorText> : null}

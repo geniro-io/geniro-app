@@ -381,6 +381,13 @@ function toolsOf(
   ];
 }
 
+export function sameTools(
+  one: Parameters<typeof toolsOf>[0],
+  other: Parameters<typeof toolsOf>[0],
+): boolean {
+  return JSON.stringify(toolsOf(one)) === JSON.stringify(toolsOf(other));
+}
+
 function runsOnOf(member: TeamAgentPoolMember | TeamMember): unknown {
   return [
     member.agent,
@@ -395,17 +402,23 @@ function runsOnOf(member: TeamAgentPoolMember | TeamMember): unknown {
   ];
 }
 
+function backupOf(entry: TeamAgentPoolMember): unknown {
+  return [runsOnOf(entry), entry.approval ?? null, toolsOf(entry)];
+}
+
+export function backupsDiffer(
+  one: TeamAgentPoolMember,
+  other: TeamAgentPoolMember,
+): boolean {
+  return JSON.stringify(backupOf(one)) !== JSON.stringify(backupOf(other));
+}
+
 const PART_VALUE: Record<
   Exclude<MemberPart, 'instructions'>,
   (member: TeamMember) => unknown
 > = {
   model: runsOnOf,
-  backups: (member) =>
-    (member.pool ?? []).map((entry) => [
-      runsOnOf(entry),
-      entry.approval ?? null,
-      toolsOf(entry),
-    ]),
+  backups: (member) => (member.pool ?? []).map(backupOf),
   approvals: (member) => member.approval,
   tools: toolsOf,
 };

@@ -10,7 +10,7 @@ import { DataState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
-  WIDE_PAGE_COLUMN,
+  PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
@@ -81,12 +81,12 @@ export function ProjectsLibrary({
             </Button>
           )
         }
-        column={WIDE_PAGE_COLUMN}
+        column={PEOPLE_PAGE_COLUMN}
       />
       <div className={PAGE_BODY_SCROLL}>
         <div
           className={cn(
-            WIDE_PAGE_COLUMN,
+            PEOPLE_PAGE_COLUMN,
             'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:pt-[16px]',
           )}>
           {banner}

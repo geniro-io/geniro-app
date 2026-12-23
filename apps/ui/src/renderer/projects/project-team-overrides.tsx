@@ -648,6 +648,7 @@ export function ProjectTeamOverrides({
           agentsApi={apis.agents}
           identities={identities}
           configProfiles={profileSources.configProfiles}
+          servers={registryState.servers}
           onEdit={overlayState.edit}
         />
       )}

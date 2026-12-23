@@ -4,7 +4,7 @@ import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
-  WIDE_PAGE_COLUMN,
+  PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
 import { cn } from '../components/ui/utils';
 import { useSectionFocus } from '../components/use-section-focus';
@@ -76,7 +76,7 @@ export function TeamPage({
             )
           }
           actions={headerActions}
-          column={WIDE_PAGE_COLUMN}
+          column={PEOPLE_PAGE_COLUMN}
           onBack={inSection ? onCloseSection : onBack}
           phoneSub=""
         />
@@ -89,7 +89,7 @@ export function TeamPage({
           <div
             className={cn(
               'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
-              WIDE_PAGE_COLUMN,
+              PEOPLE_PAGE_COLUMN,
             )}>
             {banner}
             {children}
@@ -118,7 +118,7 @@ export function TeamOpening({
       <PageHeader
         parents={['Teams']}
         title={title}
-        column={WIDE_PAGE_COLUMN}
+        column={PEOPLE_PAGE_COLUMN}
         onBack={onBack}
         phoneSub=""
       />

@@ -24,9 +24,10 @@ export function PersonGrid({
 }
 
 /**
- * One person: the face, the name over the job, and under them (at the right on
- * a phone) `foot`, what they run on. The whole card opens them; a control in
- * the foot keeps its own press.
+ * One person: the face, the name over the job, and under them `foot`, what
+ * they run on. On a phone the foot stands at the right, or on a line of its own
+ * under the job where the whole name leaves it no room. The whole card opens
+ * them; a control in the foot keeps its own press.
  */
 export function PersonCard({
   label,
@@ -69,19 +70,19 @@ export function PersonCard({
         'min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:min-h-[60px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
         selected && 'bg-accent is-hover:bg-accent',
       )}
-      contentClassName="gap-[14px] max-sm:flex-row max-sm:items-center max-sm:gap-[12px]">
-      <span className="flex min-w-0 items-center gap-[12px] max-sm:min-w-[136px] max-sm:flex-1">
-        <span className="flex shrink-0">{avatar(narrow ? 40 : 44)}</span>
-        <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+      contentClassName="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-[12px] gap-y-[14px] max-sm:flex max-sm:flex-row max-sm:gap-[12px]">
+      <span className="flex shrink-0">{avatar(narrow ? 40 : 44)}</span>
+      <span className="contents max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:flex-wrap max-sm:items-center max-sm:gap-x-[12px] max-sm:gap-y-[3px]">
+        <span className="flex min-w-0 flex-col gap-[3px] max-sm:flex-auto">
           <span
             title={name}
-            className="truncate text-[14px] leading-[20px] font-semibold max-sm:text-[15px] max-sm:font-medium">
+            className="truncate text-[14px] leading-[20px] font-semibold max-sm:text-[15px] max-sm:leading-[1.45] max-sm:font-medium">
             {name}
           </span>
           {job || mark ? (
             <span
               title={jobTitle}
-              className="flex min-w-0 text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px]">
+              className="flex min-w-0 text-[12px] leading-[17px] text-muted-foreground max-sm:w-0 max-sm:min-w-full max-sm:text-[13px] max-sm:leading-[1.45]">
               <span className="truncate">{job}</span>
               {mark ? (
                 <span className="shrink-0 whitespace-pre">{mark}</span>
@@ -89,11 +90,11 @@ export function PersonCard({
             </span>
           ) : null}
         </span>
-      </span>
-      <span
-        data-slot="person-foot"
-        className="flex h-[17px] min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground max-sm:h-auto max-sm:max-w-[150px] max-sm:shrink max-sm:text-[14px]">
-        {foot}
+        <span
+          data-slot="person-foot"
+          className="col-span-2 flex h-[17px] min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground max-sm:h-auto max-sm:text-[14px]">
+          {foot}
+        </span>
       </span>
       <ChevronRight
         aria-hidden="true"

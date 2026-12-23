@@ -503,11 +503,17 @@ describe('ProjectTeamOverrides — comparing with the team', () => {
 
   async function openCompare(
     overlay: Record<string, unknown> = OVERLAY,
+    qa: Record<string, unknown> = {},
   ): Promise<void> {
     teamsApi.getTeam.mockResolvedValue({
       slug: 'crew',
       hash: 'team-1',
-      team: CREW,
+      team: {
+        ...CREW,
+        members: CREW.members.map((member) =>
+          member.id === 'qa' ? { ...member, ...qa } : member,
+        ),
+      },
     });
     teamsApi.getTeamOverlay.mockResolvedValue(overlayWire(overlay));
     container = document.createElement('div');
@@ -571,6 +577,67 @@ describe('ProjectTeamOverrides — comparing with the team', () => {
     ).toBeNull();
     expect(rows()).toHaveLength(1);
     expect(button('Reset all to team')).toBeUndefined();
+  });
+
+  const changesOf = (row: number): string[] =>
+    [...rows()[row]!.querySelectorAll('[aria-label="becomes"]')].map(
+      (arrow) =>
+        `${arrow.previousElementSibling!.textContent} → ${arrow.nextElementSibling!.textContent}`,
+    );
+
+  it('names every setting a reset drops, on another CLI and model too', async () => {
+    await openCompare({
+      members: {
+        lead: {
+          settings: {
+            agent: 'codex',
+            model: 'gpt-6',
+            effort: 'high',
+            contextWindow: '1M',
+            configDir: '/home/me/.codex-work',
+            autoCompactPercent: 70,
+            modelParameters: { fastMode: 'true' },
+          },
+        },
+      },
+    });
+
+    expect(rows()).toHaveLength(1);
+    expect(changesOf(0)).toEqual([
+      'claude · opus → codex · gpt-6',
+      'Default effort → High',
+      'Default window → 1M',
+      'Default fast mode → Fast mode on',
+      'Default profile → .codex-work',
+      'Auto-compact off → Auto-compact 70%',
+    ]);
+  });
+
+  it('names what a backup on the same account runs otherwise', async () => {
+    await openCompare({
+      members: {
+        lead: {
+          pool: [
+            { agent: 'claude', model: 'sonnet', approval: 'acceptEdits' },
+            { agent: 'codex' },
+          ],
+        },
+      },
+    });
+
+    expect(changesOf(0)).toEqual([
+      'Default model → sonnet',
+      'Member’s approvals → Accept edits',
+    ]);
+  });
+
+  it('names the servers that differ when as many are off on both sides', async () => {
+    await openCompare(
+      { members: { qa: { mcpDisabled: ['linear'] } } },
+      { mcpDisabled: ['codegraph'] },
+    );
+
+    expect(changesOf(0)).toEqual(['codegraph off → linear off']);
   });
 
   it('resets one person’s settings and leaves the others, and every text written for the project', async () => {

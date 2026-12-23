@@ -797,6 +797,19 @@ describe('Projects page', () => {
     expect(pageOfEntry()).toBeUndefined();
   });
 
+  it('on a phone, Back over a project’s own dialog closes the dialog and stays on the project', async () => {
+    onAPhone();
+    await mountOpen();
+    await pressMore('Delete project');
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await settle();
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(buttonNamed('More project actions')).not.toBeNull();
+  });
+
   it('asks what happens to the project’s documents, moves them to Global by default and sends the choice', async () => {
     knowledgeApi.knowledgeCounts.mockResolvedValue({
       places: [{ place: 'project:p1', active: 2, waiting: 1, documents: 3 }],

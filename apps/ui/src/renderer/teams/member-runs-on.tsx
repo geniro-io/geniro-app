@@ -114,12 +114,12 @@ export function MemberRunsOn({
     scope?.difference.resettable.includes(part)
       ? { onReset: () => scope.onReset(part) }
       : {};
-  const [teamSettings] =
-    scope === null ||
-    scope.teamMember.agent !== member.agent ||
-    scope.teamMember.model !== member.model
-      ? ['']
-      : settingsApart(scope.teamMember, member, sources.configProfiles);
+  const teamSettings =
+    scope === null
+      ? []
+      : settingsApart(scope.teamMember, member, sources.configProfiles).map(
+          ([team]) => team,
+        );
   const valueOf = (part: MemberPart, words: string): React.ReactNode =>
     changed(part) ? (
       <>
@@ -166,7 +166,7 @@ export function MemberRunsOn({
               runsOn={scope.teamMember}
               withAgent
             />
-            {teamSettings === '' ? null : ` · ${teamSettings}`}
+            {teamSettings.map((words) => ` · ${words}`).join('')}
           </TeamValueLine>
         ) : null}
       </div>

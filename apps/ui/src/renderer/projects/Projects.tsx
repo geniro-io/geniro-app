@@ -8,8 +8,9 @@ import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
-  WIDE_PAGE_COLUMN,
+  PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
+import { DialogTakesBackContext } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -243,153 +244,155 @@ export function Projects({
     ) : null;
 
   return (
-    <div className="h-full min-h-0">
-      {openId === null ? (
-        <ProjectsLibrary
-          projects={projects}
-          banner={banner}
-          error={listed.error}
-          onRetry={listed.reload}
-          teams={sources.teams}
-          queues={queues}
-          onOpen={(projectId) => {
-            setDetailsOnOpen(false);
-            setStartSection(null);
-            setOpenId(projectId);
-          }}
-          onNew={() => setCreating(true)}
-          onBack={narrow ? onBackToMore : undefined}
-          renderMenu={(project) => (
-            <ProjectMoreMenu
-              project={project}
-              label={`Actions for ${project.name}`}
-              className="rounded-control"
-              onDetails={() => {
-                setDetailsOnOpen(true);
-                setStartSection(null);
-                setOpenId(project.id);
-              }}
-              onDelete={() => setDeleteTarget(project)}
-              onError={setActionError}
-            />
-          )}
-          footer={
-            projects === null || projects.length === 0 ? null : (
-              <UnboundRunConfigs
-                configs={sources.runConfigs}
-                projects={projects}
-                onMove={(configId, projectId) =>
-                  writeConfigs((current) =>
-                    current.map((config) =>
-                      config.id === configId
-                        ? { ...config, projectId }
-                        : config,
-                    ),
-                  )
-                }
-                onDelete={(configId) =>
-                  writeConfigs((current) =>
-                    current.filter((config) => config.id !== configId),
-                  )
-                }
+    <DialogTakesBackContext.Provider value={narrow}>
+      <div className="h-full min-h-0">
+        {openId === null ? (
+          <ProjectsLibrary
+            projects={projects}
+            banner={banner}
+            error={listed.error}
+            onRetry={listed.reload}
+            teams={sources.teams}
+            queues={queues}
+            onOpen={(projectId) => {
+              setDetailsOnOpen(false);
+              setStartSection(null);
+              setOpenId(projectId);
+            }}
+            onNew={() => setCreating(true)}
+            onBack={narrow ? onBackToMore : undefined}
+            renderMenu={(project) => (
+              <ProjectMoreMenu
+                project={project}
+                label={`Actions for ${project.name}`}
+                className="rounded-control"
+                onDetails={() => {
+                  setDetailsOnOpen(true);
+                  setStartSection(null);
+                  setOpenId(project.id);
+                }}
+                onDelete={() => setDeleteTarget(project)}
+                onError={setActionError}
               />
-            )
-          }
-        />
-      ) : (
-        <ProjectPageSlotsContext.Provider value={slots}>
-          <div className="flex h-full min-h-0">
-            <div className="flex min-w-0 flex-1 flex-col">
-              {projects === null || shown === null ? (
-                <>
-                  <PageHeader
-                    title={projects === null ? 'Loading…' : 'Not found'}
-                    parents={['Projects']}
-                    onBack={back}
-                    column={WIDE_PAGE_COLUMN}
-                  />
-                  <div data-slot="project-page" className={PAGE_BODY_SCROLL}>
-                    <div
-                      className={cn(
-                        WIDE_PAGE_COLUMN,
-                        'flex flex-col gap-[20px] pt-[12px] pb-[64px]',
-                      )}>
-                      {banner}
-                      {projects === null ? (
-                        listed.error === null ? (
-                          <LoadingState>Loading projects…</LoadingState>
-                        ) : (
-                          <LoadFailed
-                            what="projects"
-                            message={listed.error}
-                            onRetry={listed.reload}
-                          />
-                        )
-                      ) : (
-                        <EmptyState>This project no longer exists</EmptyState>
-                      )}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <ProjectDetail
-                  key={shown.id}
-                  project={shown}
+            )}
+            footer={
+              projects === null || projects.length === 0 ? null : (
+                <UnboundRunConfigs
+                  configs={sources.runConfigs}
                   projects={projects}
-                  apis={apis}
-                  client={client}
-                  sources={sources}
-                  banner={banner}
-                  onChanged={listed.reload}
-                  onTextsSaved={listed.adopt}
-                  onError={setActionError}
-                  onOpenBoard={onOpenBoard}
-                  onOpenTeam={onOpenTeam}
-                  onOpenKnowledge={onOpenKnowledge}
-                  onOpenThread={onOpenThread}
-                  onBack={back}
-                  startWithDetails={detailsOnOpen}
-                  startSection={startSection}
-                  onRequestDelete={setDeleteTarget}
+                  onMove={(configId, projectId) =>
+                    writeConfigs((current) =>
+                      current.map((config) =>
+                        config.id === configId
+                          ? { ...config, projectId }
+                          : config,
+                      ),
+                    )
+                  }
+                  onDelete={(configId) =>
+                    writeConfigs((current) =>
+                      current.filter((config) => config.id !== configId),
+                    )
+                  }
                 />
-              )}
+              )
+            }
+          />
+        ) : (
+          <ProjectPageSlotsContext.Provider value={slots}>
+            <div className="flex h-full min-h-0">
+              <div className="flex min-w-0 flex-1 flex-col">
+                {projects === null || shown === null ? (
+                  <>
+                    <PageHeader
+                      title={projects === null ? 'Loading…' : 'Not found'}
+                      parents={['Projects']}
+                      onBack={back}
+                      column={PEOPLE_PAGE_COLUMN}
+                    />
+                    <div data-slot="project-page" className={PAGE_BODY_SCROLL}>
+                      <div
+                        className={cn(
+                          PEOPLE_PAGE_COLUMN,
+                          'flex flex-col gap-[20px] pt-[12px] pb-[64px]',
+                        )}>
+                        {banner}
+                        {projects === null ? (
+                          listed.error === null ? (
+                            <LoadingState>Loading projects…</LoadingState>
+                          ) : (
+                            <LoadFailed
+                              what="projects"
+                              message={listed.error}
+                              onRetry={listed.reload}
+                            />
+                          )
+                        ) : (
+                          <EmptyState>This project no longer exists</EmptyState>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <ProjectDetail
+                    key={shown.id}
+                    project={shown}
+                    projects={projects}
+                    apis={apis}
+                    client={client}
+                    sources={sources}
+                    banner={banner}
+                    onChanged={listed.reload}
+                    onTextsSaved={listed.adopt}
+                    onError={setActionError}
+                    onOpenBoard={onOpenBoard}
+                    onOpenTeam={onOpenTeam}
+                    onOpenKnowledge={onOpenKnowledge}
+                    onOpenThread={onOpenThread}
+                    onBack={back}
+                    startWithDetails={detailsOnOpen}
+                    startSection={startSection}
+                    onRequestDelete={setDeleteTarget}
+                  />
+                )}
+              </div>
+              <div
+                ref={setSheetSlot}
+                data-slot="project-page-sheet"
+                className="contents"
+              />
             </div>
-            <div
-              ref={setSheetSlot}
-              data-slot="project-page-sheet"
-              className="contents"
-            />
-          </div>
-        </ProjectPageSlotsContext.Provider>
-      )}
+          </ProjectPageSlotsContext.Provider>
+        )}
 
-      <ProjectDeleteDialog
-        project={deleteTarget}
-        apis={apis}
-        sources={sources}
-        onClose={() => setDeleteTarget(null)}
-        onDeleted={(projectId) => {
-          setDeleteTarget(null);
-          deleted(projectId);
-        }}
-        onError={setActionError}
-      />
+        <ProjectDeleteDialog
+          project={deleteTarget}
+          apis={apis}
+          sources={sources}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(projectId) => {
+            setDeleteTarget(null);
+            deleted(projectId);
+          }}
+          onError={setActionError}
+        />
 
-      <NewProjectDialog
-        open={creating}
-        teams={sources.teams}
-        cliDetections={sources.cliDetections}
-        agentsApi={apis?.agents ?? null}
-        capabilitiesApi={apis?.capabilities ?? null}
-        recentConfigDirs={sources.recentConfigDirs}
-        configProfiles={sources.configProfiles}
-        preset={practicePreset}
-        onClose={() => setCreating(false)}
-        onCreate={(input, fromPreset) => {
-          setCreating(false);
-          void create(input, fromPreset ? practicePreset : null);
-        }}
-      />
-    </div>
+        <NewProjectDialog
+          open={creating}
+          teams={sources.teams}
+          cliDetections={sources.cliDetections}
+          agentsApi={apis?.agents ?? null}
+          capabilitiesApi={apis?.capabilities ?? null}
+          recentConfigDirs={sources.recentConfigDirs}
+          configProfiles={sources.configProfiles}
+          preset={practicePreset}
+          onClose={() => setCreating(false)}
+          onCreate={(input, fromPreset) => {
+            setCreating(false);
+            void create(input, fromPreset ? practicePreset : null);
+          }}
+        />
+      </div>
+    </DialogTakesBackContext.Provider>
   );
 }

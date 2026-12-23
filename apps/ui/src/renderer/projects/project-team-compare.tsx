@@ -1,11 +1,11 @@
 import { ArrowRight, RotateCcw } from 'lucide-react';
-import { Fragment } from 'react';
 
 import type { ConfigProfile, ProfileColor } from '../../shared/contracts';
 import { agentShortName } from '../agent-identity';
 import type {
   AgentIdentityCapability,
   AgentKind,
+  McpRegistryServer,
   Team,
   TeamAgentPoolMember,
   TeamOverlay,
@@ -27,15 +27,16 @@ import { personOf } from '../teams/member-person';
 import { memberLabels } from '../teams/member-pick';
 import {
   approvalWords,
-  backupsWords,
   settingsApart,
   toolsWords,
 } from '../teams/member-words';
 import { ProjectDot } from '../teams/project-mark';
 import {
+  backupsDiffer,
   blocksWithText,
   cliDefaultsOf,
   memberDifference,
+  sameTools,
   withAllTeamSettings,
   withoutCliDefaults,
   withTeamSettings,
@@ -49,11 +50,11 @@ function Line({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <span className="flex min-w-0 items-center gap-[6px]">
-      <span className="w-[72px] shrink-0 text-muted-foreground max-sm:w-[62px] max-sm:self-start">
+    <span className="flex min-w-0 gap-[6px]">
+      <span className="w-[72px] shrink-0 text-muted-foreground max-sm:w-[62px]">
         {label}
       </span>
-      {children}
+      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">{children}</span>
     </span>
   );
 }
@@ -66,15 +67,13 @@ function Change({
   to: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-[6px] max-sm:flex-wrap max-sm:gap-y-0">
-      <s className="min-w-0 truncate text-hint max-sm:whitespace-normal">
-        {from}
-      </s>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-[6px]">
+      <s className="min-w-0 break-words text-hint">{from}</s>
       <ArrowRight
         aria-label="becomes"
         className="size-[14px] shrink-0 text-hint"
       />
-      <span className="min-w-0 truncate max-sm:whitespace-normal">{to}</span>
+      <span className="min-w-0 break-words">{to}</span>
     </span>
   );
 }
@@ -92,6 +91,132 @@ function accountsOf(
             : configDirName(entry.configDir, configProfiles),
         )
         .join(', ');
+}
+
+type RunsOn = Omit<TeamAgentPoolMember, 'approval'>;
+
+/** The CLI, the model and every setting under it that differ, each from the team's to the project's. */
+function ModelChanges({
+  team,
+  project,
+  agentsApi,
+  configProfiles,
+}: {
+  team: RunsOn;
+  project: RunsOn;
+  agentsApi: DaemonApis['agents'] | null;
+  configProfiles: readonly ConfigProfile[];
+}): React.JSX.Element {
+  const otherCli = team.agent !== project.agent;
+  return (
+    <>
+      {otherCli || team.model !== project.model ? (
+        <Change
+          from={
+            <MemberModelName
+              agentsApi={agentsApi}
+              runsOn={team}
+              withAgent={otherCli}
+            />
+          }
+          to={
+            <MemberModelName
+              agentsApi={agentsApi}
+              runsOn={project}
+              withAgent={otherCli}
+            />
+          }
+        />
+      ) : null}
+      {settingsApart(team, project, configProfiles).map(([was, now]) => (
+        <Change key={`${was} ${now}`} from={was} to={now} />
+      ))}
+    </>
+  );
+}
+
+/** Each of the project's backups beside the team's one on the same account, where the two differ. */
+function changedBackups(
+  team: readonly TeamAgentPoolMember[],
+  project: readonly TeamAgentPoolMember[],
+): {
+  index: number;
+  team: TeamAgentPoolMember;
+  project: TeamAgentPoolMember;
+}[] {
+  const left = [...team];
+  return project.flatMap((backup, index) => {
+    const sameAccount = left.filter(
+      (entry) => entry.configDir === backup.configDir,
+    );
+    const match =
+      sameAccount.find((entry) => entry.agent === backup.agent) ??
+      sameAccount[0];
+    if (match === undefined) {
+      return [];
+    }
+    left.splice(left.indexOf(match), 1);
+    return backupsDiffer(match, backup)
+      ? [{ index, team: match, project: backup }]
+      : [];
+  });
+}
+
+const backupApproval = (backup: TeamAgentPoolMember): string =>
+  backup.approval === undefined
+    ? 'Member’s approvals'
+    : approvalWords(backup.approval);
+
+/** What the project changed about a member's backups: the accounts, then whatever a kept account runs otherwise. */
+function BackupChanges({
+  team,
+  project,
+  agentsApi,
+  configProfiles,
+  serverName,
+}: {
+  team: readonly TeamAgentPoolMember[];
+  project: readonly TeamAgentPoolMember[];
+  agentsApi: DaemonApis['agents'] | null;
+  configProfiles: readonly ConfigProfile[];
+  serverName: (id: string) => string;
+}): React.JSX.Element {
+  const accounts = [team, project].map((pool) =>
+    accountsOf(pool, configProfiles),
+  );
+  const changed = changedBackups(team, project);
+  return (
+    <>
+      {accounts[0] === accounts[1] ? (
+        changed.length > 0 ? null : (
+          <Line label="Backups">In another order</Line>
+        )
+      ) : (
+        <Line label="Backups">
+          <Change from={accounts[0]} to={accounts[1]} />
+        </Line>
+      )}
+      {changed.map(({ index, team: was, project: now }) => (
+        <Line key={index} label={`Backup ${index + 1}`}>
+          <ModelChanges
+            team={was}
+            project={now}
+            agentsApi={agentsApi}
+            configProfiles={configProfiles}
+          />
+          {was.approval === now.approval ? null : (
+            <Change from={backupApproval(was)} to={backupApproval(now)} />
+          )}
+          {sameTools(was, now) ? null : (
+            <Change
+              from={toolsWords(was, serverName)}
+              to={toolsWords(now, serverName)}
+            />
+          )}
+        </Line>
+      ))}
+    </>
+  );
 }
 
 function CompareRow({
@@ -167,15 +292,11 @@ function CliDefaultWords({
     <>
       {words.length === 0 ? null : (
         <Line label="Model">
-          <span className="min-w-0 truncate">{words.join(' · ')}</span>
+          <span className="min-w-0 break-words">{words.join(' · ')}</span>
         </Line>
       )}
       {values.approval === undefined ? null : (
-        <Line label="Approvals">
-          <span className="min-w-0 truncate">
-            {approvalWords(values.approval)}
-          </span>
-        </Line>
+        <Line label="Approvals">{approvalWords(values.approval)}</Line>
       )}
     </>
   );
@@ -197,6 +318,7 @@ export function ProjectTeamCompare({
   agentsApi,
   identities,
   configProfiles,
+  servers,
   onEdit,
 }: {
   open: boolean;
@@ -208,6 +330,8 @@ export function ProjectTeamCompare({
   agentsApi: DaemonApis['agents'] | null;
   identities: readonly AgentIdentityCapability[];
   configProfiles: readonly ConfigProfile[];
+  /** Geniro's own MCP servers, whose switches are stored by id. */
+  servers: readonly Pick<McpRegistryServer, 'id' | 'name'>[];
   onEdit: (change: (current: TeamOverlay) => TeamOverlay) => void;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
@@ -220,6 +344,8 @@ export function ProjectTeamCompare({
     defaults.length > 0 || rows.some((row) => row.resettable.length > 0);
   const title = `${projectName} compared with ${team.name}`;
   const ownBlocks = blocksWithText(overlay).length;
+  const serverName = (id: string): string =>
+    servers.find((server) => server.id === id)?.name ?? id;
 
   const list =
     rows.length === 0 && defaults.length === 0 && ownBlocks === 0 ? (
@@ -254,14 +380,6 @@ export function ProjectTeamCompare({
           ({ member, team: teamSide, project, resettable, instructions }) => {
             const label = labels.get(member.id) ?? member.id;
             const { name } = personOf(label, member.role, false);
-            const sameModel =
-              teamSide.agent === project.agent &&
-              teamSide.model === project.model;
-            const [teamSettings, ownSettings] = settingsApart(
-              teamSide,
-              project,
-              configProfiles,
-            );
             return (
               <CompareRow
                 key={member.id}
@@ -286,63 +404,44 @@ export function ProjectTeamCompare({
                           ),
                       }
                 }>
-                {resettable.map((part) => (
-                  <Fragment key={part}>
-                    {part === 'model' ? (
-                      <Line label="Model">
-                        <Change
-                          from={
-                            sameModel ? (
-                              teamSettings
-                            ) : (
-                              <MemberModelName
-                                agentsApi={agentsApi}
-                                runsOn={teamSide}
-                              />
-                            )
-                          }
-                          to={
-                            sameModel ? (
-                              ownSettings
-                            ) : (
-                              <MemberModelName
-                                agentsApi={agentsApi}
-                                runsOn={project}
-                              />
-                            )
-                          }
-                        />
-                      </Line>
-                    ) : part === 'backups' ? (
-                      <Line label="Backups">
-                        <span
-                          className="min-w-0 truncate max-sm:whitespace-normal"
-                          title={`The team: ${backupsWords(teamSide.pool)}`}>
-                          {accountsOf(project.pool, configProfiles)}
-                        </span>
-                      </Line>
-                    ) : part === 'approvals' ? (
-                      <Line label="Approvals">
-                        <Change
-                          from={approvalWords(teamSide.approval)}
-                          to={approvalWords(project.approval)}
-                        />
-                      </Line>
-                    ) : (
-                      <Line label="Tools">
-                        <Change
-                          from={toolsWords(teamSide)}
-                          to={toolsWords(project)}
-                        />
-                      </Line>
-                    )}
-                  </Fragment>
-                ))}
+                {resettable.map((part) =>
+                  part === 'model' ? (
+                    <Line key={part} label="Model">
+                      <ModelChanges
+                        team={teamSide}
+                        project={project}
+                        agentsApi={agentsApi}
+                        configProfiles={configProfiles}
+                      />
+                    </Line>
+                  ) : part === 'backups' ? (
+                    <BackupChanges
+                      key={part}
+                      team={teamSide.pool ?? []}
+                      project={project.pool ?? []}
+                      agentsApi={agentsApi}
+                      configProfiles={configProfiles}
+                      serverName={serverName}
+                    />
+                  ) : part === 'approvals' ? (
+                    <Line key={part} label="Approvals">
+                      <Change
+                        from={approvalWords(teamSide.approval)}
+                        to={approvalWords(project.approval)}
+                      />
+                    </Line>
+                  ) : (
+                    <Line key={part} label="Tools">
+                      <Change
+                        from={toolsWords(teamSide, serverName)}
+                        to={toolsWords(project, serverName)}
+                      />
+                    </Line>
+                  ),
+                )}
                 {instructions ? (
                   <Line label="Texts">
-                    <span className="min-w-0 truncate">
-                      {`Instructions only in ${projectName}`}
-                    </span>
+                    {`Instructions only in ${projectName}`}
                   </Line>
                 ) : null}
               </CompareRow>

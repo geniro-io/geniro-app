@@ -13370,8 +13370,10 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     it('keeps an earlier result, page included, in the next pool member’s history when the report its callee was woken with quotes it', async () => {
-      const { claude, cursor, callBroker, run, eng, res } =
+      const { claude, cursor, callBroker, sessions, run, eng, res } =
         await engineerDelegating(true);
+      // The researcher's own process must outlive its answer on a small machine too.
+      sessions.setLimit(4);
       callBroker.notePublishedArtifact(run.id, 'call-2', FIRST_PAGE);
       completeTurn(eng, 'Research is still running.');
       await drain();

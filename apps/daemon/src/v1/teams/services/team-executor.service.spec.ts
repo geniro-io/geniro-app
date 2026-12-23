@@ -26457,6 +26457,60 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     await drain();
   });
 
+  it('still lists the conversation of a member removed from the run’s team, by its name', async () => {
+    const { service, claude, callBroker, runDao } = setup();
+    const roster = (ids: string[]) =>
+      teamOf(
+        ids.map((id) =>
+          member(id, {
+            name: id[0]!.toUpperCase() + id.slice(1),
+            instructions: 'You work.',
+          }),
+        ),
+        { name: 'calls' },
+      );
+    const run = await service.startRun({
+      slug: 'calls',
+      team: roster(['orch', 'helper', 'writer']),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const envelope = callBroker.callAgent(run.id, 'orch', {
+      title: 'work',
+      agent: 'Helper',
+      message: 'summarize',
+    });
+    await drain();
+    claude.starts[1]!.emit({ type: 'session', sessionId: 'sess-helper' });
+    completeTurn(claude.starts[1]!, 'summary text');
+    await drain();
+    await envelope;
+
+    await service.changeRunTeam(
+      run.id,
+      roster(['orch', 'helper', 'writer']),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      ['helper'],
+    );
+
+    const listed = () => callBroker.listThreads(run.id, 'orch', 'Helper');
+    const found = {
+      status: 'ok',
+      result: { threads: [{ agent: 'helper', thread: 'call-1' }] },
+    };
+    expect(listed()).toMatchObject(found);
+
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await service.sendMessage(run.id, 'go on');
+    await drain();
+
+    expect(listed()).toMatchObject(found);
+    completeTurn(claude.starts.at(-1)!, 'done');
+    await drain();
+  });
+
   it('keeps a callee thread’s own window when a turn it ran on its own reports a delegate’s', async () => {
     // The thread listing and the cold-resume refusal read this window: a
     // delegate's smaller one would show the thread fuller than it is.

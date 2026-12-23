@@ -85,6 +85,8 @@ interface Deferred {
 
 function harness(options?: {
   calleesOf?: Map<string, TeamMember[]>;
+  /** Every member the run's team has held; default: none told. */
+  members?: TeamMember[];
   cancelled?: boolean;
   /** 'defer' keeps every launch pending until resolved by the test. */
   launch?: 'instant' | 'defer' | 'throw';
@@ -174,6 +176,7 @@ function harness(options?: {
   const mode = options?.launch ?? 'instant';
   const capability: RunCallCapability = {
     calleesOf: options?.calleesOf ?? new Map([['orch', [HELPER, WRITER]]]),
+    ...(options?.members === undefined ? {} : { members: options.members }),
     ...(options?.cwd !== undefined ? { cwd: options.cwd } : {}),
     launchCalleeTurn: (
       callee,
@@ -9244,6 +9247,33 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     expect(agentsListed()).toEqual(['helper', 'writer']);
     expect(agentsListed('writer')).toEqual(['writer']);
     expect(agentsListed('Helper')).toEqual(['helper']);
+  });
+
+  it('finds the conversation of a member that left the team, by its name and by its id', async () => {
+    const calleesOf = new Map([['orch', [HELPER, WRITER]]]);
+    const { broker } = harness({
+      calleesOf,
+      members: [HELPER, WRITER],
+      instantOutcome: warmLarge,
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    calleesOf.set('orch', [WRITER]);
+
+    for (const agent of ['Helper', 'helper']) {
+      expect(broker.listThreads('run-1', 'orch', agent)).toMatchObject({
+        status: 'ok',
+        result: { threads: [{ agent: 'helper', thread: 'call-1' }] },
+      });
+    }
+    expect(broker.listThreads('run-1', 'orch', 'nobody')).toEqual({
+      status: 'error',
+      error:
+        "UNKNOWN_AGENT: 'nobody' names no member you can call or have a conversation with — name one of: writer (writer), Helper (helper); or call list_agent_threads() for every conversation",
+    });
   });
 
   it('refuses to continue a cold, over-half-full conversation, and lists it as refused', async () => {

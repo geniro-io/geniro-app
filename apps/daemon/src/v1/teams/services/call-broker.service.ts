@@ -2274,15 +2274,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (!state) {
       return RUN_NOT_ACTIVE;
     }
-    const callees = state.capability.calleesOf.get(callerNodeOf(caller)) ?? [];
-    const only = agent === undefined ? null : resolveCallee(callees, agent);
-    if (agent !== undefined && only === null) {
-      const callable = callees.map((c) => c.name).join(', ') || 'none';
-      return {
-        status: 'error',
-        error: `UNKNOWN_AGENT: '${agent}' is not a member of this team you can call (callable: ${callable}); call list_agent_threads() for every conversation`,
-      };
-    }
     const now = Date.now();
     const byConversation = new Map<
       string,
@@ -2315,6 +2306,29 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       if (call.owner === caller) {
         entry(call.conversationId, call.calleeId).running.push(callId);
       }
+    }
+    // A member this caller talked to stays nameable after it leaves the team.
+    const callees = state.capability.calleesOf.get(callerNodeOf(caller)) ?? [];
+    const talkedTo = new Set(
+      [...byConversation.values()].map((found) => found.calleeId),
+    );
+    const left = (state.capability.members ?? []).filter(
+      (member) =>
+        talkedTo.has(member.id) &&
+        !callees.some((callee) => callee.id === member.id),
+    );
+    const only =
+      agent === undefined
+        ? null
+        : (resolveCallee(callees, agent) ?? resolveCallee(left, agent));
+    if (agent !== undefined && only === null) {
+      const nameable = [...callees, ...left]
+        .map((member) => `${member.name} (${member.id})`)
+        .join(', ');
+      return {
+        status: 'error',
+        error: `UNKNOWN_AGENT: '${agent}' names no member you can call or have a conversation with — name one of: ${nameable || 'none'}; or call list_agent_threads() for every conversation`,
+      };
     }
     const threads = [...byConversation.values()]
       .filter((found) => only === null || found.calleeId === only.id)

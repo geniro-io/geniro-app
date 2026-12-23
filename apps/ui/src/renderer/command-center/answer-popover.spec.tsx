@@ -245,12 +245,22 @@ describe('AnswerPopover — the keyboard a tap on its field raises', () => {
     expect(focus).not.toHaveBeenCalled();
   });
 
-  it('brings the field over the buttons in the frame its box shrinks, and leaves it there', () => {
-    setWidth(390);
+  /** jsdom lays nothing out: the box, its buttons, the question and the field are stated down the scrolled card. */
+  function layOutField({
+    fieldTop,
+    fieldHeight,
+    questionTop = 0,
+  }: {
+    fieldTop: number;
+    fieldHeight: number;
+    questionTop?: number;
+  }): {
+    field: HTMLTextAreaElement;
+    place: () => { top: number; bottom: number };
+    shrinkTo: (height: number) => void;
+    nextFrame: () => void;
+  } {
     const scrollerTop = 8;
-    const footer = 40;
-    const fieldTop = 338;
-    const fieldHeight = 34;
     let room = 457;
     let scrollTop = 0;
     const observers = new Map<ResizeObserverCallback, Set<Element>>();
@@ -280,6 +290,14 @@ describe('AnswerPopover — the keyboard a tap on its field raises', () => {
       ({ top, height, bottom: top + height }) as DOMRect;
     const isScroller = (element: Element): boolean =>
       element.getAttribute('data-slot') === 'answer-popover';
+    const heightOf = (field: Element | null): number =>
+      field instanceof HTMLElement
+        ? Math.min(
+            fieldHeight,
+            Number.parseFloat(field.style.getPropertyValue('--field-room')) ||
+              fieldHeight,
+          )
+        : 0;
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
       function (this: Element) {
         return isScroller(this) ? room : 0;
@@ -287,15 +305,26 @@ describe('AnswerPopover — the keyboard a tap on its field raises', () => {
     );
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
       function (this: Element): DOMRect {
+        const cardTop = scrollerTop - scrollTop;
         if (isScroller(this)) {
           return rect(scrollerTop, room);
         }
-        if (this.getAttribute('data-slot') === 'transcript-card-footer') {
-          return rect(scrollerTop + room - footer, footer);
+        if (this instanceof HTMLTextAreaElement) {
+          return rect(cardTop + fieldTop, heightOf(this));
         }
-        return this instanceof HTMLTextAreaElement
-          ? rect(scrollerTop + fieldTop - scrollTop, fieldHeight)
-          : rect(0, 0);
+        switch (this.getAttribute('data-slot')) {
+          case 'transcript-card-footer':
+            return rect(scrollerTop + room - FOOTER, FOOTER);
+          case 'question-card-question':
+            return rect(cardTop + questionTop, 20);
+          case 'question-card':
+            return rect(
+              cardTop,
+              fieldTop + heightOf(this.querySelector('textarea')) + FOOTER,
+            );
+          default:
+            return rect(0, 0);
+        }
       },
     );
     draw();
@@ -310,31 +339,74 @@ describe('AnswerPopover — the keyboard a tap on its field raises', () => {
       },
     });
     const field = scroller.querySelector('textarea')!;
+    return {
+      field,
+      place: () => {
+        const { top, bottom } = field.getBoundingClientRect();
+        return { top: top - scrollerTop, bottom: bottom - scrollerTop };
+      },
+      shrinkTo: (height) => {
+        room = height;
+        act(() => {
+          for (const [callback, watched] of observers) {
+            if (watched.has(scroller)) {
+              callback(
+                [{ target: scroller } as unknown as ResizeObserverEntry],
+                {} as ResizeObserver,
+              );
+            }
+          }
+        });
+      },
+      nextFrame: () =>
+        act(() => {
+          const due = frames;
+          frames = [];
+          due.forEach((frame) => frame());
+        }),
+    };
+  }
+
+  const FOOTER = 40;
+
+  it('brings the field over the buttons in the frame its box shrinks, and leaves it there', () => {
+    setWidth(390);
+    const { field, place, shrinkTo, nextFrame } = layOutField({
+      fieldTop: 338,
+      fieldHeight: 34,
+    });
     act(() => field.focus({ preventScroll: true }));
-    const fieldFoot = (): number =>
-      field.getBoundingClientRect().bottom - scrollerTop;
-    expect(fieldFoot()).toBe(fieldTop + fieldHeight);
+    expect(place()).toEqual({ top: 338, bottom: 372 });
 
-    room = 326;
-    act(() => {
-      for (const [callback, watched] of observers) {
-        if (watched.has(scroller)) {
-          callback(
-            [{ target: scroller } as unknown as ResizeObserverEntry],
-            {} as ResizeObserver,
-          );
-        }
-      }
-    });
-    const painted = fieldFoot();
-    expect(painted).toBe(room - footer - 8);
+    shrinkTo(326);
+    const painted = place();
+    expect(painted.bottom).toBe(326 - FOOTER - 8);
 
-    act(() => {
-      const due = frames;
-      frames = [];
-      due.forEach((frame) => frame());
+    nextFrame();
+    expect(place()).toEqual(painted);
+  });
+
+  it('takes a long answer’s lines in that same frame, so its field does not come back down', () => {
+    setWidth(390);
+    const { field, place, shrinkTo, nextFrame } = layOutField({
+      questionTop: 160,
+      fieldTop: 260,
+      fieldHeight: 130,
     });
-    expect(fieldFoot()).toBe(painted);
+    field.style.lineHeight = '24px';
+    field.value = 'x'.repeat(322);
+    act(() => field.focus({ preventScroll: true }));
+    field.setSelectionRange(232, 232);
+    expect(place()).toEqual({ top: 260, bottom: 390 });
+
+    shrinkTo(250);
+    const painted = place();
+    // 20px too many below the question: four lines of 24px are left of 130px.
+    expect(painted).toEqual({ top: 106, bottom: 202 });
+
+    nextFrame();
+    expect(place()).toEqual(painted);
+    expect(field.selectionStart).toBe(232);
   });
 });
 

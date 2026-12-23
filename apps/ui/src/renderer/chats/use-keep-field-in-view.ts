@@ -225,11 +225,17 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
         return;
       }
       const target = scroller;
-      // Before this frame is painted, or the shrunk box shows once without the field.
+      // Before this frame is painted, or the shrunk box shows once without the
+      // field, or with a long one that has yet to give up its lines.
       if (entries.some((entry) => entry.target === target)) {
-        scrollToField(field, target);
+        if (height < before) {
+          bringIntoView(field, target);
+        } else {
+          scrollToField(field, target);
+        }
       }
-      // Out of the observer's callback, since fitting resizes the watched field.
+      // Out of the observer's callback, since a field given its lines back
+      // resizes the watched box.
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => bringIntoView(field, target));
     };

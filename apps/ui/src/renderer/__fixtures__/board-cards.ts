@@ -44,7 +44,7 @@ export function boardCard(
     failure?: string | null;
     reply?: { text: string; at: string } | null;
     outcomeOutdated?: boolean;
-    flag?: { message: string; seq: number } | null;
+    flag?: { message: string; seq: number; at?: string } | null;
   } = {},
 ): CommandCenterCard {
   return {

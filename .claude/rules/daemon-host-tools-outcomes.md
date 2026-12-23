@@ -51,7 +51,7 @@ These tools write or read only the run's own records and decide nothing, so `rec
 ## `flag_issue` and automatic flags
 
 - When to call it is said once, `FLAG_ISSUE_MOMENTS` (`utils/host-flag-issue.ts`). Where an instruction lives (`instructionSource`, `sourceRef`) is the agent's own unverified claim and never its text; a source sent without a reference is recorded `unknown`. Texts pass `redactSecrets` at the write.
-- The daemon raises its own (`FlagBroker.raiseAutomatic`): a team run a stop cut off, a geniro tool that failed inside geniro, a tool refused several times running. One per cause per thread; it never throws, and counts against no conversation's cap.
+- The daemon raises its own (`FlagBroker.raiseAutomatic`): a team run a stop cut off, a geniro tool that failed inside geniro, a tool refused several times running. One per cause per thread; it never throws.
 
 ## `milestone` and the timeline
 

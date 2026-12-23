@@ -519,6 +519,11 @@ type SingleCallRow =
 
 const OWN_ROW: SingleCallRow = { kind: 'own' };
 
+/** Whether a script's code makes exactly one call, which is drawn as that call rather than as a script. */
+export function isOneCallScript(call: ChatItem): boolean {
+  return singleCallOf(codeOf(call)) !== null;
+}
+
 /**
  * The window with each one-call script read as the call it makes: its `execute`
  * call and answer leave the flow, and a `describe` is drawn as a row named

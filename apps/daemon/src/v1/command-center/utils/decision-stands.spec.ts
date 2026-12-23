@@ -66,6 +66,20 @@ describe('decisionStands', () => {
     expect(decisionStands(input, null)).toBe(false);
   });
 
+  it('stands for a flag raised after the dismissal on a finish that did not move, and not once it is lowered', () => {
+    const dismissal = {
+      finishKey: 'older',
+      dismissedAt: new Date('2026-12-17T18:05:00.000Z'),
+    };
+    const flag = {
+      message: 'Merge it?',
+      at: '2026-12-17T18:06:00.000Z',
+    } as CommandCenterCard['run']['flag'];
+
+    expect(decisionStands(card({ run: { flag } }), dismissal)).toBe(true);
+    expect(decisionStands(card(), dismissal)).toBe(false);
+  });
+
   it('does not stand once the user dismissed that finish, by its key or after it', () => {
     expect(
       decisionStands(card(), {

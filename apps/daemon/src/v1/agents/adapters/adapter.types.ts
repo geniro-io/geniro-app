@@ -2139,7 +2139,9 @@ export type ScriptPermissionRule =
    * An MCP server's tool, or every tool of it when `tool` is null, as the
    * rule names them; `*` in either stands for any text in a deny or ask rule.
    */
-  | { kind: 'mcp'; server: string; tool: string | null };
+  | { kind: 'mcp'; server: string; tool: string | null }
+  /** A deny entry Geniro matches no call against; it only says that something is denied. */
+  | { kind: 'other' };
 
 export interface ScriptPermissionRules {
   allow: ScriptPermissionRule[];

@@ -4904,7 +4904,14 @@ describe('withLiveText', () => {
 
   it('carries the call a member waits on onto that member’s working row only', () => {
     const waits = new Map([
-      ['orch', { callId: 'call-3', calleeMemberId: 'poet', more: 1 }],
+      [
+        'orch',
+        {
+          callId: 'call-3',
+          calleeMemberIds: ['poet', 'critic'],
+          inScript: true as const,
+        },
+      ],
     ]);
     const mine = withLiveText(
       [],
@@ -4919,6 +4926,7 @@ describe('withLiveText', () => {
       waitCallId: 'call-3',
       waitCallee: 'poet',
       waitMore: 1,
+      waitInScript: true,
     });
 
     const theirs = withLiveText(

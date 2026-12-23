@@ -18,7 +18,7 @@ import { RunDao } from '../dao/run.dao';
 import { asRecord } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
 import { originFields } from '../utils/row-origin';
-import { writeUserFlag } from '../utils/user-flag';
+import { readUserFlag, writeUserFlag } from '../utils/user-flag';
 import { AgentEventBus } from './agent-events.bus';
 import { HostSinkBroker } from './host-sink.broker';
 
@@ -133,12 +133,19 @@ export class NotifyBroker
     );
   }
 
-  /** Lower the run's flag, if one stands, and announce it. Never throws. */
-  async clear(runId: string): Promise<void> {
+  /** Lower the run's flag, if one stands (only the one raised at `seq`, when given), and announce it. Never throws. */
+  async clear(runId: string, seq?: number): Promise<void> {
     try {
-      const cleared = await this.writes.run(runId, () =>
-        this.runDao.clearUserFlag(runId, this.em.fork()),
-      );
+      const cleared = await this.writes.run(runId, async () => {
+        const em = this.em.fork();
+        if (
+          seq !== undefined &&
+          readUserFlag(await this.runDao.userFlagOf(runId, em))?.seq !== seq
+        ) {
+          return false;
+        }
+        return this.runDao.clearUserFlag(runId, em);
+      });
       if (cleared) {
         this.bus.publishRunStatus({ runId, status: null, flag: null });
       }

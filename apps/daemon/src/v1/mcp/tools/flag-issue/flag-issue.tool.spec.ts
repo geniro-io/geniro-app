@@ -280,26 +280,20 @@ describe('flag_issue', () => {
     expect(await flags.forRun('run-1', 100)).toHaveLength(1);
   });
 
-  it('refuses an eleventh flag from one conversation and still takes another conversation’s', async () => {
+  it('takes any number of flags from one conversation, still refusing the same one twice', async () => {
     await seedRun('run-1');
     install('run-1', 'agent');
-    for (let i = 1; i <= 10; i += 1) {
+    for (let i = 1; i <= 25; i += 1) {
       const result = await call('run-1', 'agent', work(`Problem number ${i}`));
       expect(result.isError).toBe(false);
+      expect(result.content[0]?.text).not.toContain('may raise');
     }
 
-    const eleventh = await call('run-1', 'agent', work('Problem number 11'));
-    const otherConversation = await call(
-      'run-1',
-      'agent',
-      work('Problem seen while answering a call'),
-      'agent\u0000conv-7',
-    );
+    const repeated = await call('run-1', 'agent', work('Problem number 3'));
 
-    expect(eleventh.isError).toBe(true);
-    expect(eleventh.content[0]?.text).toMatch(/^FLAG_LIMIT:/);
-    expect(otherConversation.isError).toBe(false);
-    expect(await flags.forRun('run-1', 100)).toHaveLength(11);
+    expect(repeated.isError).toBe(true);
+    expect(repeated.content[0]?.text).toMatch(/^DUPLICATE_FLAG:/);
+    expect(await flags.forRun('run-1', 100)).toHaveLength(25);
   });
 
   it('masks a registered secret in the summary, detail and run title before the write', async () => {

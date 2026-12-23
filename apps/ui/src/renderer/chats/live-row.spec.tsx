@@ -218,31 +218,45 @@ describe('WorkingRow', () => {
     expect(container.textContent).not.toContain('running Bash');
   });
 
-  it('names the call the agent waits on, with its callee and id', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <WorkingRow
-        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
-      />,
-    );
+  it.each([
+    {
+      wait: 'a direct wait',
+      waiting: { callee: 'Tony Stark', more: 0 },
+      words: 'Waiting for agents: Tony Stark',
+      paused: true,
+    },
+    {
+      wait: 'a running script',
+      waiting: { callee: 'Tony Stark', more: 1, inScript: true },
+      words: 'Running a script · waiting for Tony Stark +1',
+      paused: false,
+    },
+  ])(
+    'names whom $wait waits for without the call id, pausing only outside a script',
+    ({ waiting, words, paused }) => {
+      const container = render(<WorkingRow waiting={waiting} />);
 
-    expect(container.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3',
-    );
-    expect(container.textContent).toContain('0s');
-    expect(container.textContent).not.toContain('Working…');
-  });
+      expect(container.textContent).toContain(words);
+      expect(container.textContent).not.toContain('call-');
+      expect(container.textContent).not.toContain('Working…');
+      expect(container.querySelector('svg.lucide-pause') !== null).toBe(paused);
+      expect(container.querySelector('[data-slot="spinner"]') !== null).toBe(
+        !paused,
+      );
+      expect(
+        container.querySelector(`[title="${words}"]`)?.className,
+      ).toContain('max-sm:whitespace-normal');
+    },
+  );
 
   it('gives a named call wait and a held turn precedence over the agents', () => {
     const awaited = render(
       <WorkingRow
         waitingForAgents
-        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
+        waiting={{ callee: 'Tony Stark', more: 0 }}
       />,
     );
-    expect(awaited.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3',
-    );
+    expect(awaited.textContent).toContain('Waiting for agents: Tony Stark');
     expect(awaited.textContent?.match(/Waiting for agents/g)).toHaveLength(1);
 
     const held = render(

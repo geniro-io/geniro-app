@@ -13,6 +13,7 @@ import {
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { randomId } from '../random-id';
+import type { ReplyTo } from './use-answered-requests';
 import { ACTION_RETRY_MS } from './use-chat-actions';
 import { useRunDaemonRead } from './use-run-daemon-read';
 
@@ -93,12 +94,15 @@ export function useReviewComments({
   client,
   runId,
   agentWorking,
+  replyTo,
 }: {
   api: Api | null;
   teamApi: TeamApi | null;
   client: Events | null;
   runId: string | null;
   agentWorking: boolean;
+  /** A sent review is a reply to the thread (`useAnsweredRequests`). */
+  replyTo?: ReplyTo;
 }): ReviewController {
   const [bump, setBump] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -191,9 +195,13 @@ export function useReviewComments({
   );
 
   const deliver = useLatestCallback(
-    async (request: PendingSend): Promise<void> => {
+    async (request: PendingSend, held = false): Promise<void> => {
       if (api === null || runId === null) {
         return;
+      }
+      const reply = replyTo?.(runId, request.clientMessageId);
+      if (!held) {
+        reply?.hide();
       }
       setSending('sending');
       const sendReviewDto = {
@@ -205,11 +213,13 @@ export function useReviewComments({
         await (teamApi === null
           ? api.sendChatReview({ runId, sendReviewDto })
           : teamApi.sendTeamReview({ runId, sendReviewDto }));
+        reply?.hide();
         pending.current = null;
         refused.current = false;
         setSending('idle');
         setError(null);
       } catch (err) {
+        reply?.restore();
         if (isRunBusyError(err)) {
           refused.current = true;
           pending.current = request;
@@ -260,7 +270,7 @@ export function useReviewComments({
     const timer = setTimeout(
       () => {
         if (pending.current !== null) {
-          void deliver(pending.current);
+          void deliver(pending.current, true);
         }
       },
       isTeam || refused.current ? ACTION_RETRY_MS : 0,

@@ -1,5 +1,6 @@
 import type { CommandCenterCard } from '../command-center.types';
 import { finishStands } from './board-column';
+import { lastAskedAt } from './finish-key';
 
 /** What a thread's Done cards were dismissed at, as the dismissal row keeps it. */
 export interface FinishDismissal {
@@ -48,9 +49,8 @@ function finishDismissed(
   if (dismissal.finishKey === card.finishKey) {
     return true;
   }
-  const finishedAt = card.run.attentionAt ?? null;
+  const askedAt = lastAskedAt(card.run);
   return (
-    finishedAt !== null &&
-    dismissal.dismissedAt.getTime() >= Date.parse(finishedAt)
+    askedAt !== null && dismissal.dismissedAt.getTime() >= Date.parse(askedAt)
   );
 }

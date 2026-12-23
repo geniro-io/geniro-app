@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type {
   CallWait,
+  ItemDto,
   OpenShell,
   RunCallState,
   RunDto,
@@ -19,6 +20,7 @@ import {
   ownStanding,
   standingsSummary,
 } from './agent-standing';
+import { memberCallWaits } from './call-waits';
 import { runRowStatus, threadStatusPhrase, threadWaitsOf } from './run-status';
 import type { CallBlockEntry } from './transcript-groups';
 
@@ -278,11 +280,65 @@ describe('ownStanding', () => {
     expect(
       own({
         status: 'running',
-        awaited: { calleeMemberId: 'tony', more: 0 },
+        awaited: { calleeMemberIds: ['tony'] },
         calls: [call()],
       }),
     ).toMatchObject({ words: 'Waiting for agents', what: 'Tony Stark' });
     expect(own({ status: 'running', calls: [call()] }).words).toBe('Working');
+  });
+
+  it('says a lead whose running script waits for an agent is running it, and on whom', () => {
+    expect(
+      own({
+        status: 'running',
+        awaited: { calleeMemberIds: ['tony'], inScript: true },
+        calls: [call()],
+      }),
+    ).toMatchObject({
+      status: 'running',
+      words: 'Running a script',
+      waiting: false,
+      what: 'waiting for Tony Stark',
+    });
+  });
+
+  it('names only the agents its script waits for, not every call still out', () => {
+    const calls = [
+      call({ callId: 'call-1', calleeMemberId: 'tony', startSeq: 1 }),
+      call({ callId: 'call-2', calleeMemberId: 'bruce', startSeq: 2 }),
+      call({ callId: 'call-3', calleeMemberId: 'natasha', startSeq: 3 }),
+    ];
+    const step = (id: string, input: unknown, parent?: string) =>
+      ({
+        runId: 'run-1',
+        memberId: 'lead',
+        kind: 'tool_call',
+        payload: {
+          id,
+          name: `mcp__geniro__${parent === undefined ? 'execute' : 'await_agent'}`,
+          input,
+          ...(parent === undefined ? {} : { parentCallId: parent }),
+        },
+      }) as ItemDto;
+    const waits = memberCallWaits(
+      [
+        step('s1', {
+          code: "await Promise.all([geniro.await_agent({ call_id: 'call-1' }), geniro.await_agent({ call_id: 'call-2' })]);",
+        }),
+        step('s1#1', { call_id: 'call-1' }, 's1'),
+        step('s1#2', { call_id: 'call-2' }, 's1'),
+      ],
+      calls,
+    );
+
+    expect(
+      own({
+        status: 'running',
+        awaited: waits.get('lead') ?? null,
+        calls,
+        nameOf: (id) => id ?? 'a called agent',
+      }).what,
+    ).toBe('waiting for tony, bruce');
   });
 
   it('waits for no call it did not make, that ended, or whose answer it never takes', () => {

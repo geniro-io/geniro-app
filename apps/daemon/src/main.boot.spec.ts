@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BOOT_TIMEOUT_MS, bootDaemon } from './__tests__/boot-daemon';
 import { GENIRO_ORM_RUNTIME } from './db/sqlite.driver';
 import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from './utils/handshake';
+import { readProcessStartTimes } from './utils/process-identity';
 import {
   APP_MIGRATIONS_TABLE,
   MIGRATING_LINE_PREFIX,
@@ -93,6 +94,13 @@ describe('the daemon boots and serves', () => {
     // Left on disk, it would label the NEXT unannounced stop — a SIGKILL read
     // as this quit, and the autopilot continuing work a crash cut off.
     expect(existsSync(join(userData, DAEMON_STOP_CAUSE_NAME))).toBe(false);
+  });
+
+  it('records the start time the kernel holds for its pid', () => {
+    // The app compares this with `ps` before it signals the pid.
+    expect(info.pidStartedAtMs).toBe(
+      readProcessStartTimes([info.pid]).get(info.pid),
+    );
   });
 
   it('answers its readiness probe', async () => {

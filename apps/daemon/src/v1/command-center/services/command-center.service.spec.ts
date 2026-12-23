@@ -14,9 +14,11 @@ import type { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
+import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import { CommandCenterService } from './command-center.service';
+import { CommandCenterNoticesService } from './command-center-notices.service';
 
 const HOUR = 60 * 60_000;
 const MINUTE = 60_000;
@@ -865,5 +867,110 @@ describe('CommandCenterService.ownedManagerRunId', () => {
 
   it('answers null while there is no manager chat', async () => {
     expect(await boardOwnedBy('own').ownedManagerRunId()).toBeNull();
+  });
+});
+
+describe('a Dismiss of the card the board serves', () => {
+  const at = '2026-12-23T12:00:00.000Z';
+  const recorded = {
+    kind: 'success',
+    summary: 'Built.',
+    source: 'recorded',
+    seq: 5,
+    at,
+    needsYou: 'Merge it',
+    mainPage: null,
+    divergesFromGoals: false,
+  };
+
+  it.each([
+    ['a flag', { flag: { message: 'Look', seq: 3, at, memberId: null } }, []],
+    ['a recorded outcome', { outcome: recorded }, []],
+    ['an outcome a later reply closed', { outcome: recorded }, [9]],
+    [
+      'an outcome the goals derived',
+      {
+        outcome: { ...recorded, source: 'goals', seq: null },
+        goals: [{ id: 'g1', status: 'done' }],
+      },
+      [],
+    ],
+  ])('is taken by its finishKey for %s', async (_what, extra, replies) => {
+    const db = await commandCenterDb();
+    await db.seedRun('thread');
+    for (const seq of replies) {
+      await db.seedItem(
+        'thread',
+        seq,
+        new Date(at),
+        'message',
+        { text: 'ok' },
+        { role: 'user' },
+      );
+    }
+    const listed = async (): Promise<RunWire[]> => [
+      {
+        id: 'thread',
+        status: 'completed',
+        awaiting: null,
+        flag: null,
+        outcome: null,
+        goals: [],
+        pullRequests: [],
+        lastMessage: null,
+        lastActivityAt: null,
+        attentionAt: at,
+        createdAt: at,
+        ...extra,
+      } as unknown as RunWire,
+    ];
+    const itemDao = new ItemDao(db.em);
+    const answers = new ThreadAnswerService(db.em, itemDao);
+    const runDao = new RunDao(db.em);
+    const board = new CommandCenterService(
+      db.em,
+      runDao,
+      itemDao,
+      answers,
+      {
+        listChats: listed,
+        findCommandCenterChat: async () => null,
+      } as unknown as ChatService,
+      { listRuns: async () => [] } as unknown as TeamExecutorService,
+      new ThreadInboxService(
+        db.em,
+        new ThreadMessageDao(db.em),
+        runDao,
+        new AgentEventBus(),
+        { oweKeyNote: () => true } as never,
+        { warn: async () => undefined } as never,
+      ),
+      new TaskDao(db.em),
+      new CommandCenterRosterDao(db.em),
+      new CommandCenterThreadStartDao(db.em),
+    );
+    const dismissals = new CommandCenterDoneDismissalDao(db.em);
+    const notices = new CommandCenterNoticesService(
+      {} as never,
+      board,
+      {} as never,
+      dismissals,
+      itemDao,
+      answers,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { publishChanged: vi.fn() } as never,
+      {} as never,
+    );
+    const [card] = (await board.board(['thread'])).cards;
+
+    await notices.dismissDone('thread', null, card!.finishKey!);
+
+    expect((await dismissals.list(null)).map((row) => row.finishKey)).toEqual([
+      card!.finishKey,
+    ]);
+    await db.orm.close(true);
   });
 });

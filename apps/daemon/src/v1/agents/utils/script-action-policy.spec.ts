@@ -744,6 +744,12 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
   };
   const inAuto = (line: string): string =>
     decide(command(line), { mode: 'auto', rules });
+  const withDeny: ScriptPermissionRules = {
+    ...rules,
+    deny: [{ kind: 'command', match: 'prefix', command: 'mkfs' }],
+  };
+  const besideDeny = (line: string): string =>
+    decide(command(line), { mode: 'auto', rules: withDeny });
 
   it('runs the lines that went on a card in auto', () => {
     for (const line of [
@@ -825,13 +831,14 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
     );
   });
 
-  it('puts on a card a command run with an assignment that expands, which may change what it runs', () => {
+  it('puts on a card a command run with an assignment that expands, which may change what it runs, only beside a deny rule', () => {
     for (const line of [
       'PATH=.:$PATH tool x',
       "ZDOTDIR=$PWD/zd zsh -c 'echo hi'",
       'GIT_DIR=`pwd`/.git git status',
     ]) {
-      expect([line, inAuto(line)]).toEqual([line, 'card']);
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+      expect([line, besideDeny(line)]).toEqual([line, 'card']);
     }
     expect(inAuto('X=1; echo $X ${X}')).toBe('allow');
     expect(inAuto('LANG=C sort a.txt')).toBe('allow');
@@ -851,20 +858,134 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
     ).toBe('card');
   });
 
-  it('puts on a card an expansion in a line eval or a shell parses again', () => {
+  it('puts on a card an expansion in a line eval or a shell parses again, only beside a deny rule or where its text names an ask rule', () => {
+    expect(inAuto("X='x; gsutil rm gs://b/y'; eval echo $X")).toBe('card');
     for (const line of [
-      "X='x; gsutil rm gs://b/y'; eval echo $X",
       'bash -c "echo $X"',
       "sh -c 'ls $1' _ a",
       'env -S "echo $X"',
       'eval "echo `id`"',
     ]) {
-      expect([line, inAuto(line)]).toEqual([line, 'card']);
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+      expect([line, besideDeny(line)]).toEqual([line, 'card']);
     }
     expect(inAuto("bash -c 'ls -la'")).toBe('allow');
   });
 
-  it('still puts on a card code no reading follows', () => {
+  const UNREAD = [
+    `t=0; for o in 0 100; do t=$((t+o)); gh api -X GET "repos/o/r/issues?per_page=100&page=$t" --jq '.[].number'; done`,
+    'gcloud sql operations list --project p --format json | python3 -c "import json,sys; print(len(json.load(sys.stdin)))"',
+    "python3 - <<'EOF'\nprint(1)\nEOF",
+    'gsutil ls gs://b; rm -f /tmp/x; echo $((1+1))',
+    'gsutil -m ls gs://b\nrm -f /tmp/x\necho $((1+1))',
+    'which gsutil && rm -f /tmp/x; echo $((1+1))',
+    'xargs -n 1 gsutil ls rm <f; echo $((1+1))',
+    'gcloud sql --project=p instances list | python3 -c "import json"',
+    'gh workflow run ci.yml; echo $((1+1))',
+    '$CMD x',
+  ];
+
+  it('runs in auto a line it cannot read whose text names no ask rule, and keeps every stricter answer', () => {
+    for (const line of UNREAD) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+      for (const mode of ['ask', 'acceptEdits', 'autoReview'] as const) {
+        expect([
+          line,
+          mode,
+          decide(command(line), { mode, rules, granted: true }),
+        ]).toEqual([line, mode, 'card']);
+      }
+      expect(decide(command(line), { mode: 'plan', rules })).toBe('deny');
+      expect(
+        decide(command(line), { mode: 'auto', rules, readOnly: true }),
+      ).toBe('deny');
+      expect(
+        decide(command(line), { mode: 'auto', rules, hook: { kind: 'ask' } }),
+      ).toBe('card');
+      expect([line, besideDeny(line)]).toEqual([
+        line,
+        line === '$CMD x' ? 'deny' : 'card',
+      ]);
+    }
+    expect(besideDeny('mkfs /dev/x; echo $((1+1))')).toBe('deny');
+  });
+
+  it('puts on a card in auto a line it cannot read whose text names an ask rule, however it is written', () => {
+    for (const line of [
+      'gsutil rm gs://b/x; echo $((1+1))',
+      "python3 -c \"import subprocess; subprocess.run(['gsutil','rm','gs://b/x'])\"",
+      'python3 -c \'import subprocess; subprocess.run(["gsutil", "-m", "rm", "gs://b/x"])\'',
+      "python3 - <<'EOF'\nrun([\n  'gsutil',\n  'rm',\n  x,\n])\nEOF",
+      "python3 - <<'EOF'\nos.system(f'gsutil {flags} rm {x}')\nEOF",
+      "python3 - <<'EOF'\nrun('echo a\\ngsutil rm b', shell=True)\nEOF",
+      "python3 - <<'EOF'\nrun('gsutil rm'.split() + [x])\nEOF",
+      'node -e \'execFileSync("/usr/local/bin/gsutil", ["rm", x])\'',
+      'bash <<EOF\n  GSUTIL   rm\tgs://b/x\nEOF',
+      'bash <<EOF\nCLOUDSDK_CONFIG=/tmp/c /opt/google/bin/gsutil rm gs://b/x\nEOF',
+      "bash <<EOF\ngs''util \\rm gs://b/x\nEOF",
+      'bash <<EOF\ngsutil \\\n  rm gs://b/x\nEOF',
+      'bash <<EOF\ngsutil -o "GSUtil:parallel_process_count=1" -q rm gs://b/x\nEOF',
+      'bash <<EOF\ngcloud --project p sql --quiet import sql db gs://b/x\nEOF',
+      'bash <<EOF\ngh workflow run -R o/r --ref main break-glass.yml\nEOF',
+      'for g in gsutil; do $g rm gs://b/x; done',
+      'P=/opt/bin/gsutil; echo ok; "${P}" rm gs://b/x',
+      '${GSUTIL:-gsutil} rm gs://b/x; echo $((1+1))',
+      '"${GCLOUD:=/opt/bin/gcloud}" sql import sql db gs://b/x',
+      `python3 -c 'run(["gsutil", "-o", str(option), "rm", x])'`,
+      `python3 -c 'run(["gcloud", "--project", os.path.join(a, "b"), "sql", "import"])'`,
+      `python3 -c 'run(["gsutil", "-h", "Cache-Control: no-cache", "rm", x])'`,
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('reads the text of a very long line in time that grows with its length', () => {
+    const started = performance.now();
+    expect(inAuto(`P=gsutil; ${'$x '.repeat(50_000)}; echo $((1+1))`)).toBe(
+      'allow',
+    );
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('reads a wildcard, an exact and an any ask rule against the text of a line it cannot read', () => {
+    const beside = (
+      rule: ScriptPermissionRules['ask'][number],
+      line: string,
+    ): string =>
+      decide(command(line), {
+        mode: 'auto',
+        rules: { deny: [], ask: [rule], allow: [] },
+      });
+    const wildcard = (pattern: string) =>
+      ({ kind: 'command', match: 'wildcard', pattern }) as const;
+    const python = (code: string): string => `python3 -c "${code}"`;
+    expect(
+      beside(
+        wildcard('gcloud * delete*'),
+        python("r('gcloud run x delete y')"),
+      ),
+    ).toBe('card');
+    expect(
+      beside(wildcard('gcloud * delete*'), python("r('gcloud run x list')")),
+    ).toBe('allow');
+    expect(beside(wildcard('* --force'), python("r('git push --force')"))).toBe(
+      'card',
+    );
+    expect(beside(wildcard('gsutil rm *'), python("r('gsutil ls x')"))).toBe(
+      'allow',
+    );
+    expect(beside(wildcard('*'), python('1'))).toBe('card');
+    expect(beside({ kind: 'command', match: 'any' }, python('1'))).toBe('card');
+    const exact = {
+      kind: 'command',
+      match: 'exact',
+      command: 'npm publish',
+    } as const;
+    expect(beside(exact, python("r(['npm','publish'])"))).toBe('card');
+    expect(beside(exact, python("r(['npm','test'])"))).toBe('allow');
+  });
+
+  it('puts on a card code no reading follows only beside a deny rule or where its text names an ask rule', () => {
     for (const line of [
       'python3 -c "print(1)"',
       'node -e 1',
@@ -889,7 +1010,11 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
       '{ true } always { gsutil rm x }',
       'repeat 1 { gsutil rm x }',
     ]) {
-      expect([line, inAuto(line)]).toEqual([line, 'card']);
+      expect([line, inAuto(line)]).toEqual([
+        line,
+        line.includes('gsutil rm') ? 'card' : 'allow',
+      ]);
+      expect([line, besideDeny(line)]).toEqual([line, 'card']);
     }
   });
 

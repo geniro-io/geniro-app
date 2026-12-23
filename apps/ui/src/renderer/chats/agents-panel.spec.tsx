@@ -20,6 +20,7 @@ import { avatarToneOf } from '../components/member-avatar';
 import type { DaemonApis } from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { AgentDisplay, AgentThread } from './agent-activity';
+import { agentStanding } from './agent-standing';
 import { AgentsApiContext } from './agents-api-context';
 import {
   AgentsTab,
@@ -3999,6 +4000,45 @@ describe('AgentsTab — the inspector blocks', () => {
 
     expect(onProcessesShown).toHaveBeenLastCalledWith(false);
   });
+
+  it.each<[string, Parameters<typeof agentStanding>[0]['waits'], boolean]>([
+    [
+      'names two agents',
+      [
+        { kind: 'call', what: 'Alexandria', count: null },
+        { kind: 'call', what: 'Bartholomew', count: null },
+      ],
+      true,
+    ],
+    [
+      'quotes a command',
+      [{ kind: 'commands', what: '', count: 1, names: ['pnpm full-check'] }],
+      false,
+    ],
+  ])(
+    'lets a phone wrap the card’s wait line only where it names agents, not where it %s',
+    (_wait, waits, wraps) => {
+      const el = render(
+        <AgentsTab
+          terminalReasons={TERMINALS}
+          agents={[
+            {
+              ...agents[0]!,
+              standing: agentStanding({ status: 'held', waits }),
+            },
+          ]}
+          onOpenThread={vi.fn()}
+        />,
+      );
+
+      const { classList } = el.querySelector(
+        '[data-slot="agent-standing-what"]',
+      )!;
+      expect(classList.contains('max-sm:whitespace-normal')).toBe(wraps);
+      // A name with no space wraps nowhere without this.
+      expect(classList.contains('max-sm:wrap-anywhere')).toBe(wraps);
+    },
+  );
 
   it('says what the agent is doing under its model, the status word on the name’s line', () => {
     const el = render(

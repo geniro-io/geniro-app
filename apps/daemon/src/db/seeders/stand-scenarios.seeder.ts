@@ -6814,8 +6814,7 @@ function richRefusedScriptRows(): SeedItem[] {
   return rows.map(leadOf);
 }
 
-const RICH_FLAG_RECEIPT =
-  ' Every analysis of this thread reads it first. This conversation may raise 6 more.';
+const RICH_FLAG_RECEIPT = ' Every analysis of this thread reads it first.';
 
 /** Flags about instructions, one per way the row names its source. */
 function richFlagRows(): SeedItem[] {

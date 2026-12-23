@@ -21,7 +21,7 @@ export interface ManagerNotices {
   unresolved: number;
   /** Hidden at once, and shown again if the daemon refuses it. */
   dismiss: (noticeId: string) => void;
-  /** A Done row's seq, or null for every row so far; `finishKey` is the finish shown, hidden at once. */
+  /** A Done row's seq, or null for every row so far; `finishKey` is the finish shown, hidden at once, and with no seq the daemon puts away no other. */
   dismissDone: (
     runId: string,
     seq: number | null,
@@ -183,7 +183,8 @@ export function useManagerNotices(
       void apis.commandCenter
         .dismissCommandCenterThreadDone({
           runId,
-          dismissThreadDoneDto: seq === null ? {} : { seq },
+          dismissThreadDoneDto:
+            seq !== null ? { seq } : finishKey === null ? {} : { finishKey },
         })
         .then(
           (list) => {

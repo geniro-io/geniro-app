@@ -31,10 +31,7 @@ export class CommandCenterSlotHolds implements OnModuleInit {
     const cards = await this.board.cardsOf(managerRunId, runs, Date.now());
     const deciding = new Set<string>();
     for (const card of cards) {
-      const dismissal =
-        managerRunId === null
-          ? null
-          : await this.dismissals.of(managerRunId, card.run.id);
+      const dismissal = await this.dismissals.of(managerRunId, card.run.id);
       if (decisionStands(card, dismissal)) {
         deciding.add(card.run.id);
       }

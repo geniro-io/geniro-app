@@ -14,6 +14,7 @@ import {
   isRunBusyError,
 } from '../daemon-api';
 import { randomId } from '../random-id';
+import type { ReplyTo } from './use-answered-requests';
 
 /** How a press stands on this device, over the daemon's own `pending`. */
 export type ActionPressPhase =
@@ -68,6 +69,8 @@ export const ChatActionsContext = createContext<ChatActions | null>(null);
 
 /** What a surface does around a press, the way it does around a typed send. */
 export interface PressHooks {
+  /** A message press is a reply to the thread (`useAnsweredRequests`). */
+  replyTo?: ReplyTo;
   /**
    * Run before every press reaches the daemon, a retry included — the builder
    * dock's canvas flush, and its working flag for a press that starts a turn
@@ -186,9 +189,15 @@ export function useChatActions(
   );
 
   const send = useLatestCallback(
-    (action: LiveAction, clientMessageId: string): void => {
+    (action: LiveAction, clientMessageId: string, retry = false): void => {
       if (api === null || runId === null) {
         return;
+      }
+      const reply = pressStartsTurn(action)
+        ? hooksRef.current.replyTo?.(runId, clientMessageId)
+        : undefined;
+      if (!retry) {
+        reply?.hide();
       }
       setPhase(action.seq, { kind: 'pressing' });
       Promise.resolve(hooksRef.current.beforePress?.(action))
@@ -197,6 +206,7 @@ export function useChatActions(
         })
         .then(
           () => {
+            reply?.hide();
             hooksRef.current.onPressSettled?.(true, action);
             if (runRef.current === runId) {
               // A one-shot leaves with the re-read; a reusable one stays and says it went.
@@ -218,6 +228,7 @@ export function useChatActions(
             }
           },
           (err: unknown) => {
+            reply?.restore();
             hooksRef.current.onPressSettled?.(false, action);
             if (runRef.current !== runId) {
               return;
@@ -311,7 +322,7 @@ export function useChatActions(
         if (action === undefined) {
           setPhase(seq, null);
         } else {
-          send(action, phase.clientMessageId);
+          send(action, phase.clientMessageId, true);
         }
       }
     }, ACTION_RETRY_MS);

@@ -1959,6 +1959,17 @@ export class RunDao extends BaseDao<Run> {
     return row?.threadOutcome ?? null;
   }
 
+  async userFlagOf(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<string | null> {
+    const row = await this.getRepo(txEm).findOne(
+      { id: runId },
+      { fields: ['id', 'userFlag'], disableIdentityMap: true },
+    );
+    return row?.userFlag ?? null;
+  }
+
   async outcomeContextOf(
     runId: string,
     txEm?: EntityManager,

@@ -65,7 +65,14 @@ describe('boardWaitsOf', () => {
     );
 
     expect([...waits].sort()).toEqual([
-      ['r-decide', { kind: 'decision', text: 'Share it with Sagar.' }],
+      [
+        'r-decide',
+        {
+          kind: 'decision',
+          text: 'Share it with Sagar.',
+          finishKey: 'fk-r-decide',
+        },
+      ],
       ['r-failed', { kind: 'failed' }],
     ]);
     expect(
@@ -94,8 +101,22 @@ describe('settledBoardWaits', () => {
 
     const waits = settledBoardWaits({ cards: CARDS, error: null }, noticesOf());
     expect([...(waits ?? [])].sort()).toEqual([
-      ['r-decide', { kind: 'decision', text: 'Share it with Sagar.' }],
-      ['r-dismissed', { kind: 'decision', text: 'Share it with Sagar.' }],
+      [
+        'r-decide',
+        {
+          kind: 'decision',
+          text: 'Share it with Sagar.',
+          finishKey: 'fk-r-decide',
+        },
+      ],
+      [
+        'r-dismissed',
+        {
+          kind: 'decision',
+          text: 'Share it with Sagar.',
+          finishKey: 'fk-r-dismissed',
+        },
+      ],
       ['r-failed', { kind: 'failed' }],
     ]);
   });
@@ -116,6 +137,7 @@ describe('a flag an agent raised', () => {
     expect(boardWaitsOf([flagged], noticesOf()).get('r-flagged')).toEqual({
       kind: 'decision',
       text: 'Try the search page at :4173',
+      finishKey: 'fk-r-flagged',
     });
   });
 

@@ -22,38 +22,41 @@ const deciding = (id: string, needsYou: string): CommandCenterCard =>
   }) as unknown as CommandCenterCard;
 
 describe('CommandCenterSlotHolds', () => {
-  it('installs a reader that names the asked runs whose thread waits on a decision, the manager’s dismissals applied', async () => {
-    let reader:
-      ((runIds: readonly string[]) => Promise<ReadonlySet<string>>) | null =
-      null;
-    const queue = {
-      useDecisionHolds: (next: typeof reader) => {
-        reader = next;
-      },
-    } as unknown as ProjectQueueService;
-    const activeThreads = vi.fn(async () => ({
-      managerRunId: 'manager',
-      runs: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
-    }));
-    const board = {
-      activeThreads,
-      cardsOf: async () => [
-        deciding('a', 'Pick the date'),
-        deciding('b', 'Approve the copy'),
-        deciding('c', ''),
-      ],
-    } as unknown as CommandCenterService;
-    const dismissals = {
-      of: async (_manager: string, runId: string) =>
-        runId === 'b'
-          ? { finishKey: 'finish-b', dismissedAt: new Date() }
-          : null,
-    } as unknown as CommandCenterDoneDismissalDao;
+  it.each(['manager', null])(
+    'installs a reader that names the asked runs whose thread waits on a decision, dismissals applied (manager %s)',
+    async (manager) => {
+      let reader:
+        ((runIds: readonly string[]) => Promise<ReadonlySet<string>>) | null =
+        null;
+      const queue = {
+        useDecisionHolds: (next: typeof reader) => {
+          reader = next;
+        },
+      } as unknown as ProjectQueueService;
+      const activeThreads = vi.fn(async () => ({
+        managerRunId: manager,
+        runs: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      }));
+      const board = {
+        activeThreads,
+        cardsOf: async () => [
+          deciding('a', 'Pick the date'),
+          deciding('b', 'Approve the copy'),
+          deciding('c', ''),
+        ],
+      } as unknown as CommandCenterService;
+      const dismissals = {
+        of: async (_manager: string | null, runId: string) =>
+          runId === 'b'
+            ? { finishKey: 'finish-b', dismissedAt: new Date() }
+            : null,
+      } as unknown as CommandCenterDoneDismissalDao;
 
-    new CommandCenterSlotHolds(queue, board, dismissals).onModuleInit();
-    const held = await reader!(['a', 'b', 'c']);
+      new CommandCenterSlotHolds(queue, board, dismissals).onModuleInit();
+      const held = await reader!(['a', 'b', 'c']);
 
-    expect(activeThreads).toHaveBeenCalledWith(['a', 'b', 'c']);
-    expect([...held]).toEqual(['a']);
-  });
+      expect(activeThreads).toHaveBeenCalledWith(['a', 'b', 'c']);
+      expect([...held]).toEqual(['a']);
+    },
+  );
 });

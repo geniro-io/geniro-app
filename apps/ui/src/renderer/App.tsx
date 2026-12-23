@@ -1614,8 +1614,12 @@ export function App(): React.JSX.Element {
                                 heldRunIds={heldRuns.runIds}
                                 boardWaits={boardWaits}
                                 awaitingReplyRunIds={awaitingReply}
-                                onDismissDecision={(runId) =>
-                                  dismissBoardFinish(commandCenterStore, runId)
+                                onDismissDecision={(runId, finishKey) =>
+                                  dismissBoardFinish(
+                                    commandCenterStore,
+                                    runId,
+                                    finishKey,
+                                  )
                                 }
                                 onOpenTerminal={openTerminal}
                                 onOpenAgentTerminal={(agent) =>

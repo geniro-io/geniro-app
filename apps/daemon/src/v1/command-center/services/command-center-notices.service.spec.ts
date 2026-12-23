@@ -3,14 +3,17 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
+import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
 import type { RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import type { NotifyBroker } from '../../agents/services/notify.broker';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
+import { readUserFlag, writeUserFlag } from '../../agents/utils/user-flag';
 import type { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import type { MemoryFindingsService } from '../../memory/services/memory-findings.service';
 import type { ShareService } from '../../shares/services/share.service';
@@ -60,7 +63,13 @@ describe('CommandCenterNoticesService', () => {
   let deleted: Subject<string>;
   let publishChanged: ReturnType<typeof vi.fn>;
   let services: CommandCenterNoticesService[];
-  let make: (notices?: RunNoticeWriter) => CommandCenterNoticesService;
+  let make: (
+    notices?: RunNoticeWriter,
+    parts?: {
+      flags?: NotifyBroker;
+      dismissals?: CommandCenterDoneDismissalDao;
+    },
+  ) => CommandCenterNoticesService;
   let service: CommandCenterNoticesService;
 
   beforeEach(async () => {
@@ -87,7 +96,7 @@ describe('CommandCenterNoticesService', () => {
         NO_CALL_INDEX,
         new ItemSeqAllocator(db.em, itemDao),
       );
-    make = (notices = realNotices()) => {
+    make = (notices = realNotices(), parts = {}) => {
       const made = new CommandCenterNoticesService(
         notices,
         {
@@ -109,7 +118,7 @@ describe('CommandCenterNoticesService', () => {
           ),
         } as unknown as CommandCenterService,
         new CommandCenterNoticeDao(db.em),
-        new CommandCenterDoneDismissalDao(db.em),
+        parts.dismissals ?? new CommandCenterDoneDismissalDao(db.em),
         itemDao,
         new ThreadAnswerService(db.em, itemDao),
         {
@@ -125,6 +134,7 @@ describe('CommandCenterNoticesService', () => {
           publishChanged,
         } as unknown as CommandCenterEventBus,
         { allDeleted: () => deleted } as unknown as AgentEventBus,
+        parts.flags,
       );
       made.onModuleInit();
       services.push(made);
@@ -640,6 +650,116 @@ describe('CommandCenterNoticesService', () => {
       );
       managerRunId = MANAGER;
       expect((await service.list()).doneDismissals).toEqual([]);
+    });
+
+    it('dismisses with no manager chat, keeps it for a manager created later, and drops it with the thread', async () => {
+      const run = finish('thread-a', '2026-11-28T10:00:00.000Z');
+      managerRunId = null;
+
+      const answer = await service.dismissDone(
+        'thread-a',
+        null,
+        finishKeyHash(run),
+      );
+
+      const recorded = expect.objectContaining({
+        runId: 'thread-a',
+        throughSeq: 0,
+        finishKey: finishKeyHash(run),
+      });
+      expect(answer.doneDismissals).toEqual([recorded]);
+      expect(publishChanged).toHaveBeenCalledWith(['thread-a'], 'notices');
+      managerRunId = MANAGER;
+      expect((await service.list()).doneDismissals).toEqual([recorded]);
+
+      deleted.next('thread-a');
+      await vi.waitFor(async () => {
+        expect((await service.list()).doneDismissals).toEqual([]);
+      });
+    });
+
+    it("reads a manager's dismissal and an earlier one without it as one, keeping the further Done row and the newer finish", async () => {
+      const seq = await doneRowSeq('thread-a');
+      finish('thread-a', '2026-11-28T10:00:00.000Z');
+      await service.dismissDone('thread-a', seq);
+      managerRunId = null;
+      const again = finish('thread-a', '2026-11-28T12:00:00.000Z');
+      await service.dismissDone('thread-a', null);
+      managerRunId = MANAGER;
+
+      expect((await service.list()).doneDismissals).toEqual([
+        expect.objectContaining({
+          throughSeq: seq,
+          finishKey: finishKeyHash(again),
+        }),
+      ]);
+    });
+
+    it('leaves a thread whose finish is another than the one the user saw, and has the board read again', async () => {
+      const seen = finishKeyHash(
+        finish('thread-a', '2026-11-28T10:00:00.000Z'),
+      );
+      finish('thread-a', '2026-11-28T12:00:00.000Z');
+
+      await service.dismissDone('thread-a', null, seen);
+
+      expect((await service.list()).doneDismissals).toEqual([]);
+      expect(publishChanged).toHaveBeenCalledWith(['thread-a'], 'notices');
+
+      finished.delete('thread-a');
+      await expect(
+        service.dismissDone('thread-a', null, seen),
+      ).resolves.toEqual(expect.objectContaining({ doneDismissals: [] }));
+    });
+
+    it('lowers the flag it was read with and leaves one raised while it was recording', async () => {
+      const runDao = new RunDao(db.em);
+      const flagAt = (seq: number) => ({
+        message: `ask ${seq}`,
+        seq,
+        at: '2026-11-28T10:00:00.000Z',
+        memberId: null,
+      });
+      await db.seedRun('thread-a', {
+        userFlag: writeUserFlag(flagAt(3)),
+      });
+      finished.set('thread-a', {
+        ...finish('thread-a', '2026-11-28T10:00:00.000Z'),
+        flag: flagAt(3),
+      });
+      const flags = notifyBrokerForSpecs(undefined, {
+        userFlagOf: (runId: string) => runDao.userFlagOf(runId, db.em.fork()),
+        clearUserFlag: (runId: string) =>
+          runDao.clearUserFlag(runId, db.em.fork()),
+      });
+      const dismissals = new CommandCenterDoneDismissalDao(db.em);
+      const record = dismissals.dismiss.bind(dismissals);
+      let raised: number | null = null;
+      vi.spyOn(dismissals, 'dismiss').mockImplementation(async (...args) => {
+        if (raised !== null) {
+          await runDao.updateWithoutActivity(
+            'thread-a',
+            { userFlag: writeUserFlag(flagAt(raised)) },
+            db.em.fork(),
+          );
+        }
+        return record(...args);
+      });
+      const made = make(undefined, { flags, dismissals });
+      const standing = async (): Promise<number | undefined> =>
+        readUserFlag(await runDao.userFlagOf('thread-a', db.em.fork()))?.seq;
+
+      raised = 8;
+      await made.dismissDone('thread-a', null);
+      expect(await standing()).toBe(8);
+
+      finished.set('thread-a', {
+        ...finished.get('thread-a')!,
+        flag: flagAt(8),
+      });
+      raised = null;
+      await made.dismissDone('thread-a', null);
+      expect(await standing()).toBeUndefined();
     });
 
     it('drops its dismissals with the manager run', async () => {

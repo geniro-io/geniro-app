@@ -33,8 +33,7 @@ import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismis
 import { CommandCenterNoticeDao } from '../dao/command-center-notice.dao';
 import type { CommandCenterNotice } from '../entity/command-center-notice.entity';
 import { readAfterOutcome } from '../utils/after-outcome';
-import { finishStands } from '../utils/board-column';
-import { finishKeyHash, outcomeClosedBy } from '../utils/finish-key';
+import { boardFinishKey } from '../utils/finish-key';
 import {
   type NoticeReading,
   type OpenNotice,
@@ -162,11 +161,8 @@ export class CommandCenterNoticesService
 
   async list(): Promise<SettingsNotices> {
     const managerRunId = await this.board.managerRunId();
-    if (managerRunId === null) {
-      return { notices: [], doneDismissals: [] };
-    }
     const [notices, dismissals] = await Promise.all([
-      this.dao.list(managerRunId),
+      managerRunId === null ? [] : this.dao.list(managerRunId),
       this.doneDismissals.list(managerRunId),
     ]);
     return {
@@ -223,21 +219,21 @@ export class CommandCenterNoticesService
    * thread up to `seq` draws nothing — every one written so far when `seq` is
    * null, as the gallery dismisses — the finish the board names now is
    * recorded for the gallery, and the thread's next finish is a new card. A
-   * flag its agent raised is lowered with it.
+   * flag its agent raised is lowered with it. With no `seq`, `finishKey` is
+   * the finish the user saw: a thread whose finish is another by now is left
+   * as it is.
    */
   async dismissDone(
     runId: string,
     seq: number | null,
+    finishKey?: string,
   ): Promise<SettingsNotices> {
     const managerRunId = await this.board.managerRunId();
-    if (managerRunId === null) {
-      throw new NotFoundException(
-        'DONE_ROW_NOT_FOUND',
-        `no manager chat holds a Done row of ${runId}`,
-      );
-    }
     if (seq !== null) {
-      const row = await this.items.rowAtSeq(managerRunId, seq);
+      const row =
+        managerRunId === null
+          ? null
+          : await this.items.rowAtSeq(managerRunId, seq);
       if (row === null || !announcesDone(itemToWire(row).payload, runId)) {
         throw new NotFoundException(
           'DONE_ROW_NOT_FOUND',
@@ -245,32 +241,49 @@ export class CommandCenterNoticesService
         );
       }
     }
-    const finishKey = await this.finishKeyOf(runId);
-    if (seq === null && finishKey === null) {
-      throw new NotFoundException(
-        'THREAD_NOT_DONE',
-        `thread ${runId} is not a finished thread on the board`,
-      );
+    const at = new Date();
+    const finish = await this.finishOf(runId);
+    if (seq === null) {
+      if (finishKey !== undefined && finish?.key !== finishKey) {
+        this.boardEvents.publishChanged([runId], 'notices');
+        return this.list();
+      }
+      if (finish === null) {
+        throw new NotFoundException(
+          'THREAD_NOT_DONE',
+          `thread ${runId} is not a finished thread on the board`,
+        );
+      }
     }
-    const through = seq ?? Math.max(0, await this.items.maxSeq(managerRunId));
-    const changed = await this.chain.run(managerRunId, () =>
+    const through =
+      seq ??
+      (managerRunId === null
+        ? 0
+        : Math.max(0, await this.items.maxSeq(managerRunId)));
+    const changed = await this.chain.run(managerRunId ?? runId, () =>
       this.doneDismissals.dismiss(
         managerRunId,
         runId,
         through,
-        finishKey,
-        new Date(),
+        finish?.key ?? null,
+        at,
       ),
     );
     if (changed) {
-      this.boardEvents.publishChanged([managerRunId], 'notices');
+      this.boardEvents.publishChanged([managerRunId ?? runId], 'notices');
     }
-    await this.flags?.clear(runId);
+    if (seq !== null) {
+      await this.flags?.clear(runId);
+    } else if (finish !== null && finish.flagSeq !== null) {
+      await this.flags?.clear(runId, finish.flagSeq);
+    }
     return this.list();
   }
 
-  /** The finish the board names for an unarchived thread that finished or raised a flag; null for any other. */
-  private async finishKeyOf(runId: string): Promise<string | null> {
+  /** The board's finish of an unarchived thread and the flag standing on it, from one read; null with no finish. */
+  private async finishOf(
+    runId: string,
+  ): Promise<{ key: string; flagSeq: number | null } | null> {
     const {
       runs: [run],
     } = await this.board.activeThreads([runId]);
@@ -278,11 +291,12 @@ export class CommandCenterNoticesService
       return null;
     }
     const column = (await this.board.columnsOf([run])).get(run.id);
-    if (column === undefined || !finishStands(run, column)) {
+    if (column === undefined) {
       return null;
     }
     const after = await readAfterOutcome(this.items, this.answers, [run]);
-    return finishKeyHash(run, outcomeClosedBy(after.get(run.id)));
+    const key = boardFinishKey(run, column, after.get(run.id));
+    return key === null ? null : { key, flagSeq: run.flag?.seq ?? null };
   }
 
   async review(kind: 'share-sign-in' | 'memory-conflicts'): Promise<void> {

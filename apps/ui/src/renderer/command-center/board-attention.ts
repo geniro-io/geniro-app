@@ -75,8 +75,16 @@ export function boardAttentionOf(
   doneDismissals: ThreadDoneDismissals,
   dismissalsKnown: boolean,
 ): BoardAttention | null {
+  return attentionOf(card, doneDismissals, dismissalsKnown)?.kind ?? null;
+}
+
+function attentionOf(
+  card: CommandCenterCard,
+  doneDismissals: ThreadDoneDismissals,
+  dismissalsKnown: boolean,
+): BoardWait | { kind: 'finished' } | null {
   if (card.run.status === 'failed') {
-    return 'failed';
+    return { kind: 'failed' };
   }
   if (
     !finishStandsOn(card) ||
@@ -92,12 +100,19 @@ export function boardAttentionOf(
   ) {
     return null;
   }
-  return needsDecision(card) ? 'decision' : 'finished';
+  const text = decisionTextOf(card.run, outcomeOutdatedOf(card));
+  return text === null
+    ? { kind: 'finished' }
+    : { kind: 'decision', text, finishKey: card.finishKey };
 }
 
-/** What a board thread waits on the user for that no question card shows: a decision, with the words of what it asks, or a failure. */
+/** What a board thread waits on the user for that no question card shows: a decision, or a failure. */
 export type BoardWait =
-  | { kind: Extract<BoardAttention, 'decision'>; text: string }
+  | {
+      kind: Extract<BoardAttention, 'decision'>;
+      text: string;
+      finishKey: string;
+    }
   | { kind: Extract<BoardAttention, 'failed'> };
 
 /**
@@ -113,12 +128,9 @@ export function boardWaitsOf(
   const known = notices.notices !== null;
   const waits = new Map<string, BoardWait>();
   for (const card of cards ?? []) {
-    const attention = boardAttentionOf(card, dismissals, known);
-    const text = decisionTextOf(card.run, outcomeOutdatedOf(card));
-    if (attention === 'decision' && text !== null) {
-      waits.set(card.run.id, { kind: attention, text });
-    } else if (attention === 'failed') {
-      waits.set(card.run.id, { kind: attention });
+    const attention = attentionOf(card, dismissals, known);
+    if (attention !== null && attention.kind !== 'finished') {
+      waits.set(card.run.id, attention);
     }
   }
   return waits;

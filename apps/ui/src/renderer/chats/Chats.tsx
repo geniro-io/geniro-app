@@ -639,6 +639,7 @@ import { type AgentMcpScope, mcpScopeKey, useAgentMcp } from './use-agent-mcp';
 import { useAgentModelParameters } from './use-agent-model-parameters';
 import { useAgentModels } from './use-agent-models';
 import { type SkillTarget, useAgentSkills } from './use-agent-skills';
+import { useAnsweredRequests } from './use-answered-requests';
 import {
   latestShowArtifactResultSeq,
   useArtifactSharing,
@@ -1392,8 +1393,8 @@ export function Chats({
   boardWaits?: ReadonlyMap<string, BoardWait> | null;
   /** The threads whose reply the command center manager awaits, read by the shell from its board. */
   awaitingReplyRunIds?: ReadonlySet<string>;
-  /** Sets aside a finished thread's decision as the Inbox's Dismiss does; absent where nothing can. */
-  onDismissDecision?: (runId: string) => void;
+  /** Sets aside the finish `finishKey` names, as the Inbox's Dismiss does; absent where nothing can. */
+  onDismissDecision?: (runId: string, finishKey: string) => void;
   /**
    * Bumped by the shell when the Chats tab is pressed while it is on show —
    * the phone's way back from a detail page to the chat list.
@@ -1623,6 +1624,7 @@ export function Chats({
   >(null);
   const [sendAttempts] = useState(createSendAttempts);
   const pendingSends = usePendingSends();
+  const { openWaits, replyTo } = useAnsweredRequests(boardWaits);
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
     null,
   );
@@ -5853,6 +5855,11 @@ export function Chats({
       pressTrace?: PressTrace,
     ): Promise<void> => {
       await runPageGuard(runId);
+      const reply = replyTo(runId, clientMessageId);
+      // A drain is retried while the thread is busy, so it hides nothing until taken.
+      if (queueTerms === undefined || !('waitForAnswer' in queueTerms)) {
+        reply.hide();
+      }
       const before = runRowOf(runId)?.status ?? statusBefore ?? null;
       // The live plane belongs to the chat that is ON SCREEN. A background
       // drain (see the `run_status` handler) starts a real turn in a thread
@@ -5902,9 +5909,20 @@ export function Chats({
           run?.teamId !== null && run?.teamId !== undefined
             ? await teamApi.sendTeamRunMessage({ runId, sendMessageDto })
             : await chatApi.sendChatMessage({ runId, sendMessageDto });
+        reply.hide();
         sendTracer.delivered(clientMessageId, userItem.id);
         addItem(userItem, true);
       } catch (err) {
+        if (
+          transcriptHolds(
+            [...itemsRef.current, ...heldRowsRef.current],
+            clientMessageId,
+          )
+        ) {
+          reply.hide();
+        } else {
+          reply.restore();
+        }
         if (mirrored && before !== null) {
           setRuns((prev) =>
             prev.map((run) =>
@@ -6787,10 +6805,11 @@ export function Chats({
   );
   const pressHooks: PressHooks = pressGuarded
     ? {
+        replyTo,
         beforePress: beforeHostedPress,
         onPressSettled: hostedPressSettled,
       }
-    : {};
+    : { replyTo };
   /** The agents' buttons on this chat, and their press — see `useChatActions`. */
   const pressableActions = useChatActions(
     activeTeamId === null ? chatApi : teamApi,
@@ -9981,6 +10000,7 @@ export function Chats({
     api: chatApi,
     teamApi: activeTeamId === null ? null : teamApi,
     client,
+    replyTo,
     runId: activeRunId,
     agentWorking:
       activeTeamId === null
@@ -10006,6 +10026,7 @@ export function Chats({
     api: chatApi,
     teamApi: rosterReview?.group.teamRun === true ? teamApi : null,
     client,
+    replyTo,
     runId: rosterReview?.group.id ?? null,
     agentWorking: rosterReview?.group.status?.status === 'running',
   });
@@ -12331,9 +12352,12 @@ export function Chats({
   });
   // Read with the UNFOCUSED status for every run, the open one included, so
   // focusing a thread cannot change its status reading — the sidebar order's
-  // rule. (Opening an unread one still sees it, which is the point.) An unread
-  // team run whose leads ended their turns is read as stopped: the reply is
-  // the Manager's, owed to the user while its calls work on.
+  // rule — except that a question card the open thread already holds is read
+  // before its row says so. (Opening an unread one still sees it, which is the
+  // point.) An unread team run whose leads ended their turns is read as
+  // stopped: the reply is the Manager's, owed to the user while its calls work
+  // on.
+  const askingRunId = awaitingAnswer.size > 0 ? activeRunId : null;
   const waiting = useMemo(
     () =>
       waitReadings(
@@ -12342,20 +12366,23 @@ export function Chats({
         ),
         {
           statusOf: (run) =>
-            rootsIdle.has(run.id) && unseen.has(run.id)
-              ? unfocusedAgentStoppedStatus(run)
-              : unfocusedRunStatus(run),
+            run.id === askingRunId
+              ? 'needs-input'
+              : rootsIdle.has(run.id) && unseen.has(run.id)
+                ? unfocusedAgentStoppedStatus(run)
+                : unfocusedRunStatus(run),
           unseen,
-          boardWaits: boardWaits ?? undefined,
+          boardWaits: openWaits ?? undefined,
         },
       ),
     [
       notifiedRuns,
+      askingRunId,
       unfocusedRunStatus,
       unfocusedAgentStoppedStatus,
       rootsIdle,
       unseen,
-      boardWaits,
+      openWaits,
     ],
   );
   // Reported only when a wait actually changed: the rows are rewritten on
@@ -12389,17 +12416,22 @@ export function Chats({
     [waiting],
   );
   const activeWait =
-    activeRun === null ? undefined : boardWaits?.get(activeRun.id);
-  const activeDecision =
-    activeWait?.kind === 'decision' ? activeWait.text : null;
+    activeRun === null ? undefined : openWaits?.get(activeRun.id);
+  const activeDecision = activeWait?.kind === 'decision' ? activeWait : null;
   const decisionShown =
     activeRun !== null &&
     !activeRunArchived &&
     decidingRuns.has(activeRun.id) &&
     activeDecision !== null;
-  const standingFlagSeq = activeRun?.flag?.seq ?? null;
-  const flagPinned =
-    decisionShown && activeRun?.flag?.message.trim() === activeDecision;
+  const flagText = activeRun?.flag?.message.trim() ?? null;
+  const flagPinned = decisionShown && flagText === activeDecision?.text;
+  const boardWait =
+    activeRun === null ? undefined : boardWaits?.get(activeRun.id);
+  const flagAnswered =
+    boardWait?.kind === 'decision' &&
+    boardWait.text === flagText &&
+    activeWait === undefined;
+  const standingFlagSeq = flagAnswered ? null : (activeRun?.flag?.seq ?? null);
   const standingFlag = useMemo(
     () =>
       standingFlagSeq === null
@@ -14814,13 +14846,19 @@ export function Chats({
                             data-slot="composer-dock"
                             style={DOCK_COLUMN_GUTTER}
                             className="flex flex-col gap-2 py-3">
-                            {activeRun !== null && decisionShown ? (
+                            {activeRun !== null &&
+                            activeDecision !== null &&
+                            decisionShown ? (
                               <DecisionStrip
-                                needsYou={activeDecision}
+                                needsYou={activeDecision.text}
                                 onDismiss={
                                   onDismissDecision === undefined
                                     ? undefined
-                                    : () => onDismissDecision(activeRun.id)
+                                    : () =>
+                                        onDismissDecision(
+                                          activeRun.id,
+                                          activeDecision.finishKey,
+                                        )
                                 }
                               />
                             ) : null}

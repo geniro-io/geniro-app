@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import type { RunWire } from '../../agents/chat.types';
+import type { CommandCenterColumn } from '../command-center.types';
+import { finishStands } from './board-column';
 
 const FINISH_KEY_HASH_CHARS = 16;
 
@@ -124,6 +126,16 @@ export function outcomeClosedBy(
   after: AfterOutcome | null | undefined,
 ): { seq: number } | null {
   return after?.reply ?? after?.laterTurn ?? null;
+}
+
+export function boardFinishKey(
+  run: RunWire,
+  column: CommandCenterColumn,
+  after: AfterOutcome | null | undefined,
+): string | null {
+  return finishStands(run, column)
+    ? finishKeyHash(run, outcomeClosedBy(after))
+    : null;
 }
 
 /**

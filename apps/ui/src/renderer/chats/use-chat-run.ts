@@ -322,7 +322,7 @@ function withMember(
   return next;
 }
 
-/** Recording an outcome moves no `updatedAt`; only its row's `seq` orders two copies, and `kept` stands where neither is newer. */
+/** Recording an outcome moves no `updatedAt`. */
 function laterOutcome(
   kept: ChatRun['outcome'],
   other: ChatRun['outcome'],

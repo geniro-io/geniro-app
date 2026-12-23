@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { BoardWait } from '../command-center/board-attention';
 import type { RunStatusKind } from './run-status';
 import {
   nextWaiting,
@@ -261,11 +262,16 @@ describe('a thread its Inbox card waits on', () => {
     row('asks', 'needs-input', '2026-01-01T00:01:00.000Z'),
     row('again', 'running', '2026-01-01T00:04:00.000Z'),
   ];
-  const boardWaits = new Map([
-    ['decide', { kind: 'decision', text: 'Merge it' }],
-    ['broke', { kind: 'failed' }],
-    ['again', { kind: 'decision', text: 'Merge it' }],
-  ] as const);
+  const decision = {
+    kind: 'decision',
+    text: 'Merge it',
+    finishKey: 'fk-1',
+  } as const;
+  const boardWaits = new Map<string, BoardWait>([
+    ['decide', decision],
+    ['broke', { kind: 'failed' } as const],
+    ['again', decision],
+  ]);
 
   it('waits on the user while its decision is open, and on a seen failure until it is retried or archived', () => {
     const ranked = waitReadings(rows, {

@@ -5752,7 +5752,9 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     ]);
     const { client } = makeClient();
     const container = await mount(client, undefined, {
-      boardWaits: new Map([['r2', { kind: 'decision', text: 'Share it.' }]]),
+      boardWaits: new Map([
+        ['r2', { kind: 'decision', text: 'Share it.', finishKey: 'fk-r2' }],
+      ]),
     });
     await clickRun(container, 'My chat');
 
@@ -30062,7 +30064,6 @@ describe('Chats — the Needs your decision strip', () => {
 
   const noop = (): void => undefined;
 
-  /** The app's wiring: one reader of the board over the chats screen. */
   async function mountWithBoard(rows: ChatRun[], cards: CommandCenterCard[]) {
     api.listChats.mockResolvedValue(rows);
     const made = makeClient();
@@ -30076,29 +30077,56 @@ describe('Chats — the Needs your decision strip', () => {
       },
       onCommandCenterContact: () => noop,
     });
-    const board = { cards };
+    const daemon = { served: cards, holds: cards };
+    let dismissals: {
+      runId: string;
+      throughSeq: number;
+      finishKey: string;
+      dismissedAt: string;
+    }[] = [];
+    const announce = (): void => {
+      for (const listener of [...changed]) {
+        listener({ runIds: ['r2'] });
+      }
+    };
     const commandCenter = {
       readCommandCenterBoard: vi.fn(async () => ({
-        cards: board.cards,
+        cards: daemon.served,
         manager: null,
         pendingStarts: 0,
         generatedAt: '2026-12-23T12:00:00.000Z',
       })),
       listCommandCenterNotices: vi.fn(async () => ({
         notices: [],
-        doneDismissals: [],
+        doneDismissals: dismissals,
       })),
-      dismissCommandCenterThreadDone: vi.fn(async () => ({
-        notices: [],
-        doneDismissals: [
-          {
-            runId: 'r2',
-            throughSeq: 0,
-            finishKey: 'fk-r2',
-            dismissedAt: '2026-12-23T12:00:00.000Z',
-          },
-        ],
-      })),
+      dismissCommandCenterThreadDone: vi.fn(
+        async ({
+          runId,
+          dismissThreadDoneDto,
+        }: {
+          runId: string;
+          dismissThreadDoneDto: { finishKey?: string };
+        }) => {
+          const current = daemon.holds.find(
+            (card) => card.run.id === runId,
+          )?.finishKey;
+          const seen = dismissThreadDoneDto.finishKey;
+          if (current && (seen === undefined || seen === current)) {
+            dismissals = [
+              {
+                runId,
+                throughSeq: 0,
+                finishKey: current,
+                dismissedAt: '2026-12-23T12:00:00.000Z',
+              },
+            ];
+          }
+          daemon.served = daemon.holds;
+          announce();
+          return { notices: [], doneDismissals: dismissals };
+        },
+      ),
     };
     const apis = { commandCenter } as unknown as DaemonApis;
     const store = createCommandCenterSharedStore();
@@ -30118,7 +30146,9 @@ describe('Chats — the Needs your decision strip', () => {
             client={made.client}
             handle={handle}
             boardWaits={waits}
-            onDismissDecision={(runId) => dismissBoardFinish(store, runId)}
+            onDismissDecision={(runId, finishKey) =>
+              dismissBoardFinish(store, runId, finishKey)
+            }
           />
         </>
       );
@@ -30131,22 +30161,29 @@ describe('Chats — the Needs your decision strip', () => {
       root.render(<Harness />);
     });
     await clickRun(container, 'Second chat');
+    const settle = async (): Promise<void> => {
+      await act(async () => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, BOARD_CHANGES_GATHER_MS + 50);
+        });
+      });
+    };
     return {
       ...made,
       container,
+      settle,
       serve: async (next: CommandCenterCard[]): Promise<void> => {
-        board.cards = next;
-        await act(async () => {
-          for (const listener of [...changed]) {
-            listener({ runIds: ['r2'] });
-          }
-          await new Promise<void>((resolve) => {
-            setTimeout(resolve, BOARD_CHANGES_GATHER_MS + 50);
-          });
-        });
+        daemon.served = next;
+        daemon.holds = next;
+        act(announce);
+        await settle();
       },
       replace: (next: CommandCenterCard[]): void => {
-        board.cards = next;
+        daemon.served = next;
+        daemon.holds = next;
+      },
+      holdUnseen: (next: CommandCenterCard[]): void => {
+        daemon.holds = next;
       },
     };
   }
@@ -30166,7 +30203,81 @@ describe('Chats — the Needs your decision strip', () => {
 
   function expectNothingAsked(container: HTMLElement): void {
     expect(statusText(container)).not.toContain('Needs your decision');
+    expect(flagText(container)).not.toContain('Needs your decision');
+    expect(rowText(container)).not.toContain('needs your decision');
     expect(stripText(container)).toBeNull();
+  }
+
+  const flagText = (container: HTMLElement): string =>
+    container.querySelector('[data-slot="thread-flag"]')?.textContent ?? '';
+
+  const rowText = (container: HTMLElement): string =>
+    [...container.querySelectorAll('li[draggable="true"]')].find((row) =>
+      row.textContent?.includes('Second chat'),
+    )?.textContent ?? '';
+
+  async function pressSend(
+    container: HTMLElement,
+    label: 'Send' | 'Queue' = 'Send',
+  ): Promise<void> {
+    const textarea = container.querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(textarea, 'go ahead');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+        .click();
+    });
+  }
+
+  function heldPost(): {
+    accept: () => Promise<void>;
+    refuse: () => Promise<void>;
+  } {
+    let resolve!: (item: ChatItem) => void;
+    let reject!: (error: Error) => void;
+    api.sendChatMessage.mockImplementationOnce(
+      () =>
+        new Promise<ChatItem>((done, failed) => {
+          resolve = done;
+          reject = failed;
+        }),
+    );
+    return {
+      accept: () =>
+        act(async () => {
+          resolve({ ...msg(9, 'user', 'go ahead'), runId: 'r2' });
+        }),
+      refuse: () =>
+        act(async () => {
+          reject(new Error('daemon POST failed (500): no'));
+        }),
+    };
+  }
+
+  const flag = (message: string, seq: number) => ({
+    message,
+    seq,
+    at: '2026-12-23T12:00:00.000Z',
+    memberId: null,
+  });
+
+  function flagCard(
+    message: string,
+    seq: number,
+    column: CommandCenterCard['column'] = 'done',
+  ): CommandCenterCard {
+    return boardCard('r2', {
+      column,
+      status: column === 'working' ? 'running' : 'completed',
+      finishKey: `fk-flag-${seq}`,
+      flag: { message, seq },
+    });
   }
 
   it('draws the words with the label when the row the listing gave carries no outcome yet', async () => {
@@ -30249,16 +30360,261 @@ describe('Chats — the Needs your decision strip', () => {
     expectNothingAsked(container);
   });
 
-  it('clears both the moment the thread starts on a reply, before the board is read again', async () => {
-    const { container, emitRunStatus } = await mountWithBoard(
+  it.each([
+    ['an outcome', finished(), decisionCard(asked)],
+    ['a flag', finished({ flag: flag(asked, 2) }), flagCard(asked, 2)],
+  ])(
+    'clears %s the moment a reply is pressed, before the daemon answers, and keeps it cleared once taken',
+    async (_what, row, card) => {
+      const { container } = await mountWithBoard([row], [card]);
+      const post = heldPost();
+
+      await pressSend(container);
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expectNothingAsked(container);
+
+      await post.accept();
+      expectNothingAsked(container);
+    },
+  );
+
+  it('brings the request back when the reply is refused', async () => {
+    const { container } = await mountWithBoard(
       [finished()],
       [decisionCard(asked)],
     );
+    const post = heldPost();
+
+    await pressSend(container);
+    expectNothingAsked(container);
+
+    await post.refuse();
+    expectAsked(container, asked);
+  });
+
+  it('shows a request newer than the one being answered', async () => {
+    const { container, serve } = await mountWithBoard(
+      [finished({ flag: flag(asked, 2) })],
+      [flagCard(asked, 2)],
+    );
+    const post = heldPost();
+    await pressSend(container);
+
+    await serve([flagCard('Check the phone too.', 3)]);
+    expectAsked(container, 'Check the phone too.');
+
+    await post.refuse();
+    expectAsked(container, 'Check the phone too.');
+  });
+
+  it('keeps the request while the reply only waits in the queue, and drops it when the queue sends it', async () => {
+    const running = finished({ status: 'running', flag: flag(asked, 2) });
+    const { container, emitRunStatus, emitItem } = await mountWithBoard(
+      [running],
+      [flagCard(asked, 2, 'working')],
+    );
+    const post = heldPost();
+
+    await pressSend(container, 'Queue');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(flagText(container)).toContain('Needs your decision');
+    expect(stripText(container)).toContain(asked);
 
     await act(async () => {
-      emitRunStatus({ runId: 'r2', status: 'running' });
+      emitItem({ ...terminal(5), runId: 'r2', id: 'r2-end' });
+      emitRunStatus({ runId: 'r2', status: 'completed' });
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(stripText(container)).toContain(asked);
+
+    await post.accept();
+    expectNothingAsked(container);
+    expect(queueText(container).trim()).toBe('');
+  });
+
+  it('never hides the strip while a queued message is refused because the thread is busy', async () => {
+    const { container, emitRunStatus, emitItem } = await mountWithBoard(
+      [finished({ status: 'running', flag: flag(asked, 2) })],
+      [flagCard(asked, 2, 'working')],
+    );
+    api.sendChatMessage.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/chats/r2/messages failed (409): ' +
+          '{"statusCode":409,"code":"RUN_BUSY","message":"busy","fields":[]}',
+      ),
+    );
+    await pressSend(container, 'Queue');
+    const stripsSeen: (string | null)[] = [];
+    const watch = new MutationObserver(() => {
+      stripsSeen.push(stripText(container));
+    });
+    watch.observe(container, { childList: true, subtree: true });
+
+    await act(async () => {
+      emitItem({ ...terminal(5), runId: 'r2', id: 'r2-end' });
+      emitRunStatus({ runId: 'r2', status: 'completed' });
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 1_200);
+      });
+    });
+    watch.disconnect();
+
+    expect(api.sendChatMessage.mock.calls.length).toBeGreaterThan(1);
+    expect(stripsSeen).not.toContain(null);
+    expect(stripText(container)).toContain(asked);
+  });
+
+  it('hides the request the moment a button that sends a message is pressed, and brings it back when refused', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      actions: [
+        {
+          seq: 3,
+          actionId: 'go',
+          memberId: null,
+          conversationId: null,
+          label: 'Go on',
+          once: true,
+          spec: { kind: 'message', text: 'go on' },
+          publisher: {
+            nodeId: null,
+            conversationId: null,
+            callId: null,
+            agentLabel: 'Claude',
+          },
+          pending: false,
+        },
+      ],
+    });
+    let refuse!: (error: Error) => void;
+    api.pressChatAction.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const { container } = await mountWithBoard(
+      [finished()],
+      [decisionCard(asked)],
+    );
+    expectAsked(container, asked);
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="chat-actions"] [data-slot="action-chip"]',
+        )!
+        .click();
+    });
+    expectNothingAsked(container);
+
+    await act(async () => {
+      refuse(new Error('daemon POST failed (500): no'));
+    });
+    expectAsked(container, asked);
+  });
+
+  it('keeps a newer request the board has not served yet when the shown one is dismissed', async () => {
+    const newer = 'Check the phone too.';
+    const { container, settle, holdUnseen } = await mountWithBoard(
+      [finished({ flag: flag(newer, 3) })],
+      [flagCard(asked, 2)],
+    );
+    holdUnseen([flagCard(newer, 3)]);
+
+    await act(async () => {
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="decision-strip"] button',
+        ),
+      ]
+        .find((button) => button.textContent === 'Dismiss')!
+        .click();
+    });
+    await settle();
+
+    expectAsked(container, newer);
+  });
+
+  it('dismisses with the key of the words on show', async () => {
+    api.listChats.mockResolvedValue([finished()]);
+    const onDismissDecision = vi.fn();
+    const container = await mount(makeClient().client, undefined, {
+      boardWaits: new Map([
+        ['r2', { kind: 'decision', text: asked, finishKey: 'fk-shown' }],
+      ]),
+      onDismissDecision,
+    });
+    await clickRun(container, 'Second chat');
+
+    await act(async () => {
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="decision-strip"] button',
+        ),
+      ]
+        .find((button) => button.textContent === 'Dismiss')!
+        .click();
     });
 
+    expect(onDismissDecision).toHaveBeenCalledWith('r2', 'fk-shown');
+  });
+
+  it("keeps the flag's card from standing while a reply to it is on its way", async () => {
+    api.listRunItems.mockResolvedValue([
+      {
+        id: 'r2-flag',
+        runId: 'r2',
+        memberId: null,
+        seq: 2,
+        kind: 'user_flag',
+        role: null,
+        payload: { message: asked, nodeId: null },
+        createdAt: '2026-12-23T12:00:00.000Z',
+      },
+    ]);
+    const { container } = await mountWithBoard(
+      [finished({ flag: flag(asked, 2) })],
+      [flagCard(asked, 2)],
+    );
+    const post = heldPost();
+
+    await pressSend(container);
+
+    expect(
+      container.querySelector('[data-slot="user-flag"][data-standing]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-slot="user-flag-message"]')?.textContent,
+    ).toBe(asked);
+    await post.refuse();
+    expect(
+      container.querySelector('[data-slot="user-flag"][data-standing]'),
+    ).not.toBeNull();
+  });
+
+  it('reads an open question as an answer owed before the row and the board know of it', async () => {
+    const { container, emitItem } = await mountWithBoard(
+      [finished({ status: 'running', flag: flag(asked, 2) })],
+      [flagCard(asked, 2, 'working')],
+    );
+
+    await act(async () => {
+      emitItem({
+        ...approval('r2', 7, 'req-7'),
+        payload: {
+          id: 'req-7',
+          toolName: 'AskUserQuestion',
+          input: { questions: [{ question: 'Which one?', options: [] }] },
+          questions: [{ question: 'Which one?', options: [] }],
+        },
+      });
+    });
+
+    expect(statusText(container)).toContain('Needs your answer');
+    expect(rowText(container)).toContain('needs your answer');
     expectNothingAsked(container);
   });
 

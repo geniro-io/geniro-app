@@ -1,5 +1,10 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
+import { useNarrowViewport } from '../components/use-narrow-viewport';
+import {
+  takesTyping,
+  useSoftKeyboardOpen,
+} from '../components/use-soft-keyboard-open';
 import { capRegion, dockedQuestionRoom } from './question-context-room';
 
 // The least room for the header rows, a line of the question and its answer
@@ -38,14 +43,18 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
     : null;
 }
 
+const answeringIn = (cards: HTMLElement): boolean =>
+  cards.contains(document.activeElement) && takesTyping(document.activeElement);
+
 // Layout sizes, never rects: a chat on the command center's graph is drawn scaled.
-function fitDraft(dock: HTMLElement | null): void {
+function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
   const chat = chatColumnOf(dock);
   const draft = chat === null ? null : draftIn(chat.composer);
   if (chat === null || draft === null) {
     return;
   }
-  const { column, transcript, panel, cards } = chat;
+  const { column, transcript, composer, panel, cards } = chat;
+  composer.hidden = false;
   const uncut = panel.scrollHeight + cards.scrollHeight - cards.clientHeight;
   const others = [...column.children].reduce(
     (total, child) =>
@@ -59,12 +68,16 @@ function fitDraft(dock: HTMLElement | null): void {
     PINNED_CARD_ROOM_PX,
     asked === null ? 0 : panel.offsetHeight - cards.offsetHeight + asked.height,
   );
-  const room =
+  const free =
     column.clientHeight -
     (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) -
-    Math.min(kept, uncut) -
     (others - draft.offsetHeight);
-  draft.style.setProperty(DRAFT_ROOM, `${room}px`);
+  draft.style.setProperty(DRAFT_ROOM, `${free - Math.min(kept, uncut)}px`);
+  // A window cut by the keyboard has no room for both the answer and the message box.
+  composer.hidden =
+    phoneKeyboard &&
+    answeringIn(cards) &&
+    free - draft.offsetHeight < Math.min(PINNED_CARD_ROOM_PX, uncut);
   if (asked?.region) {
     capRegion(asked.region);
   }
@@ -74,7 +87,13 @@ export function useDraftRoom(
   dockRef: RefObject<HTMLElement | null>,
   shown: string,
 ): void {
-  useLayoutEffect(() => fitDraft(dockRef.current), [dockRef, shown]);
+  const keyboard = useSoftKeyboardOpen();
+  const phone = useNarrowViewport();
+  const phoneKeyboard = keyboard && phone;
+  useLayoutEffect(
+    () => fitDraft(dockRef.current, phoneKeyboard),
+    [dockRef, shown, phoneKeyboard],
+  );
 
   useLayoutEffect(() => {
     const dock = dockRef.current;
@@ -84,16 +103,20 @@ export function useDraftRoom(
     }
     const { column, transcript, composer, cards } = chat;
     let frame = 0;
+    const refit = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitDraft(dock, phoneKeyboard));
+    };
     const observer =
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver((entries) => {
-            cancelAnimationFrame(frame);
             // Only the outermost box may resize the others inside its own callback without a loop error.
             if (entries.some((entry) => entry.target === column)) {
-              fitDraft(dock);
+              cancelAnimationFrame(frame);
+              fitDraft(dock, phoneKeyboard);
             } else {
-              frame = requestAnimationFrame(() => fitDraft(dock));
+              refit();
             }
           });
     for (const element of [
@@ -105,10 +128,16 @@ export function useDraftRoom(
     ]) {
       observer?.observe(element);
     }
+    // From the message box to the card the keyboard stays up and nothing resizes.
+    if (phoneKeyboard) {
+      cards.addEventListener('focusin', refit);
+    }
     return () => {
+      cards.removeEventListener('focusin', refit);
       observer?.disconnect();
       cancelAnimationFrame(frame);
+      composer.hidden = false;
       draftIn(composer)?.style.removeProperty(DRAFT_ROOM);
     };
-  }, [dockRef]);
+  }, [dockRef, phoneKeyboard]);
 }

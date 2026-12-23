@@ -6,3 +6,4 @@
 ### Fixed
 
 - A thread you archived no longer comes back into the list for a few seconds
+- On a phone, an agent's card shows every agent it is waiting for instead of cutting the line off

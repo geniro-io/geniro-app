@@ -3574,8 +3574,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   /** The CLI of `callId`'s callee took its wake prompt: the results in it are collected. */
   confirmWakeResults(runId: string, callId: string): void {
     const call = this.runs.get(runId)?.activeCalls.get(callId);
-    if (call !== undefined) {
-      call.wakingResults?.taken();
+    if (call?.wakingResults?.taken() === true) {
       call.wakingResults = null;
     }
   }
@@ -5687,8 +5686,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Orphan a parked question — and say so in the caller's transcript, since a
    * callee cancelled under its own question is otherwise a stop with no error
-   * anywhere. The result is marked told as well: the caller has had its
-   * chance, and a turn spent only to report this orphaning back would be noise.
+   * anywhere. The result of a callee this stops is marked told as well: the caller
+   * has had its chance, and a turn spent only to report this orphaning back
+   * would be noise. One that goes on has an answer still to come.
    */
   private orphan(
     state: RunCallState,
@@ -5696,9 +5696,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     call: ActiveCall,
     reason: string,
   ): void {
-    markReportsTold(state, callId);
-    const callee = this.calleeName(state, call.owner, call.calleeId);
     const continues = call.parked?.stopsTurn === false;
+    if (!continues) {
+      markReportsTold(state, callId);
+    }
+    const callee = this.calleeName(state, call.owner, call.calleeId);
     state.capability.persistItem(callerNodeOf(call.owner), 'system', null, {
       severity: 'info',
       ...inAnsweredCall(state, call.owner),

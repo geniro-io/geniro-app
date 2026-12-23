@@ -9168,6 +9168,47 @@ describe('CallBroker — a callee question asked through a tool call that alread
       outcome: 'continues',
     });
   });
+
+  it('wakes the caller with the answer of an asker that went on without one', async () => {
+    const wakes: (WakeResults | undefined)[] = [];
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode: (_caller, _prompt, results) => {
+        wakes.push(results);
+        return true;
+      },
+    });
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'work',
+      agent: 'helper',
+      message: 'build it',
+      mode: 'async',
+    });
+    h.broker.parkQuestion('run-1', 'call-1', {
+      question: 'Which branch?',
+      options: [],
+      payload: null,
+      deferred: true,
+    });
+    expect(wakes).toEqual([undefined]);
+    h.broker.drainCaller('run-1', 'orch');
+    expect(
+      h.items.find((item) => item.payload.orphanQuestion !== undefined)?.payload
+        .orphanQuestion,
+    ).toMatchObject({ outcome: 'continues' });
+
+    const outcome = settledWith({ finalText: 'built it on main' });
+    h.broker.noteCalleeSettling('run-1', 'call-1', outcome);
+    h.deferred[0]!.resolve(outcome);
+    await flush();
+
+    expect(wakes).toHaveLength(2);
+    expect(await wakes[1]!.text).toContain('built it on main');
+    expect(
+      h.items.find((item) => item.kind === 'call_result')!.payload,
+    ).not.toHaveProperty('told');
+  });
 });
 
 describe('CallBroker — a callee question whose asker keeps its turn', () => {
@@ -11985,6 +12026,50 @@ describe('CallBroker — a finished call’s result inside the wake', () => {
 
     h.broker.confirmWakeResults('run-1', 'call-3');
     expect(collections(h.items)).toEqual(['call-2']);
+  });
+
+  it('gives a callee’s result back when a Stop came before its CLI said it took it', async () => {
+    let cancelled = false;
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: (caller) => caller === 'orch',
+      calleesOf: new Map([
+        ['orch', [HELPER]],
+        ['helper', [RESEARCHER]],
+      ]),
+    });
+    h.capability.isCancelled = () => cancelled;
+    await h.broker.callAgent('run-1', 'orch', {
+      title: 'build',
+      agent: 'helper',
+      message: 'feature A',
+      mode: 'async',
+    });
+    await h.broker.callAgent('run-1', engineerIn('call-1'), {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    h.deferred[0]!.resolve(settledWith({ sessionId: 'sess-1' }));
+    await flush();
+    const research = settledWith({ finalText: 'the research' });
+    h.broker.noteCalleeSettling('run-1', 'call-2', research);
+    h.deferred[1]!.resolve(research);
+    await flush();
+    expect(h.launches[2]!.callId).toBe('call-3');
+
+    cancelled = true;
+    h.broker.confirmWakeResults('run-1', 'call-3');
+    h.deferred[2]!.resolve(settledWith({ status: 'cancelled' }));
+    await flush();
+
+    expect(collections(h.items)).toEqual([]);
+    expect(
+      await h.broker.awaitAgent('run-1', engineerIn('call-1'), {
+        call_id: 'call-2',
+      }),
+    ).toMatchObject({ status: 'ok', result: { text: 'the research' } });
   });
 
   it('starts no further call for a result whose picked-up call failed unread, and hands it over in the next call that conversation completes', async () => {

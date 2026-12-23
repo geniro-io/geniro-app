@@ -25,6 +25,7 @@ import {
   type CheckoutState,
   checkoutStateOf,
 } from '../../agents/utils/repository-root';
+import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
 import {
   callsClosedBy,
   interruptionOf,
@@ -92,10 +93,7 @@ type PlacedTaskRun = StartTaskRun & {
 };
 
 function placeOf({ inCheckout }: PlacedTaskRun): TaskRunPlace {
-  if (inCheckout === null) {
-    return 'worktree';
-  }
-  return inCheckout.repository ? 'checkout' : 'folder';
+  return inCheckout === null ? 'worktree' : checkoutPlaceOf(inCheckout);
 }
 
 /** What a new run is made with, whichever start makes it. */

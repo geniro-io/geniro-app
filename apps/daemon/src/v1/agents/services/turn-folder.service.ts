@@ -10,9 +10,10 @@ import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
 import { persistItemAndEmit } from '../utils/persist-item';
+import { checkoutStateOf } from '../utils/repository-root';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { existingDirectory } from '../utils/resolve-directory';
-import { workplaceOf } from '../utils/run-workplace';
+import { checkoutPlaceOf, workplaceOf } from '../utils/run-workplace';
 import {
   isFolderGone,
   movedFolderNote,
@@ -186,16 +187,16 @@ export class TurnFolderService {
         `The folder ${gone} was deleted, and it came from no card, repository or project folder this thread could carry on in.`,
       );
     }
+    const workplace =
+      workplaceOf(run) === null
+        ? null
+        : checkoutPlaceOf(await checkoutStateOf(folder));
     const back = existingDirectory(gone);
     if (back !== null) {
       return back;
     }
     const from = run.cwd ?? gone;
-    const forgotten = {
-      startSha: null,
-      startDirty: null,
-      workplace: workplaceOf(run) === null ? null : ('checkout' as const),
-    };
+    const forgotten = { startSha: null, startDirty: null, workplace };
     if (!(await this.runDao.rehome(runId, from, folder, forgotten, em))) {
       const now = await this.runDao.getById(runId, this.em.fork());
       const current =

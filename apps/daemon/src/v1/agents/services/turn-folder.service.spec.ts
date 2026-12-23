@@ -117,6 +117,7 @@ describe('TurnFolderService (in-memory sqlite)', () => {
   }> {
     const root = folder(tempDir('turn-folder-service-'));
     const repo = folder(root, 'repo');
+    folder(repo, '.git');
     const project = await projectDao.create({
       name: 'Repo',
       folder: folder(root, 'project'),
@@ -205,6 +206,42 @@ describe('TurnFolderService (in-memory sqlite)', () => {
     expect(moved).toHaveBeenCalledTimes(1);
     expect(moved).toHaveBeenCalledWith(runId);
   });
+
+  it.each([
+    ['folder', false, 'folder'],
+    ['folder', true, 'checkout'],
+    ['worktree', false, 'folder'],
+    [null, false, null],
+  ] as const)(
+    'moves a run recorded as %s to its project folder (under git: %s) and records %s, as a start there would',
+    async (workplace, git, expected) => {
+      const root = folder(tempDir('turn-folder-service-'));
+      const home = folder(root, 'project');
+      if (git) {
+        folder(home, '.git');
+      }
+      const project = await projectDao.create({ name: 'Notes', folder: home });
+      const task = await taskDao.create({
+        projectId: project.id,
+        title: 'Card',
+        status: 'done',
+      });
+      const gone = join(root, 'separate');
+      const run = await runDao.create({
+        status: 'completed',
+        cwd: gone,
+        projectId: project.id,
+        taskId: task.id,
+        workplace,
+      });
+
+      await expect(service.folderFor(run.id, gone)).resolves.toBe(home);
+      expect(await runDao.getById(run.id, orm.em.fork())).toMatchObject({
+        cwd: home,
+        workplace: expected,
+      });
+    },
+  );
 
   it('answers a turn still holding the deleted folder with the folder the run already moved to', async () => {
     const { runId, gone, repo } = await cardRunWithDeletedWorktree();

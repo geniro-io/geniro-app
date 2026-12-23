@@ -26,6 +26,7 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { RunDao } from '../../agents/dao/run.dao';
+import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Item } from '../../runs/entity/item.entity';
@@ -168,9 +169,12 @@ describe('TaskWorkplaceService', () => {
   });
 
   it('leaves a missing folder to the worktree it cannot be cut from', async () => {
-    const card = await cardIn({ folder: join(root, 'gone') });
+    const card = await cardIn();
+    const gone = await checkoutStateOf(join(root, 'gone'));
 
-    expect(await service.read(card.id)).toMatchObject({ place: 'worktree' });
+    expect(service.usesCheckout(card, { createWorktree: true }, gone)).toBe(
+      false,
+    );
   });
 
   it('answers the attached thread for a card linked to one', async () => {

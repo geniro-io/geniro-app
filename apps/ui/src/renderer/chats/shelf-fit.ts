@@ -71,14 +71,27 @@ function focusedChip(shelf: HTMLElement): FocusedChip | null {
 
 /**
  * Focuses the chip's other form, when folding or unfolding took the focused one
- * off the page. A wide reading has nothing to press, so it takes focus itself
- * until focus moves on: a neighbour would act on the next Enter.
+ * off the page, or its stand-in, when folding only hides it. A wide reading has
+ * nothing to press, so it takes focus itself until focus moves on: a neighbour
+ * would act on the next Enter.
  */
 function refocus(shelf: HTMLElement, chip: FocusedChip): void {
-  if (chip.node.isConnected || !focusOnNothing(document.activeElement)) {
+  const active = document.activeElement;
+  const standIn =
+    chip.node.isConnected && shelf.hasAttribute(SHELF_COMPACT_ATTR)
+      ? (chip.node as HTMLElement).dataset.shelfStandIn
+      : undefined;
+  const lost =
+    standIn === undefined
+      ? !chip.node.isConnected && focusOnNothing(active)
+      : active === chip.node || focusOnNothing(active);
+  if (!lost) {
     return;
   }
-  const next = slotted(shelf, chip.slot)[chip.index];
+  const next =
+    standIn === undefined
+      ? slotted(shelf, chip.slot)[chip.index]
+      : slotted(shelf, standIn)[0];
   if (next === undefined) {
     return;
   }
@@ -146,10 +159,10 @@ export function useShelfFit(
         },
       };
     };
-    const publish = (): void => {
+    const publish = (chip: FocusedChip | null): void => {
       const next = read();
       if (next.compact !== shown.current) {
-        focused.current = focusedChip(shelf);
+        focused.current = chip;
       }
       setFit((prev) =>
         prev.compact === next.compact &&
@@ -160,6 +173,8 @@ export function useShelfFit(
       );
     };
     const measure = (): void => {
+      // Read before the mode flips, which can hide the focused chip.
+      const chip = focusedChip(shelf);
       const held =
         shelf.hasAttribute(SHELF_COMPACT_ATTR) &&
         shelf.querySelector(POPOVER_PANEL_SELECTOR) !== null;
@@ -172,8 +187,9 @@ export function useShelfFit(
         );
         box.scrollLeft = scrolled;
       }
-      publish();
+      publish(chip);
     };
+    const scrolled = (): void => publish(focusedChip(shelf));
     const area = box.parentElement ?? box;
     const turn = (event: WheelEvent): void => {
       const panel =
@@ -219,14 +235,14 @@ export function useShelfFit(
       attributes: true,
       attributeFilter: ['class'],
     });
-    box.addEventListener('scroll', publish, { passive: true });
+    box.addEventListener('scroll', scrolled, { passive: true });
     area.addEventListener('wheel', turn, { passive: false });
     watch();
     measure();
     return () => {
       mutations.disconnect();
       resize?.disconnect();
-      box.removeEventListener('scroll', publish);
+      box.removeEventListener('scroll', scrolled);
       area.removeEventListener('wheel', turn);
       shelf.removeAttribute(SHELF_COMPACT_ATTR);
     };

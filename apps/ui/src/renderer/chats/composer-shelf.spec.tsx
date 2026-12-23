@@ -1511,31 +1511,32 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(left).toBe(0);
   });
 
-  it('folds several running workflows into the "All N" chip and a single one to its glyph', () => {
-    const workflow = (id: string): WorkflowEntry => ({
-      type: 'workflow',
+  const workflow = (id: string): WorkflowEntry => ({
+    type: 'workflow',
+    id,
+    createdAt: '2026-12-23T00:00:00.000Z',
+    seq: 1,
+    memberId: null,
+    parentToolUseId: null,
+    workflow: {
       id,
-      createdAt: '2026-12-23T00:00:00.000Z',
-      seq: 1,
-      memberId: null,
-      parentToolUseId: null,
-      workflow: {
-        id,
-        name: id,
-        title: null,
-        activity: null,
-        tokens: 0,
-        toolUses: 0,
-        durationMs: 0,
-        agents: [],
-      },
-      script: null,
-      returned: false,
-      failed: false,
-      result: null,
-      resultIsOwn: false,
-      lastRowAt: null,
-    });
+      name: id,
+      title: null,
+      activity: null,
+      tokens: 0,
+      toolUses: 0,
+      durationMs: 0,
+      agents: [],
+    },
+    script: null,
+    returned: false,
+    failed: false,
+    result: null,
+    resultIsOwn: false,
+    lastRowAt: null,
+  });
+
+  it('folds several running workflows into the "All N" chip and a single one to its glyph', () => {
     const chips = (el: HTMLElement): HTMLElement[] => [
       ...el.querySelectorAll<HTMLElement>('[data-slot="workflow-chip"]'),
     ];
@@ -1628,6 +1629,57 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(document.activeElement).toBe(reading);
     await resize(el, 100);
     expect(document.activeElement).toBe(trigger(el, 'queue-summary'));
+  });
+
+  const workflowShelf = (...ids: string[]): HTMLElement => {
+    widths = { 'workflow-chip': [500, 38], 'all-workflows': [100, 40] };
+    shelfWidth = 900;
+    return mount(
+      <ComposerShelf
+        status={
+          <ActiveWorkflowChips
+            workflows={ids.map(workflow)}
+            onReveal={() => undefined}
+          />
+        }>
+        {null}
+      </ComposerShelf>,
+    );
+  };
+  const newestWorkflow = (el: HTMLElement): HTMLButtonElement =>
+    el.querySelector<HTMLButtonElement>('[data-slot="workflow-chip"]')!;
+
+  it('hands focus from a workflow the fold hides to the "All N" chip', async () => {
+    const el = workflowShelf('first', 'second');
+    act(() => newestWorkflow(el).focus());
+
+    await resize(el, 400);
+
+    expect(folded(el)).toBe(true);
+    expect(document.activeElement).toBe(trigger(el, 'all-workflows'));
+  });
+
+  it('keeps focus on a lone workflow that stays drawn when folded', async () => {
+    const el = workflowShelf('only');
+    act(() => newestWorkflow(el).focus());
+
+    await resize(el, 400);
+
+    expect(folded(el)).toBe(true);
+    expect(document.activeElement).toBe(newestWorkflow(el));
+  });
+
+  it('takes no focus from the composer when folding hides a workflow', async () => {
+    const composer = document.createElement('textarea');
+    document.body.append(composer);
+    const el = workflowShelf('first', 'second');
+    act(() => composer.focus());
+
+    await resize(el, 400);
+
+    expect(folded(el)).toBe(true);
+    expect(document.activeElement).toBe(composer);
+    composer.remove();
   });
 
   it('leaves focus outside the row where it is when the row changes mode', async () => {

@@ -15,6 +15,7 @@ import { ChatActionChips } from './action-chip';
 import type { AgentThread } from './agent-activity';
 import type { ChangesSummary } from './changes-tree';
 import {
+  ActiveWorkflowChips,
   ComposerShelf,
   FolderChangesChip,
   ResetWakeChip,
@@ -32,6 +33,7 @@ import { QueueSummary } from './queued-strip';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { TimelineChip } from './timeline-tab';
+import type { WorkflowEntry } from './transcript-groups';
 import type { ChangesReading } from './use-changes-source';
 import type { ActionPressPhase } from './use-chat-actions';
 
@@ -1394,6 +1396,79 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
 
     expect(left).toBe(40);
     expect(wheel.defaultPrevented).toBe(true);
+  });
+
+  it('folds several running workflows into the "All N" chip and a single one to its glyph', () => {
+    const workflow = (id: string): WorkflowEntry => ({
+      type: 'workflow',
+      id,
+      createdAt: '2026-12-23T00:00:00.000Z',
+      seq: 1,
+      memberId: null,
+      parentToolUseId: null,
+      workflow: {
+        id,
+        name: id,
+        title: null,
+        activity: null,
+        tokens: 0,
+        toolUses: 0,
+        durationMs: 0,
+        agents: [],
+      },
+      script: null,
+      returned: false,
+      failed: false,
+      result: null,
+      resultIsOwn: false,
+      lastRowAt: null,
+    });
+    const chips = (el: HTMLElement): HTMLElement[] => [
+      ...el.querySelectorAll<HTMLElement>('[data-slot="workflow-chip"]'),
+    ];
+    widths = { 'workflow-chip': [500, 38], 'all-workflows': [100, 40] };
+
+    const several = mount(
+      <ComposerShelf
+        status={
+          <ActiveWorkflowChips
+            workflows={[workflow('first'), workflow('second')]}
+            onReveal={() => undefined}
+          />
+        }>
+        {null}
+      </ComposerShelf>,
+    );
+    expect(folded(several)).toBe(true);
+    expect(chips(several)[0]!.classList).toContain(
+      'in-data-shelf-compact:hidden',
+    );
+    const all = trigger(several, 'all-workflows');
+    expect(all.getAttribute('aria-label')).toBe(
+      'Show all 2 workflows this thread is running',
+    );
+    expect(
+      all.querySelector('.in-data-shelf-compact\\:sr-only')?.textContent,
+    ).toBe('All ');
+
+    const single = mount(
+      <ComposerShelf
+        status={
+          <ActiveWorkflowChips
+            workflows={[workflow('only')]}
+            onReveal={() => undefined}
+          />
+        }>
+        {null}
+      </ComposerShelf>,
+    );
+    expect(folded(single)).toBe(true);
+    const chip = chips(single)[0]!;
+    expect(chip.classList).not.toContain('in-data-shelf-compact:hidden');
+    expect(chip.querySelector('[data-slot="workflow-glyph"]')).not.toBeNull();
+    expect(
+      chip.querySelector('.in-data-shelf-compact\\:sr-only')?.textContent,
+    ).toBe('only');
   });
 
   it('keeps the chips’ names for a screen reader and reaches 44px folded', () => {

@@ -96,6 +96,7 @@ export const createProjectSchema = z.object({
   approval: ChatApprovalModeSchema.optional(),
   configDir: z.string().min(1).optional(),
   teamSlug: z.string().min(1).optional(),
+  createWorktree: z.boolean().optional(),
   provider: TaskSourceSchema.optional(),
   autopilotEnabled: autopilotPolicy.autopilotEnabled.optional(),
   autopilotIntakeStatus: autopilotPolicy.autopilotIntakeStatus.optional(),
@@ -123,6 +124,7 @@ export const updateProjectSchema = z
     approval: ChatApprovalModeSchema.nullable().optional(),
     configDir: z.string().min(1).nullable().optional(),
     teamSlug: z.string().min(1).nullable().optional(),
+    createWorktree: z.boolean().optional(),
     lessons: LessonOverrideSchema.nullable().optional(),
     commitAttribution: CommitAttributionModeSchema.nullable().optional(),
     /**

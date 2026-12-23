@@ -396,6 +396,7 @@ describe('threadIdentitiesOf', () => {
         project: over.project ?? null,
         teamId: over.teamId ?? null,
         agentKind: over.agentKind ?? null,
+        workplace: null,
         pullRequests: [],
       },
       column: 'idle',
@@ -537,6 +538,7 @@ describe('threadIdentitiesOf', () => {
     expect(identities.get('run-manager')).toEqual({
       title: MANAGER_TITLE,
       face: { kind: 'manager' },
+      workplace: null,
       pullRequest: null,
       status: { attention: 'working', text: 'Working' },
       agentLabel: 'codex-short',

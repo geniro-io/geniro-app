@@ -49,6 +49,10 @@ type Story = StoryObj<typeof meta>;
 
 export const ReferenceRows: Story = {};
 
+export const BehindAnOpenQuestion: Story = {
+  args: { awaitsAnswer: true },
+};
+
 export const Paused: Story = {
   args: { paused: true, turnInFlight: false, advancing: false },
 };

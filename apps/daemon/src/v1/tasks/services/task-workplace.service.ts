@@ -1,0 +1,119 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { EntityManager } from '@mikro-orm/sqlite';
+import { Injectable, Optional } from '@nestjs/common';
+import { NotFoundException } from '@packages/common';
+
+import { RunDao } from '../../agents/dao/run.dao';
+import { RunLiveWork } from '../../agents/services/run-live-work.service';
+import { checkoutStateOf } from '../../agents/utils/repository-root';
+import { ProjectDao } from '../../projects/dao/project.dao';
+import { TaskDao } from '../dao/task.dao';
+import type { TaskWorkplaceWire, WorkingThread } from '../tasks.types';
+import { isRunAttached } from '../utils/run-attached';
+import { taskWorktreesRoot } from '../utils/task-worktree';
+
+/** Where a card's run works: a worktree of its own, or the checkout its folder already is. */
+@Injectable()
+export class TaskWorkplaceService {
+  private readonly worktreesRoot: string;
+
+  constructor(
+    private readonly em: EntityManager,
+    private readonly taskDao: TaskDao,
+    private readonly projectDao: ProjectDao,
+    private readonly runDao: RunDao,
+    private readonly liveWork: RunLiveWork,
+    /** Test seam only — nothing in the app passes it. */
+    @Optional() worktreesRoot?: string,
+  ) {
+    this.worktreesRoot = worktreesRoot ?? taskWorktreesRoot();
+  }
+
+  /**
+   * Whether the card's next run works in the folder's checkout. A card whose
+   * worktree still stands keeps it whatever the option says: its work is there.
+   */
+  usesCheckout(
+    task: { id: string; createWorktree: boolean | null },
+    project: { createWorktree: boolean },
+  ): boolean {
+    return (
+      !(task.createWorktree ?? project.createWorktree) &&
+      !existsSync(join(this.worktreesRoot, task.id))
+    );
+  }
+
+  /** The threads at work in the checkout at `root` ({@link checkoutStateOf}), `exceptRunId`'s left out. */
+  async threadsAtWorkIn(
+    root: string,
+    exceptRunId: string | null,
+  ): Promise<WorkingThread[]> {
+    const placed = (await this.runDao.placedUnder(root, this.em.fork())).filter(
+      (run) =>
+        run.id !== exceptRunId &&
+        (run.status === 'running' || this.liveWork.heldBy(run.id) !== null),
+    );
+    const roots = new Map<string, string>();
+    for (const cwd of new Set(placed.map((run) => run.cwd))) {
+      if (cwd !== null) {
+        roots.set(cwd, (await checkoutStateOf(cwd)).root);
+      }
+    }
+    return placed
+      .filter((run) => run.cwd !== null && roots.get(run.cwd) === root)
+      .map((run) => ({
+        runId: run.id,
+        title: run.title,
+        taskIdentifier: run.taskIdentifier,
+      }));
+  }
+
+  async read(taskId: string): Promise<TaskWorkplaceWire> {
+    const em = this.em.fork();
+    const task = await this.taskDao.getById(taskId, em);
+    const project =
+      task === null ? null : await this.projectDao.getById(task.projectId, em);
+    if (task === null || project === null) {
+      throw new NotFoundException(
+        'TASK_NOT_FOUND',
+        `no task with id ${taskId}`,
+      );
+    }
+    const folder = task.folder ?? project.folder;
+    const { root, ...state } = await checkoutStateOf(folder);
+    const run =
+      task.runId === null || task.runAttachedAt === null
+        ? null
+        : await this.runDao.getById(task.runId, em);
+    if (run !== null && isRunAttached(task, run.archivedAt !== null)) {
+      return { place: 'thread', folder, ...state, workingThreads: [] };
+    }
+    if (!this.usesCheckout(task, project)) {
+      return { place: 'worktree', folder, ...state, workingThreads: [] };
+    }
+    return {
+      place: 'checkout',
+      folder,
+      ...state,
+      workingThreads: await this.threadsAtWorkIn(root, task.runId),
+    };
+  }
+}
+
+/** Whose work a card waits for, as the board and a refusal name it. */
+export function workingThreadsText(threads: readonly WorkingThread[]): string {
+  const [first] = threads;
+  if (first === undefined) {
+    return 'nothing is working in this task’s folder';
+  }
+  const name =
+    first.title === null || first.title.trim() === ''
+      ? 'an untitled thread'
+      : `"${first.title}"`;
+  const others = threads.length - 1;
+  return others === 0
+    ? `${name} is working in this task’s folder`
+    : `${name} and ${others} more ${others === 1 ? 'thread' : 'threads'} are working in this task’s folder`;
+}

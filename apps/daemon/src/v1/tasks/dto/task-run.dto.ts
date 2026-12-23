@@ -38,6 +38,18 @@ export const startTaskRunSchema = z.object({
     .describe(
       "The branch the card's worktree has checked out; absent when the card's folder is in no git repository and the run works in that folder directly",
     ),
+  checkout: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the caller cut no worktree because the card works in its folder's current checkout; refused when the card now says otherwise",
+    ),
+  checkoutConfirmed: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the user was shown the threads at work and the uncommitted changes in that checkout and started anyway; ignored for the autopilot',
+    ),
   /**
    * The status the caller believes the task is in, on `moveTaskStatus`'s own
    * terms: starting a run moves the card, so a start computed against a card

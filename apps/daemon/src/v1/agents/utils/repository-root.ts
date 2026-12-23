@@ -65,20 +65,55 @@ export async function checkedOutBranchOf(
   folder: string,
 ): Promise<string | null> {
   const root = await gitRootOf(await startOf(folder));
+  const head = root === null ? null : await headOf(root);
+  return head === null || head.defaults.includes(head.branch)
+    ? null
+    : head.branch;
+}
+
+/** Branches an agent never commits to unasked, beside the one `origin/HEAD` names. */
+export const MAIN_BRANCH_NAMES = ['main', 'master', 'develop'] as const;
+
+/** One checkout as it stands: a repository's root or a worktree's, or a folder in no repository. */
+export interface CheckoutState {
+  root: string;
+  repository: boolean;
+  /** Null on a detached HEAD, and in no repository. */
+  branch: string | null;
+  mainBranch: boolean;
+}
+
+/** The checkout `folder` is in, read from its files alone. Never throws. */
+export async function checkoutStateOf(folder: string): Promise<CheckoutState> {
+  const start = await startOf(folder);
+  const root = await gitRootOf(start);
   if (root === null) {
-    return null;
+    return { root: start, repository: false, branch: null, mainBranch: false };
   }
+  const head = await headOf(root);
+  return {
+    root,
+    repository: true,
+    branch: head?.branch ?? null,
+    mainBranch:
+      head !== null &&
+      [...head.defaults, ...MAIN_BRANCH_NAMES].includes(head.branch),
+  };
+}
+
+/** The branch a git root has checked out and the repository's default ones, or null on a detached HEAD. */
+async function headOf(
+  root: string,
+): Promise<{ branch: string; defaults: readonly string[] } | null> {
   const dirs = await gitDirsOf(root);
   if (dirs === null) {
     return null;
   }
   const head = await readPlainFile(join(dirs.gitdir, 'HEAD'));
   const branch = /^ref: refs\/heads\/(.+)$/u.exec(head ?? '')?.[1];
-  if (branch === undefined) {
-    return null;
-  }
-  const defaults = await defaultBranchesOf(dirs.commondir);
-  return defaults.includes(branch) ? null : branch;
+  return branch === undefined
+    ? null
+    : { branch, defaults: await defaultBranchesOf(dirs.commondir) };
 }
 
 /**

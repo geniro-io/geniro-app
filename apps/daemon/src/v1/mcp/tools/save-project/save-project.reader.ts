@@ -77,6 +77,12 @@ export const SaveProjectArgsSchema = z
       .describe(
         'The CLI profile, as the <set:…> token list_projects or read_teams shows it. Never a path.',
       ),
+    createWorktree: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether each card’s run gets a git worktree and branch of its own (the default). false: its agent works in the project folder’s current checkout, on the branch it has out.',
+      ),
     autopilotEnabled: z
       .boolean()
       .optional()

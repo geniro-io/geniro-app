@@ -17,6 +17,7 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
     'r-ncdex',
     {
       title: 'NCDEX_IND: add agro commodities',
+      workplace: null,
       face: { kind: 'agent', icon: 'terminal', name: 'claude' },
       pullRequest: {
         number: 146,
@@ -39,6 +40,7 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
     'r-elves',
     {
       title: 'Stage 5 — the Elves batch',
+      workplace: null,
       face: { kind: 'team', people: PEOPLE, total: 5 },
       pullRequest: null,
       status: { attention: 'question', text: 'Waiting on you' },
@@ -53,6 +55,7 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
     'r-manager',
     {
       title: 'Manager',
+      workplace: null,
       face: { kind: 'manager' },
       pullRequest: null,
       status: { attention: 'quiet', text: 'Idle' },

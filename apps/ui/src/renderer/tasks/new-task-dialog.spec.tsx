@@ -47,6 +47,7 @@ const context = (over: Partial<TaskFieldsContext> = {}): TaskFieldsContext => ({
       approval: null,
     },
     folder: '/repo',
+    createWorktree: true,
   },
   teams: [],
   cliDetections: null,

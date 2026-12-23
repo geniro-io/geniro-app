@@ -79,6 +79,7 @@ export function QueuedStrip({
   onReorder,
   onSteer,
   advancing = true,
+  awaitsAnswer = false,
   postingIds = NONE_POSTING,
   failedId = null,
 }: {
@@ -155,6 +156,8 @@ export function QueuedStrip({
    * caller whose queue moves on a schedule of its own.
    */
   advancing?: boolean;
+  /** A question card is open: the head goes out after its answer, turn running or not. */
+  awaitsAnswer?: boolean;
   /**
    * The rows whose send is in the air right now. Such a row says so, and its
    * Edit and Remove are withheld: the POST already carries its text, so an
@@ -176,7 +179,10 @@ export function QueuedStrip({
   const steerBlocked = turnInFlight && steerUnavailableReason !== null;
   // Nothing will release the head by itself: paused, or with no turn running
   // whose ending would. Both read the same on a row, so they are drawn alike.
-  const waitsForUser = paused || !advancing;
+  const waitsForUser = paused || (!advancing && !awaitsAnswer);
+  const headNote = awaitsAnswer
+    ? 'kept — a question card is waiting for you'
+    : 'sends when the turn ends';
 
   useEffect(() => {
     if (!steerBlocked) {
@@ -340,7 +346,9 @@ export function QueuedStrip({
                   Editing message {position} —{' '}
                   {waitsForUser
                     ? 'it waits for you to send it'
-                    : 'it goes out when this turn ends'}
+                    : awaitsAnswer
+                      ? 'it goes out after you answer the question'
+                      : 'it goes out when this turn ends'}
                 </span>
                 <LiveTextarea
                   ref={inputRef}
@@ -476,6 +484,11 @@ export function QueuedStrip({
                       className={cn(
                         'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
                         stated ? 'shrink-0' : 'shrink-[1000]',
+                        // Never fits a phone's row; the shelf's count says it.
+                        !stated &&
+                          awaitsAnswer &&
+                          index === 0 &&
+                          'max-sm:hidden',
                       )}>
                       <span aria-hidden="true" className="h-full w-0" />
                       {/* The outcome of a Send-now outranks the standing "sends
@@ -508,15 +521,12 @@ export function QueuedStrip({
                         // fact is the queue strip saying it twice on one line.
                         <span
                           data-slot="queued-when"
-                          title={
-                            index === 0
-                              ? 'sends when the turn ends'
-                              : 'after the first'
-                          }
-                          className="whitespace-nowrap">
-                          {index === 0
-                            ? 'sends when the turn ends'
-                            : 'after the first'}
+                          title={index === 0 ? headNote : 'after the first'}
+                          className={cn(
+                            'whitespace-nowrap',
+                            awaitsAnswer && index === 0 && 'text-attention',
+                          )}>
+                          {index === 0 ? headNote : 'after the first'}
                         </span>
                       ) : null}
                     </span>
@@ -645,6 +655,7 @@ export function QueueSummary({
   flowingNote = 'the next goes out when this turn ends',
   waitingNote = 'nothing is running, so the next waits for you to send it',
   advancing = true,
+  awaitsAnswer = false,
 }: {
   count: number;
   paused: boolean;
@@ -656,6 +667,8 @@ export function QueueSummary({
   waitingNote?: string;
   /** Whether a running turn's ending will release the head (`QueuedStrip`'s). */
   advancing?: boolean;
+  /** `QueuedStrip`'s. */
+  awaitsAnswer?: boolean;
 }): React.JSX.Element | null {
   const compact = useShelfCompact();
   if (count === 0) {
@@ -666,12 +679,20 @@ export function QueueSummary({
   const waiting = count === 1 ? '1 message' : `${count} messages`;
   const explanation = paused
     ? `Queue paused — ${waiting} held until you send them`
-    : advancing
-      ? `${waiting} queued — ${flowingNote}`
-      : `${waiting} queued — ${waitingNote}`;
-  const word = paused ? 'held' : advancing ? 'queued' : 'waiting for you';
+    : awaitsAnswer
+      ? `${waiting} queued — the next goes out after you answer the question`
+      : advancing
+        ? `${waiting} queued — ${flowingNote}`
+        : `${waiting} queued — ${waitingNote}`;
+  const word = paused
+    ? 'held'
+    : awaitsAnswer
+      ? 'waiting for your answer'
+      : advancing
+        ? 'queued'
+        : 'waiting for you';
   // Folded, the words that say the queue waits for the user are gone: the fill says it.
-  const waitingOnUser = compact && !paused && !advancing;
+  const waitingOnUser = compact && !paused && (awaitsAnswer || !advancing);
   const summaryClass = waitingOnUser
     ? shelfChip({ role: 'counter', tone: 'attention', interactive: false })
     : SHELF_STATIC_COUNTER_CLASS;

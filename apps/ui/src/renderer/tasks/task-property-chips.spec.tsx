@@ -34,6 +34,7 @@ const blank: TaskFieldsValue = {
   modelParameters: {},
   approval: null,
   configDir: null,
+  createWorktree: null,
 };
 
 function render(

@@ -116,6 +116,7 @@ const OWN_RUN_FIELDS = [
   'approval',
   'configDir',
   'folder',
+  'createWorktree',
 ] as const;
 
 /** A card's run fields: each one left null takes the project's. */

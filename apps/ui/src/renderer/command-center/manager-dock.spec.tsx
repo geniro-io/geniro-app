@@ -122,6 +122,7 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
       projectColor: 'teal' as const,
       agentLabel: 'claude',
       isTeam: false,
+      workplace: null,
       face: { kind: 'unknown' },
       pullRequest: null,
       status: null,

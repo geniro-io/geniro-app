@@ -65,6 +65,14 @@ describe('BOARD_TOOLS — the listing is the whole manual', () => {
     );
   });
 
+  it('tells the agent working a card that only an armed autopilot’s intake is closed to it', () => {
+    const { description } = tool('update_task');
+
+    expect(description).toContain(
+      'may go to any column except a `backlog` or `todo` an ARMED autopilot takes work from',
+    );
+  });
+
   it('accepts exactly the arguments each schema lists', () => {
     expect(boardToolArgs('list_projects')).toEqual(['project', 'include']);
     expect(boardToolArgs('get_task')).toEqual([

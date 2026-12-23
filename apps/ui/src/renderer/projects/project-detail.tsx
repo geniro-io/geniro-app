@@ -73,6 +73,7 @@ import {
   ProjectTeamScope,
   type ProjectTeamScopeState,
 } from './project-team-scope';
+import { ProjectWorktreeRow } from './project-worktree-row';
 import { useProjectInstructionSizes } from './use-project-instruction-sizes';
 import type { ProjectQueueReading } from './use-project-queues';
 import type { RunConfigSources } from './use-run-config-sources';
@@ -605,6 +606,10 @@ export function ProjectDetail({
               value={queue?.blocked.length ?? null}
             />
           </div>
+          <ProjectWorktreeRow
+            project={project}
+            onUpdate={(patch) => void patchProject(patch)}
+          />
           <ProjectAutopilotRows
             project={project}
             onUpdate={(patch) => void patchProject(patch)}

@@ -24,6 +24,7 @@ interface ApprovedCardRow {
   status: string;
   folder: string;
   startedBy?: 'manager' | 'user';
+  checkout?: boolean;
 }
 
 interface ApprovedThreadRow {
@@ -150,6 +151,7 @@ function deps(over: Partial<ThreadStartDeps> = {}): ThreadStartDeps {
       sha: START_SHA,
       dirty: false,
     })),
+    changedFiles: vi.fn(async () => 0),
     agentOptions: () => ({ claude: { browserTools: true } }),
     customInstructions: () => '',
     replyLanguage: () => '',
@@ -519,5 +521,44 @@ describe('ThreadStartConductor', () => {
 
     expect(failures).toHaveLength(0);
     expect(d.holdDaemon).toHaveBeenLastCalledWith(true);
+  });
+
+  describe('a card that works in the current checkout', () => {
+    it('is started in its folder with no worktree and no branch, and never as confirmed', async () => {
+      const { fetchMock, starts } = daemon([row('t1', { checkout: true })]);
+      vi.stubGlobal('fetch', fetchMock);
+      const d = deps();
+
+      await new ThreadStartConductor(d).tick();
+
+      expect(d.prepareWorktree).not.toHaveBeenCalled();
+      expect(starts[0]?.body).toMatchObject({
+        checkout: true,
+        startDirty: false,
+        startedBy: 'manager',
+      });
+      expect(starts[0]?.body).not.toHaveProperty('branch');
+      expect(starts[0]?.body).not.toHaveProperty('checkoutConfirmed');
+    });
+
+    it.each(['TASK_CHECKOUT_BUSY', 'TASK_CHECKOUT_NOT_CLEAN'])(
+      'is reported with the daemon’s sentence when refused with %s, instead of tried forever',
+      async (code) => {
+        const { fetchMock, failures, refuseWith } = daemon([
+          row('t1', { checkout: true }),
+        ]);
+        refuseWith.set('/v1/tasks/t1/runs', {
+          status: 409,
+          body: JSON.stringify({ code, message: 'Its folder is not free.' }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        await new ThreadStartConductor(deps()).tick();
+
+        expect(failures).toEqual([
+          { taskId: 't1', reason: 'Its folder is not free.' },
+        ]);
+      },
+    );
   });
 });

@@ -645,6 +645,61 @@ describe('GraphView', () => {
     ).toBe('chat of thread-2');
   });
 
+  it.each([
+    ['on the canvas', false],
+    ['on a phone', true],
+  ])(
+    'says over an open thread’s chat %s where its card’s run works',
+    async (_, narrow) => {
+      await draw({
+        narrow,
+        threads: graphThreadsOf(1).map((thread) => ({
+          ...thread,
+          view: { ...thread.view, workplace: 'checkout' },
+        })),
+        openCards: [openCard('thread-1')],
+      });
+
+      expect(
+        all('thread-canvas-card-workplace').map((label) => label.textContent),
+      ).toEqual(['Checkout']);
+      expect(all('thread-canvas-card-labels')[0]!.classList).toContain(
+        'overflow-hidden',
+      );
+    },
+  );
+
+  it.each([
+    ['on the canvas', false],
+    ['on a phone', true],
+  ])(
+    'tells on the collapsed cards %s a run in its own worktree from one in the current checkout',
+    async (_, narrow) => {
+      const [first, second] = graphThreadsOf(2);
+      await draw({
+        narrow,
+        threads: [
+          { ...first!, view: { ...first!.view, workplace: 'worktree' } },
+          { ...second!, view: { ...second!.view, workplace: 'checkout' } },
+        ],
+      });
+
+      expect(
+        Object.fromEntries(
+          [first!, second!].map(({ id }) => [
+            id,
+            threadCard(id).querySelector('[data-slot="thread-card-workplace"]')
+              ?.textContent,
+          ]),
+        ),
+      ).toEqual({ [first!.id]: 'Worktree', [second!.id]: 'Checkout' });
+      expect(
+        threadCard(second!.id).querySelector('[data-slot="thread-card-labels"]')
+          ?.classList,
+      ).toContain('max-sm:overflow-hidden');
+    },
+  );
+
   it('keeps the flow and each open card’s chat mounted while the page is hidden and measures 0×0', async () => {
     const previous = globalThis.ResizeObserver;
     const canvasSizes: ((entries: ResizeObserverEntry[]) => void)[] = [];

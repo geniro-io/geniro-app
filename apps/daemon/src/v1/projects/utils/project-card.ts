@@ -21,6 +21,7 @@ export type CardField =
   | 'contextWindow'
   | 'modelParameters'
   | 'configDir'
+  | 'createWorktree'
   | 'autopilotEnabled'
   | 'autopilotIntakeStatus'
   | 'autopilotMaxConcurrent';
@@ -37,6 +38,7 @@ export const CARD_FIELD_LABELS: Readonly<Record<CardField, string>> = {
   contextWindow: 'Context window',
   modelParameters: 'Model parameters',
   configDir: 'CLI profile',
+  createWorktree: 'A worktree for each task',
   autopilotEnabled: 'Autopilot',
   autopilotIntakeStatus: 'Autopilot intake',
   autopilotMaxConcurrent: 'Autopilot runs at once',
@@ -47,6 +49,7 @@ const CREATE_EXTRA_FIELDS: readonly CardField[] = [
   'effort',
   'contextWindow',
   'modelParameters',
+  'createWorktree',
   'autopilotIntakeStatus',
   'autopilotMaxConcurrent',
 ];
@@ -89,6 +92,7 @@ export function displayValue(
     case 'configDir':
       return names.profileName(String(value));
     case 'autopilotEnabled':
+    case 'createWorktree':
       return value === true ? 'on' : 'off';
     case 'modelParameters': {
       const entries = Object.entries(value as Record<string, string>);

@@ -812,6 +812,7 @@ export const cardPressSchema = z.object({
   taskId: taskIdSchema,
   from: z.string().min(1).max(64),
   prompt: z.string().max(MAX_RUN_PRESS_PROMPT_CHARS).optional(),
+  confirmed: z.boolean().optional(),
 });
 
 /**

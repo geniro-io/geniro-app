@@ -300,7 +300,7 @@ import {
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
-import { runBusy } from '../../agents/utils/run-busy';
+import { awaitsAnswer, runBusy } from '../../agents/utils/run-busy';
 import {
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
@@ -385,6 +385,7 @@ import {
   AgentKind,
   type ItemKind,
   type RunStatus,
+  type TaskRunPlace,
 } from '../../runs/runs.types';
 import {
   CALL_MODES,
@@ -620,6 +621,8 @@ export interface StartTeamRunInput {
    * for the same reason it is on the chat path: see `Run.taskIdentifier`.
    */
   taskIdentifier?: string;
+  /** Where that card's run was put to work. See `Run.workplace`. */
+  workplace?: TaskRunPlace;
   /**
    * A name for the run, overriding the deliberate `title: null` below.
    *
@@ -2750,6 +2753,7 @@ export class TeamExecutorService
         title: input.title?.trim() || null,
         taskId: input.taskId ?? null,
         taskIdentifier: input.taskIdentifier ?? null,
+        workplace: input.workplace ?? null,
       },
       em,
     );
@@ -3171,13 +3175,13 @@ export class TeamExecutorService
     /** The review this message sends, which waits for the lead's turn to end. */
     review?: ReviewDelivery,
     pressTrace?: PressTrace,
-    /** The queue's own send, not a press: refused while the lead could not sign in. */
-    waitForSignIn = false,
+    /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
+    waitForAnswer = false,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
-    if (waitForSignIn) {
+    if (waitForAnswer) {
       await this.assertLeadCanSignIn(run, em);
     }
     this.commandEndWakes?.userSpoke(runId);
@@ -3188,6 +3192,13 @@ export class TeamExecutorService
       storedText ?? text,
       clientMessageId,
       async () => {
+        if (
+          waitForAnswer &&
+          (this.approvals.awaitingFor(runId) === 'question' ||
+            this.memberQuestionCards?.raisingQuestion(runId) === true)
+        ) {
+          throw awaitsAnswer();
+        }
         // Not awaited: the message must reach the run in this same tick, ahead
         // of any wake already scheduled for it.
         void this.memberQuestionCards?.retireForUserMessage(runId);

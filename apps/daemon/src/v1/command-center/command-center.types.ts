@@ -183,6 +183,11 @@ export const CommandCenterStartSchema = z
         .describe(
           "The card's folder, else its project's — where the worktree is cut",
         ),
+      checkout: z
+        .boolean()
+        .describe(
+          "Whether the run works in that folder's current checkout, with no worktree cut for it",
+        ),
       startedBy: StartedBySchema,
     }),
     z.object({

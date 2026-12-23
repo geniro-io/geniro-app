@@ -11,6 +11,7 @@ import {
   type AgentKind,
   AgentKindSchema,
   RunStatusSchema,
+  TaskRunPlaceSchema,
 } from '../runs/runs.types';
 
 /**
@@ -169,7 +170,65 @@ export const TASK_RUN_CONFIG_FIELDS = [
   'approval',
   'configDir',
   'teamSlug',
+  'createWorktree',
 ] as const;
+
+/** Why the autopilot could not get a card's folder ready: its worktree, or uncommitted changes in the checkout it works in. */
+export const TaskPrepareCauseSchema = z
+  .enum(['worktree', 'checkout'])
+  .meta({ id: 'TaskPrepareCause' });
+export type TaskPrepareCause = z.infer<typeof TaskPrepareCauseSchema>;
+
+/** A thread at work in a folder a card would run in. */
+export const WorkingThreadSchema = z
+  .object({
+    runId: z.string(),
+    title: z.string().nullable(),
+    taskIdentifier: z
+      .string()
+      .nullable()
+      .describe(
+        'The key of the card it works (WEB-41); null for a thread with none',
+      ),
+  })
+  .meta({ id: 'WorkingThread' });
+export type WorkingThread = z.infer<typeof WorkingThreadSchema>;
+
+/**
+ * Where a card's next run works.
+ *
+ * TWIN PARSER: read by `readWorkplace` in
+ * `apps/ui/src/main/task-run-start.ts`. Change one and change the other.
+ */
+export const TaskWorkplaceSchema = z.object({
+  place: z
+    .enum(['worktree', 'checkout', 'thread'])
+    .meta({ id: 'TaskWorkplaceKind' })
+    .describe(
+      "A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread",
+    ),
+  folder: z
+    .string()
+    .describe("The card's own folder if it names one, else the project's"),
+  repository: z.boolean().describe('Whether the folder is in a git repository'),
+  branch: z
+    .string()
+    .nullable()
+    .describe(
+      'What the folder has checked out; null for a detached HEAD or a folder in no repository',
+    ),
+  mainBranch: z
+    .boolean()
+    .describe(
+      'Whether that branch is a main one, where the agent leaves its changes uncommitted',
+    ),
+  workingThreads: z
+    .array(WorkingThreadSchema)
+    .describe(
+      "The threads at work in that checkout right now, the card's own left out; always empty when the run gets a worktree or continues a thread",
+    ),
+});
+export type TaskWorkplaceWire = z.infer<typeof TaskWorkplaceSchema>;
 
 /**
  * How long, at most, before an armed autopilot starts work on a card that
@@ -186,20 +245,6 @@ export const BOARD_LIST_TASKS_MAX_LIMIT = 200;
 
 /** How long one agent report may be — the description's own ceiling. */
 export const TASK_REPORT_MAX = TASK_DESCRIPTION_MAX;
-
-/**
- * The columns an agent may put the card IT IS WORKING in.
- *
- * Not the whole vocabulary: `backlog` and `todo` are the INTAKE, and a card an
- * agent sent back there is one the autopilot hands straight out again — the
- * agent would be re-running itself. Any OTHER card may go to any column.
- */
-export const TASK_AGENT_OWN_STATUSES = [
-  'in_progress',
-  'in_review',
-  'done',
-  'failed',
-] as const satisfies readonly TaskStatus[];
 
 /**
  * Instructions attached to one task LABEL, on the wire.
@@ -322,6 +367,12 @@ export const TaskWireSchema = z.object({
     .describe(
       "A team to run this card through instead of a single agent; null means take the project's",
     ),
+  createWorktree: z
+    .boolean()
+    .nullable()
+    .describe(
+      "Whether this card's run gets a git worktree of its own; false works in the folder's current checkout; null means take the project's",
+    ),
   branch: z
     .string()
     .nullable()
@@ -330,8 +381,11 @@ export const TaskWireSchema = z.object({
     .string()
     .nullable()
     .describe(
-      "The folder the agent works in: the worktree that branch is checked out in, or the task's own folder when that is in no git repository; null until one runs",
+      "The folder the agent works in: the worktree that branch is checked out in, or the task's own folder when it runs in no worktree; null until one runs",
     ),
+  workplace: TaskRunPlaceSchema.nullable().describe(
+    "Whether the card's run works in a worktree of its own or in the folder's current checkout; null until one runs, and for a card attached to a thread",
+  ),
   runId: z
     .string()
     .nullable()
@@ -565,6 +619,10 @@ export interface ProjectRunStart extends Pick<
 
 export interface StartTaskRun {
   branch?: string;
+  /** Started with no worktree, in the card's folder as it is checked out. */
+  checkout?: boolean;
+  /** The user was shown who works there and what is uncommitted, and started anyway. */
+  checkoutConfirmed?: boolean;
   from: TaskStatus;
   /**
    * What the user added to THIS press, on top of the card's own brief.

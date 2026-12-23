@@ -4,6 +4,7 @@ import { BaseDao } from '@packages/mikroorm';
 
 import { readOffThread } from '../../../db/off-thread-read';
 import { Run } from '../../runs/entity/run.entity';
+import type { TaskRunPlace } from '../../runs/runs.types';
 import { baseTeamSnapshotOf } from '../../teams/utils/team-snapshot';
 import type {
   ActivityWindow,
@@ -32,6 +33,7 @@ import {
   runIdsActiveIn,
   windowBounds,
 } from '../utils/run-activity';
+import { workplaceOf } from '../utils/run-workplace';
 import { readRunStageProgress, stageLineOf } from '../utils/stage-progress';
 import {
   LESSONS_PURPOSES,
@@ -949,6 +951,29 @@ export class RunDao extends BaseDao<Run> {
     return rows;
   }
 
+  /** The runs not archived whose folder is `root` or below it, by path alone. */
+  async placedUnder(
+    root: string,
+    txEm?: EntityManager,
+  ): Promise<PlacedRunFacts[]> {
+    const forms = [
+      ...new Set([root, root.normalize('NFC'), root.normalize('NFD')]),
+    ];
+    const rows = await this.getRepo(txEm).find(
+      {
+        archivedAt: null,
+        $or: forms.flatMap((form) => [
+          { cwd: form },
+          { cwd: { $like: `${form}/%` } },
+        ]),
+      },
+      { fields: [...PLACED_RUN_FIELDS], disableIdentityMap: true },
+    );
+    return rows.filter((run) =>
+      forms.some((form) => run.cwd === form || run.cwd?.startsWith(`${form}/`)),
+    );
+  }
+
   /** The titles of these runs that still exist, by id. */
   async titlesOf(
     runIds: readonly string[],
@@ -1062,13 +1087,14 @@ export class RunDao extends BaseDao<Run> {
    * Move a run to another working folder, only while it still names `from`:
    * false when another writer moved it first. Bookkeeping, not activity.
    * `start` replaces the commit the changes chip counts from (null clears it,
-   * since it says nothing about a folder the run did not start in).
+   * since it says nothing about a folder the run did not start in), and
+   * `workplace` says what the new folder is to the run's card.
    */
   async rehome(
     runId: string,
     from: string,
     to: string,
-    start: Pick<Run, 'startSha' | 'startDirty'>,
+    start: Pick<Run, 'startSha' | 'startDirty' | 'workplace'>,
     txEm?: EntityManager,
   ): Promise<boolean> {
     const em = txEm ?? this.em;
@@ -1432,17 +1458,27 @@ export class RunDao extends BaseDao<Run> {
     pullRequests: Map<string, RunPullRequest[]>;
     stages: Map<string, TaskStageLine>;
     archived: Set<string>;
+    workplaces: Map<string, TaskRunPlace>;
   }> {
     const stages = new Map<string, TaskStageLine>();
     const archived = new Set<string>();
+    const workplaces = new Map<string, TaskRunPlace>();
     const ids = [...new Set(runIds)];
     if (ids.length === 0) {
-      return { pullRequests: new Map(), stages, archived };
+      return { pullRequests: new Map(), stages, archived, workplaces };
     }
     const rows = await this.getRepo(txEm).find(
       { id: { $in: ids } },
       {
-        fields: ['id', 'pullRequests', 'stageProgress', 'archivedAt'],
+        fields: [
+          'id',
+          'pullRequests',
+          'stageProgress',
+          'archivedAt',
+          'taskId',
+          'cwd',
+          'workplace',
+        ],
         disableIdentityMap: true,
       },
     );
@@ -1454,8 +1490,17 @@ export class RunDao extends BaseDao<Run> {
       if (progress !== null) {
         stages.set(row.id, stageLineOf(progress));
       }
+      const workplace = workplaceOf(row);
+      if (workplace !== null) {
+        workplaces.set(row.id, workplace);
+      }
     }
-    return { pullRequests: pullRequestsByRun(rows), stages, archived };
+    return {
+      pullRequests: pullRequestsByRun(rows),
+      stages,
+      archived,
+      workplaces,
+    };
   }
 
   /**
@@ -2354,6 +2399,17 @@ const QUEUE_RUN_FIELDS = [
   'teamId',
   'createdAt',
 ] as const;
+
+const PLACED_RUN_FIELDS = [
+  'id',
+  'status',
+  'cwd',
+  'title',
+  'taskIdentifier',
+] as const;
+
+/** What {@link RunDao.placedUnder} reads of a run. */
+export type PlacedRunFacts = Pick<Run, (typeof PLACED_RUN_FIELDS)[number]>;
 
 /** What {@link RunDao.queueFactsOf} reads of a run. */
 export type QueueRunFacts = Pick<Run, (typeof QUEUE_RUN_FIELDS)[number]>;

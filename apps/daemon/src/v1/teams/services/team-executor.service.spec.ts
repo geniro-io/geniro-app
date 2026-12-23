@@ -12859,7 +12859,7 @@ describe('TeamExecutorService — agent calls', () => {
     expect(runDao.runs.size).toBe(0);
   });
 
-  it('startRunBySlug forwards taskId, taskIdentifier, title and an explicit groupId to the RUN ROW', async () => {
+  it('startRunBySlug forwards taskId, taskIdentifier, workplace, title and an explicit groupId to the RUN ROW', async () => {
     // The same hazard the customInstructions spec above pins:
     // `startRunBySlug`'s parameter is a `Pick`/`Omit` of `StartTeamRunInput`,
     // forwarded through `{ ...input, slug, team }` — a field the spread
@@ -12879,6 +12879,7 @@ describe('TeamExecutorService — agent calls', () => {
       prompt: 'go',
       taskId: 'task-1',
       taskIdentifier: 'GEN-12',
+      workplace: 'checkout',
       title: 'Fix the flaky test',
       groupId: 'grp-explicit',
     });
@@ -12887,6 +12888,7 @@ describe('TeamExecutorService — agent calls', () => {
     const row = runDao.runs.get(run.id);
     expect(row?.taskId).toBe('task-1');
     expect(row?.taskIdentifier).toBe('GEN-12');
+    expect(row?.workplace).toBe('checkout');
     expect(row?.title).toBe('Fix the flaky test');
     // The caller's own group wins over the auto-claim rule (`grp-auto` is
     // what the rule would have answered) — the other half of that contract,
@@ -28143,6 +28145,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       onScreen?: string;
     }[] = [];
     const retired: string[] = [];
+    const raising = { card: false };
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
     harness.service.useMemberQuestionCards({
@@ -28167,16 +28170,40 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       retireForUserMessage: async (runId) => {
         retired.push(runId);
       },
+      raisingQuestion: () => raising.card,
     });
     return {
       ...harness,
       userQuestions,
       deferred,
       retired,
+      raising,
       deferredArtifacts,
       deferredOrigins,
     };
   }
+
+  const queuedSend = (
+    service: ReturnType<typeof questionSetup>['service'],
+    runId: string,
+  ) =>
+    service.sendMessage(
+      runId,
+      'queued earlier',
+      [],
+      'queued-1',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  const userRows = (
+    itemDao: ReturnType<typeof questionSetup>['itemDao'],
+  ): number =>
+    itemDao.items.filter(
+      (item) => item.kind === 'message' && item.role === 'user',
+    ).length;
 
   it('hands a deferred member question the origin of the script call that asked it', async () => {
     const { service, userQuestions, deferredOrigins } = questionSetup();
@@ -28250,6 +28277,99 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await service.sendMessage(run.id, 'never mind, use SQLite');
     await drain();
     expect(retired).toEqual([run.id]);
+  });
+
+  it.each(['standing', 'going up'] as const)(
+    'holds the queue’s own send back while a member’s card is %s, and lets a press or an answered card through',
+    async (card) => {
+      const { service, cursor, approvals, itemDao, retired, raising } =
+        questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      completeTurn(cursor.starts[0]!, 'asked');
+      await drain();
+      const put = (up: boolean): void => {
+        if (card === 'going up') {
+          raising.card = up;
+        } else if (up) {
+          approvals.track({
+            runId: run.id,
+            memberId: 'a',
+            requestId: 'card-1',
+            toolName: HOST_QUESTION_TOOL,
+            input: {},
+            question: true,
+            deferred: true,
+            standing: true,
+            respond: () => true,
+          });
+        } else {
+          approvals.abandon(run.id, 'card-1');
+        }
+      };
+
+      put(true);
+      await expect(queuedSend(service, run.id)).rejects.toMatchObject({
+        errorCode: 'RUN_AWAITS_ANSWER',
+        statusCode: 409,
+      });
+      await drain();
+      expect(retired).toEqual([]);
+      expect(userRows(itemDao)).toBe(1);
+      expect(cursor.starts).toHaveLength(1);
+
+      put(false);
+      const sent = await queuedSend(service, run.id);
+      await drain();
+      completeTurn(cursor.starts[1]!, 'read it');
+      await drain();
+      expect(userRows(itemDao)).toBe(2);
+
+      put(true);
+      expect((await queuedSend(service, run.id)).id).toBe(sent.id);
+      await service.sendMessage(run.id, 'never mind, use SQLite');
+      await drain();
+      expect(cursor.starts).toHaveLength(3);
+      expect(retired).toEqual([run.id, run.id]);
+    },
+  );
+
+  it('holds the queue’s own send back from a question its lead asks inside a running turn, until it is answered', async () => {
+    const { service, cursor, userQuestions, approvals, itemDao } =
+      questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const answer = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    const [card] = approvals.listByRun(run.id);
+    expect(card).toMatchObject({ question: true });
+    expect(card!.deferred).toBeUndefined();
+
+    await expect(queuedSend(service, run.id)).rejects.toMatchObject({
+      errorCode: 'RUN_AWAITS_ANSWER',
+    });
+    await drain();
+    expect(userRows(itemDao)).toBe(1);
+    expect(cursor.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+
+    approvals.resolve(run.id, card!.requestId, true, 'Postgres');
+    expect(await answer).toMatchObject({ status: 'answered' });
+    await queuedSend(service, run.id);
+    await drain();
+    expect(userRows(itemDao)).toBe(2);
+    completeTurn(cursor.starts[0]!, 'done');
+    await drain();
   });
 
   describe('the pages a question card carries', () => {
@@ -28950,6 +29070,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     service.useMemberQuestionCards({
       ask,
       retireForUserMessage: async () => {},
+      raisingQuestion: () => false,
     });
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -29072,6 +29193,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       service.useMemberQuestionCards({
         ask,
         retireForUserMessage: async () => {},
+        raisingQuestion: () => false,
       });
       cursor.holdsQuestionCallsOpen = true;
       const run = await service.startRun({

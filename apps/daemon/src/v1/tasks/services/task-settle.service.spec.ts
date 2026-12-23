@@ -502,6 +502,51 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(await statusOf(task.id)).toBe('in_review');
   });
 
+  it.each(
+    (['backlog', 'todo'] as const).flatMap((parked) =>
+      (['completed', 'failed', 'cancelled', 'interrupted'] as const).map(
+        (ending) => [parked, ending] as const,
+      ),
+    ),
+  )(
+    'leaves a card its agent parked in `%s` there when the turn ends %s, a board loads and the thread is written to again',
+    async (parked, ending) => {
+      await armProject({ enabled: true, streak: 1 });
+      const task = await working();
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: parked });
+      service.onModuleInit();
+      const status = ending === 'interrupted' ? 'failed' : ending;
+      if (ending === 'interrupted') {
+        await itemDao.create({
+          runId: 'run-1',
+          seq: 1,
+          kind: 'error',
+          role: null,
+          payload: JSON.stringify({
+            message: 'run interrupted',
+            interrupted: true,
+            interruptCause: 'crash',
+          }),
+        });
+      }
+      await runDao.updateById('run-1', { status });
+
+      await announce(status);
+      await flushSettle();
+      await service.reconcileProject(null);
+      await announce('running');
+      await flushSettle();
+      await announce('completed');
+      await flushSettle();
+
+      expect(await taskDao.getById(task.id, orm.em.fork())).toMatchObject({
+        status: parked,
+        runId: 'run-1',
+        stoppedAt: null,
+      });
+    },
+  );
+
   it('does nothing when the run settles into the ending it had when the card was attached to it', async () => {
     const task = await working();
     const row = await taskDao.getById(task.id, em);

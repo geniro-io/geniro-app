@@ -513,6 +513,7 @@ const run1: ChatRun = {
   id: 'r1',
   status: 'running',
   taskIdentifier: null,
+  workplace: null,
   scheduleId: null,
   project: null,
   analysisSourceRunId: null,
@@ -8691,6 +8692,7 @@ describe('Chats team runs', () => {
     id: 'w1',
     status: 'running',
     taskIdentifier: null,
+    workplace: null,
     scheduleId: null,
     project: null,
     analysisSourceRunId: null,
@@ -11594,6 +11596,7 @@ describe('Chats — handing a conversation to the user', () => {
       id: 'w1',
       status: 'running',
       taskIdentifier: null,
+      workplace: null,
       scheduleId: null,
       project: null,
       analysisSourceRunId: null,
@@ -15972,6 +15975,26 @@ describe('Chats run composer chips', () => {
     return [...container.querySelectorAll<HTMLElement>('[data-slot="chip"]')];
   }
 
+  it('a card’s thread in the current checkout says so though its folder stands under one named worktrees', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        taskId: 't1',
+        cwd: '/dev/worktrees/normal-project',
+        workplace: 'checkout',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector(
+        '[data-slot="chat-header"] [data-slot="thread-workplace"]',
+      )?.textContent,
+    ).toBe('In the current checkout');
+  });
+
   it("a chat run shows the agent in its HEADER and the folder as an inactive chip in the create screen's card", async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
     const { client } = makeClient();
@@ -16990,6 +17013,150 @@ describe('Chats queued messages — a team run', () => {
       sendMessageDto: { text: 'also the tests' },
     });
     expect(container.querySelector('[data-queued-client-id]')).toBeNull();
+  });
+
+  describe('a queued message refused while a question is open', () => {
+    const REFUSED = new Error(
+      'daemon POST /v1/teams/runs/w1/messages failed (409): ' +
+        JSON.stringify({
+          code: 'RUN_AWAITS_ANSWER',
+          message: 'a card is waiting for your answer',
+        }),
+    );
+    const stop = (container: HTMLElement): Element | null =>
+      container.querySelector('button[aria-label="Stop"]');
+
+    async function queuedInTeam() {
+      teamApi.listTeamRuns.mockResolvedValue([
+        {
+          id: 'w1',
+          status: 'running',
+          rootsWorking: 1,
+          title: null,
+          agentKind: null,
+          teamId: 'review-team',
+          cwd: '/proj',
+          model: null,
+          createdAt: 'later',
+          updatedAt: 'later',
+          lastMessage: null,
+        },
+      ]);
+      teamApi.listTeams.mockResolvedValue([
+        {
+          slug: 'review-team',
+          name: 'Review team',
+          description: null,
+          memberCount: 2,
+          updatedAt: 'now',
+        },
+      ]);
+      const made = makeClient();
+      const container = await mount(made.client);
+      await clickRun(container, 'Review team');
+      await type(container, 'later');
+      await clickButton(container, 'Queue');
+      return { ...made, container };
+    }
+
+    it('stays queued, and Stop is offered only while the team works, on a second visit too', async () => {
+      teamApi.sendTeamRunMessage.mockRejectedValue(REFUSED);
+      const { container, emitRunStatus } = await queuedInTeam();
+
+      await act(async () => {
+        emitRunStatus({ runId: 'w1', status: null, rootsWorking: 0 });
+      });
+      expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(1);
+      expect(teamApi.sendTeamRunMessage.mock.calls[0]?.[0]).toMatchObject({
+        sendMessageDto: { text: 'later', waitForAnswer: true },
+      });
+      expect(queueText(container)).toContain('later');
+      expect(stop(container)).not.toBeNull();
+
+      await act(async () => {
+        emitRunStatus({
+          runId: 'w1',
+          status: 'completed',
+          noTerminalItem: true,
+        });
+      });
+      await act(async () => {
+        emitRunStatus({ runId: 'w1', status: null, rootsWorking: 0 });
+      });
+      expect(stop(container)).toBeNull();
+
+      await clickRun(container, 'My chat');
+      await clickRun(container, 'Review team');
+      expect(queueText(container)).toContain('later');
+      expect(stop(container)).toBeNull();
+      expect(
+        container.querySelector('[data-slot="queued-refusal"]'),
+      ).toBeNull();
+    });
+
+    it('keeps Stop when the lead started a turn that asks while the message was on its way', async () => {
+      let refuse!: (err: unknown) => void;
+      teamApi.sendTeamRunMessage.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = reject;
+          }),
+      );
+      const { container, emitRunStatus } = await queuedInTeam();
+      await act(async () => {
+        emitRunStatus({
+          runId: 'w1',
+          status: 'completed',
+          noTerminalItem: true,
+        });
+      });
+      expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        emitRunStatus({ runId: 'w1', status: 'running', rootsWorking: 1 });
+      });
+      await act(async () => {
+        refuse(REFUSED);
+      });
+
+      expect(queueText(container)).toContain('later');
+      expect(stop(container)).not.toBeNull();
+      const row = [
+        ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
+      ].find((el) => el.textContent?.includes('Review team'));
+      expect(rowStatus(row)).toBe('running');
+    });
+
+    it('says it waits for the answer, not for the turn or for the user to send it', async () => {
+      teamApi.sendTeamRunMessage.mockRejectedValue(REFUSED);
+      const { container, emitItem, emitRunStatus } = await queuedInTeam();
+      expect(queueText(container)).toContain('sends when the turn ends');
+
+      await act(async () => {
+        emitItem({
+          ...approval('w1', 4, 'q-1'),
+          runId: 'w1',
+          payload: {
+            id: 'q-1',
+            toolName: 'ask_user_question',
+            input: { questions: [] },
+            questions: [{ question: 'Which format?', options: [] }],
+          },
+        });
+      });
+      expect(queueText(container)).toContain('waiting for your answer');
+      expect(queueText(container)).not.toContain('turn ends');
+
+      await act(async () => {
+        emitRunStatus({
+          runId: 'w1',
+          status: 'completed',
+          noTerminalItem: true,
+        });
+      });
+      expect(queueText(container)).toContain('waiting for your answer');
+      expect(queueText(container)).not.toContain('waits for you to send it');
+    });
   });
 
   it('keeps a team run running while its calls work, and announces the reply of its Manager', async () => {

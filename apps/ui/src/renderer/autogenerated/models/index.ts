@@ -3132,7 +3132,7 @@ export interface BlockedTask {
      */
     detail?: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), or the cards it is blocked by reaching done (dependency)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), or the checkout it works in getting free of other threads and uncommitted changes (checkout)
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -3158,7 +3158,8 @@ export const BlockedTaskKind = {
     Attached: 'attached',
     Worktree: 'worktree',
     Overlay: 'overlay',
-    Dependency: 'dependency'
+    Dependency: 'dependency',
+    Checkout: 'checkout'
 } as const;
 export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKind];
 
@@ -5225,6 +5226,12 @@ export interface CommandCenterCardRun {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {TaskRunPlace}
+     * @memberof CommandCenterCardRun
+     */
+    workplace: TaskRunPlace | null;
+    /**
+     * 
      * @type {string}
      * @memberof CommandCenterCardRun
      */
@@ -5553,6 +5560,12 @@ export interface CommandCenterStartOneOf {
      * @memberof CommandCenterStartOneOf
      */
     folder: string;
+    /**
+     * Whether the run works in that folder's current checkout, with no worktree cut for it
+     * @type {boolean}
+     * @memberof CommandCenterStartOneOf
+     */
+    checkout: boolean;
     /**
      * Who the run is started for: the command center's manager, or the user's own press of a system analysis's Implement right away
      * @type {string}
@@ -6434,6 +6447,12 @@ export interface CreateProjectDto {
     teamSlug?: string;
     /**
      * 
+     * @type {boolean}
+     * @memberof CreateProjectDto
+     */
+    createWorktree?: boolean;
+    /**
+     * 
      * @type {TaskSource}
      * @memberof CreateProjectDto
      */
@@ -6795,6 +6814,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     teamSlug?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CreateTaskDto
+     */
+    createWorktree?: boolean;
     /**
      * 
      * @type {TaskSource}
@@ -17741,6 +17766,12 @@ export interface ProjectDto {
      */
     teamSlug: string | null;
     /**
+     * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
+     * @type {boolean}
+     * @memberof ProjectDto
+     */
+    createWorktree: boolean;
+    /**
      * 
      * @type {boolean}
      * @memberof ProjectDto
@@ -17924,6 +17955,12 @@ export interface ProjectForFolderDtoProject {
      * @memberof ProjectForFolderDtoProject
      */
     teamSlug: string | null;
+    /**
+     * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
+     * @type {boolean}
+     * @memberof ProjectForFolderDtoProject
+     */
+    createWorktree: boolean;
     /**
      * 
      * @type {boolean}
@@ -18330,6 +18367,12 @@ export interface QueuedTask {
      * @memberof QueuedTask
      */
     runAttached: boolean;
+    /**
+     * Whether the run works in the folder's current checkout, with no worktree cut for it
+     * @type {boolean}
+     * @memberof QueuedTask
+     */
+    checkout: boolean;
 }
 
 
@@ -18599,12 +18642,20 @@ export interface ReorderTasksDto {
  */
 export interface ReportPrepareFailureDto {
     /**
-     * git's own line for why the worktree could not be made, shown on the board as the reason the card is held
+     * git's own line for why the worktree could not be made, or what is uncommitted in the checkout, shown on the board as the reason the card is held
      * @type {string}
      * @memberof ReportPrepareFailureDto
      */
     reason: string;
+    /**
+     * What was not ready; absent is the worktree
+     * @type {TaskRunPlace}
+     * @memberof ReportPrepareFailureDto
+     */
+    cause?: TaskRunPlace;
 }
+
+
 /**
  * 
  * @export
@@ -19879,6 +19930,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {TaskRunPlace}
+     * @memberof RunDto
+     */
+    workplace: TaskRunPlace | null;
     /**
      * 
      * @type {string}
@@ -24247,6 +24304,18 @@ export interface StartTaskRunDto {
      */
     branch?: string;
     /**
+     * Whether the caller cut no worktree because the card works in its folder's current checkout; refused when the card now says otherwise
+     * @type {boolean}
+     * @memberof StartTaskRunDto
+     */
+    checkout?: boolean;
+    /**
+     * Whether the user was shown the threads at work and the uncommitted changes in that checkout and started anyway; ignored for the autopilot
+     * @type {boolean}
+     * @memberof StartTaskRunDto
+     */
+    checkoutConfirmed?: boolean;
+    /**
      * 
      * @type {TaskStatus}
      * @memberof StartTaskRunDto
@@ -25614,6 +25683,12 @@ export interface TaskDto {
     teamSlug: string | null;
     /**
      * 
+     * @type {boolean}
+     * @memberof TaskDto
+     */
+    createWorktree: boolean | null;
+    /**
+     * 
      * @type {string}
      * @memberof TaskDto
      */
@@ -25624,6 +25699,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     worktreePath: string | null;
+    /**
+     * 
+     * @type {TaskRunPlace}
+     * @memberof TaskDto
+     */
+    workplace: TaskRunPlace | null;
     /**
      * 
      * @type {string}
@@ -25774,6 +25855,17 @@ export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
  * 
  * @export
  */
+export const TaskRunPlace = {
+    Worktree: 'worktree',
+    Checkout: 'checkout'
+} as const;
+export type TaskRunPlace = typeof TaskRunPlace[keyof typeof TaskRunPlace];
+
+
+/**
+ * 
+ * @export
+ */
 export const TaskSource = {
     Geniro: 'geniro',
     SystemAnalysis: 'system_analysis'
@@ -25819,6 +25911,63 @@ export const TaskStatus = {
     Failed: 'failed'
 } as const;
 export type TaskStatus = typeof TaskStatus[keyof typeof TaskStatus];
+
+/**
+ * 
+ * @export
+ * @interface TaskWorkplaceDto
+ */
+export interface TaskWorkplaceDto {
+    /**
+     * A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread
+     * @type {TaskWorkplaceKind}
+     * @memberof TaskWorkplaceDto
+     */
+    place: TaskWorkplaceKind;
+    /**
+     * The card's own folder if it names one, else the project's
+     * @type {string}
+     * @memberof TaskWorkplaceDto
+     */
+    folder: string;
+    /**
+     * Whether the folder is in a git repository
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    repository: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskWorkplaceDto
+     */
+    branch: string | null;
+    /**
+     * Whether that branch is a main one, where the agent leaves its changes uncommitted
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    mainBranch: boolean;
+    /**
+     * The threads at work in that checkout right now, the card's own left out; always empty when the run gets a worktree or continues a thread
+     * @type {Array<WorkingThread>}
+     * @memberof TaskWorkplaceDto
+     */
+    workingThreads: Array<WorkingThread>;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const TaskWorkplaceKind = {
+    Worktree: 'worktree',
+    Checkout: 'checkout',
+    Thread: 'thread'
+} as const;
+export type TaskWorkplaceKind = typeof TaskWorkplaceKind[keyof typeof TaskWorkplaceKind];
 
 /**
  * 
@@ -27981,6 +28130,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {TaskRunPlace}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    workplace: TaskRunPlace | null;
+    /**
+     * 
      * @type {string}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
@@ -29364,6 +29519,12 @@ export interface UpdateProjectDto {
     teamSlug?: string | null;
     /**
      * 
+     * @type {boolean}
+     * @memberof UpdateProjectDto
+     */
+    createWorktree?: boolean;
+    /**
+     * 
      * @type {LessonOverride}
      * @memberof UpdateProjectDto
      */
@@ -29573,6 +29734,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     teamSlug?: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UpdateTaskDto
+     */
+    createWorktree?: boolean | null;
 }
 
 
@@ -30050,6 +30217,31 @@ export const WaitingMessageDtoReasonEnum = {
 } as const;
 export type WaitingMessageDtoReasonEnum = typeof WaitingMessageDtoReasonEnum[keyof typeof WaitingMessageDtoReasonEnum];
 
+/**
+ * 
+ * @export
+ * @interface WorkingThread
+ */
+export interface WorkingThread {
+    /**
+     * 
+     * @type {string}
+     * @memberof WorkingThread
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof WorkingThread
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof WorkingThread
+     */
+    taskIdentifier: string | null;
+}
 /**
  * 
  * @export

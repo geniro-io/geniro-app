@@ -28,6 +28,7 @@ const card = (id: string): QueuedTask => ({
   position: 0,
   folder: '/p',
   runAttached: false,
+  checkout: false,
 });
 
 const live = (id: string, over: Partial<ActiveTask> = {}): ActiveTask => ({

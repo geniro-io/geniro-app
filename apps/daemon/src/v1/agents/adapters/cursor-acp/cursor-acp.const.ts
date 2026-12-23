@@ -1652,3 +1652,12 @@ export const CURSOR_KEYCHAIN_ITEM_NOT_FOUND_EXIT = 44;
 /** The failure a Cursor (legacy) turn ends with when its binary has been switched to Grok Build. */
 export const CURSOR_SWITCHED_TO_GROK_MESSAGE =
   'This Cursor install has been switched to Grok. Use Grok, or switch back with `cursor-agent update --channel cursor`.';
+
+/** The failure of a turn when Grok only took the `cursor-agent` name and no Cursor CLI is here. */
+export const CURSOR_NOT_INSTALLED_MESSAGE =
+  'Cursor is not installed: the Cursor command on this Mac belongs to Grok. Use Grok, or install Cursor in Settings → Agents.';
+
+// The name Grok's binary links end at, and the record Cursor's own switch keeps in its config dir.
+export const CURSOR_GROK_HOST_PREFIX = 'agent-host';
+export const CURSOR_SWITCH_RECORD_NAME = 'grok-switch.json';
+export const CURSOR_SWITCH_STATES = ['pending', 'active'];

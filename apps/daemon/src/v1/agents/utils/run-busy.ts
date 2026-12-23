@@ -7,3 +7,11 @@ export function queuedBehind(why: string): string {
 export function runBusy(why: string): ConflictException {
   return new ConflictException('RUN_BUSY', queuedBehind(why));
 }
+
+/** The refusal of a queued message that would retire a card the user has yet to answer. */
+export function awaitsAnswer(): ConflictException {
+  return new ConflictException(
+    'RUN_AWAITS_ANSWER',
+    'a card is waiting for your answer — your message goes out after it',
+  );
+}

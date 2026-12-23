@@ -25,6 +25,7 @@ import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
 import { TaskSettleService } from './services/task-settle.service';
+import { TaskWorkplaceService } from './services/task-workplace.service';
 import { TasksService } from './services/tasks.service';
 
 /**
@@ -84,8 +85,15 @@ import { TasksService } from './services/tasks.service';
     TaskBoardVocabularyService,
     TaskMergeService,
     TaskQueueService,
+    TaskWorkplaceService,
     TaskLinkService,
   ],
-  exports: [TaskDao, TaskEventBus, TasksService, TaskRunsService],
+  exports: [
+    TaskDao,
+    TaskEventBus,
+    TasksService,
+    TaskRunsService,
+    TaskWorkplaceService,
+  ],
 })
 export class TasksModule {}

@@ -340,6 +340,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.startTaskRun, press) as ReturnType<
       GeniroApi['startTaskRun']
     >,
+  getTaskStartPlace: (taskId) =>
+    ipcRenderer.invoke(IPC.getTaskStartPlace, taskId) as ReturnType<
+      GeniroApi['getTaskStartPlace']
+    >,
   pruneTaskWorktree: (taskId) =>
     ipcRenderer.invoke(IPC.pruneTaskWorktree, taskId) as ReturnType<
       GeniroApi['pruneTaskWorktree']

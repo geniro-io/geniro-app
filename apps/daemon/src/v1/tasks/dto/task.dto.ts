@@ -16,10 +16,12 @@ import {
   TASK_TITLE_MAX,
   TaskAttachmentSchema,
   TaskAwaitingMergeSchema,
+  TaskPrepareCauseSchema,
   TaskPrioritySchema,
   TaskSourceSchema,
   TaskStatusSchema,
   TaskWireSchema,
+  TaskWorkplaceSchema,
 } from '../tasks.types';
 
 /**
@@ -109,6 +111,7 @@ export const createTaskSchema = z.object({
   approval: ChatApprovalModeSchema.optional(),
   configDir: z.string().min(1).optional(),
   teamSlug: z.string().min(1).optional(),
+  createWorktree: z.boolean().optional(),
   source: TaskSourceSchema.optional(),
   sourceRef: z.string().min(1).max(TASK_SOURCE_REF_MAX).optional(),
 });
@@ -158,6 +161,7 @@ export const updateTaskSchema = z
     approval: ChatApprovalModeSchema.nullable().optional(),
     configDir: z.string().min(1).nullable().optional(),
     teamSlug: z.string().min(1).nullable().optional(),
+    createWorktree: z.boolean().nullable().optional(),
   })
   .refine(
     (dto) => Object.values(dto).some((value) => value !== undefined),
@@ -252,8 +256,11 @@ export const reportPrepareFailureSchema = z.object({
     .min(1)
     .max(1000)
     .describe(
-      "git's own line for why the worktree could not be made, shown on the board as the reason the card is held",
+      "git's own line for why the worktree could not be made, or what is uncommitted in the checkout, shown on the board as the reason the card is held",
     ),
+  cause: TaskPrepareCauseSchema.optional().describe(
+    'What was not ready; absent is the worktree',
+  ),
 });
 export class ReportPrepareFailureDto extends createZodDto(
   reportPrepareFailureSchema,
@@ -263,6 +270,9 @@ export class ReportPrepareFailureDto extends createZodDto(
 
 /** One task. */
 export class TaskDto extends createZodDto(TaskWireSchema) {}
+
+/** Where a card's next run works, and who works there now. */
+export class TaskWorkplaceDto extends createZodDto(TaskWorkplaceSchema) {}
 
 /** One card in review, with the pull requests that could end it. */
 export class TaskAwaitingMergeDto extends createZodDto(

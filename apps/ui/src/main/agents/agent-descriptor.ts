@@ -1,4 +1,4 @@
-import type { CliAccount, CliKind } from '../../shared/contracts';
+import type { CliAccount, CliKind, CliNotice } from '../../shared/contracts';
 
 /**
  * Everything the Electron MAIN process knows about ONE agent CLI — the facts
@@ -36,6 +36,15 @@ export interface CliAgentDescriptor {
   readonly updateArgs: readonly string[];
   /** How to put this CLI on a machine that does not have it. */
   readonly installer: CliInstaller;
+  /**
+   * Whether a file found under this CLI's name is another program, passed over
+   * as if absent.
+   *
+   * TWIN: the daemon's `AdapterConfig.isForeignBinary` for the same CLI.
+   */
+  readonly isForeignBinary?: (path: string) => boolean;
+  /** What to say on the card while another program holds the name; null to read as plainly not installed. */
+  readonly foreignNotice?: (env: NodeJS.ProcessEnv) => CliNotice | null;
 }
 
 /**

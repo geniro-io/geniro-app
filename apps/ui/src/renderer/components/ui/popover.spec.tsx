@@ -274,16 +274,8 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
       vi.unstubAllGlobals();
     });
 
-    /** A window `full` px tall that a keyboard leaves `seen` px of, `pan` px down; `scrolled` as iOS reports that pan. */
-    function keyboard(
-      full: number,
-      seen: number,
-      pan: number,
-      scrolled: boolean,
-    ): void {
-      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(
-        full,
-      );
+    /** A keyboard that leaves `seen` px of the window, `pan` px down; `scrolled` as iOS reports that pan. */
+    function keyboard(seen: number, pan: number, scrolled: boolean): void {
       vi.stubGlobal('scrollY', scrolled ? pan : 0);
       Object.assign(viewport, { height: seen, offsetTop: pan, pageTop: pan });
       act(() => {
@@ -304,19 +296,34 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
       const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 383);
 
       for (const scrolled of [true, false]) {
-        keyboard(745, 342, 99, scrolled);
-        expect(panel.style.bottom).toBe('312px'); // 745 − (99 + 342) + 8
+        keyboard(342, 99, scrolled);
+        expect(panel.style.top).toBe('433px'); // 99 + 342 − 8
+        expect(panel.style.translate).toBe('0 -100%');
         expect(panel.style.maxHeight).toBe('326px');
-        expect(panel.style.top).toBe('');
+        expect(panel.style.bottom).toBe('');
       }
+    });
+
+    it('moves in the frame the keyboard takes, not in the one after it', () => {
+      const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 383);
+      Object.assign(viewport, { height: 342, offsetTop: 0, pageTop: 0 });
+
+      let placed = '';
+      act(() => {
+        viewport.dispatchEvent(new Event('resize'));
+        placed = panel.style.top;
+      });
+
+      expect(placed).toBe('334px');
     });
 
     it('stands over a keyboard that cut the window above the trigger', () => {
       const panel = typedPanel({ top: 362, bottom: 392, right: 380 }, 383);
 
-      keyboard(342, 342, 0, false);
+      keyboard(342, 0, false);
 
-      expect(panel.style.bottom).toBe('8px');
+      expect(panel.style.top).toBe('334px');
+      expect(panel.style.translate).toBe('0 -100%');
       expect(panel.style.maxHeight).toBe('326px');
     });
 
@@ -324,10 +331,10 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
       // iOS panned 99px: the trigger's rect counts from what is seen.
       const panel = typedPanel({ top: 40, bottom: 70, right: 380 }, 150);
 
-      keyboard(745, 342, 99, true);
+      keyboard(342, 99, true);
 
       expect(panel.style.top).toBe('175px'); // 70 + 99 + 6
-      expect(panel.style.bottom).toBe('');
+      expect(panel.style.translate).toBe('');
     });
 
     it('keeps its trigger while another field is typed in', () => {
@@ -343,7 +350,7 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
       )!;
       act(() => field.focus());
 
-      keyboard(745, 342, 0, false);
+      keyboard(342, 0, false);
 
       expect(panel.style.bottom).toBe('394px');
       expect(panel.style.maxHeight).toBe('366px');
@@ -351,13 +358,14 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
 
     it('goes back to its trigger once the typing ends', () => {
       const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 300);
-      keyboard(745, 342, 0, false);
-      expect(panel.style.bottom).toBe('411px');
+      keyboard(342, 0, false);
+      expect(panel.style.top).toBe('334px');
 
       act(() => panel.querySelector('textarea')!.blur());
-      keyboard(745, 745, 0, false);
+      keyboard(745, 0, false);
 
       expect(panel.style.top).toBe('416px');
+      expect(panel.style.translate).toBe('');
     });
   });
 });

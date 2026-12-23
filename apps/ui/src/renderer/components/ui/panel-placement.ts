@@ -35,8 +35,6 @@ export function panelFloor(): number {
 export interface TypingWindow {
   top: number;
   bottom: number;
-  /** The full window's height, which a fixed `bottom` is counted from. */
-  height: number;
   /** What turns a `getBoundingClientRect` offset into a fixed one. */
   shift: number;
 }
@@ -45,7 +43,9 @@ export interface TypingWindow {
  * What the on-screen keyboard leaves of the window while a field is typed in,
  * in the offsets `position: fixed` takes; null when nothing is typed in. iOS
  * pans the page under a full window, and there a rect counts from the top of
- * what is seen while a fixed box still counts from the window's own.
+ * what is seen while a fixed box still counts from the window's own. A panel is
+ * placed in them by its `top`: iOS moves what a fixed `bottom` counts from some
+ * frames after it reports a window the keyboard has cut.
  */
 export function typingWindow(): TypingWindow | null {
   const viewport = window.visualViewport;
@@ -55,7 +55,6 @@ export function typingWindow(): TypingWindow | null {
   return {
     top: viewport.offsetTop,
     bottom: viewport.offsetTop + viewport.height,
-    height: document.documentElement.clientHeight,
     shift: window.scrollY + viewport.offsetTop - viewport.pageTop,
   };
 }

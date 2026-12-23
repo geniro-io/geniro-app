@@ -188,6 +188,156 @@ describe('AnswerPopover — a typed answer that grows', () => {
   });
 });
 
+describe('AnswerPopover — the keyboard a tap on its field raises', () => {
+  const setWidth = (width: number): void => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: width,
+    });
+  };
+  const realWidth = window.innerWidth;
+
+  beforeEach(() => {
+    window.matchMedia = vi.fn((query: string) => {
+      const max = /max-width: (\d+)px/.exec(query);
+      return {
+        matches: max !== null && window.innerWidth <= Number(max[1]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      } as unknown as MediaQueryList;
+    });
+  });
+
+  afterEach(() => {
+    setWidth(realWidth);
+    Reflect.deleteProperty(window, 'matchMedia');
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const tap = (field: HTMLElement): void =>
+    act(() => {
+      field.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+
+  it('focuses the tapped field itself on a phone, so iOS does not pan the page to it', () => {
+    setWidth(390);
+    draw();
+    const field = panel()!.querySelector('textarea')!;
+    const focus = vi.spyOn(field, 'focus');
+
+    tap(field);
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    expect(document.activeElement).toBe(field);
+
+    tap(field);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the focus to the browser in a wide window', () => {
+    setWidth(1200);
+    draw();
+    const field = panel()!.querySelector('textarea')!;
+    const focus = vi.spyOn(field, 'focus');
+
+    tap(field);
+
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('brings the field over the buttons in the frame its box shrinks, and leaves it there', () => {
+    setWidth(390);
+    const scrollerTop = 8;
+    const footer = 40;
+    const fieldTop = 338;
+    const fieldHeight = 34;
+    let room = 457;
+    let scrollTop = 0;
+    const observers = new Map<ResizeObserverCallback, Set<Element>>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {
+          observers.set(callback, new Set());
+        }
+        observe(element: Element): void {
+          observers.get(this.callback)?.add(element);
+        }
+        unobserve(element: Element): void {
+          observers.get(this.callback)?.delete(element);
+        }
+        disconnect(): void {
+          observers.delete(this.callback);
+        }
+      },
+    );
+    let frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) =>
+      frames.push(frame),
+    );
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const rect = (top: number, height: number): DOMRect =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    const isScroller = (element: Element): boolean =>
+      element.getAttribute('data-slot') === 'answer-popover';
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return isScroller(this) ? room : 0;
+      },
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element): DOMRect {
+        if (isScroller(this)) {
+          return rect(scrollerTop, room);
+        }
+        if (this.getAttribute('data-slot') === 'transcript-card-footer') {
+          return rect(scrollerTop + room - footer, footer);
+        }
+        return this instanceof HTMLTextAreaElement
+          ? rect(scrollerTop + fieldTop - scrollTop, fieldHeight)
+          : rect(0, 0);
+      },
+    );
+    draw();
+    const scroller = panel()!.querySelector<HTMLElement>(
+      '[data-slot="answer-popover"]',
+    )!;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    const field = scroller.querySelector('textarea')!;
+    act(() => field.focus({ preventScroll: true }));
+    const fieldFoot = (): number =>
+      field.getBoundingClientRect().bottom - scrollerTop;
+    expect(fieldFoot()).toBe(fieldTop + fieldHeight);
+
+    room = 326;
+    act(() => {
+      for (const [callback, watched] of observers) {
+        if (watched.has(scroller)) {
+          callback(
+            [{ target: scroller } as unknown as ResizeObserverEntry],
+            {} as ResizeObserver,
+          );
+        }
+      }
+    });
+    const painted = fieldFoot();
+    expect(painted).toBe(room - footer - 8);
+
+    act(() => {
+      const due = frames;
+      frames = [];
+      due.forEach((frame) => frame());
+    });
+    expect(fieldFoot()).toBe(painted);
+  });
+});
+
 describe('AnswerPopover', () => {
   it('hangs the thread’s own question from the pressed Answer button, named for the thread and with no header of its own', () => {
     draw();

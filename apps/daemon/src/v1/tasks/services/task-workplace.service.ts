@@ -15,6 +15,7 @@ import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskDao } from '../dao/task.dao';
 import type { TaskWorkplaceWire, WorkingThread } from '../tasks.types';
 import { isRunAttached } from '../utils/run-attached';
+import { resolveTaskFolder } from '../utils/task-folder';
 import { taskWorktreesRoot } from '../utils/task-worktree';
 
 /** Where a card's run works: a worktree of its own, or the checkout its folder already is. */
@@ -97,6 +98,7 @@ export class TaskWorkplaceService {
     if (run !== null && isRunAttached(task, run.archivedAt !== null)) {
       return { place: 'thread', folder, ...state, workingThreads: [] };
     }
+    resolveTaskFolder(folder);
     if (!this.usesCheckout(task, project, checkout)) {
       return { place: 'worktree', folder, ...state, workingThreads: [] };
     }

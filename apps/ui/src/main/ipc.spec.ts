@@ -1381,7 +1381,11 @@ describe('registerIpc startTaskRun', () => {
       { taskId: 't1', from: 'todo' },
     );
 
-    expect(result).toEqual({ ok: false, error: 'the daemon is not running' });
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+    });
     expect(cardStarts.startCardPress).not.toHaveBeenCalled();
   });
 

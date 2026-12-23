@@ -385,6 +385,7 @@ export function Tasks({
 
   const projectId = board.selectedProjectId;
   const openTask = board.tasks.find((row) => row.id === openTaskId) ?? null;
+  const errorOnCard = openTask !== null && board.errorTaskId === openTask.id;
   const openTaskBlockerCandidates = useMemo(
     () =>
       openTask === null
@@ -744,7 +745,7 @@ export function Tasks({
           )}
         </header>
 
-        {board.error !== null ? (
+        {board.error !== null && !errorOnCard ? (
           <ErrorBanner
             message={board.error}
             detail={board.errorDetail}
@@ -1025,6 +1026,15 @@ export function Tasks({
             void board.moveTask(openTask.id, to);
           }}
           starting={board.startingTaskId === openTask.id}
+          banner={
+            errorOnCard && board.error !== null ? (
+              <ErrorBanner
+                message={board.error}
+                detail={board.errorDetail}
+                onDismiss={board.dismissError}
+              />
+            ) : undefined
+          }
           onRun={() => {
             setRunTaskId(openTask.id);
           }}

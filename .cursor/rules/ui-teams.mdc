@@ -9,7 +9,7 @@ alwaysApply: false
 ## Page
 
 - `Teams.tsx` holds the state (load, autosave, the followed builder chat, dialogs); `teams-library.tsx` and `team-page.tsx` draw it. Never a canvas.
-- The Teams and Projects pages show the people first, one card each (`components/person-card.tsx`), then one `ValueRow` per setting that states its value and opens a section (user decision 2026-12-22): no tabs, no summary, never a second list of the members. A pool is "Backups" on these pages, a line inside the member and never cards of its own.
+- The Teams and Projects pages show the people first, one card each (`components/person-card.tsx`), then one `ValueRow` per setting that states its value and opens a section (user decision 2026-12-23): no tabs, no summary, never a second list of the members. A pool is "Backups" on these pages, a line inside the member and never cards of its own.
 - Every figure, mark and version diff is the daemon's; the heavy statistics read runs only while its page is on view.
 - Only the open team's page asks health with `probe=true`, which starts the user's stdio MCP servers; the library reads the cheap one. Only a red problem stops a run (`TEAM_NOT_READY`).
 - The page lists distinct problems, not member findings (`team-problems.ts`).

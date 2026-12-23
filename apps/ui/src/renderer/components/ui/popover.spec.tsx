@@ -154,6 +154,36 @@ describe('Popover — anchor="viewport"', () => {
     expect(panel.style.top).toBe('206px');
   });
 
+  it('follows its trigger when a box around it moves it with no window resize', () => {
+    const notify: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify.push(callback);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    try {
+      const rect = { top: 80, bottom: 100, right: 900 };
+      const panel = panelOf(render(<Harness anchor="viewport" rect={rect} />))!;
+
+      rect.bottom = 200;
+      rect.top = 180;
+      act(() => {
+        for (const callback of notify) {
+          callback();
+        }
+      });
+
+      expect(panel.style.top).toBe('206px');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('flips a panel up when its room below stops at the phone tab bar', () => {
     const bar = document.createElement('nav');
     bar.setAttribute('data-slot', 'bottom-tab-bar');

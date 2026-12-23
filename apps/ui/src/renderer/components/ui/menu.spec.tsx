@@ -611,6 +611,47 @@ describe('Menu — escaping a clipping container', () => {
     }
   });
 
+  it('follows its trigger when a box around it moves it with no window resize', () => {
+    const notify: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify.push(callback);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    try {
+      const rect = { top: 300, bottom: 340, left: 120, right: 260 };
+      const trigger = document.createElement('button');
+      trigger.getBoundingClientRect = () => ({ ...rect }) as DOMRect;
+      const el = render(
+        <Menu
+          open
+          anchor="viewport"
+          triggerRef={{ current: trigger }}
+          side="bottom"
+          groups={BRANCHES}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />,
+      );
+
+      rect.left = 400;
+      act(() => {
+        for (const callback of notify) {
+          callback();
+        }
+      });
+
+      expect(panel(el).style.left).toBe('400px');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('pulls a floating panel back inside the window AFTER it has been placed', () => {
     // The placement takes two commits — one effect measures the trigger and
     // sets the offset, and only the render after that moves the panel — so a

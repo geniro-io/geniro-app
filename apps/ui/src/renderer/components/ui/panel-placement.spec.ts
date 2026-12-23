@@ -1,7 +1,58 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { panelFloor, uncappedRect } from './panel-placement';
+import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
+
+describe('followTrigger', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it('measures again when a box around the trigger moved it with no window resize, and only then', () => {
+    const observed: Element[] = [];
+    let notify = (): void => undefined;
+    let disconnected = false;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify = callback;
+        }
+        observe(element: Element): void {
+          observed.push(element);
+        }
+        disconnect(): void {
+          disconnected = true;
+        }
+      },
+    );
+    const column = document.createElement('div');
+    const trigger = document.createElement('button');
+    column.append(trigger);
+    document.body.append(column);
+    let left = 76;
+    trigger.getBoundingClientRect = () =>
+      ({ left, top: 10, width: 38, height: 24 }) as DOMRect;
+    const measure = vi.fn();
+
+    const stop = followTrigger(
+      () => null,
+      measure,
+      () => trigger,
+    );
+
+    expect(observed).toEqual(expect.arrayContaining([trigger, column]));
+    notify();
+    expect(measure).not.toHaveBeenCalled();
+    left = 356;
+    notify();
+    notify();
+    expect(measure).toHaveBeenCalledTimes(1);
+    stop();
+    expect(disconnected).toBe(true);
+  });
+});
 
 describe('uncappedRect', () => {
   it('measures with the cap lifted, putting the cap and the scroll back', () => {

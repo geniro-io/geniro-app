@@ -264,7 +264,11 @@ export function Popover({
       });
     };
     measure();
-    return followTrigger(() => panelRef.current, measure);
+    return followTrigger(
+      () => panelRef.current,
+      measure,
+      () => triggerRef?.current,
+    );
   }, [open, anchor, side, align, triggerRef, panelEl]);
 
   React.useEffect(() => {

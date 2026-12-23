@@ -527,7 +527,11 @@ export function Menu({
       );
     };
     measure();
-    return followTrigger(() => panelRef.current, measure);
+    return followTrigger(
+      () => panelRef.current,
+      measure,
+      () => measuredTriggerRef.current,
+    );
   }, [open, floating, side, effectiveSide, align, measuredTriggerRef]);
 
   // The top layer, so no transform or stacking context above the trigger can

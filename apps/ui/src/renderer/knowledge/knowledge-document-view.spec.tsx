@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aKnowledgeDocument } from '../__fixtures__/knowledge';
 import { AgentIdentityContext } from '../agent-identity';
-import { KnowledgeMeta } from './knowledge-document-view';
+import { KnowledgeFacts } from './knowledge-document-view';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -26,7 +26,7 @@ afterEach(() => {
   container.remove();
 });
 
-describe('KnowledgeMeta', () => {
+describe('KnowledgeFacts', () => {
   it('names the agent that last changed the document by its published short name', () => {
     const document = aKnowledgeDocument({
       source: {
@@ -39,13 +39,13 @@ describe('KnowledgeMeta', () => {
     act(() =>
       root.render(
         <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-          <KnowledgeMeta document={document} />
+          <KnowledgeFacts document={document} changedAt={document.updatedAt} />
         </AgentIdentityContext.Provider>,
       ),
     );
 
-    const meta = container.querySelector('[data-slot="knowledge-meta"]');
-    expect(meta?.textContent).toContain(' by Cursor');
-    expect(meta?.textContent).not.toContain('cursor-agent');
+    const facts = container.querySelector('[data-slot="knowledge-facts"]');
+    expect(facts?.textContent).toContain(' by Cursor');
+    expect(facts?.textContent).not.toContain('cursor-agent');
   });
 });

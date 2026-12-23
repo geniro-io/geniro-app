@@ -18,13 +18,13 @@ import {
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
+import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { type KnowledgeMoveState, moveHeld } from './knowledge-form';
 import { KnowledgePlaceMark } from './knowledge-place-mark';
-import { indexStateOf, type KnowledgePlace } from './knowledge-text';
+import type { KnowledgePlace } from './knowledge-text';
 
-const ARCHIVE_AND_DELETE = 'Archive and delete';
 const PHONE_ICON = cn('rounded-full text-foreground', PHONE_TOUCH_TILE_CLASS);
 
 /** A narrow window's way to bring the list back beside the open document. */
@@ -49,46 +49,50 @@ function ToggleButton({ toggle }: { toggle: ListToggle }): React.JSX.Element {
   );
 }
 
-/** Why a delete did not happen, and the document as it stands now. */
+/** Why the dialog's action did not happen, and the document as it stands now. */
 export interface KnowledgeDeleteRefusal {
   error: string;
   document: KnowledgeDocumentDetailDto;
 }
 
 /**
- * Asks before a document goes for good, and stays open with the reason when it
- * did not. It deletes the document it shows, never a newer one behind it.
+ * Asks before a document goes for good, offering the archive for an active
+ * one, and stays open with the reason when it did not. It acts on the document
+ * it shows, never a newer one behind it.
  */
 function DeleteDialog({
   shown,
-  nameOf,
+  versions,
   onDelete,
+  onArchive,
   onShown,
 }: {
   /** The document the user is asked about; null while closed. */
   shown: KnowledgeDocumentDetailDto | null;
-  nameOf: (key: string) => string;
+  versions: number;
   onDelete: (
+    shown: KnowledgeDocumentDetailDto,
+  ) => Promise<KnowledgeDeleteRefusal | null>;
+  onArchive: (
     shown: KnowledgeDocumentDetailDto,
   ) => Promise<KnowledgeDeleteRefusal | null>;
   onShown: (next: KnowledgeDocumentDetailDto | null) => void;
 }): React.JSX.Element {
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<'delete' | 'archive' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const archived = shown?.status === 'archived';
 
   const close = (): void => {
     setError(null);
     onShown(null);
   };
-  const confirm = async (): Promise<void> => {
+  const run = async (action: 'delete' | 'archive'): Promise<void> => {
     if (shown === null) {
       return;
     }
-    setBusy(true);
+    setWorking(action);
     setError(null);
-    const refusal = await onDelete(shown);
-    setBusy(false);
+    const refusal = await (action === 'delete' ? onDelete : onArchive)(shown);
+    setWorking(null);
     if (refusal === null) {
       close();
     } else {
@@ -100,20 +104,35 @@ function DeleteDialog({
   return (
     <ConfirmDialog
       open={shown !== null}
-      busy={busy}
+      busy={working === 'delete'}
       error={error}
-      title={
-        archived
-          ? `Delete ${shown.title} for good?`
-          : `Archive and delete ${shown?.title ?? ''}?`
-      }
-      confirmLabel={archived ? 'Delete' : ARCHIVE_AND_DELETE}
+      title={`Delete “${shown?.title ?? ''}”?`}
+      className="max-w-[420px]"
+      confirmLabel="Delete"
       busyLabel="Deleting…"
+      alternative={
+        shown?.status === 'active'
+          ? {
+              label: 'Archive instead',
+              busyLabel: 'Archiving…',
+              busy: working === 'archive',
+              onPress: () => void run('archive'),
+            }
+          : undefined
+      }
       onCancel={close}
-      onConfirm={() => void confirm()}>
-      {archived
-        ? 'Its text and every version go. This cannot be undone.'
-        : `It is filed in ${shown === null ? '' : nameOf(shown.place)}. It goes to the archive, then is deleted for good with its text and every version. This cannot be undone.`}
+      onConfirm={() => void run('delete')}>
+      <p>
+        {versions > 1
+          ? `Its text and all ${versions} versions go for good.`
+          : 'Its text goes for good.'}{' '}
+        This cannot be undone.
+      </p>
+      {shown?.status === 'active' ? (
+        <p className="mt-[8px]">
+          Archive it instead to hide it from agents and keep it for later.
+        </p>
+      ) : null}
     </ConfirmDialog>
   );
 }
@@ -129,14 +148,16 @@ export function KnowledgeDocHead({
   nameOf,
   canExport,
   phone,
+  versions,
   waitingKind,
   listToggle,
   onBack,
   onEdit,
   onRestore,
+  onCopyReference,
   onExport,
   onArchive,
-  onIndexed,
+  onArchiveInstead,
   onDelete,
 }: {
   document: KnowledgeDocumentDetailDto;
@@ -146,16 +167,19 @@ export function KnowledgeDocHead({
   /** False on a paired phone, which has no file dialog. */
   canExport: boolean;
   phone: boolean;
-  /** Set while an agent's write waits: the head then offers no edit. */
+  versions: number;
+  /** Set while an agent's write waits. */
   waitingKind: 'change' | 'new' | null;
   listToggle: ListToggle | null;
   onBack: () => void;
   onEdit: () => void;
   onRestore: () => void;
+  onCopyReference: () => void;
   onExport: () => void;
   onArchive: () => void;
-  /** Put the document into every new chat's index (true), or keep it to search only. */
-  onIndexed: (indexed: boolean) => void;
+  onArchiveInstead: (
+    shown: KnowledgeDocumentDetailDto,
+  ) => Promise<KnowledgeDeleteRefusal | null>;
   /** Deletes the document as shown (an active one through the archive); null once it is gone. */
   onDelete: (
     shown: KnowledgeDocumentDetailDto,
@@ -166,8 +190,7 @@ export function KnowledgeDocHead({
     null,
   );
   const placeName = nameOf(document.place);
-  const state = indexStateOf(document);
-  const archived = state === 'archived';
+  const archived = document.status === 'archived';
   const proposed = document.status === 'proposed';
 
   const menu = (
@@ -190,20 +213,14 @@ export function KnowledgeDocHead({
         groups={[
           {
             items: [
+              { value: 'copy', label: 'Copy reference' },
               ...(canExport
                 ? [{ value: 'export', label: 'Export as Markdown' }]
-                : []),
-              ...(document.status === 'active'
-                ? [
-                    state === 'search-only'
-                      ? { value: 'index', label: 'Load into every chat' }
-                      : { value: 'search-only', label: 'Search only' },
-                  ]
                 : []),
               ...(archived ? [] : [{ value: 'archive', label: 'Archive' }]),
               {
                 value: 'delete',
-                label: archived ? 'Delete' : ARCHIVE_AND_DELETE,
+                label: 'Delete…',
                 tone: 'destructive' as const,
               },
             ],
@@ -211,14 +228,12 @@ export function KnowledgeDocHead({
         ]}
         onSelect={(value) => {
           setMenuOpen(false);
-          if (value === 'export') {
+          if (value === 'copy') {
+            onCopyReference();
+          } else if (value === 'export') {
             onExport();
           } else if (value === 'archive') {
             onArchive();
-          } else if (value === 'search-only') {
-            onIndexed(false);
-          } else if (value === 'index') {
-            onIndexed(true);
           } else if (value === 'delete') {
             setDeleting(document);
           }
@@ -231,8 +246,9 @@ export function KnowledgeDocHead({
   const deleteDialog = (
     <DeleteDialog
       shown={deleting}
-      nameOf={nameOf}
+      versions={versions}
       onDelete={onDelete}
+      onArchive={onArchiveInstead}
       onShown={setDeleting}
     />
   );
@@ -240,7 +256,11 @@ export function KnowledgeDocHead({
   if (phone) {
     const sub = [
       placeName,
-      waitingKind === null ? `rev ${document.rev}` : `${waitingKind} waiting`,
+      ...(archived
+        ? ['archived']
+        : waitingKind === null
+          ? []
+          : [`${waitingKind} waiting`]),
     ].join(' · ');
     return (
       <div
@@ -261,7 +281,7 @@ export function KnowledgeDocHead({
           </p>
           <p className="type-meta m-0 truncate text-muted-foreground">{sub}</p>
         </div>
-        {waitingKind !== null || proposed ? null : (
+        {proposed ? null : (
           <>
             {archived ? (
               <Button
@@ -306,8 +326,9 @@ export function KnowledgeDocHead({
         placeKey={document.place}
         place={place}
         name={placeName}
-        className="type-meta shrink-0 text-hint"
+        className="type-meta max-w-[40%] shrink-0 text-hint"
       />
+      {archived ? <Tag>Archived</Tag> : null}
       {proposed ? null : (
         <div className="ml-auto flex shrink-0 items-center gap-[8px]">
           {archived ? (
@@ -456,7 +477,7 @@ export function KnowledgeEditHead({
         placeKey={placeKey}
         place={place}
         name={placeName}
-        className="type-meta shrink-0 text-hint"
+        className="type-meta max-w-[40%] shrink-0 text-hint"
       />
       <div className="ml-auto flex shrink-0 items-center gap-[8px]">
         {held ? (

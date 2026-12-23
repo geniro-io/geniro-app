@@ -21,15 +21,20 @@ type PlaceTeam = Pick<TeamSummaryDto, 'slug' | 'name'> &
 export function useKnowledgePlaces(
   apis: DaemonApis | null,
   client: DaemonClient | null,
-): { places: KnowledgePlace[]; loaded: boolean } {
-  const { projects } = useProjects(apis, client);
+): {
+  places: KnowledgePlace[];
+  loaded: boolean;
+  settled: boolean;
+} {
+  const { projects, error } = useProjects(apis, client);
   const [teams, setTeams] = useState<PlaceTeam[] | null>(null);
+  const [teamsFailed, setTeamsFailed] = useState(false);
 
   useEffect(() => {
     void apis?.teams
       .listTeams()
       .then(setTeams)
-      .catch(() => undefined);
+      .catch(() => setTeamsFailed(true));
   }, [apis]);
 
   const places = useMemo(() => {
@@ -53,7 +58,12 @@ export function useKnowledgePlaces(
       { key: GLOBAL_PLACE, label: 'Global', kind: 'global' as const },
     ];
   }, [projects, teams]);
-  return { places, loaded: projects !== null && teams !== null };
+  return {
+    places,
+    loaded: projects !== null && teams !== null,
+    settled:
+      (projects !== null || error !== null) && (teams !== null || teamsFailed),
+  };
 }
 
 /**

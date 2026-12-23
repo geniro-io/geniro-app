@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
@@ -25,6 +27,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   note,
   actions = true,
+  alternative,
   className,
   onCancel,
   onConfirm,
@@ -53,6 +56,12 @@ export function ConfirmDialog({
   note?: React.ReactNode;
   /** False once the action is over and the dialog only shows its outcome. */
   actions?: boolean;
+  alternative?: {
+    label: string;
+    busyLabel: string;
+    busy: boolean;
+    onPress: () => void;
+  };
   /** The card's width, for a confirm that lists more than a sentence. */
   className?: string;
   onCancel: () => void;
@@ -60,11 +69,14 @@ export function ConfirmDialog({
   /** What is about to happen, and anything the user can't undo. */
   children: React.ReactNode;
 }): React.JSX.Element {
+  const working = busy || alternative?.busy === true;
+  const cancelButton = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       open={open}
       onClose={onCancel}
-      closeHeld={busy}
+      closeHeld={working}
+      initialFocus={alternative === undefined ? undefined : cancelButton}
       title={title}
       className={className}>
       <div className="flex flex-col">
@@ -84,11 +96,26 @@ export function ConfirmDialog({
           ) : null}
           {actions ? (
             <>
+              {alternative === undefined ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="mr-auto max-sm:h-touch"
+                  busy={alternative.busy}
+                  aria-label={
+                    alternative.busy ? alternative.busyLabel : undefined
+                  }
+                  disabled={busy}
+                  onClick={alternative.onPress}>
+                  {alternative.label}
+                </Button>
+              )}
               <Button
+                ref={cancelButton}
                 type="button"
                 variant="ghost"
                 className="max-sm:h-touch"
-                disabled={busy}
+                disabled={working}
                 onClick={onCancel}>
                 {cancelLabel}
               </Button>
@@ -98,7 +125,7 @@ export function ConfirmDialog({
                 className="max-sm:h-touch"
                 busy={busy}
                 aria-label={busy ? busyLabel : undefined}
-                disabled={confirmDisabled}
+                disabled={confirmDisabled || alternative?.busy === true}
                 onClick={onConfirm}>
                 {confirmLabel}
               </Button>

@@ -12,6 +12,7 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type * as knowledgeDocHeadModule from './knowledge-doc-head';
@@ -137,18 +138,24 @@ function stubWidth(kind: 'phone' | 'tablet' | 'desktop'): void {
 const knowledgePage = (
   props: Partial<React.ComponentProps<typeof Knowledge>>,
 ): React.JSX.Element => (
-  <Knowledge
-    handle={handle}
-    client={client}
-    place={null}
-    onPlaceChange={() => undefined}
-    request={null}
-    onRequestHandled={() => undefined}
-    onDocumentShown={() => undefined}
-    remote={false}
-    {...props}
-  />
+  <NoticeHostProvider>
+    <Knowledge
+      handle={handle}
+      client={client}
+      place={null}
+      onPlaceChange={() => undefined}
+      request={null}
+      onRequestHandled={() => undefined}
+      onDocumentShown={() => undefined}
+      remote={false}
+      {...props}
+    />
+    <NoticeHost />
+  </NoticeHostProvider>
 );
+
+const noticed = (el: HTMLElement): string | undefined =>
+  el.querySelector('[data-slot="action-notice-title"]')?.textContent;
 
 async function mount(
   props: Partial<React.ComponentProps<typeof Knowledge>> = {},
@@ -435,7 +442,214 @@ describe('Knowledge — the list', () => {
   });
 });
 
+describe('Knowledge — documents by place', () => {
+  const inTeam = (id: string, title: string, over = {}) =>
+    aKnowledgeHead({ id, title, place: 'team:delivery', ...over });
+  const group = (el: HTMLElement, name: string): HTMLElement =>
+    el.querySelector<HTMLElement>(
+      `[data-slot="knowledge-group"][aria-label="${name}"]`,
+    )!;
+  const titles = (el: ParentNode): (string | null)[] =>
+    [...el.querySelectorAll('[data-slot="knowledge-row-title"]')].map(
+      (title) => title.textContent,
+    );
+
+  beforeEach(() => {
+    localStorage.clear();
+    knowledgeApi.knowledgeCounts.mockResolvedValue({
+      places: [
+        { place: 'global', active: 1, waiting: 0, documents: 1 },
+        { place: 'project:p1', active: 1, waiting: 0, documents: 3 },
+        { place: 'team:delivery', active: 60, waiting: 0, documents: 60 },
+      ],
+      active: 62,
+      waiting: 0,
+    });
+    knowledgeApi.listKnowledge.mockImplementation(
+      async ({ status, place }: { status?: string; place?: string }) =>
+        page(
+          status !== 'active'
+            ? []
+            : [
+                aKnowledgeHead({ id: 'g', title: 'Branches', place: 'global' }),
+                inTeam('t2', 'Delivery — PR watch'),
+                aKnowledgeHead({ id: 'p', title: 'Atlas: stand' }),
+                inTeam('t1', 'Delivery — Board card'),
+              ].filter((row) => place === undefined || row.place === place),
+        ),
+    );
+  });
+
+  it('lists every place under its name with the store’s own count, each title without the place in it', async () => {
+    const el = await mount();
+
+    expect(
+      [...el.querySelectorAll('[data-slot="knowledge-group"]')].map((section) =>
+        section.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Atlas', 'Delivery', 'Global']);
+    expect(titles(group(el, 'Delivery'))).toEqual(['Board card', 'PR watch']);
+    expect(
+      group(el, 'Delivery').querySelector('[data-slot="knowledge-group-count"]')
+        ?.textContent,
+    ).toBe('60');
+    expect(rows(group(el, 'Delivery'))[0]?.title).toBe('Delivery — Board card');
+  });
+
+  it('says how many of all documents the picked place holds, and Show all leaves it', async () => {
+    const onPlaceChange = vi.fn();
+    const el = await mount({ place: 'global', onPlaceChange });
+    const list = el.querySelector<HTMLElement>('[data-slot="knowledge-list"]')!;
+
+    expect(list.querySelector('[role="status"]')?.textContent).toBe(
+      'Only Global: 1 of 62 documents',
+    );
+    expect(button(list, 'All').textContent).toBe('All1');
+    expect(el.querySelector('header')?.textContent).not.toMatch(/\d/);
+    await press(list, 'Show all');
+    expect(onPlaceChange).toHaveBeenCalledWith(null);
+  });
+
+  it('keeps a folded place folded on the next visit, and unfolds it for a document a link opens', async () => {
+    const first = await mount();
+    await act(async () => {
+      group(first, 'Delivery').querySelector('button')!.click();
+    });
+    expect(titles(group(first, 'Delivery'))).toEqual([]);
+
+    const again = await mount();
+    expect(titles(group(again, 'Delivery'))).toEqual([]);
+
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ id: 't1' }),
+    );
+    const linked = await mount({ request: { documentId: 't1' } });
+    expect(titles(group(linked, 'Delivery'))).toEqual([
+      'Board card',
+      'PR watch',
+    ]);
+  });
+
+  it('draws no figure while the list could not be read', async () => {
+    knowledgeApi.listKnowledge.mockImplementation(
+      async ({ status }: { status?: string }) => {
+        if (status === 'active') {
+          throw new Error('boom');
+        }
+        return page([]);
+      },
+    );
+    const el = await mount();
+
+    expect(button(el, 'All').textContent).toBe('All');
+    expect(
+      el.querySelector('[data-slot="knowledge-list"]')?.textContent,
+    ).toContain('boom');
+  });
+});
+
 describe('Knowledge — the open document', () => {
+  it('marks the pressed row and stands in for the document until it is read, on a phone with a way back', async () => {
+    stubWidth('phone');
+    knowledgeApi.readKnowledge.mockReturnValue(new Promise(() => {}));
+    const el = await mount();
+    await openRow(el);
+
+    expect(el.querySelector('[data-slot="knowledge-loading"]')).not.toBeNull();
+    await press(el, 'Back');
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(rows(el)).toHaveLength(1);
+  });
+
+  it('still opens the pressed document when a write to the one before it lands meanwhile', async () => {
+    knowledgeApi.listKnowledge.mockResolvedValue(
+      page([aKnowledgeHead(), aKnowledgeHead({ id: 'd2', title: 'Second' })]),
+    );
+    const el = await mount();
+    await openRow(el);
+    let answer = (_document: unknown): void => undefined;
+    knowledgeApi.readKnowledge.mockImplementation(({ id }: { id: string }) =>
+      id === 'd2'
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve(aKnowledgeDocument()),
+    );
+    await openRow(el, 1);
+    expect(rows(el)[1]?.getAttribute('aria-current')).toBe('true');
+    await act(async () => {
+      changed.forEach((listener) => listener({ documentId: 'd1' }));
+    });
+    await act(async () => {
+      answer(aKnowledgeDocument({ id: 'd2', title: 'Second' }));
+    });
+    await settle();
+
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-doc-head"]')?.textContent,
+    ).toContain('Second');
+  });
+
+  it('lists the document in every new chat by its switch, and keeps the tab', async () => {
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ approvedAt: null }),
+    );
+    const el = await mount();
+    await openRow(el);
+    const listing = (): HTMLButtonElement =>
+      pane(el).querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(listing().getAttribute('aria-checked')).toBe('false');
+    expect(pane(el).textContent).toContain('Agents working in Atlas');
+
+    knowledgeApi.readKnowledge.mockResolvedValue(aKnowledgeDocument());
+    await act(async () => {
+      listing().click();
+    });
+    await settle();
+
+    expect(knowledgeApi.indexKnowledge).toHaveBeenCalledExactlyOnceWith({
+      id: 'd1',
+    });
+    expect(listing().getAttribute('aria-checked')).toBe('true');
+    expect(noticed(el)).toBe('Listed in new chats: Release checklist');
+
+    knowledgeApi.searchOnlyKnowledge.mockRejectedValue(
+      refusedWith('INTERNAL', 'The disk is full.', 500),
+    );
+    await act(async () => {
+      listing().click();
+    });
+    await settle();
+    expect(listing().getAttribute('aria-checked')).toBe('true');
+    expect(pane(el).querySelector('[role="alert"]')?.textContent).toBe(
+      'The disk is full.',
+    );
+  });
+
+  it('formats a document nobody reviewed, says that a part is left out, and shows the source to the byte', async () => {
+    const body =
+      '# Rules\n\n- **Never** push\n\n<!-- for agents -->\n\n![shot](/tmp/a.png) ![far](https://x.test/b.png)\n\n[spec]: https://x.test/spec\n';
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ approvedAt: null, body }),
+    );
+    const el = await mount();
+    await openRow(el);
+
+    expect(pane(el).querySelector('li strong')?.textContent).toBe('Never');
+    expect(pane(el).textContent).toContain('<!-- for agents -->');
+    expect(pane(el).textContent).toContain('Part of the source is not shown');
+    expect(pane(el).querySelector('img')).toBeNull();
+    expect(pane(el).querySelector('[data-slot="knowledge-raw"]')).toBeNull();
+    await press(pane(el), 'Show source');
+
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-raw"]')?.textContent,
+    ).toBe(body);
+    expect(pane(el).textContent).not.toContain('Part of the source');
+  });
+
   it('opens a row in the pane beside the list and reports it for the address bar', async () => {
     const onDocumentShown = vi.fn();
     const el = await mount({ onDocumentShown });
@@ -446,7 +660,7 @@ describe('Knowledge — the open document', () => {
     expect(onDocumentShown).toHaveBeenLastCalledWith('d1');
   });
 
-  it('offers Restore instead of Edit on an archived document, with its own meta line', async () => {
+  it('offers Restore instead of Edit on an archived document, and says nobody reads it', async () => {
     knowledgeApi.readKnowledge.mockResolvedValue(
       aKnowledgeDocument({ status: 'archived' }),
     );
@@ -456,8 +670,9 @@ describe('Knowledge — the open document', () => {
     expect(() => button(pane(el), 'Edit')).toThrow();
     expect(button(pane(el), 'Restore')).toBeDefined();
     expect(
-      pane(el).querySelector('[data-slot="knowledge-meta"]')?.textContent,
-    ).toContain('Archived — agents no longer find it');
+      pane(el).querySelector('[data-slot="knowledge-about"]')?.textContent,
+    ).toContain('Nobody while it is archived');
+    expect(pane(el).querySelector('[role="switch"]')).toBeNull();
     await press(pane(el), 'Restore');
     expect(knowledgeApi.restoreKnowledge).toHaveBeenCalledWith({ id: 'd1' });
   });
@@ -498,25 +713,22 @@ describe('Knowledge — the open document', () => {
     );
     const el = await mount();
     await openRow(el);
-    await chooseMore(el, 'Delete');
-    expect(dialog().textContent).toContain(
-      'Delete Release checklist for good?',
-    );
-    expect(dialog().textContent).toContain(
-      'Its text and every version go. This cannot be undone.',
-    );
+    await chooseMore(el, 'Delete…');
+    expect(dialog().textContent).toContain('Delete “Release checklist”?');
+    expect(dialog().textContent).toContain('This cannot be undone.');
+    expect(() => button(dialog(), 'Archive instead')).toThrow();
     expect(knowledgeApi.deleteKnowledge).not.toHaveBeenCalled();
     await press(dialog(), 'Delete');
 
     expect(knowledgeApi.deleteKnowledge).toHaveBeenCalledWith({ id: 'd1' });
     expect(knowledgeApi.archiveAndDeleteKnowledge).not.toHaveBeenCalled();
-    expect(el.textContent).toContain('Deleted Release checklist.');
+    expect(noticed(el)).toBe('Deleted Release checklist');
     expect(
       pane(el).querySelector('[data-slot="knowledge-doc-head"]'),
     ).toBeNull();
   });
 
-  describe('archiving and deleting an active document', () => {
+  describe('deleting an active document', () => {
     const shown = aKnowledgeDocument({ place: 'project:p1', rev: 7 });
     const sent = (document: typeof shown) => ({
       id: 'd1',
@@ -529,22 +741,22 @@ describe('Knowledge — the open document', () => {
     });
 
     it.each(['desktop', 'phone'] as const)(
-      'asks once on a %s, naming the document, its place and the archive, then does it in one request',
+      'asks once on a %s, naming the document and what goes, then deletes it in one request',
       async (width) => {
         stubWidth(width);
         knowledgeApi.readKnowledge.mockResolvedValue(shown);
+        knowledgeApi.listKnowledgeRevisions.mockResolvedValue({
+          revisions: [7, 6, 5, 4, 3, 2, 1].map((rev) => applied(rev)),
+        });
         const el = await mount();
         await openRow(el);
-        await chooseMore(el, 'Archive and delete');
+        await chooseMore(el, 'Delete…');
 
-        expect(dialog().textContent).toContain(
-          'Archive and delete Release checklist?',
-        );
-        expect(dialog().textContent).toContain('It is filed in Atlas.');
-        expect(dialog().textContent).toContain('It goes to the archive');
+        expect(dialog().textContent).toContain('Delete “Release checklist”?');
+        expect(dialog().textContent).toContain('all 7 versions go for good');
         expect(dialog().textContent).toContain('This cannot be undone.');
         expect(knowledgeApi.archiveAndDeleteKnowledge).not.toHaveBeenCalled();
-        await press(dialog(), 'Archive and delete');
+        await press(dialog(), 'Delete');
 
         expect(
           knowledgeApi.archiveAndDeleteKnowledge,
@@ -553,11 +765,58 @@ describe('Knowledge — the open document', () => {
         expect(knowledgeApi.deleteKnowledge).not.toHaveBeenCalled();
         expect(document.querySelector('[role="dialog"]')).toBeNull();
         expect(el.querySelector('[data-slot="knowledge-doc-head"]')).toBeNull();
-        expect(el.querySelector('[role="status"]')?.textContent).toBe(
-          'Deleted Release checklist.',
-        );
+        expect(noticed(el)).toBe('Deleted Release checklist');
       },
     );
+
+    it('archives instead from the same question, and Undo puts the document back', async () => {
+      knowledgeApi.readKnowledge.mockResolvedValue(shown);
+      const el = await mount();
+      await openRow(el);
+      await chooseMore(el, 'Delete…');
+      knowledgeApi.readKnowledge.mockResolvedValue({
+        ...shown,
+        status: 'archived',
+      });
+      await press(dialog(), 'Archive instead');
+
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(knowledgeApi.archiveKnowledge).toHaveBeenCalledExactlyOnceWith({
+        id: 'd1',
+      });
+      expect(knowledgeApi.archiveAndDeleteKnowledge).not.toHaveBeenCalled();
+      expect(noticed(el)).toBe('Archived Release checklist');
+      expect(button(pane(el), 'Restore')).toBeDefined();
+
+      knowledgeApi.readKnowledge.mockResolvedValue(shown);
+      await press(el, 'Undo');
+
+      expect(knowledgeApi.restoreKnowledge).toHaveBeenCalledExactlyOnceWith({
+        id: 'd1',
+      });
+      expect(button(pane(el), 'Edit')).toBeDefined();
+    });
+
+    it('says in the dialog why the archive failed, and over the document why Undo did', async () => {
+      const full = refusedWith('INTERNAL', 'The disk is full.', 500);
+      knowledgeApi.readKnowledge.mockResolvedValue(shown);
+      knowledgeApi.archiveKnowledge.mockRejectedValueOnce(full);
+      knowledgeApi.restoreKnowledge.mockRejectedValueOnce(full);
+      const el = await mount();
+      await openRow(el);
+      await chooseMore(el, 'Delete…');
+      await press(dialog(), 'Archive instead');
+      expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+        'The disk is full.',
+      );
+      expect(noticed(el)).toBeUndefined();
+
+      await press(dialog(), 'Archive instead');
+      await press(el, 'Undo');
+      expect(pane(el).querySelector('[role="alert"]')?.textContent).toBe(
+        'The disk is full.',
+      );
+    });
 
     it('keeps the dialog open with the reason when it fails, and a second press deletes', async () => {
       knowledgeApi.readKnowledge.mockResolvedValue(shown);
@@ -568,17 +827,17 @@ describe('Knowledge — the open document', () => {
         .mockResolvedValueOnce({ deleted: true });
       const el = await mount();
       await openRow(el);
-      await chooseMore(el, 'Archive and delete');
-      await press(dialog(), 'Archive and delete');
+      await chooseMore(el, 'Delete…');
+      await press(dialog(), 'Delete');
 
       expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
         'The disk is full.',
       );
       expect(el.textContent).toContain('Release checklist');
-      await press(dialog(), 'Archive and delete');
+      await press(dialog(), 'Delete');
 
       expect(document.querySelector('[role="dialog"]')).toBeNull();
-      expect(el.textContent).toContain('Deleted Release checklist.');
+      expect(noticed(el)).toBe('Deleted Release checklist');
     });
 
     it('refuses what changed behind the open dialog, shows it as it stands, and deletes that on the next press', async () => {
@@ -594,14 +853,14 @@ describe('Knowledge — the open document', () => {
         .mockResolvedValueOnce({ deleted: true });
       const el = await mount();
       await openRow(el);
-      await chooseMore(el, 'Archive and delete');
+      await chooseMore(el, 'Delete…');
       knowledgeApi.readKnowledge.mockResolvedValue(moved);
       await act(async () => {
         changed.forEach((listener) => listener({ documentId: 'd1' }));
       });
       await settle();
       expect(dialog().textContent).toContain('Release checklist');
-      await press(dialog(), 'Archive and delete');
+      await press(dialog(), 'Delete');
 
       expect(knowledgeApi.archiveAndDeleteKnowledge).toHaveBeenLastCalledWith(
         sent(shown),
@@ -609,16 +868,13 @@ describe('Knowledge — the open document', () => {
       expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
         'This document changed after you opened it, so nothing was deleted. Look at it again, then try once more.',
       );
-      expect(dialog().textContent).toContain(
-        'Archive and delete Release steps?',
-      );
-      expect(dialog().textContent).toContain('It is filed in Global.');
-      await press(dialog(), 'Archive and delete');
+      expect(dialog().textContent).toContain('Delete “Release steps”?');
+      await press(dialog(), 'Delete');
 
       expect(knowledgeApi.archiveAndDeleteKnowledge).toHaveBeenLastCalledWith(
         sent(moved),
       );
-      expect(el.textContent).toContain('Deleted Release steps.');
+      expect(noticed(el)).toBe('Deleted Release steps');
     });
   });
 
@@ -648,7 +904,7 @@ describe('Knowledge — the open document', () => {
         const el = await mount();
         await openRow(el);
         if (over === 'its delete dialog up') {
-          await chooseMore(el, 'Archive and delete');
+          await chooseMore(el, 'Delete…');
           expect(dialog()).toBeDefined();
         }
         await deletedElsewhere();
@@ -697,12 +953,9 @@ describe('Knowledge — the open document', () => {
       expect(el.textContent).not.toContain('no document d1');
     });
 
-    it.each([
-      ['active', 'Archive and delete'],
-      ['archived', 'Delete'],
-    ] as const)(
+    it.each(['active', 'archived'] as const)(
       'never claims the delete of an %s document that was gone before the press',
-      async (status, label) => {
+      async (status) => {
         knowledgeApi.readKnowledge.mockResolvedValue(
           aKnowledgeDocument({ status }),
         );
@@ -712,8 +965,8 @@ describe('Knowledge — the open document', () => {
         });
         const el = await mount();
         await openRow(el);
-        await chooseMore(el, label);
-        await press(dialog(), label);
+        await chooseMore(el, 'Delete…');
+        await press(dialog(), 'Delete');
 
         expect(said(el)).toBe('Release checklist was already deleted.');
       },
@@ -746,13 +999,13 @@ describe('Knowledge — the open document', () => {
         await press(pane(el), 'Reject');
         await press(dialog(), 'Reject');
       } else {
-        await chooseMore(el, 'Archive and delete');
-        await press(dialog(), 'Archive and delete');
+        await chooseMore(el, 'Delete…');
+        await press(dialog(), 'Delete');
       }
 
       expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
       expect(knowledgeApi.listKnowledgeRevisions).not.toHaveBeenCalled();
-      expect(el.querySelector('[role="status"]')?.textContent).toMatch(
+      expect(noticed(el)).toMatch(
         change === 'deleted' ? /^Deleted / : /^Rejected /,
       );
     },
@@ -773,8 +1026,8 @@ describe('Knowledge — the open document', () => {
     knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({ deleted: true });
     const el = await mount();
     await openRow(el);
-    await chooseMore(el, 'Archive and delete');
-    await press(dialog(), 'Archive and delete');
+    await chooseMore(el, 'Delete…');
+    await press(dialog(), 'Delete');
     knowledgeApi.readKnowledge
       .mockClear()
       .mockRejectedValue(
@@ -787,7 +1040,7 @@ describe('Knowledge — the open document', () => {
 
     expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
     expect(el.querySelector('[role="alert"]')).toBeNull();
-    expect(el.textContent).toContain('Deleted Release checklist.');
+    expect(noticed(el)).toBe('Deleted Release checklist');
   });
 
   it('says over the list of a phone why a document did not open', async () => {
@@ -955,9 +1208,7 @@ describe('Knowledge — review on the document', () => {
       revisionId: 'r1',
       approveKnowledgeRevisionDto: {},
     });
-    expect(el.textContent).toContain(
-      'Approved. release-checklist is now rev 8.',
-    );
+    expect(noticed(el)).toBe('Approved Release checklist');
     expect(
       pane(el).querySelector('[data-slot="knowledge-review-bar"]'),
     ).toBeNull();
@@ -1005,7 +1256,7 @@ describe('Knowledge — review on the document', () => {
     expect(knowledgeApi.rejectKnowledgeRevision).toHaveBeenCalledWith({
       revisionId: 'r1',
     });
-    expect(el.textContent).toContain('Rejected Release checklist.');
+    expect(noticed(el)).toBe('Rejected Release checklist');
   });
 
   it('offers a stale proposal its text and Reject, never Approve, on a neutral bar', async () => {
@@ -1018,6 +1269,50 @@ describe('Knowledge — review on the document', () => {
     expect(button(bar, 'Copy proposed text')).toBeDefined();
     expect(button(bar, 'Reject')).toBeDefined();
     expect(() => button(pane(el), 'Approve')).toThrow();
+  });
+
+  it.each(['desktop', 'phone'] as const)(
+    'offers Restore instead of Approve for a change to an archived document on a %s, and Approve once it is restored',
+    async (width) => {
+      stubWidth(width);
+      proposeChange();
+      knowledgeApi.readKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ status: 'archived', pending: 1 }),
+      );
+      const el = await mount({ request: { documentId: 'd1' } });
+      const actions = (): Element =>
+        pane(el).querySelector(
+          width === 'phone'
+            ? '[data-slot="knowledge-review-dock"]'
+            : '[data-slot="knowledge-review-bar"]',
+        )!;
+
+      expect(pane(el).textContent).toContain(
+        'Restore the document to approve it.',
+      );
+      expect(() => button(pane(el), 'Approve')).toThrow();
+      expect(button(actions(), 'Reject')).toBeDefined();
+      knowledgeApi.readKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ pending: 1 }),
+      );
+      await press(actions(), 'Restore');
+
+      expect(knowledgeApi.restoreKnowledge).toHaveBeenCalledExactlyOnceWith({
+        id: 'd1',
+      });
+      expect(button(actions(), 'Approve')).toBeDefined();
+    },
+  );
+
+  it('keeps Edit and the menu with its delete on a phone while a change waits', async () => {
+    stubWidth('phone');
+    proposeChange();
+    const el = await mount({ request: { documentId: 'd1' } });
+
+    expect(button(pane(el), 'Edit')).toBeDefined();
+    await chooseMore(el, 'Delete…');
+    await press(dialog(), 'Delete');
+    expect(knowledgeApi.archiveAndDeleteKnowledge).toHaveBeenCalledOnce();
   });
 
   it('turns a race lost on approve into the stale bar', async () => {
@@ -1071,6 +1366,29 @@ describe('Knowledge — the History tab', () => {
     );
   };
 
+  it('offers an archived document’s older version only once the document is restored', async () => {
+    twoVersions();
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ rev: 2, status: 'archived' }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await pressTab(pane(el), 'History');
+    await act(async () => {
+      [...pane(el).querySelectorAll<HTMLElement>('li button')][1]!.click();
+    });
+    await settle();
+    expect(() => button(pane(el), 'Restore version 1')).toThrow();
+
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ rev: 2 }),
+    );
+    await press(pane(el), 'Restore document');
+
+    expect(knowledgeApi.restoreKnowledge).toHaveBeenCalledWith({ id: 'd1' });
+    expect(button(pane(el), 'Restore version 1')).toBeDefined();
+  });
+
   it('restores an older version after its confirm, saying nothing is lost', async () => {
     twoVersions();
     knowledgeApi.restoreKnowledgeRevision.mockResolvedValue(
@@ -1085,12 +1403,12 @@ describe('Knowledge — the History tab', () => {
     await settle();
     const history = pane(el).querySelector('[data-slot="knowledge-history"]')!;
     expect(history.textContent).toContain(
-      'Restoring makes a new revision; nothing is lost.',
+      'Restoring makes a new version; nothing is lost.',
     );
     expect(history.textContent).not.toContain('This is the current text.');
 
-    await press(history, 'Restore rev 1');
-    await press(dialog(), 'Restore rev 1');
+    await press(history, 'Restore version 1');
+    await press(dialog(), 'Restore version 1');
 
     expect(knowledgeApi.restoreKnowledgeRevision).toHaveBeenCalledWith({
       revisionId: 'rev-1',
@@ -1122,7 +1440,7 @@ describe('Knowledge — editing in the pane', () => {
         }),
       }),
     );
-    expect(el.textContent).toContain('Saved as rev 8');
+    expect(el.textContent).toContain('Saved as version 8');
     expect(
       pane(el).querySelector('[data-slot="knowledge-edit-head"]'),
     ).toBeNull();
@@ -1420,7 +1738,7 @@ describe('Knowledge — moving a document from its form', () => {
       }),
     });
     expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
-    expect(el.textContent).toContain('Saved as rev 8 in Global');
+    expect(el.textContent).toContain('Saved as version 8 in Global');
   });
 
   it('holds Save, by button and by key, until the check of the new place has answered', async () => {
@@ -1905,7 +2223,7 @@ describe('Knowledge — moving a document from its form', () => {
 
     expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
     expect(knowledgeApi.previewKnowledgeMove).not.toHaveBeenCalled();
-    expect(el.textContent).toContain('Saved as rev 8');
+    expect(el.textContent).toContain('Saved as version 8');
   });
 });
 

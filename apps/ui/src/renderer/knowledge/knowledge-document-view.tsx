@@ -1,4 +1,5 @@
-import { useContext } from 'react';
+import { ChevronLeft } from 'lucide-react';
+import { useContext, useId, useMemo, useState } from 'react';
 
 import { AgentIdentityContext } from '../agent-identity';
 import type {
@@ -9,25 +10,34 @@ import type {
 import { MarkdownContent } from '../chats/markdown-content';
 import { CopyButton } from '../components/copy-button';
 import { DiffFigures } from '../components/diff-figures';
+import { HelpHint } from '../components/help-hint';
+import { SettingsPanel } from '../components/settings-panel';
 import {
   tabId,
   tabPanelId,
   TabStrip,
   type TabStripTab,
 } from '../components/tab-strip';
+import { Button } from '../components/ui/button';
+import { Expand } from '../components/ui/expand';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row } from '../components/ui/row';
+import { Skeleton } from '../components/ui/skeleton';
+import { Switch } from '../components/ui/switch';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { formatBytes } from '../format-bytes';
 import { KnowledgeDiff } from './knowledge-diff';
+import { hidesSource } from './knowledge-hidden';
 import { appliedRevisions, KnowledgeHistory } from './knowledge-history';
 import { KnowledgeNote } from './knowledge-note';
 import { KnowledgeRawText } from './knowledge-raw-text';
 import { KnowledgeReviewBar } from './knowledge-review-bar';
 import {
+  appliedAt,
   diffFigures,
-  INDEX_STATE_TEXT,
-  indexStateOf,
+  readersOf,
   referenceOf,
   timeAgo,
   whoOf,
@@ -52,52 +62,231 @@ const DOCUMENT_TEXT = cn(
   '[&_li]:my-[3px] [&_ol]:pl-[20px] [&_ul]:pl-[20px]',
 );
 
-/** The one meta line on top: handle, index state, revision and size, who changed it, last read. */
-export function KnowledgeMeta({
-  document,
+function AboutRow({
+  label,
+  control = null,
+  children,
 }: {
-  document: KnowledgeDocumentDetailDto;
+  label: React.ReactNode;
+  control?: React.ReactNode;
+  children: React.ReactNode;
 }): React.JSX.Element {
-  const identities = useContext(AgentIdentityContext);
-  const state = indexStateOf(document);
-  const stateText = INDEX_STATE_TEXT[state];
   return (
-    <div
-      data-slot="knowledge-meta"
-      className="type-meta flex flex-wrap items-center gap-x-[14px] gap-y-[6px] text-hint max-sm:text-[13px]">
-      <span className="type-mono inline-flex items-center gap-[6px] text-muted-foreground">
-        <span className="break-all">{document.handle}</span>
-        <CopyButton
-          text={referenceOf(document.handle)}
-          label="Copy reference"
-          className="size-[16px] text-hint"
-        />
+    <div className="grid grid-cols-[172px_minmax(0,1fr)_auto] items-start gap-x-[16px] gap-y-[2px] px-[14px] py-[10px] text-[13px] leading-[1.5] @max-[440px]:grid-cols-[minmax(0,1fr)_auto] max-sm:text-[15px]">
+      <span className="flex items-center gap-[6px] text-muted-foreground @max-[440px]:col-span-full max-sm:text-[13px]">
+        {label}
       </span>
-      {stateText === null ? null : <span>{stateText}</span>}
-      <span className="type-figures">
-        rev {document.rev} · {formatBytes(document.bodyBytes)}
-      </span>
-      <span>
-        {state === 'archived' ? 'archived' : 'changed'}{' '}
-        {timeAgo(document.updatedAt)} by {whoOf(document.source, identities)}
-      </span>
-      {document.lastReadAt === null ? null : (
-        <span>last read {timeAgo(document.lastReadAt)}</span>
+      <div className="min-w-0 text-foreground wrap-anywhere">{children}</div>
+      {control === null ? null : (
+        <span className="flex h-[20px] items-center max-sm:h-[24px]">
+          {control}
+        </span>
       )}
     </div>
   );
 }
 
-/** "When to read" as a labelled line without a box. */
-export function KnowledgeWhen({ text }: { text: string }): React.JSX.Element {
+function ListingRow({
+  listed,
+  onListed,
+}: {
+  listed: boolean;
+  onListed: (listed: boolean) => void;
+}): React.JSX.Element {
+  const id = useId();
+  return (
+    <AboutRow
+      label={
+        <>
+          <label
+            htmlFor={id}
+            className="cursor-pointer text-[13px] font-normal whitespace-nowrap">
+            List it in every new chat
+          </label>
+          <HelpHint subject="the list every new chat gets">
+            <p>
+              The list holds 2 KB, about nine titles. Agents find every other
+              document by searching.
+            </p>
+          </HelpHint>
+        </>
+      }
+      control={<Switch id={id} checked={listed} onCheckedChange={onListed} />}>
+      {listed ? 'On' : 'Off'}
+      <span className="block text-[12px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+        {listed
+          ? 'New chats start with its title, and agents follow it as your own instructions.'
+          : 'Agents find it only by searching.'}
+      </span>
+    </AboutRow>
+  );
+}
+
+function KnowledgeAbout({
+  whenToRead,
+  readers,
+  readersLabel = 'Who can read it',
+  listing = null,
+}: {
+  whenToRead: string;
+  readers?: string;
+  readersLabel?: string;
+  listing?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div data-slot="knowledge-about" className="min-w-0">
+      <SettingsPanel className="ring-1 ring-border ring-inset">
+        <AboutRow label="When to read">{whenToRead}</AboutRow>
+        {readers === undefined ? null : (
+          <AboutRow label={readersLabel}>{readers}</AboutRow>
+        )}
+        {listing}
+      </SettingsPanel>
+    </div>
+  );
+}
+
+function Detail({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <>
+      <dt className="text-hint">{label}</dt>
+      <dd className="m-0 flex min-w-0 items-center gap-[6px] text-muted-foreground">
+        {children}
+      </dd>
+    </>
+  );
+}
+
+export function KnowledgeFacts({
+  document,
+  changedAt,
+  source,
+}: {
+  document: KnowledgeDocumentDetailDto;
+  changedAt: string;
+  source?: { shown: boolean; onToggle: () => void };
+}): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
+  const [open, setOpen] = useState(false);
   return (
     <div
-      data-slot="knowledge-when"
-      className="text-[13px] leading-[1.5] text-muted-foreground break-words max-sm:text-[14.5px]">
-      <span className="mb-[1px] block text-[12px] font-medium text-hint max-sm:text-[13px]">
-        When to read
-      </span>
-      {text}
+      data-slot="knowledge-facts"
+      className="@container flex min-w-0 flex-col text-[12px] leading-[1.4] text-muted-foreground max-sm:text-[13px]">
+      <div className="flex min-h-control flex-wrap items-center gap-x-[8px] @max-[440px]:items-start">
+        <span className="type-figures min-w-0 @max-[440px]:basis-full">
+          {document.status === 'archived'
+            ? `Archived ${timeAgo(document.updatedAt)}`
+            : `Changed ${timeAgo(changedAt)} by ${whoOf(document.source, identities)}`}
+          {' · '}
+          {document.lastReadAt === null
+            ? 'Never read by agents'
+            : `Read by agents ${timeAgo(document.lastReadAt)}`}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          className="text-[12px] @max-[440px]:-ml-[8px] max-sm:h-touch max-sm:text-[13px]"
+          onClick={() => setOpen((on) => !on)}>
+          Details
+          <FoldChevron open={open} className="size-[12px]" />
+        </Button>
+        {source === undefined ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-[12px] @max-[440px]:-mr-[8px] max-sm:h-touch max-sm:text-[13px]"
+            onClick={source.onToggle}>
+            {source.shown ? 'Show formatted' : 'Show source'}
+          </Button>
+        )}
+      </div>
+      <Expand open={open}>
+        <dl className="m-0 grid grid-cols-[172px_minmax(0,1fr)] items-center gap-x-[16px] gap-y-[6px] px-[14px] pt-[8px] @max-[440px]:grid-cols-[72px_minmax(0,1fr)]">
+          <Detail label="Handle">
+            <span className="type-mono wrap-anywhere">{document.handle}</span>
+            <CopyButton
+              text={referenceOf(document.handle)}
+              label="Copy reference"
+              className="size-[20px] text-hint"
+            />
+          </Detail>
+          <Detail label="Version">{document.rev}</Detail>
+          <Detail label="Size">{formatBytes(document.bodyBytes)}</Detail>
+        </dl>
+      </Expand>
+    </div>
+  );
+}
+
+function DocumentText({
+  text,
+  asSource,
+}: {
+  text: string;
+  asSource: boolean;
+}): React.JSX.Element {
+  const hides = useMemo(() => hidesSource(text), [text]);
+  if (asSource) {
+    return <KnowledgeRawText text={text} />;
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-[14px]">
+      {hides ? (
+        <KnowledgeNote>
+          Part of the source is not shown in this view. Show source has all of
+          it.
+        </KnowledgeNote>
+      ) : null}
+      <MarkdownContent content={text} className={DOCUMENT_TEXT} />
+    </div>
+  );
+}
+
+export function KnowledgeDocumentLoading({
+  phone,
+  onBack,
+}: {
+  phone: boolean;
+  onBack: () => void;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="knowledge-loading"
+      role="status"
+      aria-label="Loading the document">
+      <div className="flex h-page-header items-center gap-[6px] border-b border-border px-[24px] max-sm:h-[54px] max-sm:pl-[6px]">
+        {phone ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Back"
+            className={cn(
+              'rounded-full text-foreground',
+              PHONE_TOUCH_TILE_CLASS,
+            )}
+            onClick={onBack}>
+            <ChevronLeft aria-hidden="true" className="size-[20px]" />
+          </Button>
+        ) : null}
+        <Skeleton className="h-[14px] w-[220px]" />
+      </div>
+      <div className="flex max-w-[808px] flex-col gap-[14px] px-[24px] pt-[16px] max-sm:px-[14px]">
+        <Skeleton variant="button" className="w-[160px]" />
+        <Skeleton variant="block" className="h-[136px]" />
+        <Skeleton className="w-[60%]" />
+        <Skeleton className="w-[80%]" />
+        <Skeleton className="w-[72%]" />
+      </div>
     </div>
   );
 }
@@ -123,8 +312,8 @@ function Panel({
 /**
  * What a document shows under its head: for one with an agent's write waiting,
  * the needs-you bar and the tabs Proposed change · Current text · History; for
- * the rest the tabs Document · History. Text under review, and any document no
- * one reviewed, is drawn raw.
+ * the rest the tabs Document · History. Text under review, and the current text
+ * beside it, is drawn as its source.
  */
 export function KnowledgeDocumentView({
   apis,
@@ -136,7 +325,10 @@ export function KnowledgeDocumentView({
   threadTitle,
   tab,
   phone,
+  listed,
   onTab,
+  onListed,
+  onRestore,
   onApprove,
   onReject,
   onRestoreRevision,
@@ -151,12 +343,36 @@ export function KnowledgeDocumentView({
   threadTitle: string | null;
   tab: DocumentTab;
   phone: boolean;
+  listed: boolean;
   onTab: (tab: DocumentTab) => void;
+  onListed: (listed: boolean) => void;
+  onRestore: () => void;
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
   onRestoreRevision: (revisionId: string) => Promise<void>;
 }): React.JSX.Element {
-  const history = appliedRevisions(revisions).length;
+  const [asSource, setAsSource] = useState(false);
+  const applied = appliedRevisions(revisions);
+  const history = applied.length;
+  const archived = document.status === 'archived';
+  const current = applied.find((row) => row.rev === document.rev);
+  const changedAt =
+    current === undefined ? document.updatedAt : appliedAt(current);
+  const about = (
+    <KnowledgeAbout
+      whenToRead={document.whenToRead}
+      readers={
+        archived
+          ? 'Nobody while it is archived'
+          : readersOf(document.place, placeName)
+      }
+      listing={
+        document.status === 'active' ? (
+          <ListingRow listed={listed} onListed={onListed} />
+        ) : null
+      }
+    />
+  );
   const isNew = revision !== null && revision.baseRev === 0;
   const tabs: TabStripTab<DocumentTab>[] =
     revision === null
@@ -182,7 +398,11 @@ export function KnowledgeDocumentView({
     const showDiff = revision.diff.length > 0 && !unseenBase && !isNew;
     body = (
       <Panel tab={isNew ? 'change' : shown}>
-        <KnowledgeWhen text={revision.whenToRead} />
+        <KnowledgeAbout
+          whenToRead={revision.whenToRead}
+          readersLabel="Who will read it"
+          readers={isNew ? readersOf(document.place, placeName) : undefined}
+        />
         {unseenBase ? (
           <KnowledgeNote>
             You never reviewed this document, so approving this change approves
@@ -220,7 +440,8 @@ export function KnowledgeDocumentView({
   } else if (shown === 'current') {
     body = (
       <Panel tab="current">
-        <KnowledgeWhen text={document.whenToRead} />
+        {about}
+        <KnowledgeFacts document={document} changedAt={changedAt} />
         <KnowledgeRawText text={document.body} />
       </Panel>
     );
@@ -232,24 +453,23 @@ export function KnowledgeDocumentView({
           document={document}
           revisions={revisions}
           onRestore={onRestoreRevision}
+          onRestoreDocument={onRestore}
         />
       </Panel>
     );
   } else {
     body = (
       <Panel tab="document">
-        <KnowledgeMeta document={document} />
-        <KnowledgeWhen text={document.whenToRead} />
-        <div className="max-w-[720px] min-w-0">
-          {document.approvedAt === null ? (
-            <KnowledgeRawText text={document.body} />
-          ) : (
-            <MarkdownContent
-              content={document.body}
-              className={DOCUMENT_TEXT}
-            />
-          )}
-        </div>
+        {about}
+        <KnowledgeFacts
+          document={document}
+          changedAt={changedAt}
+          source={{
+            shown: asSource,
+            onToggle: () => setAsSource((on) => !on),
+          }}
+        />
+        <DocumentText text={document.body} asSource={asSource} />
       </Panel>
     );
   }
@@ -263,6 +483,7 @@ export function KnowledgeDocumentView({
           placeName={placeName}
           nameOf={nameOf}
           phone={phone}
+          onRestore={archived ? onRestore : undefined}
           onApprove={onApprove}
           onReject={onReject}
         />

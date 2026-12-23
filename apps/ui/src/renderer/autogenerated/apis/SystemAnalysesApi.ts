@@ -18,7 +18,7 @@ import type {
   RunDto,
   StartSystemAnalysisDto,
   SystemAnalysisListDto,
-  SystemAnalysisScopeDto,
+  SystemAnalysisScopeAnswerDto,
   SystemApplyDto,
   SystemApplyResultDto,
 } from '../models/index';
@@ -36,6 +36,7 @@ export interface SystemAnalysesApiListSystemAnalysesRequest {
 export interface SystemAnalysesApiReadSystemAnalysisScopeRequest {
     days: number;
     maxThreads?: number;
+    readingId?: string;
 }
 
 export interface SystemAnalysesApiStartSystemAnalysisRequest {
@@ -150,7 +151,7 @@ export class SystemAnalysesApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async readSystemAnalysisScopeRaw(requestParameters: SystemAnalysesApiReadSystemAnalysisScopeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SystemAnalysisScopeDto>> {
+    async readSystemAnalysisScopeRaw(requestParameters: SystemAnalysesApiReadSystemAnalysisScopeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SystemAnalysisScopeAnswerDto>> {
         if (requestParameters['days'] == null) {
             throw new runtime.RequiredError(
                 'days',
@@ -166,6 +167,10 @@ export class SystemAnalysesApi extends runtime.BaseAPI {
 
         if (requestParameters['maxThreads'] != null) {
             queryParameters['maxThreads'] = requestParameters['maxThreads'];
+        }
+
+        if (requestParameters['readingId'] != null) {
+            queryParameters['readingId'] = requestParameters['readingId'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -194,7 +199,7 @@ export class SystemAnalysesApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async readSystemAnalysisScope(requestParameters: SystemAnalysesApiReadSystemAnalysisScopeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SystemAnalysisScopeDto> {
+    async readSystemAnalysisScope(requestParameters: SystemAnalysesApiReadSystemAnalysisScopeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SystemAnalysisScopeAnswerDto> {
         const response = await this.readSystemAnalysisScopeRaw(requestParameters, initOverrides);
         return await response.value();
     }

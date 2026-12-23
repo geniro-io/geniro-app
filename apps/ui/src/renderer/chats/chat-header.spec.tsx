@@ -1628,6 +1628,62 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     },
   );
 
+  it.each<[number, boolean]>([
+    [176, true],
+    [206, false],
+  ])(
+    'on a status line %ipx wide draws the workplace as its glyph when its word would cut the state: %s',
+    (lineWidth, glyph) => {
+      stubPhoneViewport();
+      const widths = {
+        clientWidth: { 'chat-header-status-line': lineWidth },
+        scrollWidth: {
+          'chat-header-status-word': 108,
+          'thread-workplace-word': 59,
+        },
+      } as const;
+      const spies = Object.entries(widths).map(([name, bySlot]) =>
+        vi
+          .spyOn(Element.prototype, name as 'clientWidth', 'get')
+          .mockImplementation(function (this: Element) {
+            return (
+              (bySlot as Record<string, number>)[
+                this.getAttribute('data-slot') ?? ''
+              ] ?? 0
+            );
+          }),
+      );
+      const offset = vi
+        .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+        .mockReturnValue(15);
+      try {
+        const el = render(
+          <ChatHeader
+            {...baseProps}
+            status="needs-input"
+            workplace="worktree"
+          />,
+        );
+        const place = el.querySelector('[data-slot="thread-workplace"]')!;
+        const word = place.querySelector(
+          '[data-slot="thread-workplace-word"]',
+        )!;
+
+        expect(word.textContent).toBe('· Worktree');
+        expect(word.classList.contains('invisible')).toBe(glyph);
+        expect(
+          place.querySelector('[role="img"]')?.getAttribute('aria-label') ??
+            null,
+        ).toBe(glyph ? 'In a worktree' : null);
+      } finally {
+        offset.mockRestore();
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+    },
+  );
+
   it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {
     stubPhoneViewport();
     const el = render(

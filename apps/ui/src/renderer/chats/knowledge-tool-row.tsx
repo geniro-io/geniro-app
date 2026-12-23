@@ -116,8 +116,6 @@ export interface KnowledgeDocLine {
   title: string | null;
   whenToRead: string | null;
   level: KnowledgePlaceLevel | null;
-  /** Null where the call does not say, as a save's result does not. */
-  reviewed: boolean | null;
   /** The call does not say which document it named, and another may hold the handle now: words only, never looked up or opened. */
   wordsOnly?: true;
 }
@@ -184,7 +182,7 @@ type SaveEntry = Extract<KnowledgeToolEntry, { tool: 'knowledge_save' }>;
  * A row stored before results marked their documents has no mark.
  */
 const DOCUMENT_LINE =
-  /^- (?<handle>\S+) \(rev \d+, (?<level>project|team|global), [\d.]+ KB(?<unreviewed>, unreviewed)?(?:, #(?<mark>[0-9a-f]{8}))?\) — (?<title>.+?)\. When: (?<when>.*)$/;
+  /^- (?<handle>\S+) \(rev \d+, (?<level>project|team|global), [\d.]+ KB(?:, unreviewed)?(?:, #(?<mark>[0-9a-f]{8}))?\) — (?<title>.+?)\. When: (?<when>.*)$/;
 const SAVED_MARK = /^Document #([0-9a-f]{8})\.$/m;
 const SEARCH_TOTAL =
   /^(?:Knowledge documents this run sees — (?:Showing \d+ of (\d+)|(\d+) documents?)\.|Archived knowledge documents this run reaches — (?:showing \d+ of (\d+)|(\d+));)/;
@@ -221,14 +219,7 @@ export function knowledgeToolDocsOf(text: string | null): KnowledgeDocLine[] {
     if (groups === undefined) {
       return [];
     }
-    const {
-      handle = '',
-      level,
-      unreviewed,
-      mark,
-      title = '',
-      when = '',
-    } = groups;
+    const { handle = '', level, mark, title = '', when = '' } = groups;
     return [
       {
         handle,
@@ -236,7 +227,6 @@ export function knowledgeToolDocsOf(text: string | null): KnowledgeDocLine[] {
         title,
         whenToRead: when === '' ? null : when,
         level: PLACE_LEVELS.find((candidate) => candidate === level) ?? null,
-        reviewed: unreviewed === undefined,
       },
     ];
   });
@@ -345,7 +335,6 @@ function readEntry(
             title: null,
             whenToRead: null,
             level: null,
-            reviewed: null,
           },
         ]
       : knowledgeToolDocsOf(headerOf(text));
@@ -475,7 +464,6 @@ function saveEntry(
               title,
               whenToRead,
               level: null,
-              reviewed: null,
             },
           ]
         : [],
@@ -781,7 +769,6 @@ function lineOfHead(head: KnowledgeHead): KnowledgeDocLine {
     title: head.title,
     whenToRead: head.whenToRead,
     level: levelOfPlace(head.place),
-    reviewed: head.approvedAt !== null,
   };
 }
 
@@ -835,7 +822,7 @@ function KnowledgePeekPanel({
         const head = read === undefined || read === 'gone' ? null : read;
         const whenToRead = head?.whenToRead ?? doc.whenToRead;
         const level = head ? levelOfPlace(head.place) : doc.level;
-        const reviewed = head ? head.approvedAt !== null : doc.reviewed;
+        const listed = head?.status === 'active' && head.approvedAt !== null;
         return (
           <div
             key={doc.handle}
@@ -846,7 +833,7 @@ function KnowledgePeekPanel({
                 {head?.title ?? doc.title ?? doc.handle}
               </span>
               {level === null ? null : <Tag>{level}</Tag>}
-              {reviewed === false ? <Tag>search only</Tag> : null}
+              {listed ? <Tag>in every new chat</Tag> : null}
               {head?.status === 'archived' ? <Tag>archived</Tag> : null}
             </div>
             <p className="m-0 px-2 text-xs text-muted-foreground">

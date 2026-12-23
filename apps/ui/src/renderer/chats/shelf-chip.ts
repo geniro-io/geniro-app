@@ -15,11 +15,27 @@ import { TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
  */
 
 /**
+ * A shelf chip that is a glyph and a figure, folded or never worded: wide enough
+ * that, with the 3px its touch target reaches past each side into the 6px gap,
+ * the target is 44px and meets its neighbour's.
+ */
+const SHELF_GLYPH_CHIP_CLASS =
+  'in-data-shelf-compact:min-w-[38px] in-data-shelf-compact:justify-center pointer-coarse:in-data-[slot=composer-shelf]:min-w-[38px] pointer-coarse:in-data-[slot=composer-shelf]:justify-center pointer-coarse:in-data-[slot=composer-shelf]:after:-inset-x-[3px]';
+
+/** A chip's words, which a folded shelf keeps only for a screen reader. */
+export const SHELF_LABEL_CLASS = 'in-data-shelf-compact:sr-only';
+/** What only the wide shelf draws. */
+export const SHELF_WIDE_ONLY_CLASS = 'in-data-shelf-compact:hidden';
+/** What only the folded shelf draws. */
+export const SHELF_COMPACT_ONLY_CLASS =
+  'hidden in-data-shelf-compact:inline-block';
+
+/**
  * Every chip is 24px high whatever it holds, so the row's `items-center` puts
  * every label and glyph on one centre line. The shelf row grows to 44px on a
  * touch screen so the row's clipping does not cut the press target.
  */
-const SHELF_CHIP_BASE = `${TOUCH_REACH_CLASS} flex h-[24px] min-w-0 focus-outline items-center gap-[5px] rounded-md px-1.5 text-[12px] whitespace-nowrap transition-colors duration-fast ease-standard disabled:pointer-events-none disabled:opacity-45 aria-disabled:opacity-45 [&_svg]:size-3.5`;
+const SHELF_CHIP_BASE = `${TOUCH_REACH_CLASS} flex h-[24px] min-w-0 focus-outline items-center gap-[5px] rounded-md px-1.5 text-[12px] whitespace-nowrap transition-colors duration-fast ease-standard disabled:pointer-events-none disabled:opacity-45 aria-disabled:opacity-45 [&_svg]:size-3.5 ${SHELF_GLYPH_CHIP_CLASS}`;
 
 const NEEDS_USER_FILL = {
   attention: 'bg-attention-soft',
@@ -60,11 +76,6 @@ export const shelfChip = cva(SHELF_CHIP_BASE, {
       class: NEEDS_USER_FILL.destructive,
     },
     {
-      role: 'action',
-      tone: 'attention',
-      class: `${NEEDS_USER_FILL.attention} is-hover:${NEEDS_USER_FILL.attention}`,
-    },
-    {
       role: 'counter',
       interactive: true,
       class: 'is-hover:bg-accent aria-expanded:bg-accent',
@@ -94,20 +105,9 @@ export const SHELF_CHIP_WRAPPER_CLASS = 'shrink-0';
 export const SHELF_COUNTER_TRIGGER_CLASS = `${SHELF_COUNTER_CLASS} shrink-0`;
 
 /**
- * The part of a chip that GIVES WAY on a crowded shelf — a title, a label —
- * while the part that identifies the chip stays whole: a grid whose one track
- * is `minmax(0, max-content)` asks for its whole content when there is room
- * and for nothing under a min-content squeeze, so `min-w-min` on the chip
- * floors it at the parts outside this span. A `truncate` span cannot do this
- * by itself: its `nowrap` text is its min-content width.
- */
-export const SHELF_YIELD_CLASS =
-  'grid grid-cols-[minmax(0,max-content)] overflow-hidden';
-
-/**
  * The right-hand cluster of status counters (tasks, notes, agents, sub-agents,
  * monitors, terminals, stages): glyph and figure, the name in the tooltip,
  * spaced like every other chip in the row.
  */
 export const SHELF_STATUS_GROUP_CLASS =
-  'ml-auto flex shrink-0 items-center gap-1.5 empty:hidden';
+  'ml-auto flex shrink-0 items-center gap-[6px] empty:hidden';

@@ -22,6 +22,7 @@ import {
 } from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
 import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
+import { SERVICE_UNREACHABLE } from '../shared/service-words';
 import { shareAccountReadings } from './account-readings-push';
 import {
   appSettingsSnapshotOf,
@@ -1015,7 +1016,7 @@ export function registerIpc(
     const parsed = cardPressSchema.parse(press);
     const daemon = supervisor.getHandle();
     if (daemon === null || cardRuns === undefined) {
-      return { ok: false, error: 'the daemon is not running' };
+      return { ok: false, error: SERVICE_UNREACHABLE };
     }
     return startCardPress(cardRuns, daemon, parsed, (line) => {
       void reportMainLog(daemon, 'warn', line, { source: 'worktree' });
@@ -1030,7 +1031,7 @@ export function registerIpc(
       const parsed = taskIdSchema.parse(taskId);
       const daemon = supervisor.getHandle();
       if (daemon === null || cardRuns === undefined) {
-        return { ok: false, error: 'the daemon is not running' };
+        return { ok: false, error: SERVICE_UNREACHABLE };
       }
       try {
         return {

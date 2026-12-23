@@ -1,6 +1,9 @@
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
+import { tempDir } from '../../agents/__tests__/temp-dir';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -83,8 +86,8 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
   let counterDao: UsageCounterDao;
   let registry: UsageRegistryService;
 
-  beforeEach(async () => {
-    db = await systemAnalysisDb();
+  async function open(dbName?: string): Promise<void> {
+    db = await systemAnalysisDb(dbName);
     const em = db.em.fork();
     counterDao = new UsageCounterDao(db.em);
     registry = new UsageRegistryService(counterDao);
@@ -118,7 +121,9 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       ),
       new ScriptTurnsService(db.em, new MetricLedgerDao(em)),
     );
-  });
+  }
+
+  beforeEach(() => open());
 
   it('freezes aggregate instruction health even for an empty period', async () => {
     const { digest } = await digests.build(PERIOD, USER_THREADS);
@@ -591,20 +596,55 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     ).toEqual([]);
   });
 
-  it('yields the event loop while it reads the transcripts of several candidates', async () => {
+  it("reads a period's threads without one transcript statement on the daemon's own connection", async () => {
+    await db.close();
+    await open(join(tempDir('system-digest-'), 'geniro.db'));
     for (const runId of ['r1', 'r2', 'r3']) {
       await db.seedRun(runId, { updatedAt: AT });
-      await db.seedItem(runId, 0, AT);
-      await db.seedFlag(runId, 'work', AT);
+      const rows: Partial<Item>[] = [
+        { kind: 'turn_complete', role: null, payload: '{}' },
+        {
+          role: 'user',
+          payload: JSON.stringify({ text: 'no, that is wrong' }),
+        },
+        {
+          kind: 'approval_verdict',
+          role: null,
+          payload: JSON.stringify({ allow: false }),
+        },
+        {
+          kind: 'tool_result',
+          role: null,
+          payload: JSON.stringify({ id: 't1', isError: true, result: runId }),
+        },
+      ];
+      for (const [seq, extra] of rows.entries()) {
+        await db.seedItem(runId, seq, AT, extra);
+      }
+      await db.seedToolCall(runId, AT, 'call_agent', 'geniro', 3);
     }
-    let turnTaken = false;
-    setImmediate(() => {
-      turnTaken = true;
-    });
+    const { sent, stop } = await recordSentStatements(db.orm);
 
-    const { digest } = await digests.build(PERIOD, USER_THREADS);
+    const gathered = await digests.gather(PERIOD);
+    stop();
 
-    expect(digest.threads).toHaveLength(3);
-    expect(turnTaken).toBe(true);
+    expect(
+      gathered.candidates.map(({ runId, corrections, refusedApprovals }) => ({
+        runId,
+        corrections,
+        refusedApprovals,
+      })),
+    ).toEqual(
+      ['r1', 'r2', 'r3'].map((runId) => ({
+        runId,
+        corrections: 1,
+        refusedApprovals: 1,
+      })),
+    );
+    expect(
+      gathered.candidates.map(({ failedTools }) => failedTools[0]?.error),
+    ).toEqual(['r1', 'r2', 'r3']);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.filter(({ sql }) => /[`"]items[`"]/.test(sql))).toEqual([]);
   });
 });

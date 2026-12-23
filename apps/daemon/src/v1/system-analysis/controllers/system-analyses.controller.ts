@@ -8,7 +8,7 @@ import {
   StartSystemAnalysisDto,
   SystemAnalysisListDto,
   SystemAnalysisListQueryDto,
-  SystemAnalysisScopeDto,
+  SystemAnalysisScopeAnswerDto,
   SystemAnalysisScopeQueryDto,
   SystemApplyDto,
   SystemApplyResultDto,
@@ -17,7 +17,7 @@ import { SystemAnalysisService } from '../services/system-analysis.service';
 import { SystemAnalysisApplyService } from '../services/system-analysis-apply.service';
 import type {
   SystemAnalysisList,
-  SystemAnalysisScope,
+  SystemAnalysisScopeAnswer,
   SystemApplyResult,
 } from '../system-analysis.types';
 
@@ -30,14 +30,19 @@ export class SystemAnalysesController {
     private readonly applies: SystemAnalysisApplyService,
   ) {}
 
-  /** What the last `days` days hold: the threads with signals, ranked, and the totals. */
+  /**
+   * What the last `days` days hold: the threads with signals, ranked, and the
+   * totals. A long history takes longer to read than a request may wait, so the
+   * answer may say it is still being read; asking again with its `readingId`
+   * waits for that same reading.
+   */
   @Get('scope')
   @ApiOperation({ operationId: 'readSystemAnalysisScope' })
-  @ZodResponse({ status: 200, type: SystemAnalysisScopeDto })
+  @ZodResponse({ status: 200, type: SystemAnalysisScopeAnswerDto })
   scope(
     @Query() query: SystemAnalysisScopeQueryDto,
-  ): Promise<SystemAnalysisScope> {
-    return this.analyses.scope(query.days, query.maxThreads);
+  ): Promise<SystemAnalysisScopeAnswer> {
+    return this.analyses.scope(query.days, query.maxThreads, query.readingId);
   }
 
   /** The system analyses run before, newest first. */

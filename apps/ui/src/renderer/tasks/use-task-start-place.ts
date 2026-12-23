@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 
 import type { TaskStartPlace } from '../../shared/contracts';
+import { SERVICE_SLOW } from '../../shared/service-words';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { describeDaemonError } from '../daemon-api';
+import { failureCause } from '../strip-failure';
 
 export interface TaskStartPlaceReading {
   /** Where a Run press would start the card, or null until it was read. */
@@ -29,10 +30,13 @@ export function useTaskStartPlace(
     let live = true;
     void window.geniro
       .getTaskStartPlace(taskId)
-      .catch((err: unknown) => ({
-        ok: false as const,
-        error: describeDaemonError(err),
-      }))
+      .catch((err: unknown) => {
+        const cause = failureCause(err);
+        return {
+          ok: false as const,
+          error: cause.kind === 'timeout' ? SERVICE_SLOW : cause.said,
+        };
+      })
       .then((result) => {
         if (live) {
           setRead({

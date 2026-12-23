@@ -9486,20 +9486,28 @@ describe('Chats team runs', () => {
       });
     });
 
-    const children = [
-      ...container.querySelector<HTMLElement>('[data-slot="shelf-status"]')!
-        .children,
-    ];
-    const at = (slot: string): number =>
-      children.findIndex(
-        (child) =>
-          child.matches(`[data-slot="${slot}"]`) ||
-          child.querySelector(`[data-slot="${slot}"]`) !== null,
-      );
-    const timelineAt = at('timeline-chip');
-    expect(timelineAt).toBeGreaterThan(-1);
-    expect(at('working-agents-toggle')).toBe(children.length - 1);
-    expect(at('working-agents-toggle')).toBeGreaterThan(timelineAt);
+    const shelf = container.querySelector<HTMLElement>(
+      '[data-slot="composer-shelf"]',
+    )!;
+    expect(
+      shelf.querySelector(
+        '[data-slot="shelf-status"] [data-slot="timeline-chip"]',
+      ),
+    ).not.toBeNull();
+    // Pinned after the part that scrolls, so it never leaves the view.
+    expect(shelf.lastElementChild?.getAttribute('data-slot')).toBe(
+      'shelf-pinned',
+    );
+    expect(
+      shelf.lastElementChild!.querySelector(
+        '[data-slot="working-agents-toggle"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      shelf.querySelector(
+        '[data-slot="shelf-scroller"] [data-slot="working-agents-toggle"]',
+      ),
+    ).toBeNull();
   });
 
   it('opens the call’s whole conversation in a popup from "Show the whole conversation" on its opened row', async () => {

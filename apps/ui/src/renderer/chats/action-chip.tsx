@@ -22,8 +22,11 @@ import { shortenPath } from './directory-select';
 import {
   SHELF_ACTION_CLASS,
   SHELF_CHIP_WRAPPER_CLASS,
-  SHELF_YIELD_CLASS,
+  SHELF_COMPACT_ONLY_CLASS,
+  SHELF_LABEL_CLASS,
+  SHELF_WIDE_ONLY_CLASS,
 } from './shelf-chip';
+import { ShelfFoldable } from './shelf-foldable';
 import { type ActionPressPhase, isActionBusy } from './use-chat-actions';
 
 /** What a press does, said by the glyph: send a message, stop a process, run a command. */
@@ -116,12 +119,15 @@ export function ActionChip({
   action,
   phase,
   onPress,
+  onDismiss,
   label,
   variant,
 }: {
   action: LiveAction;
   phase: ActionPressPhase | undefined;
   onPress: (action: LiveAction) => void;
+  /** Given, the folded shelf's glyph opens the button's row, where it can be dismissed too. */
+  onDismiss?: (action: LiveAction) => void;
   /** The words drawn in place of the action's label (a command run before reads Run again). */
   label?: string;
   /** The card's button: words only, since the card already names the kind and the publisher. */
@@ -154,34 +160,67 @@ export function ActionChip({
       </Button>
     );
   }
-  return (
-    <button
-      {...press}
-      // It SHRINKS, like the pull requests before it: `shrink-0` here once left
-      // them all of a crowded shelf's squeeze, down to an empty 2px card. The
-      // floor is the glyph; the label yields (`SHELF_YIELD_CLASS`), and the
-      // tooltip and accessible name still carry it whole.
-      className={cn(
-        SHELF_ACTION_CLASS,
-        'min-w-min cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
-        busy && 'cursor-default',
-      )}>
-      <ActionGlyph action={action} phase={phase} />
-      <span className={SHELF_YIELD_CLASS}>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="max-w-32 min-w-0 truncate font-medium">
-            {label ?? action.label}
-          </span>
-          {action.publisher.agentLabel === undefined ? null : (
-            <span
-              data-slot="action-agent"
-              className="max-w-24 min-w-0 truncate text-muted-foreground">
-              · {action.publisher.agentLabel}
-            </span>
-          )}
-        </span>
+  const className = cn(
+    SHELF_ACTION_CLASS,
+    'shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+    busy && 'cursor-default',
+  );
+  // At rest the folded chip reads as the buttons' bolt: the kind glyphs repeat
+  // other chips' (a command's is the Terminals glyph). A press in flight keeps
+  // its own glyph, so a failure stays on the row.
+  const resting = !busy && phase?.kind !== 'done' && phase?.kind !== 'error';
+  const face = (
+    <>
+      <span className={cn('contents', resting && SHELF_WIDE_ONLY_CLASS)}>
+        <ActionGlyph action={action} phase={phase} />
       </span>
+      {resting ? (
+        <Zap
+          aria-hidden="true"
+          data-slot="action-bolt"
+          className={cn('size-3.5 shrink-0', SHELF_COMPACT_ONLY_CLASS)}
+        />
+      ) : null}
+      <span
+        className={cn('flex min-w-0 items-center gap-1.5', SHELF_LABEL_CLASS)}>
+        <span className="max-w-32 min-w-0 truncate font-medium">
+          {label ?? action.label}
+        </span>
+        {action.publisher.agentLabel === undefined ? null : (
+          <span
+            data-slot="action-agent"
+            className="max-w-24 min-w-0 truncate text-muted-foreground">
+            · {action.publisher.agentLabel}
+          </span>
+        )}
+      </span>
+    </>
+  );
+  const wide = (
+    <button {...press} className={className}>
+      {face}
     </button>
+  );
+  if (onDismiss === undefined) {
+    return wide;
+  }
+  return (
+    <ShelfFoldable
+      slot="action-chip"
+      label={actionAccessibleName(action, phase)}
+      title={tooltipOf(action, phase)}
+      panelLabel="Actions"
+      className={className}
+      panelClassName="w-[20rem]"
+      face={face}
+      wide={wide}>
+      <ActionRow
+        action={action}
+        phase={phase}
+        onPress={onPress}
+        onDismiss={onDismiss}
+      />
+    </ShelfFoldable>
   );
 }
 
@@ -319,6 +358,7 @@ export function ActionOverflow({
       slot="action-overflow"
       openOn="click"
       label={`All ${actions.length} actions`}
+      title={`All ${actions.length} actions`}
       panelLabel="Actions"
       side="top"
       align="start"
@@ -403,6 +443,7 @@ export function ChatActionChips({
           action={first}
           phase={phases.get(first.seq)}
           onPress={onPress}
+          onDismiss={onDismiss}
         />
       ) : (
         <ActionOverflow

@@ -126,8 +126,7 @@ function fitField(field: HTMLElement, scroller: HTMLElement): void {
       : typed;
 }
 
-function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
-  fitField(field, scroller);
+function scrollToField(field: HTMLElement, scroller: HTMLElement): void {
   const room = freeRoom(field, scroller, scroller.clientHeight, FIELD_GAP);
   if (room.bottom <= room.top) {
     return;
@@ -150,6 +149,11 @@ function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
   if (move !== 0) {
     scroller.scrollTop += move / cssZoomOf(scroller);
   }
+}
+
+function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
+  fitField(field, scroller);
+  scrollToField(field, scroller);
 }
 
 // The on-screen keyboard shrinks a card's box from below and a growing field
@@ -193,7 +197,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       }
     });
 
-    const follow = (): void => {
+    const follow = (entries: ResizeObserverEntry[]): void => {
       if (scroller === null) {
         return;
       }
@@ -220,8 +224,18 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
         owed = true;
         return;
       }
-      // Out of the observer's callback, since fitting resizes the watched field.
       const target = scroller;
+      // Before this frame is painted, or the shrunk box shows once without the
+      // field, or with a long one that has yet to give up its lines.
+      if (entries.some((entry) => entry.target === target)) {
+        if (height < before) {
+          bringIntoView(field, target);
+        } else {
+          scrollToField(field, target);
+        }
+      }
+      // Out of the observer's callback, since a field given its lines back
+      // resizes the watched box.
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => bringIntoView(field, target));
     };

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { mediaMatches } from '../use-media-query';
@@ -279,13 +280,13 @@ export function Popover({
             };
       setBox({
         position: 'fixed',
-        ...(loose
-          ? { bottom: typing.height - typing.bottom + EDGE_MARGIN_PX }
+        ...(typing !== null && (loose || placed === 'top')
+          ? {
+              top: loose ? typing.bottom - EDGE_MARGIN_PX : triggerTop - GAP_PX,
+              translate: '0 -100%',
+            }
           : placed === 'top'
-            ? {
-                bottom:
-                  (typing?.height ?? window.innerHeight) - triggerTop + GAP_PX,
-              }
+            ? { bottom: window.innerHeight - triggerTop + GAP_PX }
             : { top: triggerBottom + GAP_PX }),
         ...across,
         maxHeight,
@@ -294,15 +295,21 @@ export function Popover({
       });
     };
     measure();
-    const stopFollowing = followTrigger(() => panelRef.current, measure);
-    // iOS lays its keyboard over the window, which itself never resizes.
+    const stopFollowing = followTrigger(
+      () => panelRef.current,
+      measure,
+      () => triggerRef?.current,
+    );
+    // iOS lays its keyboard over the window, which itself never resizes. Drawn
+    // in the frame the keyboard takes, not in the one after it.
+    const follow = (): void => flushSync(measure);
     const viewport = window.visualViewport;
-    viewport?.addEventListener('resize', measure);
-    viewport?.addEventListener('scroll', measure);
+    viewport?.addEventListener('resize', follow);
+    viewport?.addEventListener('scroll', follow);
     return () => {
       stopFollowing();
-      viewport?.removeEventListener('resize', measure);
-      viewport?.removeEventListener('scroll', measure);
+      viewport?.removeEventListener('resize', follow);
+      viewport?.removeEventListener('scroll', follow);
     };
   }, [open, anchor, side, align, triggerRef, panelEl]);
 

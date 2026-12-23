@@ -14,6 +14,7 @@ import type {
   SqlBool,
 } from 'kysely';
 
+import { readAllOffThread } from '../../../db/off-thread-read';
 import { Item } from '../../runs/entity/item.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
@@ -56,6 +57,12 @@ import {
 } from '../utils/wall-worked';
 
 type SaidField = 'name' | 'text';
+
+type PushBackRow = Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>;
+
+/** A row {@link ItemDao.pushBackRowsOf} reads; a turn's end comes without its payload. */
+type StoredPushBack = Pick<ChatTextDatabase['items'], 'run_id' | 'seq'> &
+  Partial<Pick<ChatTextDatabase['items'], 'payload'>>;
 
 /**
  * The SIDEBAR PREVIEW's one exclusion: a message a DELEGATE wrote.
@@ -2191,50 +2198,55 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
-   * What a user's push-back and a declined approval are read from, in seq
-   * order: the run's user messages and approval verdicts, and every finished
-   * turn without its payload. Each is read off its kind's index, so no tool row
-   * or agent text leaves the database.
+   * What a user's push-back and a declined approval are read from, per run in
+   * seq order: the run's user messages and approval verdicts, and every
+   * finished turn without its payload. No tool row or agent text leaves the
+   * database. Read off the event loop, since a run's messages lie scattered over
+   * the whole file; the caller bounds how many runs one call reads.
    */
-  async pushBackRows(
-    runId: string,
+  async pushBackRowsOf(
+    runIds: readonly string[],
     txEm?: EntityManager,
-  ): Promise<Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>[]> {
-    const repo = this.getRepo(txEm);
-    const said = await repo.find(
-      { runId, kind: 'message', role: 'user' },
-      {
-        fields: ['seq', 'kind', 'role', 'payload'],
-        orderBy: { seq: 'asc' },
-        disableIdentityMap: true,
-      },
-    );
-    const verdicts = await repo.find(
-      { runId, kind: 'approval_verdict' },
-      {
-        fields: ['seq', 'kind', 'role', 'payload'],
-        orderBy: { seq: 'asc' },
-        disableIdentityMap: true,
-      },
-    );
-    const turns = await repo.find(
-      { runId, kind: 'turn_complete' },
-      {
-        fields: ['seq', 'kind', 'role'],
-        orderBy: { seq: 'asc' },
-        disableIdentityMap: true,
-      },
-    );
-    return [
-      ...said,
-      ...verdicts,
-      ...turns.map((turn) => ({
-        seq: turn.seq,
-        kind: turn.kind,
-        role: turn.role,
-        payload: '{}',
-      })),
-    ].sort((a, b) => a.seq - b.seq);
+  ): Promise<Map<string, PushBackRow[]>> {
+    const em = txEm ?? this.em.fork();
+    const ofKind = (kind: ItemKind) =>
+      em
+        .getKysely<ChatTextDatabase>({ convertValues: false })
+        .selectFrom('items')
+        .where('run_id', 'in', [...runIds])
+        .where('kind', '=', kind)
+        .where('deleted_at', 'is', null);
+    const [said = [], verdicts = [], turns = []] =
+      await readAllOffThread<StoredPushBack>(em, [
+        ofKind('message')
+          .where('role', '=', 'user')
+          .select(['run_id', 'seq', 'payload']),
+        ofKind('approval_verdict').select(['run_id', 'seq', 'payload']),
+        ofKind('turn_complete').select(['run_id', 'seq']),
+      ]);
+    const byRun = new Map<string, PushBackRow[]>();
+    const add = (
+      rows: readonly StoredPushBack[],
+      kind: ItemKind,
+      role: Item['role'],
+    ): void => {
+      for (const { run_id: runId, seq, payload = '{}' } of rows) {
+        const row = { seq, kind, role, payload };
+        const held = byRun.get(runId);
+        if (held === undefined) {
+          byRun.set(runId, [row]);
+        } else {
+          held.push(row);
+        }
+      }
+    };
+    add(said, 'message', 'user');
+    add(verdicts, 'approval_verdict', null);
+    add(turns, 'turn_complete', null);
+    for (const rows of byRun.values()) {
+      rows.sort((a, b) => a.seq - b.seq);
+    }
+    return byRun;
   }
 
   /** A run's live user messages as (seq, time, payload), oldest first. */
@@ -2305,6 +2317,29 @@ export class ItemDao extends BaseDao<Item> {
     return this.getRepo(txEm).find(
       { runId, seq: { $in: [...seqs], $lte: maxSeq } },
       { fields: ['seq', 'payload'], disableIdentityMap: true },
+    );
+  }
+
+  /** The rows at these seqs of several runs, off the event loop; the caller bounds how many one call reads. */
+  async rowsAtSeqsOfRuns(
+    wanted: readonly { runId: string; seqs: readonly number[] }[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, Pick<Item, 'seq' | 'payload'>[]>> {
+    const em = txEm ?? this.em.fork();
+    const answers = await readAllOffThread(
+      em,
+      wanted.map(({ runId, seqs }) =>
+        em
+          .getKysely<ChatTextDatabase>({ convertValues: false })
+          .selectFrom('items')
+          .select(['seq', 'payload'])
+          .where('run_id', '=', runId)
+          .where('seq', 'in', [...seqs])
+          .where('deleted_at', 'is', null),
+      ),
+    );
+    return new Map(
+      wanted.map(({ runId }, index) => [runId, answers[index] ?? []]),
     );
   }
 

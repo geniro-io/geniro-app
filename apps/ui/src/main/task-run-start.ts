@@ -8,6 +8,11 @@ import {
   type TaskStartPlace,
 } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
+import {
+  SERVICE_SLOW,
+  SERVICE_SLOW_AFTER_WRITE,
+  SERVICE_UNREACHABLE,
+} from '../shared/service-words';
 import { gitFailureLine } from './git-failure';
 
 /** How long any one daemon call may take before its caller gives up on it. */
@@ -431,8 +436,11 @@ async function cardToRun(
   };
 }
 
-/** The daemon's own sentence for a refusal, else the error's text. */
+/** The daemon's own sentence for a refusal, the words for no answer, else the error's text. */
 function sentenceOf(error: unknown): string {
+  if (error instanceof DaemonSilence) {
+    return error.said;
+  }
   return error instanceof DaemonRefusal && error.reason !== null
     ? error.reason
     : messageOf(error);
@@ -537,6 +545,26 @@ export class DaemonRefusal extends Error {
   }
 }
 
+/** A call to the daemon that got no answer: refused, or none in time. */
+class DaemonSilence extends Error {
+  private readonly timedOut: boolean;
+
+  constructor(
+    cause: unknown,
+    private readonly write: boolean,
+  ) {
+    super(messageOf(cause), { cause });
+    this.timedOut = cause instanceof Error && cause.name === 'TimeoutError';
+  }
+
+  get said(): string {
+    if (!this.timedOut) {
+      return SERVICE_UNREACHABLE;
+    }
+    return this.write ? SERVICE_SLOW_AFTER_WRITE : SERVICE_SLOW;
+  }
+}
+
 /** Where a started run works, for the log line. */
 export function workPlaceOf(worktree: Worktree): string {
   return worktree.branch === null
@@ -556,6 +584,8 @@ export async function daemonRead<T>(
   const res = await fetch(`http://${handle.host}:${handle.port}${path}`, {
     headers: { authorization: `Bearer ${handle.token}` },
     signal: AbortSignal.timeout(timeoutMs),
+  }).catch((error: unknown) => {
+    throw new DaemonSilence(error, false);
   });
   if (!res.ok) {
     throw await refusalOf('GET', path, res);
@@ -597,6 +627,8 @@ async function postJson(
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
+  }).catch((error: unknown) => {
+    throw new DaemonSilence(error, true);
   });
   if (!res.ok) {
     throw await refusalOf('POST', path, res);

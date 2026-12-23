@@ -7,7 +7,6 @@ const COMMIT_FORMAT = {
   title: 'Commit format',
   whenToRead: 'Writing a commit.',
   level: 'global',
-  reviewed: true,
 } as const;
 
 const RELEASE_CHECKLIST = {
@@ -15,7 +14,6 @@ const RELEASE_CHECKLIST = {
   title: 'Release checklist',
   whenToRead: 'Cutting a release.',
   level: 'project',
-  reviewed: false,
 } as const;
 
 const meta = {
@@ -141,7 +139,6 @@ export const Saved: Story = {
           title: 'Commit format',
           whenToRead: 'Writing a commit.',
           level: null,
-          reviewed: null,
         },
       ],
     },
@@ -158,7 +155,7 @@ export const SavedInATeam: Story = {
       outcome: 'saved',
       created: true,
       note: null,
-      documents: [{ ...COMMIT_FORMAT, level: null, reviewed: null }],
+      documents: [{ ...COMMIT_FORMAT, level: null }],
       elsewhere: { project: null, team: 'dev-team' },
     },
   },
@@ -180,7 +177,6 @@ export const ProposedNewDocument: Story = {
           title: 'Release notes',
           whenToRead: 'Tagging a release.',
           level: null,
-          reviewed: null,
         },
       ],
     },
@@ -203,7 +199,6 @@ export const ProposedChange: Story = {
           title: null,
           whenToRead: null,
           level: null,
-          reviewed: null,
         },
       ],
     },

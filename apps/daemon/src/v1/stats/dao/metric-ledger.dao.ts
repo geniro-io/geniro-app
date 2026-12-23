@@ -417,14 +417,16 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
   ): Promise<
     { runId: string; seq: number; tool: string; mcpServer: string | null }[]
   > {
-    const rows = await this.db(txEm)
-      .selectFrom('tool_call_events')
-      .select(['run_id', 'seq', 'tool', 'mcp_server'])
-      .where('deleted_at', 'is', null)
-      .where('ok', '=', 0)
-      .where('occurred_at', '>=', from.getTime())
-      .where('occurred_at', '<', to.getTime())
-      .execute();
+    const rows = await readOffThread(
+      txEm ?? this.em,
+      this.db(txEm)
+        .selectFrom('tool_call_events')
+        .select(['run_id', 'seq', 'tool', 'mcp_server'])
+        .where('deleted_at', 'is', null)
+        .where('ok', '=', 0)
+        .where('occurred_at', '>=', from.getTime())
+        .where('occurred_at', '<', to.getTime()),
+    );
     return rows.map((row) => ({
       runId: row.run_id,
       seq: row.seq,

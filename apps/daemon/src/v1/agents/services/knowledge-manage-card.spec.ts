@@ -114,6 +114,72 @@ describe('KnowledgeManageCard', () => {
     expect(await knowledge.get(made.id)).toMatchObject({ place: TEAM, rev: 1 });
   });
 
+  it('names listing a document in new chats as the Knowledge page does, on its card and in the answer', async () => {
+    const made = await create('release-guide', TEAM);
+
+    const listing = await prepared({
+      action: 'search_only',
+      documents: [{ handle: 'release-guide', rev: 1 }],
+    });
+
+    expect(listing.input).toMatchObject({
+      summary: 'Stop listing release-guide in new chats',
+      primary: 'Stop listing',
+      changes: [
+        {
+          was: 'listed in every new chat · team Crew',
+          becomes: 'not listed in new chats · team Crew',
+        },
+      ],
+      consequences: [
+        {
+          kind: 'affected',
+          label: 'Not listed in new chats',
+          detail: '— agents still find it by searching',
+        },
+      ],
+    });
+    expect(await write(listing)).toEqual({
+      status: 'saved',
+      note: `- release-guide in team Crew (${TEAM}), rev 1, active, not listed in new chats.`,
+    });
+    expect((await knowledge.get(made.id))?.approvedAt).toBeNull();
+
+    const back = await prepared({
+      action: 'index',
+      documents: [{ handle: 'release-guide', rev: 1 }],
+    });
+
+    expect(back.input).toMatchObject({
+      summary: 'List release-guide in every new chat of team Crew',
+      primary: 'List in every new chat',
+      changes: [
+        {
+          was: 'not listed in new chats · team Crew',
+          becomes: 'listed in every new chat · team Crew',
+        },
+      ],
+      consequences: [
+        expect.objectContaining({ label: 'Listed in every new chat' }),
+      ],
+    });
+  });
+
+  it('says an archive takes a document out of search and the new chats’ list', async () => {
+    await create('release-guide', 'global');
+
+    const shown = await prepared({
+      action: 'archive',
+      documents: [{ handle: 'release-guide', rev: 1 }],
+    });
+
+    expect(shown.input.consequences).toContainEqual({
+      kind: 'affected',
+      label: 'Agents stop reading it',
+      detail: '— out of search and every new chat’s list',
+    });
+  });
+
   it('warns that a move to Global widens access', async () => {
     await create('crew-only', TEAM);
 

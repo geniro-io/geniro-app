@@ -5,10 +5,10 @@ import type { Compilable } from 'kysely';
 import { SLOW_STATEMENT_MS, valueFreeSql } from './slow-statement-log';
 import { runSqliteWorker } from './sqlite-worker';
 
-const READ_BODY = `(Database, { file, sql, parameters }) => {
+const READ_BODY = `(Database, { file, statements }) => {
   const db = new Database(file, { readonly: true, fileMustExist: true });
   try {
-    return db.prepare(sql).all(...parameters);
+    return statements.map(({ sql, parameters }) => db.prepare(sql).all(...parameters));
   } finally {
     db.close();
   }
@@ -27,23 +27,47 @@ export async function readOffThread<Row>(
   em: EntityManager,
   query: Compilable<Row>,
 ): Promise<Row[]> {
-  const compiled = query.compile();
+  return (await readAllOffThread(em, [query]))[0]!;
+}
+
+/**
+ * The rows of several typed reads, in the order given, run one after another on
+ * one worker's connection: for reads whose rows lie scattered over the file, so
+ * the disk and not the statement is what they wait for. Answers land in memory
+ * together, so the caller bounds how much one call asks for.
+ */
+export async function readAllOffThread<Row>(
+  em: EntityManager,
+  queries: readonly Compilable<Row>[],
+): Promise<Row[][]> {
+  if (queries.length === 0) {
+    return [];
+  }
+  const compiled = queries.map((query) => query.compile());
   const file = em.config.get('dbName');
   if (file === undefined || file === ':memory:') {
-    return (await em.getKysely().executeQuery<Row>(compiled)).rows;
+    const answers: Row[][] = [];
+    for (const query of compiled) {
+      answers.push((await em.getKysely().executeQuery<Row>(query)).rows);
+    }
+    return answers;
   }
   const started = performance.now();
   try {
-    return await runSqliteWorker<Row[]>(READ_BODY, {
+    return await runSqliteWorker<Row[][]>(READ_BODY, {
       file,
-      sql: compiled.sql,
-      parameters: [...compiled.parameters],
+      statements: compiled.map(({ sql, parameters }) => ({
+        sql,
+        parameters: [...parameters],
+      })),
     });
   } finally {
     const ms = performance.now() - started;
     if (ms >= SLOW_STATEMENT_MS) {
+      const more =
+        compiled.length === 1 ? '' : ` (and ${compiled.length - 1} more)`;
       logger.warn(
-        `slow statement off the event loop ${Math.round(ms)} ms: ${valueFreeSql(compiled.sql)}`,
+        `slow statement off the event loop ${Math.round(ms)} ms${more}: ${valueFreeSql(compiled[0]!.sql)}`,
       );
     }
   }

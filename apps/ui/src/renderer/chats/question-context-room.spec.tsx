@@ -229,6 +229,89 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.style.maxHeight).toBe('288px');
   });
 
+  describe('as the on-screen keyboard rises', () => {
+    let resized: (target: Element) => void;
+
+    beforeEach(() => {
+      const callbacks: ResizeObserverCallback[] = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: ResizeObserverCallback) {
+            callbacks.push(callback);
+          }
+          observe(): void {}
+          unobserve(): void {}
+          disconnect(): void {}
+        },
+      );
+      resized = (target) =>
+        callbacks.forEach((callback) =>
+          callback(
+            [{ target } as unknown as ResizeObserverEntry],
+            {} as ResizeObserver,
+          ),
+        );
+      window.matchMedia = vi.fn(
+        (query: string) =>
+          ({
+            matches: query === '(pointer: coarse)',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+
+    const TALL_FIELD = { options: [316, 362], field: 500 };
+
+    it('gives way once, in the frame the box is resized, not at the focus too', async () => {
+      layOut({ scroller: 500 });
+      const region = await draw('pinned-request-cards', TALL_FIELD);
+      expect(region.style.maxHeight).toBe('288px');
+
+      await act(async () => {
+        container.querySelector('input')!.focus();
+        await nextFrame();
+      });
+      expect(region.style.maxHeight).toBe('288px');
+
+      layOut({ scroller: 450 });
+      resized(region.parentElement!);
+      expect(region.style.maxHeight).toBe('100px');
+    });
+
+    it('gives way after a while when no keyboard came', async () => {
+      layOut({ scroller: 500 });
+      const region = await draw('pinned-request-cards', TALL_FIELD);
+      vi.useFakeTimers();
+
+      container.querySelector('input')!.focus();
+      vi.advanceTimersByTime(1100);
+
+      expect(region.style.maxHeight).toBe('150px');
+    });
+
+    it('gives way at once when the focus comes from another field, the keyboard already up', async () => {
+      layOut({ scroller: 500 });
+      const region = await draw('pinned-request-cards', TALL_FIELD);
+      const other = container.appendChild(document.createElement('textarea'));
+      other.focus();
+
+      await act(async () => {
+        container.querySelector('input')!.focus();
+        await nextFrame();
+      });
+
+      expect(region.style.maxHeight).toBe('150px');
+    });
+  });
+
   // With two options and a field the block gets the scroller less 258px, and
   // 46px more once the field gives way.
   const ANSWERS = { options: [316, 362], field: 408 };

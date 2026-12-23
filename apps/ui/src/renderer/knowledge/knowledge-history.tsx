@@ -42,12 +42,14 @@ export function KnowledgeHistory({
   revisions,
   onRestore,
   onRestoreDocument,
+  revisit = 0,
 }: {
   apis: DaemonApis;
   document: KnowledgeDocumentDetailDto;
   revisions: readonly KnowledgeRevisionHead[];
   onRestore: (revisionId: string) => Promise<void>;
   onRestoreDocument: () => void;
+  revisit?: number;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const applied = appliedRevisions(revisions);
@@ -64,6 +66,7 @@ export function KnowledgeHistory({
 
   useEffect(() => {
     let live = true;
+    setError(null);
     const ids = key === '' ? [] : key.split(',');
     for (const revisionId of ids) {
       void apis.knowledge
@@ -82,7 +85,7 @@ export function KnowledgeHistory({
     return () => {
       live = false;
     };
-  }, [apis, key, document.rev]);
+  }, [apis, key, document.rev, revisit]);
 
   const detail = selected === null ? undefined : details.get(selected);
   const current = detail?.rev === document.rev;

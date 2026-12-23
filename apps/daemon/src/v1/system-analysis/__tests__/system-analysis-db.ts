@@ -26,11 +26,11 @@ import { UsageEvent } from '../../stats/entity/usage-event.entity';
 import { UsageSubject } from '../../stats/entity/usage-subject.entity';
 import { Task } from '../../tasks/entity/task.entity';
 
-export async function systemAnalysisDb() {
+export async function systemAnalysisDb(dbName = ':memory:') {
   const orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
-      dbName: ':memory:',
+      dbName,
       entities: [
         Run,
         Item,

@@ -35,8 +35,6 @@ export function panelFloor(): number {
 export interface TypingWindow {
   top: number;
   bottom: number;
-  /** The full window's height, which a fixed `bottom` is counted from. */
-  height: number;
   /** What turns a `getBoundingClientRect` offset into a fixed one. */
   shift: number;
 }
@@ -45,7 +43,9 @@ export interface TypingWindow {
  * What the on-screen keyboard leaves of the window while a field is typed in,
  * in the offsets `position: fixed` takes; null when nothing is typed in. iOS
  * pans the page under a full window, and there a rect counts from the top of
- * what is seen while a fixed box still counts from the window's own.
+ * what is seen while a fixed box still counts from the window's own. A panel is
+ * placed in them by its `top`: iOS moves what a fixed `bottom` counts from some
+ * frames after it reports a window the keyboard has cut.
  */
 export function typingWindow(): TypingWindow | null {
   const viewport = window.visualViewport;
@@ -55,29 +55,61 @@ export function typingWindow(): TypingWindow | null {
   return {
     top: viewport.offsetTop,
     bottom: viewport.offsetTop + viewport.height,
-    height: document.documentElement.clientHeight,
     shift: window.scrollY + viewport.offsetTop - viewport.pageTop,
   };
 }
 
+function placeOf(element: HTMLElement | null | undefined): string {
+  if (!element) {
+    return '';
+  }
+  const rect = element.getBoundingClientRect();
+  return `${rect.left} ${rect.top} ${rect.width} ${rect.height}`;
+}
+
 /**
- * Runs `measure` when a panel's trigger may have moved: the window resized, or
- * something outside the panel scrolled. Answers the stop.
+ * Runs `measure` when a panel's trigger may have moved: the window resized,
+ * something outside the panel scrolled, a box around the trigger changed size
+ * and moved it (as a column that mounts after a resize does), or the panel the
+ * trigger stands in was moved. Answers the stop.
  */
 export function followTrigger(
   panel: () => HTMLElement | null,
   measure: () => void,
+  trigger: () => HTMLElement | null | undefined,
 ): () => void {
+  let placed = placeOf(trigger());
+  const follow = (): void => {
+    measure();
+    placed = placeOf(trigger());
+  };
   const onScroll = (event: Event): void => {
     const target = event.target;
     if (!(target instanceof Node && panel()?.contains(target))) {
-      measure();
+      follow();
     }
   };
-  window.addEventListener('resize', measure);
+  window.addEventListener('resize', follow);
   document.addEventListener('scroll', onScroll, true);
+  const followIfMoved = (): void => {
+    if (placeOf(trigger()) !== placed) {
+      follow();
+    }
+  };
+  const boxes =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(followIfMoved)
+      : null;
+  // A floating panel moves by its inline style, which changes no box's size.
+  const restyled = new MutationObserver(followIfMoved);
+  for (let box = trigger(); box; box = box.parentElement) {
+    boxes?.observe(box);
+    restyled.observe(box, { attributes: true, attributeFilter: ['style'] });
+  }
   return () => {
-    window.removeEventListener('resize', measure);
+    window.removeEventListener('resize', follow);
     document.removeEventListener('scroll', onScroll, true);
+    boxes?.disconnect();
+    restyled.disconnect();
   };
 }

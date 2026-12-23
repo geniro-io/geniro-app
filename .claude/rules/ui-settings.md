@@ -91,7 +91,7 @@ paths:
 
 ## System analysis and tool usage
 
-- The scope and its limit are read from the daemon before Start; a start opens the report as a system chat, under `SYSTEM_ANALYSIS_TIMEOUT_MS`: cut at the default limit it reads as failed while the paid run goes on. It can be started from a paired phone too (user decision).
+- The scope and its limit are read from the daemon before Start, asked again with its `readingId` until it answers; Start waits for that reading first, so the start itself never reads the period; a start opens the report as a system chat, under `SYSTEM_ANALYSIS_TIMEOUT_MS`: cut at the default limit it reads as failed while the paid run goes on. It can be started from a paired phone too (user decision).
 - Errors count every call that ended in an error, refused ones included, everywhere. A group under `minComparedTurns` is marked as not compared, and a figure an agent does not report is a dash.
 
 ## Git & commits

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
 import {
+  daemonPost,
   DaemonRefusal,
   readStartPlace,
   refusalLineOf,
@@ -566,6 +567,45 @@ describe('refusalTextOf', () => {
       ),
     ).toBe('Settings can’t be read.\n~/p1.overlay.yaml\nYAML parse error: x');
   });
+});
+
+describe('a daemon that answers nothing', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const timedOut = new DOMException('The operation timed out', 'TimeoutError');
+
+  it.each<[string, Error, () => Promise<unknown>, string]>([
+    [
+      'a refused read',
+      new TypeError('fetch failed'),
+      () => readStartPlace({ changedFiles: async () => 0 }, handle, 't1'),
+      "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+    ],
+    [
+      'a slow read',
+      timedOut,
+      () => readStartPlace({ changedFiles: async () => 0 }, handle, 't1'),
+      "Geniro's background service didn't answer in time. Try again in a moment.",
+    ],
+    [
+      'a slow write',
+      timedOut,
+      () => daemonPost(handle, '/v1/tasks/t1/runs', {}),
+      "Geniro's background service didn't answer in time, so it may still have happened. Try again in a moment.",
+    ],
+  ])(
+    'says %s in words, and keeps the cause for the log',
+    async (_, cause, call, said) => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(cause));
+
+      const error = await call().catch((err: unknown) => err);
+
+      expect(refusalTextOf(error)).toBe(said);
+      expect(refusalLineOf(error)).toBe(cause.message);
+    },
+  );
 });
 
 describe('refusalLineOf', () => {

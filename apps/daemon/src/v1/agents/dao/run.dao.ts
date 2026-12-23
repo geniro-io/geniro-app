@@ -47,6 +47,9 @@ import {
 /** Whole rows per {@link RunDao.rowsInOrder} statement. */
 const WHOLE_RUNS_PER_READ = 20;
 
+/** Runs per {@link RunDao.digestFactsOf} statement: `archived_at` sits behind a run's instruction copies, so each row walks them. */
+const DIGEST_RUNS_PER_READ = 25;
+
 interface RunSnapshotDatabase {
   runs: {
     id: string;
@@ -379,12 +382,14 @@ export class RunDao extends BaseDao<Run> {
     window: ActivityWindow,
     txEm?: EntityManager,
   ): Promise<string[]> {
-    const rows = await runIdsActiveIn(
-      (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-        convertValues: false,
-      }),
-      window,
-    ).execute();
+    const em = txEm ?? this.em.fork();
+    const rows = await readOffThread(
+      em,
+      runIdsActiveIn(
+        em.getKysely<ChatTextDatabase>({ convertValues: false }),
+        window,
+      ),
+    );
     return rows.map((row) => row.id);
   }
 
@@ -920,12 +925,14 @@ export class RunDao extends BaseDao<Run> {
     txEm?: EntityManager,
   ): Promise<DigestRunFacts[]> {
     const rows: DigestRunFacts[] = [];
-    for (const batch of idBatches([...new Set(runIds)])) {
+    const slice = eventLoopSlicer();
+    for (const batch of idBatches([...new Set(runIds)], DIGEST_RUNS_PER_READ)) {
       const found = await this.getRepo(txEm ?? this.em.fork()).find(
         { id: { $in: batch } },
         { fields: [...DIGEST_RUN_FIELDS], disableIdentityMap: true },
       );
       rows.push(...found);
+      await slice();
     }
     return rows;
   }

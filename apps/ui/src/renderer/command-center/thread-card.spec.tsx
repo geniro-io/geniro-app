@@ -155,7 +155,12 @@ describe('ThreadCard — the head', () => {
 
     expect(
       [...labels.children].map((chip) => chip.getAttribute('data-slot')),
-    ).toEqual(['thread-card-status', 'thread-card-flag', 'thread-card-agent']);
+    ).toEqual(['thread-card-state', 'thread-card-agent']);
+    expect(
+      [...labels.firstElementChild!.children].map((chip) =>
+        chip.getAttribute('data-slot'),
+      ),
+    ).toEqual(['thread-card-status', 'thread-card-flag']);
     expect(flag.querySelector('svg')).not.toBeNull();
     expect(flag.textContent).toBe('Needs your decision');
     expect(flag.querySelector('.sr-only')!.textContent).toBe(

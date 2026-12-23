@@ -4,11 +4,13 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type TaskWorktreeSettleResult } from '../../shared/contracts';
+import { SERVICE_UNREACHABLE } from '../../shared/service-words';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type BlockedTask,
   type CreateTaskDto,
+  FetchError,
   type ProjectDto,
   type ProjectQueueDto,
   type TaskDto,
@@ -930,6 +932,41 @@ describe('useBoard', () => {
     expect(board.current.tasks.find((row) => row.id === 't1')?.status).toBe(
       'todo',
     );
+  });
+
+  it('says the background service isn’t answering when the press never reaches it', async () => {
+    window.geniro = createPreloadStub();
+    window.geniro.startTaskRun = vi.fn(() =>
+      Promise.reject(
+        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
+      ),
+    );
+    const { apis } = stubApis();
+    const board = await mount(apis);
+
+    let started = true;
+    await act(async () => {
+      started = await board.current.runTask('t1');
+    });
+
+    expect(started).toBe(false);
+    expect(board.current.error).toBe(SERVICE_UNREACHABLE);
+  });
+
+  it('names the card whose own write failed, so it is shown on that card', async () => {
+    window.geniro = createPreloadStub();
+    const { apis } = stubApis();
+    Object.assign(apis.tasks, {
+      moveTaskStatus: vi.fn().mockRejectedValue(new Error('moved elsewhere')),
+    });
+    const board = await mount(apis);
+
+    await act(async () => {
+      await board.current.moveTask('t1', 'done');
+    });
+
+    expect(board.current.error).toBe('moved elsewhere');
+    expect(board.current.errorTaskId).toBe('t1');
   });
 
   it('moves the card to In progress the moment Run is pressed, before main answers', async () => {

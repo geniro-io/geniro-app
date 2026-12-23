@@ -99,6 +99,7 @@ export function ThreadStatusChip({
   slot,
   flagAlone = false,
   className,
+  title,
   children,
 }: {
   attention: ThreadAttention;
@@ -106,11 +107,13 @@ export function ThreadStatusChip({
   /** A flag its agent raised stands alone as the thread's state (`ThreadFlagMark` `alone`). */
   flagAlone?: boolean;
   className?: string;
+  title?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <Tag
       data-slot={slot}
+      title={title}
       className={cn(
         threadStatusChipVariants({ attention, flagAlone }),
         className,
@@ -135,12 +138,19 @@ export function BoardCardLabel({
       data-slot={slot}
 
       title={`${card.identifier ?? 'Board card'} · ${card.title} · ${meta.label}`}
-      className="max-w-24 shrink-0 gap-1 px-1.5 py-0 font-normal">
+      className={cn(
+        'shrink-0 gap-1 px-1.5 py-0 font-normal',
+        card.identifier === null && 'max-w-24',
+      )}>
       <Icon
         aria-hidden="true"
         className={cn('size-3.5 shrink-0', meta.className)}
       />
-      <span className="truncate font-mono tabular-nums">
+      <span
+        className={cn(
+          'font-mono tabular-nums',
+          card.identifier === null && 'truncate',
+        )}>
         {card.identifier ?? card.title}
       </span>
     </Tag>

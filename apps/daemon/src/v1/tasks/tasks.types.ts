@@ -247,20 +247,6 @@ export const BOARD_LIST_TASKS_MAX_LIMIT = 200;
 export const TASK_REPORT_MAX = TASK_DESCRIPTION_MAX;
 
 /**
- * The columns an agent may put the card IT IS WORKING in.
- *
- * Not the whole vocabulary: `backlog` and `todo` are the INTAKE, and a card an
- * agent sent back there is one the autopilot hands straight out again — the
- * agent would be re-running itself. Any OTHER card may go to any column.
- */
-export const TASK_AGENT_OWN_STATUSES = [
-  'in_progress',
-  'in_review',
-  'done',
-  'failed',
-] as const satisfies readonly TaskStatus[];
-
-/**
  * Instructions attached to one task LABEL, on the wire.
  *
  * No `.meta({ id })` on this ROOT, on `TaskWireSchema`'s own rule: it backs an

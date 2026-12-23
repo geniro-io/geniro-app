@@ -162,9 +162,9 @@ function seqRangeOf(
 }
 
 /**
- * `seq` as an expression no index serves, for a lookup by `payload_id`. Given
- * the bare column to filter or order by, SQLite (with no `ANALYZE` statistics)
- * walks `(runId, kind, seq)` and opens every row of the kind to find a few ids.
+ * `seq` as an expression no index serves, for a lookup by a promoted column.
+ * Given the bare column to filter or order by, SQLite (with no `ANALYZE`
+ * statistics) walks `(runId, kind, seq)` and opens every row of the kind.
  */
 function unindexedSeq(eb: ExpressionBuilder<ChatTextDatabase, 'items'>) {
   return eb('seq', '+', 0);
@@ -2103,7 +2103,7 @@ export class ItemDao extends BaseDao<Item> {
         null,
       );
     if (maxSeq !== undefined) {
-      query = query.where('seq', '<=', maxSeq);
+      query = query.where(unindexedSeq, '<=', maxSeq);
     }
     const rows = await query.execute();
     return rows.map((row) => row.seq);

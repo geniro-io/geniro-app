@@ -322,6 +322,31 @@ describe('ItemDao (in-memory sqlite)', () => {
       }
     });
 
+    it('finds a snapshot’s sub-agent calls without opening the thread’s tool rows, so an analysis does not stall the app', async () => {
+      await new RunDao(orm.em.fork()).create({
+        id: 'run-a',
+        status: 'running',
+        teamId: null,
+      });
+      await columnOnlyRows('run-a');
+      const { sent, stop } = await recordSentStatements(orm);
+      const seqs = await dao.delegateToolCallSeqs('run-a', undefined, 1);
+      const none = await dao.delegateToolCallSeqs('run-a', undefined, 0);
+      stop();
+
+      expect([seqs, none]).toEqual([[1], []]);
+      const lookup = sent.find(({ sql }) =>
+        sql.includes('"parent_tool_use_id" is not'),
+      )!;
+      const plan = await orm.em
+        .getConnection()
+        .execute<{ detail: string }[]>(
+          `explain query plan ${lookup.sql}`,
+          lookup.params,
+        );
+      expect(plan[0]!.detail).toMatch(/^SEARCH items USING COVERING INDEX /);
+    });
+
     it('pairs a tool call by its exact id, the later of two results winning', async () => {
       await new RunDao(orm.em.fork()).create({
         id: 'run-a',

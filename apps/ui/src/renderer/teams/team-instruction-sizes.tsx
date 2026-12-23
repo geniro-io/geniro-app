@@ -137,14 +137,16 @@ export function TeamInstructionSizes({
                     colorKey={member.id}
                     size={20}
                   />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-                    {name}
-                  </span>
-                  {size.turn === 'call' ? (
-                    <span className="shrink-0 text-muted-foreground">
-                      answering a call
+                  <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-[10px]">
+                    <span className="max-w-full truncate text-[13px] font-medium">
+                      {name}
                     </span>
-                  ) : null}
+                    {size.turn === 'call' ? (
+                      <span className="shrink-0 text-muted-foreground">
+                        answering a call
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="shrink-0 text-hint tabular-nums">
                     ~{formatTokens(size.approxTokens)}
                   </span>

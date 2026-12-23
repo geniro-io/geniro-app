@@ -171,7 +171,10 @@ export function InstructionBlockCard({
             value={title}
             placeholder="Untitled block"
             aria-invalid={at('title').length > 0 || undefined}
-            className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
+            className={cn(
+              'flex-1 text-[13px] font-medium text-ellipsis',
+              FLAT_FIELD,
+            )}
             onChange={(event) => onTitleChange(event.target.value)}
           />
         )}

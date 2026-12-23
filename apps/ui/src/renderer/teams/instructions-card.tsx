@@ -113,13 +113,11 @@ export function TeamBlockCard({
           : `carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'}`
       }
       headerExtra={
-        <div className="flex max-w-[50%] min-w-0 shrink">
-          <AudiencePick
-            members={members}
-            audience={audience}
-            onChange={(next) => onChange({ audience: next })}
-          />
-        </div>
+        <AudiencePick
+          members={members}
+          audience={audience}
+          onChange={(next) => onChange({ audience: next })}
+        />
       }
       onTitleChange={(next) => {
         title.text.set(next);

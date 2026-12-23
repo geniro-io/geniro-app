@@ -809,6 +809,50 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     );
   });
 
+  it('serves all of 60 flags, in parts of one page each, and keeps the rest of the overview', async () => {
+    await insert(0, 'message', { text: 'go' }, 0);
+    for (let i = 0; i < 40; i += 1) {
+      await insert(
+        1 + i * 2,
+        'tool_call',
+        { id: `t${i}`, name: `Tool${i}` },
+        i,
+      );
+      await insert(2 + i * 2, 'tool_result', { id: `t${i}` }, i + 1);
+    }
+    for (let seq = 1; seq <= 60; seq += 1) {
+      await flag('source', seq, `Problem ${seq}`, {
+        detail: 'd'.repeat(1_500),
+      });
+    }
+    const source = {
+      sourceRunId: 'source',
+      snapshotSeq: 80,
+      sourceWorking: false,
+    };
+
+    const parts = [await reader.read(source, { view: 'overview' })];
+    while (parts.at(-1)!.lastPart !== true && parts.length < 100) {
+      const next = parts.at(-1)!.next as { offset: number };
+      parts.push(
+        await reader.read(source, { view: 'overview', offset: next.offset }),
+      );
+    }
+
+    for (const part of parts) {
+      expect(part.pageKind).toBe('jsonChunk');
+      expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThanOrEqual(
+        PAGE_BYTES,
+      );
+    }
+    const answer = JSON.parse(
+      parts.map((part) => part.text as string).join(''),
+    ) as { flags: { detail: string }[]; toolTotals: unknown[] };
+    expect(answer.flags).toHaveLength(60);
+    expect(answer.flags[59]?.detail).toHaveLength(1_500);
+    expect(answer.toolTotals.length).toBeGreaterThan(1);
+  });
+
   it('reads no flags in a thread whose agents raised none', async () => {
     await insert(0, 'message', { text: 'go' }, 0);
     const answer = await reader.read(
@@ -3855,6 +3899,20 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       } finally {
         now.mockRestore();
       }
+    });
+
+    it('keeps the comparison being paged while overviews that fit one page are read', async () => {
+      await reader.read(scope, { view: 'runs' });
+      for (let snapshotSeq = 0; snapshotSeq < 6; snapshotSeq += 1) {
+        await reader.read(
+          { sourceRunId: 'source', snapshotSeq, sourceWorking: false },
+          { view: 'overview' },
+        );
+      }
+
+      expect(
+        (await reader.read(scope, { view: 'runs', offset: 10 })).error,
+      ).toBeUndefined();
     });
 
     it('reads an archived run of its sample as it read the run while it was live', async () => {

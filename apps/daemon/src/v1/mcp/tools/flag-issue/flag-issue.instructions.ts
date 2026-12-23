@@ -23,7 +23,7 @@ export function flagIssueInstructions(): string {
     'fact: what was said, what is true and what confirms it. For work that stood still, record it and ' +
     'act at once: continue that conversation or ask for the report it owes. Never flag an ordinary ' +
     'error you fixed in one step, an expected failure (a test you were fixing, a missing file you then ' +
-    'created), or a style preference. At most 10 per conversation; the same summary twice in a thread ' +
+    'created), or a style preference. The same summary twice in a thread ' +
     'is refused. Nothing waits on this call and nobody is told about it; it never replaces your reply. ' +
     'A wrong memory entry is still marked with memory_feedback, and in a team a team note (team_note) ' +
     'is still how to warn the other agents.'

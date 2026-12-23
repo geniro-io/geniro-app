@@ -122,5 +122,5 @@ export function flagIssueResultText(
     outcome.instructionSource === null
       ? ''
       : ` Its instruction source is recorded as ${outcome.instructionSource}${withoutRef}. ${FLAG_SOURCE_CLAIM_NOTE}.`;
-  return `Flag ${outcome.handle} recorded.${source} Every analysis of this thread reads it first. This conversation may raise ${outcome.flagsLeft} more.`;
+  return `Flag ${outcome.handle} recorded.${source} Every analysis of this thread reads it first.`;
 }

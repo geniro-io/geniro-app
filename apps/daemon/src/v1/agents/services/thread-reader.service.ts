@@ -667,7 +667,7 @@ export class ThreadReaderService {
     }
     switch (args.view) {
       case 'overview':
-        return this.overview(source, run);
+        return this.overviewPage(source, run, args.offset ?? 0);
       case 'spans':
         return this.spans(source, args);
       case 'items':
@@ -1534,8 +1534,36 @@ export class ThreadReaderService {
     return project ? { id: project.id, name: project.name } : null;
   }
 
+  /**
+   * The overview as one page, or, when its flags carry it past one, in parts
+   * cut from the text of the first: the thread's status can move between reads.
+   */
+  private async overviewPage(
+    source: AnalysisSource,
+    run: Run,
+    offset: number,
+  ): Promise<Answer> {
+    const key = JSON.stringify([
+      'overview',
+      source.sourceRunId,
+      source.snapshotSeq,
+    ]);
+    const kept = offset > 0 ? this.keptRuns(key) : null;
+    if (kept !== null) {
+      return pagedAnswer(kept, offset);
+    }
+    const answer = maskedAnswer(await this.overview(source, run));
+    // Only a paged answer takes one of the few slots a comparison needs.
+    return pagedAnswer(
+      bytes(answer) > PAGE_BYTES ? this.keepAnswer(key, answer) : answer,
+      offset,
+    );
+  }
+
   private async overview(source: AnalysisSource, run: Run): Promise<Answer> {
     const flags = await this.flagsOf(source);
+    // Past half the budget the flags stop taking room from the rest.
+    const budget = Math.max(OVERVIEW_BYTES, bytes(flags) + OVERVIEW_BYTES / 2);
     const reading = await this.timelines.read(
       source.sourceRunId,
       source.snapshotSeq,
@@ -1669,9 +1697,9 @@ export class ThreadReaderService {
       next: `${flags.length > 0 ? "Start from the flags above: each is a problem an agent of the thread recorded itself, or, marked automatic, one geniro recorded; view=items afterSeq around a flag's seq shows what led to it. " : ''}Read view=spans for every timed span (kinds=["tool"] with minMs for slow tools), view=items for the rows (afterSeq / fromTime / memberId / kinds), view=item seq=N for one row in full.${teamNotes > 0 ? ' The team notes are view=items kinds=["team_note"].' : ''}`,
     };
     return fitToBudget(
-      withClippedGoalEvidence(answer, OVERVIEW_BYTES),
+      withClippedGoalEvidence(answer, budget),
       ['goals', 'pitfalls', 'slowestTools', 'toolTotals', 'criticalPath'],
-      OVERVIEW_BYTES,
+      budget,
       ['nodes', 'stages', 'calls'],
     );
   }

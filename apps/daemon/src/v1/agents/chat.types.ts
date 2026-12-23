@@ -627,7 +627,7 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
     .min(0)
     .optional()
     .describe(
-      'digest, item, runs, team, history, spend, project, pr: the `next.offset` the previous page returned',
+      'digest, overview, item, runs, team, history, spend, project, pr: the `next.offset` the previous page returned',
     ),
   section: z
     .enum([
@@ -6547,8 +6547,6 @@ export const AGENT_FLAG_SUMMARY_MAX = 300;
 export const AGENT_FLAG_DETAIL_MAX = 2000;
 export const AGENT_FLAG_MINUTES_MAX = 600;
 export const AGENT_FLAG_SOURCE_REF_MAX = 200;
-/** Flags one conversation may raise; the eleventh is refused. */
-export const AGENT_FLAGS_PER_CONVERSATION = 10;
 
 /** One `agent_flags` row as every analysis reads it. */
 export const AgentFlagWireSchema = z
@@ -6590,13 +6588,12 @@ export interface FlagIssueInput {
   sourceRef: string | null;
 }
 
-export type FlagIssueRefusal = 'DUPLICATE_FLAG' | 'FLAG_LIMIT';
+export type FlagIssueRefusal = 'DUPLICATE_FLAG';
 
 export type FlagIssueOutcome =
   | {
       status: 'recorded';
       handle: string;
-      flagsLeft: number;
       instructionSource: AgentFlagInstructionSource | null;
     }
   | { status: 'refused'; code: FlagIssueRefusal; reason: string };

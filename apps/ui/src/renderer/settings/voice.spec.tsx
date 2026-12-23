@@ -149,7 +149,7 @@ describe('the page', () => {
         ({ textContent }) => textContent === name,
       );
     expect(container.textContent).toContain('A new speech model is available');
-    expect(container.textContent).toContain('A download of 700 MB');
+    expect(container.textContent).toContain('700 MB. Dictation works');
     expect(container.textContent).toContain('On this Mac, 600 MB');
 
     await act(async () => press('Update')!.click());

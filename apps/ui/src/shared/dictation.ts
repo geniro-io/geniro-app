@@ -16,13 +16,14 @@ export const DICTATION_WORD_MAX_CHARS = 50;
 /** The folder under `<userData>` that holds the speech model, apart from the search model's: deleting that one clears its whole folder. */
 export const SPEECH_MODEL_DIR_NAME = 'speech-models';
 
+/** Each fits one line beside its button at 390 px, so the row keeps its height when a download fails. */
 export const SPEECH_MODEL_FAILURE_SENTENCES: Record<
   SearchModelFailureReason,
   string
 > = {
-  'not-published': "The speech model isn't published yet.",
+  'not-published': "The model isn't published yet.",
   'disk-full': 'Not enough disk space.',
-  checksum: "The download didn't match its checksum.",
+  checksum: 'The download arrived damaged.',
   network: 'The network connection failed.',
   unknown: 'Something went wrong.',
 };

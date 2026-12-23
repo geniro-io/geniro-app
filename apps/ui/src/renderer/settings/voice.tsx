@@ -177,7 +177,7 @@ function DownloadProgress({
   );
 }
 
-/** The model this build pins, while dictation still runs on an older one. */
+/** The model this build pins, while dictation still runs on an older one. One line in every state, so the rows below stay where they are. */
 function ModelUpdateRow({
   update,
   totalBytes,
@@ -213,17 +213,18 @@ function ModelUpdateRow({
     <div className="relative">
       <AttentionBar />
       <SettingsPanelRow
-        label="A new speech model is available"
+        label={
+          update.reason === null
+            ? 'A new speech model is available'
+            : 'The speech model update failed'
+        }
         description={
           update.reason === null ? (
-            `A download of ${megabytes(totalBytes)} MB. Dictation works on the current model meanwhile.`
+            `${megabytes(totalBytes)} MB. Dictation works meanwhile.`
           ) : (
-            <>
-              <span className="text-destructive">
-                {`The update failed. ${SPEECH_MODEL_FAILURE_SENTENCES[update.reason]}`}
-              </span>{' '}
-              Dictation works on the current model.
-            </>
+            <span className="text-destructive">
+              {SPEECH_MODEL_FAILURE_SENTENCES[update.reason]}
+            </span>
           )
         }>
         <Button
@@ -330,7 +331,7 @@ function DesktopVoice(): React.JSX.Element {
                 `On this Mac, ${megabytes(model.modelBytes)} MB`
               ) : model.phase === 'failed' && model.reason !== null ? (
                 <span className="text-destructive">
-                  {`The download failed. ${SPEECH_MODEL_FAILURE_SENTENCES[model.reason]}`}
+                  {SPEECH_MODEL_FAILURE_SENTENCES[model.reason]}
                 </span>
               ) : moving ? (
                 <DownloadProgress
@@ -339,7 +340,7 @@ function DesktopVoice(): React.JSX.Element {
                   checking={model.phase === 'checking'}
                 />
               ) : (
-                `Not on this Mac. A one-time download of ${size}.`
+                `Not on this Mac. ${size} to download.`
               )
             }>
             {model.phase === 'ready' ? (

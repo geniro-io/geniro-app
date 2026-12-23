@@ -87,6 +87,50 @@ describe('followTrigger', () => {
   });
 });
 
+describe('followTrigger, while a box around the trigger glides to its new place', () => {
+  it('measures the place it lands on, never one on the way', async () => {
+    const delivered = (): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    const node = document.createElement('div');
+    const trigger = document.createElement('button');
+    node.append(trigger);
+    document.body.append(node);
+    let top = 429;
+    trigger.getBoundingClientRect = () =>
+      ({ left: 266, top, width: 64, height: 30 }) as DOMRect;
+    let land = (): void => undefined;
+    const glide = {
+      transitionProperty: 'transform',
+      finished: new Promise<void>((resolve) => {
+        land = resolve;
+      }),
+    };
+    let gliding = [glide];
+    node.getAnimations = () => gliding as unknown as Animation[];
+    const measured: number[] = [];
+    const stop = followTrigger(
+      () => null,
+      () => measured.push(top),
+      () => trigger,
+    );
+
+    top = -119;
+    node.style.transform = 'translate(0, 40px)';
+    await delivered();
+    expect(measured).toEqual([]);
+
+    top = 310;
+    gliding = [];
+    land();
+    await delivered();
+    expect(measured).toEqual([310]);
+    stop();
+    document.body.replaceChildren();
+  });
+});
+
 describe('uncappedRect', () => {
   it('measures with the cap lifted, putting the cap and the scroll back', () => {
     const panel = document.createElement('div');

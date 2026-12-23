@@ -281,3 +281,36 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
   }, [root]);
   return setRoot;
 }
+
+/**
+ * Shows the answer a card kept after a refusal: the reason makes the pinned
+ * buttons taller, over the field. What stands above it settles later, so it is
+ * kept there until the user moves the card.
+ */
+export function useKeptAnswerInView(
+  refused: boolean,
+): (panel: HTMLElement | null) => void {
+  const [panel, setPanel] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const scroller = panel?.closest<HTMLElement>(CARD_SCROLLERS);
+    const field = panel?.querySelector<HTMLElement>(
+      'textarea, input[type="password"]',
+    );
+    if (!refused || !scroller || !field) {
+      return;
+    }
+    const show = (): void => bringIntoView(field, scroller);
+    show();
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(show);
+    [scroller, ...scroller.children].forEach((box) => observer?.observe(box));
+    const stop = (): void => observer?.disconnect();
+    const moves = ['pointerdown', 'wheel', 'keydown'];
+    moves.forEach((move) => scroller.addEventListener(move, stop));
+    return () => {
+      stop();
+      moves.forEach((move) => scroller.removeEventListener(move, stop));
+    };
+  }, [panel, refused]);
+  return setPanel;
+}

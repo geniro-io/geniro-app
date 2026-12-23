@@ -9,6 +9,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/unanswerable*"
   - "apps/daemon/src/v1/agents/**/user-question*"
   - "apps/daemon/src/v1/agents/**/approval-*"
+  - "apps/daemon/src/v1/teams/**/answer-images*"
   - "apps/daemon/src/v1/agents/adapters/**/*question*"
   - "apps/daemon/src/v1/mcp/tools/ask-user-question/**"
 ---
@@ -28,6 +29,10 @@ paths:
 - One per run, rehydrated at boot; a different second question is refused. A row with no known `kind` (`question`, `plan`, `project`) is cleared at boot; no compatibility readers.
 - `propose_plan` and `save_project_instructions` take the same column and one-card rule. A project card's failure after Apply is `stale`, never `unavailable`.
 - A COMPLETED turn that ends while a blocking question waits hands its newest unanswered card over to the deferred store under its own id, with no second row (`StandingQuestions.handOver`); a stopped or failed turn does not. A completed CALLEE turn keeps the park instead (`CallBroker.deferParked`), holding the call; one that cannot be held ends `CALLEE_ENDED_ASKING`, never `ok`.
+
+## Pictures in an answer
+
+- `AnswerImagesService` resolves the card first and sends the pictures as the next message only once `PendingApproval.handedOver` settles, so every question's responder returns that promise. Pictures never retire another question (`sparesQuestion`, `sendAnswerImages`), and never start a thread the user stopped: they stay in it as a message marked not sent (`RunNoticeWriter.notSent`).
 
 ## Pages on a question
 

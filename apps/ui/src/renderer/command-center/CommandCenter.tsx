@@ -399,8 +399,6 @@ export function CommandCenter({
               {
                 runId: card.run.id,
                 title: card.run.title ?? 'Untitled thread',
-                isTeam:
-                  card.run.teamId !== null && card.run.teamId !== undefined,
                 awaiting: card.run.awaiting,
                 lastActivityAt: card.run.lastActivityAt ?? card.run.createdAt,
               },

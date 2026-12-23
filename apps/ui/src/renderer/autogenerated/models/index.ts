@@ -2079,6 +2079,25 @@ export interface AnswerHeldRunsDto {
 /**
  * 
  * @export
+ * @interface AnswerWithImagesDto
+ */
+export interface AnswerWithImagesDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof AnswerWithImagesDto
+     */
+    answer: string;
+    /**
+     * 
+     * @type {Array<SendMessageDtoImagesInner>}
+     * @memberof AnswerWithImagesDto
+     */
+    images: Array<SendMessageDtoImagesInner>;
+}
+/**
+ * 
+ * @export
  * @interface AppProcessThread
  */
 export interface AppProcessThread {

@@ -11,7 +11,6 @@ export function openRequest(
   return {
     runId,
     title,
-    isTeam: false,
     requestId,
     item: {
       id: `item-${requestId}`,

@@ -13,7 +13,9 @@ const RESPONDED_RETRY_MS = 10_000;
  * emit a conflicting verdict the daemon silently drops. The freeze must not be
  * forever though: if the verdict item never arrives (its write failed, or the
  * ack was 'invalid') the controls re-arm, because the daemon settles a request
- * exactly once and a retry is therefore safe.
+ * exactly once and a retry is therefore safe. A caller that answers with a
+ * promise says when itself: frozen until it settles, re-armed at once when it
+ * rejects.
  *
  * Its OWN file since the third body wanted it — the question card, the
  * permission card and the plan card are separate components with one contract,
@@ -29,7 +31,7 @@ export function useOneShotVerdict(
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
-  ) => void,
+  ) => void | Promise<void>,
 ): {
   responded: boolean;
   sending: boolean;
@@ -41,13 +43,14 @@ export function useOneShotVerdict(
   ) => void;
 } {
   const [responded, setResponded] = useState(false);
+  const [delivering, setDelivering] = useState(false);
   useEffect(() => {
-    if (!responded || verdict !== null || expired) {
+    if (!responded || delivering || verdict !== null || expired) {
       return;
     }
     const timer = setTimeout(() => setResponded(false), RESPONDED_RETRY_MS);
     return () => clearTimeout(timer);
-  }, [responded, verdict, expired]);
+  }, [responded, delivering, verdict, expired]);
   const respond = (
     allow: boolean,
     answer?: string,
@@ -58,19 +61,37 @@ export function useOneShotVerdict(
       return;
     }
     setResponded(true);
+    const sent = pass(allow, answer, images, optionId);
+    if (sent instanceof Promise) {
+      setDelivering(true);
+      sent.then(
+        () => setDelivering(false),
+        () => {
+          setDelivering(false);
+          setResponded(false);
+        },
+      );
+    }
+  };
+  const pass = (
+    allow: boolean,
+    answer?: string,
+    images?: SendMessageDtoImagesInner[],
+    optionId?: string,
+  ): void | Promise<void> => {
     // Preserve the caller-visible arity: a plain approve/deny stays a
     // one-argument call, and an answer with no attachment a two-argument one.
     // A picked remembering option ("allow for this session") is the one case
     // that reaches the fourth position.
     if (optionId !== undefined) {
-      onRespond(allow, answer, images, optionId);
-    } else if (answer === undefined) {
-      onRespond(allow);
-    } else if (images === undefined || images.length === 0) {
-      onRespond(allow, answer);
-    } else {
-      onRespond(allow, answer, images);
+      return onRespond(allow, answer, images, optionId);
     }
+    if (answer === undefined) {
+      return onRespond(allow);
+    }
+    return images === undefined || images.length === 0
+      ? onRespond(allow, answer)
+      : onRespond(allow, answer, images);
   };
   return {
     responded,

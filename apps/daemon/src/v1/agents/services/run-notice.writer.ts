@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
 import type { ItemKind } from '../../runs/runs.types';
-import type { HostRowWire } from '../chat.types';
+import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
@@ -34,6 +36,32 @@ export class RunNoticeWriter {
       caption,
     })!;
     await this.write(runId, row.kind, row.role, row.payload);
+  }
+
+  /**
+   * Pictures of the user's that reached no agent, kept as a message of theirs
+   * marked "not sent", which offers to send it again.
+   */
+  async notSent(
+    runId: string,
+    images: AttachmentWire[],
+    reason: string | undefined,
+  ): Promise<void> {
+    const deliveryId = randomUUID();
+    const mark = mapEventToItem({
+      type: 'follow_up_dropped',
+      deliveryIds: [deliveryId],
+      ...(reason === undefined ? {} : { reason }),
+    })!;
+    if (
+      await this.write(runId, 'message', 'user', {
+        text: '',
+        images,
+        deliveryId,
+      })
+    ) {
+      await this.write(runId, mark.kind, mark.role, mark.payload);
+    }
   }
 
   /** A host row that opens no turn; false when no row was written. Never throws; a deleted run gets no row. */

@@ -222,14 +222,14 @@ export function Popover({
           : null;
       const triggerTop = rect.top + (typing?.shift ?? 0);
       const triggerBottom = rect.bottom + (typing?.shift ?? 0);
-      // What each side actually has, once the 6px gap and the edge margin are
-      // taken out of it.
-      const below =
-        (typing?.bottom ?? panelFloor()) -
-        triggerBottom -
-        GAP_PX -
-        EDGE_MARGIN_PX;
-      const above = triggerTop - (typing?.top ?? 0) - GAP_PX - EDGE_MARGIN_PX;
+      // Where the panel starts on each side: beside the trigger, or at the
+      // window's edge while the trigger is out of the window.
+      const seenTop = typing?.top ?? 0;
+      const seenBottom = typing?.bottom ?? panelFloor();
+      const under = Math.max(triggerBottom + GAP_PX, seenTop + EDGE_MARGIN_PX);
+      const over = Math.min(triggerTop - GAP_PX, seenBottom - EDGE_MARGIN_PX);
+      const below = seenBottom - under - EDGE_MARGIN_PX;
+      const above = over - seenTop - EDGE_MARGIN_PX;
       // FLIP rather than let it run off the edge. REPORTED as "этот поповер
       // иногда заезжает за пределы окна видимого", against a group's options
       // opened on the last row of the sidebar: the panel is `fixed` precisely
@@ -282,12 +282,12 @@ export function Popover({
         position: 'fixed',
         ...(typing !== null && (loose || placed === 'top')
           ? {
-              top: loose ? typing.bottom - EDGE_MARGIN_PX : triggerTop - GAP_PX,
+              top: loose ? typing.bottom - EDGE_MARGIN_PX : over,
               translate: '0 -100%',
             }
           : placed === 'top'
-            ? { bottom: window.innerHeight - triggerTop + GAP_PX }
-            : { top: triggerBottom + GAP_PX }),
+            ? { bottom: window.innerHeight - over }
+            : { top: under }),
         ...across,
         maxHeight,
         overflowY: 'auto',

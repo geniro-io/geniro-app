@@ -575,10 +575,7 @@ import {
   type InspectorTab,
   ThreadInspector,
 } from './thread-inspector';
-import {
-  deliverRelayedImages,
-  threadQuestionRelayOfRow,
-} from './thread-question-card';
+import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { runLabel } from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
@@ -701,6 +698,12 @@ import {
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
+import {
+  AnswerRefusalContext,
+  requestKeyOf,
+  type UnsentAnswer,
+  usePictureAnswers,
+} from './use-picture-answers';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
@@ -6514,6 +6517,7 @@ export function Chats({
     [teamApi, setError],
   );
 
+  const pictureAnswers = usePictureAnswers<ChatItem>(apis, client);
   const respondApproval = useLatestCallback(
     (
       item: ChatItem,
@@ -6521,7 +6525,7 @@ export function Chats({
       answer?: string,
       images?: SendMessageDtoImagesInner[],
       optionId?: string,
-    ): void => {
+    ): void | Promise<void> => {
       const relay = threadQuestionRelayOfRow(item.payload);
       const cardCount = images?.length ?? 0;
       // A relayed question answered while pictures sit in the manager's own
@@ -6543,63 +6547,42 @@ export function Chats({
           cardNote !== '' && answer.endsWith(cardNote)
             ? `${answer.slice(0, -cardNote.length)}${imagesAttachedNote(cardCount + borrowed.length)}`
             : `${answer}${imagesAttachedNote(borrowed.length)}`;
-        attachments.clear(borrowed.map((image) => image.key));
       }
       const requestId = payloadString(item.payload, 'id');
-      if (requestId) {
-        const settingsApply =
-          allow && sentAnswer === SETTINGS_APPLY_ANSWER
-            ? settingsApplyOfRow(item.payload)
-            : null;
-        if (settingsApply !== null) {
-          applySettingsWhenAcked(client, item.runId, requestId, settingsApply);
-        }
-        // Arity-preserving: a one-time verdict keeps the call it always made.
-        if (optionId === undefined) {
-          client.sendVerdict(item.runId, requestId, allow, sentAnswer);
-        } else {
-          client.sendVerdict(
-            item.runId,
-            requestId,
-            allow,
-            sentAnswer,
-            optionId,
-          );
-        }
+      if (requestId === null) {
+        return;
       }
-      const delivered = [
+      const pictures = [
         ...(images ?? []),
         ...borrowed.map(({ mediaType, data }) => ({ mediaType, data })),
       ];
-      if (delivered.length === 0) {
-        return;
+      if (allow && sentAnswer !== undefined && pictures.length > 0) {
+        return pictureAnswers
+          .send({
+            runId: item.runId,
+            requestId,
+            answer: sentAnswer,
+            images: pictures,
+            card: item,
+          })
+          .then(() => attachments.clear(borrowed.map((image) => image.key)));
       }
-      if (relay !== null) {
-        deliverRelayedImages(relay, delivered, apis, client, (err) =>
-          setError(stripFailureOf(err, { action: 'send the picture' })),
-        );
-        return;
+      pictureAnswers.forget(item.runId, requestId);
+      const settingsApply =
+        allow && sentAnswer === SETTINGS_APPLY_ANSWER
+          ? settingsApplyOfRow(item.payload)
+          : null;
+      if (settingsApply !== null) {
+        applySettingsWhenAcked(client, item.runId, requestId, settingsApply);
       }
-      // The verdict FIRST, then the picture. The answer reaches the model as
-      // `updatedInput.response` — a string field of the CLI's own tool input,
-      // with nowhere for bytes to go — so the image travels the one channel
-      // that carries real image blocks: a user message into the turn that the
-      // verdict just unblocked. The answer text already says one is coming.
-      //
-      // A RUN_BUSY here is not a failure: the turn settled as this flew, and
-      // the queue then delivers the image the moment the next turn can take
-      // it, exactly as it would for anything typed in the composer.
-      void startTurn(item.runId, '', delivered)
-        .then(() => whenShown(item.runId))
-        .catch((err: unknown) => {
-          if (isRunBusyError(err)) {
-            enqueueMessage(item.runId, { text: '', images: delivered });
-            return;
-          }
-          setError(stripFailureOf(err, { action: 'send the picture' }));
-        });
+      // Arity-preserving: a one-time verdict keeps the call it always made.
+      if (optionId === undefined) {
+        client.sendVerdict(item.runId, requestId, allow, sentAnswer);
+      } else {
+        client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
+      }
     },
-    [client, startTurn, enqueueMessage, apis, attachments],
+    [client, attachments, pictureAnswers],
   );
 
   /**
@@ -6720,6 +6703,21 @@ export function Chats({
     },
     [verdicts, unanswerableIds, deadRequestKeys, closedOnDaemon],
   );
+  const unsentAnswerOf = useLatestCallback(
+    (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
+      const id = payloadString(item.payload, 'id');
+      return id === null
+        ? undefined
+        : pictureAnswers.unsent.get(requestKeyOf(item.runId, id));
+    },
+    [pictureAnswers.unsent],
+  );
+  /** Open, or closed over an answer the user still holds on its card. */
+  const requestWaitsInDock = useLatestCallback(
+    (item: ChatItem): boolean =>
+      openRequestId(item) !== null || unsentAnswerOf(item) !== undefined,
+    [openRequestId, unsentAnswerOf],
+  );
   const pressRaisedWorkingRef = useRef(false);
   const beforeHostedPress = useLatestCallback(
     async (action: LiveAction): Promise<void> => {
@@ -6820,9 +6818,13 @@ export function Chats({
     if (!runStateFresh) {
       return NO_OPEN_REQUESTS;
     }
+    const unsent = [...pictureAnswers.unsent.values()].flatMap(({ card }) =>
+      card.runId === activeRunId ? [card] : [],
+    );
+    const open = withAnchors(runState.openRequests, unsent);
     return awayFromTail || openedRunId !== activeRunId
-      ? runState.openRequests
-      : withAnchors(items, runState.openRequests);
+      ? open
+      : withAnchors(items, open);
   }, [
     items,
     runState.openRequests,
@@ -6830,6 +6832,7 @@ export function Chats({
     runStateFresh,
     openedRunId,
     activeRunId,
+    pictureAnswers.unsent,
   ]);
   const awaitingAnswer = useMemo(() => {
     const keys = new Set<string>();
@@ -6872,8 +6875,8 @@ export function Chats({
    * reload the same way the transcript does.
    */
   const openRequests = useMemo(
-    () => requestRows.filter((item) => openRequestId(item) !== null),
-    [requestRows, openRequestId],
+    () => requestRows.filter(requestWaitsInDock),
+    [requestRows, requestWaitsInDock],
   );
   /**
    * ONE card builder for both placements — the pinned slot and the settled
@@ -6901,8 +6904,12 @@ export function Chats({
   const approvalCardFor = useLatestCallback(
     (item: ChatItem): React.JSX.Element => {
       const requestId = payloadString(item.payload, 'id');
-      const settled = requestId ? (verdicts.get(requestId) ?? null) : null;
-      return (
+      const unsent = unsentAnswerOf(item);
+      const settled =
+        requestId !== null && unsent === undefined
+          ? (verdicts.get(requestId) ?? null)
+          : null;
+      const card = (
         <ExpiryCauseContext.Provider
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
@@ -6942,6 +6949,7 @@ export function Chats({
             onOpenProject={onOpenProject}
             expired={
               requestId !== null &&
+              unsent === undefined &&
               (unanswerableIds.has(requestId) ||
                 // A DIFFERENT plane, deliberately kept: the live verdict_ack
                 // round-trip, which is what corrects a card the daemon never got
@@ -6954,11 +6962,17 @@ export function Chats({
           />
         </ExpiryCauseContext.Provider>
       );
+      return (
+        <AnswerRefusalContext.Provider value={unsent?.refusal ?? null}>
+          {card}
+        </AnswerRefusalContext.Provider>
+      );
     },
     [
       verdicts,
       unanswerableIds,
       deadRequestKeys,
+      unsentAnswerOf,
       respondApproval,
       onOpenTeam,
       onOpenProject,
@@ -9145,7 +9159,9 @@ export function Chats({
     return [...requests, ...cards].sort((a, b) => a.seq - b.seq);
   }, [openRequests, waitingEntries, cardRows]);
   /** The requests the composer and the header speak of; the manager chat answers its own. */
-  const awaitingRequests = managerChat ? NO_OPEN_REQUESTS : openRequests;
+  const awaitingRequests = managerChat
+    ? NO_OPEN_REQUESTS
+    : openRequests.filter((item) => openRequestId(item) !== null);
   // A card answered from the dock keeps a place in the feed even when its row
   // is above the loaded page (`withCardsOffWindow`).
   const dockedBeforeRef = useRef<readonly ChatDockCard[]>([]);
@@ -9229,11 +9245,9 @@ export function Chats({
   // the live card there too would put two sets of buttons over one one-shot
   // verdict channel; leaving nothing would silently drop a row out of the
   // conversation's order.
-  const approvalRequestWaitsInDock = (item: ChatItem): boolean =>
-    openRequestId(item) !== null;
   const approvalRequestBody = useLatestCallback(
     (item: ChatItem): React.JSX.Element =>
-      approvalRequestWaitsInDock(item) ? (
+      requestWaitsInDock(item) ? (
         <MessageBubble variant="note">
           {waitingNoteOf({
             id: item.id,
@@ -9244,7 +9258,7 @@ export function Chats({
       ) : (
         <div className="w-full">{approvalCardFor(item)}</div>
       ),
-    [approvalCardFor, openRequestId],
+    [approvalCardFor, requestWaitsInDock],
   );
   // A freshly opened thread lands on its tail in the frame that first draws
   // it on screen — a layout effect, so no frame is painted at the top of the
@@ -14741,7 +14755,7 @@ export function Chats({
                                     }
                                     const item = entry.item;
                                     const body = approvalRequestBody(item);
-                                    if (approvalRequestWaitsInDock(item)) {
+                                    if (requestWaitsInDock(item)) {
                                       return wrap(body);
                                     }
                                     const askerName =

@@ -3213,38 +3213,72 @@ export class TeamExecutorService
             return continued;
           }
         }
-        const driving = this.drivesStarting.get(runId);
-        if (driving !== undefined) {
-          await driving.ready;
-          if (driving.stopped) {
-            throw runBusy('this run is stopping');
-          }
-        }
-        const live = this.liveRuns.get(runId);
-        if (live) {
-          const item = await live.deliver(
-            text,
-            images,
-            backgroundWork,
-            storedText,
-            review,
-          );
-          if (item !== null) {
-            return item;
-          }
-        }
-        return this.walkAgain(
+        return this.deliverOrWalk(
           em,
           run,
           text,
           images,
-          null,
-          undefined,
+          backgroundWork,
           storedText,
-          review?.payload,
+          review,
         );
       },
       pressTrace,
+    );
+  }
+
+  /**
+   * The pictures of an answer the run already has, as its next message. Unlike
+   * a message the user types, they leave every other question open.
+   */
+  async sendAnswerImages(
+    runId: string,
+    images: SendMessageImage[],
+  ): Promise<ItemWire> {
+    const em = this.em.fork();
+    const run = await this.assertRunTakesMessage(em, runId, '', images);
+    this.profiles?.assertOwns(run);
+    return this.deliverOrWalk(em, run, '', images);
+  }
+
+  private async deliverOrWalk(
+    em: EntityManager,
+    run: TeamRun,
+    text: string,
+    images: SendMessageImage[],
+    backgroundWork?: FollowUpBackgroundWork,
+    storedText?: string,
+    review?: ReviewDelivery,
+  ): Promise<ItemWire> {
+    const driving = this.drivesStarting.get(run.id);
+    if (driving !== undefined) {
+      await driving.ready;
+      if (driving.stopped) {
+        throw runBusy('this run is stopping');
+      }
+    }
+    const live = this.liveRuns.get(run.id);
+    if (live) {
+      const item = await live.deliver(
+        text,
+        images,
+        backgroundWork,
+        storedText,
+        review,
+      );
+      if (item !== null) {
+        return item;
+      }
+    }
+    return this.walkAgain(
+      em,
+      run,
+      text,
+      images,
+      null,
+      undefined,
+      storedText,
+      review?.payload,
     );
   }
 
@@ -8285,7 +8319,7 @@ export class TeamExecutorService
                   });
                 });
                 this.announceAwaiting(runId);
-                return true;
+                return drained();
               },
             });
             this.announceAwaiting(runId);
@@ -9552,7 +9586,7 @@ export class TeamExecutorService
                 // reading is already the post-verdict one — whatever the
                 // delivery outcome, the card is gone.
                 this.announceAwaiting(runId);
-                return delivered;
+                return delivered && drained();
               },
             });
             this.announceAwaiting(runId);

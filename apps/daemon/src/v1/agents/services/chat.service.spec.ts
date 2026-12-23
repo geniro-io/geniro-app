@@ -4844,6 +4844,57 @@ describe('ChatService', () => {
         expect(approvals.listByRun(run.id)).toHaveLength(1);
       });
 
+      it('holds the pictures of an earlier answer back from the next question instead of closing it', async () => {
+        const { service, cursor, userQuestions, approvals, itemDao } = setup();
+        const run = await asking(service);
+        await userQuestions.ask(run.id, SINGLE_AGENT_NODE, QUESTIONS, null);
+        await drain();
+        await settle(cursor);
+        const turns = cursor.handles.length;
+
+        await expect(
+          service.sendMessage(
+            run.id,
+            '',
+            [{ mediaType: 'image/png', data: 'AAAA' }],
+            { sparesQuestion: true },
+          ),
+        ).rejects.toMatchObject({ errorCode: 'RUN_AWAITS_ANSWER' });
+        await drain();
+
+        expect(cursor.handles).toHaveLength(turns);
+        expect(itemDao.items.some((item) => item.kind === 'unanswerable')).toBe(
+          false,
+        );
+        expect(approvals.listByRun(run.id)).toHaveLength(1);
+      });
+
+      it('hands an answer over only once its verdict is written and its turn has begun', async () => {
+        const { service, cursor, userQuestions, approvals, itemDao } = setup();
+        const run = await asking(service);
+        await userQuestions.ask(run.id, SINGLE_AGENT_NODE, QUESTIONS, null);
+        await drain();
+        await settle(cursor);
+        const turns = cursor.handles.length;
+        const [card] = approvals.listByRun(run.id);
+
+        approvals.resolve(run.id, card!.requestId, true, 'Postgres');
+        expect(cursor.handles).toHaveLength(turns);
+        await card!.handedOver;
+
+        expect(cursor.handles).toHaveLength(turns + 1);
+        expect(
+          itemDao.items
+            .filter(
+              (item) =>
+                item.kind === 'approval_verdict' ||
+                (item.kind === 'message' && item.role === 'user'),
+            )
+            .slice(-2)
+            .map((item) => item.kind),
+        ).toEqual(['approval_verdict', 'message']);
+      });
+
       it('holds the queue’s own send back from a question asked inside a running turn, until it is answered', async () => {
         const { service, claude, userQuestions, approvals } = setup();
         const run = await service.createChat({ agentKind: 'claude', cwd: dir });

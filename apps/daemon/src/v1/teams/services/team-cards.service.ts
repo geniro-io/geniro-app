@@ -219,10 +219,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       question,
       deferred: true,
       standing: true,
-      respond: (allow, answer) => {
-        respond(allow, answer);
-        return true;
-      },
+      respond: (allow, answer) => respond(allow, answer) ?? true,
     });
     this.executor.announceAwaiting(runId);
   }
@@ -740,16 +737,18 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         toolName: HOST_QUESTION_TOOL,
         input: hostQuestionCardInput(card.title, card.questions),
       },
-      (allow, answer) => {
-        this.answering.add(card.requestId);
-        void this.answerMemberQuestion(
-          runId,
-          memberId,
-          card.requestId,
-          allow,
-          answer,
-        ).finally(() => this.answering.delete(card.requestId));
-      },
+      (allow, answer) =>
+        new Promise<void>((handedOver) => {
+          this.answering.add(card.requestId);
+          void this.answerMemberQuestion(
+            runId,
+            memberId,
+            card.requestId,
+            allow,
+            answer,
+            handedOver,
+          ).finally(() => this.answering.delete(card.requestId));
+        }),
       true,
     );
   }
@@ -765,6 +764,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     requestId: string,
     allow: boolean,
     answer: string | undefined,
+    handedOver: () => void,
   ): Promise<void> {
     try {
       await this.changeMemberQuestions(runId, (entries) =>
@@ -788,6 +788,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       deferredAnswerMessage(allow, answer),
       'Told the agent your answer to its question',
       memberId,
+      handedOver,
     );
   }
 
@@ -975,7 +976,10 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     prompt: string,
     rowMessage: string,
     asker?: string,
+    onStarted?: () => void,
   ): Promise<void> {
+    const started: [undefined?, (() => void)?] =
+      onStarted === undefined ? [] : [undefined, onStarted];
     try {
       await this.stageWakes.wakeLead(
         runId,
@@ -983,6 +987,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         `card:${runId}:${requestId}`,
         prompt,
         rowMessage,
+        ...started,
       );
     } catch (error) {
       this.logger.error(

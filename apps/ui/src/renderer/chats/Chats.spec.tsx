@@ -102,6 +102,7 @@ const api = vi.hoisted(() => ({
   listCallMessages: vi.fn(),
   readLocalImage: vi.fn(),
   sendChatMessage: vi.fn(),
+  answerWithImages: vi.fn(),
   cancelChat: vi.fn(),
   createChat: vi.fn(),
   renameRun: vi.fn(),
@@ -717,6 +718,7 @@ function makeClient(): {
     joinRun,
     leaveRun: vi.fn(),
     sendVerdict: vi.fn(),
+    noteVerdictApplied: vi.fn(),
   } as unknown as DaemonClient;
   return {
     client,
@@ -23449,12 +23451,8 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     createdAt: 'now',
   });
 
-  it('sends the verdict AND delivers the image as its own message', async () => {
-    // The delivery is the whole feature, and it cannot ride the verdict: the
-    // answer reaches the model as `updatedInput.response`, a plain string. So
-    // the bytes must leave through the message route — the same one that
-    // carries real image blocks into a running turn.
-    api.sendChatMessage.mockResolvedValue(msg(10, 'user', ''));
+  it('sends the answer and the image in one request', async () => {
+    api.answerWithImages.mockResolvedValue(undefined);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), question('q-1')]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -23490,19 +23488,87 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    // The verdict carries the words…
-    expect(client.sendVerdict).toHaveBeenCalledTimes(1);
-    const verdictAnswer = vi.mocked(client.sendVerdict).mock.calls[0]![3];
-    expect(verdictAnswer).toContain('1 image attached');
-    // …and the bytes go out on their own.
-    expect(api.sendChatMessage).toHaveBeenCalledWith({
+    expect(api.answerWithImages).toHaveBeenCalledTimes(1);
+    expect(api.answerWithImages).toHaveBeenCalledWith({
       runId: 'r1',
-      sendMessageDto: {
-        clientMessageId: expect.any(String),
-        text: '',
+      requestId: 'q-1',
+      answerWithImagesDto: {
+        answer: '\n(1 image attached — sent as the next message)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
+    expect(client.sendVerdict).not.toHaveBeenCalled();
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the card open with the text, the image and the reason when the question had already closed', async () => {
+    api.answerWithImages.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/chats/r1/questions/q-1/answer failed (409): ' +
+          '{"statusCode":409,"code":"QUESTION_CLOSED","message":"this question is no longer open"}',
+      ),
+    );
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), question('q-1')]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const pinned = (): HTMLElement =>
+      container.querySelector<HTMLElement>('[data-slot="pinned-request"]')!;
+    const field = (): HTMLTextAreaElement =>
+      pinned().querySelector<HTMLTextAreaElement>('textarea')!;
+    const paste = new Event('paste', { bubbles: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { files: [new File([PNG], 'shot.png', { type: 'image/png' })] },
+    });
+    await act(async () => {
+      field().dispatchEvent(paste);
+    });
+    await vi.waitFor(() =>
+      expect(
+        pinned().querySelector('[data-slot="staged-attachment"]'),
+      ).not.toBeNull(),
+    );
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(), 'the left one');
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      [...pinned().querySelectorAll('button')]
+        .find((b) => b.textContent === 'Send answer')!
+        .click();
+    });
+    await act(async () => {
+      emitItem({
+        ...question('q-1'),
+        id: 'r1-closed',
+        seq: 2,
+        kind: 'unanswerable',
+        payload: { id: 'q-1', toolName: 'AskUserQuestion' },
+      });
+    });
+
+    expect(pinned().querySelector('[role="alert"]')?.textContent).toBe(
+      'Not sent: this question is no longer open',
+    );
+    expect(
+      container.querySelector('h2')!.parentElement!.textContent,
+    ).not.toContain('Needs your');
+    expect(field().value).toBe('the left one');
+    expect(field().disabled).toBe(false);
+    expect(
+      pinned().querySelector('[data-slot="staged-attachment"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      [...pinned().querySelectorAll('button')]
+        .find((b) => b.textContent === 'Decline')!
+        .click();
+    });
+    expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
   });
 
   const relayedQuestion = (options: { label: string }[]): ChatItem => {
@@ -23519,7 +23585,6 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         toolName: 'thread_question',
         input: {
           threadRunId: 'thread-9',
-          threadIsTeam: false,
           threadRequestId: 'q-9',
           handle: 't9',
           threadTitle: 'Billing cache',
@@ -23532,8 +23597,8 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     };
   };
 
-  it("delivers the image picked with the manager composer's paperclip to the thread a relayed answer goes to", async () => {
-    api.sendChatMessage.mockResolvedValue(msg(10, 'user', ''));
+  it("sends the image picked with the manager composer's paperclip with the relayed answer it was picked for", async () => {
+    api.answerWithImages.mockResolvedValue(undefined);
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       relayedQuestion([{ label: 'Left' }, { label: 'Right' }]),
@@ -23572,18 +23637,13 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    expect(client.sendVerdict).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(client.sendVerdict).mock.calls[0]!.slice(0, 4)).toEqual([
-      'r1',
-      'thread_question#1',
-      true,
-      'Right\n(1 image attached — sent as the next message)',
-    ]);
-    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
-    expect(api.sendChatMessage).toHaveBeenCalledWith({
-      runId: 'thread-9',
-      sendMessageDto: {
-        text: '',
+    expect(client.sendVerdict).not.toHaveBeenCalled();
+    expect(api.answerWithImages).toHaveBeenCalledTimes(1);
+    expect(api.answerWithImages).toHaveBeenCalledWith({
+      runId: 'r1',
+      requestId: 'thread_question#1',
+      answerWithImagesDto: {
+        answer: 'Right\n(1 image attached — sent as the next message)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
@@ -23592,8 +23652,8 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     ).toBeNull();
   });
 
-  it("delivers the image of a relayed thread question to the thread, not the manager's chat", async () => {
-    api.sendChatMessage.mockResolvedValue(msg(10, 'user', ''));
+  it("sends the image pasted into a relayed thread question as that answer's, not as the manager's message", async () => {
+    api.answerWithImages.mockResolvedValue(undefined);
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       relayedQuestion([]),
@@ -23632,16 +23692,13 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    expect(client.sendVerdict).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(client.sendVerdict).mock.calls[0]!.slice(0, 2)).toEqual([
-      'r1',
-      'thread_question#1',
-    ]);
-    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
-    expect(api.sendChatMessage).toHaveBeenCalledWith({
-      runId: 'thread-9',
-      sendMessageDto: {
-        text: '',
+    expect(client.sendVerdict).not.toHaveBeenCalled();
+    expect(api.answerWithImages).toHaveBeenCalledTimes(1);
+    expect(api.answerWithImages).toHaveBeenCalledWith({
+      runId: 'r1',
+      requestId: 'thread_question#1',
+      answerWithImagesDto: {
+        answer: '\n(1 image attached — sent as the next message)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });

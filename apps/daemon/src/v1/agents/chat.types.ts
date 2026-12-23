@@ -426,7 +426,7 @@ export type DeferredCardResponder = (
   allow: boolean,
   answer?: string,
   optionId?: string,
-) => void;
+) => void | Promise<void>;
 
 /**
  * Who writes a deferred card's rows and delivers its verdict for one kind of
@@ -8103,6 +8103,12 @@ export interface HostWake {
    */
   onDelivered: () => void;
   /**
+   * Told as soon as a turn is started on the wake or its note is owed to the
+   * next one, long before {@link onDelivered}: what is sent to the
+   * conversation from then on comes after it.
+   */
+  onStarted?: () => void;
+  /**
    * True once what the wake carries may no longer be sent (a share link after
    * the user stopped letting agents share): it is dropped unsent — neither a
    * turn nor a note — and never settled. Asked at every attempt.
@@ -11867,8 +11873,6 @@ export const HOST_THREAD_QUESTION_CARD = 'thread_question';
 /** What a relayed thread-question card's row carries as `input`. */
 export interface ThreadQuestionCardInput {
   threadRunId: string;
-  /** Whether the thread is a team run, which takes a picture sent with the answer through its own route. */
-  threadIsTeam: boolean;
   threadRequestId: string;
   handle: string;
   threadTitle: string;

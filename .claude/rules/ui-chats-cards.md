@@ -34,6 +34,7 @@ paths:
   - "apps/ui/src/renderer/chats/verdict-note*"
   - "apps/ui/src/renderer/chats/text-hazard*"
   - "apps/ui/src/renderer/chats/use-one-shot-verdict*"
+  - "apps/ui/src/renderer/chats/use-picture-answers*"
   - "apps/ui/src/renderer/chats/task-list*"
   - "apps/ui/src/renderer/chats/artifact-*"
   - "apps/ui/src/renderer/chats/published-artifact*"
@@ -67,8 +68,9 @@ paths:
 
 - A card is drawn from the row's `questions`, never from a CLI's tool name. `secret` masks the field.
 - What the user picked, typed or pasted is a draft kept per device (`useQuestionDraft`), keyed by the thread and the questions' content, never the request id and never `useState`. Only a verdict on a request the draft was shown for clears it, never an expiry. A card holding a `secret` question stays in memory and never reaches `localStorage`.
+- An answer with pictures goes out in one request (`usePictureAnswers` → `answerWithImages`), never as a verdict and a message: the two travel apart, and a message ahead of its verdict closes the question. Its card stays, with the text, the pictures and the refusal, until the daemon has it.
 - Pages: only what the agent passed in `artifacts` is drawn, only for `ask_user_question`, inside the card that asked. A page's key is read from the run's artifact listing at draw time, never stored.
-- A command center thread's request relayed to the manager (`thread_question`) draws the thread's own `ApprovalCard` inside `ThreadQuestionCard`, never a second card body. A picture sent with the answer goes to the thread's own route (`deliverToThread`), never into a manager turn. Its context messages are read through one reader, folded until Show messages; nothing is read for a closed card.
+- A command center thread's request relayed to the manager (`thread_question`) draws the thread's own `ApprovalCard` inside `ThreadQuestionCard`, never a second card body. A picture sent with the answer goes to the thread, never into a manager turn. Its context messages are read through one reader, folded until Show messages; nothing is read for a closed card.
 
 ## Agent buttons and cards an agent draws
 

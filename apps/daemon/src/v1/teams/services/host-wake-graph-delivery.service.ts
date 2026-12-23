@@ -128,6 +128,9 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       return;
     }
     this.inFlight.set(key, wakes);
+    for (const wake of wakes) {
+      wake.onStarted?.();
+    }
   }
 
   /** The wakes' last attempt, which settles them: a boot never sends them again. */
@@ -140,6 +143,7 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       // Settled only when the note was kept: one dropped at shutdown leaves
       // the share owed, for the next boot to send.
       if (this.sessions.oweKeyNote(hostWakeSessionKey(wake.owner), wake.note)) {
+        wake.onStarted?.();
         wake.onDelivered();
       }
     }

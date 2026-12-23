@@ -1497,7 +1497,6 @@ describe('CommandCenterNotifyService', () => {
         toolName: 'thread_question',
         input: {
           threadRunId: THREAD,
-          threadIsTeam: false,
           threadRequestId: REQUEST,
           handle: 't1',
           threadTitle: 'Billing cache',
@@ -1839,7 +1838,6 @@ describe('CommandCenterNotifyService', () => {
     const respond = vi.fn<Responder>(() => true);
     const relayed = {
       threadRunId: THREAD,
-      threadIsTeam: false,
       threadRequestId: REQUEST,
       handle: 't1',
       threadTitle: 'Billing cache',

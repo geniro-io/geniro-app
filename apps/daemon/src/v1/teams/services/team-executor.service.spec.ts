@@ -28279,6 +28279,32 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     expect(retired).toEqual([run.id]);
   });
 
+  it('leaves every other question open when it takes the pictures of an answer', async () => {
+    const { service, cursor, retired, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(cursor.starts[0]!, 'asked');
+    await drain();
+
+    await service.sendAnswerImages(run.id, [
+      { mediaType: 'image/png', data: 'AAAA' },
+    ]);
+    await drain();
+
+    expect(retired).toEqual([]);
+    expect(cursor.starts).toHaveLength(2);
+    expect(
+      itemDao.items
+        .filter((item) => item.kind === 'message' && item.role === 'user')
+        .at(-1)?.payload,
+    ).toContain('image/png');
+  });
+
   it.each(['standing', 'going up'] as const)(
     'holds the queue’s own send back while a member’s card is %s, and lets a press or an answered card through',
     async (card) => {

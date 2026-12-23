@@ -99,6 +99,7 @@ import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { useOneShotVerdict } from './use-one-shot-verdict';
+import { AnswerRefusalContext } from './use-picture-answers';
 import { AnsweredReceipt, CardVerdict, VerdictFooter } from './verdict-footer';
 import { MAX_ANSWER_LENGTH } from './verdict-note';
 
@@ -656,16 +657,18 @@ function QuestionCard({
    * `images` are NOT part of the answer string — they cannot be. The answer
    * reaches the model as a plain string inside the CLI's own tool input
    * (`updatedInput.response`, on every question card), so there is nowhere in
-   * it for bytes to go. The caller delivers them as their own user message into the same running turn
-   * (the channel the composer already uses), and the answer text says one is
-   * coming so the model knows to expect it.
+   * it for bytes to go. The caller hands both to the daemon in one request; it
+   * delivers the pictures as their own user message once the agent has the
+   * answer, and the answer text says one is coming so the model knows to expect
+   * it. The promise settles once the daemon took them.
    */
   onRespond: (
     allow: boolean,
     answer?: string,
     images?: SendMessageDtoImagesInner[],
-  ) => void;
+  ) => void | Promise<void>;
 }): React.JSX.Element {
+  const refusal = useContext(AnswerRefusalContext);
   // Per question, kept independently so every tab stays returnable: switching
   // away and back must show the same picks and the same typed text, and both
   // must remain changeable until the one submission is sent.
@@ -1281,7 +1284,9 @@ function QuestionCard({
               {expired && verdict === null ? (
                 <ExpiredNote className="text-xs text-muted-foreground" />
               ) : sending ? (
-                <p className="text-xs text-muted-foreground">Sending…</p>
+                <TranscriptCardFooter className="px-0 pb-0">
+                  <p className="m-0 text-xs text-muted-foreground">Sending…</p>
+                </TranscriptCardFooter>
               ) : verdict === null ? (
                 <>
                   {tooLong ? (
@@ -1292,6 +1297,11 @@ function QuestionCard({
                   ) : null}
                   {/* Decline is the way out, not one of the choices: a quiet action at the far end of the row. */}
                   <TranscriptCardFooter className="px-0 pb-0">
+                    {refusal === null ? null : (
+                      <ErrorText className="m-0 basis-full text-xs">
+                        {refusal}
+                      </ErrorText>
+                    )}
                     {showTabs && nextTab !== null ? (
                       <Button
                         type="button"
@@ -2135,7 +2145,7 @@ function ApprovalCardBody({
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
-  ) => void;
+  ) => void | Promise<void>;
 }): React.JSX.Element {
   const questions = readQuestions(card);
   const relay =

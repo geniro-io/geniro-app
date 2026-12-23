@@ -104,6 +104,23 @@ describe('HostWakeGraphDelivery', () => {
     expect(h.wakeConversation).toHaveBeenCalledTimes(2);
   });
 
+  it('says the wake has started once a turn takes it, not while the conversation holds it back', () => {
+    const h = harness();
+    const onStarted = vi.fn();
+    h.bus.publish({ ...wake(), onStarted });
+    expect(onStarted).not.toHaveBeenCalled();
+
+    h.answer('woken');
+    h.endTurn();
+    expect(onStarted).toHaveBeenCalledTimes(1);
+
+    const owed = harness();
+    const onOwed = vi.fn();
+    owed.answer('refused');
+    owed.bus.publish({ ...wake(), onStarted: onOwed });
+    expect(onOwed).toHaveBeenCalledTimes(1);
+  });
+
   it('is told the agent got it only when the turn it started has ended', () => {
     const h = harness();
     h.answer('woken');

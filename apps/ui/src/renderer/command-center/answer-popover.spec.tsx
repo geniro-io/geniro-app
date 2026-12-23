@@ -22,7 +22,6 @@ function question(runId: string, requestId: string, text: string): OpenRequest {
   return {
     runId,
     title: `Thread ${runId}`,
-    isTeam: false,
     requestId,
     item: {
       id: `item-${requestId}`,

@@ -30,6 +30,7 @@ import {
   pullRequestRefOf,
 } from '../../agents/utils/pull-request-ref';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
+import { relayTargetOf } from '../../agents/utils/thread-question-relay';
 import {
   ANSWERABILITY_KINDS,
   unansweredRequests,
@@ -692,7 +693,6 @@ export class CommandCenterNotifyService
       };
       const input: ThreadQuestionCardInput = {
         threadRunId: run.id,
-        threadIsTeam: run.teamId !== null,
         threadRequestId: entry.requestId,
         handle,
         threadTitle: run.title ?? UNTITLED_THREAD,
@@ -852,16 +852,4 @@ function restoreShown(
 
 function relayKey(threadRunId: string, requestId: string): string {
   return `${threadRunId}\n${requestId}`;
-}
-
-/** The thread and request a relayed card's stored `input` answers, or null when it names none. */
-function relayTargetOf(
-  input: unknown,
-): Pick<Relay, 'threadRunId' | 'threadRequestId'> | null {
-  const record = asRecord(input);
-  const threadRunId = record?.threadRunId;
-  const threadRequestId = record?.threadRequestId;
-  return typeof threadRunId === 'string' && typeof threadRequestId === 'string'
-    ? { threadRunId, threadRequestId }
-    : null;
 }

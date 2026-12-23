@@ -67,11 +67,28 @@ function placeOf(element: HTMLElement | null | undefined): string {
   return `${rect.left} ${rect.top} ${rect.width} ${rect.height}`;
 }
 
+/** The transitions moving the boxes around `element`; a looping animation is none, since it never lands. */
+function glidesAround(element: HTMLElement | null | undefined): Animation[] {
+  const glides: Animation[] = [];
+  for (let box = element; box; box = box.parentElement) {
+    for (const animation of box.getAnimations?.() ?? []) {
+      if (
+        'transitionProperty' in animation &&
+        animation.transitionProperty === 'transform'
+      ) {
+        glides.push(animation);
+      }
+    }
+  }
+  return glides;
+}
+
 /**
  * Runs `measure` when a panel's trigger may have moved: the window resized,
  * something outside the panel scrolled, a box around the trigger changed size
  * and moved it (as a column that mounts after a resize does), or the panel the
- * trigger stands in was moved. Answers the stop.
+ * trigger stands in was moved. A box that glides to its new place is measured
+ * once it lands. Answers the stop.
  */
 export function followTrigger(
   panel: () => HTMLElement | null,
@@ -91,9 +108,18 @@ export function followTrigger(
   };
   window.addEventListener('resize', follow);
   document.addEventListener('scroll', onScroll, true);
+  let stopped = false;
   const followIfMoved = (): void => {
-    if (placeOf(trigger()) !== placed) {
+    if (stopped || placeOf(trigger()) === placed) {
+      return;
+    }
+    const glides = glidesAround(trigger());
+    if (glides.length === 0) {
       follow();
+    } else {
+      void Promise.allSettled(glides.map((glide) => glide.finished)).then(
+        followIfMoved,
+      );
     }
   };
   const boxes =
@@ -107,6 +133,7 @@ export function followTrigger(
     restyled.observe(box, { attributes: true, attributeFilter: ['style'] });
   }
   return () => {
+    stopped = true;
     window.removeEventListener('resize', follow);
     document.removeEventListener('scroll', onScroll, true);
     boxes?.disconnect();

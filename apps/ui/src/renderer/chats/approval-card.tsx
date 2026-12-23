@@ -98,6 +98,7 @@ import { useThreadIdentity } from './thread-title';
 import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
+import { useKeptAnswerInView } from './use-keep-field-in-view';
 import { useOneShotVerdict } from './use-one-shot-verdict';
 import { AnswerRefusalContext } from './use-picture-answers';
 import { AnsweredReceipt, CardVerdict, VerdictFooter } from './verdict-footer';
@@ -669,6 +670,7 @@ function QuestionCard({
   ) => void | Promise<void>;
 }): React.JSX.Element {
   const refusal = useContext(AnswerRefusalContext);
+  const keptAnswerPanel = useKeptAnswerInView(refusal !== null);
   // Per question, kept independently so every tab stays returnable: switching
   // away and back must show the same picks and the same typed text, and both
   // must remain changeable until the one submission is sent.
@@ -1133,6 +1135,7 @@ function QuestionCard({
               ) : null}
               {pending ? (
                 <div
+                  ref={keptAnswerPanel}
                   role={showTabs ? 'tabpanel' : undefined}
                   id={showTabs ? `${cardId}-panel-${activeIndex}` : undefined}
                   aria-labelledby={

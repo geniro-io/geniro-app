@@ -9,10 +9,8 @@ import {
 } from '../components/committed-text';
 import { InstructionBlockCard } from '../components/instruction-blocks';
 import { useLiveValue } from '../components/live-value';
-import { AvatarStack } from '../components/member-avatar';
-import { Tag } from '../components/ui/tag';
+import { MemberAvatar } from '../components/member-avatar';
 import { TeamBlockCard } from '../teams/instructions-card';
-import { audienceOf } from '../teams/member-schema';
 import { nextBlockId } from '../teams/team-doc';
 import {
   withExtraInstructions,
@@ -46,52 +44,6 @@ function nameOf(member: MemberRef): string {
   return member.name.trim() || member.id;
 }
 
-/** An overlay block's audience on its shut row: the team and the members it names. */
-function OverlayAudience({
-  teamName,
-  members,
-  block,
-}: {
-  teamName: string;
-  members: readonly MemberRef[];
-  block: InstructionBlock;
-}): React.JSX.Element {
-  const audience = audienceOf(block);
-  if (audience === 'everyone') {
-    return (
-      <Tag className="max-w-[260px]">
-        <span className="min-w-0 truncate">{`Every ${teamName} member`}</span>
-      </Tag>
-    );
-  }
-  const picked = members.filter((member) => audience.includes(member.id));
-  return (
-    <Tag
-      data-slot="instruction-audience"
-      className="max-w-[260px]"
-      title={picked.map(nameOf).join(', ')}>
-      {picked.length === 0 ? null : (
-        <AvatarStack
-          people={picked.map((member) => ({
-            key: member.id,
-            name: nameOf(member),
-            avatar: member.avatar,
-          }))}
-          total={picked.length}
-          max={3}
-          size={20}
-          ringClassName="ring-accent"
-        />
-      )}
-      <span className="min-w-0 truncate">
-        {picked.length === 0
-          ? 'Nobody yet'
-          : `${teamName}: ${picked.map(nameOf).join(', ')}`}
-      </span>
-    </Tag>
-  );
-}
-
 /** One member's extra text for this project, as a row of the list; its title names it. */
 function ExtraRow({
   member,
@@ -118,9 +70,12 @@ function ExtraRow({
       fixedTitle
       removeLabel="Remove"
       summary={
-        <Tag className="min-w-0">
-          <span className="min-w-0 truncate">{`${name} · extra`}</span>
-        </Tag>
+        <MemberAvatar
+          name={name}
+          avatar={member.avatar}
+          colorKey={member.id}
+          size={24}
+        />
       }
       carriedBy={`after ${name}’s own instructions`}
       onTitleChange={() => undefined}
@@ -156,13 +111,6 @@ function TeamRows({
           sizes={scope.instructionSizes}
           sizeId={scope.overlaySizeId(block.id)}
           pendingTexts={scope.overlay.pendingTexts}
-          summary={
-            <OverlayAudience
-              teamName={team.name}
-              members={team.members}
-              block={block}
-            />
-          }
           onChange={(patch) =>
             edit((current) =>
               withOverlayBlocks(

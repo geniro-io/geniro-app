@@ -35,9 +35,6 @@ const triggerVariants = cva(
         ghost: '',
         /** A whole value row of a settings block (`value-row.tsx`): `rowLabel` at the left, the value at the right. */
         row: cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS),
-        /** A value read as plain text that opens its menu, its chevron shown on hover and focus. */
-        plain:
-          'group/plain -mx-[6px] h-[26px] max-w-[calc(100%+12px)] gap-[4px] rounded-control px-[6px] text-[12px] text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:text-foreground focus-outline aria-expanded:bg-accent aria-expanded:text-foreground',
       },
     },
     defaultVariants: { variant: 'default' },
@@ -144,7 +141,6 @@ export function Select({
 } & VariantProps<typeof triggerVariants>): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const ghost = variant === 'ghost';
-  const plain = variant === 'plain';
   const row = variant === 'row';
   const phone = useNarrowViewport();
   const label = labelOf(groups, value);
@@ -158,8 +154,7 @@ export function Select({
       data-slot={ghost ? 'select-chip' : 'select'}
       className={cn(
         'relative inline-flex',
-        ghost || plain ? 'w-auto' : 'w-full',
-        plain && 'max-w-full min-w-0',
+        ghost ? 'w-auto' : 'w-full',
         flexible && 'min-w-0 shrink',
       )}>
       <button
@@ -198,19 +193,11 @@ export function Select({
         ) : (
           <>
             {leadingIcon}
-            <span
-              className={cn(
-                'truncate',
-                !ghost && !plain && 'flex-1 text-left',
-              )}>
+            <span className={cn('truncate', !ghost && 'flex-1 text-left')}>
               {triggerLabel ?? label ?? placeholder ?? ''}
             </span>
             <ChipChevron
-              className={cn(
-                !ghost && !plain && 'size-[14px] text-hint opacity-100',
-                plain &&
-                  'opacity-0 group-focus-visible/plain:opacity-100 group-aria-expanded/plain:opacity-100 group-hover/plain:opacity-100',
-              )}
+              className={cn(!ghost && 'size-[14px] text-hint opacity-100')}
             />
           </>
         )}

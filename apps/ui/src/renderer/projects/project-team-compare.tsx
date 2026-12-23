@@ -49,7 +49,9 @@ function Line({
 }): React.JSX.Element {
   return (
     <span className="flex min-w-0 items-center gap-[6px]">
-      <span className="w-[72px] shrink-0 text-muted-foreground">{label}</span>
+      <span className="w-[72px] shrink-0 text-muted-foreground max-sm:w-[62px] max-sm:self-start">
+        {label}
+      </span>
       {children}
     </span>
   );
@@ -326,7 +328,7 @@ export function ProjectTeamCompare({
                     ) : part === 'backups' ? (
                       <Line label="Backups">
                         <span
-                          className="min-w-0 truncate"
+                          className="min-w-0 truncate max-sm:whitespace-normal"
                           title={`The team: ${backupsWords(teamSide.pool)}`}>
                           {accountsOf(project.pool, configProfiles)}
                         </span>
@@ -365,7 +367,7 @@ export function ProjectTeamCompare({
   const resetAll = canReset ? (
     <ConfirmActionButton
       variant="ghost"
-      className="-ml-[10px] text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
+      className="-ml-[8px] text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
       question={`Reset everyone to ${team.name}?`}
       description={`Every member goes back to ${team.name}’s model, backups, approvals and tools in ${projectName}, so the backup accounts ${projectName} set for them are dropped. Instructions written only for ${projectName} stay.`}
       confirmLabel="Reset all"

@@ -16,7 +16,7 @@ import { formatUpdated } from './format-updated';
 /**
  * One team in the library: its people, its name, how many they are and how
  * many projects run on them. The whole card opens the team; the ⋯ holds its
- * actions, and the setup mark stands where the ⋯ shows on hover.
+ * actions, and what still needs setting up stands at the end of the line.
  */
 export const TeamCard = memo(function TeamCard({
   summary,
@@ -67,15 +67,6 @@ export const TeamCard = memo(function TeamCard({
           ) : null}
         </>
       }
-      aside={
-        warningCount !== null && warningCount > 0 ? (
-          <SetupMark
-            count={warningCount}
-            blocking={blocking}
-            checkedAt={warningsCheckedAt}
-          />
-        ) : undefined
-      }
       menu={
         <RowActionsMenu
           label={`Actions for ${summary.name}`}
@@ -93,14 +84,23 @@ export const TeamCard = memo(function TeamCard({
       }
       title={summary.name}
       line={
-        <span className="truncate">
-          {plural(summary.memberCount, 'member', 'members')}
-          {projects.length === 0 ? null : (
-            <span title={projects.join(', ')}>
-              {` · ${plural(projects.length, 'project', 'projects')}`}
-            </span>
-          )}
-        </span>
+        <>
+          <span className="truncate">
+            {plural(summary.memberCount, 'member', 'members')}
+            {projects.length === 0 ? null : (
+              <span title={projects.join(', ')}>
+                {` · ${plural(projects.length, 'project', 'projects')}`}
+              </span>
+            )}
+          </span>
+          {warningCount !== null && warningCount > 0 ? (
+            <SetupMark
+              count={warningCount}
+              blocking={blocking}
+              checkedAt={warningsCheckedAt}
+            />
+          ) : null}
+        </>
       }
     />
   );
@@ -129,7 +129,7 @@ function SetupMark({
           ? 'MCP not checked yet'
           : `MCP last checked ${formatUpdated(checkedAt)}`
       }
-      className="inline-flex">
+      className="-my-[3px] ml-auto inline-flex shrink-0">
       <WarnPill
         tone={blocking ? 'destructive' : 'attention'}
         icon={

@@ -59,7 +59,7 @@ export function ValueRowBody({
       <span
         className={cn(
           'flex min-w-0 flex-col gap-[3px]',
-          hasText ? 'flex-1' : 'shrink',
+          hasText ? 'flex-1' : 'max-w-[60%] shrink-0',
         )}>
         <span data-slot="value-row-label" className="truncate">
           {label}
@@ -146,7 +146,7 @@ export function ValueRowControl({
           htmlFor === undefined ? (
             label
           ) : (
-            <label htmlFor={htmlFor} className="cursor-pointer">
+            <label htmlFor={htmlFor} className="cursor-pointer [font:inherit]">
               {label}
             </label>
           )

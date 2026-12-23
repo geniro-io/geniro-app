@@ -419,9 +419,7 @@ export function ProjectDetail({
       }
     },
     onOpenChat:
-      followedChat === null
-        ? undefined
-        : () => onOpenThread?.(followedChat.id),
+      followedChat === null ? undefined : () => onOpenThread?.(followedChat.id),
   };
 
   const runConfig = (
@@ -554,7 +552,9 @@ export function ProjectDetail({
           htmlFor="project-worktree"
           hint={
             <HelpHint subject="Worktree for each task">
-              <p>On: each agent works on a branch and in a folder of its own.</p>
+              <p>
+                On: each agent works on a branch and in a folder of its own.
+              </p>
               <p>
                 Off: agents work straight in the project folder, on the branch
                 checked out there. Autopilot then starts one task at a time,
@@ -692,7 +692,9 @@ export function ProjectDetail({
       />
       <PageHeader
         title={section === null ? project.name : SECTION_TITLE[section]}
-        titleLead={section === null ? <ProjectDot color={projectColor} /> : null}
+        titleLead={
+          section === null ? <ProjectDot color={projectColor} /> : null
+        }
         titleTail={
           sample && section === null ? (
             <Tag data-slot="practice-sample">{PRACTICE_SAMPLE_TAG}</Tag>
@@ -716,57 +718,57 @@ export function ProjectDetail({
               <span ref={setAddSlot} className="relative inline-flex" />
             ) : undefined
           ) : (
-          <>
-            {apis === null ? null : (
+            <>
+              {apis === null ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="relative"
+                  aria-label={
+                    chatWaits
+                      ? 'Change with chat — the agent is waiting for your answer'
+                      : 'Change with chat'
+                  }
+                  title={
+                    chatWaits
+                      ? 'The agent is waiting for your answer'
+                      : 'Describe a change to this project and let an agent propose it — the chat opens in Chats'
+                  }
+                  busy={changeChat.opening}
+                  disabled={!changeChat.ready}
+                  onClick={() => void changeChat.open()}>
+                  <MessagesSquare className="size-[14px]" aria-hidden />
+                  <span className="@max-[768px]/page-header:sr-only">
+                    Change with chat
+                  </span>
+                  {chatWaits ? (
+                    <span
+                      data-slot="chat-awaiting-mark"
+                      aria-hidden="true"
+                      className="absolute top-1 right-1 size-2 rounded-pill bg-warning"
+                    />
+                  ) : null}
+                </Button>
+              )}
               <Button
                 type="button"
-                variant="ghost"
-                className="relative"
-                aria-label={
-                  chatWaits
-                    ? 'Change with chat — the agent is waiting for your answer'
-                    : 'Change with chat'
-                }
-                title={
-                  chatWaits
-                    ? 'The agent is waiting for your answer'
-                    : 'Describe a change to this project and let an agent propose it — the chat opens in Chats'
-                }
-                busy={changeChat.opening}
-                disabled={!changeChat.ready}
-                onClick={() => void changeChat.open()}>
-                <MessagesSquare className="size-[14px]" aria-hidden />
+                variant="secondary"
+                aria-label="Open board"
+                title="Open board"
+                onClick={() => onOpenBoard(project.id)}>
+                <KanbanSquare className="size-[14px]" aria-hidden />
                 <span className="@max-[768px]/page-header:sr-only">
-                  Change with chat
+                  Open board
                 </span>
-                {chatWaits ? (
-                  <span
-                    data-slot="chat-awaiting-mark"
-                    aria-hidden="true"
-                    className="absolute top-1 right-1 size-2 rounded-pill bg-warning"
-                  />
-                ) : null}
               </Button>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              aria-label="Open board"
-              title="Open board"
-              onClick={() => onOpenBoard(project.id)}>
-              <KanbanSquare className="size-[14px]" aria-hidden />
-              <span className="@max-[768px]/page-header:sr-only">
-                Open board
-              </span>
-            </Button>
-            <ProjectMoreMenu
-              project={project}
-              label="More project actions"
-              onDetails={() => setDetailsOpen(true)}
-              onDelete={() => onRequestDelete(project)}
-              onError={onError}
-            />
-          </>
+              <ProjectMoreMenu
+                project={project}
+                label="More project actions"
+                onDetails={() => setDetailsOpen(true)}
+                onDelete={() => onRequestDelete(project)}
+                onError={onError}
+              />
+            </>
           )
         }
       />

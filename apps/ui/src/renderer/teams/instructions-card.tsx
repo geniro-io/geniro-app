@@ -13,7 +13,6 @@ import {
   useLiveValueFact,
 } from '../components/live-value';
 import { AvatarStack } from '../components/member-avatar';
-import { Tag } from '../components/ui/tag';
 import { AudiencePick } from './member-pick';
 import { audienceOf, type BlockAudience } from './member-schema';
 import type { BlockIssue } from './member-validate';
@@ -28,8 +27,8 @@ const sameId = (blockId: string): string => blockId;
 type MemberRef = Pick<TeamMember, 'id' | 'name'> &
   Partial<Pick<TeamMember, 'avatar'>>;
 
-/** A block's audience as its shut row shows it: an Everyone tag, or the avatars of the members it names. */
-export function AudienceSummary({
+/** Who reads a block, as its shut row shows it: Everyone, or the faces of the members it names. */
+function AudienceSummary({
   audience,
   members,
 }: {
@@ -37,11 +36,11 @@ export function AudienceSummary({
   members: readonly MemberRef[];
 }): React.JSX.Element {
   if (audience === 'everyone') {
-    return <Tag>Everyone</Tag>;
+    return <span className="truncate">Everyone</span>;
   }
   const picked = members.filter((member) => audience.includes(member.id));
   if (picked.length === 0) {
-    return <Tag>Nobody yet</Tag>;
+    return <span className="truncate text-attention">Nobody yet</span>;
   }
   return (
     <AvatarStack
@@ -67,13 +66,10 @@ export function TeamBlockCard({
   sizes,
   sizeId,
   pendingTexts,
-  summary,
   onChange,
   onRemove,
 }: {
   block: InstructionBlock;
-  /** The shut row's audience, in place of the avatars of the members it names. */
-  summary?: React.ReactNode;
   members: readonly MemberRef[];
   issues: readonly BlockIssue[];
   warnings: readonly string[];
@@ -110,9 +106,7 @@ export function TeamBlockCard({
           ? undefined
           : `${size.chars.toLocaleString('en-US')} characters, carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'} on every turn`
       }
-      summary={
-        summary ?? <AudienceSummary audience={audience} members={members} />
-      }
+      summary={<AudienceSummary audience={audience} members={members} />}
       carriedBy={
         size === undefined
           ? undefined

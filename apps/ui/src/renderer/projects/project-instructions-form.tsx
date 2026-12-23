@@ -16,7 +16,6 @@ import {
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
-import { Tag } from '../components/ui/tag';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
@@ -112,7 +111,7 @@ function LiveBlockCard({
       text={text}
       issues={issues}
       size={size}
-      summary={<Tag>Every run</Tag>}
+      summary="Every run"
       sizeTitle={
         size === undefined
           ? undefined
@@ -379,63 +378,58 @@ export function ProjectInstructionsForm({
         ? null
         : createPortal(
             <>
-            <Button
-              ref={addRef}
-              type="button"
-              variant="ghost"
-              data-tour="project-add-instruction"
-              data-menu-trigger
-              aria-haspopup="menu"
-              aria-expanded={addOpen}
-              aria-label="Add instruction"
-              title="Add instruction"
-              className="gap-[6px] text-muted-foreground"
-              onClick={() => setAddOpen((open) => !open)}>
-              <Plus aria-hidden="true" className="size-[14px]" />
-              <span aria-hidden="true" className="max-sm:hidden">
-                Add instruction
-              </span>
-            </Button>
-            <Menu
-              open={addOpen}
-              groups={addGroups}
-              anchor="viewport"
-              triggerRef={addRef}
-              align="end"
-              side="bottom"
-              onSelect={(value) => {
-                setAddOpen(false);
-                if (value === EVERY_RUN) {
-                  addProjectBlock();
-                } else {
-                  team?.addFor([value]);
-                }
-              }}
-              onClose={() => setAddOpen(false)}
-            />
+              <Button
+                ref={addRef}
+                type="button"
+                variant="ghost"
+                data-tour="project-add-instruction"
+                data-menu-trigger
+                aria-haspopup="menu"
+                aria-expanded={addOpen}
+                aria-label="Add instruction"
+                title="Add instruction"
+                className="gap-[6px] text-muted-foreground"
+                onClick={() => setAddOpen((open) => !open)}>
+                <Plus aria-hidden="true" className="size-[14px]" />
+                <span aria-hidden="true" className="max-sm:hidden">
+                  Add instruction
+                </span>
+              </Button>
+              <Menu
+                open={addOpen}
+                groups={addGroups}
+                anchor="viewport"
+                triggerRef={addRef}
+                align="end"
+                side="bottom"
+                onSelect={(value) => {
+                  setAddOpen(false);
+                  if (value === EVERY_RUN) {
+                    addProjectBlock();
+                  } else {
+                    team?.addFor([value]);
+                  }
+                }}
+                onClose={() => setAddOpen(false)}
+              />
             </>,
             addSlot,
           )}
-      <div className="flex flex-col gap-[8px]">
-        <InstructionBlockList
-          empty={total === 0}
-          emptyLabel={`No instructions in ${project.name} yet.`}>
-          {ids.map((id) => (
-            <LiveBlockCard
-              key={id}
-              store={store}
-              id={id}
-              sizes={sizes}
-              onEdit={editBlock}
-              onRemove={removeBlock}
-            />
-          ))}
-          {team?.rows}
-        </InstructionBlockList>
-        <p className="m-0 text-[12.5px] leading-[1.45] text-muted-foreground">
-          Sent after your own instructions. A chat keeps what it started with.
-        </p>
-      </div>
+      <InstructionBlockList
+        empty={total === 0}
+        emptyLabel={`No instructions in ${project.name} yet.`}>
+        {ids.map((id) => (
+          <LiveBlockCard
+            key={id}
+            store={store}
+            id={id}
+            sizes={sizes}
+            onEdit={editBlock}
+            onRemove={removeBlock}
+          />
+        ))}
+        {team?.rows}
+      </InstructionBlockList>
     </div>
   );
 }

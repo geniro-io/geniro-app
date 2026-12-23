@@ -1941,12 +1941,8 @@ export function Teams({
                     foot={
                       <MemberCardFoot
                         agentsApi={apis?.agents ?? null}
-                        capabilities={capabilities}
-                        capabilitiesLoading={capabilitiesLoading}
-                        sources={profileSources}
                         member={member}
                         problem={cardProblemOf(member, label)}
-                        onPatch={(patch) => patchMember(member.id, patch)}
                       />
                     }
                   />
@@ -2113,20 +2109,20 @@ export function Teams({
         );
       case 'memory':
         return activeSlug === null ? null : (
-            <TeamMemoryPanel
-              apis={apis}
-              slug={activeSlug}
-              teamName={team.name}
-              memories={teamMemories}
-              query={memoryQuery}
-              search={memorySearch}
-              lessons={{
-                value: team.lessons,
-                appMode: appLessonsMode,
-                onChange: (value) =>
-                  editTeam((current) => ({ ...current, lessons: value })),
-              }}
-            />
+          <TeamMemoryPanel
+            apis={apis}
+            slug={activeSlug}
+            teamName={team.name}
+            memories={teamMemories}
+            query={memoryQuery}
+            search={memorySearch}
+            lessons={{
+              value: team.lessons,
+              appMode: appLessonsMode,
+              onChange: (value) =>
+                editTeam((current) => ({ ...current, lessons: value })),
+            }}
+          />
         );
       case 'stats':
         return (
@@ -2201,7 +2197,7 @@ export function Teams({
             readKey={active}
             reading={teamScopes}
             team={team}
-            {...(onOpenProject === undefined ? {} : { onOpenProject })}
+            onOpenProject={(projectId) => onOpenProject?.(projectId)}
           />
         );
     }

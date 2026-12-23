@@ -158,7 +158,9 @@ export function LessonsRow({
           items: CHOICES.map((choice) => ({
             value: choice.id,
             label: choice.label,
-            ...(choice.id === 'off' ? {} : { subLabel: ROW_SUB_LABEL[choice.id] }),
+            ...(choice.id === 'off'
+              ? {}
+              : { subLabel: ROW_SUB_LABEL[choice.id] }),
           })),
         },
       ]}

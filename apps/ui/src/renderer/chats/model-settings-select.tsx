@@ -266,9 +266,9 @@ export interface ModelSettingsSelectProps {
   onAgentChange?: (agent: CliKind) => void;
   /**
    * `chip` names the model; `row` is a whole settings row, "Model" at the left
-   * and "Claude · Opus · High" at the right; `plain` is the model's name as text.
+   * and "Claude · Opus · High" at the right.
    */
-  look?: 'chip' | 'row' | 'plain';
+  look?: 'chip' | 'row';
   /** See `Select`'s `flexible`: the chip truncates its model name before it pushes a row's neighbour out. */
   flexible?: boolean;
   className?: string;
@@ -1032,13 +1032,6 @@ export function ModelSettingsSelect(
         </div>
       );
     }
-    if (look === 'plain') {
-      return (
-        <span aria-busy="true" className="min-w-0 truncate">
-          {LOADING_MODELS_TEXT}
-        </span>
-      );
-    }
     return (
       <LoadingChip
         noun="models"
@@ -1080,7 +1073,7 @@ export function ModelSettingsSelect(
   const triggerLabel =
     look === 'row' ? (
       <span className="min-w-0 truncate text-foreground">{wholeText}</span>
-    ) : chipProfile === null || look === 'plain' ? (
+    ) : chipProfile === null ? (
       modelText
     ) : (
       <span
@@ -1170,7 +1163,6 @@ export function ModelSettingsSelect(
     <Select
       variant={look === 'chip' ? 'ghost' : look}
       {...(look === 'row' ? { rowLabel: 'Model' } : {})}
-      {...(look === 'plain' ? { side: 'bottom' as const } : {})}
       aria-label="Model and its settings"
       title={title}
       className={cn('max-w-full', className)}

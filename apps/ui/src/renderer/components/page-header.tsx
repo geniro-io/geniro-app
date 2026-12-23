@@ -207,36 +207,36 @@ export function PageHeader({
                 ? onBack
                 : undefined;
           return (
-          <React.Fragment key={label}>
-            {press !== undefined ? (
-              <button
-                type="button"
-                data-slot="page-header-parent"
-                onClick={press}
-                className={cn(
-                  'cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden',
-                  index === 0 ? 'shrink-0' : 'min-w-[48px] truncate',
-                )}>
-                {label}
-              </button>
-            ) : (
+            <React.Fragment key={label}>
+              {press !== undefined ? (
+                <button
+                  type="button"
+                  data-slot="page-header-parent"
+                  onClick={press}
+                  className={cn(
+                    'cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden',
+                    index === 0 ? 'shrink-0' : 'min-w-[48px] truncate',
+                  )}>
+                  {label}
+                </button>
+              ) : (
+                <span
+                  className={cn(
+                    'shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground',
+                    onBack !== undefined && 'max-sm:hidden',
+                  )}>
+                  {label}
+                </span>
+              )}
               <span
+                aria-hidden="true"
                 className={cn(
-                  'shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground',
+                  'shrink-0 text-hint',
                   onBack !== undefined && 'max-sm:hidden',
                 )}>
-                {label}
+                ›
               </span>
-            )}
-            <span
-              aria-hidden="true"
-              className={cn(
-                'shrink-0 text-hint',
-                onBack !== undefined && 'max-sm:hidden',
-              )}>
-              ›
-            </span>
-          </React.Fragment>
+            </React.Fragment>
           );
         })}
         {titleBlock}

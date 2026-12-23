@@ -99,7 +99,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   /** Name a non-default profile on the chip itself, as a team member's chip does. */
   showProfile?: boolean;
   /** See `ModelSettingsSelect`. */
-  look?: 'chip' | 'row' | 'plain';
+  look?: 'chip' | 'row';
   /** Offers the CLI itself in the same menu, for a surface with no `TargetSelect` beside it. */
   onAgentChange?: (agent: CliKind) => void;
 }): React.JSX.Element {

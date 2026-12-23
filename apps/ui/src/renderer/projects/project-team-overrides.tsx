@@ -399,7 +399,11 @@ export function ProjectTeamOverrides({
                 )
               }
               onSignIn={(server) =>
-                mcpSignIn.own.start(shown.agent, server, shown.configDir ?? null)
+                mcpSignIn.own.start(
+                  shown.agent,
+                  server,
+                  shown.configDir ?? null,
+                )
               }
               signingIn={mcpSignIn.own.signingIn}
               loginServer={mcpSignIn.own.loginServer}
@@ -474,7 +478,7 @@ export function ProjectTeamOverrides({
           <Button
             type="button"
             variant="ghost"
-            className="-mr-[10px] ml-auto shrink-0 text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
+            className="-mr-[8px] ml-auto shrink-0 text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
             onClick={() => setComparing(true)}>
             Compare with team
           </Button>
@@ -566,9 +570,6 @@ export function ProjectTeamOverrides({
                 foot={
                   <MemberCardFoot
                     agentsApi={apis.agents}
-                    capabilities={capabilities}
-                    capabilitiesLoading={capabilitiesLoading}
-                    sources={profileSources}
                     member={project}
                     problem={cardProblemOf(member.id, label)}
                     changed={
@@ -576,7 +577,6 @@ export function ProjectTeamOverrides({
                         ? { color: projectColor, teamMember: member }
                         : null
                     }
-                    onPatch={(patch) => patchMember(member.id, patch)}
                   />
                 }
               />

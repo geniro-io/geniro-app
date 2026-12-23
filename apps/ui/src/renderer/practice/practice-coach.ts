@@ -214,9 +214,7 @@ function teamTarget(
   if (picked !== null) {
     return picked;
   }
-  const chooser = firstVisible(
-    '[aria-label="Agent or team for this project"]',
-  );
+  const chooser = firstVisible('[aria-label="Agent or team for this project"]');
   if (chooser !== null) {
     return {
       element: chooser,
@@ -238,7 +236,9 @@ function ruleTarget(context: CoachContext): CoachTarget | null {
     };
   }
   if (context.runsAsTeam) {
-    const onlyHere = firstVisible('[data-slot="side-sheet"] [data-view="extra"]');
+    const onlyHere = firstVisible(
+      '[data-slot="side-sheet"] [data-view="extra"]',
+    );
     if (onlyHere !== null) {
       return {
         element: onlyHere,

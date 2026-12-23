@@ -1,4 +1,7 @@
-import type { SearchModelState } from '../../shared/contracts';
+import type {
+  SearchModelState,
+  SpeechModelState,
+} from '../../shared/contracts';
 import {
   applySettingsDeepPatch,
   type BranchCarryResult,
@@ -90,6 +93,14 @@ const IDLE_SEARCH_MODEL: SearchModelState = {
   totalBytes: 0,
   reason: null,
   systemVersion: null,
+  modelBytes: 0,
+};
+
+const ABSENT_SPEECH_MODEL: SpeechModelState = {
+  phase: 'absent',
+  receivedBytes: 0,
+  totalBytes: 620_869_152,
+  reason: null,
   modelBytes: 0,
 };
 
@@ -331,6 +342,46 @@ export function createPreloadStub(
       return Promise.resolve();
     },
 
+    getSpeechModelState: () => {
+      note('getSpeechModelState');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    onSpeechModelState: () => noSubscription('onSpeechModelState'),
+    setVoiceInputEnabled: (enabled) => {
+      note('setVoiceInputEnabled');
+      return Promise.resolve({
+        ...DEFAULT_SETTINGS,
+        voiceInput: {
+          ...DEFAULT_SETTINGS.voiceInput,
+          mode: enabled ? 'offer' : 'off',
+        },
+      });
+    },
+    downloadSpeechModel: () => {
+      note('downloadSpeechModel');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    cancelSpeechModelDownload: () => {
+      note('cancelSpeechModelDownload');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    deleteSpeechModel: () => {
+      note('deleteSpeechModel');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    getMicrophoneAccess: () => {
+      note('getMicrophoneAccess');
+      return Promise.resolve('granted');
+    },
+    askMicrophoneAccess: () => {
+      note('askMicrophoneAccess');
+      return Promise.resolve('granted');
+    },
+    openMicrophoneSettings: () => {
+      note('openMicrophoneSettings');
+      return Promise.resolve();
+    },
+
     getGitInfo: () => {
       note('getGitInfo');
       return Promise.resolve(NO_GIT);
@@ -539,6 +590,7 @@ export function createPreloadStub(
         browserCache: [],
         appData: [],
         searchModel: null,
+        speechModel: null,
       });
     },
     removeStorageWorktree: () => {

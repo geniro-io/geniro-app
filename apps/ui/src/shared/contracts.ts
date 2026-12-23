@@ -16,6 +16,7 @@ import {
   DEFAULT_COMMIT_ATTRIBUTION,
 } from './commit-identity';
 import type { CommitPerson } from './commit-trailers';
+import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
 import type { MenuCommand } from './shortcuts';
@@ -500,6 +501,30 @@ export const DEFAULT_SEMANTIC_SEARCH: SemanticSearchSettings = {
   chatWindowDays: null,
 };
 
+/**
+ * Dictation into a message field, recognised on this Mac. `mode` is main's to
+ * write: it follows the model on disk (`SpeechModelService`). Desktop only: a
+ * paired device dictates with its own keyboard.
+ */
+export interface VoiceInputSettings {
+  mode: VoiceInputMode;
+  language: VoiceInputLanguage;
+  /** Null records from the system's own choice. */
+  microphoneId: string | null;
+  /** What the microphone was called when picked, to name it while it is unplugged. */
+  microphoneName: string | null;
+  /** Names and terms to spell this way. */
+  words: string[];
+}
+
+export const DEFAULT_VOICE_INPUT: VoiceInputSettings = {
+  mode: 'offer',
+  language: 'auto',
+  microphoneId: null,
+  microphoneName: null,
+  words: [],
+};
+
 /** Whether a thread is reflected on when it is archived: never, or automatically. */
 export type LessonsMode = 'off' | 'auto';
 
@@ -833,6 +858,8 @@ export interface Settings {
   knowledge: KnowledgeSettings;
   /** Whether search also matches by meaning. See {@link SemanticSearchSettings}. */
   semanticSearch: SemanticSearchSettings;
+  /** Dictation. See {@link VoiceInputSettings}. */
+  voiceInput: VoiceInputSettings;
   /**
    * How team members mark the commits their agents make, and the templates of
    * the name and address. Pushed to the daemon with the app settings copy; a
@@ -1201,6 +1228,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lessons: DEFAULT_LESSONS,
   knowledge: DEFAULT_KNOWLEDGE,
   semanticSearch: DEFAULT_SEMANTIC_SEARCH,
+  voiceInput: DEFAULT_VOICE_INPUT,
   commitAttribution: DEFAULT_COMMIT_ATTRIBUTION,
   resourceAlerts: DEFAULT_RESOURCE_ALERTS,
   archiveRetentionDays: null,
@@ -1317,6 +1345,22 @@ export interface SearchModelState {
   systemVersion: string | null;
   modelBytes: number;
 }
+
+/**
+ * What the speech model is doing, pushed at every window on every change.
+ * `receivedBytes` is set while bytes move, `reason` only in `failed`, and
+ * `modelBytes` is the ready model's size on disk, 0 when there is none.
+ */
+export interface SpeechModelState {
+  phase: 'absent' | 'downloading' | 'checking' | 'ready' | 'failed';
+  receivedBytes: number;
+  totalBytes: number;
+  reason: SearchModelFailureReason | null;
+  modelBytes: number;
+}
+
+/** What macOS says about Geniro and the microphone. */
+export type MicrophoneAccess = 'granted' | 'denied' | 'not-determined';
 
 export const UPDATE_CHANNELS = ['stable', 'beta'] as const;
 
@@ -2622,6 +2666,24 @@ export interface GeniroApi {
   deleteSearchModel(): Promise<SearchModelState>;
   /** Post the banner for a failed download. Main shows it only if the user has notifications on. */
   notifySearchModelFailed(reason: SearchModelFailureReason): Promise<void>;
+  /** The speech model's state, for a screen that just mounted. */
+  getSpeechModelState(): Promise<SpeechModelState>;
+  /** Subscribe to speech-model state changes. */
+  onSpeechModelState(listener: (state: SpeechModelState) => void): () => void;
+  /** Turn voice input on or off. Off keeps the model on disk; on downloads nothing. */
+  setVoiceInputEnabled(enabled: boolean): Promise<Settings>;
+  /** Download the speech model, or resume a failed download. */
+  downloadSpeechModel(): Promise<SpeechModelState>;
+  /** Stop the download and delete its partial files. */
+  cancelSpeechModelDownload(): Promise<SpeechModelState>;
+  /** Delete the speech model's folder. */
+  deleteSpeechModel(): Promise<SpeechModelState>;
+  /** What macOS says now, asking nobody. */
+  getMicrophoneAccess(): Promise<MicrophoneAccess>;
+  /** Ask macOS for the microphone; it shows its own question only the first time. */
+  askMicrophoneAccess(): Promise<MicrophoneAccess>;
+  /** Open the macOS Microphone privacy pane. */
+  openMicrophoneSettings(): Promise<void>;
   /** Read a folder's git state (repo? branch? branches? dirty?). */
   getGitInfo(dir: string): Promise<GitInfo>;
   /**
@@ -3133,6 +3195,8 @@ export interface AppStorageUsage {
   appData: AppStorageEntry[];
   /** The downloaded search model folder, or null when none is on disk. */
   searchModel: AppStorageEntry | null;
+  /** The downloaded speech model folder, or null when none is on disk. */
+  speechModel: AppStorageEntry | null;
 }
 
 /** What a Remove press did to one worktree. */
@@ -3190,6 +3254,15 @@ export const IPC = {
   updateSearchModel: 'geniro:updateSearchModel',
   deleteSearchModel: 'geniro:deleteSearchModel',
   notifySearchModelFailed: 'geniro:notifySearchModelFailed',
+  getSpeechModelState: 'geniro:getSpeechModelState',
+  onSpeechModelState: 'geniro:onSpeechModelState',
+  setVoiceInputEnabled: 'geniro:setVoiceInputEnabled',
+  downloadSpeechModel: 'geniro:downloadSpeechModel',
+  cancelSpeechModelDownload: 'geniro:cancelSpeechModelDownload',
+  deleteSpeechModel: 'geniro:deleteSpeechModel',
+  getMicrophoneAccess: 'geniro:getMicrophoneAccess',
+  askMicrophoneAccess: 'geniro:askMicrophoneAccess',
+  openMicrophoneSettings: 'geniro:openMicrophoneSettings',
   getGitInfo: 'geniro:getGitInfo',
   getGitStamp: 'geniro:getGitStamp',
   getGitHead: 'geniro:getGitHead',

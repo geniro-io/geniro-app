@@ -50,6 +50,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'sharing',
   'toolCallLogRetentionDays',
   'updateChannel',
+  'voiceInput',
 ] as const;
 
 export interface AppSettingsSnapshot {

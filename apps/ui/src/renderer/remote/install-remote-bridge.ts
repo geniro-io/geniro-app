@@ -501,6 +501,39 @@ export function installRemoteBridge(): void {
       invoke(IPC.notifySearchModelFailed, [reason]) as ReturnType<
         GeniroApi['notifySearchModelFailed']
       >,
+    getSpeechModelState: () =>
+      invoke(IPC.getSpeechModelState) as ReturnType<
+        GeniroApi['getSpeechModelState']
+      >,
+    onSpeechModelState: () => noSubscription(),
+    setVoiceInputEnabled: (enabled) =>
+      invoke(IPC.setVoiceInputEnabled, [enabled]) as ReturnType<
+        GeniroApi['setVoiceInputEnabled']
+      >,
+    downloadSpeechModel: () =>
+      invoke(IPC.downloadSpeechModel) as ReturnType<
+        GeniroApi['downloadSpeechModel']
+      >,
+    cancelSpeechModelDownload: () =>
+      invoke(IPC.cancelSpeechModelDownload) as ReturnType<
+        GeniroApi['cancelSpeechModelDownload']
+      >,
+    deleteSpeechModel: () =>
+      invoke(IPC.deleteSpeechModel) as ReturnType<
+        GeniroApi['deleteSpeechModel']
+      >,
+    getMicrophoneAccess: () =>
+      invoke(IPC.getMicrophoneAccess) as ReturnType<
+        GeniroApi['getMicrophoneAccess']
+      >,
+    askMicrophoneAccess: () =>
+      invoke(IPC.askMicrophoneAccess) as ReturnType<
+        GeniroApi['askMicrophoneAccess']
+      >,
+    openMicrophoneSettings: () =>
+      invoke(IPC.openMicrophoneSettings) as ReturnType<
+        GeniroApi['openMicrophoneSettings']
+      >,
     getGitInfo: (dir) =>
       invoke(IPC.getGitInfo, [dir]) as ReturnType<GeniroApi['getGitInfo']>,
     getGitStamp: (dir) =>

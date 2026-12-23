@@ -10,6 +10,7 @@ import {
   IPC,
   type NotificationActivation,
   type SearchModelState,
+  type SpeechModelState,
 } from '../shared/contracts';
 
 /**
@@ -229,6 +230,45 @@ const api: GeniroApi = {
   notifySearchModelFailed: (reason) =>
     ipcRenderer.invoke(IPC.notifySearchModelFailed, reason) as ReturnType<
       GeniroApi['notifySearchModelFailed']
+    >,
+  getSpeechModelState: () =>
+    ipcRenderer.invoke(IPC.getSpeechModelState) as ReturnType<
+      GeniroApi['getSpeechModelState']
+    >,
+  onSpeechModelState: (listener) => {
+    const handler = (_event: IpcRendererEvent, state: unknown): void => {
+      listener(state as SpeechModelState);
+    };
+    ipcRenderer.on(IPC.onSpeechModelState, handler);
+    return () => ipcRenderer.removeListener(IPC.onSpeechModelState, handler);
+  },
+  setVoiceInputEnabled: (enabled) =>
+    ipcRenderer.invoke(IPC.setVoiceInputEnabled, enabled) as ReturnType<
+      GeniroApi['setVoiceInputEnabled']
+    >,
+  downloadSpeechModel: () =>
+    ipcRenderer.invoke(IPC.downloadSpeechModel) as ReturnType<
+      GeniroApi['downloadSpeechModel']
+    >,
+  cancelSpeechModelDownload: () =>
+    ipcRenderer.invoke(IPC.cancelSpeechModelDownload) as ReturnType<
+      GeniroApi['cancelSpeechModelDownload']
+    >,
+  deleteSpeechModel: () =>
+    ipcRenderer.invoke(IPC.deleteSpeechModel) as ReturnType<
+      GeniroApi['deleteSpeechModel']
+    >,
+  getMicrophoneAccess: () =>
+    ipcRenderer.invoke(IPC.getMicrophoneAccess) as ReturnType<
+      GeniroApi['getMicrophoneAccess']
+    >,
+  askMicrophoneAccess: () =>
+    ipcRenderer.invoke(IPC.askMicrophoneAccess) as ReturnType<
+      GeniroApi['askMicrophoneAccess']
+    >,
+  openMicrophoneSettings: () =>
+    ipcRenderer.invoke(IPC.openMicrophoneSettings) as ReturnType<
+      GeniroApi['openMicrophoneSettings']
     >,
   getGitInfo: (dir) =>
     ipcRenderer.invoke(IPC.getGitInfo, dir) as ReturnType<

@@ -1156,6 +1156,35 @@ describe('semantic search settings', () => {
   });
 });
 
+describe('voice input settings', () => {
+  it('a broken field falls back alone, and unusable words are left out', () => {
+    writeRaw({
+      voiceInput: {
+        mode: 'on',
+        language: 'klingon',
+        microphoneId: 'mic-1',
+        microphoneName: 7,
+        words: ['Geniro', 3, 'x'.repeat(51), 'pnpm'],
+      },
+      onboardingComplete: true,
+    });
+
+    expect(readSettings().voiceInput).toEqual({
+      mode: 'on',
+      language: 'auto',
+      microphoneId: 'mic-1',
+      microphoneName: null,
+      words: ['Geniro', 'pnpm'],
+    });
+  });
+
+  it('a file written before voice input reads as the offer', () => {
+    writeRaw({ onboardingComplete: true });
+
+    expect(readSettings().voiceInput.mode).toBe('offer');
+  });
+});
+
 describe('knowledge settings', () => {
   it('a half-valid knowledge object keeps its valid field and defaults the other', () => {
     writeRaw({ knowledge: { enabled: false, agentWrites: 'bogus' } });

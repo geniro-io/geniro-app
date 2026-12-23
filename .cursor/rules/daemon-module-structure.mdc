@@ -44,7 +44,7 @@ Every query goes through MikroORM's QueryBuilder or its typed Kysely builder (`E
 - Inside a transaction, build every read and write from that transaction's `EntityManager`.
 - When a builder bypasses MikroORM's entity filters, add the soft-delete and scope filters explicitly.
 - Read a row other code writes through a fork (`this.em.fork()`) or the caller's `EntityManager`, never the DAO's default: that is the global one, whose identity map keeps the first copy it loaded, so a later read returns stale fields — `BaseDao.getById(id)` without an `em` included.
-- A statement that cannot be cut into batches runs through `readOffThread` (`db/off-thread-read.ts`): it sees committed rows only and skips the ORM's value conversion. A read that can be cut is cut instead (`agents/utils/event-loop-slices.ts`).
+- A statement that cannot be cut into batches runs through `readOffThread` (`db/off-thread-read.ts`): it sees committed rows only and skips the ORM's value conversion. A read that can be cut is cut instead (`agents/utils/event-loop-slices.ts`), unless it walks transcript rows of many runs: they lie scattered over the file, so one short statement can wait seconds for the disk. Such reads go through `readAllOffThread`, several statements to a worker, in batches the caller bounds.
 
 The recorded raw-SQL exceptions; any other need records its reason here:
 

@@ -1,12 +1,4 @@
-import {
-  ArchiveRestore,
-  ArrowUp,
-  ScanSearch,
-  Search,
-  Square,
-  Trash2,
-  Zap,
-} from 'lucide-react';
+import { ArrowUp, ScanSearch, Search, Square, Trash2, Zap } from 'lucide-react';
 import {
   Fragment,
   useContext,
@@ -278,6 +270,7 @@ import {
   TeamNotesChip,
   ThreadProjectChip,
   ThreadPullRequestChips,
+  UnarchiveChip,
   WaitingMessagesChip,
 } from './composer-shelf';
 import { createComposerText, useComposerTextFact } from './composer-text';
@@ -13017,19 +13010,21 @@ export function Chats({
               onOpen={openProgressTimeline}
             />
           )}
-          {activeRun?.teamId ? (
-            <WorkingAgentsChip
-              rows={startedAgents}
-              leadId={runLead}
-              runWorking={isWorkingFilterStatus(activeRunStatus)}
-              runId={activeRun.id}
-              api={chatApi}
-              client={client}
-              work={startedAgentsWork}
-              onOpenConversation={(row) => setCallPopup({ row, target: null })}
-            />
-          ) : null}
         </>
+      }
+      pinned={
+        activeRun?.teamId ? (
+          <WorkingAgentsChip
+            rows={startedAgents}
+            leadId={runLead}
+            runWorking={isWorkingFilterStatus(activeRunStatus)}
+            runId={activeRun.id}
+            api={chatApi}
+            client={client}
+            work={startedAgentsWork}
+            onOpenConversation={(row) => setCallPopup({ row, target: null })}
+          />
+        ) : undefined
       }>
       {/* FIRST in the row, and the one chip here that is
             not about what the thread produced: the composer
@@ -13039,15 +13034,9 @@ export function Chats({
             inside it — that rule ranks READINGS by how long
             they last, and this is a control. */}
       {activeRunArchived ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="gap-1.5 px-2 text-xs text-muted-foreground"
-          onClick={() => activeRunId && handleUnarchiveOpenRun(activeRunId)}>
-          <ArchiveRestore className="size-3 shrink-0" />
-          Archived — unarchive to continue
-        </Button>
+        <UnarchiveChip
+          onUnarchive={() => activeRunId && handleUnarchiveOpenRun(activeRunId)}
+        />
       ) : null}
       {/* A continue geniro has PROMISED and not made — a
             control as much as a reading (calling it off is

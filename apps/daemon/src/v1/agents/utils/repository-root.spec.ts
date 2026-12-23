@@ -176,7 +176,13 @@ describe('checkoutStateOf', () => {
 
       await expect(
         checkoutStateOf(dir('repo', 'packages', 'app')),
-      ).resolves.toEqual({ root: path, repository: true, branch, mainBranch });
+      ).resolves.toEqual({
+        root: path,
+        repository: true,
+        cutsWorktrees: true,
+        branch,
+        mainBranch,
+      });
     },
   );
 
@@ -193,8 +199,23 @@ describe('checkoutStateOf', () => {
     await expect(checkoutStateOf(plain)).resolves.toEqual({
       root: plain,
       repository: false,
+      cutsWorktrees: false,
       branch: null,
       mainBranch: false,
     });
+  });
+
+  it('leaves a missing folder and a bare repository to main, which refuses one and cuts from the other', async () => {
+    const bare = dir('bare.git');
+    writeFileSync(join(bare, 'HEAD'), 'ref: refs/heads/main\n');
+    dir('bare.git', 'refs');
+    const objects = dir('bare.git', 'objects');
+
+    for (const folder of [join(bare, 'gone'), bare, objects]) {
+      await expect(checkoutStateOf(folder)).resolves.toMatchObject({
+        repository: false,
+        cutsWorktrees: true,
+      });
+    }
   });
 });

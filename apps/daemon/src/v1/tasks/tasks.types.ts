@@ -211,6 +211,11 @@ export const TaskWorkplaceSchema = z.object({
     .string()
     .describe("The card's own folder if it names one, else the project's"),
   repository: z.boolean().describe('Whether the folder is in a git repository'),
+  cutsWorktrees: z
+    .boolean()
+    .describe(
+      'Whether a git worktree can be cut from the folder; false for an existing folder in no repository, where createWorktree changes nothing',
+    ),
   branch: z
     .string()
     .nullable()
@@ -384,7 +389,7 @@ export const TaskWireSchema = z.object({
       "The folder the agent works in: the worktree that branch is checked out in, or the task's own folder when it runs in no worktree; null until one runs",
     ),
   workplace: TaskRunPlaceSchema.nullable().describe(
-    "Whether the card's run works in a worktree of its own or in the folder's current checkout; null until one runs, and for a card attached to a thread",
+    "Whether the card's run works in a worktree of its own, in the folder's current checkout or in a folder in no git repository; null until one runs, and for a card attached to a thread",
   ),
   runId: z
     .string()

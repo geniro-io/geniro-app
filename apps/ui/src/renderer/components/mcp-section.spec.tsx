@@ -567,6 +567,12 @@ describe('McpSection — search and filter', () => {
     );
     expect(rows(el)).toEqual(['srv-00']);
   });
+
+  it('keeps the chips’ press boxes off the clear button on a phone', () => {
+    const el = render({ listing: listing(...many), loading: false });
+    const head = el.querySelector('[data-slot="search-field"]')!.parentElement!;
+    expect(head.classList).toContain('max-sm:gap-[8px]');
+  });
 });
 
 describe('McpSection — before and without an answer', () => {

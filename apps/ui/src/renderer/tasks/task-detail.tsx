@@ -88,6 +88,7 @@ import {
   RUN_CONFIG_SOURCE_HINT,
   runConfigSource,
 } from './task-target';
+import { useCutsWorktrees } from './use-cuts-worktrees';
 import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
 import { WORKPLACE_META } from './workplace';
@@ -161,6 +162,7 @@ export function TaskDetail({
   onUploadFiles,
   onDetachFile,
   starting = false,
+  banner,
   working = false,
   projectTaskKey = null,
   projectFolder = null,
@@ -202,6 +204,8 @@ export function TaskDetail({
   onDetachFile?: (attachmentId: string) => void;
   /** This card's run is being started right now. */
   starting?: boolean;
+  /** Why this card's last action failed, pinned over it. */
+  banner?: React.ReactNode;
   /** The daemon's queue reads an agent working this card — what its board card draws. */
   working?: boolean;
   /** The board's prefix, for this card's identifier — `GEN` of `GEN-12`. */
@@ -329,6 +333,11 @@ export function TaskDetail({
   );
   const identifier = taskIdentifier(projectTaskKey, task.number);
   const paste = useDescriptionPaste({ taskId: task.id, tasksApi });
+  const cutsWorktrees = useCutsWorktrees(
+    tasksApi,
+    task.id,
+    task.folder ?? projectFolder,
+  );
   /**
    * How a picture referenced by the description reaches the screen: the same
    * loader contract the transcript uses, over the task route, since a card has
@@ -364,6 +373,7 @@ export function TaskDetail({
       folder: projectFolder,
       createWorktree: projectCreatesWorktree,
     },
+    cutsWorktrees,
     teams,
     cliDetections,
     agentsApi,
@@ -955,7 +965,9 @@ export function TaskDetail({
       <TaskDeleteConfirm
         open={confirmingDelete}
         working={running}
-        inCheckout={task.workplace === 'checkout'}
+        inCheckout={
+          task.workplace === 'checkout' || task.workplace === 'folder'
+        }
         onCancel={() => {
           setConfirmingDelete(false);
         }}
@@ -986,6 +998,11 @@ export function TaskDetail({
           }
           className="max-w-3xl">
           <div data-slot="task-detail" className="flex flex-col gap-[14px]">
+            {banner === undefined ? null : (
+              <div className="sticky -top-[12px] z-10 -mt-[12px] bg-background pt-[12px]">
+                {banner}
+              </div>
+            )}
             <div className="flex flex-col gap-[6px]">
               {titleNode}
               <p className="text-[12px] text-hint">{factsNode}</p>
@@ -1010,6 +1027,7 @@ export function TaskDetail({
         sub={factsNode}
         topBar={topBar}
         actions={actions}
+        banner={banner}
         tabs={tabs}
         footer={footer ?? undefined}
         width={tablet ? TABLET_WIDTH : width}

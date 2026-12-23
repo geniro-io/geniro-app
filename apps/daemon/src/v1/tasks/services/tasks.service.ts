@@ -38,6 +38,7 @@ import { releaseTaskRuns } from '../utils/release-task-runs';
 import { isRunAttached } from '../utils/run-attached';
 import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
+import { resolveTaskFolder } from '../utils/task-folder';
 import { parseLabels } from '../utils/task-labels';
 import { isWorkFinished } from '../utils/work-finished';
 import { TaskAttachmentService } from './task-attachment.service';
@@ -1071,24 +1072,9 @@ function cardName(task: Task, project: Project | null): string {
 }
 
 /**
- * A card's own folder, canonicalized and checked to exist.
- *
- * Its own helper because BOTH writes need it and they are far apart in this
- * file — a create that resolved and an update that did not would let a card be
- * edited into a folder no worktree can be cut from, which is exactly the state
- * the check exists to prevent.
- */
-function resolveTaskFolder(folder: string): string {
-  return resolveValidDirectory(folder, {
-    errorCode: 'INVALID_TASK_FOLDER',
-    noun: 'task folder',
-  });
-}
-
-/**
  * A card's own agent config directory, canonicalized and checked to exist.
  *
- * Its own helper for `resolveTaskFolder`'s reason — both writes need it — and
+ * Its own helper because both writes need it — and
  * checked at all for `Project.configDir`'s: the CLI CREATES whatever directory
  * it is handed and then ends the turn "Not logged in", so a typo here starts a
  * brand-new signed-out profile instead of failing.

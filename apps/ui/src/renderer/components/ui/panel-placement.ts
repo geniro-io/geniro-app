@@ -59,24 +59,57 @@ export function typingWindow(): TypingWindow | null {
   };
 }
 
+function placeOf(element: HTMLElement | null | undefined): string {
+  if (!element) {
+    return '';
+  }
+  const rect = element.getBoundingClientRect();
+  return `${rect.left} ${rect.top} ${rect.width} ${rect.height}`;
+}
+
 /**
- * Runs `measure` when a panel's trigger may have moved: the window resized, or
- * something outside the panel scrolled. Answers the stop.
+ * Runs `measure` when a panel's trigger may have moved: the window resized,
+ * something outside the panel scrolled, a box around the trigger changed size
+ * and moved it (as a column that mounts after a resize does), or the panel the
+ * trigger stands in was moved. Answers the stop.
  */
 export function followTrigger(
   panel: () => HTMLElement | null,
   measure: () => void,
+  trigger: () => HTMLElement | null | undefined,
 ): () => void {
+  let placed = placeOf(trigger());
+  const follow = (): void => {
+    measure();
+    placed = placeOf(trigger());
+  };
   const onScroll = (event: Event): void => {
     const target = event.target;
     if (!(target instanceof Node && panel()?.contains(target))) {
-      measure();
+      follow();
     }
   };
-  window.addEventListener('resize', measure);
+  window.addEventListener('resize', follow);
   document.addEventListener('scroll', onScroll, true);
+  const followIfMoved = (): void => {
+    if (placeOf(trigger()) !== placed) {
+      follow();
+    }
+  };
+  const boxes =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(followIfMoved)
+      : null;
+  // A floating panel moves by its inline style, which changes no box's size.
+  const restyled = new MutationObserver(followIfMoved);
+  for (let box = trigger(); box; box = box.parentElement) {
+    boxes?.observe(box);
+    restyled.observe(box, { attributes: true, attributeFilter: ['style'] });
+  }
   return () => {
-    window.removeEventListener('resize', measure);
+    window.removeEventListener('resize', follow);
     document.removeEventListener('scroll', onScroll, true);
+    boxes?.disconnect();
+    restyled.disconnect();
   };
 }

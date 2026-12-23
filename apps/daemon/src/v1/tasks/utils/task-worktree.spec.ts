@@ -10,34 +10,8 @@ import {
 } from './task-worktree';
 
 describe('taskRunFolder', () => {
-  const root = '/data/worktrees';
-
-  it("runs a start that names a branch in the card's worktree, whatever the card's folder", () => {
-    expect(
-      taskRunFolder(
-        { id: 't1', folder: '/elsewhere' },
-        '/repo',
-        'geniro/task-t1',
-        root,
-      ),
-    ).toBe(join(root, 't1'));
-  });
-
-  it("runs a start with no branch in the card's own folder", () => {
-    expect(
-      taskRunFolder(
-        { id: 't1', folder: '/elsewhere' },
-        '/repo',
-        undefined,
-        root,
-      ),
-    ).toBe('/elsewhere');
-  });
-
-  it("runs a start with no branch for a card naming no folder in its project's", () => {
-    expect(
-      taskRunFolder({ id: 't1', folder: null }, '/repo', undefined, root),
-    ).toBe('/repo');
+  it("is the card's own folder among the worktrees", () => {
+    expect(taskRunFolder('t1', '/data/worktrees')).toBe('/data/worktrees/t1');
   });
 });
 

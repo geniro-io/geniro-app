@@ -108,7 +108,8 @@ export function RunTaskDialog({
     task !== null &&
     !task.runAttached &&
     !getsWorktree(task, { createWorktree: projectCreatesWorktree });
-  const checking = expectsCheckout && place === null && error === null;
+  const checking =
+    task !== null && !task.runAttached && place === null && error === null;
   const needsConfirm = place !== null && checkoutNeedsConfirm(place);
 
   return (
@@ -164,7 +165,7 @@ export function RunTaskDialog({
         )}
 
         {place === null ? null : <CheckoutNotes place={place} />}
-        {expectsCheckout && error !== null ? (
+        {task !== null && !task.runAttached && error !== null ? (
           <div
             data-slot="run-task-place-error"
             className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px]">
@@ -235,8 +236,8 @@ function placeWords(
   if (place.place === 'thread') {
     return 'in its attached thread';
   }
-  if (!place.repository) {
-    return 'In the folder itself, which is not a git repository';
+  if (place.place === 'checkout' && !place.repository) {
+    return `${WORKPLACE_META.folder.label}, which is not a git repository`;
   }
   return place.place === 'checkout' && place.branch !== null
     ? `${WORKPLACE_META.checkout.label} · ${place.branch}`

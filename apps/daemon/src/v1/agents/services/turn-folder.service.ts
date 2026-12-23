@@ -10,9 +10,10 @@ import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
 import { persistItemAndEmit } from '../utils/persist-item';
+import { checkoutStateOf } from '../utils/repository-root';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { existingDirectory } from '../utils/resolve-directory';
-import { workplaceOf } from '../utils/run-workplace';
+import { checkoutPlaceOf, workplaceOf } from '../utils/run-workplace';
 import {
   isFolderGone,
   movedFolderNote,
@@ -22,6 +23,24 @@ import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
+
+const PLACE_WORDS: Record<
+  TaskRunPlace,
+  { transcript: string; prompt: string }
+> = {
+  worktree: {
+    transcript: "its card's worktree",
+    prompt: "the card's worktree",
+  },
+  checkout: {
+    transcript: 'the current checkout of',
+    prompt: "the user's own checkout",
+  },
+  folder: {
+    transcript: 'the folder itself,',
+    prompt: "the user's own folder, which is in no git repository",
+  },
+};
 
 /**
  * The folder every turn of a run starts in, chat and team alike.
@@ -109,11 +128,8 @@ export class TurnFolderService {
         await this.announceMove(
           runId,
           {
-            transcript:
-              kind === 'worktree'
-                ? `This thread now works in its card's worktree ${target}.`
-                : `This thread now works in the current checkout of ${target}.`,
-            prompt: `You now work in ${JSON.stringify(target)}, ${kind === 'worktree' ? "the card's worktree" : "the user's own checkout"}; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
+            transcript: `This thread now works in ${PLACE_WORDS[kind].transcript} ${target}.`,
+            prompt: `You now work in ${JSON.stringify(target)}, ${PLACE_WORDS[kind].prompt}; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
           },
           em,
         );
@@ -171,16 +187,16 @@ export class TurnFolderService {
         `The folder ${gone} was deleted, and it came from no card, repository or project folder this thread could carry on in.`,
       );
     }
+    const workplace =
+      workplaceOf(run) === null
+        ? null
+        : checkoutPlaceOf(await checkoutStateOf(folder));
     const back = existingDirectory(gone);
     if (back !== null) {
       return back;
     }
     const from = run.cwd ?? gone;
-    const forgotten = {
-      startSha: null,
-      startDirty: null,
-      workplace: workplaceOf(run) === null ? null : ('checkout' as const),
-    };
+    const forgotten = { startSha: null, startDirty: null, workplace };
     if (!(await this.runDao.rehome(runId, from, folder, forgotten, em))) {
       const now = await this.runDao.getById(runId, this.em.fork());
       const current =

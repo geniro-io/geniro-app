@@ -40,10 +40,12 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import {
   createDaemonApis,
   daemonErrorCode,
+  daemonErrorStatus,
   describeDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { failureCause } from '../strip-failure';
 import {
   type KnowledgeDeleteRefusal,
   KnowledgeDocHead,
@@ -115,6 +117,24 @@ const alreadyDeleted = (title: string): string =>
 
 function isNotFound(err: unknown): boolean {
   return daemonErrorCode(err) === 'KNOWLEDGE_NOT_FOUND';
+}
+
+/** A paired device's gateway answers 502–504 in plain text when it cannot reach the daemon. */
+function connectionWasLost(err: unknown): boolean {
+  const status = daemonErrorStatus(err);
+  return (
+    failureCause(err).kind === 'unreachable' ||
+    (status !== null &&
+      status >= 502 &&
+      status <= 504 &&
+      daemonErrorCode(err) === null)
+  );
+}
+
+interface PaneError {
+  message: string;
+  /** Said only that the daemon could not be reached, so reaching it again takes it away. */
+  lost: boolean;
 }
 
 type Mode = 'read' | 'edit' | 'new';
@@ -211,7 +231,8 @@ export function Knowledge({
   const [stale, setStale] = useState(false);
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PaneError | null>(null);
+  const [revisit, setRevisit] = useState(0);
   const [info, setInfo] = useState<string | null>(null);
   const [agentsOff, setAgentsOff] = useState(false);
   const [listForced, setListForced] = useState(false);
@@ -223,8 +244,17 @@ export function Knowledge({
   const deleted = useRef(new Map<string, string>());
   const threadTitle = useProposalThread(apis, revision?.source.runId ?? null);
 
+  const say = useLatestCallback((message: string) => {
+    setError({ message, lost: false });
+  }, []);
   const fail = useLatestCallback((err: unknown) => {
-    setError(describeDaemonError(err));
+    setError({
+      message: describeDaemonError(err),
+      lost: connectionWasLost(err),
+    });
+  }, []);
+  const dropLost = useLatestCallback(() => {
+    setError((held) => (held?.lost ? null : held));
   }, []);
   const clearReveal = useLatestCallback(() => setRevealId(null), []);
   const dismissNotice = inApp.dismiss;
@@ -257,6 +287,7 @@ export function Knowledge({
         adoptRead(read);
         setRevisions(listed.revisions);
         setRevision(proposal);
+        dropLost();
         return { read, proposal };
       } catch (err: unknown) {
         if (mine !== generation.current) {
@@ -265,7 +296,7 @@ export function Knowledge({
         throw err;
       }
     },
-    [apis, adoptRead],
+    [apis, adoptRead, dropLost],
   );
 
   const closeDocument = useLatestCallback(() => {
@@ -370,13 +401,13 @@ export function Knowledge({
         if (isNotFound(err) && document?.id === id) {
           documentGone(document);
         } else if (isNotFound(err)) {
-          setError('This document no longer exists.');
+          say('This document no longer exists.');
         } else {
           fail(err);
         }
       }
     },
-    [loadDocument, fail, documentGone],
+    [loadDocument, say, fail, documentGone],
   );
 
   const hasUnsavedEdits = (): boolean =>
@@ -491,6 +522,34 @@ export function Knowledge({
       }
     });
   }, [client, document, mode, openDocument, documentGone, reread]);
+
+  /**
+   * The daemon can be reached again: drop what said it could not, and read what
+   * may have changed meanwhile. A form keeps the revision it was opened on.
+   */
+  const recover = useLatestCallback(() => {
+    dropLost();
+    setRevisit((count) => count + 1);
+    if (moveState.get()?.phase === 'failed') {
+      recheck.set(recheck.get() + 1);
+    }
+    const target = wanted.current;
+    if (target !== null && target !== document?.id) {
+      void openDocument(target);
+    } else if (target !== null && mode === 'read') {
+      void reread(target);
+    }
+  }, [dropLost, document, mode, openDocument, reread]);
+
+  useEffect(() => client?.onReconnect(recover), [client, recover]);
+
+  const heldApis = useRef(apis);
+  useEffect(() => {
+    if (heldApis.current !== apis) {
+      heldApis.current = apis;
+      recover();
+    }
+  }, [apis, recover]);
 
   const startNew = (): void => {
     const next = {
@@ -819,7 +878,7 @@ export function Knowledge({
     const reference = referenceOf(handle);
     void writeClipboard(reference).then(
       () => done('Reference copied', reference, <Copy />),
-      () => setError('The reference could not be copied.'),
+      () => say('The reference could not be copied.'),
     );
   };
 
@@ -930,7 +989,7 @@ export function Knowledge({
     error === null ? null : (
       <ErrorBanner
         className="mx-[24px] mt-[16px] mb-[8px] flex-none max-sm:mx-[14px]"
-        message={error}
+        message={error.message}
         onDismiss={() => setError(null)}
       />
     );
@@ -1049,6 +1108,7 @@ export function Knowledge({
               onApprove={() => decide('approve')}
               onReject={() => decide('reject')}
               onRestoreRevision={restoreRevision}
+              revisit={revisit}
             />
           </div>
         </div>

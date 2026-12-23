@@ -74,6 +74,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     },
     tasks: {
       listTasks: mocks.listTasks,
+      readTaskWorkplace: async () => ({ cutsWorktrees: true }),
       moveTaskStatus: mocks.moveTaskStatus,
       createTask: mocks.createTask,
       deleteTask: mocks.deleteTask,
@@ -1426,6 +1427,73 @@ describe('the column surface', () => {
     expect(
       el.querySelector('[data-slot="error-banner-detail"]')?.textContent,
     ).toBe('~/overlays/dev/p1.overlay.yaml\nYAML parse error: x');
+  });
+
+  const alertsIn = (el: HTMLElement): string[] =>
+    [...el.querySelectorAll('[role="alert"]')].map(
+      (node) => node.textContent ?? '',
+    );
+
+  const sheet = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="side-sheet"]')!;
+
+  const refusedRuns = (): void => {
+    window.geniro.startTaskRun = vi.fn(() =>
+      Promise.resolve({ ok: false as const, error: 'the folder is gone' }),
+    );
+  };
+
+  const closeSheet = async (el: HTMLElement): Promise<void> => {
+    await act(async () => {
+      sheet(el)
+        .querySelector<HTMLButtonElement>('[aria-label="Close"]')!
+        .click();
+    });
+  };
+
+  it('shows a refused Run on the open card, and on the board once the card closes', async () => {
+    refusedRuns();
+    const el = await board();
+    await openDetail(el);
+    await runTask(el);
+
+    expect(alertsIn(sheet(el))).toEqual(['the folder is gone']);
+    expect(alertsIn(el)).toEqual(['the folder is gone']);
+
+    await closeSheet(el);
+    expect(el.querySelector('[data-slot="side-sheet"]')).toBeNull();
+    expect(alertsIn(el)).toEqual(['the folder is gone']);
+  });
+
+  it('keeps another card’s refusal on the board, not on the card that is open', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card(),
+      card({ id: 't2', title: 'Another card' }),
+    ]);
+    refusedRuns();
+    const el = await board();
+    await openDetail(el);
+    await runTask(el);
+    await closeSheet(el);
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-task-id="t2"]')!.click();
+    });
+
+    expect(alertsIn(sheet(el))).toEqual([]);
+    expect(alertsIn(el)).toEqual(['the folder is gone']);
+  });
+
+  it('drops the card’s last refusal as Run is pressed again', async () => {
+    refusedRuns();
+    const el = await board();
+    await openDetail(el);
+    await runTask(el);
+    window.geniro.startTaskRun = vi.fn(() => new Promise<never>(() => {}));
+
+    await runTask(el);
+
+    expect(alertsIn(el)).toEqual([]);
   });
 
   it('keeps a refused Run on its own project’s board, not on another project’s', async () => {

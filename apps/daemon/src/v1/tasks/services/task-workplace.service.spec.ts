@@ -26,6 +26,7 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { RunDao } from '../../agents/dao/run.dao';
+import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Item } from '../../runs/entity/item.entity';
@@ -148,6 +149,35 @@ describe('TaskWorkplaceService', () => {
     expect(await service.read(card.id)).toMatchObject({ place: 'worktree' });
   });
 
+  it('works in a folder in no repository itself with the option on, a worktree left standing or not, and names who is there', async () => {
+    const plain = join(root, 'plain');
+    mkdirSync(plain);
+    const chat = await thread({ cwd: plain, title: 'Chat' });
+    await thread({ cwd: join(root, 'plain-other') });
+    const card = await cardIn({ folder: plain });
+
+    const inFolder = {
+      place: 'checkout',
+      folder: plain,
+      repository: false,
+      cutsWorktrees: false,
+      branch: null,
+      workingThreads: [{ runId: chat, title: 'Chat' }],
+    };
+    expect(await service.read(card.id)).toMatchObject(inFolder);
+    mkdirSync(join(worktrees, card.id));
+    expect(await service.read(card.id)).toMatchObject(inFolder);
+  });
+
+  it('leaves a missing folder to the worktree it cannot be cut from', async () => {
+    const card = await cardIn();
+    const gone = await checkoutStateOf(join(root, 'gone'));
+
+    expect(service.usesCheckout(card, { createWorktree: true }, gone)).toBe(
+      false,
+    );
+  });
+
   it('answers the attached thread for a card linked to one', async () => {
     const runId = await thread({ cwd: repo, status: 'completed' });
     const card = await cardIn(
@@ -186,6 +216,31 @@ describe('TaskWorkplaceService', () => {
     expect(place.workingThreads.map(({ runId }) => runId).sort()).toEqual(
       [chat, waiting].sort(),
     );
+  });
+
+  it.each<[string, boolean]>([
+    ['a worktree', true],
+    ['the checkout', false],
+  ])(
+    'refuses a card that works in %s of a folder that is gone',
+    async (_, createWorktree) => {
+      const gone = join(root, 'gone');
+      const card = await cardIn({ createWorktree }, { folder: gone });
+
+      await expect(service.read(card.id)).rejects.toMatchObject({
+        errorCode: 'INVALID_TASK_FOLDER',
+      });
+    },
+  );
+
+  it('answers an attached card whose folder is gone, as its thread does not use it', async () => {
+    const runId = await thread({ cwd: repo, status: 'completed' });
+    const card = await cardIn(
+      {},
+      { folder: join(root, 'gone'), runId, runAttachedAt: new Date() },
+    );
+
+    expect(await service.read(card.id)).toMatchObject({ place: 'thread' });
   });
 
   it('refuses an unknown card', async () => {

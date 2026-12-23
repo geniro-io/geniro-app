@@ -192,6 +192,39 @@ describe('ComposerPanel rows on hover', () => {
     expect(openRows(el)).toEqual(['approval']);
   });
 
+  it('keeps a clicked submenu when a resize carries the panel from under the mouse', () => {
+    vi.useFakeTimers();
+    submenuBox();
+    const el = renderPanel();
+    const approval = rowOf(el, 'approval');
+    const at = { x: 250, y: 100 };
+
+    enter(approval, at);
+    pointer('mousemove', approval, at);
+    act(() => {
+      approval.dispatchEvent(
+        new MouseEvent('mousedown', {
+          bubbles: true,
+          clientX: at.x,
+          clientY: at.y,
+        }),
+      );
+      approval.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    pointer('mouseout', approval, at, { related: document.body });
+    act(() => {
+      vi.advanceTimersByTime(POINTER_GRACE_MS * 2);
+    });
+    expect(openRows(el)).toEqual(['approval']);
+    expect(submenuShown(el)).toBe(true);
+
+    pointer('mousemove', document.body, { x: 20, y: 400 });
+    act(() => {
+      vi.advanceTimersByTime(POINTER_GRACE_MS);
+    });
+    expect(openRows(el)).toEqual([]);
+  });
+
   it('a touch pointer opens nothing on enter, and a tap opens the row', () => {
     const el = renderPanel();
     const effort = rowOf(el, 'effort');

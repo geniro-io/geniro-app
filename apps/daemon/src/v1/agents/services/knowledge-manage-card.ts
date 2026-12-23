@@ -54,8 +54,8 @@ const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
   archive: 'Archive',
   restore: 'Restore',
   delete: 'Delete for good',
-  index: 'Put in every chat',
-  search_only: 'Keep to search only',
+  index: 'List in every new chat',
+  search_only: 'Stop listing',
   restore_version: 'Bring back this version',
 };
 
@@ -367,7 +367,7 @@ export class KnowledgeManageCard
         add({
           kind: 'affected',
           label: 'Agents stop reading it',
-          detail: '— out of search and every new chat’s index',
+          detail: '— out of search and every new chat’s list',
         });
         add({
           kind: 'kept',
@@ -419,10 +419,10 @@ export class KnowledgeManageCard
         break;
       }
       case 'index':
-        summary = `Put ${name} in every new chat of ${where}`;
+        summary = `List ${name} in every new chat of ${where}`;
         add({
           kind: 'affected',
-          label: 'Listed in every new chat’s index',
+          label: 'Listed in every new chat',
           detail: '— its text counts as your own instructions',
         });
         if (heads.some((head) => head.approvedAt === null)) {
@@ -447,11 +447,11 @@ export class KnowledgeManageCard
         break;
       }
       case 'search_only':
-        summary = `Keep ${name} to search only`;
+        summary = `Stop listing ${name} in new chats`;
         add({
           kind: 'affected',
-          label: 'Left out of new chats’ index',
-          detail: '— agents still find it by search',
+          label: 'Not listed in new chats',
+          detail: '— agents still find it by searching',
         });
         break;
     }
@@ -488,8 +488,10 @@ async function changeOf(
     becomes,
     tag: args.action === 'delete' ? 'removed' : 'changed',
   });
-  const indexState =
-    head.approvedAt === null ? 'search only' : 'in every new chat';
+  const listing =
+    head.approvedAt === null
+      ? 'not listed in new chats'
+      : 'listed in every new chat';
   switch (args.action) {
     case 'move':
     case 'rename':
@@ -504,9 +506,12 @@ async function changeOf(
     case 'delete':
       return row(`${head.status} in ${place}`, 'deleted for good');
     case 'index':
-      return row(`${indexState} · ${place}`, `in every new chat · ${place}`);
+      return row(
+        `${listing} · ${place}`,
+        `listed in every new chat · ${place}`,
+      );
     case 'search_only':
-      return row(`${indexState} · ${place}`, `search only · ${place}`);
+      return row(`${listing} · ${place}`, `not listed in new chats · ${place}`);
     case 'restore_version':
       return row(
         `rev ${head.rev} in ${place}`,
@@ -664,7 +669,7 @@ async function outcomeOf(
           );
           continue;
         }
-        const now = `${head.handle} in ${await where(head.place)}, rev ${head.rev}, ${head.status}${head.approvedAt === null ? ', search only' : ''}`;
+        const now = `${head.handle} in ${await where(head.place)}, rev ${head.rev}, ${head.status}${head.approvedAt === null ? ', not listed in new chats' : ''}`;
         lines.push(
           step.action === 'move' || step.action === 'rename'
             ? `- ${fromHandle} in ${await where(from)} → ${now}.`

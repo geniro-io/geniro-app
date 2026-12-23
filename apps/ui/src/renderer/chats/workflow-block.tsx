@@ -1,4 +1,4 @@
-import { Circle, Waypoints } from 'lucide-react';
+import { Circle, Waypoints, Workflow as WorkflowIcon } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { PanelActionRow } from '../components/panel-link-row';
@@ -17,7 +17,12 @@ import {
   REVEALABLE_CARD_CLASS,
 } from './block-shell';
 import { formatElapsed, RunSettledContext } from './live-row';
-import { SHELF_COUNTER_CLASS } from './shelf-chip';
+import {
+  SHELF_COMPACT_ONLY_CLASS,
+  SHELF_COUNTER_CLASS,
+  SHELF_LABEL_CLASS,
+  SHELF_WIDE_ONLY_CLASS,
+} from './shelf-chip';
 import { useThreadOverride } from './thread-ui-memory';
 import { workflowCardStatus, type WorkflowEntry } from './transcript-groups';
 import { WorkFoldCard } from './work-fold-card';
@@ -424,9 +429,12 @@ function WorkflowMark({ status }: { status: BlockStatus }): React.JSX.Element {
 export function WorkflowChip({
   entry,
   onReveal,
+  folded = false,
 }: {
   entry: WorkflowEntry;
   onReveal: (workflowId: string) => void;
+  /** The folded shelf leaves it to the "All N" chip beside it. */
+  folded?: boolean;
 }): React.JSX.Element {
   const runSettledAt = useContext(RunSettledContext);
   const status = workflowShellStatus(entry, runSettledAt);
@@ -436,15 +444,34 @@ export function WorkflowChip({
     <button
       type="button"
       data-slot="workflow-chip"
+      data-shelf-stand-in={folded ? 'all-workflows' : undefined}
       data-workflow={entry.id}
       title={facts === '' ? heading : `${heading} · ${facts}`}
       aria-label={`Show the workflow ${heading} in the transcript`}
       onClick={() => onReveal(entry.id)}
-      className={cn(SHELF_COUNTER_CLASS, 'max-w-96')}>
-      <WorkflowMark status={status} />
-      <span className="min-w-0 truncate font-medium">{heading}</span>
+      className={cn(
+        SHELF_COUNTER_CLASS,
+        'max-w-96',
+        folded && SHELF_WIDE_ONLY_CLASS,
+      )}>
+      <span className={cn('contents', SHELF_WIDE_ONLY_CLASS)}>
+        <WorkflowMark status={status} />
+      </span>
+      {/* Folded, the mark's spinner would read as a busy button. */}
+      <WorkflowIcon
+        aria-hidden="true"
+        data-slot="workflow-glyph"
+        className={cn('size-3.5 shrink-0', SHELF_COMPACT_ONLY_CLASS)}
+      />
+      <span className={cn('min-w-0 truncate font-medium', SHELF_LABEL_CLASS)}>
+        {heading}
+      </span>
       {facts === '' ? null : (
-        <span className="shrink-0 text-muted-foreground tabular-nums">
+        <span
+          className={cn(
+            'shrink-0 text-muted-foreground tabular-nums',
+            SHELF_LABEL_CLASS,
+          )}>
           {facts}
         </span>
       )}

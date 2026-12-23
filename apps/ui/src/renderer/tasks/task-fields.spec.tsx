@@ -577,6 +577,18 @@ describe('the Worktree row', () => {
     },
   );
 
+  it('offers no choice for a folder no worktree can be cut from, and says why', () => {
+    renderRunConfig({
+      value: aTask({ createWorktree: true }),
+      context: { ...inProject(true), cutsWorktrees: false },
+    });
+
+    expect(trigger()).toBeNull();
+    expect(document.body.textContent).toContain(
+      'None: the folder is not a git repository',
+    );
+  });
+
   it.each<[string, boolean | null]>([
     ['Project default', null],
     ['Create', true],

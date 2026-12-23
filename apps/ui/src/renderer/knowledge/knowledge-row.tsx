@@ -55,8 +55,8 @@ function readText(document: KnowledgeHead, now?: number): string {
     return 'Not in use yet';
   }
   return document.lastReadAt === null
-    ? 'Never read'
-    : `Read ${timeAgo(document.lastReadAt, now)}`;
+    ? 'Never read by agents'
+    : `Read by agents ${timeAgo(document.lastReadAt, now)}`;
 }
 
 /** One document in the list: its name, when an agent wants it and whether agents read it. */
@@ -122,20 +122,21 @@ export function KnowledgeRow({
         )}>
         <Highlighted text={document.whenToRead} query={query} />
       </span>
+      {placeName === undefined ? null : (
+        <Row
+          data-slot="knowledge-row-place"
+          className="mt-[3px] text-[11.5px] leading-[1.4] whitespace-nowrap text-hint max-sm:text-[12.5px]">
+          <KnowledgePlaceMark
+            placeKey={document.place}
+            place={place}
+            name={placeName}
+            className="shrink"
+          />
+        </Row>
+      )}
       <Row
         gap={1.5}
         className="mt-[3px] text-[11.5px] leading-[1.4] whitespace-nowrap text-hint max-sm:text-[12.5px]">
-        {placeName === undefined ? null : (
-          <>
-            <KnowledgePlaceMark
-              placeKey={document.place}
-              place={place}
-              name={placeName}
-              className="shrink"
-            />
-            <span aria-hidden="true">·</span>
-          </>
-        )}
         <span className="type-figures shrink-0">{readText(document, now)}</span>
         {listed ? (
           <>

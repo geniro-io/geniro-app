@@ -36,7 +36,7 @@ export const startTaskRunSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      "The branch the card's worktree has checked out; absent when the card's folder is in no git repository and the run works in that folder directly",
+      "The branch the card's worktree has checked out; absent when the run works in the card's folder itself, or continues an attached thread",
     ),
   checkout: z
     .boolean()

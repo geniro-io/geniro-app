@@ -12,7 +12,7 @@ import {
   type NoticeInput,
   useNotice,
 } from './action-notice';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -67,7 +67,7 @@ describe('ActionNotice', () => {
       .querySelector('button[aria-label="Dismiss"]')!
       .className.split(/\s+/);
     expect(names).toEqual(
-      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+      expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
     );
   });
 
@@ -268,5 +268,15 @@ describe('NoticeHost', () => {
     show({ id: 'b', title: 'Second notice' });
 
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps a notice with a long line within the screen, so its cross stays on it', () => {
+    renderHosted();
+    show({ detail: 'read the knowledge document '.repeat(8) });
+
+    const holder = noticeOf().parentElement!;
+    expect(holder.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['min-w-0', 'max-w-[calc(100%-16px)]']),
+    );
   });
 });

@@ -45,6 +45,30 @@ export const pointOf = (
   y: event.clientY,
 });
 
+const samePoint = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y;
+
+/** Where the mouse last moved or pressed; a wheel forgets it. */
+let restingAt: Point | null = null;
+
+if (typeof document !== 'undefined') {
+  const rest = (event: MouseEvent): void => {
+    restingAt = pointOf(event);
+  };
+  document.addEventListener('mousemove', rest, true);
+  document.addEventListener('mousedown', rest, true);
+  document.addEventListener(
+    'wheel',
+    () => {
+      restingAt = null;
+    },
+    { capture: true, passive: true },
+  );
+}
+
+/** A boundary event here came from the layout moving, not from the mouse. */
+const mouseIsResting = (point: Point): boolean =>
+  restingAt !== null && samePoint(restingAt, point);
+
 function within(box: DOMRect, point: Point): boolean {
   return (
     point.x >= box.left &&
@@ -174,6 +198,7 @@ export interface RowHoverGrace {
   /** The pointer entered row `key`: `activate` runs now, or once the open row's grace lapses if the pointer is still on its way to that panel. */
   enterRow: (
     point: Point,
+    row: Element,
     key: string,
     openKey: string | null,
     activate: () => void,
@@ -181,6 +206,7 @@ export interface RowHoverGrace {
   /** The pointer left row `key`: only the open row starts the grace, with its panel. */
   leaveRow: (
     exit: PointerExit,
+    row: Element,
     key: string,
     openKey: string | null,
     panel: Element | null,
@@ -189,22 +215,72 @@ export interface RowHoverGrace {
   stop: () => void;
 }
 
+/** What a list's rows did under a resting mouse, settled once it moves. */
+interface Held {
+  from: Point;
+  enter: { row: Element; key: string; run: () => void } | null;
+  leave: { row: Element; panel: Element | null; run: () => void } | null;
+}
+
 /**
  * The hover rule of a list whose rows open a second level beside them: a row
  * entered on the way to the open level waits until that way is left, and only
- * the open row's own leave starts the grace.
+ * the open row's own leave starts the grace. A window resize or a column
+ * opening can carry rows out from under a mouse that has not moved; the open
+ * level then stays until the mouse does.
  */
 export function useRowHoverGrace(): RowHoverGrace {
   const grace = usePointerGrace();
   const parked = useRef<{ key: string; activate: () => void } | null>(null);
+  const held = useRef<Held | null>(null);
+
+  const settle = useLatestCallback((event: MouseEvent): void => {
+    const current = held.current;
+    if (current === null || samePoint(current.from, pointOf(event))) {
+      return;
+    }
+    const over = event.target as Node;
+    release();
+    if (current.enter?.row.contains(over)) {
+      current.enter.run();
+    } else if (
+      current.leave !== null &&
+      !current.leave.row.contains(over) &&
+      current.leave.panel?.contains(over) !== true
+    ) {
+      current.leave.run();
+    }
+  }, []);
+
+  const release = useLatestCallback((): void => {
+    held.current = null;
+    document.removeEventListener('mousemove', settle, true);
+  }, [settle]);
+
+  const hold = useLatestCallback(
+    (from: Point, part: Partial<Held>): void => {
+      if (held.current === null) {
+        held.current = { from, enter: null, leave: null };
+        document.addEventListener('mousemove', settle, true);
+      }
+      Object.assign(held.current, part);
+    },
+    [settle],
+  );
 
   const enterRow = useLatestCallback(
     (
       point: Point,
+      row: Element,
       key: string,
       openKey: string | null,
       activate: () => void,
     ): void => {
+      if (openKey !== null && key !== openKey && mouseIsResting(point)) {
+        hold(point, { enter: { row, key, run: activate } });
+        return;
+      }
+      release();
       if (key !== openKey && grace.covers(point)) {
         parked.current = { key, activate };
         return;
@@ -213,12 +289,13 @@ export function useRowHoverGrace(): RowHoverGrace {
       grace.stop();
       activate();
     },
-    [grace],
+    [grace, hold, release],
   );
 
   const leaveRow = useLatestCallback(
     (
       exit: PointerExit,
+      row: Element,
       key: string,
       openKey: string | null,
       panel: Element | null,
@@ -228,24 +305,42 @@ export function useRowHoverGrace(): RowHoverGrace {
         if (parked.current?.key === key) {
           parked.current = null;
         }
+        if (held.current?.enter?.key === key) {
+          held.current.enter = null;
+        }
         return;
       }
-      parked.current = null;
-      grace.start(exit, panel, () => {
-        const next = parked.current;
+      const start = (): void => {
         parked.current = null;
-        if (next === null) {
-          onLapse();
-        } else {
-          next.activate();
-        }
-      });
+        grace.start(exit, panel, () => {
+          const next = parked.current;
+          parked.current = null;
+          if (next === null) {
+            onLapse();
+          } else {
+            next.activate();
+          }
+        });
+      };
+      if (mouseIsResting(pointOf(exit))) {
+        hold(pointOf(exit), { leave: { row, panel, run: start } });
+        return;
+      }
+      release();
+      start();
     },
-    [grace],
+    [grace, hold, release],
   );
 
+  const stop = useLatestCallback((): void => {
+    release();
+    grace.stop();
+  }, [grace, release]);
+
+  useEffect(() => release, [release]);
+
   return useMemo(
-    () => ({ enterRow, leaveRow, stop: grace.stop }),
-    [enterRow, leaveRow, grace.stop],
+    () => ({ enterRow, leaveRow, stop }),
+    [enterRow, leaveRow, stop],
   );
 }

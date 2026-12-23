@@ -7,11 +7,15 @@ import { NotFoundException } from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunLiveWork } from '../../agents/services/run-live-work.service';
-import { checkoutStateOf } from '../../agents/utils/repository-root';
+import {
+  type CheckoutState,
+  checkoutStateOf,
+} from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskDao } from '../dao/task.dao';
 import type { TaskWorkplaceWire, WorkingThread } from '../tasks.types';
 import { isRunAttached } from '../utils/run-attached';
+import { resolveTaskFolder } from '../utils/task-folder';
 import { taskWorktreesRoot } from '../utils/task-worktree';
 
 /** Where a card's run works: a worktree of its own, or the checkout its folder already is. */
@@ -32,16 +36,19 @@ export class TaskWorkplaceService {
   }
 
   /**
-   * Whether the card's next run works in the folder's checkout. A card whose
-   * worktree still stands keeps it whatever the option says: its work is there.
+   * Whether the card's next run works in `checkout`, its folder's own. A folder
+   * in no repository always does, whatever the option says: no worktree can be
+   * cut from it. Elsewhere a card whose worktree still stands keeps it.
    */
   usesCheckout(
     task: { id: string; createWorktree: boolean | null },
     project: { createWorktree: boolean },
+    checkout: Pick<CheckoutState, 'cutsWorktrees'>,
   ): boolean {
     return (
-      !(task.createWorktree ?? project.createWorktree) &&
-      !existsSync(join(this.worktreesRoot, task.id))
+      !checkout.cutsWorktrees ||
+      (!(task.createWorktree ?? project.createWorktree) &&
+        !existsSync(join(this.worktreesRoot, task.id)))
     );
   }
 
@@ -82,7 +89,8 @@ export class TaskWorkplaceService {
       );
     }
     const folder = task.folder ?? project.folder;
-    const { root, ...state } = await checkoutStateOf(folder);
+    const checkout = await checkoutStateOf(folder);
+    const { root, ...state } = checkout;
     const run =
       task.runId === null || task.runAttachedAt === null
         ? null
@@ -90,7 +98,8 @@ export class TaskWorkplaceService {
     if (run !== null && isRunAttached(task, run.archivedAt !== null)) {
       return { place: 'thread', folder, ...state, workingThreads: [] };
     }
-    if (!this.usesCheckout(task, project)) {
+    resolveTaskFolder(folder);
+    if (!this.usesCheckout(task, project, checkout)) {
       return { place: 'worktree', folder, ...state, workingThreads: [] };
     }
     return {

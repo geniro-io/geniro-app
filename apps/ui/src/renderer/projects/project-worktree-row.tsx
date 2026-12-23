@@ -29,7 +29,7 @@ export function ProjectWorktreeRow({
       </PropertyGroup>
       <p className="m-0 text-[12px] text-muted-foreground">
         {on
-          ? 'Each agent works on a branch and in a folder of its own.'
+          ? 'Each agent works on a branch and in a folder of its own. In a folder that is not a git repository they work in the folder itself, and autopilot starts one task at a time.'
           : 'Agents work straight in the project folder, on the branch checked out there. Autopilot starts one task at a time, once no thread works in the folder and it has no uncommitted changes.'}
       </p>
     </div>

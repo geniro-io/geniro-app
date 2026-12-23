@@ -54,6 +54,8 @@ interface Run {
   kind: RunKind;
   controller: AbortController;
   done: Promise<void>;
+  /** The model is whole and taking over: there is nothing left to stop. */
+  arrived: boolean;
 }
 
 /**
@@ -222,14 +224,18 @@ export class SpeechModelService {
         this.run = null;
       }
     });
-    this.run = { kind, controller, done };
+    this.run = { kind, controller, done, arrived: false };
   }
 
   private async stopRun(reason: string): Promise<void> {
     if (this.run === null) {
       return;
     }
-    const { kind, controller, done } = this.run;
+    const { kind, controller, done, arrived } = this.run;
+    if (arrived) {
+      await done;
+      return;
+    }
     controller.abort(reason);
     await done;
     if (reason === DISCARD_PARTIALS) {
@@ -281,6 +287,9 @@ export class SpeechModelService {
     }
     if (signal.aborted) {
       return;
+    }
+    if (this.run !== null) {
+      this.run.arrived = true;
     }
     await this.read();
     await this.deps.pushConfig();

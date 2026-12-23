@@ -345,6 +345,27 @@ describe('SpeechModelService', () => {
       expect(readdirSync(modelsDir())).toEqual([OLD]);
     });
 
+    it('Cancel pressed as the new one takes over leaves a model to dictate with', async () => {
+      let pressed: Promise<unknown> | null = null;
+      const service: SpeechModelService = new SpeechModelService({
+        ...depsOf(),
+        broadcast: ({ update }) => {
+          if (update === null) {
+            pressed ??= service.cancel();
+          }
+        },
+      });
+      await service.start();
+      await service.update();
+      await service.settled();
+      await pressed;
+      await service.settled();
+
+      expect(pressed).not.toBeNull();
+      expect(service.modelDir()).toBe(join(modelsDir(), PINNED));
+      expect(readdirSync(modelsDir())).toEqual([PINNED]);
+    });
+
     it('goes on at the next launch with an update the app was quit under, and only with that one', async () => {
       hanging();
       const quit = build();

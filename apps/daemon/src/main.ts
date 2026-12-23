@@ -20,6 +20,7 @@ import { safeEqual } from './auth/safe-equal';
 import mikroOrmConfig from './db/mikro-orm.config';
 import { SqlEntityManagerModule } from './db/sql-entity-manager.module';
 import { environment } from './environments';
+import { reportBootStep } from './utils/boot-progress';
 import { guardOutputStreams, installCrashGuards } from './utils/crash-guards';
 import { type DaemonInfo, stampEntry } from './utils/handshake';
 import {
@@ -297,6 +298,7 @@ bootstrapper.addExtension(
       },
     },
     async (app: INestApplication) => {
+      reportBootStep('modules');
       // FIRST, ahead of every other reconcile: a previous launch's SIGKILL
       // leaves detached agent groups reparented to launchd, still holding the
       // session files the reconciles below are about to reason over. Kill them
@@ -308,11 +310,13 @@ bootstrapper.addExtension(
       // before the sync can add the new name beside the old one. A failure
       // exits with MIGRATION_FAILED_EXIT_CODE (the catch below).
       await app.get(MigrationRunnerService).run();
+      reportBootStep('migrations');
 
       // Then the additive sync from the entities. `safe: true` never emits
       // destructive DDL, so a removed or renamed column keeps its data.
       const orm = app.get<MikroORM, SqliteMikroOrm>(MikroORM);
       await orm.schema.update({ safe: true });
+      reportBootStep('schema');
       // WAL, so a process READING the database cannot make this daemon's
       // writes fail. Under the default rollback journal a reader holds a lock
       // the writer's commit must wait out, and better-sqlite3 gives up after
@@ -342,6 +346,7 @@ bootstrapper.addExtension(
       // listen, because it holds the write lock for its whole length and the
       // daemon's own writes give up after better-sqlite3's 5 s busy timeout.
       await app.get(StorageService).compactIfScheduled();
+      reportBootStep('compaction');
 
       // The full-text indexes (`db/chat-text-index.ddl.ts`,
       // `db/memory-text-index.ddl.ts`, `db/knowledge-text-index.ddl.ts`): AFTER
@@ -352,6 +357,7 @@ bootstrapper.addExtension(
       await app.get(ChatTextIndexService).ensure();
       await app.get(MemoryTextIndexService).ensure();
       await app.get(KnowledgeTextIndexService).ensure();
+      reportBootStep('text-indexes');
 
       // This profile's identity, AFTER the schema sync (it reads and stamps
       // `runs.profile_id`) and BEFORE the reconciles, which act only on the
@@ -380,6 +386,7 @@ bootstrapper.addExtension(
         logError: (message) => new Logger('TaskSettleService').error(message),
         unattended: !environment.standMode,
       });
+      reportBootStep('interrupted-runs');
 
       // After those closes, whose rows end the turns, and before any turn of
       // this launch, which drops what its conversation still had outstanding.
@@ -424,6 +431,7 @@ bootstrapper.addExtension(
       // version for good. The ledger's bus subscriptions start in
       // `onModuleInit`, inside listen, so they never race this.
       await app.get(TeamLedgerService).sweep();
+      reportBootStep('team-ledger');
 
       // Resolved here, STARTED from `onListening` — see that comment. This is
       // the only line of it that may run before the server is up, and it only
@@ -502,6 +510,7 @@ acquireInstanceLock(join(environment.userDataDir, DAEMON_LOCK_FILE_NAME))
       new Logger('ChildJournal'),
     );
 
+    reportBootStep('locked');
     await bootstrapper.init();
   })
   .catch((err: unknown) => {

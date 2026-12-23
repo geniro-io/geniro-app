@@ -16,6 +16,7 @@ import {
 } from '../shared/contracts';
 import {
   consumeCrashMark,
+  DAEMON_BOOTING_PREFIX,
   DAEMON_COMPACTION_MARK_NAME,
   DAEMON_CRASH_MARK_NAME,
   DAEMON_EXIT_NOTE_NAME,
@@ -1173,9 +1174,13 @@ export class DaemonSupervisor {
       pending = lines.pop() ?? '';
       for (const line of lines) {
         const progress = parseMigratingLine(line.trimEnd());
-        if (progress !== null && this.child === child && this.handle === null) {
+        const moving =
+          progress !== null || line.startsWith(`${DAEMON_BOOTING_PREFIX} `);
+        if (moving && this.child === child && this.handle === null) {
           deadline = Math.max(deadline, Date.now() + this.startTimeoutMs);
-          this.noteMigration(progress);
+          if (progress !== null) {
+            this.noteMigration(progress);
+          }
         }
       }
     });

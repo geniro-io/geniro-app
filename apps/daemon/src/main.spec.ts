@@ -49,6 +49,25 @@ describe('the pull-request re-scan stays OFF the boot path', () => {
   });
 });
 
+describe('the boot reports its steps', () => {
+  it('names a step around every long stage before the server listens', () => {
+    // Each line renews the desktop app's start deadline, so a stage that stops
+    // reporting is killed as dead while it is still working.
+    for (const step of [
+      'locked',
+      'modules',
+      'migrations',
+      'schema',
+      'compaction',
+      'text-indexes',
+      'interrupted-runs',
+      'team-ledger',
+    ]) {
+      expect(source).toContain(`reportBootStep('${step}');`);
+    }
+  });
+});
+
 describe('a crash leaves its mark', () => {
   it('hands the crash guards the writer of the crash mark', () => {
     // A crash exits by the same SIGTERM as the idle exit; without the mark the

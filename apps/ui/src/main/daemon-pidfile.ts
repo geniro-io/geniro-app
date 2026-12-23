@@ -285,6 +285,15 @@ export function readDaemonInfo(path: string): DaemonInfo | null {
 export const DAEMON_MIGRATING_PREFIX = 'GENIRO_DAEMON_MIGRATING';
 
 /**
+ * The daemon prints this as each boot step completes: a heartbeat of a start
+ * that is still moving.
+ *
+ * TWIN PARSER: the daemon's `BOOTING_LINE_PREFIX` in
+ * `apps/daemon/src/utils/boot-progress.ts`.
+ */
+export const DAEMON_BOOTING_PREFIX = 'GENIRO_DAEMON_BOOTING';
+
+/**
  * The daemon's exit code when a migration step failed.
  *
  * TWIN: the daemon's `MIGRATION_FAILED_EXIT_CODE`.

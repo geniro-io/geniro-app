@@ -9276,6 +9276,34 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     });
   });
 
+  it('takes an exact id, of a member here or gone, over another member’s display name', async () => {
+    const namedHelper = member('writer', { name: 'helper' });
+    const namedGhost = member('reviewer', { name: 'ghost' });
+    const calleesOf = new Map([['orch', [HELPER, namedHelper, namedGhost]]]);
+    const { broker } = harness({
+      calleesOf,
+      members: [HELPER, namedHelper, namedGhost, member('ghost')],
+      instantOutcome: warmLarge,
+    });
+    for (const agent of ['helper', 'writer', 'reviewer']) {
+      await broker.callAgent('run-1', 'orch', {
+        title: 'why',
+        agent,
+        message: 'm',
+      });
+    }
+    calleesOf.set('orch', [namedHelper, namedGhost]);
+
+    expect(broker.listThreads('run-1', 'orch', 'helper')).toMatchObject({
+      status: 'ok',
+      result: { threads: [{ agent: 'helper', thread: 'call-1' }] },
+    });
+    // Gone and never called: it has no conversation, and no namesake's is its.
+    expect(errorOf(broker.listThreads('run-1', 'orch', 'ghost'))).toContain(
+      'name one of: helper (writer), ghost (reviewer), Helper (helper)',
+    );
+  });
+
   it('refuses to continue a cold, over-half-full conversation, and lists it as refused', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);

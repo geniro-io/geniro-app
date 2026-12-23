@@ -2312,22 +2312,28 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const talkedTo = new Set(
       [...byConversation.values()].map((found) => found.calleeId),
     );
-    const left = (state.capability.members ?? []).filter(
+    const gone = (state.capability.members ?? []).filter(
       (member) =>
-        talkedTo.has(member.id) &&
+        member.id !== callerNodeOf(caller) &&
         !callees.some((callee) => callee.id === member.id),
     );
-    const only =
+    const left = gone.filter((member) => talkedTo.has(member.id));
+    const nameable = [...callees, ...left];
+    // An exact id, of a member here or gone, beats any display name.
+    const named =
       agent === undefined
         ? null
-        : (resolveCallee(callees, agent) ?? resolveCallee(left, agent));
+        : (gone.find((member) => member.id === agent.trim()) ??
+          resolveCallee(callees, agent) ??
+          resolveCallee(left, agent));
+    const only = named !== null && nameable.includes(named) ? named : null;
     if (agent !== undefined && only === null) {
-      const nameable = [...callees, ...left]
+      const names = nameable
         .map((member) => `${member.name} (${member.id})`)
         .join(', ');
       return {
         status: 'error',
-        error: `UNKNOWN_AGENT: '${agent}' names no member you can call or have a conversation with — name one of: ${nameable || 'none'}; or call list_agent_threads() for every conversation`,
+        error: `UNKNOWN_AGENT: '${agent}' names no member you can call or have a conversation with — name one of: ${names || 'none'}; or call list_agent_threads() for every conversation`,
       };
     }
     const threads = [...byConversation.values()]

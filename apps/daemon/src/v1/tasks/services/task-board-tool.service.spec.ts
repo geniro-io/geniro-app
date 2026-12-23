@@ -59,6 +59,7 @@ import {
   TASK_FILES_MAX,
   TASK_REPORT_MAX,
   type TaskChangedEvent,
+  type TaskStatus,
 } from '../tasks.types';
 import { MAX_REPORT_IMAGES } from '../utils/report-images';
 import { TaskAttachmentService } from './task-attachment.service';
@@ -279,10 +280,10 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   const UPDATE_USAGE =
     'INVALID_ARGS: call update_task({task: "<card key or id>", <only the fields to change>}) — task may be left out for the card this conversation works.';
 
-  const arm = async () => {
+  const arm = async (intake: TaskStatus = 'todo') => {
     const row = await projectDao.getById(project.id, em);
     row!.autopilotEnabled = true;
-    row!.autopilotIntakeStatus = 'todo';
+    row!.autopilotIntakeStatus = intake;
     await em.flush();
   };
 
@@ -944,16 +945,94 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     ]);
   });
 
-  it('keeps its own card out of the intake the autopilot hands out', async () => {
-    const task = await working();
+  it.each([
+    ['backlog', 'a disarmed board', null],
+    ['todo', 'a disarmed board', null],
+    ['backlog', 'a board armed on `todo`', 'todo'],
+    ['todo', 'a board armed on `backlog`', 'backlog'],
+  ] as const)(
+    'puts its own card back in `%s` on %s, with its report',
+    async (status, _board, armedOn) => {
+      const task = await working('run-1', 'ask');
+      if (armedOn !== null) {
+        await arm(armedOn);
+      }
 
-    const answer = await call('update_task', { status: 'todo' }, 'run-1');
+      const answer = await call(
+        'update_task',
+        { report: 'Put off until the API lands.', status },
+        'run-1',
+      );
 
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toContain(
-      'may only move to in_progress, in_review, done, failed',
-    );
-    expect((await fresh(task.id))?.status).toBe('in_progress');
+      expect(answer.isError).toBe(false);
+      expect(answer.text).toContain(`moved \`in_progress\` → \`${status}\``);
+      expect(answer.text).not.toContain('AUTOPILOT:');
+      expect(await fresh(task.id)).toMatchObject({
+        status,
+        report: 'Put off until the API lands.',
+        runId: 'run-1',
+        stoppedAt: null,
+      });
+    },
+  );
+
+  it.each([
+    ['backlog', 'todo', {}],
+    ['todo', 'backlog', {}],
+    ['todo', 'backlog', { task: 'GEN-1' }],
+  ] as const)(
+    'refuses its own card the `%s` an armed autopilot starts from, names `%s` instead, and saves nothing',
+    async (intake, quiet, named) => {
+      const task = await working('run-1', 'auto');
+      await arm(intake);
+
+      const answer = await call(
+        'update_task',
+        { ...named, title: 'renamed', report: 'Later.', status: intake },
+        'run-1',
+      );
+
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain('autopilot is ARMED');
+      expect(answer.text).toContain('would start this card again');
+      expect(answer.text).toContain(`Move it to \`${quiet}\` instead`);
+      expect(await fresh(task.id)).toMatchObject({
+        status: 'in_progress',
+        title: 'ship it',
+        report: null,
+      });
+    },
+  );
+
+  it.each([
+    ['its failure breaker', { autopilotFailureStreak: 99 }],
+    [
+      'a usage limit',
+      { autopilotLimitUntil: new Date(Date.now() + 3_600_000) },
+    ],
+  ])(
+    'refuses its own card the armed intake while %s only pauses the autopilot',
+    async (_case, pause) => {
+      const task = await working('run-1', 'auto');
+      await arm('backlog');
+      Object.assign((await projectDao.getById(project.id, em))!, pause);
+      await em.flush();
+
+      const answer = await call('update_task', { status: 'backlog' }, 'run-1');
+
+      expect(answer.isError).toBe(true);
+      expect((await fresh(task.id))?.status).toBe('in_progress');
+    },
+  );
+
+  it('still finishes its own card in `in_review` when that is the armed intake — a finished card is left alone there', async () => {
+    const task = await working('run-1', 'auto');
+    await arm('in_review');
+
+    const answer = await call('update_task', { status: 'in_review' }, 'run-1');
+
+    expect(answer.isError).toBe(false);
+    expect((await fresh(task.id))?.status).toBe('in_review');
   });
 
   it('lets a run in `ask` finish its OWN card while that card sits in an armed intake', async () => {
@@ -1022,20 +1101,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       status: 'in_review',
       report: 'Done.',
     });
-  });
-
-  it('keeps its own card out of the intake when it names the card by key, too', async () => {
-    const task = await working();
-
-    const answer = await call(
-      'update_task',
-      { task: 'GEN-1', status: 'todo' },
-      'run-1',
-    );
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toContain('may only move to in_progress');
-    expect((await fresh(task.id))?.status).toBe('in_progress');
   });
 
   it('copies referenced screenshots onto the card and points the report at the copies', async () => {

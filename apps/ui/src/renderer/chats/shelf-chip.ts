@@ -15,11 +15,12 @@ import { TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
  */
 
 /**
- * A folded shelf's chip: wide enough that, with the 3px its press target reaches
- * past each side into the 6px gap, the target is 44px and meets its neighbour's.
+ * A shelf chip that is a glyph and a figure, folded or never worded: wide enough
+ * that, with the 3px its touch target reaches past each side into the 6px gap,
+ * the target is 44px and meets its neighbour's.
  */
 const SHELF_GLYPH_CHIP_CLASS =
-  'in-data-shelf-compact:min-w-[38px] in-data-shelf-compact:justify-center pointer-coarse:in-data-shelf-compact:after:-inset-x-[3px]';
+  'in-data-shelf-compact:min-w-[38px] in-data-shelf-compact:justify-center pointer-coarse:in-data-[slot=composer-shelf]:min-w-[38px] pointer-coarse:in-data-[slot=composer-shelf]:justify-center pointer-coarse:in-data-[slot=composer-shelf]:after:-inset-x-[3px]';
 
 /** A chip's words, which a folded shelf keeps only for a screen reader. */
 export const SHELF_LABEL_CLASS = 'in-data-shelf-compact:sr-only';

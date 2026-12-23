@@ -1663,7 +1663,10 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(chip.getAttribute('title')).toBe('Archived — unarchive to continue');
     expect(chip.classList).toContain('in-data-shelf-compact:min-w-[38px]');
     expect(chip.classList).toContain(
-      'pointer-coarse:in-data-shelf-compact:after:-inset-x-[3px]',
+      'pointer-coarse:in-data-[slot=composer-shelf]:min-w-[38px]',
+    );
+    expect(chip.classList).toContain(
+      'pointer-coarse:in-data-[slot=composer-shelf]:after:-inset-x-[3px]',
     );
   });
 

@@ -26,7 +26,7 @@ import {
   SHELF_LABEL_CLASS,
   SHELF_WIDE_ONLY_CLASS,
 } from './shelf-chip';
-import { useShelfCompact } from './shelf-fit';
+import { ShelfFoldable } from './shelf-foldable';
 import { type ActionPressPhase, isActionBusy } from './use-chat-actions';
 
 /** What a press does, said by the glyph: send a message, stop a process, run a command. */
@@ -133,7 +133,6 @@ export function ActionChip({
   /** The card's button: words only, since the card already names the kind and the publisher. */
   variant?: 'default' | 'secondary';
 }): React.JSX.Element {
-  const compact = useShelfCompact();
   const busy = isActionBusy(action, phase);
   const press = {
     type: 'button',
@@ -197,33 +196,31 @@ export function ActionChip({
       </span>
     </>
   );
-  if (!compact || onDismiss === undefined) {
-    return (
-      <button {...press} className={className}>
-        {face}
-      </button>
-    );
+  const wide = (
+    <button {...press} className={className}>
+      {face}
+    </button>
+  );
+  if (onDismiss === undefined) {
+    return wide;
   }
   return (
-    <HoverPopover
+    <ShelfFoldable
       slot="action-chip"
-      openOn="click"
       label={actionAccessibleName(action, phase)}
       title={tooltipOf(action, phase)}
       panelLabel="Actions"
-      side="top"
-      align="start"
-      className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={className}
-      panelClassName="w-[20rem] max-w-[calc(100vw-2rem)]"
-      trigger={face}>
+      className={className}
+      panelClassName="w-[20rem]"
+      face={face}
+      wide={wide}>
       <ActionRow
         action={action}
         phase={phase}
         onPress={onPress}
         onDismiss={onDismiss}
       />
-    </HoverPopover>
+    </ShelfFoldable>
   );
 }
 
@@ -361,6 +358,7 @@ export function ActionOverflow({
       slot="action-overflow"
       openOn="click"
       label={`All ${actions.length} actions`}
+      title={`All ${actions.length} actions`}
       panelLabel="Actions"
       side="top"
       align="start"

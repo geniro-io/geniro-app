@@ -210,13 +210,13 @@ export function KnowledgeFacts({
         )}
       </div>
       <Expand open={open}>
-        <dl className="m-0 grid grid-cols-[172px_minmax(0,1fr)] items-center gap-x-[16px] gap-y-[6px] px-[14px] pt-[8px] @max-[440px]:grid-cols-[72px_minmax(0,1fr)]">
+        <dl className="m-0 grid grid-cols-[172px_minmax(0,1fr)] items-center gap-x-[16px] gap-y-[6px] px-[14px] pt-[8px] max-sm:pt-[10px] @max-[440px]:grid-cols-[72px_minmax(0,1fr)]">
           <Detail label="Handle">
             <span className="type-mono wrap-anywhere">{document.handle}</span>
             <CopyButton
               text={referenceOf(document.handle)}
               label="Copy reference"
-              className="size-[20px] text-hint"
+              className="size-[20px] text-hint max-sm:after:min-w-touch"
             />
           </Detail>
           <Detail label="Version">{document.rev}</Detail>

@@ -122,20 +122,21 @@ export function KnowledgeRow({
         )}>
         <Highlighted text={document.whenToRead} query={query} />
       </span>
+      {placeName === undefined ? null : (
+        <Row
+          data-slot="knowledge-row-place"
+          className="mt-[3px] text-[11.5px] leading-[1.4] whitespace-nowrap text-hint max-sm:text-[12.5px]">
+          <KnowledgePlaceMark
+            placeKey={document.place}
+            place={place}
+            name={placeName}
+            className="shrink"
+          />
+        </Row>
+      )}
       <Row
         gap={1.5}
         className="mt-[3px] text-[11.5px] leading-[1.4] whitespace-nowrap text-hint max-sm:text-[12.5px]">
-        {placeName === undefined ? null : (
-          <>
-            <KnowledgePlaceMark
-              placeKey={document.place}
-              place={place}
-              name={placeName}
-              className="shrink"
-            />
-            <span aria-hidden="true">·</span>
-          </>
-        )}
         <span className="type-figures shrink-0">{readText(document, now)}</span>
         {listed ? (
           <>

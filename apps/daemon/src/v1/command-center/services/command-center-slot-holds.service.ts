@@ -29,13 +29,20 @@ export class CommandCenterSlotHolds implements OnModuleInit {
       return new Set();
     }
     const cards = await this.board.cardsOf(managerRunId, runs, Date.now());
-    const deciding = new Set<string>();
-    for (const card of cards) {
-      const dismissal = await this.dismissals.of(managerRunId, card.run.id);
-      if (decisionStands(card, dismissal)) {
-        deciding.add(card.run.id);
-      }
-    }
-    return deciding;
+    const dismissals = new Map(
+      (
+        await this.dismissals.list(
+          managerRunId,
+          cards.map((card) => card.run.id),
+        )
+      ).map((row) => [row.runId, row]),
+    );
+    return new Set(
+      cards
+        .filter((card) =>
+          decisionStands(card, dismissals.get(card.run.id) ?? null),
+        )
+        .map((card) => card.run.id),
+    );
   }
 }

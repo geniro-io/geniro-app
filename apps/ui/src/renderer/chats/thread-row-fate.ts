@@ -3,6 +3,7 @@ import { plainPreview } from './brief-text';
 import {
   doneRowKey,
   isFinishDismissed,
+  lastAskedAt,
   type ThreadBoard,
   type ThreadDoneFates,
 } from './thread-done-context';
@@ -65,7 +66,7 @@ function dismissedNow(
         dismissals,
         done.runId,
         card.finishKey ?? null,
-        card.run.attentionAt ?? null,
+        lastAskedAt(card.run),
       ))
   );
 }

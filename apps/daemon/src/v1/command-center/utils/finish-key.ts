@@ -38,6 +38,19 @@ export function finishCarriesAttention(run: RunWire): boolean {
   );
 }
 
+/** When the thread last asked for the user: its finish, or a flag raised after it. */
+export function lastAskedAt(
+  run: Pick<RunWire, 'attentionAt' | 'flag'>,
+): string | null {
+  const finishedAt = run.attentionAt ?? null;
+  const flaggedAt = run.flag?.at;
+  return finishedAt !== null &&
+    flaggedAt !== undefined &&
+    Date.parse(flaggedAt) > Date.parse(finishedAt)
+    ? flaggedAt
+    : finishedAt;
+}
+
 /** A short, stable name for one failure of a thread: the time it last stopped. */
 export function failureKeyHash(run: RunWire): string {
   return createHash('sha256')

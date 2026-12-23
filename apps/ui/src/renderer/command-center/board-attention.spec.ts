@@ -87,6 +87,32 @@ describe('boardWaitsOf', () => {
   });
 });
 
+describe('a flag raised after a Dismiss', () => {
+  const dismissed = {
+    ...noticesOf([['r-again', 'fk-older']]),
+    doneDismissedAt: new Map([['r-again', '2026-11-27T10:05:00.000Z']]),
+  };
+  const finished = (flag: { at: string } | null) =>
+    boardCard('r-again', {
+      column: 'done',
+      attentionAt: '2026-11-27T10:00:00.000Z',
+      outcome: { summary: 'Done.', needsYou: 'Share it with Sagar.' },
+      flag: flag === null ? null : { message: 'Merge it', seq: 41, ...flag },
+    });
+
+  it('waits again in the queue, while the dismissed finish stays away', () => {
+    expect(
+      boardWaitsOf(
+        [finished({ at: '2026-11-27T10:06:00.000Z' })],
+        dismissed,
+      ).has('r-again'),
+    ).toBe(true);
+    expect(boardWaitsOf([finished(null)], dismissed).has('r-again')).toBe(
+      false,
+    );
+  });
+});
+
 describe('settledBoardWaits', () => {
   it('reads nothing until the board and the notices have both answered, so a count never shows short of them', () => {
     expect(

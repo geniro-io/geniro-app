@@ -30122,6 +30122,15 @@ describe('Chats — the Needs your decision strip', () => {
 
   const noop = (): void => undefined;
 
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  const pass = (ms: number): Promise<void> =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
   async function mountWithBoard(rows: ChatRun[], cards: CommandCenterCard[]) {
     api.listChats.mockResolvedValue(rows);
     const made = makeClient();
@@ -30176,7 +30185,7 @@ describe('Chats — the Needs your decision strip', () => {
                 runId,
                 throughSeq: 0,
                 finishKey: current,
-                dismissedAt: '2026-12-23T12:00:00.000Z',
+                dismissedAt: '2026-12-23T12:01:00.000Z',
               },
             ];
           }
@@ -30219,13 +30228,7 @@ describe('Chats — the Needs your decision strip', () => {
       root.render(<Harness />);
     });
     await clickRun(container, 'Second chat');
-    const settle = async (): Promise<void> => {
-      await act(async () => {
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, BOARD_CHANGES_GATHER_MS + 50);
-        });
-      });
-    };
+    const settle = (): Promise<void> => pass(BOARD_CHANGES_GATHER_MS + 50);
     return {
       ...made,
       container,
@@ -30329,12 +30332,14 @@ describe('Chats — the Needs your decision strip', () => {
     message: string,
     seq: number,
     column: CommandCenterCard['column'] = 'done',
+    at?: string,
   ): CommandCenterCard {
     return boardCard('r2', {
       column,
       status: column === 'working' ? 'running' : 'completed',
       finishKey: `fk-flag-${seq}`,
-      flag: { message, seq },
+      attentionAt: '2026-12-23T12:00:00.000Z',
+      flag: { message, seq, ...(at === undefined ? {} : { at }) },
     });
   }
 
@@ -30465,6 +30470,58 @@ describe('Chats — the Needs your decision strip', () => {
     expectAsked(container, 'Check the phone too.');
   });
 
+  it('shows a flag raised after a Dismiss while the thread still waits on its monitor', async () => {
+    const { container, serve, emitRunStatus } = await mountWithBoard(
+      [finished({ monitorsOpen: 1, flag: flag(asked, 2) })],
+      [flagCard(asked, 2)],
+    );
+    await act(async () => {
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="decision-strip"] button',
+        ),
+      ]
+        .find((button) => button.textContent === 'Dismiss')!
+        .click();
+    });
+    expectNothingAsked(container);
+
+    const next = 'Check the phone too.';
+    await serve([flagCard(next, 3, 'done', '2026-12-23T12:02:00.000Z')]);
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: null, flag: flag(next, 3) });
+    });
+
+    expect(flagText(container)).toContain('Needs your decision');
+    expect(stripText(container)).toContain(next);
+  });
+
+  it('keeps a Retry bound to the request the first attempt answered', async () => {
+    const { container, serve } = await mountWithBoard(
+      [finished({ flag: flag(asked, 2) })],
+      [flagCard(asked, 2)],
+    );
+    api.sendChatMessage.mockRejectedValueOnce(new TypeError('fetch failed'));
+    await pressSend(container);
+    await serve([flagCard('Check the phone too.', 3)]);
+    expectAsked(container, 'Check the phone too.');
+    const post = heldPost();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="composer-retry"]')!
+        .click();
+    });
+    expectAsked(container, 'Check the phone too.');
+    await post.accept();
+
+    expectAsked(container, 'Check the phone too.');
+    const [first, second] = api.sendChatMessage.mock.calls.map(
+      ([call]) => call.sendMessageDto.clientMessageId,
+    );
+    expect(second).toBe(first);
+  });
+
   it('keeps the request while the reply only waits in the queue, and drops it when the queue sends it', async () => {
     const running = finished({ status: 'running', flag: flag(asked, 2) });
     const { container, emitRunStatus, emitItem } = await mountWithBoard(
@@ -30495,33 +30552,36 @@ describe('Chats — the Needs your decision strip', () => {
       [finished({ status: 'running', flag: flag(asked, 2) })],
       [flagCard(asked, 2, 'working')],
     );
-    api.sendChatMessage.mockRejectedValue(
-      new Error(
-        'daemon POST /v1/chats/r2/messages failed (409): ' +
-          '{"statusCode":409,"code":"RUN_BUSY","message":"busy","fields":[]}',
-      ),
+    const refusals: (() => void)[] = [];
+    api.sendChatMessage.mockImplementation(
+      () =>
+        new Promise<ChatItem>((_done, failed) => {
+          refusals.push(() =>
+            failed(
+              new Error(
+                'daemon POST /v1/chats/r2/messages failed (409): ' +
+                  '{"statusCode":409,"code":"RUN_BUSY","message":"busy","fields":[]}',
+              ),
+            ),
+          );
+        }),
     );
     await pressSend(container, 'Queue');
-    const stripsSeen: (string | null)[] = [];
-    const watch = new MutationObserver(() => {
-      stripsSeen.push(stripText(container));
-    });
-    watch.observe(container, { childList: true, subtree: true });
-
     await act(async () => {
       emitItem({ ...terminal(5), runId: 'r2', id: 'r2-end' });
       emitRunStatus({ runId: 'r2', status: 'completed' });
     });
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 1_200);
-      });
-    });
-    watch.disconnect();
 
-    expect(api.sendChatMessage.mock.calls.length).toBeGreaterThan(1);
-    expect(stripsSeen).not.toContain(null);
-    expect(stripText(container)).toContain(asked);
+    for (const [attempt, backoff] of [300, 600].entries()) {
+      expect(refusals).toHaveLength(attempt + 1);
+      expect(stripText(container)).toContain(asked);
+      await act(async () => {
+        refusals[attempt]!();
+      });
+      expect(stripText(container)).toContain(asked);
+      await pass(backoff);
+    }
+    expect(refusals).toHaveLength(3);
   });
 
   it('hides the request the moment a button that sends a message is pressed, and brings it back when refused', async () => {
@@ -30618,39 +30678,6 @@ describe('Chats — the Needs your decision strip', () => {
     });
 
     expect(onDismissDecision).toHaveBeenCalledWith('r2', 'fk-shown');
-  });
-
-  it("keeps the flag's card from standing while a reply to it is on its way", async () => {
-    api.listRunItems.mockResolvedValue([
-      {
-        id: 'r2-flag',
-        runId: 'r2',
-        memberId: null,
-        seq: 2,
-        kind: 'user_flag',
-        role: null,
-        payload: { message: asked, nodeId: null },
-        createdAt: '2026-12-23T12:00:00.000Z',
-      },
-    ]);
-    const { container } = await mountWithBoard(
-      [finished({ flag: flag(asked, 2) })],
-      [flagCard(asked, 2)],
-    );
-    const post = heldPost();
-
-    await pressSend(container);
-
-    expect(
-      container.querySelector('[data-slot="user-flag"][data-standing]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[data-slot="user-flag-message"]')?.textContent,
-    ).toBe(asked);
-    await post.refuse();
-    expect(
-      container.querySelector('[data-slot="user-flag"][data-standing]'),
-    ).not.toBeNull();
   });
 
   it('reads an open question as an answer owed before the row and the board know of it', async () => {

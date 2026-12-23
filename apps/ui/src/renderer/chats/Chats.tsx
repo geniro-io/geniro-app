@@ -10043,7 +10043,6 @@ export function Chats({
     api: chatApi,
     teamApi: rosterReview?.group.teamRun === true ? teamApi : null,
     client,
-    replyTo,
     runId: rosterReview?.group.id ?? null,
     agentWorking: rosterReview?.group.status?.status === 'running',
   });
@@ -12442,13 +12441,7 @@ export function Chats({
     activeDecision !== null;
   const flagText = activeRun?.flag?.message.trim() ?? null;
   const flagPinned = decisionShown && flagText === activeDecision?.text;
-  const boardWait =
-    activeRun === null ? undefined : boardWaits?.get(activeRun.id);
-  const flagAnswered =
-    boardWait?.kind === 'decision' &&
-    boardWait.text === flagText &&
-    activeWait === undefined;
-  const standingFlagSeq = flagAnswered ? null : (activeRun?.flag?.seq ?? null);
+  const standingFlagSeq = activeRun?.flag?.seq ?? null;
   const standingFlag = useMemo(
     () =>
       standingFlagSeq === null

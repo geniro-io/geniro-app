@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import type { BoardWait } from '../command-center/board-attention';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -43,9 +43,15 @@ export function useAnsweredRequests(boardWaits: Waits): {
           ),
     [boardWaits, answered],
   );
+  const firstAnswered = useRef(new Map<string, string | null>());
   const replyTo = useLatestCallback<ReplyTo>((runId, clientMessageId) => {
-    const wait = openWaits?.get(runId);
-    const finishKey = wait?.kind === 'decision' ? wait.finishKey : null;
+    // A Retry or re-press answers what its first attempt answered.
+    let finishKey = firstAnswered.current.get(clientMessageId);
+    if (finishKey === undefined) {
+      const wait = openWaits?.get(runId);
+      finishKey = wait?.kind === 'decision' ? wait.finishKey : null;
+      firstAnswered.current.set(clientMessageId, finishKey);
+    }
     return {
       hide: () => {
         if (finishKey !== null) {

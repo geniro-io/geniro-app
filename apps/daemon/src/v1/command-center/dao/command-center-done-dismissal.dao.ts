@@ -36,13 +36,17 @@ export class CommandCenterDoneDismissalDao extends BaseDao<CommandCenterDoneDism
     super(em, CommandCenterDoneDismissal);
   }
 
-  /** Each thread's dismissal under this manager, or made while there was none. */
+  /** Each thread's dismissal under this manager, or made while there was none, of `runIds` only when given. */
   async list(
     managerRunId: string | null,
+    runIds?: readonly string[],
   ): Promise<CommandCenterDoneDismissal[]> {
     return mergedByThread(
       await this.getRepo(this.em.fork()).find(
-        { managerRunId: { $in: ownersOf(managerRunId) } },
+        {
+          managerRunId: { $in: ownersOf(managerRunId) },
+          ...(runIds === undefined ? {} : { runId: { $in: [...runIds] } }),
+        },
         { orderBy: { runId: 'asc' }, disableIdentityMap: true },
       ),
     );

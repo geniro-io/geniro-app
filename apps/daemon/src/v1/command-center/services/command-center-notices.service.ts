@@ -33,6 +33,7 @@ import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismis
 import { CommandCenterNoticeDao } from '../dao/command-center-notice.dao';
 import type { CommandCenterNotice } from '../entity/command-center-notice.entity';
 import { readAfterOutcome } from '../utils/after-outcome';
+import { finishStands } from '../utils/board-column';
 import { boardFinishKey } from '../utils/finish-key';
 import {
   type NoticeReading,
@@ -241,41 +242,50 @@ export class CommandCenterNoticesService
         );
       }
     }
-    const at = new Date();
-    const finish = await this.finishOf(runId);
-    if (seq === null) {
-      if (finishKey !== undefined && finish?.key !== finishKey) {
-        this.boardEvents.publishChanged([runId], 'notices');
-        return this.list();
+    // One thread's check and write run in one order, so a slow dismissal cannot
+    // overwrite a newer one.
+    const recorded = await this.chain.run(managerRunId ?? runId, async () => {
+      const at = new Date();
+      // Read before the finish, so a Done row of a newer one stays past it.
+      const through =
+        seq ??
+        (managerRunId === null
+          ? 0
+          : Math.max(0, await this.items.maxSeq(managerRunId)));
+      const finish = await this.finishOf(runId);
+      if (seq === null) {
+        if (finishKey !== undefined && finish?.key !== finishKey) {
+          return null;
+        }
+        if (finish === null) {
+          throw new NotFoundException(
+            'THREAD_NOT_DONE',
+            `thread ${runId} is not a finished thread on the board`,
+          );
+        }
       }
-      if (finish === null) {
-        throw new NotFoundException(
-          'THREAD_NOT_DONE',
-          `thread ${runId} is not a finished thread on the board`,
-        );
-      }
+      return {
+        flagSeq: finish?.flagSeq ?? null,
+        changed: await this.doneDismissals.dismiss(
+          managerRunId,
+          runId,
+          through,
+          finish?.key ?? null,
+          at,
+        ),
+      };
+    });
+    if (recorded === null) {
+      this.boardEvents.publishChanged([runId], 'notices');
+      return this.list();
     }
-    const through =
-      seq ??
-      (managerRunId === null
-        ? 0
-        : Math.max(0, await this.items.maxSeq(managerRunId)));
-    const changed = await this.chain.run(managerRunId ?? runId, () =>
-      this.doneDismissals.dismiss(
-        managerRunId,
-        runId,
-        through,
-        finish?.key ?? null,
-        at,
-      ),
-    );
-    if (changed) {
+    if (recorded.changed) {
       this.boardEvents.publishChanged([managerRunId ?? runId], 'notices');
     }
     if (seq !== null) {
       await this.flags?.clear(runId);
-    } else if (finish !== null && finish.flagSeq !== null) {
-      await this.flags?.clear(runId, finish.flagSeq);
+    } else if (recorded.flagSeq !== null) {
+      await this.flags?.clear(runId, recorded.flagSeq);
     }
     return this.list();
   }
@@ -291,7 +301,7 @@ export class CommandCenterNoticesService
       return null;
     }
     const column = (await this.board.columnsOf([run])).get(run.id);
-    if (column === undefined) {
+    if (column === undefined || !finishStands(run, column)) {
       return null;
     }
     const after = await readAfterOutcome(this.items, this.answers, [run]);

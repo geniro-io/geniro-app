@@ -6,12 +6,17 @@ import type { CommandCenterDoneDismissalDao } from '../dao/command-center-done-d
 import type { CommandCenterService } from './command-center.service';
 import { CommandCenterSlotHolds } from './command-center-slot-holds.service';
 
-const deciding = (id: string, needsYou: string): CommandCenterCard =>
+const deciding = (
+  id: string,
+  needsYou: string,
+  flaggedAt?: string,
+): CommandCenterCard =>
   ({
     run: {
       id,
       status: 'completed',
-      flag: null,
+      flag:
+        flaggedAt === undefined ? null : { message: 'Ship?', at: flaggedAt },
       outcome: { needsYou },
       attentionAt: '2026-12-17T18:00:00.000Z',
     },
@@ -35,7 +40,7 @@ describe('CommandCenterSlotHolds', () => {
       } as unknown as ProjectQueueService;
       const activeThreads = vi.fn(async () => ({
         managerRunId: manager,
-        runs: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+        runs: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }],
       }));
       const board = {
         activeThreads,
@@ -43,20 +48,43 @@ describe('CommandCenterSlotHolds', () => {
           deciding('a', 'Pick the date'),
           deciding('b', 'Approve the copy'),
           deciding('c', ''),
+          deciding('d', '', '2026-12-17T18:06:00.000Z'),
         ],
       } as unknown as CommandCenterService;
+      const rows = [
+        {
+          runId: 'b',
+          finishKey: 'finish-b',
+          dismissedAt: new Date('2026-12-17T18:05:00.000Z'),
+        },
+        {
+          runId: 'd',
+          finishKey: 'older',
+          dismissedAt: new Date('2026-12-17T18:05:00.000Z'),
+        },
+      ];
+      const list = vi.fn(async () => rows);
+      const of = vi.fn(
+        async (_manager: string | null, runId: string) =>
+          rows.find((row) => row.runId === runId) ?? null,
+      );
       const dismissals = {
-        of: async (_manager: string | null, runId: string) =>
-          runId === 'b'
-            ? { finishKey: 'finish-b', dismissedAt: new Date() }
-            : null,
+        list,
+        of,
       } as unknown as CommandCenterDoneDismissalDao;
 
       new CommandCenterSlotHolds(queue, board, dismissals).onModuleInit();
-      const held = await reader!(['a', 'b', 'c']);
+      const held = await reader!(['a', 'b', 'c', 'd']);
 
-      expect(activeThreads).toHaveBeenCalledWith(['a', 'b', 'c']);
-      expect([...held]).toEqual(['a']);
+      expect(activeThreads).toHaveBeenCalledWith(['a', 'b', 'c', 'd']);
+      expect([...held]).toEqual(['a', 'd']);
+      expect(list).toHaveBeenCalledExactlyOnceWith(manager, [
+        'a',
+        'b',
+        'c',
+        'd',
+      ]);
+      expect(of).not.toHaveBeenCalled();
     },
   );
 });

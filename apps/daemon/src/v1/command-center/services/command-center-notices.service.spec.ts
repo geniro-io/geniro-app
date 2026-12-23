@@ -71,8 +71,10 @@ describe('CommandCenterNoticesService', () => {
     },
   ) => CommandCenterNoticesService;
   let service: CommandCenterNoticesService;
+  let boardRead: <T>(answer: T) => Promise<T>;
 
   beforeEach(async () => {
+    boardRead = (answer) => Promise.resolve(answer);
     db = await commandCenterDb();
     await db.seedRun(MANAGER);
     managerRunId = MANAGER;
@@ -105,7 +107,7 @@ describe('CommandCenterNoticesService', () => {
             Promise.resolve(copiedManager ? null : managerRunId),
           ),
           activeThreads: vi.fn((runIds: readonly string[]) =>
-            Promise.resolve({
+            boardRead({
               managerRunId,
               runs: runIds.flatMap((id) => {
                 const run = finished.get(id);
@@ -710,6 +712,71 @@ describe('CommandCenterNoticesService', () => {
       await expect(
         service.dismissDone('thread-a', null, seen),
       ).resolves.toEqual(expect.objectContaining({ doneDismissals: [] }));
+    });
+
+    /** Holds back the next board read's answer, its snapshot already taken. */
+    function holdNextRead(): { taken: Promise<void>; release: () => void } {
+      let took!: () => void;
+      let release!: () => void;
+      const taken = new Promise<void>((resolve) => {
+        took = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      boardRead = async (answer) => {
+        boardRead = (next) => Promise.resolve(next);
+        took();
+        await gate;
+        return answer;
+      };
+      return { taken, release };
+    }
+
+    /** Lets every call that can finish do so. */
+    async function drain(): Promise<void> {
+      for (let turn = 0; turn < 50; turn += 1) {
+        await new Promise((resolve) => {
+          setImmediate(resolve);
+        });
+      }
+    }
+
+    it('records the newer dismissal when an earlier, slower one finishes after it', async () => {
+      const first = finishKeyHash(
+        finish('thread-a', '2026-11-28T10:00:00.000Z'),
+      );
+      const slow = holdNextRead();
+      const earlier = service.dismissDone('thread-a', null, first);
+      await slow.taken;
+      const second = finishKeyHash(
+        finish('thread-a', '2026-11-28T12:00:00.000Z'),
+      );
+      const later = service.dismissDone('thread-a', null, second);
+      await drain();
+      slow.release();
+      await Promise.all([earlier, later]);
+
+      expect((await service.list()).doneDismissals).toEqual([
+        expect.objectContaining({ finishKey: second }),
+      ]);
+    });
+
+    it('leaves the Done row of a finish that came while a slow dismissal was reading', async () => {
+      await doneRowSeq('thread-a');
+      const seen = finishKeyHash(
+        finish('thread-a', '2026-11-28T10:00:00.000Z'),
+      );
+      const slow = holdNextRead();
+      const dismissing = service.dismissDone('thread-a', null, seen);
+      await slow.taken;
+      finish('thread-a', '2026-11-28T12:00:00.000Z');
+      const newRow = await doneRowSeq('thread-a');
+      slow.release();
+      await dismissing;
+
+      const [recorded] = (await service.list()).doneDismissals;
+      expect(recorded!.throughSeq).toBeLessThan(newRow);
     });
 
     it('lowers the flag it was read with and leaves one raised while it was recording', async () => {

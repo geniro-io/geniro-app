@@ -439,6 +439,21 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
     expect(executeAnswerOf(await run).error?.message).toMatch(/denied/);
   });
 
+  it('puts a line it cannot read on a card in auto beside ask rules while a file change is denied', async () => {
+    const { server, rows, approvals } = await script({
+      rules: {
+        ...rules,
+        deny: [{ kind: 'edit', base: '/', pattern: 'locked.txt' }],
+      },
+    });
+
+    const run = executeCall(server, "return await sh.run('echo $((1+1))');");
+    const card = await cardOf(rows);
+    approvals.resolve(RUN_ID, String(card.payload.id), false);
+
+    expect(executeAnswerOf(await run).error?.message).toMatch(/denied/);
+  });
+
   it("a hook that exits 2 refuses the command with the hook's own words; the command never runs", async () => {
     const root = await folder();
     const hook = await hookFile(root, 'echo "not this one" 1>&2; exit 2');

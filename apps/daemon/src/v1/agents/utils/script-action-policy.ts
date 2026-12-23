@@ -280,8 +280,9 @@ export function ruleVerdict(
  * words do not name (`$CMD`, a glob) is refused while any deny rule stands,
  * as the CLI's own shell tool refuses it; one running code no reading
  * follows (a script file, an interpreter, a nested substitution) goes on a
- * card while any deny rule stands or where its text names an ask rule, and is
- * `unread` beside other ask rules. A command a rule could reach once an
+ * card while a deny rule for commands stands; beside ask rules it goes on one
+ * while a deny rule of any kind stands (it may do what that denies) or where
+ * its text names an ask rule, and is `unread` otherwise. A command a rule could reach once an
  * argument's expansion takes a value (`git push $F` and a deny of
  * `git push --force`) goes on a card too. A rule that lets a
  * command run without a card reaches only a single plain command:
@@ -304,7 +305,7 @@ function commandVerdict(rules: ScriptPermissionRules, line: string): Ruling {
     return 'ask';
   }
   if ((reading.hidden || reading.unnamed) && deny.length + ask.length > 0) {
-    return deny.length > 0 || ask.some((rule) => textNames(rule, line))
+    return rules.deny.length > 0 || ask.some((rule) => textNames(rule, line))
       ? 'ask'
       : 'unread';
   }
@@ -368,6 +369,7 @@ function mcpName(text: string): string {
 function matches(rule: ScriptPermissionRule, action: ScriptAction): boolean {
   switch (rule.kind) {
     case 'command':
+    case 'other':
       return false;
     case 'read':
       return action.class === 'read' && pathMatches(rule, action.path);

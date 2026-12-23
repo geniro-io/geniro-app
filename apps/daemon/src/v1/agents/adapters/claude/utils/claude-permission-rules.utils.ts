@@ -54,6 +54,8 @@ export function permissionRulesOf(
             : null;
         if (rule !== null) {
           rules[list].push(rule);
+        } else if (list === 'deny') {
+          rules.deny.push({ kind: 'other' });
         }
       }
     }

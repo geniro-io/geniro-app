@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
@@ -9,6 +11,10 @@ import {
 import { DEFAULT_ANALYSED_RUNS } from '../../agents/dto/chat.dto';
 import { ChatService } from '../../agents/services/chat.service';
 import {
+  beforeDeadline,
+  RUN_OUT_OF_TIME,
+} from '../../agents/utils/before-deadline';
+import {
   systemAnalysisBrief,
   systemAnalysisGuide,
 } from '../../agents/utils/thread-analysis-guide';
@@ -19,9 +25,11 @@ import type { TeamRecommendationRow } from '../../stats/stats.types';
 import {
   type StartSystemAnalysis,
   SYSTEM_DIGEST_REUSE_MS,
+  SYSTEM_SCOPE_WAIT_MS,
   type SystemAnalysisList,
   type SystemAnalysisRow,
   type SystemAnalysisScope,
+  type SystemAnalysisScopeAnswer,
   type SystemAnalysisStatus,
   type SystemDigest,
   SystemDigestSchema,
@@ -37,8 +45,10 @@ import {
 } from './system-digest.service';
 
 interface KeptBuild {
-  days: number;
+  /** The reading of the store behind it: ranked under another limit, it stays the same one. */
+  readingId: string;
   maxThreads: number;
+  /** When the store was read: its start while the read runs, then its end. */
   at: number;
   gathered: Promise<DigestGathering>;
   scope: Promise<SystemAnalysisScope>;
@@ -55,7 +65,8 @@ interface KeptBuild {
  */
 @Injectable()
 export class SystemAnalysisService {
-  private kept: KeptBuild | null = null;
+  /** The newest build of each period length, so two devices on two periods never throw out each other's. */
+  private readonly kept = new Map<number, KeptBuild>();
 
   constructor(
     private readonly em: EntityManager,
@@ -69,30 +80,53 @@ export class SystemAnalysisService {
   ) {}
 
   /**
-   * The period's count and ranked threads, answered once they are ranked:
-   * the threads' snapshots and what only a start freezes are built by the
-   * start that takes this reading, so the page's other reads never wait on them. Another thread limit for the same period ranks the
-   * kept reading again instead of reading the store.
+   * The period's count and ranked threads, once they are ranked: the threads'
+   * snapshots and what only a start freezes are built by the start that takes
+   * this reading, so the page's other reads never wait on them. A reading that
+   * outlasts `SYSTEM_SCOPE_WAIT_MS` answers no scope yet; it goes on, and a
+   * request that names it gets its result. Another thread limit for the same
+   * period ranks the kept reading again instead of reading the store.
    */
-  scope(days: number, maxThreads?: number): Promise<SystemAnalysisScope> {
-    const limit = maxThreads ?? DEFAULT_ANALYSED_RUNS;
-    const kept = this.kept;
-    if (
-      kept !== null &&
-      kept.days === days &&
-      kept.maxThreads === limit &&
-      kept.answering
-    ) {
-      return kept.scope;
+  async scope(
+    days: number,
+    maxThreads?: number,
+    readingId?: string,
+  ): Promise<SystemAnalysisScopeAnswer> {
+    const build = this.buildFor(
+      days,
+      maxThreads ?? DEFAULT_ANALYSED_RUNS,
+      readingId,
+    );
+    const scope = await beforeDeadline(
+      () => build.scope,
+      Date.now() + SYSTEM_SCOPE_WAIT_MS,
+    );
+    return {
+      readingId: build.readingId,
+      scope: scope === RUN_OUT_OF_TIME ? null : scope,
+    };
+  }
+
+  private buildFor(
+    days: number,
+    maxThreads: number,
+    readingId: string | undefined,
+  ): KeptBuild {
+    const kept = this.kept.get(days);
+    if (kept === undefined) {
+      return this.buildFresh(days, maxThreads, null);
     }
-    const regathered =
-      kept !== null &&
-      kept.days === days &&
-      kept.maxThreads !== limit &&
-      Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS
-        ? kept
-        : null;
-    return this.buildFresh(days, limit, regathered).scope;
+    const reusable = Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS;
+    if (kept.maxThreads !== maxThreads) {
+      return this.buildFresh(
+        days,
+        maxThreads,
+        reusable || kept.answering ? kept : null,
+      );
+    }
+    return kept.answering || (reusable && kept.readingId === readingId)
+      ? kept
+      : this.buildFresh(days, maxThreads, null);
   }
 
   async start(input: StartSystemAnalysis): Promise<RunWire> {
@@ -148,7 +182,7 @@ export class SystemAnalysisService {
       maxThreads,
     }));
     const entry: KeptBuild = {
-      days,
+      readingId: regathered?.readingId ?? randomUUID(),
       maxThreads,
       at: regathered?.at ?? Date.now(),
       gathered,
@@ -158,24 +192,35 @@ export class SystemAnalysisService {
     };
     const answered = () => {
       entry.answering = false;
+      if (regathered === null) {
+        entry.at = Date.now();
+      }
     };
     scope.then(answered, answered);
-    this.kept = entry;
+    this.dropStale();
+    this.kept.set(days, entry);
     folded.catch(() => {
-      if (this.kept === entry) {
-        this.kept = null;
+      if (this.kept.get(days) === entry) {
+        this.kept.delete(days);
       }
     });
     return entry;
   }
 
+  private dropStale(): void {
+    for (const [days, build] of this.kept) {
+      if (!build.answering && Date.now() - build.at >= SYSTEM_DIGEST_REUSE_MS) {
+        this.kept.delete(days);
+      }
+    }
+  }
+
   /** The scope read's build for the same `days` while it is fresh, taken so no second start reads it; a build that fails is made again. */
   private takeBuild(days: number, maxThreads: number): Promise<DigestBuild> {
-    const kept = this.kept;
-    this.kept = null;
+    const kept = this.kept.get(days);
+    this.kept.delete(days);
     const fresh = () => this.digests.build(systemPeriodOf(days), maxThreads);
-    return kept !== null &&
-      kept.days === days &&
+    return kept !== undefined &&
       kept.maxThreads === maxThreads &&
       Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS
       ? kept.folded.then((folded) => this.digests.complete(folded)).catch(fresh)

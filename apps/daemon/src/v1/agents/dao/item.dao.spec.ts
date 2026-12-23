@@ -2020,6 +2020,58 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
   });
 
+  it('reads the rows at the named seqs of several runs, deleted ones left out', async () => {
+    await insert('run-a', 1);
+    await insert('run-a', 4);
+    await insert('run-b', 1);
+    await dao.updateById((await insert('run-b', 2)).id, {
+      deletedAt: new Date(),
+    });
+
+    const rows = await dao.rowsAtSeqsOfRuns([
+      { runId: 'run-a', seqs: [4] },
+      { runId: 'run-b', seqs: [1, 2] },
+      { runId: 'run-c', seqs: [1] },
+    ]);
+
+    expect(
+      [...rows].map(([runId, found]) => [runId, found.map((row) => row.seq)]),
+    ).toEqual([
+      ['run-a', [4]],
+      ['run-b', [1]],
+      ['run-c', []],
+    ]);
+  });
+
+  it("reads each run's push-back rows apart and in seq order, without agent text or a turn's payload", async () => {
+    await dao.create({
+      runId: 'run-a',
+      seq: 3,
+      kind: 'message',
+      role: 'user',
+      payload: '{"text":"no"}',
+    });
+    await insert('run-a', 2, 'turn_complete', '{"usage":{}}');
+    await insert('run-a', 1);
+    await insert('run-a', 4, 'approval_verdict', '{"allow":false}');
+    await insert('run-b', 1, 'turn_complete', '{}');
+
+    const rows = await dao.pushBackRowsOf(['run-a', 'run-b', 'run-c']);
+
+    expect(rows.get('run-a')).toEqual([
+      { seq: 2, kind: 'turn_complete', role: null, payload: '{}' },
+      { seq: 3, kind: 'message', role: 'user', payload: '{"text":"no"}' },
+      {
+        seq: 4,
+        kind: 'approval_verdict',
+        role: null,
+        payload: '{"allow":false}',
+      },
+    ]);
+    expect(rows.get('run-b')).toHaveLength(1);
+    expect(rows.has('run-c')).toBe(false);
+  });
+
   describe('existingSeqs', () => {
     it('answers only the seqs the run holds at or below the snapshot', async () => {
       await insert('run-a', 1);

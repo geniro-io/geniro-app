@@ -8,7 +8,10 @@ import type { RunWire } from '../../agents/chat.types';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { TeamRecommendationDao } from '../../stats/dao/team-recommendation.dao';
-import { SYSTEM_DIGEST_REUSE_MS } from '../system-analysis.types';
+import {
+  SYSTEM_DIGEST_REUSE_MS,
+  SYSTEM_SCOPE_WAIT_MS,
+} from '../system-analysis.types';
 import {
   SystemAnalysisService,
   systemDigestOf,
@@ -224,8 +227,7 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
   it('answers the scope once the period is ranked, and pins its threads only for the start that takes it', async () => {
     await expect(service.scope(7)).resolves.toMatchObject({
-      period: { from: 'build-1-7d' },
-      maxThreads: 100,
+      scope: { period: { from: 'build-1-7d' }, maxThreads: 100 },
     });
     expect(complete).not.toHaveBeenCalled();
 
@@ -239,7 +241,7 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     await service.scope(7);
 
     await expect(service.scope(7, 10)).resolves.toMatchObject({
-      maxThreads: 10,
+      scope: { maxThreads: 10 },
     });
     await service.start({ agentKind: 'claude', days: 7, maxThreads: 10 });
 
@@ -264,6 +266,107 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     await service.scope(7);
 
     expect(gather).toHaveBeenCalledTimes(2);
+  });
+
+  describe('a reading that outlasts one request', () => {
+    let finish: (days: number) => void;
+    let fail: (days: number, error: Error) => void;
+
+    beforeEach(() => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date('2026-11-24T08:36:00.000Z'));
+      const running = new Map<
+        number,
+        { resolve: () => void; reject: (error: Error) => void }
+      >();
+      gather.mockImplementation((period: SystemDigestPeriod) => {
+        builds += 1;
+        const label = `build-${builds}-${period.days}d`;
+        return new Promise<Gathering>((resolve, reject) => {
+          running.set(period.days, {
+            resolve: () =>
+              resolve({
+                period,
+                candidates: [],
+                flags: [],
+                goneRunIds: new Set<string>(),
+                label,
+              }),
+            reject,
+          });
+        });
+      });
+      finish = (days) => running.get(days)?.resolve();
+      fail = (days, error) => running.get(days)?.reject(error);
+    });
+
+    const waitedOut = async (days: number, readingId?: string) => {
+      const asked = service.scope(days, undefined, readingId);
+      await vi.advanceTimersByTimeAsync(SYSTEM_SCOPE_WAIT_MS);
+      return asked;
+    };
+
+    it('says it is still read inside the wait, and hands the same reading to whoever asks for it again', async () => {
+      const first = await waitedOut(7);
+      expect(first).toEqual({ readingId: expect.any(String), scope: null });
+
+      const again = service.scope(7, undefined, first.readingId);
+      finish(7);
+
+      await expect(again).resolves.toMatchObject({
+        readingId: first.readingId,
+        scope: { period: { from: 'build-1-7d' } },
+      });
+      expect(gather).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a result nobody was waiting for when it came, for the request that names it', async () => {
+      const { readingId } = await waitedOut(7);
+      await vi.advanceTimersByTimeAsync(SYSTEM_DIGEST_REUSE_MS);
+      finish(7);
+      await vi.advanceTimersByTimeAsync(SYSTEM_DIGEST_REUSE_MS - 1);
+
+      await expect(
+        service.scope(7, undefined, readingId),
+      ).resolves.toMatchObject({
+        readingId,
+        scope: { period: { from: 'build-1-7d' } },
+      });
+      expect(gather).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps two periods read at once apart, so neither throws the other out', async () => {
+      const week = await waitedOut(7);
+      const month = await waitedOut(30);
+      finish(7);
+      finish(30);
+
+      const answers = await Promise.all([
+        service.scope(7, undefined, week.readingId),
+        service.scope(30, undefined, month.readingId),
+      ]);
+
+      expect(answers.map(({ scope }) => scope?.period.from)).toEqual([
+        'build-1-7d',
+        'build-2-30d',
+      ]);
+      expect(gather).toHaveBeenCalledTimes(2);
+    });
+
+    it('hands the failure of the reading to the request waiting on it, and reads afresh after it', async () => {
+      const { readingId } = await waitedOut(7);
+      const waiting = service.scope(7, undefined, readingId);
+      fail(7, new Error('database is locked'));
+      await expect(waiting).rejects.toThrow('database is locked');
+
+      const retried = service.scope(7, undefined, readingId);
+      finish(7);
+
+      await expect(retried).resolves.toMatchObject({
+        scope: { period: { from: 'build-2-7d' } },
+      });
+    });
   });
 
   it('answers the run as it reads after the brief was sent, not the copy taken before it', async () => {

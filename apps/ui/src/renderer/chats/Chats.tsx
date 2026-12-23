@@ -2020,6 +2020,7 @@ export function Chats({
     runsLoaded,
     runsRef,
     runRowOf,
+    runsOnDaemon,
     activeRunId,
     activeRunIdRef,
     items,
@@ -6163,16 +6164,8 @@ export function Chats({
       releaseHeld: releaseHeldRows,
       isWorking: () => streamingRef.current,
       onHeldForAnswer: (runId) => {
-        const parked = parkedReason({
-          streaming: true,
-          held: holdingRef.current.has(runId),
-          awaitingCalls: awaitingCallsRef.current.has(runId),
-          rootsIdle: rootsIdleRef.current.has(runId),
-          subagentsOut: false,
-          shellsOut: false,
-        });
-        if (runId === activeRunIdRef.current && parked === null) {
-          setStreaming(false);
+        if (runId === activeRunIdRef.current) {
+          setStreaming(runsOnDaemon(runId));
         }
       },
       onFailed: (runId, err, { steer, wasWorking }) => {
@@ -12913,6 +12906,7 @@ export function Chats({
           },
           ...shelfRoster.pullRequests,
         ];
+  const queueAwaitsAnswer = awaitingKindOf(awaitingRequests) === 'question';
   const queuedRows =
     queueRows.length === 0 ? undefined : (
       <QueuedStrip
@@ -12920,6 +12914,7 @@ export function Chats({
         paused={activeRun ? pausedQueues.has(activeRun.id) : false}
         turnInFlight={streaming}
         advancing={streaming}
+        awaitsAnswer={queueAwaitsAnswer}
         postingIds={
           landing.length === 0
             ? postingIds
@@ -12939,6 +12934,7 @@ export function Chats({
       count={queueRows.length}
       paused={activeRun ? pausedQueues.has(activeRun.id) : false}
       advancing={streaming}
+      awaitsAnswer={queueAwaitsAnswer}
       onTogglePause={messageQueue.togglePause}
     />
   );

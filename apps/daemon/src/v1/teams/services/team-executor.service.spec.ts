@@ -28143,7 +28143,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       onScreen?: string;
     }[] = [];
     const retired: string[] = [];
-    const waiting = { card: false };
+    const raising = { card: false };
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
     harness.service.useMemberQuestionCards({
@@ -28168,18 +28168,40 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       retireForUserMessage: async (runId) => {
         retired.push(runId);
       },
-      awaitsAnswer: () => waiting.card,
+      raisingQuestion: () => raising.card,
     });
     return {
       ...harness,
       userQuestions,
       deferred,
       retired,
-      waiting,
+      raising,
       deferredArtifacts,
       deferredOrigins,
     };
   }
+
+  const queuedSend = (
+    service: ReturnType<typeof questionSetup>['service'],
+    runId: string,
+  ) =>
+    service.sendMessage(
+      runId,
+      'queued earlier',
+      [],
+      'queued-1',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  const userRows = (
+    itemDao: ReturnType<typeof questionSetup>['itemDao'],
+  ): number =>
+    itemDao.items.filter(
+      (item) => item.kind === 'message' && item.role === 'user',
+    ).length;
 
   it('hands a deferred member question the origin of the script call that asked it', async () => {
     const { service, userQuestions, deferredOrigins } = questionSetup();
@@ -28255,8 +28277,70 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     expect(retired).toEqual([run.id]);
   });
 
-  it('holds the queue’s own send back while a member’s card waits, and lets a press or an answered card through', async () => {
-    const { service, cursor, itemDao, retired, waiting } = questionSetup();
+  it.each(['standing', 'going up'] as const)(
+    'holds the queue’s own send back while a member’s card is %s, and lets a press or an answered card through',
+    async (card) => {
+      const { service, cursor, approvals, itemDao, retired, raising } =
+        questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      completeTurn(cursor.starts[0]!, 'asked');
+      await drain();
+      const put = (up: boolean): void => {
+        if (card === 'going up') {
+          raising.card = up;
+        } else if (up) {
+          approvals.track({
+            runId: run.id,
+            memberId: 'a',
+            requestId: 'card-1',
+            toolName: HOST_QUESTION_TOOL,
+            input: {},
+            question: true,
+            deferred: true,
+            standing: true,
+            respond: () => true,
+          });
+        } else {
+          approvals.abandon(run.id, 'card-1');
+        }
+      };
+
+      put(true);
+      await expect(queuedSend(service, run.id)).rejects.toMatchObject({
+        errorCode: 'RUN_AWAITS_ANSWER',
+        statusCode: 409,
+      });
+      await drain();
+      expect(retired).toEqual([]);
+      expect(userRows(itemDao)).toBe(1);
+      expect(cursor.starts).toHaveLength(1);
+
+      put(false);
+      const sent = await queuedSend(service, run.id);
+      await drain();
+      completeTurn(cursor.starts[1]!, 'read it');
+      await drain();
+      expect(userRows(itemDao)).toBe(2);
+
+      put(true);
+      expect((await queuedSend(service, run.id)).id).toBe(sent.id);
+      await service.sendMessage(run.id, 'never mind, use SQLite');
+      await drain();
+      expect(cursor.starts).toHaveLength(3);
+      expect(retired).toEqual([run.id, run.id]);
+    },
+  );
+
+  it('holds the queue’s own send back from a question its lead asks inside a running turn, until it is answered', async () => {
+    const { service, cursor, userQuestions, approvals, itemDao } =
+      questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
       slug: 'q',
       team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
@@ -28264,48 +28348,26 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       prompt: 'go',
     });
     await drain();
-    completeTurn(cursor.starts[0]!, 'asked');
+    const answer = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
     await drain();
-    const userRows = () =>
-      itemDao.items.filter(
-        (item) => item.kind === 'message' && item.role === 'user',
-      ).length;
-    const queued = (id: string) =>
-      service.sendMessage(
-        run.id,
-        'queued earlier',
-        [],
-        id,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        true,
-      );
+    const [card] = approvals.listByRun(run.id);
+    expect(card).toMatchObject({ question: true });
+    expect(card!.deferred).toBeUndefined();
 
-    waiting.card = true;
-    await expect(queued('queued-1')).rejects.toMatchObject({
+    await expect(queuedSend(service, run.id)).rejects.toMatchObject({
       errorCode: 'RUN_AWAITS_ANSWER',
-      statusCode: 409,
     });
     await drain();
-    expect(retired).toEqual([]);
-    expect(userRows()).toBe(1);
-    expect(cursor.starts).toHaveLength(1);
+    expect(userRows(itemDao)).toBe(1);
+    expect(cursor.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
 
-    waiting.card = false;
-    const sent = await queued('queued-1');
+    approvals.resolve(run.id, card!.requestId, true, 'Postgres');
+    expect(await answer).toMatchObject({ status: 'answered' });
+    await queuedSend(service, run.id);
     await drain();
-    completeTurn(cursor.starts[1]!, 'read it');
+    expect(userRows(itemDao)).toBe(2);
+    completeTurn(cursor.starts[0]!, 'done');
     await drain();
-    expect(userRows()).toBe(2);
-
-    waiting.card = true;
-    expect((await queued('queued-1')).id).toBe(sent.id);
-    await service.sendMessage(run.id, 'never mind, use SQLite');
-    await drain();
-    expect(cursor.starts).toHaveLength(3);
-    expect(retired).toEqual([run.id, run.id]);
   });
 
   describe('the pages a question card carries', () => {
@@ -29006,7 +29068,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     service.useMemberQuestionCards({
       ask,
       retireForUserMessage: async () => {},
-      awaitsAnswer: () => false,
+      raisingQuestion: () => false,
     });
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -29129,7 +29191,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       service.useMemberQuestionCards({
         ask,
         retireForUserMessage: async () => {},
-        awaitsAnswer: () => false,
+        raisingQuestion: () => false,
       });
       cursor.holdsQuestionCallsOpen = true;
       const run = await service.startRun({

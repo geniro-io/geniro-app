@@ -7014,7 +7014,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       !this.registry.has(runId)
         ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
         : null;
-    if (options.waitForAnswer === true && this.awaitsCardAnswer(runId)) {
+    if (
+      options.waitForAnswer === true &&
+      (this.awaitsCardAnswer(runId) ||
+        this.approvals.awaitingFor(runId) === 'question')
+    ) {
       throw awaitsAnswer();
     }
     if (signInHold && run.agentKind !== null && !this.registry.has(runId)) {

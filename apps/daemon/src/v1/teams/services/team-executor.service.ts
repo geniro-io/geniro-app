@@ -3171,7 +3171,7 @@ export class TeamExecutorService
     /** The review this message sends, which waits for the lead's turn to end. */
     review?: ReviewDelivery,
     pressTrace?: PressTrace,
-    /** The queue's own send, not a press: refused while a member's question waits or the lead could not sign in. */
+    /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
   ): Promise<ItemWire> {
     const em = this.em.fork();
@@ -3190,7 +3190,8 @@ export class TeamExecutorService
       async () => {
         if (
           waitForAnswer &&
-          this.memberQuestionCards?.awaitsAnswer(runId) === true
+          (this.approvals.awaitingFor(runId) === 'question' ||
+            this.memberQuestionCards?.raisingQuestion(runId) === true)
         ) {
           throw awaitsAnswer();
         }

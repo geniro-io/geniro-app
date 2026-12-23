@@ -67,6 +67,7 @@ import {
   CURSOR_API_HOST,
   CURSOR_HOME_DIR_NAME,
   CURSOR_MAX_MODE_OPTION,
+  CURSOR_NOT_INSTALLED_MESSAGE,
   CURSOR_PERIOD_USAGE_METHOD,
   CURSOR_PLAN_INFO_METHOD,
   CURSOR_PLAN_LIMITS_MIN_INTERVAL_MS,
@@ -793,9 +794,16 @@ describe('CursorAcpAdapter.savedLoginItem', () => {
 
 describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
   /** A cursor-agent link into Grok Build's agent host, as `cursor-agent update --channel grok` leaves it. */
-  function switchedBinary(): string {
+  function switchedBinary({ recorded = true } = {}): string {
     const dir = mkdtempSync(join(tmpdir(), 'cursor-switched-spec-'));
     dirs.push(dir);
+    if (recorded) {
+      writeFileSync(
+        join(dir, 'grok-switch.json'),
+        '{"schema":1,"state":"active"}',
+      );
+    }
+    vi.stubEnv('CURSOR_CONFIG_DIR', dir);
     const host = join(dir, 'agent-host-2.0.9-macos-aarch64');
     writeFileSync(host, '', { mode: 0o755 });
     const link = join(dir, 'cursor-agent');
@@ -841,6 +849,23 @@ describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
       type: 'error',
       message: CURSOR_SWITCHED_TO_GROK_MESSAGE,
     });
+  });
+
+  it('tells a Mac with only Grok that Cursor is not installed, not to switch back', async () => {
+    vi.stubEnv(
+      'GENIRO_CLI_PATHS',
+      JSON.stringify({ 'cursor-agent': switchedBinary({ recorded: false }) }),
+    );
+    const { spawn } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).start(BASE, (event) => events.push(event)).done;
+
+    expect(events).toEqual([
+      { type: 'error', message: CURSOR_NOT_INSTALLED_MESSAGE },
+    ]);
   });
 
   it('keeps the ACP server for an ordinary cursor-agent binary (documented shape)', () => {

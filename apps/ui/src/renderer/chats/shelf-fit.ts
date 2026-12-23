@@ -3,10 +3,12 @@ import {
   type RefObject,
   useContext,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
 
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { SHELF_NEEDS_USER_SELECTOR } from './shelf-chip';
 
 /** Set on a shelf too narrow for every chip's words; its chips then draw their glyphs. */
@@ -43,18 +45,80 @@ const NO_FIT: ShelfFit = {
 const same = (a: Sides, b: Sides): boolean =>
   a.left === b.left && a.right === b.right;
 
+/** A focused chip, named by the slot its two forms share and its place in that slot. */
+interface FocusedChip {
+  node: Element;
+  slot: string;
+  index: number;
+}
+
+const slotted = (shelf: HTMLElement, slot: string): HTMLElement[] => [
+  ...shelf.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`),
+];
+
+function focusedChip(shelf: HTMLElement): FocusedChip | null {
+  const node = document.activeElement;
+  if (node === null || !shelf.contains(node)) {
+    return null;
+  }
+  const chip = node.closest<HTMLElement>('[data-slot]');
+  const slot = chip?.dataset.slot;
+  if (!chip || slot === undefined) {
+    return null;
+  }
+  return { node, slot, index: slotted(shelf, slot).indexOf(chip) };
+}
+
+/**
+ * Focuses the chip's other form, when folding or unfolding took the focused one
+ * off the page. A wide reading has nothing to press, so it takes focus itself
+ * until focus moves on: a neighbour would act on the next Enter.
+ */
+function refocus(shelf: HTMLElement, chip: FocusedChip): void {
+  if (chip.node.isConnected || !focusOnNothing(document.activeElement)) {
+    return;
+  }
+  const next = slotted(shelf, chip.slot)[chip.index];
+  if (next === undefined) {
+    return;
+  }
+  const control = next.matches('button, a[href]')
+    ? next
+    : next.querySelector<HTMLElement>('button, a[href]');
+  if (control !== null) {
+    control.focus();
+    return;
+  }
+  next.tabIndex = -1;
+  next.addEventListener('blur', () => next.removeAttribute('tabindex'), {
+    once: true,
+  });
+  next.focus();
+}
+
 /**
  * Whether the shelf has room for every chip's words, read by drawing them and
  * measuring, so the answer never depends on the mode it is in. A shelf already
  * folded stays folded while a chip's panel is open, which unfolding would
- * remount. Folded chips that still do not fit scroll sideways; a wheel turns
- * the row too, for a mouse that has no sideways one.
+ * remount; focus follows a chip the change of mode does remount. Folded chips
+ * that still do not fit scroll sideways; a wheel turns the row too, for a mouse
+ * that has no sideways one.
  */
 export function useShelfFit(
   row: RefObject<HTMLElement | null>,
   scroller: RefObject<HTMLElement | null>,
 ): ShelfFit {
   const [fit, setFit] = useState<ShelfFit>(NO_FIT);
+  const shown = useRef(NO_FIT.compact);
+  const focused = useRef<FocusedChip | null>(null);
+  useLayoutEffect(() => {
+    shown.current = fit.compact;
+    const chip = focused.current;
+    focused.current = null;
+    if (chip !== null && row.current !== null) {
+      refocus(row.current, chip);
+    }
+  }, [fit.compact, row]);
   useLayoutEffect(() => {
     const shelf = row.current;
     const box = scroller.current;
@@ -84,6 +148,9 @@ export function useShelfFit(
     };
     const publish = (): void => {
       const next = read();
+      if (next.compact !== shown.current) {
+        focused.current = focusedChip(shelf);
+      }
       setFit((prev) =>
         prev.compact === next.compact &&
         same(prev.more, next.more) &&
@@ -107,8 +174,15 @@ export function useShelfFit(
       }
       publish();
     };
+    const area = box.parentElement ?? box;
     const turn = (event: WheelEvent): void => {
+      const panel =
+        event.target instanceof Element
+          ? event.target.closest(POPOVER_PANEL_SELECTOR)
+          : null;
+      // A chip's open panel stays a child of the row and scrolls itself.
       if (
+        (panel !== null && area.contains(panel)) ||
         box.scrollWidth <= box.clientWidth ||
         Math.abs(event.deltaY) <= Math.abs(event.deltaX)
       ) {
@@ -146,14 +220,14 @@ export function useShelfFit(
       attributeFilter: ['class'],
     });
     box.addEventListener('scroll', publish, { passive: true });
-    box.addEventListener('wheel', turn, { passive: false });
+    area.addEventListener('wheel', turn, { passive: false });
     watch();
     measure();
     return () => {
       mutations.disconnect();
       resize?.disconnect();
       box.removeEventListener('scroll', publish);
-      box.removeEventListener('wheel', turn);
+      area.removeEventListener('wheel', turn);
       shelf.removeAttribute(SHELF_COMPACT_ATTR);
     };
   }, [row, scroller]);

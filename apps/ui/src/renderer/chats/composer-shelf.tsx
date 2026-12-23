@@ -194,10 +194,18 @@ export function ComposerShelf({
             )}
           </div>
           {left ? (
-            <ShelfEdge side="left" needsUser={fit.needsUser.left} />
+            <ShelfEdge
+              side="left"
+              needsUser={fit.needsUser.left}
+              scroller={scroller}
+            />
           ) : null}
           {right ? (
-            <ShelfEdge side="right" needsUser={fit.needsUser.right} />
+            <ShelfEdge
+              side="right"
+              needsUser={fit.needsUser.right}
+              scroller={scroller}
+            />
           ) : null}
         </div>
         {pinned === undefined ? null : (
@@ -212,27 +220,56 @@ export function ComposerShelf({
   );
 }
 
-/** That chips stand out of sight on one side of the scrolled row, in the attention hue while one of them needs the user. */
+/** How far in from each edge of the scrolled row its chips fade out. */
+const SHELF_FADE_PX = 32;
+
+/**
+ * That chips stand out of sight on one side of the scrolled row, in the
+ * attention hue while one of them needs the user. A press scrolls to them, and
+ * the arrow covers the fade, so a tap there never lands on a chip under it.
+ */
 function ShelfEdge({
   side,
   needsUser,
+  scroller,
 }: {
   side: 'left' | 'right';
   needsUser: boolean;
+  scroller: React.RefObject<HTMLDivElement | null>;
 }): React.JSX.Element {
-  const Glyph = side === 'left' ? ChevronLeft : ChevronRight;
+  const left = side === 'left';
+  const Glyph = left ? ChevronLeft : ChevronRight;
+  const label = left ? 'Scroll the row left' : 'Scroll the row right';
+  const scroll = (): void => {
+    const box = scroller.current;
+    if (box === null) {
+      return;
+    }
+    const page = Math.max(
+      box.clientWidth - 2 * SHELF_FADE_PX,
+      box.clientWidth / 2,
+    );
+    box.scrollLeft += left ? -page : page;
+  };
   return (
-    <Glyph
-      aria-hidden="true"
+    <button
+      type="button"
+      tabIndex={-1}
       data-slot="shelf-edge"
       data-side={side}
       data-needs-user={needsUser ? '' : undefined}
+      aria-label={label}
+      title={label}
+      // Focus stays put, so a phone keeps its keyboard up over the composer.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={scroll}
       className={cn(
-        'pointer-events-none absolute top-1/2 size-3.5 -translate-y-1/2',
-        side === 'left' ? '-left-[3px]' : '-right-[3px]',
+        'absolute inset-y-0 flex w-8 cursor-pointer items-center',
+        left ? '-left-[3px] justify-start' : '-right-[3px] justify-end',
         needsUser ? 'text-attention' : 'text-muted-foreground',
-      )}
-    />
+      )}>
+      <Glyph aria-hidden="true" className="size-3.5 shrink-0" />
+    </button>
   );
 }
 

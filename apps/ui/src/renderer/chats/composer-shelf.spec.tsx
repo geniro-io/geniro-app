@@ -1273,32 +1273,73 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(panel()!.textContent).toContain('2 messages queued');
   });
 
-  it('fills a folded queue that waits for the user in the attention hue, its words gone', async () => {
+  it.each([
+    ['nothing runs', false, false, '2 waiting for you'],
+    ['a question card is open', true, true, '2 waiting for your answer'],
+  ])(
+    'fills a folded queue that waits for the user in the attention hue, its words gone — %s',
+    async (_, advancing, awaitsAnswer, words) => {
+      widths = { 'queue-summary': [200, 40] };
+      const el = mount(
+        <ComposerShelf
+          trailing={
+            <QueueSummary
+              count={2}
+              paused={false}
+              advancing={advancing}
+              awaitsAnswer={awaitsAnswer}
+              onTogglePause={() => undefined}
+            />
+          }>
+          {null}
+        </ComposerShelf>,
+      );
+      expect(
+        el.querySelector('[data-slot="queue-summary"]')!.textContent,
+      ).toContain(words);
+      const fill = (): boolean =>
+        el.querySelector('[data-slot="queue-summary"] .bg-attention-soft') !==
+          null ||
+        el
+          .querySelector('[data-slot="queue-summary"]')!
+          .classList.contains('bg-attention-soft');
+      expect(fill()).toBe(false);
+
+      await resize(el, 100);
+
+      expect(fill()).toBe(true);
+      if (awaitsAnswer) {
+        const chip = trigger(el, 'queue-summary');
+        expect(chip.getAttribute('aria-label')).toContain(
+          'after you answer the question',
+        );
+        await click(chip);
+        expect(panel()!.textContent).toContain('after you answer the question');
+      }
+    },
+  );
+
+  it('leaves a paused folded queue unfilled while a question card is open', async () => {
     widths = { 'queue-summary': [200, 40] };
     const el = mount(
       <ComposerShelf
         trailing={
           <QueueSummary
             count={2}
-            paused={false}
-            advancing={false}
+            paused
+            awaitsAnswer
             onTogglePause={() => undefined}
           />
         }>
         {null}
       </ComposerShelf>,
     );
-    const fill = (): boolean =>
-      el.querySelector('[data-slot="queue-summary"] .bg-attention-soft') !==
-        null ||
-      el
-        .querySelector('[data-slot="queue-summary"]')!
-        .classList.contains('bg-attention-soft');
-    expect(fill()).toBe(false);
 
     await resize(el, 100);
 
-    expect(fill()).toBe(true);
+    expect(trigger(el, 'queue-summary').className).not.toContain(
+      'bg-attention-soft',
+    );
   });
 
   it('opens a folded pull request’s row instead of leaving for its page', async () => {
@@ -1389,13 +1430,85 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
       },
     });
 
-    const wheel = new WheelEvent('wheel', { deltaY: 40, cancelable: true });
-    act(() => {
-      scroller.dispatchEvent(wheel);
+    const wheel = (target: Element): WheelEvent => {
+      const event = new WheelEvent('wheel', {
+        deltaY: 40,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    expect(wheel(scroller).defaultPrevented).toBe(true);
+    wheel(el.querySelector('[data-slot="shelf-edge"]')!);
+    expect(left).toBe(80);
+  });
+
+  it('leaves the wheel to a chip’s open panel over the scrolled row', async () => {
+    const el = mount(
+      <ComposerShelf
+        status={<ThreadProjectChip project={{ id: 'p1', name: 'Atlas' }} />}>
+        {item('changes', 300, 250)}
+        {item('project', 300, 250)}
+      </ComposerShelf>,
+    );
+    await click(trigger(el, 'project-chip'));
+    const event = new WheelEvent('wheel', {
+      deltaY: 40,
+      bubbles: true,
+      cancelable: true,
     });
 
-    expect(left).toBe(40);
-    expect(wheel.defaultPrevented).toBe(true);
+    act(() => {
+      panel()!.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('scrolls on a press of the edge arrow, opening no chip and keeping focus where it is', async () => {
+    widths = { 'project-chip': [300, 250] };
+    const el = mount(
+      <ComposerShelf
+        status={<ThreadProjectChip project={{ id: 'p1', name: 'Atlas' }} />}>
+        {item('changes', 300, 250)}
+      </ComposerShelf>,
+    );
+    const scroller = el.querySelector<HTMLElement>(
+      '[data-slot="shelf-scroller"]',
+    )!;
+    let left = 0;
+    Object.defineProperty(scroller, 'scrollLeft', {
+      get: () => left,
+      set: (value: number) => {
+        left = value;
+      },
+    });
+    const edge = (side: string): HTMLButtonElement =>
+      el.querySelector<HTMLButtonElement>(
+        `button[data-slot="shelf-edge"][data-side="${side}"]`,
+      )!;
+    const press = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => {
+      edge('right').dispatchEvent(press);
+    });
+    await click(edge('right'));
+
+    expect(press.defaultPrevented).toBe(true);
+    expect(left).toBe(336);
+    expect(panel()).toBeNull();
+    await act(async () => {
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    await click(edge('left'));
+    expect(left).toBe(0);
   });
 
   it('folds several running workflows into the "All N" chip and a single one to its glyph', () => {
@@ -1471,7 +1584,71 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     ).toBe('only');
   });
 
-  it('keeps the chips’ names for a screen reader and reaches 44px folded', () => {
+  it('gives focus back to the same chip when the row unfolds as its panel closes', async () => {
+    widths = { 'chat-actions': [500, 40] };
+    const el = mount(<ComposerShelf>{buttons([action()])}</ComposerShelf>);
+    const glyph = trigger(el, 'action-chip');
+    act(() => glyph.focus());
+    await click(glyph);
+    await resize(el, 900);
+    expect(folded(el)).toBe(true);
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(folded(el)).toBe(false);
+    expect(document.activeElement).toBe(
+      el.querySelector('button[data-slot="action-chip"]'),
+    );
+  });
+
+  it('keeps focus on a chip through unfolding and folding, resting on a wide reading itself', async () => {
+    widths = { 'queue-summary': [500, 40] };
+    const el = mount(
+      <ComposerShelf
+        trailing={
+          <QueueSummary
+            count={2}
+            paused={false}
+            onTogglePause={() => undefined}
+          />
+        }>
+        {null}
+      </ComposerShelf>,
+    );
+    act(() => trigger(el, 'queue-summary').focus());
+
+    await resize(el, 900);
+    const reading = el.querySelector<HTMLElement>(
+      'span[data-slot="queue-summary"]',
+    )!;
+    expect(document.activeElement).toBe(reading);
+    await resize(el, 100);
+    expect(document.activeElement).toBe(trigger(el, 'queue-summary'));
+  });
+
+  it('leaves focus outside the row where it is when the row changes mode', async () => {
+    widths = { 'unarchive-chip': [500, 38] };
+    const composer = document.createElement('textarea');
+    document.body.append(composer);
+    const el = mount(
+      <ComposerShelf>
+        <UnarchiveChip onUnarchive={() => undefined} />
+      </ComposerShelf>,
+    );
+    act(() => composer.focus());
+
+    await resize(el, 900);
+
+    expect(folded(el)).toBe(false);
+    expect(document.activeElement).toBe(composer);
+    composer.remove();
+  });
+
+  it('keeps the chips’ names for a screen reader and carries the 44px reach classes', () => {
     widths = { 'unarchive-chip': [500, 38] };
     const el = mount(
       <ComposerShelf>

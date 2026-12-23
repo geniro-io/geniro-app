@@ -25,13 +25,13 @@ import {
   type CheckoutState,
   checkoutStateOf,
 } from '../../agents/utils/repository-root';
-import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
 import {
   callsClosedBy,
   interruptionOf,
 } from '../../agents/utils/run-interruption';
 import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
+import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';

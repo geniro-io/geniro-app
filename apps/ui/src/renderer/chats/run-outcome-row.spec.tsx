@@ -54,6 +54,17 @@ describe('RunOutcomeRow', () => {
     );
   }
 
+  it('says the review count was not measured, never that there were none', () => {
+    render({ outcome: { ...OUTCOME, reviewRounds: null } });
+
+    expect(container.textContent).toContain('reviews not measured');
+    expect(container.textContent).not.toContain('no review rounds');
+
+    act(() => container.querySelector('button')!.click());
+
+    expect(container.textContent).toContain('Review roundsNot measured');
+  });
+
   it('keeps the badge whole and lets the line wrap on a phone while the title gives way', () => {
     render({
       outcome: {

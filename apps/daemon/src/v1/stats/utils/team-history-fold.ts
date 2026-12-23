@@ -142,7 +142,11 @@ function figuresOf(
       ).length,
       notYet: prs.filter((pr) => pr.acceptance === 'not_yet').length,
       notNeeded: prs.filter((pr) => pr.acceptance === 'not_needed').length,
-      avgReviewRounds: tenths(prs.map((pr) => pr.reviewRounds)),
+      avgReviewRounds: tenths(
+        prs.flatMap((pr) =>
+          pr.reviewRounds === null ? [] : [pr.reviewRounds],
+        ),
+      ),
       avgChangesRequestedRounds: tenths(
         prs.flatMap((pr) =>
           pr.changesRequestedRounds === null ? [] : [pr.changesRequestedRounds],

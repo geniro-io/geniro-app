@@ -216,6 +216,7 @@ describe('RunOutcomeBroker', () => {
       status: 'recorded',
       seq: 101,
       questionsAsked: 0,
+      reviewRounds: 2,
     });
     expect(harness.rows).toEqual([
       {
@@ -235,6 +236,38 @@ describe('RunOutcomeBroker', () => {
           conversationId: null,
         },
       },
+    ]);
+  });
+
+  it('records a pull request with no review count, and a later call with one adds it', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'manager', sinkFor(harness));
+    const record = (reviewRounds: number | null) =>
+      harness.broker.record('run-1', 'manager', 'manager', {
+        ...INPUT,
+        acceptance: 'accepted',
+        reviewRounds,
+      });
+
+    expect(await record(null)).toMatchObject({
+      status: 'recorded',
+      reviewRounds: null,
+    });
+    expect(
+      readRunOutcomes(harness.run?.runOutcomes).get('acme/platform#87'),
+    ).toMatchObject({ acceptance: 'accepted', reviewRounds: null });
+    expect(await record(2)).toMatchObject({
+      status: 'recorded',
+      reviewRounds: 2,
+    });
+    // A later call that leaves it out keeps the number already measured.
+    expect(await record(null)).toMatchObject({
+      status: 'unchanged',
+      reviewRounds: 2,
+    });
+    expect(harness.rows.map((row) => row.payload.reviewRounds)).toEqual([
+      null,
+      2,
     ]);
   });
 
@@ -270,7 +303,11 @@ describe('RunOutcomeBroker', () => {
       reviewRounds: 1,
     });
 
-    expect(repeat).toEqual({ status: 'unchanged', seq: 101 });
+    expect(repeat).toEqual({
+      status: 'unchanged',
+      seq: 101,
+      reviewRounds: 0,
+    });
     expect(harness.announced.length).toBe(announcedBefore + 1);
     expect(changed).toMatchObject({ status: 'recorded', seq: 102 });
     expect(harness.rows.map((row) => row.payload.reviewRounds)).toEqual([0, 1]);
@@ -310,7 +347,7 @@ describe('RunOutcomeBroker', () => {
 
     expect(
       await harness.broker.record('run-1', 'manager', 'manager', changed),
-    ).toEqual({ status: 'unchanged', seq: 102 });
+    ).toEqual({ status: 'unchanged', seq: 102, reviewRounds: 0 });
     expect(harness.rows).toHaveLength(2);
     expect(
       readRunOutcomes(harness.run?.runOutcomes).get('acme/platform#87'),
@@ -455,7 +492,11 @@ describe('RunOutcomeBroker', () => {
     });
 
     expect(first).toMatchObject({ status: 'recorded', seq: 101 });
-    expect(repeat).toEqual({ status: 'unchanged', seq: 101 });
+    expect(repeat).toEqual({
+      status: 'unchanged',
+      seq: 101,
+      reviewRounds: 0,
+    });
     expect(harness.rows[0]?.payload).toMatchObject({
       prOwner: 'acme/team',
       prRepo: 'web',

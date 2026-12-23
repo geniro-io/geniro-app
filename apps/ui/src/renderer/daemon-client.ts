@@ -181,7 +181,7 @@ function readPullRequestOutcome(raw: unknown): PullRequestOutcome | null {
   if (
     isOutcomeCount(seq) &&
     typeof draft === 'boolean' &&
-    isOutcomeCount(reviewRounds) &&
+    (reviewRounds === null || isOutcomeCount(reviewRounds)) &&
     isRunOutcomeAcceptance(acceptance) &&
     isOutcomeCount(questionsAsked)
   ) {

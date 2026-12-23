@@ -42,7 +42,7 @@ export function recordOutcomeSchema(): Record<string, unknown> {
         type: 'integer',
         minimum: 0,
         description:
-          'Reviews of this pull request run after it was built — full or light.',
+          'Reviews of this pull request run after it was built — full or light. Leave it out when you do not know the number.',
       },
       acceptance: {
         type: 'string',

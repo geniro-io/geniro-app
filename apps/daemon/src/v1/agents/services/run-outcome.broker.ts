@@ -349,16 +349,17 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
         ? [{ pullRequest: entry, outcome }]
         : [];
     });
+    const reviewRounds = input.reviewRounds ?? newest?.reviewRounds ?? null;
     if (
       newest !== undefined &&
       newest.draft === input.draft &&
-      newest.reviewRounds === input.reviewRounds &&
+      newest.reviewRounds === reviewRounds &&
       newest.acceptance === input.acceptance
     ) {
       if (lagging.length > 0) {
         await this.writeColumn(runId, run.runOutcomes, lagging, em);
       }
-      return { status: 'unchanged', seq: newest.seq };
+      return { status: 'unchanged', seq: newest.seq, reviewRounds };
     }
     const questionsAsked = history.questionsAsked;
     const recorder = sink.recorder(caller);
@@ -368,7 +369,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       prNumber: pullRequest.number,
       prUrl: pullRequest.url ?? input.prUrl,
       draft: input.draft,
-      reviewRounds: input.reviewRounds,
+      reviewRounds,
       acceptance: input.acceptance,
       questionsAsked,
       ...(input.summary === null ? {} : { summary: input.summary }),
@@ -390,7 +391,12 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       ],
       em,
     );
-    return { status: 'recorded', seq: item.seq, questionsAsked };
+    return {
+      status: 'recorded',
+      seq: item.seq,
+      questionsAsked,
+      reviewRounds,
+    };
   }
 
   /**

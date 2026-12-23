@@ -32,7 +32,7 @@ const RecordOutcomeArgsSchema = z
       .min(1, 'pr_url is empty')
       .max(PR_URL_MAX, `pr_url is over ${PR_URL_MAX} characters`),
     draft: z.boolean(),
-    review_rounds: z.number().int().min(0),
+    review_rounds: z.number().int().min(0).optional(),
     acceptance: RunOutcomeAcceptanceSchema,
     summary: z
       .string()
@@ -57,7 +57,7 @@ export function readRecordOutcome(
     prNumber: read.query.pr_number,
     prUrl: read.query.pr_url,
     draft: read.query.draft,
-    reviewRounds: read.query.review_rounds,
+    reviewRounds: read.query.review_rounds ?? null,
     acceptance: read.query.acceptance,
     summary: read.query.summary || null,
   };
@@ -72,10 +72,14 @@ export function recordOutcomeResultText(
   if (outcome.status === 'unavailable') {
     return `Not recorded: ${outcome.reason}.`;
   }
+  const unmeasured =
+    outcome.reviewRounds === null
+      ? ' review_rounds is not measured, since none was sent: when you know how many reviews ran after the pull request was built, send record_outcome again with the same fields and review_rounds (integer).'
+      : '';
   if (outcome.status === 'unchanged') {
-    return `Unchanged: outcome ${outcome.seq} already records this draft state, review rounds and acceptance for the pull request, so nothing was written.`;
+    return `Unchanged: outcome ${outcome.seq} already records this draft state, review rounds and acceptance for the pull request, so nothing was written.${unmeasured}`;
   }
-  return `Recorded as outcome ${outcome.seq} (${outcome.questionsAsked} ${outcome.questionsAsked === 1 ? 'question' : 'questions'} asked of the user on this run so far).`;
+  return `Recorded as outcome ${outcome.seq} (${outcome.questionsAsked} ${outcome.questionsAsked === 1 ? 'question' : 'questions'} asked of the user on this run so far).${unmeasured}`;
 }
 
 const ThreadOutcomeArgsSchema = z
@@ -169,7 +173,7 @@ const THREAD_OUTCOME_KEYS: ReadonlySet<string> = new Set([
   'main_page',
 ]);
 
-const PULL_REQUEST_FIELDS_HINT = `nothing was recorded, so send the thread outcome again without the pull request fields, then record the pull request in a second call of its own with "pr_number" (integer), "pr_url", "draft" (true or false), "review_rounds" (integer) and "acceptance" (${RunOutcomeAcceptanceSchema.options.join(', ')}), and "summary" if you want one`;
+const PULL_REQUEST_FIELDS_HINT = `nothing was recorded, so send the thread outcome again without the pull request fields, then record the pull request in a second call of its own with "pr_number" (integer), "pr_url", "draft" (true or false) and "acceptance" (${RunOutcomeAcceptanceSchema.options.join(', ')}), and "review_rounds" (integer) and "summary" if you have them`;
 
 /** A thread outcome call's arguments, or what is wrong with them. Never throws. */
 export function readThreadOutcomeCall(

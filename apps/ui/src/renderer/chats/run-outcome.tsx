@@ -103,16 +103,18 @@ export const RunOutcomesContext = createContext<RunOutcomes>({
 /** The outcome's figures in words, in the order the row draws them. */
 export function outcomeSegments(outcome: {
   draft: boolean;
-  reviewRounds: number;
+  reviewRounds: number | null;
   acceptance: RunOutcomeAcceptance;
   questionsAsked: number;
 }): { draft: string; rounds: string; acceptance: string; questions: string } {
   return {
     draft: outcome.draft ? 'draft' : 'ready',
     rounds:
-      outcome.reviewRounds === 0
-        ? 'no review rounds'
-        : plural(outcome.reviewRounds, 'review round', 'review rounds'),
+      outcome.reviewRounds === null
+        ? 'reviews not measured'
+        : outcome.reviewRounds === 0
+          ? 'no review rounds'
+          : plural(outcome.reviewRounds, 'review round', 'review rounds'),
     acceptance: ACCEPTANCE_LOOK[outcome.acceptance].word,
     questions:
       outcome.questionsAsked === 0

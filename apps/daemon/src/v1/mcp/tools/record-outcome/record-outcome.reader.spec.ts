@@ -105,6 +105,7 @@ describe('recordOutcomeResultText', () => {
         status: 'recorded',
         seq: 412,
         questionsAsked: 1,
+        reviewRounds: 0,
       }),
     ).toBe(
       'Recorded as outcome 412 (1 question asked of the user on this run so far).',
@@ -114,6 +115,7 @@ describe('recordOutcomeResultText', () => {
         status: 'recorded',
         seq: 412,
         questionsAsked: 3,
+        reviewRounds: 0,
       }),
     ).toBe(
       'Recorded as outcome 412 (3 questions asked of the user on this run so far).',
@@ -315,5 +317,59 @@ describe('recordOutcomeSchema answer', () => {
     >;
 
     expect(properties.answer?.enum).toEqual(['final', 'previous']);
+  });
+});
+
+describe('a pull request recorded with no review_rounds', () => {
+  const withoutRounds = Object.fromEntries(
+    Object.entries(ARGS).filter(([key]) => key !== 'review_rounds'),
+  );
+
+  it.each([withoutRounds, { ...ARGS, review_rounds: null }])(
+    'is read with the number not measured',
+    (args) => {
+      expect(readRecordOutcome(args)).toMatchObject({
+        reviewRounds: null,
+        acceptance: 'not_yet',
+      });
+    },
+  );
+
+  it('still refuses a number that is not a count', () => {
+    for (const rounds of [-1, 1.5, 'two']) {
+      expect(
+        readRecordOutcome({ ...ARGS, review_rounds: rounds }),
+      ).toHaveProperty('error');
+    }
+  });
+
+  it.each(['recorded', 'unchanged'] as const)(
+    'says in the %s receipt that the number is missing and how to add it',
+    (status) => {
+      const text = recordOutcomeResultText({
+        status,
+        seq: 7,
+        questionsAsked: 0,
+        reviewRounds: null,
+      });
+
+      expect(text).toContain('review_rounds is not measured');
+      expect(text).toContain('record_outcome again');
+    },
+  );
+
+  it('says nothing about it when the outcome holds a number', () => {
+    expect(
+      recordOutcomeResultText({
+        status: 'recorded',
+        seq: 7,
+        questionsAsked: 0,
+        reviewRounds: 0,
+      }),
+    ).not.toContain('not measured');
+  });
+
+  it('does not require review_rounds in the listed schema', () => {
+    expect(recordOutcomeSchema().required).toBeUndefined();
   });
 });

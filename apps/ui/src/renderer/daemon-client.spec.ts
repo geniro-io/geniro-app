@@ -848,6 +848,34 @@ describe('parseRunStatus — the run_status twin', () => {
     ).toEqual([outcome, null, null, null]);
   });
 
+  it('keeps a recorded outcome whose review count was not measured', () => {
+    const outcome = {
+      seq: 40,
+      draft: false,
+      reviewRounds: null,
+      acceptance: 'accepted',
+      questionsAsked: 3,
+    };
+
+    expect(
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        pullRequests: [
+          {
+            owner: 'o',
+            repo: 'r',
+            number: 1,
+            url: 'https://github.com/o/r/pull/1',
+            seq: 1,
+            opened: true,
+            outcome,
+          },
+        ],
+      })?.pullRequests?.[0]?.outcome,
+    ).toEqual(outcome);
+  });
+
   it('admits an announced empty list, and drops one holding nothing usable', () => {
     expect(
       parseRunStatus({ runId: 'r1', status: null, pullRequests: [] })

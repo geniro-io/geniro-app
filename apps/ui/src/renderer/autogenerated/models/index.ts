@@ -18328,7 +18328,7 @@ export interface PullRequestOutcome {
      * @type {number}
      * @memberof PullRequestOutcome
      */
-    reviewRounds: number;
+    reviewRounds: number | null;
     /**
      * 
      * @type {RunOutcomeAcceptance}
@@ -20461,7 +20461,7 @@ export interface RunOutcomeEntry {
      * @type {number}
      * @memberof RunOutcomeEntry
      */
-    reviewRounds: number;
+    reviewRounds: number | null;
     /**
      * 
      * @type {RunOutcomeAcceptance}

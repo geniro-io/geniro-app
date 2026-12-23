@@ -6649,7 +6649,8 @@ export const RunOutcomePayloadSchema = z.object({
   prNumber: z.number().int(),
   prUrl: z.string(),
   draft: z.boolean(),
-  reviewRounds: z.number().int(),
+  /** Null where the recording call gave no number. */
+  reviewRounds: z.number().int().nullable(),
   acceptance: RunOutcomeAcceptanceSchema,
   questionsAsked: z.number().int(),
   summary: z.string().optional(),
@@ -6820,7 +6821,11 @@ export const PullRequestOutcomeSchema = z
   .object({
     seq: z.number().int().describe('the `run_outcome` row it was read from'),
     draft: z.boolean(),
-    reviewRounds: z.number().int(),
+    reviewRounds: z
+      .number()
+      .int()
+      .nullable()
+      .describe('null where it was not measured'),
     acceptance: RunOutcomeAcceptanceSchema,
     questionsAsked: z.number().int(),
   })
@@ -6833,7 +6838,11 @@ export const RunOutcomeEntrySchema = z
     seq: z.number().int(),
     at: z.string().describe('when the row was written (ISO)'),
     draft: z.boolean(),
-    reviewRounds: z.number().int(),
+    reviewRounds: z
+      .number()
+      .int()
+      .nullable()
+      .describe('null where it was not measured'),
     acceptance: RunOutcomeAcceptanceSchema,
     questionsAsked: z
       .number()
@@ -7002,16 +7011,23 @@ export interface RunOutcomeInput {
   prNumber: number;
   prUrl: string;
   draft: boolean;
-  reviewRounds: number;
+  /** Null when the call gave none. */
+  reviewRounds: number | null;
   acceptance: RunOutcomeAcceptance;
   /** Null when the call gave none. */
   summary: string | null;
 }
 
 export type RunOutcomeWriteOutcome =
-  | { status: 'recorded'; seq: number; questionsAsked: number }
+  | {
+      status: 'recorded';
+      seq: number;
+      questionsAsked: number;
+      /** The number the row holds: the call's, else the one already measured. */
+      reviewRounds: number | null;
+    }
   /** The pull request's newest outcome already holds these figures; nothing was written. */
-  | { status: 'unchanged'; seq: number }
+  | { status: 'unchanged'; seq: number; reviewRounds: number | null }
   | { status: 'refused'; reason: string };
 
 export const HOST_GOALS_TOOL = 'goals';

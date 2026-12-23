@@ -163,6 +163,116 @@ describe('runBrowserAgentRequest', () => {
     expect(removed).not.toHaveProperty('failure');
   });
 
+  describe('the key codes of a press', () => {
+    const keyEvents = async (key: string) => {
+      const { host, debug } = rig();
+      const reply = await runBrowserAgentRequest(
+        host,
+        request({ kind: 'press', tab: 't1', key }),
+      );
+      expect(reply).toMatchObject({ ok: true });
+      return debug.sendCommand.mock.calls
+        .filter(([method]) => method === 'Input.dispatchKeyEvent')
+        .map(([, params]) => params);
+    };
+
+    const PUNCTUATION: [string, string, number, boolean][] = [
+      ['`', 'Backquote', 192, false],
+      ['~', 'Backquote', 192, true],
+      ['!', 'Digit1', 49, true],
+      ['@', 'Digit2', 50, true],
+      ['#', 'Digit3', 51, true],
+      ['$', 'Digit4', 52, true],
+      ['%', 'Digit5', 53, true],
+      ['^', 'Digit6', 54, true],
+      ['&', 'Digit7', 55, true],
+      ['*', 'Digit8', 56, true],
+      ['(', 'Digit9', 57, true],
+      [')', 'Digit0', 48, true],
+      ['-', 'Minus', 189, false],
+      ['_', 'Minus', 189, true],
+      ['=', 'Equal', 187, false],
+      ['+', 'Equal', 187, true],
+      ['[', 'BracketLeft', 219, false],
+      ['{', 'BracketLeft', 219, true],
+      [']', 'BracketRight', 221, false],
+      ['}', 'BracketRight', 221, true],
+      ['\\', 'Backslash', 220, false],
+      ['|', 'Backslash', 220, true],
+      [';', 'Semicolon', 186, false],
+      [':', 'Semicolon', 186, true],
+      ["'", 'Quote', 222, false],
+      ['"', 'Quote', 222, true],
+      [',', 'Comma', 188, false],
+      ['<', 'Comma', 188, true],
+      ['.', 'Period', 190, false],
+      ['>', 'Period', 190, true],
+      ['/', 'Slash', 191, false],
+      ['?', 'Slash', 191, true],
+    ];
+
+    it('lists every ASCII punctuation character', () => {
+      const ascii = Array.from({ length: 0x7f - 0x21 }, (_, index) =>
+        String.fromCharCode(0x21 + index),
+      ).filter((char) => !/[a-z0-9]/i.test(char));
+
+      expect(PUNCTUATION.map(([char]) => char).sort()).toEqual(ascii);
+    });
+
+    it.each(PUNCTUATION)(
+      'types %s with its own US keyboard key',
+      async (key, code, keyCode, shifted) => {
+        const base = {
+          key,
+          code,
+          windowsVirtualKeyCode: keyCode,
+          nativeVirtualKeyCode: keyCode,
+          ...(shifted ? { modifiers: 8 } : {}),
+        };
+
+        expect(await keyEvents(key)).toEqual([
+          { type: 'keyDown', ...base, text: key },
+          { type: 'keyUp', ...base },
+        ]);
+      },
+    );
+
+    it.each(['é', 'ф', '§', '¦', '😀'])(
+      'types %s as text alone, under no key code',
+      async (key) => {
+        const base = {
+          key,
+          code: '',
+          windowsVirtualKeyCode: 0,
+          nativeVirtualKeyCode: 0,
+        };
+
+        expect(await keyEvents(key)).toEqual([
+          { type: 'keyDown', ...base, text: key },
+          { type: 'keyUp', ...base },
+        ]);
+      },
+    );
+
+    it.each<[string, string, number, string | undefined]>([
+      ['Delete', 'Delete', 46, undefined],
+      ['ArrowRight', 'ArrowRight', 39, undefined],
+      ['PageUp', 'PageUp', 33, undefined],
+      ['Backspace', 'Backspace', 8, undefined],
+      ['Enter', 'Enter', 13, '\r'],
+      ['Space', 'Space', 32, ' '],
+      ['a', 'KeyA', 65, 'a'],
+      ['Z', 'KeyZ', 90, 'Z'],
+      ['7', 'Digit7', 55, '7'],
+    ])('leaves the key %s as it was', async (key, code, keyCode, text) => {
+      const [down] = await keyEvents(key);
+
+      expect(down).toMatchObject({ code, windowsVirtualKeyCode: keyCode });
+      expect(down?.text).toBe(text);
+      expect(down).not.toHaveProperty('modifiers');
+    });
+  });
+
   it('marks an unexpected error as a failure inside geniro', async () => {
     const { host, debug } = rig();
     debug.handlers['Runtime.evaluate'] = () => {

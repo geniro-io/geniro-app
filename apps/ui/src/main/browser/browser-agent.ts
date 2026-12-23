@@ -503,7 +503,28 @@ interface KeySpec {
   code: string;
   keyCode: number;
   text?: string;
+  modifiers?: number;
 }
+
+const SHIFT_MODIFIER = 8;
+
+/** A US keyboard's punctuation keys: the physical key, its Windows virtual key code, what it types bare and with Shift. */
+const PUNCTUATION_KEYS: readonly (readonly [string, number, string])[] = [
+  ['Backquote', 192, '`~'],
+  ['Minus', 189, '-_'],
+  ['Equal', 187, '=+'],
+  ['BracketLeft', 219, '[{'],
+  ['BracketRight', 221, ']}'],
+  ['Backslash', 220, '\\|'],
+  ['Semicolon', 186, ';:'],
+  ['Quote', 222, '\'"'],
+  ['Comma', 188, ',<'],
+  ['Period', 190, '.>'],
+  ['Slash', 191, '/?'],
+];
+
+/** What Shift types on the digit keys, in the digits' order from 0. */
+const SHIFTED_DIGITS = ')!@#$%^&*(';
 
 const NAMED_KEYS: Record<string, KeySpec> = {
   Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
@@ -522,19 +543,48 @@ const NAMED_KEYS: Record<string, KeySpec> = {
   Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
 };
 
+/**
+ * A typed character as a key press. A character's own code is not its key's
+ * ('.' is 46, which is Delete), so one with no key here goes under none.
+ */
+function characterSpec(key: string): KeySpec {
+  const typed = { key, text: key };
+  if (/^[a-z]$/i.test(key)) {
+    const upper = key.toUpperCase();
+    return { ...typed, code: `Key${upper}`, keyCode: upper.charCodeAt(0) };
+  }
+  if (/^\d$/.test(key)) {
+    return { ...typed, code: `Digit${key}`, keyCode: key.charCodeAt(0) };
+  }
+  const digit = SHIFTED_DIGITS.indexOf(key);
+  if (digit >= 0) {
+    return {
+      ...typed,
+      code: `Digit${digit}`,
+      keyCode: `${digit}`.charCodeAt(0),
+      modifiers: SHIFT_MODIFIER,
+    };
+  }
+  const found = PUNCTUATION_KEYS.find(([, , both]) => both.includes(key));
+  if (found === undefined) {
+    return { ...typed, code: '', keyCode: 0 };
+  }
+  const [code, keyCode, both] = found;
+  return {
+    ...typed,
+    code,
+    keyCode,
+    ...(both.indexOf(key) === 1 ? { modifiers: SHIFT_MODIFIER } : {}),
+  };
+}
+
 function keySpec(key: string): KeySpec {
   const named = NAMED_KEYS[key];
   if (named !== undefined) {
     return named;
   }
   if ([...key].length === 1) {
-    const upper = key.toUpperCase();
-    const code = /[a-z]/i.test(key)
-      ? `Key${upper}`
-      : /\d/.test(key)
-        ? `Digit${key}`
-        : '';
-    return { key, code, keyCode: upper.charCodeAt(0), text: key };
+    return characterSpec(key);
   }
   throw new AgentError(
     `Unsupported key "${key}" — use Enter, Tab, Escape, Backspace, Delete, an arrow, Home, End, PageUp, PageDown, Space or a single character`,
@@ -549,6 +599,7 @@ async function pressKey(ctx: Ctx, key: string): Promise<void> {
     code: spec.code,
     windowsVirtualKeyCode: spec.keyCode,
     nativeVirtualKeyCode: spec.keyCode,
+    ...(spec.modifiers === undefined ? {} : { modifiers: spec.modifiers }),
   };
   await ctx.send('Input.dispatchKeyEvent', {
     type: 'keyDown',

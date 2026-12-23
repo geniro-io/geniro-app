@@ -8836,6 +8836,86 @@ describe('Chats team runs', () => {
     expect(pill()).not.toContain('On a monitor');
   });
 
+  it('says a lead’s script is running only while the thread’s status does not say it waits', async () => {
+    const step = (seq: number, payload: Record<string, unknown>): ChatItem => ({
+      ...wfItem(seq, 'tool_call', 'orch'),
+      payload,
+    });
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [
+        { ...heldCall('call-5', 'running', 2), callerConversationId: null },
+      ],
+    });
+    api.listRunItems.mockResolvedValue([
+      {
+        ...wfItem(1, 'status', 'orch'),
+        payload: { nodeId: 'orch', status: 'running' },
+      },
+      step(2, {
+        id: 's1',
+        name: 'mcp__geniro__execute',
+        input: {
+          description: 'Check the dry run',
+          code: "const all = await Promise.all([\n  sh.run('pnpm check'),\n  geniro.await_agent({ call_id: 'call-5' }),\n]);",
+        },
+      }),
+      step(3, {
+        id: 's1#2',
+        name: 'mcp__geniro__await_agent',
+        input: { call_id: 'call-5' },
+        parentCallId: 's1',
+      }),
+      step(4, {
+        id: 's1#1',
+        name: 'Bash',
+        input: { command: 'pnpm check' },
+        parentCallId: 's1',
+      }),
+    ]);
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: [
+          { id: 'orch', name: 'Orch', agent: 'claude', approval: 'auto' },
+          { id: 'helper', name: 'Helper', agent: 'claude', approval: 'auto' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('w1', true);
+    await clickRun(container, 'Review team');
+    const workingRows = (): string =>
+      [...container.querySelectorAll('.live-row-in')]
+        .map((row) => row.textContent)
+        .join(' ');
+    const card = (): string | null | undefined =>
+      [...container.querySelectorAll('[data-slot="agent-cards"] > li')]
+        .map((each) => each.querySelector('[data-slot="agent-title"]'))
+        .find((title) => title?.textContent?.includes('Orch'))
+        ?.querySelector('[data-slot="agent-status"]')?.textContent;
+    const pill = (): string | null | undefined =>
+      container.querySelector('[data-slot="thread-status"]')?.textContent;
+
+    expect(workingRows()).toContain('Running a script · waiting for Helper');
+    expect(card()).toBe('Running a script');
+
+    // The called agent parks on its monitor: the thread now reads as waiting.
+    await act(async () => {
+      emitRunStatus({ runId: 'w1', status: null, callsWaiting: 'monitor' });
+    });
+
+    expect(pill()).toContain('On a monitor');
+    expect(workingRows()).toContain('Waiting for agents: Helper');
+    expect(workingRows()).not.toContain('Running');
+    expect(card()).toBe('Waiting for agents');
+  });
+
   it('a team run’s ring offers no Compact now', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     teamApi.getTeam.mockResolvedValue({
@@ -17984,6 +18064,235 @@ describe('Chats sidebar list', () => {
     // it offers the way back instead of the archive it has already taken.
     expect(rowAction(container, 'Unarchive My chat')).not.toBeNull();
     expect(rowAction(container, 'Archive My chat')).toBeNull();
+  });
+
+  const settledRun = { ...run1, status: 'completed' as const };
+  const archivedRun = { ...settledRun, archivedAt: 'then' };
+
+  /** The daemon publishes a filing before it answers the press that made it. */
+  it.each(['before', 'after'])(
+    'keeps a thread another device restored when the Archive answer arrives late, %s the read of its row lands',
+    async (answered) => {
+      const reads: ((rows: ChatRun[]) => void)[] = [];
+      api.listChats.mockImplementation(
+        (params?: { runId?: string }): Promise<ChatRun[]> =>
+          params?.runId === undefined
+            ? Promise.resolve([settledRun])
+            : new Promise((resolve) => {
+                reads.push(resolve);
+              }),
+      );
+      let answer: (run: ChatRun) => void = () => undefined;
+      api.archiveChat.mockImplementation(
+        () =>
+          new Promise<ChatRun>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const { client, emitRunsChanged } = makeClient();
+      const container = await mount(client);
+      await archiveRow(container);
+      await act(async () => emitRunsChanged([archivedRun]));
+      expect(rowAction(container, 'Archive My chat')).toBeNull();
+      await act(async () => emitRunsChanged([settledRun]));
+
+      const steps = [
+        () => answer(archivedRun),
+        () => reads.forEach((resolve) => resolve([settledRun])),
+      ];
+      for (const step of answered === 'before' ? steps : steps.reverse()) {
+        await act(async () => step());
+      }
+
+      expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+    },
+  );
+
+  it('keeps a thread filed by another device when the Unarchive answer arrives late', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(params?.scope === 'active' ? [] : [archivedRun]),
+    );
+    let answer: (run: ChatRun) => void = () => undefined;
+    api.unarchiveChat.mockImplementation(
+      () =>
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    await pickScope(container, 'Show all');
+    await act(async () => {
+      rowAction(container, 'Unarchive My chat')!.click();
+    });
+    await act(async () => emitRunsChanged([settledRun]));
+    await act(async () => emitRunsChanged([archivedRun]));
+
+    await act(async () => answer(settledRun));
+
+    expect(rowAction(container, 'Unarchive My chat')).not.toBeNull();
+    expect(rowAction(container, 'Archive My chat')).toBeNull();
+  });
+
+  it('keeps a later Archive when the answer to the Unarchive before it arrives while it waits', async () => {
+    let server: ChatRun = archivedRun;
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          // The default listing names no scope.
+          params?.scope === undefined && server.archivedAt !== null
+            ? []
+            : [server],
+        ),
+    );
+    const answers: ((run: ChatRun) => void)[] = [];
+    const held = (): Promise<ChatRun> =>
+      new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    api.unarchiveChat.mockImplementation(held);
+    api.archiveChat.mockImplementation(held);
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    await pickScope(container, 'Show all');
+    await act(async () => {
+      rowAction(container, 'Unarchive My chat')!.click();
+    });
+    server = settledRun;
+    await act(async () => emitRunsChanged([settledRun]));
+    await archiveRow(container);
+    server = archivedRun;
+
+    await act(async () => answers[0]!(settledRun));
+    await act(async () => answers[1]!(archivedRun));
+
+    expect(rowAction(container, 'Unarchive My chat')).not.toBeNull();
+    expect(rowAction(container, 'Archive My chat')).toBeNull();
+  });
+
+  it('keeps a thread another device restored while the connection was down when the Archive answer arrives after the fresh list', async () => {
+    api.listChats.mockResolvedValue([settledRun]);
+    let answer: (run: ChatRun) => void = () => undefined;
+    api.archiveChat.mockImplementation(
+      () =>
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await archiveRow(container);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    await act(async () => answer(archivedRun));
+
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+  });
+
+  it('keeps a restored thread when a read of it, sent before the reconnect’s list, arrives after that list', async () => {
+    const listed: ChatRun[] = [settledRun];
+    let held: ((rows: ChatRun[]) => void) | null = null;
+    api.listChats.mockImplementation(
+      (params?: { runId?: string }): Promise<ChatRun[]> => {
+        if (params?.runId === undefined) {
+          return Promise.resolve(listed);
+        }
+        // The first read of the run is the slow one.
+        return held === null
+          ? new Promise((resolve) => {
+              held = resolve;
+            })
+          : Promise.resolve(listed);
+      },
+    );
+    let answer: (run: ChatRun) => void = () => undefined;
+    api.archiveChat.mockImplementation(
+      () =>
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, emitRunsChanged, fireDisconnect, fireReconnect } =
+      makeClient();
+    const container = await mount(client);
+    await archiveRow(container);
+    await act(async () => emitRunsChanged([archivedRun]));
+    await act(async () => answer(archivedRun));
+    // Another device restores it while this window is cut off.
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+
+    await act(async () => held!([archivedRun]));
+
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+  });
+
+  it('reads a run by id twice at most while the list keeps being asked again, and lets the press finish', async () => {
+    let reads = 0;
+    const { client, fireReconnect } = makeClient();
+    api.listChats.mockImplementation(
+      (params?: { runId?: string }): Promise<ChatRun[]> => {
+        if (params?.runId === undefined) {
+          return Promise.resolve([settledRun]);
+        }
+        reads += 1;
+        // Each read is overtaken by another listing, then the stream stops so
+        // that an unbounded repeat ends the test rather than hanging it.
+        return Promise.resolve().then(() => {
+          if (reads < 20) {
+            fireReconnect();
+          }
+          return [archivedRun];
+        });
+      },
+    );
+    api.archiveChat.mockImplementation(() => {
+      fireReconnect();
+      return Promise.resolve(archivedRun);
+    });
+    const container = await mount(client);
+
+    await archiveRow(container);
+
+    expect(reads).toBe(2);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
+  });
+
+  it('stays on the archived shelf when another device archived the thread again before the Unarchive answer arrived', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(params?.scope === undefined ? [] : [archivedRun]),
+    );
+    let answer: (run: ChatRun) => void = () => undefined;
+    api.unarchiveChat.mockImplementation(
+      () =>
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    await pickScope(container, 'Archived only');
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="archived-bar"] button')!
+        .click();
+    });
+    await act(async () => emitRunsChanged([settledRun]));
+    await act(async () => emitRunsChanged([archivedRun]));
+
+    await act(async () => answer(settledRun));
+
+    expect(rowAction(container, 'Unarchive My chat')).not.toBeNull();
   });
 
   it('keeps the open thread when the new scope still lists it', async () => {

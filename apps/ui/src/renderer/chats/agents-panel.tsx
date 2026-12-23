@@ -1774,6 +1774,7 @@ function AgentActivityLine({
     return (
       <StandingFacts
         standing={standing}
+        wraps={standing.namesAgentsOnly}
         className="text-[12px] text-muted-foreground"
       />
     );

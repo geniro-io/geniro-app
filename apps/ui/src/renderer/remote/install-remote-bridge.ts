@@ -514,6 +514,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.downloadSpeechModel) as ReturnType<
         GeniroApi['downloadSpeechModel']
       >,
+    updateSpeechModel: () =>
+      invoke(IPC.updateSpeechModel) as ReturnType<
+        GeniroApi['updateSpeechModel']
+      >,
     cancelSpeechModelDownload: () =>
       invoke(IPC.cancelSpeechModelDownload) as ReturnType<
         GeniroApi['cancelSpeechModelDownload']

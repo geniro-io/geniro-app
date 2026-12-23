@@ -1,12 +1,9 @@
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type * as transcribeCpp from 'transcribe-cpp';
 
-import {
-  SPEECH_MODEL_FILE,
-  SPEECH_VAD_FILE,
-  type SpeechTranscription,
-} from '../speech.types';
+import type { SpeechTranscription } from '../speech.types';
 import { chunkSamples, speechChunks } from './speech-chunks';
 
 const SPEECH_THRESHOLD = 0.5;
@@ -35,6 +32,27 @@ export function vocabularyHint(words: readonly string[]): string[] {
   );
 }
 
+/**
+ * The two files of a model folder, by what is in it: the app may still run on a
+ * model an older version downloaded. The detector's name says `vad`, which the
+ * manifest keeps to; what a file holds is written in the file itself.
+ */
+export async function modelFiles(
+  modelDir: string,
+): Promise<{ vad: string; model: string }> {
+  const names = (await readdir(modelDir)).filter((name) =>
+    name.endsWith('.gguf'),
+  );
+  const vad = names.filter((name) => name.includes('vad'));
+  const model = names.filter((name) => !name.includes('vad'));
+  if (vad.length !== 1 || model.length !== 1) {
+    throw new Error(
+      `a speech model folder holds one detector and one recogniser, this one holds ${vad.length} and ${model.length}`,
+    );
+  }
+  return { vad: join(modelDir, vad[0]!), model: join(modelDir, model[0]!) };
+}
+
 /** The package ships ESM alone, and the CommonJS build turns a written `import()` into the `require` it refuses. */
 const importModule = new Function('id', 'return import(id)') as (
   id: 'transcribe-cpp',
@@ -54,10 +72,9 @@ export class Transcriber {
     const { setLogHandler, TranscribeModel: Model } =
       await importModule('transcribe-cpp');
     setLogHandler(() => undefined);
-    const vadModel = await Model.load(join(modelDir, SPEECH_VAD_FILE), {
-      backend: 'cpu',
-    });
-    const model = await Model.load(join(modelDir, SPEECH_MODEL_FILE));
+    const files = await modelFiles(modelDir);
+    const vadModel = await Model.load(files.vad, { backend: 'cpu' });
+    const model = await Model.load(files.model);
     return new Transcriber(
       modelDir,
       vadModel,

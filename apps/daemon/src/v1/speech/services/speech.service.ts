@@ -46,13 +46,22 @@ function usableWords(words: readonly string[]): string[] {
 export class SpeechService {
   private readonly logger = new Logger(SpeechService.name);
   private config: SpeechConfig = { enabled: false, modelDir: null };
-  private current: { signal: AbortSignal; settled: Promise<void> } | null =
-    null;
+  private current: {
+    signal: AbortSignal;
+    settled: Promise<void>;
+    modelDir: string;
+  } | null = null;
 
   constructor(private readonly process: SpeechProcessService) {}
 
+  /** A recording in hand is finished with the model it began with; the child then starts anew with the next one. */
   setConfig(config: SpeechConfig): SpeechConfig {
-    if (!config.enabled || config.modelDir !== this.config.modelDir) {
+    const idle = this.current === null;
+    if (
+      !config.enabled ||
+      config.modelDir === null ||
+      (idle && config.modelDir !== this.config.modelDir)
+    ) {
       this.process.stop();
     }
     this.process.forgiveFailures();
@@ -68,14 +77,19 @@ export class SpeechService {
           ? 'no-model'
           : 'ready',
       maxSeconds: SPEECH_MAX_SECONDS,
+      busyModelDir: this.current?.modelDir ?? null,
     };
   }
 
   /** Loads the model while the user is still talking. A failure shows on the transcription itself. */
   prepare(): void {
+    const modelDir = this.readyModelDir();
+    if (this.current !== null) {
+      return;
+    }
     this.process
       .request(
-        { op: 'load', modelDir: this.readyModelDir() },
+        { op: 'load', modelDir },
         SPEECH_LOAD_TIMEOUT_MS,
       )
       .catch((err: unknown) => {
@@ -126,6 +140,7 @@ export class SpeechService {
     );
     const current = {
       signal,
+      modelDir,
       settled: work.then(
         () => undefined,
         () => undefined,
@@ -156,6 +171,9 @@ export class SpeechService {
     } finally {
       if (this.current === current) {
         this.current = null;
+        if (this.config.modelDir !== modelDir) {
+          this.process.stop();
+        }
       }
     }
   }

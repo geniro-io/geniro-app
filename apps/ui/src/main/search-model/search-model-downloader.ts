@@ -144,17 +144,22 @@ export function failureReasonOf(err: unknown): SearchModelFailureReason {
   return 'unknown';
 }
 
-/** The folders under `modelsDir` that hold a complete copy of `id`, each with its revision. */
+/** The folders under `modelsDir` that hold a complete model, of `id` alone when it is given. */
 export async function readyFolders(
   modelsDir: string,
-  id: string,
+  id?: string,
 ): Promise<ModelFolder[]> {
   const found: ModelFolder[] = [];
   for (const name of await listDir(modelsDir)) {
     const dir = join(modelsDir, name);
     const record = await readReadyRecord(dir);
-    if (record !== null && record.id === id) {
-      found.push({ id, revision: record.revision, dim: record.dim, dir });
+    if (record !== null && (id === undefined || record.id === id)) {
+      found.push({
+        id: record.id,
+        revision: record.revision,
+        dim: record.dim,
+        dir,
+      });
     }
   }
   return found;

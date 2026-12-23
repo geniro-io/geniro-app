@@ -1349,7 +1349,8 @@ export interface SearchModelState {
 /**
  * What the speech model is doing, pushed at every window on every change.
  * `receivedBytes` is set while bytes move, `reason` only in `failed`, and
- * `modelBytes` is the ready model's size on disk, 0 when there is none.
+ * `modelBytes` is what the model takes on disk, 0 when there is none.
+ * `totalBytes` is the size of the model this build pins.
  */
 export interface SpeechModelState {
   phase: 'absent' | 'downloading' | 'checking' | 'ready' | 'failed';
@@ -1357,6 +1358,14 @@ export interface SpeechModelState {
   totalBytes: number;
   reason: SearchModelFailureReason | null;
   modelBytes: number;
+  /** Set while dictation runs on another model than this build pins; `phase` stays `ready` throughout. */
+  update: SpeechModelUpdate | null;
+}
+
+export interface SpeechModelUpdate {
+  phase: 'available' | 'downloading' | 'checking' | 'failed';
+  receivedBytes: number;
+  reason: SearchModelFailureReason | null;
 }
 
 /** What macOS says about Geniro and the microphone. */
@@ -2674,9 +2683,11 @@ export interface GeniroApi {
   setVoiceInputEnabled(enabled: boolean): Promise<Settings>;
   /** Download the speech model, or resume a failed download. */
   downloadSpeechModel(): Promise<SpeechModelState>;
+  /** Download the model this build pins while dictation goes on with the one on disk. */
+  updateSpeechModel(): Promise<SpeechModelState>;
   /** Stop the download and delete its partial files. */
   cancelSpeechModelDownload(): Promise<SpeechModelState>;
-  /** Delete the speech model's folder. */
+  /** Delete every speech model on disk. */
   deleteSpeechModel(): Promise<SpeechModelState>;
   /** Ask macOS for the microphone; it shows its own question only the first time. */
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
@@ -3256,6 +3267,7 @@ export const IPC = {
   onSpeechModelState: 'geniro:onSpeechModelState',
   setVoiceInputEnabled: 'geniro:setVoiceInputEnabled',
   downloadSpeechModel: 'geniro:downloadSpeechModel',
+  updateSpeechModel: 'geniro:updateSpeechModel',
   cancelSpeechModelDownload: 'geniro:cancelSpeechModelDownload',
   deleteSpeechModel: 'geniro:deleteSpeechModel',
   askMicrophoneAccess: 'geniro:askMicrophoneAccess',

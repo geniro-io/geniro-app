@@ -250,6 +250,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.downloadSpeechModel) as ReturnType<
       GeniroApi['downloadSpeechModel']
     >,
+  updateSpeechModel: () =>
+    ipcRenderer.invoke(IPC.updateSpeechModel) as ReturnType<
+      GeniroApi['updateSpeechModel']
+    >,
   cancelSpeechModelDownload: () =>
     ipcRenderer.invoke(IPC.cancelSpeechModelDownload) as ReturnType<
       GeniroApi['cancelSpeechModelDownload']

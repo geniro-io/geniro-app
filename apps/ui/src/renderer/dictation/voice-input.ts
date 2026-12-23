@@ -104,6 +104,12 @@ export async function downloadSpeechModel(): Promise<void> {
   await readVoiceSettings();
 }
 
+/** Moves to the model this build pins; dictation goes on with the one on disk meanwhile. */
+export async function updateSpeechModel(): Promise<void> {
+  const model = await window.geniro.updateSpeechModel();
+  voiceInput.set((now) => ({ ...now, model }));
+}
+
 export async function cancelSpeechModelDownload(): Promise<void> {
   const model = await window.geniro.cancelSpeechModelDownload();
   voiceInput.set((now) => ({ ...now, model }));

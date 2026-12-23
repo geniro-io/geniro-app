@@ -102,6 +102,7 @@ const ABSENT_SPEECH_MODEL: SpeechModelState = {
   totalBytes: 620_869_152,
   reason: null,
   modelBytes: 0,
+  update: null,
 };
 
 const NO_GIT: GitInfo = {
@@ -359,6 +360,10 @@ export function createPreloadStub(
     },
     downloadSpeechModel: () => {
       note('downloadSpeechModel');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    updateSpeechModel: () => {
+      note('updateSpeechModel');
       return Promise.resolve(ABSENT_SPEECH_MODEL);
     },
     cancelSpeechModelDownload: () => {

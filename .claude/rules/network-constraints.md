@@ -52,7 +52,7 @@ No geniro backend, telemetry, account or sync. geniro never holds a credential o
 
 - Anonymous, from the project's own GitHub releases (`api.github.com`, `github.com`): `main/updater.ts`, `main/update-installer.ts`.
 - The search model (`main/search-model/`): only the files the pinned manifest names, from its own pre-release tag of the same repository, only when the user turns search by meaning on or presses Update model, each checked against `SHA256SUMS.txt` and the manifest's sha256 before use.
-- The speech model (`main/speech-model/`): the same, from its own manifest and tag, only when the user presses Download. A download the app was quit under goes on at the next launch.
+- The speech model (`main/speech-model/`): the same, from its own manifest and tag, only when the user presses Download, or Update when a newer Geniro pins another model. A download the app was quit under goes on at the next launch.
 - Hugging Face is reached only by the `model-assets` workflow (which never replaces a published file) and the dev-only `scripts/fetch-search-model.mjs`, never by the app.
 
 ## 3. An artifact page loading public libraries

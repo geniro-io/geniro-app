@@ -25,6 +25,16 @@ The window records 16 kHz mono, posts it to `POST /v1/speech/transcriptions` on 
 
 - A recording lives in memory only: the window's, the daemon's while it passes through, and the child's. The log carries the length, size, time and character count. A refusal's text never repeats the body, and limits are checked in the service, since the validation pipe logs a value it refuses. The child's output is dropped.
 
+## The model and its updates
+
+- This build pins one model (`main/speech-model/speech-model.manifest.json`), and that file is the only source of a newer one: nothing is looked up on the network. `SpeechModelService` owns the folder.
+- A complete model on disk goes on serving whatever its id or revision. When it is not the pinned one, `update` in `SpeechModelState` offers the pinned one in Settings → Voice and `phase` stays `ready`, so dictation never stops for an update. It downloads only on a press (user decision); no one without a model or with voice input off is asked.
+- A press leaves `update-pressed` in `speech-models/`, naming the model pressed for: a quit goes on at the next launch, and an app version that pins yet another model asks again. A failure, Cancel and voice input off take the mark away.
+- The old folder goes only after the new one is whole, checked and accepted by the daemon, and once `GET /v1/speech/status` names no recording being read with it (`busyModelDir`). A recording in hand is finished by the child that began it.
+- The daemon tells the two files of a folder apart by name, since an older app version wrote it: the detector's name holds `vad`, the other `.gguf` is the recogniser. Keep to that in a new manifest.
+- A new model comes with the app version that pins it, so with the `transcribe-cpp` that reads it. Before raising `transcribe-cpp` or changing the manifest, check that the new library still loads the model pinned before: people run it until they press Update.
+- An older app version on a newer model offers its own pinned one the same way, as "new".
+
 ## The window's side
 
 - Every `/v1/speech` route is desktop only, and so is the button (`isRemoteRuntime`): a page over plain http has no microphone.

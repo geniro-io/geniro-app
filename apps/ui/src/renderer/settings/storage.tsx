@@ -548,15 +548,16 @@ export function Storage({
     });
   }, [measure]);
 
-  useEffect(
-    () =>
-      window.geniro.onSpeechModelState(({ phase }) => {
-        if (phase === 'ready') {
-          void measure();
-        }
-      }),
-    [measure],
-  );
+  // Every percent of a download is a state; the size on disk changes only when one ends.
+  useEffect(() => {
+    let previous: number | null = null;
+    return window.geniro.onSpeechModelState(({ modelBytes }) => {
+      if (modelBytes !== previous) {
+        void measure();
+      }
+      previous = modelBytes;
+    });
+  }, [measure]);
 
   const job = reading?.daemon.job ?? null;
   const running = job?.state === 'running';

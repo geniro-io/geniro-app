@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 
-import type { VoiceInputSettings } from '../../shared/contracts';
+import type {
+  SpeechModelUpdate,
+  VoiceInputSettings,
+} from '../../shared/contracts';
 import {
   DICTATION_WORD_MAX_CHARS,
   DICTATION_WORDS_MAX,
@@ -8,6 +11,7 @@ import {
   type VoiceInputLanguage,
 } from '../../shared/dictation';
 import { primaryKeys } from '../../shared/shortcuts';
+import { AttentionBar } from '../components/attention-bar';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
 import { LoadFailed, LoadingState } from '../components/load-state';
@@ -29,6 +33,7 @@ import {
   readVoiceInput,
   saveVoiceInput,
   setVoiceInputOn,
+  updateSpeechModel,
   useVoiceInput,
 } from '../dictation/voice-input';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -147,6 +152,92 @@ export function wordsProblem(typed: string): string | null {
     : `“${long.slice(0, 20)}…” is longer than ${DICTATION_WORD_MAX_CHARS} characters, so the list is not saved.`;
 }
 
+function DownloadProgress({
+  receivedBytes,
+  totalBytes,
+  checking,
+}: {
+  receivedBytes: number;
+  totalBytes: number;
+  checking: boolean;
+}): React.JSX.Element {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-[8px] tabular-nums">
+      <span>
+        {checking
+          ? 'Checking the download…'
+          : `${megabytes(receivedBytes)} of ${megabytes(totalBytes)} MB`}
+      </span>
+      <ProgressBar
+        className="w-[72px] shrink-0"
+        label="Downloading the speech model"
+        fraction={checking ? null : receivedBytes / totalBytes}
+      />
+    </span>
+  );
+}
+
+/** The model this build pins, while dictation still runs on an older one. */
+function ModelUpdateRow({
+  update,
+  totalBytes,
+  onAct,
+}: {
+  update: SpeechModelUpdate;
+  totalBytes: number;
+  onAct: (action: () => Promise<void>) => void;
+}): React.JSX.Element {
+  if (update.phase === 'downloading' || update.phase === 'checking') {
+    return (
+      <SettingsPanelRow
+        label="Downloading the new model"
+        description={
+          <DownloadProgress
+            receivedBytes={update.receivedBytes}
+            totalBytes={totalBytes}
+            checking={update.phase === 'checking'}
+          />
+        }>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          title="Stop the download and keep the current model"
+          onClick={() => onAct(cancelSpeechModelDownload)}>
+          Cancel
+        </Button>
+      </SettingsPanelRow>
+    );
+  }
+  return (
+    <div className="relative">
+      <AttentionBar />
+      <SettingsPanelRow
+        label="A new speech model is available"
+        description={
+          update.reason === null ? (
+            `A download of ${megabytes(totalBytes)} MB. Dictation works on the current model meanwhile.`
+          ) : (
+            <>
+              <span className="text-destructive">
+                {`The update failed. ${SPEECH_MODEL_FAILURE_SENTENCES[update.reason]}`}
+              </span>{' '}
+              Dictation works on the current model.
+            </>
+          )
+        }>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => onAct(updateSpeechModel)}>
+          {update.phase === 'failed' ? 'Try again' : 'Update'}
+        </Button>
+      </SettingsPanelRow>
+    </div>
+  );
+}
+
 /** What a paired phone reads here: its browser gives no page a microphone over the local network. */
 function PhoneVoice(): React.JSX.Element {
   return (
@@ -242,22 +333,11 @@ function DesktopVoice(): React.JSX.Element {
                   {`The download failed. ${SPEECH_MODEL_FAILURE_SENTENCES[model.reason]}`}
                 </span>
               ) : moving ? (
-                <span className="inline-flex min-w-0 items-center gap-[8px] tabular-nums">
-                  <span>
-                    {model.phase === 'checking'
-                      ? 'Checking the download…'
-                      : `${megabytes(model.receivedBytes)} of ${size}`}
-                  </span>
-                  <ProgressBar
-                    className="w-[72px] shrink-0"
-                    label="Downloading the speech model"
-                    fraction={
-                      model.phase === 'checking'
-                        ? null
-                        : model.receivedBytes / model.totalBytes
-                    }
-                  />
-                </span>
+                <DownloadProgress
+                  receivedBytes={model.receivedBytes}
+                  totalBytes={model.totalBytes}
+                  checking={model.phase === 'checking'}
+                />
               ) : (
                 `Not on this Mac. A one-time download of ${size}.`
               )
@@ -295,6 +375,13 @@ function DesktopVoice(): React.JSX.Element {
               </Button>
             )}
           </SettingsPanelRow>
+          {model.update === null ? null : (
+            <ModelUpdateRow
+              update={model.update}
+              totalBytes={model.totalBytes}
+              onAct={act}
+            />
+          )}
           <SettingsPanelRow
             {...settingRow(VOICE_SETTINGS.microphone)}
             htmlFor="settings-voice-microphone">

@@ -879,6 +879,11 @@ export function registerIpc(
     () => voice().model.download(),
   );
   handle(
+    IPC.updateSpeechModel,
+    denyRemotely('updates the speech model on the computer running geniro'),
+    () => voice().model.update(),
+  );
+  handle(
     IPC.cancelSpeechModelDownload,
     denyRemotely(
       'cancels the speech model download on the computer running geniro',

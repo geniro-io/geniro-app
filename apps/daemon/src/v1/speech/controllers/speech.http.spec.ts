@@ -137,6 +137,34 @@ describe('/v1/speech', () => {
     expect((await transcribe(['again'])).statusCode).toBe(200);
   });
 
+  it('finishes a recording with the model it began with when another takes over', async () => {
+    await ready();
+    const speech = app.get(SpeechProcessService);
+    const stopped = vi.spyOn(speech, 'stop');
+    const asked = vi.spyOn(speech, 'request');
+    const busy = async () =>
+      (await app.inject({ url: '/v1/speech/status' })).json<{
+        busyModelDir: string | null;
+      }>().busyModelDir;
+
+    const first = transcribe(['wait']);
+    await vi.waitFor(() => {
+      expect(asked).toHaveBeenCalled();
+    });
+    stopped.mockClear();
+    await configure({ enabled: true, modelDir: '/models/new' });
+    await app.inject({ method: 'POST', url: '/v1/speech/prepare' });
+    expect(await busy()).toBe(MODEL_DIR);
+    expect(stopped).not.toHaveBeenCalled();
+
+    const answer = (await first).json<{ text: string }>();
+    expect(JSON.parse(answer.text)).toMatchObject({ modelDir: MODEL_DIR });
+    expect(await busy()).toBeNull();
+    expect(stopped).toHaveBeenCalledTimes(1);
+    const next = (await transcribe([])).json<{ text: string }>();
+    expect(JSON.parse(next.text)).toMatchObject({ modelDir: '/models/new' });
+  });
+
   it('runs one recording at a time; a client that goes away frees the next at once', async () => {
     await ready();
     await app.listen(0, '127.0.0.1');

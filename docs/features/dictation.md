@@ -8,6 +8,7 @@ Press the microphone in the message field, talk, and press the check mark: your 
 - **Russian and English, mixed too.** Geniro works the language out, or you pick one in **Settings → Voice**. List the names and terms you use there, and they are spelled your way.
 - **Nothing gets lost.** If turning the recording into text fails, the recording is kept with **Retry**. If the microphone disconnects, what you said before that is inserted. Silence gives a message, never made-up text. A recording can be up to 5 minutes long.
 - **Your agents and the microphone.** macOS gives the microphone to Geniro as a whole, and counts the commands your agents run as part of it. Once you allow it, those commands can use the microphone too. Geniro says so before macOS asks. To take it back, turn Geniro off in System Settings → Privacy & Security → Microphone.
+- **A newer model, when you want it.** When a new Geniro version brings a better speech model, **Settings → Voice** offers it with its size and an **Update** button. Nothing downloads until you press it. You dictate with the current model meanwhile, and it is removed once the new one is in use; if the download fails or you cancel it, nothing changes.
 - **Off and delete.** **Settings → Voice** turns the button off, picks the microphone and deletes the model. Settings → Storage deletes it too.
 
 macOS Dictation and other dictation apps work in the message field as well. Stop them with the same key you started with: Esc also stops the agent.

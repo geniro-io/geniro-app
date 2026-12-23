@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_VOICE_INPUT,
   type Settings,
+  type SpeechModelState,
   type VoiceInputSettings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
@@ -115,6 +116,47 @@ describe('the page', () => {
     await act(async () => input.click());
     expect(setVoiceInputEnabled).toHaveBeenCalledWith(false);
     expect(input.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('offers the new model in a row of its own, and shows its download there', async () => {
+    const ready: SpeechModelState = {
+      phase: 'ready',
+      receivedBytes: 0,
+      totalBytes: 700_000_000,
+      reason: null,
+      modelBytes: 600_000_000,
+      update: { phase: 'available', receivedBytes: 0, reason: null },
+    };
+    const updateSpeechModel = vi.fn(() =>
+      Promise.resolve<SpeechModelState>({
+        ...ready,
+        update: {
+          phase: 'downloading',
+          receivedBytes: 70_000_000,
+          reason: null,
+        },
+      }),
+    );
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      getSpeechModelState: () => Promise.resolve(ready),
+      updateSpeechModel,
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    const press = (name: string): HTMLButtonElement | undefined =>
+      [...container.querySelectorAll('button')].find(
+        ({ textContent }) => textContent === name,
+      );
+    expect(container.textContent).toContain('A new speech model is available');
+    expect(container.textContent).toContain('A download of 700 MB');
+    expect(container.textContent).toContain('On this Mac, 600 MB');
+
+    await act(async () => press('Update')!.click());
+    expect(updateSpeechModel).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('70 of 700 MB');
+    expect(container.textContent).toContain('On this Mac, 600 MB');
+    expect(press('Cancel')).toBeDefined();
   });
 
   it('on a paired phone points at the keyboard’s microphone and offers no setting', () => {

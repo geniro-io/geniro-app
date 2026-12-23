@@ -437,6 +437,7 @@ const speechModel = new SpeechModelService({
     }).download(manifest, input),
   pushConfig: () =>
     speechConfigPush.pushIfChanged(supervisor.getHandle(), speechConfigNow()),
+  busyModelDir: () => speechConfigPush.busyModelDir(supervisor.getHandle()),
   broadcast: (state) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {

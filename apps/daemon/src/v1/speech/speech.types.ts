@@ -23,10 +23,6 @@ export function transcribeTimeoutMs(seconds: number): number {
   return SPEECH_LOAD_TIMEOUT_MS + Math.ceil(seconds) * 2_000;
 }
 
-/** TWINS: the file names in `apps/ui/src/main/speech-model/speech-model.manifest.json`. */
-export const SPEECH_MODEL_FILE = 'whisper-large-v3-turbo-Q5_K_M.gguf';
-export const SPEECH_VAD_FILE = 'silero-vad-v6.2-F32.gguf';
-
 /**
  * What Electron main pushes: whether dictation is on, and the folder of the
  * model it downloaded and verified.
@@ -47,6 +43,8 @@ export type SpeechState = (typeof SPEECH_STATES)[number];
 export const SpeechStatusSchema = z.object({
   state: z.enum(SPEECH_STATES),
   maxSeconds: z.number().int().positive(),
+  /** The model folder a recording is being turned into text with; null when there is none. TWIN PARSER: `statusSchema` in `apps/ui/src/main/speech-config-push.ts`. */
+  busyModelDir: z.string().nullable(),
 });
 export type SpeechStatus = z.infer<typeof SpeechStatusSchema>;
 

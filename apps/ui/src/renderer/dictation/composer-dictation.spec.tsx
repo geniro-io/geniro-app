@@ -127,6 +127,7 @@ function onThisMac(
     totalBytes: 620_869_152,
     reason: null,
     modelBytes: 0,
+    update: null,
   };
   const download = vi.fn(() => Promise.resolve(model));
   window.geniro = createPreloadStub({

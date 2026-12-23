@@ -233,6 +233,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'getSpeechModelState',
   'setVoiceInputEnabled',
   'downloadSpeechModel',
+  'updateSpeechModel',
   'cancelSpeechModelDownload',
   'deleteSpeechModel',
   'askMicrophoneAccess',

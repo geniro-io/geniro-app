@@ -34,6 +34,7 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -260,6 +261,9 @@ function assertDaemonSqliteLoads(app) {
 
 /** Starts the packaged speech worker as the daemon does and asks for a model that is not there: only a worker whose native library loaded can say the file is missing. JSON messages, not the daemon's 'advanced' ones: this Node cannot read what Electron's writes. */
 async function assertSpeechWorkerLoads(app) {
+  const modelDir = mkdtempSync(join(tmpdir(), 'not-a-model-'));
+  writeFileSync(join(modelDir, 'vad.gguf'), 'not a model');
+  writeFileSync(join(modelDir, 'words.gguf'), 'not a model');
   const worker = fork(
     join(app, 'Contents', 'Resources', 'daemon', 'dist', 'v1', 'speech', 'worker', 'speech-worker.js'),
     [],
@@ -279,10 +283,11 @@ async function assertSpeechWorkerLoads(app) {
       clearTimeout(limit);
       resolve(`the worker exited with code ${code}`);
     });
-    worker.send({ id: 1, op: 'load', modelDir: '/no-such-model' });
+    worker.send({ id: 1, op: 'load', modelDir });
   });
   worker.kill();
-  if (!answer.includes('file not found')) {
+  rmSync(modelDir, { recursive: true, force: true });
+  if (!answer.includes('gguf load error')) {
     throw new Error(`the packaged speech worker cannot load its library: ${answer}`);
   }
   console.log('\nThe packaged speech worker loads its library.');

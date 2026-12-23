@@ -2076,6 +2076,7 @@ export function Chats({
     showActivityWindow,
     addRun,
     placeRun,
+    currentAnswer,
     dropRun,
     refileChangedRuns,
     activateRun,
@@ -5562,14 +5563,18 @@ export function Chats({
    */
   const archiveRun = useLatestCallback(
     async (runId: string, lessons?: ArchiveChatLessonsEnum): Promise<void> => {
-      const archived = await chatApi.archiveChat({ runId, lessons });
+      const archived = await currentAnswer(() =>
+        chatApi.archiveChat({ runId, lessons }),
+      );
       // Re-filed rather than dropped: under `Show all` the row stays and only
       // its actions change. It is only under `Active chats` that it has left
       // the listing, and there leaving its transcript up would put a thread on
       // screen with no row anywhere beside it.
-      placeRun(archived, closeOpenThread);
+      if (archived !== null) {
+        placeRun(archived, closeOpenThread);
+      }
     },
-    [chatApi, placeRun, closeOpenThread],
+    [chatApi, currentAnswer, placeRun, closeOpenThread],
   );
 
   /**
@@ -5623,9 +5628,12 @@ export function Chats({
    */
   const handleUnarchiveRun = useLatestCallback(
     (runId: string): void => {
-      void chatApi
-        .unarchiveChat({ runId })
-        .then((run) => placeRun(run, closeOpenThread))
+      void currentAnswer(() => chatApi.unarchiveChat({ runId }))
+        .then((run) => {
+          if (run !== null) {
+            placeRun(run, closeOpenThread);
+          }
+        })
         .catch((err: unknown) =>
           setError(
             stripFailureOf(err, {
@@ -5634,7 +5642,7 @@ export function Chats({
           ),
         );
     },
-    [chatApi, placeRun, closeOpenThread, setError],
+    [chatApi, currentAnswer, placeRun, closeOpenThread, setError],
   );
 
   /**
@@ -5649,9 +5657,11 @@ export function Chats({
    */
   const handleUnarchiveOpenRun = useLatestCallback(
     (runId: string): void => {
-      void chatApi
-        .unarchiveChat({ runId })
+      void currentAnswer(() => chatApi.unarchiveChat({ runId }))
         .then(async (run) => {
+          if (run === null) {
+            return;
+          }
           if (chatScope === 'archived') {
             showScope('active');
             await activateRun(runId);
@@ -5673,6 +5683,7 @@ export function Chats({
       chatScope,
       showScope,
       activateRun,
+      currentAnswer,
       placeRun,
       closeOpenThread,
       setError,

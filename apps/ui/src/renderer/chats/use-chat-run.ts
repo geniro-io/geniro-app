@@ -812,6 +812,11 @@ export interface ChatRunState {
    * current scope still holds it, take the row off where it does not.
    */
   placeRun: (run: ChatRun, closeOpen: () => void) => void;
+  /**
+   * Run an Archive or Unarchive press: its answer, or null once another device
+   * has since filed the run the other way, so the answer must not be placed.
+   */
+  currentAnswer: (send: () => Promise<ChatRun>) => Promise<ChatRun | null>;
   /** Drop a run's row; `closeOpen` runs instead when that run is the open one. */
   dropRun: (runId: string, closeOpen: () => void) => void;
   /**
@@ -928,12 +933,41 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     (runId: string, reading: LiveReading): boolean =>
       (liveAnnouncedAtRef.current.get(liveReadingKey(runId, reading)) ?? 0) <=
       askedAfter;
-  const refiledRef = useRef(new Map<string, { count: number; run: ChatRun }>());
-  const noteRefile = (run: ChatRun): void => {
-    refiledRef.current.set(run.id, {
-      count: ++liveAnnounceCountRef.current,
-      run,
-    });
+  /** Re-files kept only while a read or a press asked before them is open. */
+  const refiledRef = useRef(
+    new Map<
+      string,
+      Pick<ChatRun, 'archivedAt' | 'pinnedPosition'> & { count: number }
+    >(),
+  );
+  const openAsksRef = useRef(new Set<{ askedAfter: number }>());
+  /** Marks a read or a press as asked now, until it is closed. */
+  const openAsk = (): { askedAfter: number; close: () => void } => {
+    const ask = { askedAfter: liveAnnounceCountRef.current };
+    openAsksRef.current.add(ask);
+    return {
+      askedAfter: ask.askedAfter,
+      close: () => {
+        openAsksRef.current.delete(ask);
+        const oldest = Math.min(
+          ...[...openAsksRef.current].map((open) => open.askedAfter),
+        );
+        for (const [runId, refiled] of refiledRef.current) {
+          if (refiled.count <= oldest) {
+            refiledRef.current.delete(runId);
+          }
+        }
+      },
+    };
+  };
+  const noteRefile = ({ id, archivedAt, pinnedPosition }: ChatRun): void => {
+    if (openAsksRef.current.size > 0) {
+      refiledRef.current.set(id, {
+        count: ++liveAnnounceCountRef.current,
+        archivedAt,
+        pinnedPosition,
+      });
+    }
   };
   /** A read asked for before a row was re-filed says where it was filed before. */
   const filedAsNow = (row: ChatRun, askedAfter: number): ChatRun => {
@@ -941,8 +975,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     if (refiled === undefined || refiled.count <= askedAfter) {
       return row;
     }
-    const { archivedAt, pinnedPosition, groupId, color } = refiled.run;
-    return { ...row, archivedAt, pinnedPosition, groupId, color };
+    const { archivedAt, pinnedPosition } = refiled;
+    return { ...row, archivedAt, pinnedPosition };
   };
   /** A listing's rows as filed now, those re-filed out of its scope left out. */
   const stillListed = (
@@ -2084,7 +2118,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         : null;
     const chatWanted = wantedOf(previous?.chats);
     const runWanted = wantedOf(previous?.runs);
-    const askedAfter = liveAnnounceCountRef.current;
+    const ask = openAsk();
+    const { askedAfter } = ask;
     void Promise.all([
       // The param is omitted for the default rather than sent as `'active'`,
       // so the common request is the one the daemon reads with no query at all.
@@ -2201,6 +2236,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // Either way the first fetch settled — "No chats yet" is reserved for a
       // resolved-but-empty list, never shown while the fetch is in flight.
       .finally(() => {
+        ask.close();
         if (generation === refreshGenerationRef.current) {
           setRunsLoaded(true);
         }
@@ -2238,7 +2274,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         : Promise.resolve([]);
     loadingOlderRunsRef.current = true;
     setLoadingOlderRuns(true);
-    const askedAfter = liveAnnounceCountRef.current;
+    const ask = openAsk();
+    const { askedAfter } = ask;
     void Promise.all([
       pageOf(pages.chats, (query) =>
         chatApi.listChats({ ...query, ...WITH_SYSTEM }),
@@ -2301,6 +2338,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
       })
       .finally(() => {
+        ask.close();
         loadingOlderRunsRef.current = false;
         setLoadingOlderRuns(false);
       });
@@ -2317,7 +2355,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (pinnedRef.current !== null) {
         return undefined;
       }
-      const askedAfter = liveAnnounceCountRef.current;
+      const ask = openAsk();
+      const { askedAfter } = ask;
       return readRunById(chatApi, teamApi, runId, { includeSystem: true })
         .then((read) => {
           if (read === undefined || deletedRunIdsRef.current.has(runId)) {
@@ -2358,7 +2397,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             }),
           );
           return undefined;
-        });
+        })
+        .finally(() => ask.close());
     },
     [chatApi, teamApi, seedRowFacts],
   );
@@ -2426,6 +2466,28 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ]);
     },
     [showScope],
+  );
+
+  /**
+   * A press's answer, or null once the window was told after the press that
+   * the run is filed on the other side: another device's later move wins.
+   */
+  const currentAnswer = useLatestCallback(
+    async (send: () => Promise<ChatRun>): Promise<ChatRun | null> => {
+      const ask = openAsk();
+      try {
+        const run = await send();
+        const since = refiledRef.current.get(run.id);
+        return since !== undefined &&
+          since.count > ask.askedAfter &&
+          (since.archivedAt === null) !== (run.archivedAt === null)
+          ? null
+          : run;
+      } finally {
+        ask.close();
+      }
+    },
+    [],
   );
 
   /**
@@ -2518,7 +2580,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         };
       }
       for (const run of changed) {
-        noteRefile(run);
         if (runsRef.current.some((row) => row.id === run.id)) {
           // A refile is projected by the CHAT service, which has no call
           // runtime, so its `rootsWorking` / `awaitingCalls` are always 0 and
@@ -2526,9 +2587,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           // Taken as given they would read a working team as idle and
           // drain its queue into the running Manager's turn.
           placeRun(run, closeOpen, true);
-        } else if (heldIds.has(run.id)) {
           continue;
-        } else if (
+        }
+        noteRefile(run);
+        if (
+          !heldIds.has(run.id) &&
           inScope(run, chatScopeRef.current, activityWindowRef.current)
         ) {
           // Asked for by itself for the same reason: the listing's own
@@ -2553,6 +2616,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // Recorded first: any later listing's silence about this run must read as
       // the delete it is.
       deletedRunIdsRef.current.add(runId);
+      refiledRef.current.delete(runId);
       setOffScopeRuns((prev) =>
         prev.some((row) => row.id === runId)
           ? prev.filter((row) => row.id !== runId)
@@ -4412,6 +4476,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     showActivityWindow,
     addRun,
     placeRun,
+    currentAnswer,
     dropRun,
     refileChangedRuns,
     activateRun,

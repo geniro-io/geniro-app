@@ -942,32 +942,34 @@ describe('useChatRun', () => {
       return { harness, pending, fireReconnect };
     }
 
-    it('leaves an archived thread gone when the listing lands after the archive', async () => {
-      const { harness, pending } = await relistInFlight();
-      await act(async () => {
-        harness.state().placeRun(shelved, vi.fn());
-      });
-      await act(async () => {
-        pending[0]?.([r1]);
-      });
+    it.each([
+      [
+        'this window',
+        (harness: Harness) => harness.state().placeRun(shelved, vi.fn()),
+      ],
+      [
+        'another device',
+        (harness: Harness) =>
+          harness.state().refileChangedRuns([shelved], vi.fn()),
+      ],
+    ])(
+      'leaves a thread %s archived gone when the listing lands after the archive',
+      async (_who, archive) => {
+        const { harness, pending } = await relistInFlight();
+        await act(async () => {
+          archive(harness);
+        });
+        await act(async () => {
+          pending[0]?.([r1]);
+        });
 
-      expect(ids(harness)).toEqual(['r2']);
-      expect(
-        harness.state().offScopeRuns.find((run) => run.id === 'r1')?.archivedAt,
-      ).toBe(shelved.archivedAt);
-    });
-
-    it('leaves it gone when another device archived it', async () => {
-      const { harness, pending } = await relistInFlight();
-      await act(async () => {
-        harness.state().refileChangedRuns([shelved], vi.fn());
-      });
-      await act(async () => {
-        pending[0]?.([r1]);
-      });
-
-      expect(ids(harness)).toEqual(['r2']);
-    });
+        expect(ids(harness)).toEqual(['r2']);
+        expect(
+          harness.state().offScopeRuns.find((run) => run.id === 'r1')
+            ?.archivedAt,
+        ).toBe(shelved.archivedAt);
+      },
+    );
 
     it('lets a listing asked for after an unarchive elsewhere decide', async () => {
       const { harness, pending, fireReconnect } = await relistInFlight();
@@ -1457,7 +1459,7 @@ describe('useChatRun', () => {
       );
     });
 
-    it('leaves out of an older page a thread archived after it was asked for', async () => {
+    it('leaves out of an older archive page a thread unarchived after it was asked for', async () => {
       const { client } = makeClient();
       const harness = await mount(client);
       chatApi.listChats.mockResolvedValue(fullChatPage(200));

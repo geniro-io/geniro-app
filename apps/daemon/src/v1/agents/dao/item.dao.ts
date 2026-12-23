@@ -1062,27 +1062,27 @@ export class ItemDao extends BaseDao<Item> {
       ARMS_PER_READ /
         (1 + BUMP_TURN_END_KINDS.length + BUMP_QUESTION_KINDS.length),
     );
-    const bumps = new Map<string, number>();
-    for (let at = 0; at < runs.length; at += perRead) {
-      if (at > 0) {
-        await yieldToEventLoop();
-      }
-      const [first, ...rest] = runs.slice(at, at + perRead).flatMap(armsOf);
-      const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
-      const query = db
+    const reads = idBatches(runs, perRead).map((batch) => {
+      const [first, ...rest] = batch.flatMap(armsOf);
+      return db
         .selectFrom('items')
         .select(['run_id', 'created_at'])
-        .where('id', 'in', ids);
-      const rows =
-        runs.length === 1
-          ? await query.execute()
-          : await readOffThread(em, query);
-      for (const row of rows) {
-        bumps.set(
-          row.run_id,
-          Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),
+        .where(
+          'id',
+          'in',
+          rest.reduce((union, arm) => union.unionAll(arm), first!),
         );
-      }
+    });
+    const answers =
+      runs.length === 1
+        ? [await reads[0]!.execute()]
+        : await readAllOffThread(em, reads);
+    const bumps = new Map<string, number>();
+    for (const row of answers.flat()) {
+      bumps.set(
+        row.run_id,
+        Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),
+      );
     }
     return new Map(
       [...bumps].map(([runId, at]) => [runId, new Date(at)] as const),

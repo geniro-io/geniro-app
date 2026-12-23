@@ -15,7 +15,7 @@ import {
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import type * as OffThreadRead from '../../../db/off-thread-read';
-import { readOffThread } from '../../../db/off-thread-read';
+import { readAllOffThread, readOffThread } from '../../../db/off-thread-read';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
@@ -35,7 +35,11 @@ import { RunDao } from './run.dao';
 
 vi.mock('../../../db/off-thread-read', async (importOriginal) => {
   const original = await importOriginal<typeof OffThreadRead>();
-  return { ...original, readOffThread: vi.fn(original.readOffThread) };
+  return {
+    ...original,
+    readOffThread: vi.fn(original.readOffThread),
+    readAllOffThread: vi.fn(original.readAllOffThread),
+  };
 });
 
 /**
@@ -1599,12 +1603,12 @@ describe('ItemDao (in-memory sqlite)', () => {
         payload: '{}',
         createdAt: new Date(1_000),
       });
-      vi.mocked(readOffThread).mockClear();
+      vi.mocked(readAllOffThread).mockClear();
 
       const list = await dao.runPreviews(['run-a', 'run-b']);
-      expect(readOffThread).toHaveBeenCalledTimes(1);
+      expect(readAllOffThread).toHaveBeenCalledTimes(1);
       const one = await dao.runPreviews(['run-a']);
-      expect(readOffThread).toHaveBeenCalledTimes(1);
+      expect(readAllOffThread).toHaveBeenCalledTimes(1);
 
       expect(list.get('run-a')?.bumpedAt).toEqual(new Date(1_000));
       expect(one.get('run-a')).toEqual(list.get('run-a'));

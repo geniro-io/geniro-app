@@ -4401,9 +4401,119 @@ describe('ChatService', () => {
         status: 'unavailable',
         reason: 'the turn ended before the question was answered',
       });
-      // …and the asker is gone with the turn, so a later call is refused
-      // rather than parked on a card nothing will close.
-      expect(userQuestions.canAsk(run.id, SINGLE_AGENT_NODE)).toBe(false);
+      // …and the asker is gone with the turn, so a later call is answered at
+      // once rather than parked on a card nothing will close.
+      expect(
+        await userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Which?', options: [{ label: 'A' }] }],
+          null,
+        ),
+      ).toEqual({ status: 'posted' });
+    });
+
+    describe('a question asked in the work a chat’s CLI does by itself', () => {
+      const asks = [{ question: 'Which?', options: [{ label: 'A' }] }];
+
+      /** The build ended after the turn, and claude went on by itself and asked. */
+      async function askedBetweenTurns(autoCompactPercent?: number) {
+        const codeModeSinks = new CodeModeBroker();
+        const harness = setup({ codeModeSinks });
+        const { service, claude, userQuestions, approvals } = harness;
+        const run = await service.createChat({
+          agentKind: 'claude',
+          cwd: dir,
+          ...(autoCompactPercent === undefined ? {} : { autoCompactPercent }),
+        });
+        await service.sendMessage(run.id, 'start the build');
+        const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
+        expect(sink.betweenTurns(SINGLE_AGENT_NODE)).toBe(false);
+        await settle(claude);
+        await drain();
+        const goesOn = claude.sessions[0]!.onBetweenTurnEvent!;
+        goesOn({ type: 'text', text: 'The build ended.' });
+        await drain();
+        expect(sink.betweenTurns(SINGLE_AGENT_NODE)).toBe(true);
+
+        expect(
+          await userQuestions.ask(run.id, SINGLE_AGENT_NODE, asks, null),
+        ).toEqual({ status: 'posted' });
+        const requestId = approvals.listByRun(run.id)[0]!.requestId;
+        const endStretch = async (): Promise<void> => {
+          goesOn({
+            type: 'turn_complete',
+            usage: null,
+            stopReason: null,
+            finalText: 'Asked.',
+          });
+          await drain();
+          await drain();
+        };
+        const turns = (): number => claude.start.mock.calls.length;
+        return { ...harness, run, requestId, endStretch, turns };
+      }
+
+      it.each<
+        [
+          string,
+          (
+            h: Awaited<ReturnType<typeof askedBetweenTurns>>,
+          ) => Promise<unknown>,
+        ]
+      >([
+        ['once that work ended', (h) => h.endStretch()],
+        [
+          'after the daemon restarted',
+          async (h) => {
+            await h.endStretch();
+            h.approvals.sweepDeferred(h.run.id);
+            await h.service.rehydrateDeferredQuestions();
+          },
+        ],
+        ['after the user pressed Stop', (h) => h.service.cancel(h.run.id)],
+      ])('reaches the agent as one new turn %s', async (_when, before) => {
+        const asked = await askedBetweenTurns();
+        const { run, approvals, requestId, turns, runDao, itemDao } = asked;
+        await before(asked);
+        await drain();
+        expect(turns()).toBe(1);
+        expect(runDao.runs.get(run.id)?.pendingQuestion).toContain('Which?');
+
+        expect(approvals.resolve(run.id, requestId, true, 'A')).toBe(true);
+        await drain();
+        await drain();
+        await drain();
+
+        expect(turns()).toBe(2);
+        expect(
+          (asked.claude.start.mock.calls[1]![0] as AgentTurnInput).prompt,
+        ).toContain('A');
+        expect(runDao.runs.get(run.id)?.pendingQuestion).toBeNull();
+        expect(
+          itemDao.items.filter((item) => item.kind === 'approval_verdict'),
+        ).toHaveLength(1);
+        expect(itemDao.items.some((item) => item.kind === 'unanswerable')).toBe(
+          false,
+        );
+      });
+
+      it('is not closed unanswered by the chat compacting itself', async () => {
+        const { run, runDao, claude, endStretch, turns, requestId, approvals } =
+          await askedBetweenTurns(80);
+        claude.sessions[0]!.onBetweenTurnEvent!({
+          type: 'context_progress',
+          contextTokens: 170_000,
+          contextWindowTokens: 200_000,
+        });
+        await drain();
+
+        await endStretch();
+
+        expect(turns()).toBe(1);
+        expect(approvals.listByRun(run.id)[0]?.requestId).toBe(requestId);
+        expect(runDao.runs.get(run.id)?.pendingQuestion).toContain('Which?');
+      });
     });
 
     it('KEEPS the card when the agent gives up on its own call, and the retry adopts it', async () => {

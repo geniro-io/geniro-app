@@ -1471,6 +1471,9 @@ export class TeamExecutorService
   /** Each run's lead-only card sinks (`registerLeadCardSinks`), on the same terms. */
   private readonly leadCardDisposers = new Map<string, (() => void)[]>();
 
+  /** By session key, the disposer of each member's asker between turns ({@link keepMemberAsker}). */
+  private readonly keptAskers = new Map<string, () => void>();
+
   /** How the lead's `save_project_instructions` card is raised — set by `TeamCardsService`. */
   private leadProjectCards:
     | ((
@@ -4172,6 +4175,12 @@ export class TeamExecutorService
       }
       disposers.delete(runId);
     }
+    for (const [key, dispose] of this.keptAskers) {
+      if (key.startsWith(runSessionKeyPrefix(runId))) {
+        dispose();
+        this.keptAskers.delete(key);
+      }
+    }
     this.monitorWakers.delete(runId);
     this.wakerStopped.delete(runId);
     this.wakesOpening.delete(runId);
@@ -4912,6 +4921,39 @@ export class TeamExecutorService
       : [];
   }
 
+  /**
+   * Offer a member's own conversation `ask_user_question` once its turn is
+   * over, for what its CLI does by itself: no turn holds the call, so the card
+   * stands and the answer starts the next one.
+   */
+  private keepMemberAsker(runId: string, memberId: string): void {
+    if (
+      this.userQuestions === undefined ||
+      this.deleting.has(runId) ||
+      this.userQuestions.canAsk(runId, memberId)
+    ) {
+      return;
+    }
+    this.keptAskers.set(
+      nodeSessionKey(runId, memberId),
+      this.userQuestions.register(
+        runId,
+        memberId,
+        async (questions, title, _signal, artifacts = [], origin) =>
+          this.sessions.peek(nodeSessionKey(runId, memberId)) === null
+            ? { status: 'unavailable', reason: 'this run was stopped' }
+            : this.askMemberDeferred(
+                runId,
+                memberId,
+                questions,
+                title,
+                artifacts,
+                origin,
+              ),
+      ),
+    );
+  }
+
   /** A member's own question on a CLI that will not hold the call open. */
   private askMemberDeferred(
     runId: string,
@@ -5038,6 +5080,7 @@ export class TeamExecutorService
     hostToolNodes: readonly TeamMember[],
     cwdOf: () => string | null,
     approvalOf: (node: TeamMember) => ChatApprovalMode,
+    turnLive: (caller: string) => boolean,
     persistItem: (
       memberId: string | null,
       kind: ItemKind,
@@ -5124,6 +5167,7 @@ export class TeamExecutorService
           },
           lateResultJoinsTurn: () =>
             joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
+          betweenTurns: (caller) => !turnLive(caller),
           folder: cwdOf,
         }),
       ),
@@ -10139,6 +10183,9 @@ export class TeamExecutorService
       if (disposeQuestions !== null) {
         const endQuestions = (): void => {
           disposeQuestions();
+          if (callContext === undefined) {
+            this.keepMemberAsker(runId, node.id);
+          }
           handOverQuestion();
           keepAskedCaller();
           standingQuestions.sweep({
@@ -12790,6 +12837,7 @@ export class TeamExecutorService
         hostToolNodes,
         () => cwd,
         (node) => resolveApproval(node).mode,
+        (caller) => liveConversations.has(caller),
         persistItem,
       );
       this.registerFlagSinks(runId, hostToolNodes);

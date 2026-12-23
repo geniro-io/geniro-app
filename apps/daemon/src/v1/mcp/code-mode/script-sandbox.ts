@@ -63,6 +63,8 @@ export interface ScriptNamespace {
   functions: readonly string[];
   /** What `<name>.describe(fn)` answers, by function. */
   describes: Readonly<Record<string, string>>;
+  /** Said after "is not offered" about any other name: why, and what to do. */
+  absentNote?: string;
   /**
    * JavaScript run once the namespace exists, before the script — see
    * `ScriptCapabilityView.setup`. A namespace with a function of its own
@@ -323,8 +325,9 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
   vm.setProp(vm.global, 'console', consoleObject);
   consoleObject.dispose();
 
-  for (const { name: ns, functions, describes, setup } of namespaces) {
+  for (const { name: ns, functions, describes, absentNote, setup } of namespaces) {
     const target = vm.newObject();
+    const absent = absentNote === undefined ? '' : '. ' + absentNote;
     for (const name of functions) {
       const fn = vm.newFunction(name, (...argHandles) => {
         const deferred = vm.newPromise();
@@ -351,7 +354,7 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
       post({ t: 'describe', ns, name });
       const text = Object.prototype.hasOwnProperty.call(describes, name)
         ? describes[name]
-        : ns + '.' + name + ' is not offered to this agent. Offered: ' + functions.join(', ');
+        : ns + '.' + name + ' is not offered to this agent' + absent + '. Offered: ' + functions.join(', ');
       return vm.newString(text);
     });
     if (!functions.includes('describe')) {
@@ -371,7 +374,7 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     const guarded = vm.evalCode(
       "globalThis[" + JSON.stringify(ns) + "] = new Proxy(globalThis[" + JSON.stringify(ns) + "], { get: (target, key) => " +
         "key in target || typeof key === 'symbol' || key === 'then' ? target[key] : () => " +
-        "Promise.reject(Object.assign(new Error(" + JSON.stringify(ns + '.') + " + String(key) + ' is not offered to this agent; ' + " + JSON.stringify(ns + '.describe(name)') + " + ' names what is'), " +
+        "Promise.reject(Object.assign(new Error(" + JSON.stringify(ns + '.') + " + String(key) + ' is not offered to this agent; ' + " + JSON.stringify(ns + '.describe(name)') + " + ' names what is' + " + JSON.stringify(absent) + "), " +
         "{ name: 'GeniroToolError', kind: 'tool' })) });",
       ns + '.js',
     );

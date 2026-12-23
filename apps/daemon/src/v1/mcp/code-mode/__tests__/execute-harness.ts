@@ -236,6 +236,8 @@ export interface SinkOptions {
   decide?: (toolName: string) => boolean | null;
   /** Whether a late result reaches the caller's running turn; false when not given. */
   lateResultJoinsTurn?: boolean;
+  /** Whether the caller's CLI works by itself with no turn running; false when not given. */
+  betweenTurns?: boolean;
   toolOutputLimitChars?: number;
   toolCallDeadlineMs?: number;
   folder?: string | null;
@@ -300,6 +302,7 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     openExecuteCall,
     deliverLater,
     lateResultJoinsTurn: () => options.lateResultJoinsTurn ?? false,
+    betweenTurns: () => options.betweenTurns ?? false,
     folder: () => options.folder ?? null,
     policy: () => ({
       mode: options.mode ?? 'ask',

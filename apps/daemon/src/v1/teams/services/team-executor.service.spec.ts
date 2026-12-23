@@ -28454,7 +28454,34 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     expect(userQuestions.canAsk(claudeRun.id, 'a')).toBe(true);
   });
 
-  it('puts a cursor member’s own question up as a standing card and stops offering the tool once the turn ends', async () => {
+  it('puts up a standing card for a question the lead asks in work its CLI does by itself, and none once the run is stopped', async () => {
+    const { service, claude, userQuestions, deferred } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'build started');
+    await drain();
+    claude.starts[0]!.emitOffTurn({ type: 'text', text: 'The build ended.' });
+    await drain();
+
+    expect(await userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage')).toEqual({
+      status: 'posted',
+    });
+    expect(deferred).toEqual([{ memberId: 'a', title: 'Storage' }]);
+
+    await service.cancel(run.id);
+    await drain();
+    expect(
+      await userQuestions.ask(run.id, 'a', QUESTIONS, 'Other'),
+    ).toMatchObject({ status: 'unavailable' });
+    expect(deferred).toHaveLength(1);
+  });
+
+  it('puts a cursor member’s own question up as a standing card', async () => {
     const { service, cursor, userQuestions, deferred } = questionSetup();
     const run = await service.startRun({
       slug: 'q',
@@ -28470,7 +28497,6 @@ describe("TeamExecutorService — geniro's own question tool", () => {
 
     completeTurn(cursor.starts[0]!, 'asked');
     await drain();
-    expect(userQuestions.canAsk(run.id, 'a')).toBe(false);
   });
 
   it('retires a standing card when the user writes to the run instead of answering', async () => {

@@ -8555,6 +8555,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // without either having to know about the other.
       disposeHostTools = (): void => {
         disposeAsker?.();
+        this.keepAsker(runId);
         disposePlanner?.();
         if (monitorsDieWithTurn) {
           disposeMonitors?.();
@@ -10037,6 +10038,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * as if the user had typed it, so the compaction commits, reports and
    * refuses the same way a typed one does — including losing the race to a
    * message the user sent first, which is fine: the next settle checks again.
+   * Never while a card waits that its turn would retire unanswered.
    */
   private async autoCompactIfDue(runId: string): Promise<void> {
     try {
@@ -10049,6 +10051,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         run.autoCompactPercent === null ||
         !run.agentKind ||
         this.registry.has(runId) ||
+        this.awaitsCardAnswer(runId) ||
         this.adapterFor(run.agentKind).geniroCommandFor(
           AUTO_COMPACT_COMMAND,
         ) === null
@@ -10281,6 +10284,39 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     });
   }
 
+  /**
+   * Offer `ask_user_question` once the turn is over, for what the CLI does by
+   * itself: no turn holds the call, so the card stands and the answer starts
+   * the next one. Kept beside {@link keptHostTools}, whose end is its own.
+   */
+  private keepAsker(runId: string): void {
+    const kept = this.keptHostTools.get(runId);
+    if (
+      kept === undefined ||
+      this.userQuestions.canAsk(runId, SINGLE_AGENT_NODE)
+    ) {
+      return;
+    }
+    kept.push(
+      this.userQuestions.register(
+        runId,
+        SINGLE_AGENT_NODE,
+        async (questions, title, _signal, artifacts = [], origin) =>
+          this.sessions.peek(runId) === null
+            ? { status: 'unavailable', reason: 'this chat was stopped' }
+            : this.askUserDeferred(
+                this.em.fork(),
+                runId,
+                StandingQuestions.keyFor(title, questions),
+                questions,
+                title,
+                artifacts,
+                origin,
+              ),
+      ),
+    );
+  }
+
   /** Take a chat's kept host tools down — see {@link keptHostTools}. */
   private dropKeptHostTools(runId: string): void {
     for (const dispose of this.keptHostTools.get(runId) ?? []) {
@@ -10374,6 +10410,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         }
       },
       lateResultJoinsTurn: () => joinsRunningTurn(adapter.getConfig().followUp),
+      betweenTurns: () => !this.registry.has(runId),
       folder: () => cwd,
       policy,
     };

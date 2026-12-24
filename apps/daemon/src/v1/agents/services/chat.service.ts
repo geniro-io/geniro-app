@@ -117,7 +117,6 @@ import {
   type SystemRecommendationApply,
   type TeamProposalOutcome,
   type UnanswerableWire,
-  type WithheldPress,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
@@ -170,9 +169,9 @@ import {
   terminalStatus,
 } from '../utils/event-to-item';
 import {
+  assertNothingWithheld,
   type FailedTurn,
   failedTurn,
-  retryStale,
   withheldMark,
 } from '../utils/failed-turn';
 import { firstTurnWindow } from '../utils/first-turn-window';
@@ -6982,12 +6981,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // turn did.
     const failed = await failedTurn(this.itemDao, runId, seq, em);
     if (failed !== null) {
-      await this.messageSends.assertNothingWithheld(
-        runId,
-        failed.asked,
-        failed.errorSeq,
-        () => retryStale('retried'),
-      );
+      assertNothingWithheld(failed.asked);
     }
     const retryOf = failed === null ? {} : { retryOf: failed.errorSeq };
     const resend = failed === null ? null : this.retriedMessage(runId, failed);
@@ -7093,8 +7087,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       deliveryId?: string;
       /** What the user's row keeps when it must not hold `text` itself (a card's hidden field). */
       storedText?: string;
-      /** The card press `storedText` hides, so a retry asks for it again. */
-      withheld?: WithheldPress;
+      /** Whether `storedText` hides a card value, so this message is never sent again. */
+      withheld?: boolean;
       /** The review this message sends, kept on the user's row for its transcript card. */
       review?: ReviewPayload;
       /** The deferred card this message answers, kept on the user's row: the card shows the answer. */
@@ -7183,7 +7177,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       joinOnly?: boolean;
       deliveryId?: string;
       storedText?: string;
-      withheld?: WithheldPress;
+      withheld?: boolean;
       review?: ReviewPayload;
       answersCard?: string;
       trustedFolder?: string;
@@ -10453,7 +10447,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       withheld,
       resends,
       beforeHandOff,
-    }: SendExtras & { withheld?: WithheldPress } = {},
+    }: SendExtras & { withheld?: boolean } = {},
   ): Promise<ItemWire> {
     const busy = new ConflictException(
       'RUN_BUSY',

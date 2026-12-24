@@ -13904,22 +13904,8 @@ describe('Chats queued messages', () => {
       await act(async () => {
         made.emitRunStatus({ runId: 'r1', status: 'running' });
         made.emitItem({
-          ...msg(5, 'assistant', ''),
-          kind: 'show_ui',
-          payload: {
-            surfaceId: 'login',
-            version: 1,
-            op: 'create',
-            title: 'Sign in',
-          },
-        });
-        made.emitItem({
           ...sentIntoTurn(6),
-          payload: {
-            text: MASKED,
-            deliveryId: 'd-1',
-            withheld: { surfaceId: 'login', componentId: 'go' },
-          },
+          payload: { text: MASKED, deliveryId: 'd-1', withheld: true },
         });
         made.emitItem(notSentMarker(7));
       });
@@ -13931,11 +13917,11 @@ describe('Chats queued messages', () => {
       expect(composer(await openWithDroppedPress())).toBe('');
     });
 
-    it('asks for the value at once on Resend, queueing nothing while the agent works', async () => {
-      const detail = 'type it into the card again and press its button';
+    it('says at once on Resend why it cannot go again, queueing nothing while the agent works', async () => {
+      const detail = 'ask the agent to show the card again';
       api.sendChatMessage.mockRejectedValueOnce(
         new Error(
-          `daemon POST /v1/chats/r1/messages failed (409): {"code":"RETRY_NEEDS_SECRET","message":"${detail}","fields":[{"name":"cardSeq","path":"cardSeq","message":"5"}]}`,
+          `daemon POST /v1/chats/r1/messages failed (409): {"code":"RETRY_NEEDS_SECRET","message":"${detail}"}`,
         ),
       );
       const container = await openWithDroppedPress();
@@ -13951,9 +13937,6 @@ describe('Chats queued messages', () => {
       expect(container.textContent).toContain(detail);
       expect(resendButton(container)).toBeDefined();
       expect(container.querySelector('[aria-label="Send now"]')).toBeNull();
-      expect(document.activeElement).toBe(
-        container.querySelector('[data-slot="surface-card"]'),
-      );
     });
   });
 
@@ -29089,63 +29072,6 @@ describe('Chats — system chats', () => {
         runId: 'builder-1',
         retryChatDto: { seq: 1 },
       });
-    });
-
-    it('brings the card into view when a Retry needs its hidden value again', async () => {
-      const { guards, savePage } = heldPage();
-      api.listChats.mockResolvedValue([{ ...BUILDER, status: 'failed' }]);
-      api.listRunItems.mockResolvedValue([
-        onBuilder(msg(0, 'user', 'go')),
-        {
-          ...onBuilder(msg(1, 'assistant', '')),
-          kind: 'show_ui',
-          payload: {
-            surfaceId: 'login',
-            version: 1,
-            op: 'create',
-            title: 'Sign in',
-          },
-        },
-        {
-          ...onBuilder(msg(2, 'assistant', '')),
-          kind: 'error',
-          role: null,
-          payload: { message: 'the CLI exited' },
-        },
-      ]);
-      api.retryChat
-        .mockReset()
-        .mockRejectedValue(
-          new Error(
-            'daemon POST /v1/chats/builder-1/retry failed (409): ' +
-              '{"code":"RETRY_NEEDS_SECRET","message":"type it into the card again","fields":[{"name":"cardSeq","path":"cardSeq","message":"1"}]}',
-          ),
-        );
-      const { client } = makeClient();
-      const container = await mountOver(client, guards);
-      await clickRun(container, 'Dev Team change');
-      const marked = () =>
-        [...container.querySelectorAll<HTMLElement>('[data-jump-key]')].filter(
-          (el) => classesOf(el).includes('bg-accent/60'),
-        );
-      expect(marked()).toHaveLength(0);
-
-      const retry = [...container.querySelectorAll('button')].find(
-        (b) => b.textContent?.trim() === 'Retry',
-      )!;
-      retry.focus();
-      await act(async () => {
-        retry.click();
-      });
-      await savePage();
-      await act(async () => {});
-
-      expect(marked()).toHaveLength(1);
-      const card = marked()[0]!.querySelector('[data-slot="surface-card"]');
-      expect(card).not.toBeNull();
-      // The keyboard goes with the view, so the next Tab starts in the form.
-      expect(document.activeElement).toBe(card);
-      expect(container.textContent).toContain('type it into the card again');
     });
 
     it('starts an ordinary chat’s turn with no page to wait for', async () => {

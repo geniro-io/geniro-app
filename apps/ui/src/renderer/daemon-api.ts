@@ -342,21 +342,6 @@ export function daemonErrorTechnical(err: unknown): string | null {
 }
 
 /**
- * A number the daemon names among a refusal's `fields`, or null. TWIN PARSER:
- * `numberField` in apps/daemon/src/utils/error-detail.ts.
- */
-export function daemonErrorNumber(err: unknown, name: string): number | null {
-  const fields = errorEnvelope(err)?.fields;
-  const found = Array.isArray(fields)
-    ? (fields as ({ name?: unknown; message?: unknown } | null)[]).find(
-        (field) => field?.name === name,
-      )
-    : undefined;
-  const value = Number(found?.message ?? NaN);
-  return Number.isInteger(value) ? value : null;
-}
-
-/**
  * Whether the daemon refused a send because a turn is already in flight.
  *
  * The ONE question the follow-up composer asks, named once. It is answered by

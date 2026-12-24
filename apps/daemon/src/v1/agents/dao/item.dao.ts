@@ -29,7 +29,6 @@ import type {
   SeqRange,
   ToolCallTime,
   WireRow,
-  WithheldPress,
 } from '../chat.types';
 import {
   eventLoopSlicer,
@@ -2720,36 +2719,6 @@ export class ItemDao extends BaseDao<Item> {
       .where('kind', 'in', ['message', 'system'])
       .where('deleted_at', 'is', null)
       .where((eb) => payloadField<number | null>(eb, '$.retryOf'), '=', seq)
-      .limit(1)
-      .executeTakeFirst();
-    return row !== undefined;
-  }
-
-  /** Whether a later message entered a hidden value on the same card button. */
-  async hasWithheldAfter(
-    runId: string,
-    seq: number,
-    press: WithheldPress,
-    txEm?: EntityManager,
-  ): Promise<boolean> {
-    const row = await (txEm ?? this.em.fork())
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select('seq')
-      .where('run_id', '=', runId)
-      .where('seq', '>', seq)
-      .where('kind', '=', 'message')
-      .where('deleted_at', 'is', null)
-      .where(
-        (eb) => payloadField(eb, '$.withheld.surfaceId'),
-        '=',
-        press.surfaceId,
-      )
-      .where(
-        (eb) => payloadField(eb, '$.withheld.componentId'),
-        '=',
-        press.componentId,
-      )
       .limit(1)
       .executeTakeFirst();
     return row !== undefined;

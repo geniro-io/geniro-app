@@ -1,7 +1,6 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { BaseException, ConflictException } from '@packages/common';
+import { Injectable } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 
-import { numberField } from '../../../utils/error-detail';
 import {
   type ItemWire,
   type PressTrace,
@@ -9,10 +8,8 @@ import {
   UI_OBSCURED_MASK,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
-import { type FailedTurnRow, withheldPress } from '../utils/failed-turn';
+import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
-import { RunNoticeWriter } from './run-notice.writer';
-import { SurfaceService } from './surface.service';
 
 /** The shared replay boundary for chat, team and call-message sends. */
 @Injectable()
@@ -20,12 +17,7 @@ export class MessageSendService {
   private readonly pending = new Map<string, Promise<void>>();
   private readonly starting = new Map<string, Promise<RunWire>>();
 
-  constructor(
-    private readonly items: ItemDao,
-    /** The cards a refusal re-arms. Optional for the positional specs. */
-    @Optional() private readonly surfaces?: SurfaceService,
-    @Optional() private readonly notices?: RunNoticeWriter,
-  ) {}
+  constructor(private readonly items: ItemDao) {}
 
   async send(
     runId: string,
@@ -39,8 +31,6 @@ export class MessageSendService {
     if (clientMessageId === undefined && resends.length === 0) {
       return deliver();
     }
-    // Ahead of the reservation: a press being delivered holds its card while it
-    // waits for one, and the refusal re-arms that card.
     await this.assertResendable(runId, text, resends);
     // Reserve synchronously: concurrent retries must not both see no row and
     // deliver before either one's message has been committed.
@@ -59,7 +49,10 @@ export class MessageSendService {
       if (resent !== null) {
         const wire = itemToWire(resent);
         if (textOf(wire) !== text) {
-          throw alreadyResent();
+          throw new ConflictException(
+            'ALREADY_RESENT',
+            'this message was already sent again, so it is not sent a second time',
+          );
         }
         return wire;
       }
@@ -98,41 +91,6 @@ export class MessageSendService {
     }
   }
 
-  /**
-   * Refuse to send messages again when one of them hid what was typed into a
-   * card: the card takes the value once more, unless a press after `afterSeq`
-   * already gave it, which is answered with `entered`.
-   */
-  async assertNothingWithheld(
-    runId: string,
-    rows: readonly Pick<FailedTurnRow, 'payload'>[],
-    afterSeq: number,
-    entered: () => Error,
-  ): Promise<void> {
-    const press = rows.map(withheldPress).find((found) => found !== null);
-    if (!press) {
-      return;
-    }
-    if (await this.items.hasWithheldAfter(runId, afterSeq, press)) {
-      throw entered();
-    }
-    const card =
-      (await this.surfaces?.rearm(
-        runId,
-        press,
-        (payload) =>
-          this.notices?.cardChanged(runId, payload) ?? Promise.resolve(false),
-      )) ?? null;
-    throw new BaseException('RETRY_NEEDS_SECRET', 409, {
-      description: `Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ${
-        card === null
-          ? 'its card is gone or may no longer hide that field, so ask the agent for a new card with a hidden one'
-          : 'type it into the card again and press its button'
-      }`,
-      fields: card === null ? [] : [numberField('cardSeq', card.firstSeq)],
-    });
-  }
-
   /** Text without the mask is the user's own, whatever the messages it stands for hid. */
   private async assertResendable(
     runId: string,
@@ -143,12 +101,9 @@ export class MessageSendService {
       return;
     }
     const asked = await this.items.userMessagesDelivered(runId, resends);
-    if (asked.length === 0) {
-      asked.push({ seq: -1, payload: JSON.stringify({ text }) });
-    }
-    for (const row of asked) {
-      await this.assertNothingWithheld(runId, [row], row.seq, alreadyResent);
-    }
+    assertNothingWithheld(
+      asked.length > 0 ? asked : [{ payload: JSON.stringify({ text }) }],
+    );
   }
 
   /**
@@ -173,13 +128,6 @@ export class MessageSendService {
     this.starting.set(runId, starting);
     return starting;
   }
-}
-
-function alreadyResent(): ConflictException {
-  return new ConflictException(
-    'ALREADY_RESENT',
-    'this message was already sent again, so it is not sent a second time',
-  );
 }
 
 function textOf({ payload }: ItemWire): unknown {

@@ -96,7 +96,6 @@ import {
   daemonAnswerLost,
   daemonErrorCode,
   daemonErrorDetail,
-  daemonErrorNumber,
   daemonErrorStatus,
   describeDaemonError,
   isRunBusyError,
@@ -7647,18 +7646,8 @@ export function Chats({
     (item: ChatItem) => unsentMessageContent(item, loadAttachment),
     [loadAttachment],
   );
-  /** The card a refusal asks to be filled in again may be far above the press. */
-  const showAskingCard = useLatestCallback(
-    (err: unknown): void => {
-      const card = daemonErrorNumber(err, 'cardSeq');
-      if (card !== null) {
-        jumpToSeq(card, { focus: true });
-      }
-    },
-    [jumpToSeq],
-  );
-  /** Asked at once, past the queue: the daemon refuses it and re-arms the card. */
-  const askForHiddenValue = useLatestCallback(
+  /** Asked at once, past the queue, for the daemon's reason it cannot be sent again. */
+  const refuseHiddenResend = useLatestCallback(
     async (item: ChatItem): Promise<void> => {
       const { runId } = item;
       const deliveryId = userDeliveryId(item);
@@ -7679,17 +7668,16 @@ export function Chats({
           : teamApi.sendTeamRunMessage(request));
       } catch (err) {
         if (activeRunIdRef.current === runId) {
-          showAskingCard(err);
           setError(stripFailureOf(err, { action: 'send the message again' }));
         }
       }
     },
-    [chatApi, teamApi, showAskingCard],
+    [chatApi, teamApi],
   );
   const resendNotSent = useLatestCallback(
     (item: ChatItem): void => {
       if (hidesCardValue(item)) {
-        void askForHiddenValue(item);
+        void refuseHiddenResend(item);
         return;
       }
       const runId = item.runId;
@@ -7722,7 +7710,7 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, sendThroughQueue, askForHiddenValue],
+    [unsentContent, callQueues, sendThroughQueue, refuseHiddenResend],
   );
   const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
   const notSent = useMemo(
@@ -12341,18 +12329,11 @@ export function Chats({
           if (raised) {
             refuseHostedTurn();
           }
-          showAskingCard(err);
           setError(stripFailureOf(err, { action: 'retry the turn' }));
         }
       })();
     };
-  }, [
-    activeRun?.id,
-    chatApi,
-    startHostedTurn,
-    refuseHostedTurn,
-    showAskingCard,
-  ]);
+  }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn]);
   const triedKey = useMemo(
     () => JSON.stringify(triedRows(transcriptRows)),
     [transcriptRows],

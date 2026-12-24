@@ -503,29 +503,6 @@ describe('SurfaceCard', () => {
     expect(container.textContent).toContain('Sent · this button works once');
   });
 
-  it('takes the Sent line off a one-shot button the daemon lets be pressed again', async () => {
-    const surface = surfaceOf({ components: ONE_SHOT });
-    const api = fakeApi(surface);
-    api.pressChatSurface.mockImplementation(async () => ({
-      ...surface,
-      oneShotPressed: ['approve'],
-    }));
-    await renderCard(hostOf(surface, api));
-    await act(async () => {
-      buttonNamed('Approve').click();
-    });
-    expect(container.textContent).toContain('Sent · this button works once');
-
-    // The card's row moved its version, as a re-armed button does.
-    api.readSurface.mockResolvedValue({ ...surface, version: 2 });
-    await renderCard(
-      hostOf(surface, api, { versions: new Map([['form', 2]]) }),
-    );
-
-    expect(buttonNamed('Approve').disabled).toBe(false);
-    expect(container.textContent).not.toContain('Sent');
-  });
-
   it('opens a card that has no chat to draw it in with a line saying so', async () => {
     await renderCard(null);
 

@@ -5,11 +5,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import type { ItemKind } from '../../runs/runs.types';
 import type { AgentEvent } from '../adapters/adapter.types';
-import type {
-  AttachmentWire,
-  HostRowWire,
-  SurfaceRowPayload,
-} from '../chat.types';
+import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
@@ -118,11 +114,6 @@ export class RunNoticeWriter {
       ...fields,
     };
     return this.write(runId, 'system', null, payload);
-  }
-
-  /** The row a card changed by geniro itself is reread on; false when none was written. */
-  cardChanged(runId: string, payload: SurfaceRowPayload): Promise<boolean> {
-    return this.write(runId, 'show_ui', null, payload);
   }
 
   private async write(

@@ -235,11 +235,8 @@ export interface TranscriptJumpOptions {
 export interface TranscriptJump {
   /** Where a jump landed, marked so the reader can see which row it is. */
   mark: JumpMark | null;
-  /**
-   * Take the reader to a row anywhere in the conversation. With `focus`, the
-   * keyboard goes to what that row marks `data-jump-focus`.
-   */
-  jumpToSeq: (seq: number, options?: { focus?: boolean }) => void;
+  /** Take the reader to a row anywhere in the conversation. */
+  jumpToSeq: (seq: number) => void;
   /** Land on a row the caller has already made sure is drawn, inside a card or in the flow (null). */
   landOn: (seq: number, cardId: string | null) => void;
   /** Scroll to the bottom of the window on screen. */
@@ -383,8 +380,6 @@ export function useTranscriptJump({
    * commit — and again after each fold it opened has drawn what it holds.
    */
   const [landing, setLanding] = useState<Landing | null>(null);
-  /** The row whose landing takes the keyboard with it. */
-  const focusSeqRef = useRef<number | null>(null);
 
   /**
    * The row a jump LANDED on, marked so the reader can see which one it is.
@@ -432,12 +427,6 @@ export function useTranscriptJump({
       return;
     }
     revealAnchor(found.scroller, reveal);
-    if (focusSeqRef.current === landing.seq) {
-      focusSeqRef.current = null;
-      target
-        ?.querySelector<HTMLElement>('[data-jump-focus]')
-        ?.focus({ preventScroll: true });
-    }
     setMark(
       target === null
         ? null
@@ -573,8 +562,7 @@ export function useTranscriptJump({
   }, [dropAround]);
 
   const jumpToSeq = useLatestCallback(
-    (seq: number, options?: { focus?: boolean }): void => {
-      focusSeqRef.current = options?.focus ? seq : null;
+    (seq: number): void => {
       supersede();
       if (calls === undefined) {
         jumpInFlow(seq);

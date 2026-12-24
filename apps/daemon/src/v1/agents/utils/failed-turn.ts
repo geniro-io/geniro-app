@@ -1,8 +1,8 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
-import { ConflictException } from '@packages/common';
+import { BaseException, ConflictException } from '@packages/common';
 
 import type { Item } from '../../runs/entity/item.entity';
-import { UI_OBSCURED_MASK, type WithheldPress } from '../chat.types';
+import { UI_OBSCURED_MASK } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
 
@@ -17,7 +17,7 @@ export interface FailedTurn {
   hostSeq: number | null;
 }
 
-export function retryStale(why: 'finished' | 'retried'): ConflictException {
+function retryStale(why: 'finished' | 'retried'): ConflictException {
   return new ConflictException(
     'RETRY_STALE',
     why === 'retried'
@@ -27,90 +27,38 @@ export function retryStale(why: 'finished' | 'retried'): ConflictException {
 }
 
 /**
- * The `withheld` key of a user row. Its presence says the row knows: null is a
- * mask the user wrote themselves.
+ * The `withheld` key of a user row, present when its text holds the mask: true
+ * for a hidden card value the row does not keep, false for the user's own mask.
  */
 export function withheldMark(
   storedText: string,
-  press: WithheldPress | undefined,
-): { withheld?: WithheldPress | null } {
-  return press === undefined && !storedText.includes(UI_OBSCURED_MASK)
-    ? {}
-    : { withheld: press ?? null };
-}
-
-/** A press to be typed again, with what its row still says of the values it hid. */
-export interface HiddenPress extends WithheldPress {
-  /** What the button sent as data, hidden values masked. */
-  context: Record<string, unknown>;
-  /** Whether a value is masked outside that data, where no field is named. */
-  maskedInText: boolean;
+  hidValue = false,
+): { withheld?: boolean } {
+  return storedText.includes(UI_OBSCURED_MASK) ? { withheld: hidValue } : {};
 }
 
 /**
- * The card press whose hidden value this user row does not keep. A row without
- * the mark whose card envelope holds the mask counts too: nothing proves the
- * user typed it, whatever the card shows now. One whose envelope no longer
- * reads names no card, and the mask is still never sent.
+ * Whether a user row is a card press that hid what was typed. One without the
+ * mark counts too: nothing proves the user wrote the mask in its envelope.
  */
-export function withheldPress(
-  row: Pick<FailedTurnRow, 'payload'>,
-): HiddenPress | null {
+function hidesCardValue(row: Pick<FailedTurnRow, 'payload'>): boolean {
   const payload = payloadOf(row);
   const text = asString(payload.text) ?? '';
-  const { action, around } = pressedAction(text);
-  const read = {
-    context: asRecord(action?.context) ?? {},
-    maskedInText: around.includes(UI_OBSCURED_MASK),
-  };
-  if ('withheld' in payload) {
-    const press = pressNamedBy(payload.withheld, 'componentId');
-    const pointers = asRecord(payload.withheld)?.pointers;
-    return (
-      press && {
-        ...press,
-        ...read,
-        ...(Array.isArray(pointers)
-          ? { pointers: pointers.map((pointer) => asString(pointer) ?? '') }
-          : {}),
-      }
-    );
+  return 'withheld' in payload
+    ? Boolean(payload.withheld)
+    : text.includes(UI_OBSCURED_MASK) && text.includes('\n<card-action-');
+}
+
+/** Refuse to send messages again when one of them hid what was typed into a card. */
+export function assertNothingWithheld(
+  rows: readonly Pick<FailedTurnRow, 'payload'>[],
+): void {
+  if (rows.some(hidesCardValue)) {
+    throw new BaseException('RETRY_NEEDS_SECRET', 409, {
+      description:
+        'Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ask the agent to show the card again',
+    });
   }
-  return text.includes(UI_OBSCURED_MASK) && text.includes('\n<card-action-')
-    ? {
-        ...(pressNamedBy(action, 'sourceComponentId') ?? {
-          surfaceId: '',
-          componentId: '',
-        }),
-        ...read,
-      }
-    : null;
-}
-
-/** The press a user row's text encloses, and the text around it. TWIN PARSER: `SurfaceService.pressText`. */
-function pressedAction(text: string): {
-  action: Record<string, unknown> | null;
-  around: string;
-} {
-  const envelope = /\n<card-action-[^\n]*>\n(.*)\n<\/card-action-[^\n]*>$/.exec(
-    text,
-  );
-  return {
-    action: asRecord(asRecord(parseJsonColumn(envelope?.[1]))?.action),
-    around: text.slice(0, envelope?.index),
-  };
-}
-
-function pressNamedBy(
-  value: unknown,
-  componentKey: 'componentId' | 'sourceComponentId',
-): WithheldPress | null {
-  const press = asRecord(value);
-  const surfaceId = asString(press?.surfaceId);
-  const componentId = asString(press?.[componentKey]);
-  return surfaceId === null || componentId === null
-    ? null
-    : { surfaceId, componentId };
 }
 
 function ownFlow(row: { inCall?: string | null; memberId?: string | null }) {

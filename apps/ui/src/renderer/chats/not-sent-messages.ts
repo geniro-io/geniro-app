@@ -126,23 +126,18 @@ export function resentDeliveryIds(items: readonly ChatItem[]): string[] {
   });
 }
 
-/** What a user row keeps of a hidden card field. TWIN PARSER: the daemon's `UI_OBSCURED_MASK`. */
-const HIDDEN_VALUE_MASK = '••••';
-
 /**
  * Whether a user row is a card press that hid what was typed, so its words are
- * not what was sent. TWIN PARSER: `withheldPress` in the daemon's
+ * not what was sent. TWIN PARSER: `hidesCardValue` in the daemon's
  * `utils/failed-turn.ts`, which refuses to send such a row again.
  */
 export function hidesCardValue({ payload }: ChatItem): boolean {
-  const text = payloadString(payload, 'text') ?? '';
-  if (!text.includes(HIDDEN_VALUE_MASK)) {
-    return false;
-  }
   const { withheld } = payload as { withheld?: unknown };
-  return withheld === undefined
-    ? text.includes('\n<card-action-')
-    : withheld !== null;
+  if (withheld !== undefined) {
+    return Boolean(withheld);
+  }
+  const text = payloadString(payload, 'text') ?? '';
+  return text.includes('••••') && text.includes('\n<card-action-');
 }
 
 /** A dropped message's words and pictures, read back from its own row. */

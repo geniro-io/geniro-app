@@ -31,9 +31,13 @@ describe('hidesCardValue', () => {
   const press = 'Log in\n<card-action-1>\n{"context":{"pass":"••••"}}\n';
 
   it.each([
-    ['a press marked as hiding a value', { text: press, withheld: {} }, true],
+    ['a press marked as hiding a value', { text: press, withheld: true }, true],
     ['a press stored without the mark', { text: press }, true],
-    ['a mask the user typed on a card', { text: press, withheld: null }, false],
+    [
+      'a mask the user typed on a card',
+      { text: press, withheld: false },
+      false,
+    ],
     ['a mask typed in the composer', { text: 'see ••••' }, false],
     ['a press hiding nothing', { text: press.replace('••••', 'Ann') }, false],
   ])('reads %s', (_what, payload, hides) => {

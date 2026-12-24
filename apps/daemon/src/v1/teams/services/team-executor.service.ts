@@ -237,6 +237,7 @@ import {
   restatesRunAsWorking,
   terminalStatus,
 } from '../../agents/utils/event-to-item';
+import { assertNothingWithheld } from '../../agents/utils/failed-turn';
 import { firstTurnWindow } from '../../agents/utils/first-turn-window';
 import {
   folderNotRefused,
@@ -3848,12 +3849,7 @@ export class TeamExecutorService
     }
     const asked = await this.itemDao.latestUserMessage(runId, em);
     if (asked !== null) {
-      await this.messageSends.assertNothingWithheld(
-        runId,
-        [asked],
-        asked.seq,
-        folderTrustStale,
-      );
+      assertNothingWithheld([asked]);
     }
     const resend = await messageToResend(
       { itemDao: this.itemDao, attachments: this.attachments },

@@ -488,11 +488,6 @@ class FakeItemDao {
     );
   }
 
-  /** Its rows carry no mark: the query is `item.dao.spec.ts`'s. */
-  async hasWithheldAfter(): Promise<boolean> {
-    return false;
-  }
-
   items: Item[] = [];
   async stageChangeRows(runId: string): Promise<Item[]> {
     return this.items
@@ -1697,8 +1692,6 @@ function setup(
   actions: ActionBroker;
   surfaceSinks: SurfaceBroker;
   surfacePublishers: SurfacePublisher[];
-  /** Asked by a refusal to send a hidden card value again. */
-  rearm: ReturnType<typeof vi.fn>;
   /** The team-note tools' broker, over the fake `items` table. */
   teamNotes: TeamNoteBroker;
   /** `record_outcome`'s broker, over the fake `items` and `runs` tables. */
@@ -1948,9 +1941,7 @@ function setup(
   const actions = new ActionBroker();
   const surfaceSinks = new SurfaceBroker();
   const surfacePublishers: SurfacePublisher[] = [];
-  const rearm = vi.fn(async () => ({ firstSeq: 6 }));
   const surfaces = {
-    rearm,
     draw: async (
       _runId: string,
       publisher: SurfacePublisher,
@@ -2074,7 +2065,7 @@ function setup(
       sync: async () => {},
     } as unknown as PullRequestCaptureService,
     itemDao as unknown as ItemDao,
-    new MessageSendService(itemDao as unknown as ItemDao, surfaces),
+    new MessageSendService(itemDao as unknown as ItemDao),
     nodeDao as unknown as NodeStateDao,
     callContextDao as unknown as CallContextDao,
     bus,
@@ -2270,7 +2261,6 @@ function setup(
     artifacts,
     actions,
     surfaceSinks,
-    rearm,
     surfacePublishers,
     teamNotes,
     runOutcomes,
@@ -9434,7 +9424,7 @@ describe('TeamExecutorService — agent calls', () => {
   });
 
   it('sends the mask of a hidden card value to no agent, on Resend or on a trusted folder', async () => {
-    const { service, claude, itemDao, rearm } = setup();
+    const { service, claude, itemDao } = setup();
     const run = await service.startRun({
       slug: 'w',
       team: teamOf([member('a')], { name: 'one' }),
@@ -9482,11 +9472,6 @@ describe('TeamExecutorService — agent calls', () => {
       ),
     ).rejects.toMatchObject({ errorCode: 'RETRY_NEEDS_SECRET' });
     expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
-    expect(rearm).toHaveBeenCalledWith(
-      run.id,
-      expect.objectContaining({ surfaceId: 'login', componentId: 'go' }),
-      expect.any(Function),
-    );
 
     claude.starts[0]!.emit({
       type: 'error',

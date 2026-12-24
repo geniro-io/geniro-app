@@ -545,6 +545,9 @@ function pathMatches(
   return matcher.ignores(posix) || matcher.ignores(`${posix}/`);
 }
 
+/** The value of each variable a line sets to several literal words, which an unquoted `$name` is split into. */
+type HeldWords = Map<string, string>;
+
 /** One command line read as words, as far as a plain reading goes. */
 interface ParsedLine {
   /**
@@ -564,6 +567,8 @@ interface ParsedLine {
    * glob qualifier, parameter flags or `=(…)`, a control character.
    */
   unfollowed: boolean;
+  /** Whether a variable of {@link HeldWords} was split into words. */
+  split: boolean;
 }
 
 const WORD_CHAR = /[A-Za-z0-9_@%+=:,./*?[\]~^!-]/;
@@ -623,8 +628,12 @@ function expansionAt(
     : null;
 }
 
-/** Read a command line into its simple commands' words; never runs anything. */
-function parseCommandLine(line: string): ParsedLine {
+/**
+ * Read a command line into its simple commands' words; never runs anything.
+ * With `held`, a variable the line sets to several words is split into them
+ * where the shell splits it: outside quotes, an assignment and a redirection.
+ */
+function parseCommandLine(line: string, held?: HeldWords): ParsedLine {
   const commands: string[][] = [];
   let words: string[] = [];
   let word: string | null = null;
@@ -633,6 +642,7 @@ function parseCommandLine(line: string): ParsedLine {
   let redirectTarget = false;
   let groups = 0;
   let bareWord = false;
+  let split = false;
   const cases: ('subject' | 'pattern' | 'body')[] = [];
   const append = (text: string, bare = false): void => {
     bareWord = word === null ? bare : bareWord && bare;
@@ -640,6 +650,10 @@ function parseCommandLine(line: string): ParsedLine {
   };
   const endWord = (): void => {
     const clause = cases[cases.length - 1];
+    const assigned = /^(\w+)=([^$\x60]*)$/.exec(word ?? '');
+    if (assigned !== null && /\s/.test(assigned[2]!)) {
+      held?.set(assigned[1]!, assigned[2]!);
+    }
     if (word !== null && !redirectTarget) {
       if (clause === 'pattern') {
         if (word === 'esac') {
@@ -667,6 +681,32 @@ function parseCommandLine(line: string): ParsedLine {
       redirectTarget = false;
     }
     word = null;
+  };
+  const heldBy = (expansion: string): string | undefined => {
+    const name = /^\$\{?(\w+)\}?$/.exec(expansion)?.[1];
+    const program = words.find(
+      (before) => !COMMAND_OPENERS.has(before) && !/^\w+\+?=/.test(before),
+    );
+    const assigns =
+      /^\w+\+?=/.test(word ?? '') &&
+      (program === undefined || DECLARERS.has(program));
+    return name === undefined ||
+      assigns ||
+      redirectTarget ||
+      cases[cases.length - 1] === 'subject'
+      ? undefined
+      : held?.get(name);
+  };
+  const appendSplit = (value: string): void => {
+    split = true;
+    for (const [at, piece] of value.split(/\s+/).entries()) {
+      if (at > 0) {
+        endWord();
+      }
+      if (piece !== '') {
+        append(piece);
+      }
+    }
   };
   const endCommand = (): void => {
     endWord();
@@ -783,7 +823,12 @@ function parseCommandLine(line: string): ParsedLine {
         unfollowed = true;
         append(ch);
       } else {
-        append(text);
+        const value = heldBy(text);
+        if (value === undefined) {
+          append(text);
+        } else {
+          appendSplit(value);
+        }
         i += text.length - 1;
       }
     } else if (ch === ' ' || ch === '\t') {
@@ -866,7 +911,7 @@ function parseCommandLine(line: string): ParsedLine {
   if (groups !== 0 || cases.length > 0) {
     unfollowed = true;
   }
-  return { commands, opaque, unfollowed };
+  return { commands, opaque, unfollowed, split };
 }
 
 /** Shells whose `-c` runs the line given as its value. */
@@ -1242,24 +1287,6 @@ export function readCommandLine(line: string): CommandReading {
   return reading;
 }
 
-/** The words of each variable a line sets to several literal ones, which an unquoted `$name` is split into. */
-type HeldWords = Map<string, string>;
-
-/** A command's words with each `$name` of {@link HeldWords} split into what it holds; an assignment is never split. */
-function splitWords(words: readonly string[], held: HeldWords): string[] {
-  return words.flatMap((word) => {
-    if (/^\w+\+?=/.test(word)) {
-      return [word];
-    }
-    const text = word.replace(
-      /\$\{(\w+)\}|\$(\w+)/g,
-      (written, braced?: string, bare?: string) =>
-        held.get(braced ?? bare ?? '') ?? written,
-    );
-    return text === word ? [word] : text.split(/\s+/).filter((w) => w !== '');
-  });
-}
-
 function readLine(
   line: string,
   reading: CommandReading,
@@ -1281,15 +1308,11 @@ function readLine(
   }
   for (const words of parsed.commands) {
     readWords(words, reading, depth);
-    const split = splitWords(words, held);
-    if (split.length !== words.length && words[0] !== 'eval') {
-      readWords(split, reading, depth);
-    }
-    for (const word of words) {
-      const assigned = /^(\w+)=([^$\x60]*\s[^$\x60]*)$/.exec(word);
-      if (assigned !== null) {
-        held.set(assigned[1]!, assigned[2]!);
-      }
+  }
+  const asRun = parseCommandLine(line, held);
+  for (const words of asRun.split ? asRun.commands : []) {
+    if (words[0] !== 'eval') {
+      readWords(words, reading, depth);
     }
   }
   for (const match of line.matchAll(/[$<>=]\(([^()]*)\)|\x60([^\x60]*)\x60/g)) {

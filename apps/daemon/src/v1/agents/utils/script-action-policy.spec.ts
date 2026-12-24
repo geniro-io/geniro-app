@@ -1150,6 +1150,8 @@ describe('decideScriptAction — a command an unquoted variable is split into', 
       'export T="5 rm -rf y"; timeout $T ls',
       'T="5 rm -rf y"; echo "$(timeout $T ls)"',
       'A=". -exec rm {} +"; find $A',
+      'M="use rm x"; env N=$M ls',
+      'T=" 5 rm x"; timeout $T ls',
     ]) {
       expect([line, inAuto(line)]).toEqual([line, 'deny']);
     }
@@ -1174,6 +1176,38 @@ describe('decideScriptAction — a command an unquoted variable is split into', 
       expect([line, inAuto(line)]).toEqual([line, 'allow']);
     }
     expect(inAuto('M="use rm x"; env N="$M" ls')).toBe('card');
+  });
+
+  it('keeps a quoted variable, an assignment and a redirection one word, as the shell does', () => {
+    for (const line of [
+      'T="5 rm -rf y"; timeout "$T" ls',
+      'T="5 rm -rf y"; timeout "${T}" ls',
+      'T="5 rm -rf y"; echo "$(timeout "$T" ls)"',
+      'A=". -exec rm {} +"; find "$A"',
+      'A=". -exec rm {} +"; find . > $A',
+      'A=". -exec rm {} +"; B=$A; export C=$A; ls',
+      'M="use rm x"; for i in 1; do N=$M; export O=$M; done',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+  });
+
+  it('refuses the exact command only where the variable is split into its words, and leaves the quoted one on a card', () => {
+    const exact = { kind: 'command', match: 'exact' } as const;
+    for (const kind of ['deny', 'ask'] as const) {
+      const only: ScriptPermissionRules = {
+        deny: [],
+        ask: [],
+        allow: [],
+        [kind]: [{ ...exact, command: 'tool quote alpha beta' }],
+      };
+      const verdict = (line: string): string =>
+        decide(command(line), { mode: 'auto', rules: only });
+      expect(verdict('V="alpha beta"; tool quote $V')).toBe(
+        kind === 'deny' ? 'deny' : 'card',
+      );
+      expect(verdict('V="alpha beta"; tool quote "$V"')).toBe('card');
+    }
   });
 });
 

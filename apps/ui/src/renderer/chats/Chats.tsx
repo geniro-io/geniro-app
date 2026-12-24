@@ -690,6 +690,7 @@ import {
   useFileAttach,
 } from './use-file-attach';
 import { type GitNotice, useGitInfo } from './use-git-info';
+import { useLandingClear } from './use-landing-clear';
 import type { TaskReader } from './use-live-task';
 import {
   type QueueSendTerms,
@@ -4720,6 +4721,13 @@ export function Chats({
     returnToTail,
     calls: callJumps,
     foldsHolding: foldsOfRow,
+  });
+  const transcriptFloatsRef = useRef<HTMLDivElement | null>(null);
+  const latestCoversLanding = useLandingClear({
+    threadId: activeRunId,
+    mark,
+    endRef: transcriptEndRef,
+    floatsRef: transcriptFloatsRef,
   });
   const jumpToSeq = useLatestCallback(
     (
@@ -15201,11 +15209,15 @@ export function Chats({
                     middle of the conversation — there the button is the only way
                     back, and it has to FETCH rather than scroll. */}
                               <div
+                                ref={transcriptFloatsRef}
                                 data-slot="transcript-floats"
                                 style={FLOAT_COLUMN_GUTTER}
                                 className="pointer-events-none relative z-10 h-0">
                                 <JumpToLatest
-                                  visible={aboveTail || awayFromTail}
+                                  visible={
+                                    (aboveTail || awayFromTail) &&
+                                    !latestCoversLanding
+                                  }
                                   count={arrivedBelowCount}
                                   catchUp={shownCatchUp}
                                   onRetry={retryCatchUp}

@@ -163,7 +163,6 @@ import {
   CLAUDE_PERMISSION_PROMPT_TOOL_FLAG,
   CLAUDE_PERMISSION_PROMPT_TOOL_STDIO,
   CLAUDE_PLAN_LIMITS_TIMEOUT_MS,
-  CLAUDE_PLUGIN_DIR_FLAG,
   CLAUDE_PLUGIN_HOOKS_FILE,
   CLAUDE_PROBE_CACHE_FILE,
   CLAUDE_PROBE_DIR_NAME,
@@ -207,6 +206,10 @@ import {
   announceAssignedSession,
   ClaudeTurnDriver,
 } from './claude-turn.driver';
+import {
+  answeringPluginNotices,
+  answeringPluginsOn,
+} from './utils/claude-answering-plugins.utils';
 import {
   codeModeModelRefusal,
   codeModeParameter,
@@ -266,12 +269,6 @@ import {
   readModelResolutions,
 } from './utils/claude-model-resolution.utils';
 import { claudeModels } from './utils/claude-models.utils';
-import {
-  type AnsweringPlugin,
-  ClaudeAnsweringHookNotice,
-  copyWithoutAnsweringHooks,
-  readAnsweringPlugins,
-} from './utils/claude-permission-hooks.utils';
 import { claudeUpdatedPermissions } from './utils/claude-permission-options.utils';
 import {
   type ClaudeSettingsFile,
@@ -1188,13 +1185,6 @@ export class ClaudeAdapter extends AgentAdapter {
   /** Each turn's Code Mode, read once: `sessionKey` and the argv both ask. */
   private readonly turnCodeModes = new WeakMap<AgentTurnInput, boolean>();
   private readonly systemPromptPaths = new WeakMap<AgentTurnInput, string>();
-  /** Each turn's answering plugins, read once: `sessionKey`, the copies and the notice all ask. */
-  private readonly answeringPlugins = new WeakMap<
-    AgentTurnInput,
-    AnsweringPlugin[]
-  >();
-  /** Per-process plugin copies without their answering hooks, made by prepareTurn. */
-  private readonly pluginCopies = new WeakMap<AgentTurnInput, string[]>();
   /** The id `buildArgs` opened a fresh process's session under, for its driver. */
   private readonly assignedSessionIds = new WeakMap<AgentTurnInput, string>();
 
@@ -1517,9 +1507,8 @@ export class ClaudeAdapter extends AgentAdapter {
     const discard = (): void => {
       this.mcpConfigPaths.delete(input);
       this.systemPromptPaths.delete(input);
-      this.pluginCopies.delete(input);
       for (const path of written) {
-        rmSync(path, { recursive: true, force: true });
+        rmSync(path, { force: true });
       }
     };
     try {
@@ -1547,9 +1536,6 @@ export class ClaudeAdapter extends AgentAdapter {
         this.systemPromptPaths.set(input, path);
         written.push(path);
       }
-      const copies = this.copyAnsweringPlugins(input);
-      this.pluginCopies.set(input, copies);
-      written.push(...copies);
     } catch (err) {
       // Nothing may be stranded by a throw: the file carries the run's call
       // token at mode 0600, and no disposer has been handed out to remove it.
@@ -2182,6 +2168,10 @@ export class ClaudeAdapter extends AgentAdapter {
           CLAUDE_MODEL_FLAG,
           local.args.length ? local.model! : CLAUDE_TITLE_MODEL,
           ...local.args,
+          ...claudeSettingsArgs({
+            env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
+          }),
           titlePrompt(input),
         ],
         {
@@ -2228,6 +2218,7 @@ export class ClaudeAdapter extends AgentAdapter {
           ...claudeSettingsArgs({
             modelParameters: input.modelParameters,
             env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
           }),
           input.prompt,
         ],
@@ -2678,9 +2669,6 @@ export class ClaudeAdapter extends AgentAdapter {
     // `listModelParameters` already withholds the row from a model that cannot
     // use it, so a value reaching this field is one the caller offered honestly.
     args.push(...this.settingsArgs(input));
-    for (const copy of this.pluginCopies.get(input) ?? []) {
-      args.push(CLAUDE_PLUGIN_DIR_FLAG, copy);
-    }
     // Before the resume flag deliberately: the window this asks for governs the
     // conversation being resumed, not just what is said this turn.
     args.push(...this.autoCompactArgs(input));
@@ -2908,44 +2896,7 @@ export class ClaudeAdapter extends AgentAdapter {
     return JSON.stringify([
       super.sessionKey(input),
       this.settingsArgs(input).join(' '),
-      this.answeringPluginsOf(input),
     ]);
-  }
-
-  /**
-   * The plugins whose hook can answer this turn's permission requests before
-   * the user does. None for a turn that raises no request.
-   */
-  private answeringPluginsOf(input: AgentTurnInput): AnsweringPlugin[] {
-    const known = this.answeringPlugins.get(input);
-    if (known !== undefined) {
-      return known;
-    }
-    const plugins = this.spawnsOnPermissionDialogue(input)
-      ? readAnsweringPlugins({
-          cwd: input.cwd,
-          profileDir: this.profileDir(input.configDir ?? null),
-        })
-      : [];
-    this.answeringPlugins.set(input, plugins);
-    return plugins;
-  }
-
-  /** A plugin that cannot be copied keeps running as it is, and the thread says so. */
-  private copyAnsweringPlugins(input: AgentTurnInput): string[] {
-    return this.answeringPluginsOf(input).flatMap((plugin) => {
-      if (!plugin.replaceable) {
-        return [];
-      }
-      try {
-        return [copyWithoutAnsweringHooks(plugin)];
-      } catch (err) {
-        this.options.logger?.warn(
-          `claude: plugin ${plugin.name} keeps its PermissionRequest hook: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        return [];
-      }
-    });
   }
 
   /**
@@ -2987,7 +2938,12 @@ export class ClaudeAdapter extends AgentAdapter {
       ).sort(),
       allowedMcpServers: this.allowedServers(input),
       blockEveryTool: input.promptCacheWarmup === true,
+      pluginsOff: this.pluginsOff(input.cwd, input.configDir),
     });
+  }
+
+  private pluginsOff(cwd: string, configDir?: string | null): string[] {
+    return answeringPluginsOn(cwd, this.profileDir(configDir ?? null));
   }
 
   /**
@@ -3274,14 +3230,11 @@ export class ClaudeAdapter extends AgentAdapter {
   ): (obj: unknown) => AgentEvent[] {
     if (input.promptCacheWarmup !== true) {
       const codeModeNotice = new ClaudeCodeModeNotice();
-      const hookNotice = new ClaudeAnsweringHookNotice(
-        this.answeringPluginsOf(input),
-      );
-      return (obj) =>
-        hookNotice.onMessage(
-          obj,
-          codeModeNotice.onMessage(obj, this.mapMessage(obj)),
-        );
+      const pluginsOff = this.pluginsOff(input.cwd, input.configDir);
+      return (obj) => [
+        ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
+        ...answeringPluginNotices(pluginsOff, obj),
+      ];
     }
     const prices = this.costLedger.prices;
     const ledger = new ClaudeSessionCostLedger(prices);

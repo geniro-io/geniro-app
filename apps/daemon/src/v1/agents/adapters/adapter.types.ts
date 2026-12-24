@@ -1431,8 +1431,8 @@ type AgentEventBody =
        * not get to caption itself as one.
        */
       caption?: string;
-      /** True of the whole run: written to its thread once, whichever of its agents says it first. */
-      oncePerRun?: true;
+      /** Names a notice true of the whole run: its thread gets it once, whichever agent says it. */
+      oncePerRun?: string;
     }
   | {
       /**

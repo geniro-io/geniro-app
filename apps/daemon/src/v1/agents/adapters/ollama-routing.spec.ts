@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fakeSpawn } from '../__tests__/fake-child';
+import { tempDir } from '../__tests__/temp-dir';
 import { AgentAdapterRegistry } from '../services/agent-adapter.registry';
 import { spawnAnswering } from './__tests__/fake-group-child';
 import { freshVocabularyStore } from './__tests__/fresh-vocabulary-store';
@@ -8,6 +9,10 @@ import type { AgentEvent, AgentTurnInput, TurnDriver } from './adapter.types';
 import { ClaudeAdapter } from './claude/claude.adapter';
 import { CodexAdapter } from './codex/codex.adapter';
 import { CursorAcpAdapter } from './cursor-acp/cursor-acp.adapter';
+
+beforeEach(() => {
+  vi.stubEnv('HOME', tempDir('ollama-routing-home-'));
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();

@@ -158,7 +158,6 @@ import { MonitorRowWriter } from './services/monitor-row.writer';
 import { MonitorStopNotes } from './services/monitor-stop-notes.service';
 import { NotifyBroker } from './services/notify.broker';
 import { OllamaService } from './services/ollama.service';
-import { OnceNotices } from './services/once-notices';
 import { OneShotAskService } from './services/one-shot-ask.service';
 import { PartialStreamService } from './services/partial-stream.service';
 import { PayloadRefsSweepService } from './services/payload-refs-sweep.service';
@@ -430,7 +429,6 @@ import { defaultSpawn } from './utils/spawn-cli';
       inject: [HostWakeBus],
     },
     RunNoticeWriter,
-    OnceNotices,
     WriteFailureNotices,
     RunLiveWork,
     AutopilotSlotHolds,

@@ -181,6 +181,15 @@ function fakeListing(stdout: string): {
   return { groupSpawnFn, captured };
 }
 
+// The developer's own ~/.claude is never what an adapter under test reads.
+beforeEach(() => {
+  vi.stubEnv('HOME', tempDir('claude-adapter-home-'));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('ClaudeAdapter', () => {
   it('spawns with stream-json flags, streams a turn, and sends the prompt on stdin', async () => {
     const { spawn, child, captured } = fakeSpawn();

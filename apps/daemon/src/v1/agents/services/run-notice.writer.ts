@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import type { ItemKind } from '../../runs/runs.types';
 import type { AgentEvent } from '../adapters/adapter.types';
@@ -11,6 +11,7 @@ import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { AgentEventBus } from './agent-events.bus';
+import { AgentSessionRegistry } from './agent-session.registry';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 
@@ -18,6 +19,8 @@ import { ItemSeqAllocator } from './item-seq.allocator';
 @Injectable()
 export class RunNoticeWriter {
   private readonly logger = new Logger(RunNoticeWriter.name);
+  /** The `oncePerRun` notices of this launch: a team's members start at once. */
+  private readonly told = new Set<string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -26,24 +29,41 @@ export class RunNoticeWriter {
     private readonly bus: AgentEventBus,
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
-  ) {}
+    @Optional() sessions?: AgentSessionRegistry,
+  ) {
+    if (sessions !== undefined) {
+      sessions.tellRunOnce = (runId, notice) => void this.once(runId, notice);
+    }
+  }
+
+  /** Never throws. The thread is asked too, so a restarted daemon does not repeat the row. */
+  private async once(runId: string, notice: AgentEvent): Promise<void> {
+    const row = mapEventToItem(notice)!;
+    const { id } = row.payload as { id: string };
+    const key = `${runId} ${id}`;
+    if (this.told.has(key)) {
+      return;
+    }
+    this.told.add(key);
+    const written = await this.itemDao
+      .rowsByPayloadId(runId, ['system'], [id])
+      .catch(() => []);
+    if (
+      written.length === 0 &&
+      !(await this.write(runId, row.kind, row.role, row.payload))
+    ) {
+      this.told.delete(key);
+    }
+  }
 
   /** Never throws; a deleted run gets no row. */
   async warn(runId: string, message: string, caption: string): Promise<void> {
-    await this.notice(runId, {
+    const row = mapEventToItem({
       type: 'notice',
       message,
       severity: 'warning',
       caption,
-    });
-  }
-
-  /** Never throws; a deleted run gets no row. */
-  async notice(
-    runId: string,
-    event: Extract<AgentEvent, { type: 'notice' }>,
-  ): Promise<void> {
-    const row = mapEventToItem(event)!;
+    })!;
     await this.write(runId, row.kind, row.role, row.payload);
   }
 

@@ -635,3 +635,250 @@ describe('Reply on a finished thread card', () => {
     );
   });
 });
+
+describe('a reply that did not go out, after the page is reloaded', () => {
+  type Modules = Awaited<ReturnType<typeof reload>>;
+
+  /** A page reload: the modules are evaluated anew and only storage carries over. */
+  async function reload() {
+    act(() => root.render(<div />));
+    vi.resetModules();
+    return {
+      ...(await import('./thread-reply')),
+      ...(await import('./thread-event-card')),
+      ...(await import('./thread-done-context')),
+    };
+  }
+
+  const reloadedCard = (
+    modules: Modules,
+    sender: ThreadReplySender,
+    runId: string,
+  ): React.ReactElement => (
+    <modules.ThreadArchivedContext.Provider value={null}>
+      <modules.ThreadReplyContext.Provider value={sender}>
+        <modules.ThreadEventCard kind="done" runId={runId} title="Otter" />
+      </modules.ThreadReplyContext.Provider>
+    </modules.ThreadArchivedContext.Provider>
+  );
+
+  const refused = () => Promise.reject(new Error('the thread was stopped'));
+  const never = () =>
+    new Promise<void>(() => {
+      return;
+    });
+  const reason = (): string =>
+    slot('thread-event-reply-error')?.textContent ?? '';
+  const pictures = (): number =>
+    container.querySelectorAll('[data-slot="staged-attachment"]').length;
+
+  const attach = async (bytes: string): Promise<void> => {
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-slot="composer-attach-input"]',
+    )!;
+    act(() => {
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [new File([bytes], 'shot.png', { type: 'image/png' })],
+      });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(pictures()).toBe(1);
+      expect(
+        container
+          .querySelector('[aria-label="Send to Otter"]')
+          ?.getAttribute('aria-disabled'),
+      ).toBe('false');
+    });
+  };
+
+  const send = async (): Promise<void> => {
+    key({ key: 'Enter' });
+    await flush();
+  };
+
+  const retry = async (): Promise<void> => {
+    await act(async () => {
+      slot('thread-event-reply-retry')!.click();
+    });
+    await flush();
+  };
+
+  /** A storage with no room for a picture of any size. */
+  const refusePictures = (): void => {
+    const stored = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string,
+    ) {
+      if (value.includes(btoa('x'.repeat(300)))) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      stored.call(this, name, value);
+    });
+  };
+
+  beforeEach(() => {
+    window.geniro = createPreloadStub({
+      filePath: () => '/Users/me/shot.png',
+    });
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps a refused reply with its picture, and Retry sends the same message once', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-picture')));
+    openReply();
+    type('Look');
+    await attach('png');
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-picture')));
+
+    expect(reason()).toContain('the thread was stopped');
+    expect(field()?.value).toBe('Look');
+    expect(pictures()).toBe(1);
+    expect(after.send).not.toHaveBeenCalled();
+
+    await retry();
+
+    expect(after.send).toHaveBeenCalledTimes(1);
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+    expect(slot('thread-event-reply-error')).toBeNull();
+  });
+
+  it('reads a send cut off by the reload as unconfirmed, and Retry sends it under the same id', async () => {
+    const before = fakeSender(never);
+    act(() => root.render(card(before, null, 'r-reload-cut')));
+    openReply();
+    type('Ship it');
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-cut')));
+
+    expect(reason()).toContain('reloaded');
+    expect(after.send).not.toHaveBeenCalled();
+
+    await retry();
+
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+  });
+
+  it('gives edited text a new id', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-edited')));
+    openReply();
+    type('First');
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-edited')));
+    type('Second');
+    await retry();
+
+    expect(after.send.mock.calls[0]![1].clientMessageId).not.toBe(
+      before.send.mock.calls[0]![1].clientMessageId,
+    );
+  });
+
+  it('says that a picture could not be kept, and sends the text without it only on Retry', async () => {
+    refusePictures();
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-full')));
+    openReply();
+    type('Look');
+    await attach('x'.repeat(4000));
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-full')));
+
+    expect(reason()).toContain('the thread was stopped');
+    expect(slot('thread-event-reply-lost-pictures')?.textContent).toBe(
+      '1 picture could not be kept through the reload. Attach it again before you retry.',
+    );
+    expect(pictures()).toBe(0);
+    expect(after.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps a picture-only reply listed when the picture could not be kept', async () => {
+    refusePictures();
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-only')));
+    openReply();
+    await attach('x'.repeat(4000));
+    await send();
+
+    const modules = await reload();
+    act(() =>
+      root.render(reloadedCard(modules, fakeSender(), 'r-reload-only')),
+    );
+
+    expect(reason()).toContain('the thread was stopped');
+    expect(slot('thread-event-reply-lost-pictures')).not.toBeNull();
+    expect(slot('thread-event-reply-retry')).toBeNull();
+  });
+
+  it('forgets a reply that went out, and keeps the text of a dismissed one without listing it', async () => {
+    const sent = fakeSender();
+    sent.send.mockRejectedValueOnce(new Error('the thread was stopped'));
+    act(() => root.render(card(sent, null, 'r-reload-sent')));
+    openReply();
+    type('Done');
+    await send();
+    await retry();
+
+    act(() => root.render(card(fakeSender(refused), null, 'r-reload-away')));
+    openReply();
+    type('Later');
+    await send();
+    act(() => dismissFailedReply('r-reload-away'));
+
+    const modules = await reload();
+    let listed: readonly string[] = [];
+    const Probe = (): null => {
+      listed = [...modules.useFailedReplies().keys()];
+      return null;
+    };
+    act(() => root.render(<Probe />));
+
+    expect(listed).not.toContain('r-reload-sent');
+    expect(listed).not.toContain('r-reload-away');
+    expect(modules.readReplyDraft('r-reload-away')).toBe('Later');
+  });
+
+  it('lists a reply that was still on its way only once the reload cut it off', async () => {
+    const listed: string[][] = [];
+    const { useFailedReplies } = await import('./thread-reply');
+    const Now = (): null => {
+      listed.push([...useFailedReplies().keys()]);
+      return null;
+    };
+    act(() => root.render(card(fakeSender(never), null, 'r-reload-out')));
+    openReply();
+    type('Hold on');
+    await send();
+    const beside = openRoot();
+    act(() => beside.root.render(<Now />));
+
+    expect(listed.at(-1)).not.toContain('r-reload-out');
+
+    const modules = await reload();
+    const After = (): null => {
+      listed.push([...modules.useFailedReplies().keys()]);
+      return null;
+    };
+    act(() => root.render(<After />));
+
+    expect(listed.at(-1)).toContain('r-reload-out');
+  });
+});

@@ -28,9 +28,18 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
-import { createSendAttempts } from './send-attempts';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
+import {
+  dismissUnsentReply,
+  failUnsentReply,
+  keepUnsentPictures,
+  onUnsentReplies,
+  pressUnsentReply,
+  settleUnsentReply,
+  unsentReasons,
+  unsentReplyOf,
+} from './unsent-replies';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
 
@@ -99,18 +108,8 @@ function onReplyDraft(
 /** Threads whose Reply is on its way — held across a card closing and opening again, so the same text is not sent twice. */
 const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
-/** Held with them, so a reopened card's retry is the same message. */
-const sendAttempts = createSendAttempts();
-/** Why a thread's last Reply did not go out; a new map on every change, for its subscribers. */
-let failedReplies: ReadonlyMap<string, string> = new Map();
 /** Each thread's staged pictures, held beside its draft, so a box drawn again sends what was staged. */
 const stagedReplies = new Map<string, LiveValue<StagedAttachment[]>>();
-
-function announceSends(): void {
-  for (const listener of [...pendingListeners]) {
-    listener();
-  }
-}
 
 function setPendingSend(runId: string, pending: boolean): void {
   if (pending) {
@@ -118,38 +117,9 @@ function setPendingSend(runId: string, pending: boolean): void {
   } else {
     pendingSends.delete(runId);
   }
-  announceSends();
-}
-
-function setFailedReply(runId: string, reason: string | null): void {
-  if ((failedReplies.get(runId) ?? null) === reason) {
-    return;
+  for (const listener of [...pendingListeners]) {
+    listener();
   }
-  const next = new Map(failedReplies);
-  if (reason === null) {
-    next.delete(runId);
-  } else {
-    next.set(runId, reason);
-  }
-  failedReplies = next;
-  announceSends();
-}
-
-/** Stop saying a thread's Reply did not go out; its text and pictures stay in the box. */
-export function dismissFailedReply(runId: string): void {
-  setFailedReply(runId, null);
-}
-
-/** Every thread whose last Reply did not go out, with why. */
-export function useFailedReplies(): ReadonlyMap<string, string> {
-  return useSyncExternalStore(subscribePendingSends, () => failedReplies);
-}
-
-function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
-  const staged =
-    stagedReplies.get(runId) ?? createLiveValue<StagedAttachment[]>([]);
-  stagedReplies.set(runId, staged);
-  return staged;
 }
 
 function subscribePendingSends(listener: () => void): () => void {
@@ -157,6 +127,27 @@ function subscribePendingSends(listener: () => void): () => void {
   return () => {
     pendingListeners.delete(listener);
   };
+}
+
+/** Stop saying a thread's Reply did not go out; its text and pictures stay in the box. */
+export function dismissFailedReply(runId: string): void {
+  dismissUnsentReply(runId);
+}
+
+/** Every thread whose last Reply did not go out, with why. */
+export function useFailedReplies(): ReadonlyMap<string, string> {
+  return useSyncExternalStore(onUnsentReplies, unsentReasons);
+}
+
+function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
+  const held = stagedReplies.get(runId);
+  if (held !== undefined) {
+    return held;
+  }
+  const staged = createLiveValue(unsentReplyOf(runId)?.pictures ?? []);
+  staged.subscribe(() => keepUnsentPictures(runId, staged.get()));
+  stagedReplies.set(runId, staged);
+  return staged;
 }
 
 function usePendingSend(runId: string): boolean {
@@ -167,9 +158,21 @@ function usePendingSend(runId: string): boolean {
 
 function useFailedSend(runId: string): string | null {
   return useSyncExternalStore(
-    subscribePendingSends,
-    () => failedReplies.get(runId) ?? null,
+    onUnsentReplies,
+    () => unsentReasons().get(runId) ?? null,
   );
+}
+
+function useLostPictures(runId: string): number {
+  return useSyncExternalStore(
+    onUnsentReplies,
+    () => unsentReplyOf(runId)?.picturesNotKept ?? 0,
+  );
+}
+
+function lostPicturesLine(count: number): string {
+  const [noun, them] = count === 1 ? ['picture', 'it'] : ['pictures', 'them'];
+  return `${count} ${noun} could not be kept through the reload. Attach ${them} again before you retry.`;
 }
 
 /**
@@ -247,7 +250,7 @@ export function useThreadReply(runId: string): {
   const [open, setOpen] = useState(
     () =>
       readReplyDraft(runId) !== '' ||
-      failedReplies.has(runId) ||
+      unsentReasons().has(runId) ||
       (stagedReplies.get(runId)?.get().length ?? 0) > 0,
   );
   return { available: sender !== null, open: sender !== null && open, setOpen };
@@ -338,6 +341,7 @@ export function ThreadReplyComposer({
   }, []);
   const sending = usePendingSend(runId);
   const failure = useFailedSend(runId);
+  const lostPictures = useLostPictures(runId);
   const attachments = useAttachments(
     undefined,
     undefined,
@@ -383,19 +387,16 @@ export function ThreadReplyComposer({
     const sent = text.get();
     const images = attachments.toWire();
     const keys = attachments.attachments.map((staged) => staged.key);
+    const pictures = attachments.attachments;
     setPendingSend(runId, true);
+    const clientMessageId = pressUnsentReply(runId, sent, pictures);
     try {
       await sender.send(runId, {
         text: sent,
-        clientMessageId: sendAttempts.next(runId, {
-          typed: sent,
-          text: sent,
-          sentKeys: keys,
-        }).id,
+        clientMessageId,
         ...(images.length === 0 ? {} : { images }),
       });
-      sendAttempts.settle(runId);
-      setFailedReply(runId, null);
+      settleUnsentReply(runId);
       stagedReplyOf(runId).set((staged) =>
         staged.filter((picture) => !keys.includes(picture.key)),
       );
@@ -408,7 +409,7 @@ export function ThreadReplyComposer({
         onSent();
       }
     } catch (err) {
-      setFailedReply(runId, sendFailureOf(err).message);
+      failUnsentReply(runId, sendFailureOf(err).message);
     } finally {
       setPendingSend(runId, false);
     }
@@ -416,7 +417,8 @@ export function ThreadReplyComposer({
   if (sender === null) {
     return null;
   }
-  const error = hasContent && !sending ? failure : null;
+  const unattached = attachments.attachments.length === 0 ? lostPictures : 0;
+  const error = (hasContent || unattached > 0) && !sending ? failure : null;
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
     <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">
@@ -468,10 +470,17 @@ export function ThreadReplyComposer({
         }>
         {null}
       </MessageComposer>
+      {error === null || unattached === 0 ? null : (
+        <ErrorText
+          data-slot={`${slot}-reply-lost-pictures`}
+          className="text-xs">
+          {lostPicturesLine(unattached)}
+        </ErrorText>
+      )}
       {shownError === null ? null : (
         <ErrorText data-slot={`${slot}-reply-error`} className="text-xs">
           {readableDaemonError(shownError)}
-          {shownError === error ? (
+          {shownError === error && hasContent ? (
             <Button
               type="button"
               variant="link"

@@ -1,8 +1,9 @@
 // A stand-in for the speech child: the same IPC envelope, no model. The first
 // word of a request chooses what it does: `slow` answers only once cancelled,
-// `crash` exits, `wait` reports a progress and answers once the `release` op
-// comes, reporting an earlier progress when the `step-back` op does, `silence`
-// hears nothing, `fail` refuses; anything else answers with what it was sent.
+// `deaf` does too but leaves the cancel itself unanswered, `crash` exits,
+// `wait` reports a progress and answers once the `release` op comes, reporting
+// an earlier progress when the `step-back` op does, `silence` hears nothing,
+// `fail` refuses; anything else answers with what it was sent.
 let cancelSlow = null;
 let release = null;
 let stepBack = null;
@@ -22,22 +23,28 @@ process.on('message', ({ id, op, ...request }) => {
     return;
   }
   if (op === 'release') {
+    // First, since the recording's answer may make the service stop this child.
+    reply(id, null);
     release?.();
     release = null;
-    reply(id, null);
     return;
   }
   if (op === 'cancel') {
-    cancelSlow?.();
+    const answers = cancelSlow?.();
     cancelSlow = null;
-    reply(id, null);
+    if (answers !== false) {
+      reply(id, null);
+    }
     return;
   }
   const [first] = request.words;
   console.log(...request.words);
   console.error(...request.words);
-  if (first === 'slow') {
-    cancelSlow = () => process.send({ id, ok: false, error: 'run aborted' });
+  if (first === 'slow' || first === 'deaf') {
+    cancelSlow = () => {
+      process.send({ id, ok: false, error: 'run aborted' });
+      return first === 'slow';
+    };
     process.send({ slowStarted: true });
     return;
   }

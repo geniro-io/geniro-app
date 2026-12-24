@@ -62,12 +62,16 @@ interface Level {
   endSample: number;
 }
 
+/** Taken for the same level by every ear here, and quieter to the one that looks for a place to cut. */
+const QUIETER = -500;
+
 /** The levels of a recording one after another, silence left out. */
 function levelsIn(samples: Float32Array): Level[] {
   const found: Level[] = [];
   let level = 0;
   samples.forEach((sample, i) => {
-    const now = Math.round(sample * 32_768);
+    const heard = Math.round(sample * 32_768);
+    const now = heard % 1_000 >= 500 ? heard - QUIETER : heard;
     if (now !== level) {
       level = now;
       if (now !== 0) {
@@ -145,11 +149,14 @@ const whisperOn =
     };
   };
 
-const transcriberOn = (hearing: Hearing): Transcriber =>
+const transcriberOn = (
+  hearing: Hearing,
+  finder: unknown = detector,
+): Transcriber =>
   Reflect.construct(Transcriber, [
     '/models/whisper',
     {},
-    detector,
+    finder,
     {},
     { run: hearing },
   ]) as Transcriber;
@@ -429,4 +436,165 @@ it('says so when speech got no words, even heard again by itself', async () => {
   expect(
     await transcriber.partial(bytesOf(pcm), null, [], never),
   ).toMatchObject({ missed: true });
+});
+
+it('hears no sound twice in the same language, however often it is checked', async () => {
+  const { pcm, sentences, spoken } = recordingOf([
+    ['ru', 3, 0],
+    ['en', 3, 2],
+    ['ru', 3, 0.3],
+    ['ru', 3, 0],
+  ]);
+  const hearing = vi.fn(whisperOn(spoken));
+  const { text } = await transcriberOn(hearing).transcribe(
+    bytesOf(pcm),
+    null,
+    [],
+    never,
+  );
+  expect(text.split(' ')).toEqual(sentences);
+  const heard = hearing.mock.calls.map(
+    ([samples, options]) =>
+      `${samples.length} ${samples[0]} ${samples.at(-1)} ${options?.language}`,
+  );
+  expect(new Set(heard).size).toBe(heard.length);
+});
+
+describe('a language that changes without any pause', () => {
+  const DIP = 0.04 * SPEECH_SAMPLE_RATE;
+  const said: Said[] = Array.from({ length: 5 }, (_, i): Said => [
+    i % 2 === 0 ? 'ru' : 'en',
+    3,
+    0,
+  ]);
+  const { pcm, sentences, spoken } = recordingOf(said);
+  /** The quietest moment near a border is inside the first word after it, as between "т" and "к" of "Отключи". */
+  for (let border = 3; border < 15; border += 3) {
+    const at = (border + 0.1) * SPEECH_SAMPLE_RATE;
+    pcm.subarray(at, at + DIP).forEach((level, i, dip) => {
+      dip[i] = level + QUIETER;
+    });
+  }
+
+  /** A sentence that is not heard from its start loses its first sound. */
+  const clipping =
+    (late = 0): Hearing =>
+    async (samples, options) => {
+      const heard = await whisperOn(spoken)(samples, options);
+      const whole = 3 * SPEECH_SAMPLE_RATE;
+      const segments = heard.segments.map(({ t0Ms, t1Ms, text }) => ({
+        t0Ms: t0Ms + (t0Ms === 0 ? 0 : late),
+        t1Ms,
+        text:
+          ((t1Ms - t0Ms) * SPEECH_SAMPLE_RATE) / 1_000 < whole - DIP / 2
+            ? text.slice(1)
+            : text,
+      }));
+      return {
+        ...heard,
+        segments,
+        text: segments.map(({ text }) => text).join(' '),
+      };
+    };
+
+  it('keeps the first sound of a sentence a quiet consonant follows', async () => {
+    const { text } = await transcriberOn(clipping()).transcribe(
+      bytesOf(pcm),
+      null,
+      [],
+      never,
+    );
+    expect(text.split(' ')).toEqual(sentences);
+  });
+
+  it('takes that sound from the hearing of the whole when Whisper’s times are late', async () => {
+    const { text } = await transcriberOn(clipping(90)).transcribe(
+      bytesOf(pcm),
+      null,
+      [],
+      never,
+    );
+    expect(text.split(' ')).toEqual(sentences);
+  });
+});
+
+describe('speech that goes on without a pause past what is heard at a time', () => {
+  const LONGEST = 12 * SPEECH_SAMPLE_RATE;
+  /** The detector cuts unbroken speech where its limit falls, in the middle of a word too. */
+  const cutting = {
+    run: async (samples: Float32Array) => {
+      const { segments } = await detector.run(samples);
+      return {
+        segments: segments.flatMap(({ level, startSample, endSample }) =>
+          Array.from(
+            { length: Math.ceil((endSample - startSample) / LONGEST) },
+            (_, i): Level => ({
+              level,
+              startSample: startSample + i * LONGEST,
+              endSample: Math.min(endSample, startSample + (i + 1) * LONGEST),
+            }),
+          ),
+        ),
+      };
+    },
+  };
+  const { pcm, sentences, spoken } = recordingOf(
+    Array.from({ length: 11 }, (_, i): Said => [
+      i % 3 === 1 ? 'en' : 'ru',
+      5,
+      0,
+    ]),
+  );
+
+  it('gives the sentence a cut fell into to the next chunk whole', async () => {
+    const { text } = await transcriberOn(whisperOn(spoken), cutting).transcribe(
+      bytesOf(pcm),
+      null,
+      [],
+      never,
+    );
+    expect(text.split(' ')).toEqual(sentences);
+  });
+
+  it('does so while the recording goes on, too', async () => {
+    const transcriber = transcriberOn(whisperOn(spoken), cutting);
+    const texts: string[] = [];
+    let from = 0;
+    for (
+      let until = SPEECH_SAMPLE_RATE;
+      until < pcm.length;
+      until += SPEECH_SAMPLE_RATE
+    ) {
+      const heard = await transcriber.partial(
+        bytesOf(pcm.slice(from, until)),
+        null,
+        [],
+        never,
+      );
+      texts.push(heard.settled);
+      from += heard.settledSamples;
+    }
+    const last = await transcriber.transcribe(
+      bytesOf(pcm.slice(from)),
+      null,
+      [],
+      never,
+    );
+    texts.push(last.text);
+    expect(texts.join(' ').split(/\s+/).filter(Boolean)).toEqual(sentences);
+  });
+
+  it('tells how much of the recording has its words, up to its end', async () => {
+    const read: number[] = [];
+    await transcriberOn(whisperOn(spoken), cutting).transcribe(
+      bytesOf(pcm),
+      null,
+      [],
+      never,
+      (seconds) => read.push(seconds),
+    );
+    expect(read.length).toBeGreaterThan(2);
+    expect(read[0]).toBeLessThan(20);
+    expect(read.at(-1)).toBe(55);
+  });
 });

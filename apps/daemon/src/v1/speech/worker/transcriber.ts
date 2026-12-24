@@ -11,6 +11,7 @@ import {
   type SpeechTranscription,
 } from '../speech.types';
 import {
+  fullerOf,
   gapsIn,
   type Heard,
   holdsMore,
@@ -18,6 +19,7 @@ import {
   Pace,
   quietestIn,
   repeatsIt,
+  TIME_ERROR,
 } from './missed-speech';
 import {
   chunkSamples,
@@ -44,8 +46,10 @@ const AGAIN = 3;
 const SCRAP = 3 * SPEECH_SAMPLE_RATE;
 /** A part shorter than this gives Whisper nothing to go on. */
 const SHORTEST_PART = 0.6 * SPEECH_SAMPLE_RATE;
-/** How far off a sentence's border Whisper's own times can be. */
-const TIME_ERROR = 0.2 * SPEECH_SAMPLE_RATE;
+/** What a chunk hands on to the next one at most: more would outgrow what Whisper hears at a time. */
+const MOST_CARRIED = 8 * SPEECH_SAMPLE_RATE;
+/** The same words this many times in a row are Whisper going round in circles, and its times mean nothing. */
+const CIRCLES = 3;
 
 /** Whisper going round in circles is stopped with an error that carries the words before it. */
 function heardBefore(
@@ -73,6 +77,14 @@ const joined = (words: readonly Words[]): Words => ({
   missed: words.some(({ missed }) => missed),
 });
 
+interface HeardChunk {
+  chunk: SampleRange[];
+  whole: Heard;
+  words: Words;
+  /** How many languages the recording was known to have when the chunk was checked for lost speech. */
+  checked: 'as one' | 'as two' | null;
+}
+
 /** What stays the same for every hearing of one recording. */
 interface Recording {
   samples: Float32Array;
@@ -81,43 +93,104 @@ interface Recording {
   language: string | null;
   words: readonly string[];
   signal: AbortSignal;
+  /** Told how much of the recording has its last words. */
+  onRead: (seconds: number) => void;
+  /** Every hearing so far: the same sound is never heard twice. */
+  heard: Map<string, Heard>;
 }
 
+const goesRound = ({ stretches }: Heard): boolean =>
+  stretches.some((_, i) =>
+    Array.from({ length: CIRCLES }, (_, n) => stretches[i + n]?.text).every(
+      (text) => text === stretches[i]!.text,
+    ),
+  );
+
 /**
- * Parts a chunk where its hearings start or stop a sentence, each cut moved to
- * the quietest moment around, or in the middle when they name no border.
+ * Parts a chunk where its hearings start or stop a sentence, or in the middle
+ * when they name no border. Each cut goes to the quietest moment around, which
+ * without a pause may be the middle of a word: the parts then share the sound
+ * between it and the border, so neither loses a syllable.
  */
 function partsOf(
-  samples: Float32Array,
+  { samples, speech }: Recording,
   chunk: readonly SampleRange[],
   hearings: readonly Heard[],
 ): SampleRange[][] {
   const { start } = chunk[0]!;
   const { end } = chunk.at(-1)!;
-  const borders = hearings
-    .flatMap(({ stretches }) =>
-      stretches.flatMap((one) => [one.start, one.end]),
-    )
-    .sort((a, b) => a - b);
-  const cuts = [start];
-  for (const border of borders) {
-    if (border - cuts.at(-1)! > SHORTEST_PART && end - border > SHORTEST_PART) {
-      cuts.push(
-        quietestIn(
-          samples,
-          Math.max(start, border - TIME_ERROR),
-          Math.min(end, border + TIME_ERROR),
-        ),
-      );
+  const borders = [start, end];
+  for (const hearing of hearings.filter((one) => !goesRound(one))) {
+    for (const border of hearing.stretches.flatMap((one) => [
+      one.start,
+      one.end,
+    ])) {
+      if (borders.every((one) => Math.abs(one - border) > SHORTEST_PART)) {
+        borders.push(border);
+      }
     }
   }
-  if (cuts.length === 1) {
+  if (borders.length === 2) {
     const quarter = Math.round((end - start) / 4);
-    cuts.push(quietestIn(samples, start + quarter, end - quarter));
+    borders.push(quietestIn(samples, start + quarter, end - quarter));
   }
+  const cuts = borders
+    .sort((a, b) => a - b)
+    .map((border) => {
+      if (border === start || border === end) {
+        return { from: border, to: border };
+      }
+      const around = {
+        start: Math.max(start, border - TIME_ERROR),
+        end: Math.min(end, border + TIME_ERROR),
+      };
+      const quiet = quietestIn(samples, around.start, around.end);
+      const hasPause = lengthOf(common(speech, [around])) < lengthOf([around]);
+      return hasPause
+        ? { from: quiet, to: quiet }
+        : { from: Math.min(quiet, border), to: Math.max(quiet, border) };
+    });
   return cuts
-    .map((cut, i) => common(chunk, [{ start: cut, end: cuts[i + 1] ?? end }]))
+    .slice(1)
+    .map(({ to }, i) => common(chunk, [{ start: cuts[i]!.from, end: to }]))
     .filter((part) => part.length > 0);
+}
+
+/**
+ * Speech that goes on without a pause is cut anywhere, in the middle of a word
+ * too. The sentence the cut fell into goes over to the next chunk whole, and so
+ * does what the chunk's end got no words for.
+ */
+function carried(
+  chunk: SampleRange[],
+  whole: Heard,
+  after: SampleRange[],
+): { chunk: SampleRange[]; whole: Heard; after: SampleRange[] } {
+  const same = { chunk, whole, after };
+  const { end } = chunk.at(-1)!;
+  const last = whole.stretches.at(-1);
+  const goesOn = after[0]?.start === end;
+  if (last === undefined || !goesOn) {
+    return same;
+  }
+  const isCut = end - last.end <= TIME_ERROR;
+  const cut = isCut ? last.start : last.end;
+  const before = common(chunk, [{ start: chunk[0]!.start, end: cut }]);
+  if (end - cut > MOST_CARRIED || lengthOf(before) < SCRAP) {
+    return same;
+  }
+  const stretches = isCut ? whole.stretches.slice(0, -1) : whole.stretches;
+  return {
+    chunk: before,
+    whole: {
+      ...whole,
+      stretches,
+      text: isCut
+        ? stretches.map(({ text }) => text.trim()).join(' ')
+        : whole.text,
+    },
+    after: [{ start: cut, end: after[0]!.end }, ...after.slice(1)],
+  };
 }
 
 function floatsOf(pcm: Uint8Array): Float32Array {
@@ -205,15 +278,30 @@ export class Transcriber {
     language: string | null,
     words: readonly string[],
     signal: AbortSignal,
+    onRead: (seconds: number) => void = () => undefined,
   ): Promise<SpeechTranscription> {
     const samples = floatsOf(pcm);
     const speech = await this.speechIn(samples, signal);
-    const recording = { samples, speech, language, words, signal };
-    const heard = await this.hearChunks(
-      recording,
-      speechChunks(speech, samples.length),
-    );
-    return { outcome: heard.text === '' ? 'no-speech' : 'text', ...heard };
+    const recording = {
+      samples,
+      speech,
+      language,
+      words,
+      signal,
+      onRead,
+      heard: new Map(),
+    };
+    const {
+      text,
+      missed,
+      language: spoken,
+    } = await this.hearChunks(recording, speechChunks(speech, samples.length));
+    return {
+      outcome: text === '' ? 'no-speech' : 'text',
+      text,
+      missed,
+      language: spoken,
+    };
   }
 
   /** The words so far of a recording that goes on, from where the last answer settled. */
@@ -225,20 +313,33 @@ export class Transcriber {
   ): Promise<SpeechPartial> {
     const samples = floatsOf(pcm);
     const speech = await this.speechIn(samples, signal);
-    const recording = { samples, speech, language, words, signal };
+    const recording = {
+      samples,
+      speech,
+      language,
+      words,
+      signal,
+      onRead: () => undefined,
+      heard: new Map(),
+    };
     const { settled, settledSamples, rest } = liveSpeech(
       speech,
       samples.length,
     );
     const goesOn = samples.length - (speech.at(-1)?.end ?? 0) < WORD_OVER;
-    const heard = await this.hearChunks(recording, settled);
+    const heard = await this.hearChunks(recording, settled, rest);
     const tail =
-      rest.length === 0 ? '' : (await this.hear(recording, rest)).text;
+      heard.open.length === 0
+        ? ''
+        : (await this.hear(recording, heard.open)).text;
     return {
       tail: goesOn ? withoutLastWord(tail) : tail,
       settled: heard.text,
       missed: heard.missed,
-      settledSamples,
+      settledSamples: Math.min(
+        settledSamples,
+        heard.open[0]?.start ?? settledSamples,
+      ),
     };
   }
 
@@ -261,26 +362,51 @@ export class Transcriber {
   private async hearChunks(
     recording: Recording,
     chunks: readonly SampleRange[][],
-  ): Promise<Words & { language: string | null }> {
-    const heard: { chunk: SampleRange[]; whole: Heard; words: Words }[] = [];
-    for (const chunk of chunks) {
-      const whole = await this.hearOffered(recording, chunk);
-      this.pace.add(whole.text, common(recording.speech, chunk));
-      heard.push({ chunk, whole, words: { text: whole.text, missed: false } });
-    }
-    let knewTwo: boolean;
-    do {
-      knewTwo = this.twoLanguages;
-      for (const one of heard) {
-        if (one.words.text === one.whole.text) {
-          one.words = await this.completed(recording, one.chunk, one.whole);
-        }
+    rest: SampleRange[] = [],
+  ): Promise<Words & { language: string | null; open: SampleRange[] }> {
+    const heard: HeardChunk[] = [];
+    let open = rest;
+    const left = [...chunks];
+    for (let next = left.shift(); next !== undefined; next = left.shift()) {
+      const { chunk, whole, after } = carried(
+        next,
+        await this.hearOffered(recording, next),
+        left[0] ?? open,
+      );
+      if (left.length === 0) {
+        open = after;
+      } else {
+        left[0] = after;
       }
-    } while (this.twoLanguages !== knewTwo);
+      this.pace.add(whole.text, common(recording.speech, chunk));
+      heard.push({
+        chunk,
+        whole,
+        words: { text: whole.text, missed: false },
+        checked: null,
+      });
+    }
+    for (let at = 0; at < heard.length;) {
+      const one = heard[at]!;
+      const { twoLanguages } = this;
+      if (one.checked === null || (twoLanguages && one.checked === 'as one')) {
+        one.words = await this.completed(recording, one.chunk, one.whole);
+        one.checked =
+          twoLanguages || one.words.text !== one.whole.text
+            ? 'as two'
+            : 'as one';
+      }
+      // What came before the first change of language may be translated too.
+      at = this.twoLanguages === twoLanguages ? at + 1 : 0;
+      if (at > 0) {
+        recording.onRead(heard[at - 1]!.chunk.at(-1)!.end / SPEECH_SAMPLE_RATE);
+      }
+    }
     return {
       ...joined(heard.map(({ words }) => words)),
       language:
         heard.find(({ whole }) => whole.text !== '')?.whole.language ?? null,
+      open,
     };
   }
 
@@ -296,7 +422,7 @@ export class Transcriber {
     whole: Heard,
     again = AGAIN,
   ): Promise<Words> {
-    const { samples, speech } = recording;
+    const { speech } = recording;
     const said = common(speech, chunk);
     const phrases = phrasesOf(chunk);
     const hasGap = gapsIn(whole, said).length > 0;
@@ -313,26 +439,28 @@ export class Transcriber {
       return { text: whole.text, missed: isMissing };
     }
     const ways: SampleRange[][][] = [];
+    const hearings = [
+      { ...whole, language: whole.language ?? recording.language },
+    ];
     if (phrases.length > 1) {
       ways.push(phrases);
     } else if (isShort) {
       const other =
         (whole.language ?? recording.language) === 'ru' ? 'en' : 'ru';
-      ways.push(
-        partsOf(samples, chunk, [
-          whole,
-          await this.hear(recording, chunk, other),
-        ]),
-      );
+      hearings.push({
+        ...(await this.hear(recording, chunk, other)),
+        language: other,
+      });
+      ways.push(partsOf(recording, chunk, hearings));
     } else {
-      ways.push(partsOf(samples, chunk, [whole]));
+      ways.push(partsOf(recording, chunk, [whole]));
     }
     if (phrases.length === 1 && isMissing) {
-      ways.push(partsOf(samples, chunk, []));
+      ways.push(partsOf(recording, chunk, []));
     }
     let gapStays = hasGap;
     for (const parts of ways) {
-      const words = await this.hearParts(recording, parts, again - 1);
+      const words = await this.hearParts(recording, parts, hearings, again - 1);
       if (holdsMore(words.text, whole.text)) {
         this.twoLanguages = true;
         return words;
@@ -351,6 +479,7 @@ export class Transcriber {
   private async hearParts(
     recording: Recording,
     parts: readonly SampleRange[][],
+    hearings: readonly Heard[],
     again: number,
   ): Promise<Words> {
     const heard: Heard[] = [];
@@ -363,7 +492,11 @@ export class Transcriber {
     for (const [i, part] of parts.entries()) {
       const one = await this.completed(recording, part, heard[i]!, again);
       const isInvented = !isSayable(one.text, common(recording.speech, part));
-      words.push(isInvented ? { text: '', missed: true } : one);
+      words.push(
+        isInvented
+          ? { text: '', missed: true }
+          : { ...one, text: fullerOf(one.text, part, hearings) },
+      );
     }
     return joined(words);
   }
@@ -394,10 +527,16 @@ export class Transcriber {
   }
 
   private async hear(
-    { samples, language, words, signal }: Recording,
+    recording: Recording,
     chunk: readonly SampleRange[],
-    inLanguage = language,
+    inLanguage = recording.language,
   ): Promise<Heard> {
+    const { samples, words, signal, heard } = recording;
+    const key = JSON.stringify([inLanguage, chunk]);
+    const before = heard.get(key);
+    if (before !== undefined) {
+      return before;
+    }
     const result = await this.session
       .run(chunkSamples(samples, chunk), {
         timestamps: 'segment',
@@ -406,7 +545,7 @@ export class Transcriber {
         ...(words.length === 0 ? {} : { vocabulary: vocabularyHint(words) }),
       })
       .catch((err: unknown) => heardBefore(err, signal));
-    return {
+    const now = {
       text: result.text.trim(),
       language: result.language === '' ? null : result.language,
       stretches: result.segments.map(({ t0Ms, t1Ms, text }) => ({
@@ -415,6 +554,8 @@ export class Transcriber {
         text,
       })),
     };
+    heard.set(key, now);
+    return now;
   }
 
   dispose(): void {

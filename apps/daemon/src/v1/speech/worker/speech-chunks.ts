@@ -66,7 +66,7 @@ function grouped(segments: readonly SampleRange[]): SampleRange[][] {
   return current.length === 0 ? chunks : [...chunks, current];
 }
 
-/** Widens every range by {@link EDGE}, into silence only. */
+/** Widens every range by {@link EDGE}, into silence only, and joins what the detector cut without a pause. */
 function widened(
   chunks: readonly SampleRange[][],
   totalSamples: number,
@@ -74,14 +74,20 @@ function widened(
   let spoken = 0;
   return chunks.map((chunk, at) => {
     let taken = spoken;
-    return chunk.map((range, i) => {
+    const ranges: SampleRange[] = [];
+    chunk.forEach((range, i) => {
       const next = chunk[i + 1] ?? chunks[at + 1]?.[0];
       const start = Math.max(taken, range.start - EDGE);
       const end = Math.min(next?.start ?? totalSamples, range.end + EDGE);
+      if (i > 0 && range.start === spoken) {
+        ranges.at(-1)!.end = end;
+      } else {
+        ranges.push({ start, end });
+      }
       taken = end;
       spoken = range.end;
-      return { start, end };
     });
+    return ranges;
   });
 }
 

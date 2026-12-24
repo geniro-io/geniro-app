@@ -28,6 +28,12 @@ const PROOFS_OF_SLOW = 3;
 /** Nobody says more letters a second: Whisper made the text up. */
 const TOO_FAST = 30;
 const ENOUGH_LETTERS = 10;
+/** How far off a sentence's border Whisper's own times can be. */
+export const TIME_ERROR = 0.2 * SPEECH_SAMPLE_RATE;
+/** Two hearings of the same words differ by this share of the letters at most. */
+const SLIP = 0.15;
+/** A cut takes off a word or two, never more. */
+const CUT_OFF = 14;
 
 export const lettersIn = (text: string): number =>
   text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
@@ -142,6 +148,25 @@ export function holdsMore(parts: string, whole: string): boolean {
 const wordsIn = (text: string): string[] =>
   text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/** How many letters have to change to make one text the other. */
+function distance(some: string, other: string): number {
+  let row = Array.from({ length: other.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= some.length; i += 1) {
+    const above = row;
+    row = [i];
+    for (let j = 1; j <= other.length; j += 1) {
+      row.push(
+        Math.min(
+          above[j - 1]! + (some[i - 1] === other[j - 1] ? 0 : 1),
+          above[j]! + 1,
+          row[j - 1]! + 1,
+        ),
+      );
+    }
+  }
+  return row.at(-1)!;
+}
+
 /** Whether the parts say again what the whole said once: Whisper leaves out a sentence said twice. */
 export function repeatsIt(parts: string, whole: string): boolean {
   const known = new Set(wordsIn(whole));
@@ -150,6 +175,53 @@ export function repeatsIt(parts: string, whole: string): boolean {
     lettersIn(parts) - lettersIn(whole) >= ENOUGH_LETTERS &&
     words.filter((word) => known.has(word)).length >= 0.8 * words.length
   );
+}
+
+/** Told to write in one language, Whisper makes up words of another. */
+const isIn = (language: string | null, text: string): boolean =>
+  language === 'ru'
+    ? cyrillicIn(text) > latinIn(text)
+    : latinIn(text) >= cyrillicIn(text);
+
+/** The letters one text has before or after the other, or none when they are not the same words. */
+function lettersMore(fuller: string, text: string): number {
+  const [long, short] = [fuller, text].map((one) => wordsIn(one).join(''));
+  const more = long!.length - short!.length;
+  const differ =
+    more <= 0
+      ? 0
+      : Math.min(
+          distance(long!.slice(more), short!),
+          distance(long!.slice(0, -more), short!),
+        );
+  return more > 0 && differ <= SLIP * short!.length ? more : 0;
+}
+
+/**
+ * The same words as another hearing of the same moment put them, when that one
+ * holds a word or a sound more: a part begins and ends in the middle of speech,
+ * and what the cut took off is lost to it alone ("включи" for "Отключи").
+ */
+export function fullerOf(
+  text: string,
+  part: readonly SampleRange[],
+  hearings: readonly Heard[],
+): string {
+  let best = text;
+  for (const { stretches, language } of hearings) {
+    for (const stretch of stretches) {
+      const isHere =
+        stretch.start > part[0]!.start - TIME_ERROR &&
+        stretch.end < part.at(-1)!.end + TIME_ERROR;
+      if (isHere && isIn(language, stretch.text)) {
+        const more = lettersMore(stretch.text, best);
+        if (more > 0 && more <= CUT_OFF) {
+          best = stretch.text.trim();
+        }
+      }
+    }
+  }
+  return best;
 }
 
 /** The quietest moment between two samples, where a cut harms the least. */

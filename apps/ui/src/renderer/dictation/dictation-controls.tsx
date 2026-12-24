@@ -18,7 +18,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { usePrefersReducedMotion } from '../components/use-prefers-reduced-motion';
 import { describeDaemonError } from '../daemon-api';
-import { megabytes } from '../settings/search-model-state';
+import { formatBytes } from '../format-bytes';
 import type { ComposerDictationView } from './composer-dictation';
 import {
   type DictationNotice,
@@ -132,7 +132,7 @@ function DictationOffer({
             <p className="m-0 text-muted-foreground tabular-nums">
               {model.phase === 'checking'
                 ? 'Checking the speech model…'
-                : `Downloading the model, ${megabytes(model.receivedBytes)} of ${megabytes(model.totalBytes)}\u00a0MB`}
+                : `Downloading the model, ${formatBytes(model.receivedBytes)} of ${formatBytes(model.totalBytes)}`}
             </p>
           </div>
         ) : (
@@ -145,7 +145,9 @@ function DictationOffer({
               {here
                 ? 'Turn on'
                 : failure === null
-                  ? `Download ${model === null ? '' : `${megabytes(model.totalBytes)} `}MB`
+                  ? model === null
+                    ? 'Download'
+                    : `Download ${formatBytes(model.totalBytes)}`
                   : 'Try again'}
             </Button>
             <Button type="button" size="sm" variant="secondary" onClick={close}>
@@ -387,16 +389,37 @@ const PHASE_SAID: Record<DictationPhase, string> = {
   transcribing: 'Transcribing',
 };
 
+const TEXT_AT_END = 'New words appear when you stop';
+
 /** What a screen reader hears of the recording. */
 export function DictationAnnouncer({
   phase,
+  textAtEnd,
 }: {
   phase: DictationPhase | null;
+  textAtEnd: boolean;
 }): React.JSX.Element {
   return (
     <span className="sr-only" aria-live="polite">
       {phase === null ? '' : PHASE_SAID[phase]}
+      {textAtEnd ? <span>. {TEXT_AT_END}</span> : null}
     </span>
+  );
+}
+
+/** Under the field once the words stop coming while the recording goes on. */
+export function DictationAtEndNote({
+  className,
+}: {
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <p
+      aria-hidden="true"
+      data-slot="dictation-at-end"
+      className={cn('m-0 text-xs text-muted-foreground', className)}>
+      {TEXT_AT_END}
+    </p>
   );
 }
 

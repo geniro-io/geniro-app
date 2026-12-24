@@ -1572,11 +1572,8 @@ export function Chats({
   // The paperclip. Images join the stage above; anything else becomes a path
   // in the text — its own on the Mac, an uploaded copy's on a phone — written
   // into whichever draft it was picked for. See `useFileAttach`.
-  const fileAttach = useFileAttach({
-    remote: isRemoteRuntime(),
-    stageImages: attachments.addFiles,
-    resolvePath: (file) => window.geniro.filePath(file),
-    upload: async (file) =>
+  const uploadFile = useLatestCallback(
+    async (file: File): Promise<string> =>
       (
         await chatApi.uploadChatFile(
           {
@@ -1588,6 +1585,13 @@ export function Chats({
           { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
         )
       ).path,
+    [],
+  );
+  const fileAttach = useFileAttach({
+    remote: isRemoteRuntime(),
+    stageImages: attachments.addFiles,
+    resolvePath: (file) => window.geniro.filePath(file),
+    upload: uploadFile,
     currentOwner: () => composerOwnerRef.current,
     deliver: (owner, paths) => {
       if (owner === composerOwnerRef.current) {
@@ -2111,6 +2115,7 @@ export function Chats({
     arrivalsBase,
     loadOlder,
     loadAround,
+    dropAround,
     loadNewer,
     returnToTail,
     awayFromTail,
@@ -4680,6 +4685,7 @@ export function Chats({
     followingRef,
     setAboveTail,
     loadAround,
+    dropAround,
     returnToTail,
     calls: callJumps,
     foldsHolding: foldsOfRow,
@@ -7630,8 +7636,15 @@ export function Chats({
         }
         return capabilities.followUps.find((f) => f.agent === agent) ?? null;
       },
+      upload: uploadFile,
     };
-  }, [activeTeamRunId, callQueues, settleStalledCall, capabilities]);
+  }, [
+    activeTeamRunId,
+    callQueues,
+    settleStalledCall,
+    capabilities,
+    uploadFile,
+  ]);
   // User messages a turn accepted and then dropped because it ended before
   // the agent took them, each drawn "not sent" with a Resend.
   const notSentIds = useMemo(

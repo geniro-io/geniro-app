@@ -2,6 +2,8 @@
 
 Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. Tick files Viewed, comment on a line, a range or a whole file right in the diff (hover a line, or tap it on a touch screen, for its blue + button at the edge of the line numbers; Shift-click another line to cover a range), and send the comments to the agent as one review; it answers under each one. The changes chip counts the comments with a speech glyph: yellow while some are not sent, green once all are; its tooltip says how many. Comments stay in Geniro, never in git.
 
+Each thread remembers how you left the screen: the files you folded, the line you were reading and a comment you had not added yet. The comment follows its lines when they move and the code next to them shows which they are. When that is not certain — the lines changed, or a copy of them appeared — it stands apart, marked **Outdated**, with what you had picked. Esc closes a comment field and keeps the words for the next time you open those lines; **Cancel** throws them away. The note written under **Send review** is not kept.
+
 ## Grouped by pull request
 
 The files are grouped the way GitHub's Files changed groups them: each of the thread's pull requests is a root of the tree on the left, with its files under their folders. Fold a pull request or a folder with a press, the arrow keys or Enter, or use Collapse all and Expand all; the thread remembers what you folded. A pull request whose files you have all marked Viewed folds by itself.

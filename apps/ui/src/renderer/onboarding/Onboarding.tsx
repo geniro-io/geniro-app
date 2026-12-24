@@ -38,6 +38,7 @@ import { AgentConfigList } from '../components/agent-config-list';
 import { AgentGlyph } from '../components/agent-glyph';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorBanner } from '../components/error-banner';
+import { ipcErrorText } from '../components/ipc-error-text';
 import { LiveTextarea } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
 import { Logo } from '../components/logo';
@@ -49,6 +50,7 @@ import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useBinaryPaths } from '../components/use-binary-paths';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -234,15 +236,12 @@ export function Onboarding({
   const [loaded, setLoaded] = useState(false);
   const [clis, setClis] = useState<CliDetection[] | null>(null);
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
-  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [profiles, setProfiles] = useState<ConfigProfile[]>([]);
   const [working, setWorking] = useState<'finish' | 'close' | 'retry' | null>(
     null,
   );
   const busy = working !== null;
   const [error, setError] = useState<string | null>(null);
-  const savedBinaryPaths = useRef<Partial<Record<CliKind, string>>>({});
-  const shownDetected = useRef<Partial<Record<CliKind, string>>>({});
   const saves = useRef<Promise<unknown>>(Promise.resolve());
   const saveTimer = useRef<number | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -258,8 +257,7 @@ export function Onboarding({
       );
       setProgress(restored);
       briefText.set(restored.brief);
-      savedBinaryPaths.current = settings.cliPaths ?? {};
-      binaryPaths.set(settings.cliPaths ?? {});
+      binaryPaths.load(settings.cliPaths ?? {});
       setProfiles(settings.configProfiles);
       setLoaded(true);
       setError(null);
@@ -272,8 +270,8 @@ export function Onboarding({
   }, [loadSettings]);
 
   const queue = useLatestCallback(<T,>(write: () => Promise<T>): Promise<T> => {
-    const pending = saves.current.catch(() => undefined).then(write);
-    saves.current = pending;
+    const pending = saves.current.then(write);
+    saves.current = pending.catch(() => undefined);
     return pending;
   }, []);
   const queueSettings = useLatestCallback(
@@ -286,57 +284,30 @@ export function Onboarding({
     ): Promise<unknown> => queue(() => window.geniro.updateSettings(patch)),
     [queue],
   );
-  // A re-run shows detected paths but pins only what the user typed: a cliPaths write restarts the daemon.
-  const pathsToSave = useLatestCallback(
-    (): Partial<Record<CliKind, string>> =>
-      Object.fromEntries(
-        Object.entries(binaryPaths.get())
-          .filter(([, path]) => path?.trim().startsWith('/'))
-          .map(([kind, path]): [string, string] => [kind, path.trim()])
-          .filter(
-            ([kind, path]) =>
-              !rerun || path !== shownDetected.current[kind as CliKind],
-          ),
-      ),
-    [rerun],
-  );
-  const pinsChanged = (paths: Partial<Record<CliKind, string>>): boolean =>
-    CLI_KINDS.some(
-      (kind) => (paths[kind] ?? '') !== (savedBinaryPaths.current[kind] ?? ''),
+  const binaryPaths = useBinaryPaths((cliPaths) => save({ cliPaths }));
+  const commitBinaryPath = (kind: CliKind): Promise<void> =>
+    binaryPaths.commit(kind).then(
+      (outcome) => {
+        if (outcome !== 'none') {
+          setError(null);
+        }
+      },
+      (err: unknown) => setError(ipcErrorText(err)),
     );
   const saveSoon = useLatestCallback((): void => {
-    if (!loaded) {
+    if (!loaded || rerun) {
       return;
     }
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      const paths = pathsToSave();
-      const changed = pinsChanged(paths);
-      const sendPaths = changed && !remote;
-      if (rerun && !sendPaths) {
-        return;
-      }
       void save({
-        ...(rerun
-          ? {}
-          : { onboardingProgress: { ...progress, brief: briefText.get() } }),
-        ...(sendPaths ? { cliPaths: paths } : {}),
-      })
-        .then(() => {
-          if (sendPaths) {
-            savedBinaryPaths.current = paths;
-          }
-        })
-        .catch((err: unknown) => setError(String(err)));
+        onboardingProgress: { ...progress, brief: briefText.get() },
+      }).catch((err: unknown) => setError(String(err)));
     }, 350);
   }, []);
   useEffect(() => {
     saveSoon();
   }, [loaded, progress, save, rerun, saveSoon]);
-  useEffect(
-    () => binaryPaths.subscribe(() => saveSoon()),
-    [binaryPaths, saveSoon],
-  );
   useEffect(() => briefText.subscribe(() => saveSoon()), [briefText, saveSoon]);
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   useEffect(() => {
@@ -359,16 +330,7 @@ export function Onboarding({
     if (!clis || !loaded) {
       return;
     }
-    binaryPaths.set((prev) => {
-      const next = { ...prev };
-      for (const d of clis) {
-        if (d.found && d.path && !next[d.kind]) {
-          next[d.kind] = d.path;
-          shownDetected.current[d.kind] = d.path;
-        }
-      }
-      return next;
-    });
+    binaryPaths.showDetected(clis);
     setProgress((prev) =>
       prev.agent !== null
         ? prev
@@ -495,7 +457,8 @@ export function Onboarding({
     try {
       const chosen = await window.geniro.pickAgentBinary();
       if (chosen) {
-        binaryPaths.set((prev) => ({ ...prev, [kind]: chosen }));
+        binaryPaths.edit(kind, chosen);
+        await commitBinaryPath(kind);
       }
     } catch (err) {
       setError(String(err));
@@ -503,15 +466,7 @@ export function Onboarding({
   };
   const recheck = async (): Promise<void> => {
     try {
-      if (remote) {
-        await refreshClis();
-        return;
-      }
-      const paths = pathsToSave();
-      if (!rerun || pinsChanged(paths)) {
-        await save({ cliPaths: paths });
-        savedBinaryPaths.current = paths;
-      }
+      await saves.current;
       await refreshClis();
     } catch (err) {
       setError(String(err));
@@ -540,13 +495,6 @@ export function Onboarding({
     window.clearTimeout(saveTimer.current);
     try {
       await saves.current;
-      const cliPaths: Partial<Record<CliKind, string>> = {};
-      for (const kind of CLI_KINDS) {
-        const path = binaryPaths.get()[kind]?.trim();
-        if (path && !(rerun && path === shownDetected.current[kind])) {
-          cliPaths[kind] = path;
-        }
-      }
       const lastChatTarget =
         progress.agent === null ? {} : { lastChatTarget: progress.agent };
       if (remote) {
@@ -555,7 +503,7 @@ export function Onboarding({
           ...lastChatTarget,
         });
       } else {
-        await window.geniro.completeOnboarding({ cliPaths, ...lastChatTarget });
+        await window.geniro.completeOnboarding(lastChatTarget);
       }
       const { step: _step, ...destination } = {
         ...progress,
@@ -751,10 +699,9 @@ export function Onboarding({
                       onToggle={(kind) =>
                         setOpen((prev) => ({ ...prev, [kind]: !prev[kind] }))
                       }
-                      binaryPaths={binaryPaths}
-                      onBinaryPathChange={(kind, path) =>
-                        binaryPaths.set((prev) => ({ ...prev, [kind]: path }))
-                      }
+                      binaryPaths={binaryPaths.shown}
+                      onBinaryPathChange={binaryPaths.edit}
+                      onBinaryPathCommit={(kind) => void commitBinaryPath(kind)}
                       onBrowse={(kind) => void browse(kind)}
                       pathLocked={remote}
                       onInstall={(kind) => void cliInstall.install(kind)}

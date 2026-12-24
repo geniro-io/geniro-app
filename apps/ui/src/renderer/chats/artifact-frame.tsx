@@ -8,12 +8,16 @@ import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useThemeAppearance } from '../theme/apply-theme';
+import {
+  keepArtifactAnswer,
+  watchArtifactAnswers,
+  withUnsavedAnswers,
+} from './artifact-answers-outbox';
 import { themePalettes, themeVars } from './artifact-theme';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { openInChatBrowserByDefault } from './browser/chat-link';
 import {
   ArtifactAnswersContext,
-  type ArtifactAnswersStore,
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
@@ -121,28 +125,6 @@ function isAnswerName(name: unknown): name is string {
   );
 }
 
-/** How long a page's answers settle before they are kept, so typing saves once. */
-export const ANSWERS_SAVE_DELAY_MS = 400;
-
-/** How long a refused save waits before it is sent again. */
-export const ANSWERS_RETRY_MS = 2000;
-
-/** How many times one batch of answers is sent before the frame says it was not kept. */
-const ANSWERS_SAVE_ATTEMPTS = 3;
-
-/**
- * Answers the page changed and not yet kept, with the page they belong to, the
- * page's save count each reached (handed back once they are kept, so the page lets
- * a newer pick from another frame show) and how many sends they have had.
- */
-interface PendingAnswers {
-  store: ArtifactAnswersStore;
-  artifactId: string;
-  changes: Record<string, unknown>;
-  confirms: Record<string, number>;
-  attempts: number;
-}
-
 /** Where a frame starts before its page has reported anything. */
 const INITIAL_HEIGHT = 240;
 
@@ -227,8 +209,6 @@ export function ArtifactFrame({
     reloaded: false,
   });
   const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingAnswers = useRef<PendingAnswers | null>(null);
-  const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   const [picture, setPicture] = useState<FramePicture | null>(null);
@@ -278,83 +258,26 @@ export function ArtifactFrame({
       .read(artifact.artifactId)
       .then((values) => {
         if (frame.current?.contentWindow === page) {
-          postAnswers(values);
+          postAnswers(
+            withUnsavedAnswers(answersStore, artifact.artifactId, values),
+          );
         }
       })
       .catch(() => undefined);
   }, [answersStore, artifact.artifactId, postAnswers]);
-
-  const saveAnswers = useLatestCallback((): void => {
-    if (answersTimer.current !== null) {
-      clearTimeout(answersTimer.current);
-      answersTimer.current = null;
-    }
-    const pending = pendingAnswers.current;
-    pendingAnswers.current = null;
-    if (pending === null) {
-      return;
-    }
-    pending.store
-      .save(pending.artifactId, pending.changes, frameToken.current)
-      .then((values) => {
-        setSaveFailure(null);
-        postAnswers(values, pending.confirms);
-      })
-      .catch((error: unknown) => {
-        const newer = pendingAnswers.current;
-        const sameTarget =
-          newer === null ||
-          (newer.store === pending.store &&
-            newer.artifactId === pending.artifactId);
-        if (!sameTarget || pending.attempts + 1 >= ANSWERS_SAVE_ATTEMPTS) {
-          setSaveFailure(
-            `Your picks on this page were not saved: ${error instanceof Error ? error.message : String(error)}`,
-          );
-          return;
-        }
-        pendingAnswers.current = {
-          ...pending,
-          changes: { ...pending.changes, ...newer?.changes },
-          confirms: { ...pending.confirms, ...newer?.confirms },
-          attempts: pending.attempts + 1,
-        };
-        if (answersTimer.current !== null) {
-          clearTimeout(answersTimer.current);
-        }
-        answersTimer.current = setTimeout(saveAnswers, ANSWERS_RETRY_MS);
-      });
-  }, [postAnswers]);
 
   const keepAnswer = useLatestCallback(
     (name: string, value: unknown, seq: unknown): void => {
       if (answersStore === null) {
         return;
       }
-      const pending = pendingAnswers.current;
-      if (
-        pending !== null &&
-        (pending.store !== answersStore ||
-          pending.artifactId !== artifact.artifactId)
-      ) {
-        saveAnswers();
-      }
-      const current = pendingAnswers.current;
-      pendingAnswers.current = {
-        store: answersStore,
-        artifactId: artifact.artifactId,
-        changes: { ...current?.changes, [name]: value ?? null },
-        confirms:
-          typeof seq === 'number'
-            ? { ...current?.confirms, [name]: seq }
-            : { ...current?.confirms },
-        attempts: 0,
-      };
-      if (answersTimer.current !== null) {
-        clearTimeout(answersTimer.current);
-      }
-      answersTimer.current = setTimeout(saveAnswers, ANSWERS_SAVE_DELAY_MS);
+      keepArtifactAnswer(answersStore, artifact.artifactId, name, {
+        value: value ?? null,
+        frame: frameToken.current,
+        seq: typeof seq === 'number' ? seq : null,
+      });
     },
-    [answersStore, artifact.artifactId, saveAnswers],
+    [answersStore, artifact.artifactId],
   );
 
   const openLink = useLatestCallback(
@@ -508,17 +431,16 @@ export function ArtifactFrame({
     }, FRAME_READY_GRACE_MS);
   }, [postTheme, urlFor, artifact]);
 
-  // Answers still settling when the frame goes are kept, not dropped.
-  useEffect(() => saveAnswers, [saveAnswers]);
-
-  // What another frame of this page saves reaches this one too.
   useEffect(
     () =>
-      answersStore?.subscribe(
-        artifact.artifactId,
-        frameToken.current,
-        postAnswers,
-      ),
+      answersStore === null
+        ? undefined
+        : watchArtifactAnswers(
+            answersStore,
+            artifact.artifactId,
+            frameToken.current,
+            { saved: postAnswers, notice: setSaveFailure },
+          ),
     [answersStore, artifact.artifactId, postAnswers],
   );
 

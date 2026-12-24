@@ -587,6 +587,7 @@ function SquadHarness({
       queues,
       settleStall: () => Promise.resolve(),
       followUpOf: () => ({ unavailableReason: null, interrupts: false }),
+      upload: () => Promise.reject(new Error('nothing to upload to')),
     }),
     [queues],
   );

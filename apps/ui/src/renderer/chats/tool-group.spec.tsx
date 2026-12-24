@@ -654,6 +654,12 @@ describe('a newly written file', () => {
     expect(container.querySelector('[data-slot="tool-row"]')).not.toBeNull();
     expect(counts()).toBeUndefined();
   });
+
+  it('states no counts while the write has not happened yet, and keeps its preview', () => {
+    render(makeGroup([write]), false);
+    expect(counts()).toBeUndefined();
+    expect(container.textContent).toContain('Synthetic note only.');
+  });
 });
 
 it('marks a row whose result is an error as failed', () => {

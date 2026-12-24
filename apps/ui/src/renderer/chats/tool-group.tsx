@@ -113,7 +113,7 @@ function toolRowResultOf(
   if (status === 'error') {
     return { kind: 'failed' };
   }
-  if (status === 'stopped' || change?.kind !== 'diff') {
+  if (status !== 'done' || change?.kind !== 'diff') {
     return null;
   }
   return { kind: 'changed', ...lineChanges(change.oldText, change.newText) };

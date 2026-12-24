@@ -99,6 +99,24 @@ describe('BottomTabBar', () => {
   });
 });
 
+describe('BottomTabBar held for the keyboard', () => {
+  it('keeps its height and goes out of sight and out of reach', () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <BottomTabBar view="chats" held onNavigate={() => undefined} />,
+      );
+    });
+    const bar = container!.querySelector<HTMLElement>(
+      '[data-slot="bottom-tab-bar"]',
+    )!;
+
+    expect(bar.classList).toContain('h-tab-bar');
+    expect(bar.classList).toContain('invisible');
+    expect(bar.hasAttribute('data-held')).toBe(true);
+  });
+});
+
 describe('phoneTabOf', () => {
   it('folds the four More views and More itself into the More tab', () => {
     for (const view of [

@@ -47,3 +47,4 @@ alwaysApply: false
 ## Tab bar
 
 - Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text.
+- A surface holding a chat's field takes the bar's height back only once the window is cut for the keyboard (`useBottomTabBarPlace`: `shown`, `held` out of sight in its place, `gone`). Taking it at the focus drops the field by the bar's height, to rise again with the keyboard.

@@ -3,7 +3,7 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { CoveredConnectionStrip } from './alert-strip';
-import { useBottomTabBarShown } from './bottom-tab-bar';
+import { useBottomTabBarPlace } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { hasEscapeLayer } from './ui/escape-layers';
 import { cn } from './ui/utils';
@@ -252,7 +252,7 @@ export function FloatingWindow({
     setPlaced(null);
     setMaximised(false);
   }
-  const tabBarShown = useBottomTabBarShown();
+  const tabBarGone = useBottomTabBarPlace() === 'gone';
   const measured = bounds.width > 0 && bounds.height > 0;
   const start =
     placed ??
@@ -321,7 +321,7 @@ export function FloatingWindow({
         phone
           ? cn(
               'fixed inset-x-0 top-0 z-50',
-              tabBarShown ? 'bottom-tab-bar' : 'bottom-0',
+              tabBarGone ? 'bottom-0' : 'bottom-tab-bar',
             )
           : 'absolute inset-0 z-30',
       )}>
@@ -347,7 +347,7 @@ export function FloatingWindow({
           phone
             ? 'absolute inset-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]'
             : 'absolute rounded-card border border-border shadow-panel-lg',
-          phone && !tabBarShown && 'pb-[env(safe-area-inset-bottom)]',
+          phone && tabBarGone && 'pb-[env(safe-area-inset-bottom)]',
           !phone && shown === null && 'invisible',
           // Only while moving: a layer of its own makes the window the containing block of the fixed menus and dialogs inside it.
           moving && 'will-change-transform',

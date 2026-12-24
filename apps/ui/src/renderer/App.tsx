@@ -42,7 +42,7 @@ import { BackgroundJobsButton } from './components/background-jobs-button';
 import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
 import {
   BottomTabBar,
-  useBottomTabBarShown,
+  useBottomTabBarPlace,
 } from './components/bottom-tab-bar';
 import { watchHardwareKeyboard } from './components/hardware-keyboard';
 import { LoadingState } from './components/load-state';
@@ -384,7 +384,7 @@ export function App(): React.JSX.Element {
    */
   const [updateEngaged, setUpdateEngaged] = useState(false);
   const narrowViewport = useNarrowViewport();
-  const tabBarShown = useBottomTabBarShown();
+  const tabBarPlace = useBottomTabBarPlace();
   useVisibleViewport();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
@@ -1947,8 +1947,9 @@ export function App(): React.JSX.Element {
                     {/* The phone's navigation on every page, a chat page included;
               it steps aside while the on-screen keyboard is up, so the
               composer sits on the keyboard. */}
-                    {tabBarShown ? (
+                    {tabBarPlace === 'gone' ? null : (
                       <BottomTabBar
+                        held={tabBarPlace === 'held'}
                         view={view}
                         counts={navCounts}
                         details={navDetails}
@@ -1970,7 +1971,7 @@ export function App(): React.JSX.Element {
                           setView(next);
                         }}
                       />
-                    ) : null}
+                    )}
                   </div>
                   <WhatsNewDialog
                     open={whatsNew.releases.length > 0}

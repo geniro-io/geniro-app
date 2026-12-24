@@ -35,36 +35,47 @@ const KEYBOARD_MIN_PX = 150;
 /** The longest a keyboard takes to slide in and resize the visible viewport. */
 export const KEYBOARD_RISE_MS = 1000;
 
+/** `over`: up, or on its way, with the window still whole; `cut`: the window gave it room. */
+type Keyboard = 'closed' | 'over' | 'cut';
+
 const readers = new Set<() => void>();
-let open = false;
+let keyboard: Keyboard = 'closed';
 let stopWatching: (() => void) | null = null;
 
-function publish(next: boolean): void {
-  if (next !== open) {
-    open = next;
+function publish(next: Keyboard): void {
+  if (next !== keyboard) {
+    keyboard = next;
     readers.forEach((reader) => reader());
   }
 }
 
-function watchKeyboard(): () => void {
-  const viewport = window.visualViewport;
+/** Judged against the tallest seen at this window width. */
+function lostKeyboardRoom(height: () => number): () => boolean {
   let tallest = { width: 0, height: 0 };
-  // Judged against the tallest seen at this window width, since a browser may
-  // shrink the whole window for its keyboard instead of covering a part of it.
-  const cutByKeyboard = (): boolean => {
-    if (viewport === null || viewport === undefined) {
-      return true;
-    }
+  return () => {
     const width = document.documentElement.clientWidth;
-    const height = viewport.height * viewport.scale;
+    const now = height();
     tallest = {
       width,
-      height:
-        width === tallest.width ? Math.max(tallest.height, height) : height,
+      height: width === tallest.width ? Math.max(tallest.height, now) : now,
     };
-    return tallest.height - height >= KEYBOARD_MIN_PX;
+    return tallest.height - now >= KEYBOARD_MIN_PX;
   };
+}
+
+function watchKeyboard(): () => void {
+  const viewport = window.visualViewport;
+  const cutByKeyboard =
+    viewport === null || viewport === undefined
+      ? (): boolean => true
+      : lostKeyboardRoom(() => viewport.height * viewport.scale);
+  // A browser may shrink the whole window for its keyboard instead of covering
+  // a part of it.
+  const windowShrunk = lostKeyboardRoom(
+    () => document.documentElement.clientHeight,
+  );
   let cut = cutByKeyboard();
+  let shrunk = windowShrunk();
   let focused = false;
   let rising: ReturnType<typeof setTimeout> | undefined;
   // A tap blurs the field on its mousedown; its mouseup and click land
@@ -92,8 +103,9 @@ function watchKeyboard(): () => void {
         watch.disconnect();
       }
     }
-    const next = field && (cut || rising !== undefined);
-    closeOwed = !next && press.held();
+    const up = field && (cut || rising !== undefined);
+    const next = !up ? 'closed' : shrunk ? 'cut' : 'over';
+    closeOwed = !up && press.held();
     if (!closeOwed) {
       publish(next);
     }
@@ -110,6 +122,7 @@ function watchKeyboard(): () => void {
     );
   const resized = (): void => {
     cut = cutByKeyboard();
+    shrunk = windowShrunk();
     read();
   };
   read();
@@ -134,7 +147,7 @@ function subscribe(reader: () => void): () => void {
     if (readers.size === 0) {
       stopWatching?.();
       stopWatching = null;
-      open = false;
+      keyboard = 'closed';
     }
   };
 }
@@ -151,7 +164,16 @@ const NEVER = (): (() => void) => () => {};
  * sends no focusout for a removed field.
  */
 export function useSoftKeyboardOpen(): boolean {
+  return useKeyboard(() => keyboard !== 'closed');
+}
+
+/** Whether the keyboard is up and the window itself has shrunk to make room for it. */
+export function useKeyboardCutsWindow(): boolean {
+  return useKeyboard(() => keyboard === 'cut');
+}
+
+function useKeyboard(read: () => boolean): boolean {
   const touch = useMediaQuery('(pointer: coarse)');
-  const up = useSyncExternalStore(touch ? subscribe : NEVER, () => open);
+  const up = useSyncExternalStore(touch ? subscribe : NEVER, read);
   return touch && up;
 }

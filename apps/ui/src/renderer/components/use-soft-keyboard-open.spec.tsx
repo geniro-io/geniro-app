@@ -7,6 +7,7 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import {
   KEYBOARD_RISE_MS,
   takesTyping,
+  useKeyboardCutsWindow,
   useSoftKeyboardOpen,
 } from './use-soft-keyboard-open';
 
@@ -301,6 +302,39 @@ describe('useSoftKeyboardOpen beside the visible viewport', () => {
     await resize(FULL - 84);
 
     expect(span.textContent).toBe('closed');
+  });
+
+  it('tells a window shrunk for the keyboard from a keyboard laid over a whole one', async () => {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const resize = stubViewport();
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(FULL);
+    function CutProbe(): React.JSX.Element {
+      return <span>{useKeyboardCutsWindow() ? 'cut' : 'whole'}</span>;
+    }
+    const probe = openRoot();
+    await act(async () => {
+      probe.root.render(<CutProbe />);
+    });
+    const span = probe.container.querySelector('span')!;
+    const textarea = document.createElement('textarea');
+    probe.container.appendChild(textarea);
+
+    await focus(textarea);
+    expect(span.textContent).toBe('whole');
+    await resize(CUT);
+    expect(span.textContent).toBe('whole');
+
+    windowHeight.mockReturnValue(CUT);
+    await resize(CUT - 1);
+    expect(span.textContent).toBe('cut');
+
+    windowHeight.mockReturnValue(FULL);
+    await resize(FULL);
+    expect(span.textContent).toBe('whole');
+    windowHeight.mockRestore();
   });
 
   it('judges a turned phone by its own height', async () => {

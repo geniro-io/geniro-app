@@ -15,16 +15,26 @@ import {
   forgetSheetSteps,
   pushViewOverPage,
 } from './use-phone-back-entry';
-import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import {
+  useKeyboardCutsWindow,
+  useSoftKeyboardOpen,
+} from './use-soft-keyboard-open';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([
   'more',
   ...MORE_ITEMS.map((item) => item.view),
 ]);
 
-/** Whether the phone's tab bar is drawn: it steps aside while the on-screen keyboard is up. */
+/** Whether the phone's tab bar is in sight: it steps aside while the on-screen keyboard is up. */
 export function useBottomTabBarShown(): boolean {
   return !useSoftKeyboardOpen();
+}
+
+/** `held` keeps the bar's height, out of sight, so a tapped field does not drop before the window shrinks. */
+export function useBottomTabBarPlace(): 'shown' | 'held' | 'gone' {
+  const shown = useBottomTabBarShown();
+  const cut = useKeyboardCutsWindow();
+  return shown ? 'shown' : cut ? 'gone' : 'held';
 }
 
 /**
@@ -57,19 +67,22 @@ export function phoneTabOf(view: AppView): AppView {
 /**
  * The phone's main navigation: five labelled tabs along the bottom edge —
  * Chats, Command, Tasks, Teams and More, which lists the rest. Drawn only
- * below `sm`, where the rail has no room, on every page; the shell leaves it
- * out only while the on-screen keyboard is up.
+ * below `sm`, where the rail has no room, on every page; the shell puts it
+ * out of sight while the on-screen keyboard is up.
  */
 export function BottomTabBar({
   view,
   onNavigate,
   className,
+  held = false,
   counts = {},
   details = {},
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
   className?: string;
+  /** Out of sight and out of reach, still taking its height. */
+  held?: boolean;
   /** What waits on the user, by destination; More sums the views it lists. */
   counts?: Partial<Record<AppView, number>>;
   /** What a count is made of, by destination; More joins those of the views it lists. */
@@ -129,8 +142,10 @@ export function BottomTabBar({
       <nav
         aria-label="Main"
         data-slot="bottom-tab-bar"
+        data-held={held ? '' : undefined}
         className={cn(
           'flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar sm:hidden',
+          held && 'invisible',
           className,
         )}>
         {PHONE_TABS.map((item) => {

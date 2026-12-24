@@ -25,6 +25,7 @@ import type { BlockStatus } from './block-shell';
 import { type GeniroKnowledgeTool, geniroKnowledgeToolOf } from './geniro-tool';
 import { formatClockTime } from './relative-time';
 import {
+  knowledgeHandleArg,
   recordOf,
   refusalReason,
   resultTextOf,
@@ -291,7 +292,7 @@ function readEntry(
   text: string | null,
   failed: boolean,
 ): KnowledgeToolEntry | null {
-  const handle = textArg(args, 'handle');
+  const handle = knowledgeHandleArg(args);
   if (handle === null) {
     return null;
   }

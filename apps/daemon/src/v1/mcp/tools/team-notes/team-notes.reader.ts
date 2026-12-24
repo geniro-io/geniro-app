@@ -4,6 +4,7 @@ import {
   applyArgSynonyms,
   type ArgSynonyms,
   clampCount,
+  countFromText,
   leadWithCall,
   readCounts,
 } from '../../../../utils/tool-arg-synonyms';
@@ -35,6 +36,11 @@ const TEAM_NOTES_CALL =
 
 const TeamNotesArgsSchema = z
   .object({
+    ids: z
+      .array(z.preprocess(countFromText, z.number().int().min(1)))
+      .min(1)
+      .max(TEAM_NOTES_MAX_LIMIT)
+      .optional(),
     // One kind is read as a list of one: a model often sends the bare string.
     kind: z.union([TeamNoteKindSchema, z.array(TeamNoteKindSchema)]).optional(),
     author: z.string().trim().min(1).optional(),
@@ -56,6 +62,7 @@ export function readTeamNotes(
     return { error: leadWithCall(TEAM_NOTES_CALL, read.error) };
   }
   const {
+    ids = [],
     kind,
     author,
     subject,
@@ -84,9 +91,11 @@ export function readTeamNotes(
     query: query ?? null,
     since: since ?? null,
     before: before ?? null,
-    limit: limit ?? TEAM_NOTES_DEFAULT_LIMIT,
+    limit: limit ?? Math.max(TEAM_NOTES_DEFAULT_LIMIT, ids.length),
     includeSuperseded: includeSuperseded ?? false,
+    ids,
     unreadOnly:
+      ids.length === 0 &&
       kind === undefined &&
       author === undefined &&
       subject === undefined &&
@@ -135,6 +144,7 @@ function nextPageCall(
   nextBefore: number | null,
 ): string {
   const given = [
+    query.ids.length === 0 ? null : `ids: ${JSON.stringify(query.ids)}`,
     query.since === null ? null : `since: ${query.since}`,
     query.kinds.length === 0 ? null : `kind: ${JSON.stringify(query.kinds)}`,
     query.author === null ? null : `author: ${JSON.stringify(query.author)}`,

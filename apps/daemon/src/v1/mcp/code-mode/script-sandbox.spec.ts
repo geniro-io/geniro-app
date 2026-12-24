@@ -492,6 +492,66 @@ describe('ScriptSandbox', () => {
     expect(unknown).toContain('not offered');
   });
 
+  it('answers describe as a promise, as every other function does', async () => {
+    const { outcome } = run(
+      "const read = geniro.describe('echo'); return [await read, await read.catch(() => 'caught'), await read.then((text) => typeof text), (await Promise.all([read]))[0], await geniro.describe('nope').catch(() => 'caught')];",
+    );
+    const result = await outcome;
+    expect(result).toMatchObject({ ok: true });
+    const [text, afterCatch, typeAwaited, fromAll, unknown] = (
+      result as { value: unknown[] }
+    ).value;
+    expect(text).toBe('geniro.echo(input)');
+    expect(afterCatch).toBe('geniro.echo(input)');
+    expect(typeAwaited).toBe('string');
+    expect(fromAll).toBe('geniro.echo(input)');
+    expect(unknown).toContain('not offered');
+  });
+
+  it('still reads as its text in a script that does not await it', async () => {
+    const { outcome, logs } = run(
+      `const d = geniro.describe('echo');
+      console.log(d);
+      return {
+        joined: 'see ' + d,
+        templated: \`\${d}\`,
+        length: d.length,
+        has: d.includes('echo'),
+        parts: d.split('.'),
+        first: d.slice(0, 6),
+        letters: [...d].length,
+        initial: d[0].toUpperCase(),
+        last: d[d.length - 1],
+        keys: Object.keys(d).slice(0, 2),
+        json: JSON.stringify({ d }),
+        nested: { d },
+        listed: [d],
+        returned: d,
+      };`,
+    );
+
+    expect(await outcome).toEqual({
+      ok: true,
+      value: {
+        joined: 'see geniro.echo(input)',
+        templated: 'geniro.echo(input)',
+        length: 18,
+        has: true,
+        parts: ['geniro', 'echo(input)'],
+        first: 'geniro',
+        letters: 18,
+        initial: 'G',
+        last: ')',
+        keys: ['0', '1'],
+        json: '{"d":"geniro.echo(input)"}',
+        nested: { d: 'geniro.echo(input)' },
+        listed: ['geniro.echo(input)'],
+        returned: 'geniro.echo(input)',
+      },
+    });
+    expect(logs).toEqual(['log: geniro.echo(input)']);
+  });
+
   it('reports each describe to the parent, in the order the script reads them', async () => {
     const { outcome, described } = run(
       "geniro.describe('echo'); geniro.describe('nope'); return geniro.describe('echo').length;",

@@ -117,3 +117,15 @@ export function textArg(
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed;
 }
+
+/** The document a `knowledge_read` named, under any of the names the daemon takes for its handle. */
+export function knowledgeHandleArg(
+  args: Record<string, unknown>,
+): string | null {
+  return (
+    textArg(args, 'handle') ??
+    textArg(args, 'name') ??
+    textArg(args, 'id') ??
+    textArg(args, 'slug')
+  );
+}

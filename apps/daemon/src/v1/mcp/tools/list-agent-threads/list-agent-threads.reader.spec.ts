@@ -7,10 +7,23 @@ describe('validateListAgentThreadsArgs', () => {
     expect(validateListAgentThreadsArgs({})).toBeNull();
   });
 
-  it('refuses any argument rather than ignoring it', () => {
-    expect(validateListAgentThreadsArgs({ agent: 'qa' })).toMatchObject({
+  it('refuses an argument it does not read rather than ignoring it', () => {
+    expect(validateListAgentThreadsArgs({ thread: 'call-1' })).toMatchObject({
       status: 'error',
-      error: expect.stringContaining("unknown argument(s) 'agent'"),
+      error: expect.stringContaining("unknown argument(s) 'thread'"),
+    });
+  });
+});
+
+describe('validateListAgentThreadsArgs, an agent to narrow by', () => {
+  it('accepts agent', () => {
+    expect(validateListAgentThreadsArgs({ agent: 'qa' })).toBeNull();
+  });
+
+  it('still refuses anything else', () => {
+    expect(validateListAgentThreadsArgs({ member: 'qa' })).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining("unknown argument(s) 'member'"),
     });
   });
 });

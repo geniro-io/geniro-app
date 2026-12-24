@@ -239,7 +239,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
   async function pullRequest(
     runId: string,
     acceptance: 'accepted' | 'changes_requested',
-    reviewRounds: number,
+    reviewRounds: number | null,
     questionsAsked = 0,
   ): Promise<void> {
     await activityDao.upsertRunOutcome({
@@ -288,6 +288,32 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
       risk: 'low',
     };
   }
+
+  it('averages review rounds over the pull requests that have a number, never counting a missing one as zero', async () => {
+    await teamRun('run-a', V1, '2026-10-02T10:00:00.000Z', []);
+    await teamRun('run-bb', V1, '2026-10-03T10:00:00.000Z', []);
+    await teamRun('run-ccc', V2, '2026-10-11T10:00:00.000Z', []);
+    await pullRequest('run-a', 'accepted', null);
+    await pullRequest('run-bb', 'accepted', 2);
+    await pullRequest('run-ccc', 'accepted', null);
+
+    const history = await service.read('dev-team', {
+      analysedRunIds: [],
+      readerRunId: 'analysis-new',
+    });
+
+    const [second, first] = history.versions;
+    expect(first!.figures.pullRequests).toMatchObject({
+      total: 2,
+      accepted: 2,
+      avgReviewRounds: 2,
+    });
+    expect(second!.figures.pullRequests).toMatchObject({
+      total: 1,
+      accepted: 1,
+      avgReviewRounds: null,
+    });
+  });
 
   it('lists every run of the team outside the sample newest first, however many, with what each cost', async () => {
     const at = new Date('2026-11-01T00:00:00.000Z');

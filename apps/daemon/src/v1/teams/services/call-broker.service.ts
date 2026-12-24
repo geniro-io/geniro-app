@@ -2304,6 +2304,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     /** WHO is asking — a caller key, as `callAgent` takes one. */
     caller: string,
+    /** One callee to narrow to, by id or name. */
+    agent?: string,
   ): CallEnvelope {
     const state = this.runs.get(runId);
     if (!state) {
@@ -2342,7 +2344,37 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         entry(call.conversationId, call.calleeId).running.push(callId);
       }
     }
+    // A member this caller talked to stays nameable after it leaves the team.
+    const callees = state.capability.calleesOf.get(callerNodeOf(caller)) ?? [];
+    const talkedTo = new Set(
+      [...byConversation.values()].map((found) => found.calleeId),
+    );
+    const gone = (state.capability.members ?? []).filter(
+      (member) =>
+        member.id !== callerNodeOf(caller) &&
+        !callees.some((callee) => callee.id === member.id),
+    );
+    const left = gone.filter((member) => talkedTo.has(member.id));
+    const nameable = [...callees, ...left];
+    // An exact id, of a member here or gone, beats any display name.
+    const named =
+      agent === undefined
+        ? null
+        : (gone.find((member) => member.id === agent.trim()) ??
+          resolveCallee(callees, agent) ??
+          resolveCallee(left, agent));
+    const only = named !== null && nameable.includes(named) ? named : null;
+    if (agent !== undefined && only === null) {
+      const names = nameable
+        .map((member) => `${member.name} (${member.id})`)
+        .join(', ');
+      return {
+        status: 'error',
+        error: `UNKNOWN_AGENT: '${agent}' names no member you can call or have a conversation with — name one of: ${names || 'none'}; or call list_agent_threads() for every conversation`,
+      };
+    }
     const threads = [...byConversation.values()]
+      .filter((found) => only === null || found.calleeId === only.id)
       .map((found) => {
         const settled = [...found.settled].sort(byCallNumber);
         const running = [...found.running].sort(byCallNumber);

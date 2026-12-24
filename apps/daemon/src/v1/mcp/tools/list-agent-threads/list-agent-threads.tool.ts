@@ -27,7 +27,11 @@ export class ListAgentThreadsTool extends CallMcpTool {
   ): Promise<CallEnvelope> {
     return (
       validateListAgentThreadsArgs(args) ??
-      this.calls.listThreads(context.runId, context.caller)
+      this.calls.listThreads(
+        context.runId,
+        context.caller,
+        typeof args.agent === 'string' ? args.agent : undefined,
+      )
     );
   }
 }

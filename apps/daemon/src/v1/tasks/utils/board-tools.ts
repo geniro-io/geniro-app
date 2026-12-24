@@ -372,6 +372,11 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
           description:
             'With `agentKind`: list the effort levels of THIS model, which can differ per model. Omit for the CLI’s general list.',
         },
+        project: {
+          type: 'string',
+          description:
+            'Accepted and does not narrow the answer: these values belong to this machine, and each label names the projects whose cards carry it.',
+        },
       },
       additionalProperties: false,
     },

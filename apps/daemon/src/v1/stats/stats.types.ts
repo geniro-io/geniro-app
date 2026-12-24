@@ -253,7 +253,8 @@ export interface RunOutcomeLedgerRow {
   prNumber: number;
   prUrl: string;
   draft: boolean;
-  reviewRounds: number;
+  /** Null where it was not measured. */
+  reviewRounds: number | null;
   acceptance: RunOutcomeAcceptance;
   /** Questions put to the user on the run before this outcome. */
   questionsAsked: number;

@@ -503,3 +503,12 @@ describe('summarizeCall — the file edits a code-mode script makes', () => {
     });
   });
 });
+
+describe('a script call of knowledge_read under another name for the handle', () => {
+  it('names the document', () => {
+    expect(
+      summarizeCall(call('knowledge_read', { slug: 'release-checklist' }))
+        .phrase,
+    ).toBe('Read knowledge: release-checklist');
+  });
+});

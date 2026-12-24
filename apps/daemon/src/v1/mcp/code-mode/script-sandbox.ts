@@ -161,6 +161,24 @@ const PROMISE_WATCH_SOURCE = `(() => {
 })()`;
 
 /**
+ * What a `describe` answers: its text as a `String` object that is also
+ * thenable, so it is awaited and caught like every other function's promise and
+ * still reads, by index too, in a script that left out `await`. Evaluated
+ * before `Promise` is wrapped.
+ */
+const DESCRIBED_ANSWER_SOURCE = `(() => {
+  const Resolved = Promise;
+  return (text) => {
+    const settled = Resolved.resolve(text);
+    const answer = new String(text);
+    for (const name of ['then', 'catch', 'finally']) {
+      Object.defineProperty(answer, name, { value: settled[name].bind(settled) });
+    }
+    return answer;
+  };
+})()`;
+
+/**
  * The worker's own source, run with `eval` like `vacuum-database.ts`'s: it
  * loads QuickJS, then waits for ONE script. Each script gets a fresh worker,
  * so nothing a script leaves behind — an unsettled promise, a leaked handle, a
@@ -308,6 +326,10 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     return handle;
   };
 
+  const describedAnswer = vm.unwrapResult(
+    vm.evalCode(${JSON.stringify(DESCRIBED_ANSWER_SOURCE)}, 'described.js'),
+  );
+
   const consoleObject = vm.newObject();
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const fn = vm.newFunction(level, (...args) => {
@@ -355,7 +377,10 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
       const text = Object.prototype.hasOwnProperty.call(describes, name)
         ? describes[name]
         : ns + '.' + name + ' is not offered to this agent' + absent + '. Offered: ' + functions.join(', ');
-      return vm.newString(text);
+      const handle = vm.newString(text);
+      const answer = vm.callFunction(describedAnswer, vm.undefined, handle);
+      handle.dispose();
+      return vm.unwrapResult(answer);
     });
     if (!functions.includes('describe')) {
       vm.setProp(target, 'describe', describe);

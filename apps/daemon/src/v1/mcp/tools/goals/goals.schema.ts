@@ -13,6 +13,8 @@ import {
 
 export function goalsIndexHint(): McpToolIndexHint {
   return {
+    // Generated, the line would drop `source`, which has a default.
+    input: '{action, goals?: [{text, source}]}',
     note: `close each goal with goals({action:"complete",id,status,evidence}): status ${goalClosingStatusesText()}, evidence non-empty; ${GOAL_MEND_RULE}`,
   };
 }

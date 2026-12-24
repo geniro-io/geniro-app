@@ -31,11 +31,11 @@ export function recordOutcomeInstructions(): string {
     'closed (see goals), so record it when the goals do not tell the whole story. ' +
     'While a monitor runs the thread does not show `needs_you`, so raise that request with `notify_user` ' +
     'too, where it is offered. ' +
-    'A pull request outcome: `pr_number`, `pr_url`, `draft`, `review_rounds` and `acceptance`, ' +
+    'A pull request outcome: `pr_number`, `pr_url`, `draft` and `acceptance`, plus `review_rounds` when you know it, ' +
     'only when something changed: the draft state, the review rounds or the acceptance. A call ' +
     'repeating the newest outcome of that pull request writes nothing and answers "Unchanged". One ' +
     'call per pull request; a later call for the same pull request replaces its earlier outcome, so ' +
-    'send every field each time. `review_rounds` counts the ' +
+    'send every field each time; a `review_rounds` left out keeps the number sent before, or is recorded as not measured. `review_rounds` counts the ' +
     "reviews of the pull request run after it was built; `acceptance` is the user's verdict: " +
     '`accepted`, `changes_requested`, `not_yet`, or `not_needed` when the pull request needs no ' +
     'acceptance. Give `summary` a sentence or three a person can read on the outcome — what the ' +

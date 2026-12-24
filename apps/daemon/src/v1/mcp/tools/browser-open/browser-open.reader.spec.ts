@@ -54,3 +54,37 @@ describe('readBrowserOpen', () => {
     expect(readBrowserOpen(args)).toMatchObject({ ok: false });
   });
 });
+
+describe('readBrowserOpen, a label beside no ownCookies', () => {
+  const url = 'https://docs.acme.dev';
+
+  it('reads label as the tab name', () => {
+    expect(readBrowserOpen({ url, label: 'API docs' })).toEqual({
+      ok: true,
+      query: { kind: 'open', url, name: 'API docs' },
+    });
+  });
+
+  it('refuses a name and a label that disagree', () => {
+    expect(readBrowserOpen({ url, name: 'Docs', label: 'Admin' })).toEqual({
+      ok: false,
+      error: expect.stringContaining('send name once'),
+    });
+  });
+
+  it('says where a label goes when ownCookies are given', () => {
+    expect(
+      readBrowserOpen({
+        url,
+        label: 'admin',
+        ownCookies: {
+          label: 'admin',
+          cookies: [{ name: 'sid', value: 'v', domain: 'docs.acme.dev' }],
+        },
+      }),
+    ).toEqual({
+      ok: false,
+      error: expect.stringContaining('label goes inside ownCookies'),
+    });
+  });
+});

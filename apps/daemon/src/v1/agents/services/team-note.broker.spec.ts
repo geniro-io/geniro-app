@@ -145,6 +145,7 @@ const QUERY: TeamNotesQuery = {
   limit: 50,
   includeSuperseded: false,
   unreadOnly: false,
+  ids: [],
 };
 
 const UNREAD: TeamNotesQuery = { ...QUERY, unreadOnly: true };
@@ -195,6 +196,32 @@ describe('TeamNoteBroker', () => {
 
     const other = read(await broker.read('run-b', 'manager', 'manager', QUERY));
     expect(other.notes).toEqual([]);
+  });
+
+  it("reads the notes asked for by number, replaced ones included, and no other run's", async () => {
+    const { broker, items } = setUp();
+    register(broker, items, 'run-a', ['manager', 'engineer']);
+    const note = async (text: string, supersedes?: number) =>
+      written(
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'decision',
+          text,
+          ...(supersedes === undefined ? {} : { supersedes }),
+        }),
+      ).seq;
+    const old = await note('use REST');
+    await note('use gRPC', old);
+    const last = await note('ship it');
+
+    const seen = read(
+      await broker.read('run-a', 'manager', 'manager', {
+        ...QUERY,
+        ids: [old, last, 999],
+      }),
+    );
+
+    expect(seen.notes.map((entry) => entry.seq)).toEqual([last, old]);
+    expect(seen.hidden).toEqual({ replaced: 0, settled: 0 });
   });
 
   it('is not offered, and answers unavailable, for a member with no sink', async () => {

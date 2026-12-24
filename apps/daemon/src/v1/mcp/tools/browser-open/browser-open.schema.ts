@@ -1,7 +1,14 @@
+import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
 import { toolInputSchema } from '../tool-args';
-import { BrowserOpenArgsSchema } from './browser-open.reader';
+import {
+  BROWSER_OPEN_SYNONYMS,
+  BrowserOpenArgsSchema,
+} from './browser-open.reader';
 
 /** `browser_open`'s arguments — generated from the schema they are parsed with. */
 export function browserOpenSchema(): Record<string, unknown> {
-  return toolInputSchema(BrowserOpenArgsSchema);
+  return withSynonymProperties(
+    toolInputSchema(BrowserOpenArgsSchema),
+    BROWSER_OPEN_SYNONYMS,
+  );
 }

@@ -76,8 +76,8 @@ export function executeInstructions(
   ];
   const describe =
     describers.length === 1
-      ? '`geniro.describe(name)` gives full input and rules'
-      : `\`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
+      ? '`await geniro.describe(name)` gives full input and rules'
+      : `an awaited \`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
   const marking = answerMarking(lane);
   return [
     `Run a script against Geniro's API.${marking} Functions and the keys they need. ${GENIRO_PREFIX_RULE} (${describe}):`,

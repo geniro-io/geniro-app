@@ -116,6 +116,8 @@ interface Deferred {
 
 function harness(options?: {
   calleesOf?: Map<string, TeamMember[]>;
+  /** Every member the run's team has held; default: none told. */
+  members?: TeamMember[];
   cancelled?: boolean;
   /** 'defer' keeps every launch pending until resolved by the test. */
   launch?: 'instant' | 'defer' | 'throw';
@@ -207,6 +209,7 @@ function harness(options?: {
   const mode = options?.launch ?? 'instant';
   const capability: RunCallCapability = {
     calleesOf: options?.calleesOf ?? new Map([['orch', [HELPER, WRITER]]]),
+    ...(options?.members === undefined ? {} : { members: options.members }),
     ...(options?.cwd !== undefined ? { cwd: options.cwd } : {}),
     launchCalleeTurn: (
       callee,
@@ -9336,6 +9339,85 @@ describe('CallBroker — prompt-cache-aware continuations', () => {
     expect(listed(broker, 'other')).toEqual([]);
   });
 
+  it('narrows the list to the one member named, leaving the other’s conversations out', async () => {
+    const { broker } = harness({
+      calleesOf: new Map([['orch', [HELPER, WRITER]]]),
+      instantOutcome: warmLarge,
+    });
+    for (const agent of ['helper', 'writer']) {
+      await broker.callAgent('run-1', 'orch', {
+        title: 'why',
+        agent,
+        message: 'm',
+      });
+    }
+    const agentsListed = (agent?: string) =>
+      (
+        broker.listThreads('run-1', 'orch', agent) as {
+          result: { threads: { agent: string }[] };
+        }
+      ).result.threads.map((thread) => thread.agent);
+
+    expect(agentsListed()).toEqual(['helper', 'writer']);
+    expect(agentsListed('writer')).toEqual(['writer']);
+    expect(agentsListed('Helper')).toEqual(['helper']);
+  });
+
+  it('finds the conversation of a member that left the team, by its name and by its id', async () => {
+    const calleesOf = new Map([['orch', [HELPER, WRITER]]]);
+    const { broker } = harness({
+      calleesOf,
+      members: [HELPER, WRITER],
+      instantOutcome: warmLarge,
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    calleesOf.set('orch', [WRITER]);
+
+    for (const agent of ['Helper', 'helper']) {
+      expect(broker.listThreads('run-1', 'orch', agent)).toMatchObject({
+        status: 'ok',
+        result: { threads: [{ agent: 'helper', thread: 'call-1' }] },
+      });
+    }
+    expect(broker.listThreads('run-1', 'orch', 'nobody')).toEqual({
+      status: 'error',
+      error:
+        "UNKNOWN_AGENT: 'nobody' names no member you can call or have a conversation with — name one of: writer (writer), Helper (helper); or call list_agent_threads() for every conversation",
+    });
+  });
+
+  it('takes an exact id, of a member here or gone, over another member’s display name', async () => {
+    const namedHelper = member('writer', { name: 'helper' });
+    const namedGhost = member('reviewer', { name: 'ghost' });
+    const calleesOf = new Map([['orch', [HELPER, namedHelper, namedGhost]]]);
+    const { broker } = harness({
+      calleesOf,
+      members: [HELPER, namedHelper, namedGhost, member('ghost')],
+      instantOutcome: warmLarge,
+    });
+    for (const agent of ['helper', 'writer', 'reviewer']) {
+      await broker.callAgent('run-1', 'orch', {
+        title: 'why',
+        agent,
+        message: 'm',
+      });
+    }
+    calleesOf.set('orch', [namedHelper, namedGhost]);
+
+    expect(broker.listThreads('run-1', 'orch', 'helper')).toMatchObject({
+      status: 'ok',
+      result: { threads: [{ agent: 'helper', thread: 'call-1' }] },
+    });
+    // Gone and never called: it has no conversation, and no namesake's is its.
+    expect(errorOf(broker.listThreads('run-1', 'orch', 'ghost'))).toContain(
+      'name one of: helper (writer), ghost (reviewer), Helper (helper)',
+    );
+  });
+
   it('refuses to continue a cold, over-half-full conversation, and lists it as refused', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);
@@ -11046,6 +11128,13 @@ describe('CallBroker — a later report of a settled call', () => {
         }
       ).result.threads[0];
     expect(listed()).toMatchObject({ status: 'idle' });
+    expect(broker.listThreads('run-1', 'orch', 'Helper')).toMatchObject({
+      result: { threads: [{ agent: 'helper' }] },
+    });
+    expect(broker.listThreads('run-1', 'orch', 'nobody')).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining('call list_agent_threads()'),
+    });
     expect(
       await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
     ).toEqual(alreadyCollected('call-1'));

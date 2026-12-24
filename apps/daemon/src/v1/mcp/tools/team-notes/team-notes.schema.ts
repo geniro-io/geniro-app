@@ -13,6 +13,14 @@ export function teamNotesSchema(): Record<string, unknown> {
     {
       type: 'object',
       properties: {
+        ids: {
+          type: 'array',
+          items: { type: 'integer', minimum: 1 },
+          minItems: 1,
+          maxItems: TEAM_NOTES_MAX_LIMIT,
+          description:
+            'The notes with these note numbers, replaced ones included.',
+        },
         kind: {
           type: 'array',
           items: { type: 'string', enum: [...TeamNoteKindSchema.options] },

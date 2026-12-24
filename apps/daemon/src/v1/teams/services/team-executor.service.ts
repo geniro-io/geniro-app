@@ -13213,6 +13213,7 @@ export class TeamExecutorService
         runId,
         {
           calleesOf,
+          members: nodes,
           get cwd() {
             return cwd;
           },

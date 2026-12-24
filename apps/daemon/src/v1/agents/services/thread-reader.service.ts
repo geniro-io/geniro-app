@@ -429,7 +429,7 @@ function pullRequestEntries(
         {
           pullRequest: key,
           acceptance: newest.acceptance,
-          reviewRounds: newest.reviewRounds,
+          reviewRounds: newest.reviewRounds ?? 'not measured',
           draft: newest.draft,
           changesRequestedRounds: pullRequest.changesRequestedRounds,
           msToAccepted: pullRequest.msToAccepted,

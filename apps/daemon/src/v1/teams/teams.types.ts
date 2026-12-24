@@ -3154,6 +3154,8 @@ export interface ResetWakeHooks {
 export interface RunCallCapability {
   /** Callees each caller may invoke: caller member id → every other member. */
   readonly calleesOf: ReadonlyMap<string, readonly TeamMember[]>;
+  /** Every member the run's team has held, ones removed from it included. */
+  readonly members?: readonly TeamMember[];
   /**
    * The run's folder, whose account pin decides which account a pool member
    * runs on (`PoolCooldowns`). Absent: no folder, so nothing is pinned.

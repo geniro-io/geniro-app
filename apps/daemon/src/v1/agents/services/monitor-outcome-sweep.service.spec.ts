@@ -76,7 +76,12 @@ const row = (
 
 const monitorCall = (
   seq: number,
-  input: { command: string; description?: string; timeout_ms?: number },
+  input: {
+    command: string;
+    description?: string;
+    timeout_ms?: number;
+    timeoutMs?: number;
+  },
   memberId = 'agent',
 ): Pick<Item, 'memberId' | 'seq' | 'payload'> => ({
   memberId,
@@ -458,6 +463,18 @@ describe('MonitorOutcomeSweep after an update or a restart', () => {
       expect(h.holdInterrupted).not.toHaveBeenCalled();
     },
   );
+
+  it('counts the time left of a monitor whose timeout was sent as timeoutMs', async () => {
+    const h = harness(
+      { teamId: 'wf', archivedAt: null, status: 'completed' },
+      [row(3, 'm1', 'start')],
+      [monitorCall(2, { command: 'npm run watch', timeoutMs: 1_200_000 })],
+    );
+    await h.sweep.sweep('self-update', ['run-1']);
+    expect(recordWritten(h)).toMatchObject({
+      monitors: [expect.objectContaining({ id: 'm1', remainingMs: 960_000 })],
+    });
+  });
 
   it('writes a monitors-only record for a team run whose turn already ended', async () => {
     const h = harness(

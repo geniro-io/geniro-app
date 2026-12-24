@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { leadWithCall } from '../../../../utils/tool-arg-synonyms';
+import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+  leadWithCall,
+} from '../../../../utils/tool-arg-synonyms';
 import { HOST_KNOWLEDGE_SEARCH_TOOL } from '../../../agents/chat.types';
 import { PAGE_BYTES } from '../../../agents/services/thread-reader.service';
 import type {
@@ -71,10 +75,21 @@ export const KnowledgeReadArgsSchema = z
   .strict();
 export type KnowledgeReadArgs = z.infer<typeof KnowledgeReadArgsSchema>;
 
+export const KNOWLEDGE_READ_SYNONYMS: ArgSynonyms = {
+  name: 'handle',
+  id: 'handle',
+  slug: 'handle',
+};
+
 export function readKnowledgeReadArgs(
   args: Record<string, unknown>,
 ): ToolArgs<KnowledgeReadArgs> {
-  const read = readToolArgs(KnowledgeReadArgsSchema, args);
+  const renamed = applyArgSynonyms(args, KNOWLEDGE_READ_SYNONYMS, {
+    showValues: true,
+  });
+  const read = renamed.ok
+    ? readToolArgs(KnowledgeReadArgsSchema, renamed.args)
+    : renamed;
   if (read.ok && read.query.archived === true && read.query.history !== true) {
     return {
       ok: false,

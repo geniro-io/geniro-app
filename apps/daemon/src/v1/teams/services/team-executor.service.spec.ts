@@ -10624,6 +10624,7 @@ describe('TeamExecutorService — agent calls', () => {
       limit: 50,
       includeSuperseded: false,
       unreadOnly: false,
+      ids: [],
     });
     expect(read).toMatchObject({
       status: 'read',
@@ -10648,6 +10649,7 @@ describe('TeamExecutorService — agent calls', () => {
       limit: 50,
       includeSuperseded: false,
       unreadOnly: true,
+      ids: [],
     };
     const COMPACTED = {
       type: 'context_compacted',
@@ -10853,6 +10855,7 @@ describe('TeamExecutorService — agent calls', () => {
       limit: 50,
       includeSuperseded: false,
       unreadOnly: true,
+      ids: [],
     };
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
@@ -27090,6 +27093,60 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     ]);
     expect(listing.result.threads[0]).not.toHaveProperty('context');
     completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('still lists the conversation of a member removed from the run’s team, by its name', async () => {
+    const { service, claude, callBroker, runDao } = setup();
+    const roster = (ids: string[]) =>
+      teamOf(
+        ids.map((id) =>
+          member(id, {
+            name: id[0]!.toUpperCase() + id.slice(1),
+            instructions: 'You work.',
+          }),
+        ),
+        { name: 'calls' },
+      );
+    const run = await service.startRun({
+      slug: 'calls',
+      team: roster(['orch', 'helper', 'writer']),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const envelope = callBroker.callAgent(run.id, 'orch', {
+      title: 'work',
+      agent: 'Helper',
+      message: 'summarize',
+    });
+    await drain();
+    claude.starts[1]!.emit({ type: 'session', sessionId: 'sess-helper' });
+    completeTurn(claude.starts[1]!, 'summary text');
+    await drain();
+    await envelope;
+
+    await service.changeRunTeam(
+      run.id,
+      roster(['orch', 'helper', 'writer']),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      ['helper'],
+    );
+
+    const listed = () => callBroker.listThreads(run.id, 'orch', 'Helper');
+    const found = {
+      status: 'ok',
+      result: { threads: [{ agent: 'helper', thread: 'call-1' }] },
+    };
+    expect(listed()).toMatchObject(found);
+
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await service.sendMessage(run.id, 'go on');
+    await drain();
+
+    expect(listed()).toMatchObject(found);
+    completeTurn(claude.starts.at(-1)!, 'done');
     await drain();
   });
 

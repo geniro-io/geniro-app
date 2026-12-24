@@ -323,7 +323,6 @@ export class UsageActivityDao extends BaseDao<UsageActivity> {
         row.prNumber === null ||
         row.prUrl === null ||
         row.outcomeDraft === null ||
-        row.outcomeReviewRounds === null ||
         row.outcomeAcceptance === null ||
         row.outcomeQuestionsAsked === null
       ) {

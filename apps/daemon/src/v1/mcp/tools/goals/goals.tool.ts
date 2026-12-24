@@ -85,7 +85,11 @@ export class GoalsTool extends BaseMcpTool {
         return this.text(goalsLeadOnlyText(), true);
       }
       const outcome = await this.write(runId, actor, call);
-      const reply = goalsResultText(call.action, outcome);
+      const reply = goalsResultText(
+        call.action,
+        outcome,
+        'unsourced' in call ? call.unsourced : [],
+      );
       return this.answerTo(outcome, reply.text, reply.isError);
     } catch (error) {
       this.logger.error(

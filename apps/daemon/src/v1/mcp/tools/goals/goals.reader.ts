@@ -75,7 +75,12 @@ export const GoalsArgsSchema = z
     action: z.enum(GOAL_ACTIONS),
     goals: z
       .array(
-        z.object({ text: GoalTextSchema, source: GoalSourceSchema }).strict(),
+        z
+          .object({
+            text: GoalTextSchema,
+            source: GoalSourceSchema.default('agent'),
+          })
+          .strict(),
       )
       .min(1)
       .max(GOALS_PER_RUN)
@@ -100,7 +105,7 @@ export const GoalsArgsSchema = z
 
 export type GoalsCall =
   | { action: 'list' }
-  | { action: 'set' | 'add'; goals: GoalDraft[] }
+  | { action: 'set' | 'add'; goals: GoalDraft[]; unsourced?: string[] }
   | { action: 'update'; id: string; text: string }
   | { action: 'remove' | 'reopen'; id: string }
   | {
@@ -130,14 +135,27 @@ function withGoalSynonyms(
     const renamed = applyArgSynonyms(
       goal as Record<string, unknown>,
       GOAL_SYNONYMS,
-      { canonicalWins: true },
     );
     if (!renamed.ok) {
       return renamed;
     }
-    goals.push(renamed.args);
+    const { source, ...rest } = renamed.args;
+    goals.push(source === null ? rest : renamed.args);
   }
   return { ok: true, args: { ...ending.args, goals } };
+}
+
+/** The texts of the goals a write sent with no source, which is read as the agent's. */
+function unsourcedTexts(sent: unknown): string[] {
+  return (Array.isArray(sent) ? (sent as unknown[]) : []).flatMap((goal) =>
+    typeof goal === 'object' &&
+    goal !== null &&
+    !('source' in goal) &&
+    'text' in goal &&
+    typeof goal.text === 'string'
+      ? [goal.text.trim()]
+      : [],
+  );
 }
 
 /** The call, or what is wrong with it. Never throws. */
@@ -159,10 +177,15 @@ export function readGoals(
     case 'list':
       return { action };
     case 'set':
-    case 'add':
-      return goals === undefined
-        ? { error: `${action} needs "goals": [{ text, source }]` }
-        : { action, goals };
+    case 'add': {
+      if (goals === undefined) {
+        return { error: `${action} needs "goals": [{ text, source }]` };
+      }
+      const unsourced = unsourcedTexts(renamed.args.goals);
+      return unsourced.length === 0
+        ? { action, goals }
+        : { action, goals, unsourced };
+    }
     case 'update':
       return id === undefined || text === undefined
         ? { error: 'update needs "id" and the new "text"' }
@@ -211,10 +234,24 @@ export function goalsLeadOnlyText(): string {
   return "Not changed: only the lead of this team run writes its goals, in its own conversation — `list` still reads them. Keep your own checklist in your CLI's task list, and tell whoever called you what a goal needs.";
 }
 
+/** Which written goals came with no source, and how to say one is the user's. */
+function unsourcedLine(
+  changed: readonly RunGoal[],
+  unsourced: readonly string[],
+): string {
+  const ids = changed
+    .filter((goal) => unsourced.includes(goal.text))
+    .map((goal) => goal.id);
+  return ids.length === 0
+    ? ''
+    : `\nNo source was sent for ${ids.join(', ')}, so ${ids.length === 1 ? 'it is' : 'they are'} recorded as agent — a goal the user asked for in so many words is source "user".`;
+}
+
 /** The receipt for a write. */
 export function goalsResultText(
   action: GoalsCall['action'],
   outcome: GoalsWriteOutcome,
+  unsourced: readonly string[] = [],
 ): { text: string; isError: boolean } {
   if (outcome.status === 'refused') {
     return {
@@ -236,5 +273,8 @@ export function goalsResultText(
         : action === 'reopen'
           ? `Reopened ${outcome.changed.map((goal) => goal.id).join(', ')}.`
           : `Saved ${outcome.changed.map((goal) => goal.id).join(', ')}.`;
-  return { text: `${head}\n${goalsListText(outcome.goals)}`, isError: false };
+  return {
+    text: `${head}${unsourcedLine(outcome.changed, unsourced)}\n${goalsListText(outcome.goals)}`,
+    isError: false,
+  };
 }

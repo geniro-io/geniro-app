@@ -256,7 +256,7 @@ export function AlertStrip({
           <ErrorBanner
             message={error}
             size="sm"
-            className="rounded-none pr-[10px] pl-[14px]"
+            className="rounded-none pr-[12px] pl-[14px]"
             onDismiss={onDismissError}
           />
         )}

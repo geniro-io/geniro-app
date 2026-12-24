@@ -490,7 +490,7 @@ export function AttentionGallery({
         {error === null || cards.length === 0 ? null : (
           <ErrorBanner
             message={error}
-            className="mx-5"
+            className="mx-5 mt-[14px] shrink-0"
             action={
               onRetry === undefined ? null : (
                 <Button

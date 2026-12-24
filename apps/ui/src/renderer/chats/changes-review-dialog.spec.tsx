@@ -320,6 +320,7 @@ function stubViewport(narrow: boolean): void {
 
 afterEach(async () => {
   await unmount();
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
   localStorage.clear();
   if (originalMatchMedia === undefined) {
     Reflect.deleteProperty(window, 'matchMedia');
@@ -333,8 +334,15 @@ const listCommits =
 const getPullRequestCommits =
   vi.fn<(refs: readonly PullRequestRef[]) => Promise<PullRequestCommits[]>>();
 
+/** What was brought into view, by its text. */
+const shown: (string | null)[] = [];
+
 beforeEach(() => {
   history.replaceState(null, '');
+  shown.length = 0;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.textContent);
+  };
   localStorage.clear();
   listCommits.mockReset();
   listCommits.mockResolvedValue({
@@ -905,17 +913,6 @@ describe('ChangesReviewDialog — more lines', () => {
 });
 
 describe('ChangesReviewDialog — a phone-width screen', () => {
-  const shown: (string | null)[] = [];
-  beforeEach(() => {
-    shown.length = 0;
-    Element.prototype.scrollIntoView = function (this: Element) {
-      shown.push(this.textContent);
-    };
-  });
-  afterEach(() => {
-    delete (Element.prototype as Partial<Element>).scrollIntoView;
-  });
-
   it('draws one file at a time, picked from Files, with Previous and Next', async () => {
     stubViewport(true);
     await mount(screen({ changes: [FILE_A, FILE_B] }));

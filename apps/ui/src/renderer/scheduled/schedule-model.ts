@@ -402,8 +402,10 @@ export interface DraftErrors {
   when?: string;
 }
 
+/** What keeps a draft from being saved. `saved` is the schedule as it stands when one is edited: a one-off's own past time is no mistake until it is changed. */
 export function draftErrors(
   draft: ScheduleDraft,
+  saved: ScheduleDraft | null = null,
   now: Date = new Date(),
 ): DraftErrors {
   const errors: DraftErrors = {};
@@ -425,11 +427,19 @@ export function draftErrors(
     const at = new Date(`${draft.date}T${draft.time}:00`);
     if (draft.date === '' || Number.isNaN(at.getTime())) {
       errors.when = 'Pick a date and a time.';
-    } else if (at.getTime() <= now.getTime()) {
+    } else if (at.getTime() <= now.getTime() && !sameOnce(draft, saved)) {
       errors.when = 'That time has already passed.';
     }
   }
   return errors;
+}
+
+function sameOnce(draft: ScheduleDraft, saved: ScheduleDraft | null): boolean {
+  return (
+    saved?.repeatKind === ScheduleRepeatKind.Once &&
+    saved.date === draft.date &&
+    saved.time === draft.time
+  );
 }
 
 export function repeatOf(draft: ScheduleDraft): ScheduleRepeat {

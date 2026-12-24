@@ -721,6 +721,7 @@ export function installRemoteBridge(): void {
     browserAnswerAuth: () => browserOnTheMac(),
     browserCapture: () => browserOnTheMac(),
     browserFocus: () => browserOnTheMac(),
+    browserPaneInUse: () => browserOnTheMac(),
     browserForgetRun: () => browserOnTheMac(),
     browserStopAgent: () => browserOnTheMac(),
     browserLabelTab: () => browserOnTheMac(),

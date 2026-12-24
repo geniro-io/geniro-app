@@ -385,4 +385,13 @@ describe('AlertStrip', () => {
       container.querySelector('[role="status"] [role="alert"]')?.textContent,
     ).toBe('Could not stop the command: gone');
   });
+
+  it('lets a failure left without its alert be closed', () => {
+    const onDismissError = vi.fn();
+    render({ error: 'Could not stop the command: gone', onDismissError });
+
+    act(() => button('Dismiss error')!.click());
+
+    expect(onDismissError).toHaveBeenCalledTimes(1);
+  });
 });

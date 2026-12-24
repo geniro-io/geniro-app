@@ -738,6 +738,109 @@ describe('BrowserPane', () => {
     expect(label).not.toHaveBeenCalled();
   });
 
+  describe('an address typed in the bar', () => {
+    const addressField = (): HTMLInputElement => {
+      const field = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Address"]',
+      );
+      if (field === null) {
+        throw new Error('no address field');
+      }
+      return field;
+    };
+    const submit = (): Promise<void> =>
+      act(async () => {
+        addressField().form?.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+
+    it("opens in the tab it was typed over, though an agent's tab came to the front meanwhile", async () => {
+      const calls: unknown[][] = [];
+      overrides.browserNavigate = async (...args) => {
+        calls.push(['navigate', ...args]);
+      };
+      overrides.browserSelectTab = async (...args) => {
+        calls.push(['select', ...args]);
+      };
+      const mine = tab({ id: 't1', url: 'https://mine.test/' });
+      showState(run([mine]));
+      await render(<BrowserPane runId={RUN} visible />);
+      act(() => {
+        addressField().focus();
+        setValue(addressField(), 'docs.test');
+      });
+
+      emit({
+        state: run([mine, tab({ id: 't2', openedBy: 'Dev' })], {
+          activeTabId: 't2',
+        }),
+        agentOpenedTabId: 't2',
+        dockedBack: false,
+      });
+      await submit();
+
+      expect(calls).toEqual([
+        ['select', RUN, 't1'],
+        ['navigate', RUN, 't1', 'docs.test'],
+      ]);
+    });
+
+    it('hands the keyboard to the page, so Reload is for the page', async () => {
+      const focus = vi.fn(() => Promise.resolve());
+      overrides.browserFocus = focus;
+      showState(run([tab()]));
+      await render(<BrowserPane runId={RUN} visible />);
+
+      act(() => setValue(addressField(), 'docs.test'));
+      await submit();
+
+      expect(focus).toHaveBeenCalledWith(RUN);
+    });
+  });
+
+  it('tells main while the browser is what the user touched last', async () => {
+    const inUse = vi.fn(() => Promise.resolve());
+    overrides.browserPaneInUse = inUse;
+    window.geniro = createPreloadStub(overrides);
+    await render(
+      <>
+        <BrowserPane runId={RUN} visible />
+        <textarea aria-label="Message" />
+      </>,
+    );
+    const touch = (element: Element | null): void =>
+      act(() => {
+        element?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      });
+    const message = container.querySelector('textarea');
+
+    touch(button('Reload'));
+    touch(button('Reload'));
+    touch(message);
+    expect(inUse.mock.calls).toEqual([[RUN], [null]]);
+
+    const type = (key: string, held: KeyboardEventInit = {}): void =>
+      act(() => {
+        message?.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, ...held }),
+        );
+      });
+    touch(button('Reload'));
+    act(() => message?.focus());
+    type('Shift');
+    type('r', { metaKey: true });
+    expect(inUse).toHaveBeenLastCalledWith(RUN);
+    type('r');
+    expect(inUse).toHaveBeenLastCalledWith(null);
+    inUse.mockClear();
+
+    // The page took the keyboard: main heard of it, this document did not.
+    window.dispatchEvent(new Event('blur'));
+    touch(message);
+    expect(inUse).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
   it('lists the recent addresses on a tab with no address', async () => {
     const navigate = vi.fn(() => Promise.resolve());
     overrides.browserNavigate = navigate;

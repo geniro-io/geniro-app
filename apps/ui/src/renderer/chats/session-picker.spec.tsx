@@ -63,6 +63,7 @@ function mount(
         loading={false}
         error={null}
         busyId={null}
+        onRetry={vi.fn()}
         onClose={vi.fn()}
         onResume={onResume}
         {...over}
@@ -76,6 +77,23 @@ function mount(
 }
 
 describe('SessionPicker', () => {
+  it('says the list failed, never that there are no sessions, and asks again', () => {
+    const onRetry = vi.fn();
+    const { container } = mount({
+      listing: listing({ sessions: [] }),
+      error: 'daemon is down',
+      onRetry,
+    });
+    const failed = container.querySelector('[data-slot="load-failed"]');
+    expect(failed).not.toBeNull();
+    expect(container.textContent).not.toMatch(/No .*sessions/);
+
+    act(() => {
+      failed!.querySelector('button')!.click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a session with no folder rather than resuming it somewhere else', () => {
     // A resumed conversation is about the tree it was reasoning over; opening
     // it in an unrelated folder is how an agent starts confidently answering

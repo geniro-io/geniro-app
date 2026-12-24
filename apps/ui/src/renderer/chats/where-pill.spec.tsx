@@ -149,6 +149,29 @@ describe('WherePill', () => {
     expect(onProjectChange).toHaveBeenCalledWith(null);
   });
 
+  it('tells two projects of one name apart by where their folders are', () => {
+    const el = render({
+      projects: [
+        ...PROJECTS,
+        aProject({
+          id: 'p-copy',
+          name: 'Geniro app',
+          folder: '/Users/me/forks/geniro-app',
+        }),
+      ],
+    });
+    press(pill(el));
+    press(rowNamed(el, 'Project'));
+    const named = (label: string): (string | null)[] =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .map((option) => option.textContent)
+        .filter((text) => text?.includes(label));
+    const [first, second] = named('Geniro app');
+    expect(first).toContain('code/geniro-app');
+    expect(second).toContain('forks/geniro-app');
+    expect(named('Atlas')).toEqual(['Atlas']);
+  });
+
   it('Choose folder… under Folder opens the native dialog', () => {
     const onBrowseFolder = vi.fn();
     const el = render({ onBrowseFolder });

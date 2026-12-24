@@ -39,6 +39,9 @@ import {
  */
 export const SIDEBAR_MENU_WIDTH = 'min-w-0 w-56';
 
+/** TWIN: `RUN_GROUP_NAME_MAX` in apps/daemon/src/v1/agents/chat.types.ts. */
+const GROUP_NAME_MAX = 60;
+
 /** A row in the options panel — the look shared by its two action rows. */
 const OPTION_ROW =
   'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors max-sm:min-h-touch [&>svg]:size-4 [&>svg]:shrink-0';
@@ -176,6 +179,12 @@ export const GroupHeader = memo(function GroupHeader({
     // and an unchanged one is not worth a request.
     if (name.length === 0 || name === group.name) {
       setEditing(false);
+      return;
+    }
+    if (name.length > GROUP_NAME_MAX) {
+      setError(
+        `Up to ${GROUP_NAME_MAX} characters — this name has ${name.length}.`,
+      );
       return;
     }
     setBusy(true);
@@ -572,7 +581,7 @@ export const GroupHeader = memo(function GroupHeader({
         ) : null}
       </div>
       {error ? (
-        <p className="truncate px-2 text-xs text-destructive">{error}</p>
+        <p className="px-2 text-xs break-words text-destructive">{error}</p>
       ) : null}
     </div>
   );

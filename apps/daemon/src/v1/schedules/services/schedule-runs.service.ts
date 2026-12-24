@@ -182,8 +182,8 @@ export class ScheduleRunsService implements OnModuleInit {
 
   /**
    * Archive a schedule's chats past the newest few — only ones that are
-   * settled, idle and already seen, since archiving stops a running run and
-   * hides one the user has not read.
+   * settled, idle, already seen and not pinned, since archiving stops a
+   * running run and hides one the user has not read or keeps at hand.
    */
   async archiveBeyondKept(scheduleId: string): Promise<void> {
     const fires = await this.fireDao.listWithRuns(scheduleId);
@@ -191,7 +191,12 @@ export class ScheduleRunsService implements OnModuleInit {
     for (const fire of fires.slice(SCHEDULE_KEPT_CHATS)) {
       const run =
         fire.runId === null ? null : await this.runDao.getById(fire.runId, em);
-      if (run === null || run.archivedAt !== null || this.isBusy(run)) {
+      if (
+        run === null ||
+        run.archivedAt !== null ||
+        run.pinnedPosition !== null ||
+        this.isBusy(run)
+      ) {
         continue;
       }
       if (

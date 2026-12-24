@@ -18,6 +18,7 @@ import {
 } from 'vitest';
 
 import { spyOnLogger } from '../../../__tests__/spy-on-logger';
+import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
@@ -433,6 +434,55 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
 
     expect((await service.backfill()).recovered).toBe(1);
     expect(await usageDao.getAll({})).toHaveLength(2);
+  });
+
+  it('sweeps a later launch by recent threads, never through every turn end of the history', async () => {
+    const day = 24 * 60 * 60 * 1_000;
+    const now = Date.now();
+    const turnAt = (runId: string, seq: number, at: number) =>
+      itemDao.create({
+        runId,
+        seq,
+        kind: 'turn_complete',
+        payload: JSON.stringify(USAGE),
+        createdAt: new Date(at),
+      });
+    await runDao.create({ id: 'run-old', agentKind: 'claude' });
+    await runDao.create({ id: 'run-live', agentKind: 'claude' });
+    await turnAt('run-old', 1, now - 9 * day);
+    await turnAt('run-live', 1, now - 9 * day);
+    await turnAt('run-live', 2, now);
+    const since = new Date(now - day);
+
+    const { sent, stop } = await recordSentStatements(orm);
+    const rows = await itemDao.allUsageRows(since);
+    stop();
+
+    expect(rows.map((row) => [row.runId, row.seq, row.createdAt])).toEqual([
+      ['run-live', 2, new Date(now)],
+    ]);
+    for (const { sql, params } of sent) {
+      const plan = await orm.em
+        .getConnection()
+        .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+      expect(plan.map((step) => step.detail).join(' | ')).not.toContain(
+        'items_kind_index',
+      );
+    }
+  });
+
+  it('reads no thread row for turns that reported no figures, which every launch meets again', async () => {
+    await runDao.create({ id: 'run-a', agentKind: 'claude' });
+    await turn('run-a', 1);
+    await service.backfill();
+    await turn('run-a', 2, { stopReason: 'cancelled' });
+    const whole = vi.spyOn(runDao, 'getAll');
+    const some = vi.spyOn(runDao, 'rowsInOrder');
+
+    expect(await service.backfill()).toEqual({ recovered: 0, scanned: 2 });
+
+    expect(whole).not.toHaveBeenCalled();
+    expect(some).not.toHaveBeenCalled();
   });
 
   it('lets the daemon boot when the sweep itself fails', async () => {

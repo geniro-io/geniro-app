@@ -38,6 +38,12 @@ export interface ActiveThreads {
   runs: RunWire[];
 }
 
+/** A thread's finish as its card carries it. */
+export type ThreadFinish = Pick<
+  CommandCenterCard,
+  'run' | 'column' | 'reply' | 'outcomeOutdated' | 'finishKey'
+>;
+
 /** Whether a thread finished its last turn and nothing of it works or waits on the user. */
 function isAtRest(
   run: Pick<RunWire, 'status'>,
@@ -146,6 +152,30 @@ export class CommandCenterService {
         boardColumnOf(run, taskOf.get(run.id)?.status ?? null),
       ]),
     );
+  }
+
+  /**
+   * What says whether these threads' finishes stand, as their cards say it,
+   * without the words a card shows: reading a thread's answer opens hundreds of
+   * its rows.
+   */
+  async finishesOf(runs: readonly RunWire[]): Promise<ThreadFinish[]> {
+    const em = this.em.fork();
+    const [columns, afterOutcome] = await Promise.all([
+      this.columnsOf(runs),
+      readAfterOutcome(this.itemDao, this.answers, runs, em),
+    ]);
+    return runs.map((run) => {
+      const column = columns.get(run.id)!;
+      const after = afterOutcome.get(run.id) ?? null;
+      return {
+        run,
+        column,
+        reply: after?.reply ?? null,
+        outcomeOutdated: after !== null,
+        finishKey: boardFinishKey(run, column, after),
+      };
+    });
   }
 
   async board(runIds?: readonly string[]): Promise<CommandCenterBoard> {

@@ -1289,6 +1289,33 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(rows.map((r) => [r.runId, r.seq])).toEqual([['run-a', 0]]);
     });
 
+    it('reads several threads off the event loop and one thread in place, with the same rows', async () => {
+      for (const runId of ['run-a', 'run-b']) {
+        await row(runId, 1, 'message', { text: 'one' }, 'assistant');
+        await row(runId, 2, 'message', { text: 'two' }, 'assistant');
+      }
+      const windowOf = (runId: string): OwnFlowWindow => ({
+        runId,
+        kind: 'message',
+        newest: 1,
+      });
+      vi.mocked(readAllOffThread).mockClear();
+
+      const alone = await dao.ownFlowRows([windowOf('run-a')]);
+      expect(readAllOffThread).not.toHaveBeenCalled();
+      const both = await dao.ownFlowRows([
+        windowOf('run-a'),
+        windowOf('run-b'),
+      ]);
+      expect(readAllOffThread).toHaveBeenCalled();
+
+      expect(both.map((r) => [r.runId, r.seq])).toEqual([
+        ['run-a', 2],
+        ['run-b', 2],
+      ]);
+      expect(both.filter((r) => r.runId === 'run-a')).toEqual(alone);
+    });
+
     it('takes one role where a window names it, and any role where it names none', async () => {
       await row('run-a', 0, 'message', { text: 'asked' }, 'user');
       await row('run-a', 1, 'message', { text: 'answered' }, 'assistant');
@@ -1608,9 +1635,10 @@ describe('ItemDao (in-memory sqlite)', () => {
       vi.mocked(readAllOffThread).mockClear();
 
       const list = await dao.runPreviews(['run-a', 'run-b']);
-      expect(readAllOffThread).toHaveBeenCalledTimes(1);
+      const offThread = vi.mocked(readAllOffThread).mock.calls.length;
+      expect(offThread).toBeGreaterThan(0);
       const one = await dao.runPreviews(['run-a']);
-      expect(readAllOffThread).toHaveBeenCalledTimes(1);
+      expect(readAllOffThread).toHaveBeenCalledTimes(offThread);
 
       expect(list.get('run-a')?.bumpedAt).toEqual(new Date(1_000));
       expect(one.get('run-a')).toEqual(list.get('run-a'));
@@ -1652,6 +1680,42 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(latest.get('run-a')).toEqual(new Date(2_000));
       expect(latest.get('run-b')).toEqual(new Date(3_000));
+    });
+
+    it('looks for the user’s message only after the newest turn end, so a list opens no older messages', async () => {
+      await runs('run-a', 'run-b');
+      const at = (runId: string, seq: number, kind: ItemKind, role?: string) =>
+        dao.create({
+          runId,
+          seq,
+          kind,
+          role: role ?? null,
+          payload: JSON.stringify({ text: 'x' }),
+          createdAt: new Date(seq * 1_000),
+        });
+      await at('run-a', 1, 'message', 'user');
+      await at('run-a', 2, 'message', 'assistant');
+      await at('run-a', 3, 'turn_complete');
+      await at('run-b', 1, 'turn_complete');
+      await at('run-b', 2, 'message', 'user');
+      await at('run-b', 3, 'message', 'assistant');
+
+      const { sent, stop } = await recordSentStatements(orm);
+      const previews = await dao.runPreviews(['run-a', 'run-b']);
+      stop();
+
+      expect(previews.get('run-a')?.bumpedAt).toEqual(new Date(3_000));
+      expect(previews.get('run-b')?.bumpedAt).toEqual(new Date(2_000));
+      const bumps = sent.find(({ sql }) => sql.includes('"bump"'))!;
+      const plan = await orm.em
+        .getConnection()
+        .execute<{ detail: string }[]>(
+          `explain query plan ${bumps.sql}`,
+          bumps.params,
+        );
+      expect(plan.map((step) => step.detail)).toContain(
+        'SEARCH items USING INDEX items_run_id_kind_seq_index (run_id=? AND kind=? AND seq>?)',
+      );
     });
 
     it('bumps a run for what the user writes, a turn ending or a question, and never for agent output', async () => {

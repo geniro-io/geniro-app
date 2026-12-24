@@ -132,6 +132,12 @@ const ARMS_PER_READ = 400;
  */
 const OWN_FLOW_WINDOWS_PER_READ = 50;
 
+/**
+ * How many workers share those statements when they read several runs: each
+ * waits on the disk far more than it computes, so a few at once answer sooner.
+ */
+const OWN_FLOW_WORKERS = 3;
+
 /** The filter for rows on the asked side of a page. */
 function seqFilter(range: SeqRange | undefined): {
   $or?: FilterQuery<Item>[];
@@ -882,6 +888,8 @@ export class ItemDao extends BaseDao<Item> {
    * read by id in the same statement. The arms are not one `OR` over the run
    * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
    * `kind` index, and that shape took 7 s on a cold cache of a 5.9 GB profile.
+   * Windows of several runs are read off the event loop: their rows lie
+   * scattered over the file, so the first read after a start waits on the disk.
    * The exclusions are text matches, so each arm opens the payloads of its
    * window's rows only, where a window over every listed run's rows would open
    * the payload of EVERY one of them.
@@ -890,9 +898,8 @@ export class ItemDao extends BaseDao<Item> {
     windows: readonly OwnFlowWindow[],
     txEm?: EntityManager,
   ): Promise<OwnFlowRow[]> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
     const armOf = (window: OwnFlowWindow) => {
       let rows = db
         .selectFrom('items')
@@ -923,13 +930,10 @@ export class ItemDao extends BaseDao<Item> {
         )
         .select('arm.id');
     };
-    const slice = eventLoopSlicer();
-    const found: OwnFlowRow[] = [];
-    for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
-      await slice();
+    const readOf = (batch: readonly OwnFlowWindow[]) => {
       const [first, ...rest] = batch.map(armOf);
       const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
-      const rows = await db
+      return db
         .selectFrom('items')
         .select((eb) => [
           'run_id',
@@ -946,8 +950,12 @@ export class ItemDao extends BaseDao<Item> {
             .end()
             .as('payload'),
         ])
-        .where('id', 'in', ids)
-        .execute();
+        .where('id', 'in', ids);
+    };
+    const found: OwnFlowRow[] = [];
+    const keep = (
+      rows: Awaited<ReturnType<ReturnType<typeof readOf>['execute']>>,
+    ) => {
       for (const row of rows) {
         found.push({
           runId: row.run_id,
@@ -959,6 +967,30 @@ export class ItemDao extends BaseDao<Item> {
           createdAt: Number(row.created_at),
         });
       }
+    };
+    const ofOneRun = windows.every(
+      (window) => window.runId === windows[0]!.runId,
+    );
+    if (ofOneRun) {
+      const slice = eventLoopSlicer();
+      for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
+        await slice();
+        keep(await readOf(batch).execute());
+      }
+    } else {
+      const reads = await mapInSlices(
+        idBatches(windows, OWN_FLOW_WINDOWS_PER_READ),
+        (batch) => {
+          const query = readOf(batch).compile();
+          return { compile: () => query };
+        },
+      );
+      const answers = await Promise.all(
+        idBatches(reads, Math.ceil(reads.length / OWN_FLOW_WORKERS)).map(
+          (share) => readAllOffThread(em, share),
+        ),
+      );
+      answers.flat().forEach(keep);
     }
     return found.sort((a, b) => a.seq - b.seq);
   }
@@ -1068,9 +1100,11 @@ export class ItemDao extends BaseDao<Item> {
   /**
    * When each run's thread was last moved up its list (`bumpsThread`): one
    * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
-   * {@link newestMessagePerRun} reads. A run nothing bumped is absent. A list's
-   * is read off the event loop: an arm walks back through payloads to the user's
-   * last message, seconds of disk over a long list. One run's is not worth a worker.
+   * {@link newestMessagePerRun} reads. A run nothing bumped is absent. The
+   * user's message is looked for only after the run's newest turn end or card:
+   * an earlier one cannot be the newest bump, and the walk back to it opens
+   * every message between, scattered over the file. A list's is read off the
+   * event loop; one run's is not worth a worker.
    */
   private async newestBumpAtPerRun(
     runIds: readonly string[],
@@ -1081,7 +1115,7 @@ export class ItemDao extends BaseDao<Item> {
     const rowsOf = (runId: string, kind: ItemKind) =>
       db
         .selectFrom('items')
-        .select('id')
+        .select(['id', 'seq'])
         .where('run_id', '=', runId)
         .where('kind', '=', kind)
         .where('deleted_at', 'is', null);
@@ -1095,23 +1129,45 @@ export class ItemDao extends BaseDao<Item> {
             .limit(1)
             .as('arm'),
         )
-        .select('arm.id');
-    const armsOf = (runId: string) => [
-      newest(
-        rowsOf(runId, 'message')
-          .where('role', '=', 'user')
-          .where('payload', 'not like', '%"parentToolUseId":%'),
-      ),
-      ...BUMP_TURN_END_KINDS.map((kind) =>
-        newest(
-          rowsOf(runId, kind)
-            .where('payload', 'not like', '%"parentToolUseId":%')
-            .where('payload', 'not like', '%"callId":%')
-            .where('payload', 'not like', '%"continues":true%'),
+        .select(['arm.id', 'arm.seq']);
+    const armsOf = (runId: string) => {
+      const [firstEnd, ...otherEnds] = [
+        ...BUMP_TURN_END_KINDS.map((kind) =>
+          newest(
+            rowsOf(runId, kind)
+              .where('payload', 'not like', '%"parentToolUseId":%')
+              .where('payload', 'not like', '%"callId":%')
+              .where('payload', 'not like', '%"continues":true%'),
+          ),
         ),
-      ),
-      ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
-    ];
+        ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
+      ];
+      const ends = otherEnds.reduce(
+        (union, arm) => union.unionAll(arm),
+        firstEnd!,
+      );
+      return [
+        newest(
+          rowsOf(runId, 'message')
+            .where('role', '=', 'user')
+            .where('payload', 'not like', '%"parentToolUseId":%')
+            .where((eb) =>
+              eb(
+                'seq',
+                '>=',
+                eb.fn.coalesce(
+                  eb
+                    .selectFrom(ends.as('end'))
+                    .select((end) => end.fn.max('end.seq').as('seq')),
+                  eb.val(-1),
+                ),
+              ),
+            ),
+        ),
+        firstEnd!,
+        ...otherEnds,
+      ];
+    };
     const runs = [...new Set(runIds)];
     const perRead = Math.floor(
       ARMS_PER_READ /
@@ -1125,7 +1181,13 @@ export class ItemDao extends BaseDao<Item> {
         .where(
           'id',
           'in',
-          rest.reduce((union, arm) => union.unionAll(arm), first!),
+          db
+            .selectFrom(
+              rest
+                .reduce((union, arm) => union.unionAll(arm), first!)
+                .as('bump'),
+            )
+            .select('bump.id'),
         );
     };
     // Compiled in slices: a long list's statements take longer to write than a slice.
@@ -1459,6 +1521,10 @@ export class ItemDao extends BaseDao<Item> {
    * conversation's text through memory to read a handful of integers. The kind
    * filter rides `Item`'s own `kind` index — added FOR this query, since every
    * other read here is scoped by `runId` and rides the composite index instead.
+   *
+   * With `since` it reads only the runs whose newest row is that recent: the
+   * `kind` index holds no time, so the bound alone still opened every turn end
+   * of the whole history, scattered over the file.
    */
   async allUsageRows(
     since?: Date,
@@ -1469,19 +1535,52 @@ export class ItemDao extends BaseDao<Item> {
       'runId' | 'memberId' | 'seq' | 'kind' | 'payload' | 'createdAt'
     >[]
   > {
+    if (since !== undefined) {
+      return this.usageRowsSince(since, txEm);
+    }
     return this.getRepo(txEm).find(
-      {
-        kind: { $in: [...USAGE_ITEM_KINDS] },
-        // `since` bounds the sweep to turns the ledger cannot already hold.
-        // Without it every launch read the user's whole history to learn it had
-        // nothing to do, so start-up cost grew forever.
-        ...(since === undefined ? {} : { createdAt: { $gte: since } }),
-      },
+      { kind: { $in: [...USAGE_ITEM_KINDS] } },
       {
         fields: ['runId', 'memberId', 'seq', 'kind', 'payload', 'createdAt'],
         disableIdentityMap: true,
       },
     );
+  }
+
+  private async usageRowsSince(
+    since: Date,
+    txEm?: EntityManager,
+  ): ReturnType<ItemDao['allUsageRows']> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const recent = await db
+      .selectFrom('runs as r')
+      .select('r.id')
+      .where((eb) => newestItemAt(eb), '>=', since.getTime())
+      .execute();
+    const found: Awaited<ReturnType<ItemDao['allUsageRows']>> = [];
+    for (const batch of idBatches(recent.map((run) => run.id))) {
+      const rows = await db
+        .selectFrom('items')
+        .select(['run_id', 'member_id', 'seq', 'kind', 'payload', 'created_at'])
+        .where('run_id', 'in', batch)
+        .where('kind', 'in', [...USAGE_ITEM_KINDS])
+        .where('created_at', '>=', since.getTime())
+        .where('deleted_at', 'is', null)
+        .execute();
+      found.push(
+        ...rows.map((row) => ({
+          runId: row.run_id,
+          memberId: row.member_id,
+          seq: row.seq,
+          kind: row.kind,
+          payload: row.payload,
+          createdAt: new Date(row.created_at),
+        })),
+      );
+    }
+    return found;
   }
 
   /**

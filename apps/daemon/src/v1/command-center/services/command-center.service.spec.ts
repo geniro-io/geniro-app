@@ -319,6 +319,52 @@ describe('CommandCenterService.board', () => {
     });
   });
 
+  it("tells a thread's finish exactly as its card does, answered outcome or not", async () => {
+    const outcome = (seq: number) => ({
+      kind: 'success',
+      summary: 'Shipped',
+      source: 'recorded',
+      seq,
+      at: new Date(now - 20 * MINUTE).toISOString(),
+      needsYou: 'Pick the date',
+    });
+    chats.listChats = vi.fn(async () =>
+      (await new RunDao(db.em).listChats('active', db.em.fork(), {})).map(
+        (run) => ({ ...wireOf(run, pending), outcome: outcome(2) }) as never,
+      ),
+    );
+    await seedChatAged('standing', HOUR);
+    await seedChatAged('answered', HOUR);
+    await db.seedItem(
+      'answered',
+      3,
+      new Date(now - 10 * MINUTE),
+      'message',
+      { text: 'Friday' },
+      { role: 'user' },
+    );
+    await db.seedTask('answered', 'in_progress');
+
+    const { runs } = await service.activeThreads();
+    const finishes = await service.finishesOf(runs);
+    const cards = new Map(
+      (await service.board()).cards.map((card) => [card.run.id, card]),
+    );
+
+    expect(finishes.map((f) => [f.run.id, f.outcomeOutdated]).sort()).toEqual([
+      ['answered', true],
+      ['standing', false],
+    ]);
+    for (const finish of finishes) {
+      const card = cards.get(finish.run.id)!;
+      expect([finish.column, finish.finishKey, finish.reply === null]).toEqual([
+        card.column,
+        card.finishKey,
+        card.reply === null,
+      ]);
+    }
+  });
+
   it('says why a failed thread stopped from its newest error, and nothing for one that did not fail or has no error', async () => {
     await seedChatAged('broken', HOUR, { status: 'failed' });
     await db.seedItem('broken', 2, new Date(now - 40 * MINUTE), 'error', {

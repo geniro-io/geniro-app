@@ -9,7 +9,7 @@ Geniro updates itself from its own public release page, and tells you what chang
 - **Stable** (the default, for everyone): tested releases, a few times a month. Each one comes with a release note.
 - **Beta**: also a beta after every change merged into Geniro, so you see new features first and may meet rough edges. Betas are numbered after the release they lead to, such as `1.450.0-beta.3`.
 
-Geniro checks for a new version when it starts and every few minutes after (switch **Check for updates automatically** off to check only when you press **Check now**). It never installs by itself: you press **Update now**, then **Restart now**.
+Geniro checks for a new version when it starts and every few minutes after (switch **Check for updates automatically** off to check only when you press **Check now**). It never installs by itself: you press **Update now**, then **Restart now**. Agents cut off by the restart carry on by themselves, and a message you sent just before it, which the agent had not read yet, is given to it again with its pictures.
 
 ## Leaving the beta
 

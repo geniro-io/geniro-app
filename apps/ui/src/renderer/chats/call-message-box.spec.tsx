@@ -846,6 +846,83 @@ const queuedRows = (): string[] =>
     (row) => row.textContent ?? '',
   );
 
+describe('two windows writing to callees', () => {
+  const call = (blockId: string) => ({
+    runId: 'run-1',
+    memberId: 'poet',
+    callId: 'call-1',
+    blockId,
+  });
+  const never = (): Promise<void> => new Promise<void>(() => {});
+  type Queues = ReturnType<typeof useCallMessageQueues>;
+
+  /** Two instances of the hook over one storage, as two tabs have. */
+  function windows(send: CallMessageSend = never): {
+    a: () => Queues;
+    b: () => Queues;
+  } {
+    const seen: Queues[] = [];
+    const Window = ({ at }: { at: number }): null => {
+      seen[at] = useCallMessageQueues(send);
+      return null;
+    };
+    render(
+      <>
+        <Window at={0} />
+        <Window at={1} />
+      </>,
+    );
+    return { a: () => seen[0]!, b: () => seen[1]! };
+  }
+
+  const storedTexts = (blockId: string): string[] => {
+    let queues!: Queues;
+    const Reader = (): null => {
+      queues = useCallMessageQueues(never);
+      return null;
+    };
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(<Reader />);
+    return queues.queueOf(call(blockId)).messages.map(({ text }) => text);
+  };
+
+  it('keeps what the other window queued for another call', () => {
+    const { a, b } = windows();
+    act(() => a().enqueue(call('one'), 'from A', []));
+    act(() => b().enqueue(call('two'), 'from B', []));
+
+    expect(storedTexts('one')).toEqual(['from A']);
+    expect(storedTexts('two')).toEqual(['from B']);
+  });
+
+  it('keeps what the other window queued for the same call', () => {
+    const { a, b } = windows();
+    act(() => a().enqueue(call('one'), 'from A', []));
+    act(() => b().enqueue(call('one'), 'from B', []));
+
+    expect(storedTexts('one').sort()).toEqual(['from A', 'from B']);
+  });
+
+  it('writes nothing for a deleted thread whose send fails afterwards', async () => {
+    let fail!: () => void;
+    const { a } = windows(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = () =>
+            reject(new FetchError(new TypeError('Failed to fetch'), 'lost'));
+        }),
+    );
+    act(() => a().enqueue(call('one'), 'of a deleted thread', []));
+    act(() => void a().drain(call('one')));
+    act(() => a().forgetRun('run-1'));
+    await act(async () => fail());
+    await flush();
+
+    expect(localStorage.getItem('geniro.queuedMessages:calls')).toBeNull();
+  });
+});
+
 describe('a message to a callee over a reload', () => {
   it('keeps one whose send failed, offers Retry under the same id, and does not send it by itself', async () => {
     const block = blockOf();
@@ -964,6 +1041,130 @@ describe('a message to a callee over a reload', () => {
     render(<Probe />);
 
     expect(queues.queueOf(call).messages).toEqual([]);
+  });
+
+  it('holds one refused for now until Retry, rather than sending it after the reload', async () => {
+    vi.useFakeTimers();
+    const block = blockOf();
+    const first = vi.fn<CallMessageSend>(() =>
+      Promise.reject(refusal('CALL_MESSAGE_REFUSED', 'between steps')),
+    );
+    render(<Harness block={block} send={first} />);
+    openBox();
+    await pressEnter(type('refused for now'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const second = vi.fn<CallMessageSend>(() => Promise.resolve());
+    reload(<Harness block={block} send={second} />);
+    vi.clearAllTimers();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(second).not.toHaveBeenCalled();
+    await act(async () => {
+      retryButton().click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(second.mock.calls[0]![3]).toBe(first.mock.calls[0]![3]);
+  });
+
+  const refusedForGood = (): Promise<void> =>
+    Promise.reject(
+      refusal('CALL_NOT_RUNNING', 'this call is no longer running'),
+    );
+
+  it('brings back a text refused for good, with why, without sending it', async () => {
+    const block = blockOf();
+    render(<Harness block={block} send={refusedForGood} />);
+    openBox();
+    await pressEnter(type('refused for good'));
+    await flush();
+
+    const second = vi.fn<CallMessageSend>(() => Promise.resolve());
+    reload(<Harness block={block} send={second} />);
+    await flush();
+
+    expect(field()?.value).toBe('refused for good');
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Not sent — this call is no longer running',
+    );
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('does not bring back a refused text whose field the user emptied', async () => {
+    const block = blockOf();
+    render(<Harness block={block} send={refusedForGood} />);
+    openBox();
+    await pressEnter(type('not wanted'));
+    await flush();
+    type('');
+
+    reload(<Harness block={block} send={refusedForGood} />);
+    await flush();
+
+    expect(field()?.value).toBe('');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('keeps a refused text while the field holds another, and offers it once that one is sent', async () => {
+    let refuse!: () => void;
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_, reject) => {
+            refuse = () =>
+              reject(
+                refusal('CALL_NOT_RUNNING', 'this call is no longer running'),
+              );
+          }),
+      )
+      .mockResolvedValue(undefined);
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    await pressEnter(type('sent first'));
+    type('typed since');
+    await act(async () => refuse());
+    await flush();
+    await pressEnter(field()!);
+    await flush();
+
+    expect(field()?.value).toBe('sent first');
+  });
+
+  it('keeps a second refused message in the queue rather than over the first', async () => {
+    const block = blockOf();
+    let refuse!: () => void;
+    render(
+      <Harness
+        block={block}
+        send={vi
+          .fn<CallMessageSend>()
+          .mockImplementationOnce(
+            () =>
+              new Promise<void>((_, reject) => {
+                refuse = () =>
+                  reject(refusal('CALL_NOT_RUNNING', 'no longer running'));
+              }),
+          )
+          .mockImplementation(refusedForGood)}
+      />,
+    );
+    openBox();
+    await pressEnter(type('first refused'));
+    await pressEnter(type('second refused'));
+    await act(async () => refuse());
+    await flush();
+
+    reload(<Harness block={block} send={vi.fn<CallMessageSend>()} />);
+    await flush();
+
+    expect(field()?.value).toBe('first refused');
+    expect(queuedRows().join()).toContain('second refused');
   });
 
   it('keeps the messages waiting behind it, in order', async () => {

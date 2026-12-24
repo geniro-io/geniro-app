@@ -16,6 +16,13 @@ export interface QueuedMessage {
   pressTrace?: SendMessageDtoPressTrace;
 }
 
+/** A message refused for good, its text handed back to the field it came from. */
+export interface ReturnedMessage {
+  id: string;
+  text: string;
+  reason: string;
+}
+
 /** What a reload hands back: the queues, and which of them must not drain. */
 export interface RestoredQueueState {
   queues: Record<string, QueuedMessage[]>;
@@ -28,6 +35,7 @@ export interface RestoredQueueState {
    * twice; its queue is held until the user releases it.
    */
   interrupted: ReadonlyMap<string, string>;
+  returned: ReadonlyMap<string, ReturnedMessage>;
 }
 
 /** Everything a write needs to say about the composer's queues. */
@@ -36,6 +44,7 @@ export interface QueueStateToStore {
   paused: ReadonlySet<string>;
   /** The message each run's drain has in flight, by run id. */
   sending: Readonly<Record<string, string>>;
+  returned?: Readonly<Record<string, ReturnedMessage>>;
 }
 
 const STORAGE_KEY = 'geniro.queuedMessages';
@@ -75,6 +84,7 @@ export function readStoredQueueState(
     queues: {},
     paused: new Set(),
     interrupted: new Map(),
+    returned: new Map(),
   };
   let raw: string | null;
   try {
@@ -98,6 +108,7 @@ export function readStoredQueueState(
     queues?: unknown;
     paused?: unknown;
     sending?: unknown;
+    returned?: unknown;
   };
   const queues: Record<string, QueuedMessage[]> = {};
   if (typeof stored.queues === 'object' && stored.queues !== null) {
@@ -127,7 +138,15 @@ export function readStoredQueueState(
       }
     }
   }
-  return { queues, paused, interrupted };
+  const returned = new Map<string, ReturnedMessage>();
+  if (typeof stored.returned === 'object' && stored.returned !== null) {
+    for (const [runId, value] of Object.entries(stored.returned)) {
+      if (isReturnedMessage(value)) {
+        returned.set(runId, value);
+      }
+    }
+  }
+  return { queues, paused, interrupted, returned };
 }
 
 /**
@@ -148,12 +167,19 @@ export function writeStoredQueueState(
   const sending = Object.fromEntries(
     Object.entries(state.sending).filter(([runId]) => runId in queues),
   );
+  const returned =
+    state.returned === undefined || Object.keys(state.returned).length === 0
+      ? undefined
+      : state.returned;
   try {
-    if (Object.keys(queues).length === 0) {
+    if (Object.keys(queues).length === 0 && returned === undefined) {
       localStorage.removeItem(key);
       return;
     }
-    localStorage.setItem(key, JSON.stringify({ queues, paused, sending }));
+    localStorage.setItem(
+      key,
+      JSON.stringify({ queues, paused, sending, returned }),
+    );
   } catch {
     try {
       const textOnly = Object.fromEntries(
@@ -164,12 +190,19 @@ export function writeStoredQueueState(
       );
       localStorage.setItem(
         key,
-        JSON.stringify({ queues: textOnly, paused, sending }),
+        JSON.stringify({ queues: textOnly, paused, sending, returned }),
       );
     } catch {
       // Storage is unavailable: the in-memory queue still works.
     }
   }
+}
+
+function isReturnedMessage(value: unknown): value is ReturnedMessage {
+  const candidate = value as Partial<ReturnedMessage> | null;
+  return [candidate?.id, candidate?.text, candidate?.reason].every(
+    (field) => typeof field === 'string',
+  );
 }
 
 function isQueuedMessage(value: unknown): value is QueuedMessage {

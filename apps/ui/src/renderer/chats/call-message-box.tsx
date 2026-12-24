@@ -17,7 +17,11 @@ import { MessageComposer } from './message-composer';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { SendButton } from './send-button';
 import { useAttachments } from './use-attachments';
-import type { CallMessageQueues, CallTarget } from './use-call-message-queues';
+import type {
+  CallMessageQueues,
+  CallQueueState,
+  CallTarget,
+} from './use-call-message-queues';
 
 /** What a CLI does with a message handed to it mid-turn, from the daemon. */
 export type CallFollowUp = Pick<
@@ -139,12 +143,20 @@ export function CallMessagePanel({
   const returned = queue?.returned ?? null;
 
   // A message the daemon refused for good comes back into the empty field,
-  // here or the next time the row opens, rather than vanishing.
+  // here or the next time the row opens, rather than vanishing. It is dropped
+  // once the field that took it is emptied, by sending or by hand.
+  const took = useRef<CallQueueState['returned']>(null);
   useEffect(() => {
-    if (returned !== null) {
-      setText((typed) => (typed === '' ? returned.text : typed));
+    if (returned === null || text !== '') {
+      return;
     }
-  }, [returned]);
+    if (took.current !== returned) {
+      took.current = returned;
+      setText(returned.text);
+    } else if (channel !== null && target !== null) {
+      channel.queues.clearReturned(target);
+    }
+  }, [returned, text, channel, target]);
 
   // What is waiting goes out as soon as the call can take it and nothing is
   // holding the queue. A queue a failed send STOPPED is left for the user —
@@ -195,9 +207,6 @@ export function CallMessagePanel({
   const discard = (): void => {
     setText('');
     attachments.clear();
-    if (channel !== null && target !== null) {
-      channel.queues.clearReturned(target);
-    }
   };
 
   const submit = (): void => {

@@ -146,6 +146,7 @@ const EMPTY_RESTORE: RestoredQueueState = {
   queues: {},
   paused: new Set(),
   interrupted: new Map(),
+  returned: new Map(),
 };
 
 export interface SteerOutcome {

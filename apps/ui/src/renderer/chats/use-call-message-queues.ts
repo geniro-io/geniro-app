@@ -6,6 +6,7 @@ import { daemonErrorCode, daemonErrorDetail } from '../daemon-api';
 import { randomId } from '../random-id';
 import {
   readStoredQueueState,
+  type ReturnedMessage,
   writeStoredQueueState,
 } from './queued-message-store';
 import type { QueuedStripMessage } from './queued-strip';
@@ -28,6 +29,8 @@ export interface QueuedCallMessage extends QueuedStripMessage {
   images: SendMessageDtoImagesInner[];
   /** The `deliveryId`s of the "not sent" messages it sends again. */
   resends?: string[];
+  /** Posted and never confirmed: a reload holds it until Retry. */
+  attempted?: boolean;
 }
 
 /** One call's outgoing messages and where their delivery has got to. */
@@ -47,7 +50,7 @@ export interface CallQueueState {
    * A text-only message the daemon refused for good, handed back to the field
    * with the refusal, until the user sends or drops it.
    */
-  returned: { text: string; reason: string } | null;
+  returned: ReturnedMessage | null;
 }
 
 export const EMPTY_CALL_QUEUE: CallQueueState = {
@@ -98,6 +101,8 @@ export interface CallMessageQueues {
 const keyOf = ({ runId, blockId }: CallTarget): string =>
   JSON.stringify([runId, blockId]);
 
+const runOf = (key: string): string => (JSON.parse(key) as string[])[0]!;
+
 const NOT_CONFIRMED =
   'Not confirmed as sent before the page reloaded — press Retry to send it.';
 
@@ -106,46 +111,104 @@ const storageScopeOf = (surface: string | null): string =>
   surface === null ? 'calls' : `calls:${surface}`;
 
 function restoreQueues(scope: string): Record<string, CallQueueState> {
-  const { queues, paused, interrupted } = readStoredQueueState(scope);
+  const { queues, paused, interrupted, returned } = readStoredQueueState(scope);
   return Object.fromEntries(
-    Object.entries(queues).map(([key, messages]) => {
+    [...new Set([...Object.keys(queues), ...returned.keys()])].map((key) => {
       const held = interrupted.get(key);
       return [
         key,
         {
           ...EMPTY_CALL_QUEUE,
-          messages,
+          messages: queues[key] ?? [],
           paused: paused.has(key),
           failed:
             held === undefined ? null : { id: held, reason: NOT_CONFIRMED },
+          returned: returned.get(key) ?? null,
         },
       ];
     }),
   );
 }
 
-function storeQueues(
-  queues: Readonly<Record<string, CallQueueState>>,
+/** What a call still owes the daemon, the message being posted first. */
+const owedBy = ({
+  inFlight,
+  messages,
+}: CallQueueState): readonly QueuedCallMessage[] =>
+  inFlight === null ? messages : [inFlight, ...messages];
+
+function withEntry<T>(
+  entries: ReadonlyMap<string, T>,
+  key: string,
+  value: T | undefined,
+): Record<string, T> {
+  const next = new Map(entries);
+  if (value === undefined) {
+    next.delete(key);
+  } else {
+    next.set(key, value);
+  }
+  return Object.fromEntries(next);
+}
+
+/**
+ * Writes one call's entry over the queues as they are stored now, so what
+ * another window queued since this one read them stays.
+ */
+function storeCall(
+  key: string,
+  before: CallQueueState,
+  after: CallQueueState,
   scope: string,
 ): void {
-  const entries = Object.entries(queues);
+  const stored = readStoredQueueState(scope);
+  const own = owedBy(after);
+  const known = new Set([...owedBy(before), ...own].map(({ id }) => id));
+  const theirs: QueuedCallMessage[] = (stored.queues[key] ?? []).filter(
+    ({ id }) => !known.has(id),
+  );
+  const messages = [...own, ...theirs];
+  const paused = new Set(stored.paused);
+  if (after.paused || (theirs.length > 0 && paused.has(key))) {
+    paused.add(key);
+  } else {
+    paused.delete(key);
+  }
+  const theirReturned = stored.returned.get(key);
   writeStoredQueueState(
     {
-      queues: Object.fromEntries(
-        entries.map(([key, { inFlight, messages }]) => [
-          key,
-          inFlight === null ? messages : [inFlight, ...messages],
-        ]),
+      queues: { ...stored.queues, [key]: messages },
+      paused,
+      sending: withEntry(
+        stored.interrupted,
+        key,
+        after.inFlight?.id ??
+          messages.find(({ attempted }) => attempted === true)?.id ??
+          after.failed?.id,
       ),
-      paused: new Set(
-        entries.flatMap(([key, { paused }]) => (paused ? [key] : [])),
+      returned: withEntry(
+        stored.returned,
+        key,
+        after.returned ??
+          (theirReturned?.id === before.returned?.id
+            ? undefined
+            : theirReturned),
       ),
-      sending: Object.fromEntries(
-        entries.flatMap(([key, { inFlight, failed }]) => {
-          const held = inFlight?.id ?? failed?.id;
-          return held === undefined ? [] : [[key, held]];
-        }),
-      ),
+    },
+    scope,
+  );
+}
+
+function forgetStoredCalls(runId: string, scope: string): void {
+  const { queues, paused, interrupted, returned } = readStoredQueueState(scope);
+  const kept = <T>(entries: Iterable<[string, T]>): Record<string, T> =>
+    Object.fromEntries([...entries].filter(([key]) => runOf(key) !== runId));
+  writeStoredQueueState(
+    {
+      queues: kept(Object.entries(queues)),
+      paused,
+      sending: kept(interrupted),
+      returned: kept(returned),
     },
     scope,
   );
@@ -172,6 +235,8 @@ export function useCallMessageQueues(
   // Read synchronously by `run`, which re-reads the head after every await.
   const queuesRef = useRef(queues);
   const draining = useRef(new Set<string>());
+  // A send answered after its thread was deleted must not queue it again.
+  const deletedRuns = useRef(new Set<string>());
   // A Send-now pressed while a drain is already running, for that drain to
   // honour at its next step rather than being dropped. Bound to the MESSAGE:
   // on a paused queue a press releases that one message and nothing else.
@@ -179,15 +244,17 @@ export function useCallMessageQueues(
 
   const update = useLatestCallback(
     (target: CallTarget, change: (state: CallQueueState) => CallQueueState) => {
+      if (deletedRuns.current.has(target.runId)) {
+        return;
+      }
       const key = keyOf(target);
-      const next = {
-        ...queuesRef.current,
-        [key]: change(queuesRef.current[key] ?? EMPTY_CALL_QUEUE),
-      };
+      const before = queuesRef.current[key] ?? EMPTY_CALL_QUEUE;
+      const after = change(before);
+      const next = { ...queuesRef.current, [key]: after };
       queuesRef.current = next;
       // Written before the POST goes out, not after a render: the page can go at
       // any moment from here.
-      storeQueues(next, scope);
+      storeCall(key, before, after, scope);
       setQueues(next);
     },
     [scope],
@@ -214,10 +281,11 @@ export function useCallMessageQueues(
           if (head === undefined || (state.paused && head.id !== forcedId)) {
             return;
           }
+          const posting = { ...head, attempted: true };
           update(target, (s) => ({
             ...s,
             messages: s.messages.filter((m) => m.id !== head.id),
-            inFlight: head,
+            inFlight: posting,
             failed: null,
           }));
           try {
@@ -245,7 +313,8 @@ export function useCallMessageQueues(
             const giveBack =
               wait === undefined &&
               daemonErrorDetail(err) !== null &&
-              head.images.length === 0;
+              head.images.length === 0 &&
+              (queuesRef.current[key]?.returned ?? null) === null;
             // Undelivered either way: a text refused for good goes back to the
             // field; anything else back to the front, the user's to edit or
             // remove while it waits.
@@ -254,12 +323,12 @@ export function useCallMessageQueues(
                 ? {
                     ...s,
                     inFlight: null,
-                    returned: { text: head.text, reason },
+                    returned: { id: head.id, text: head.text, reason },
                   }
                 : {
                     ...s,
                     inFlight: null,
-                    messages: [head, ...s.messages],
+                    messages: [posting, ...s.messages],
                     failed: wait === undefined ? { id: head.id, reason } : null,
                   },
             );
@@ -389,13 +458,14 @@ export function useCallMessageQueues(
 
   const forgetRun = useLatestCallback(
     (runId: string) => {
+      deletedRuns.current.add(runId);
       const next = Object.fromEntries(
         Object.entries(queuesRef.current).filter(
-          ([key]) => (JSON.parse(key) as string[])[0] !== runId,
+          ([key]) => runOf(key) !== runId,
         ),
       );
       queuesRef.current = next;
-      storeQueues(next, scope);
+      forgetStoredCalls(runId, scope);
       setQueues(next);
     },
     [scope],

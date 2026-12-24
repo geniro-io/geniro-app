@@ -53,6 +53,7 @@ import { BOARD_CHANGES_GATHER_MS } from '../command-center/use-command-center-bo
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
+import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import { HELD_BACKS } from '../components/use-phone-back-entry';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
@@ -29840,6 +29841,54 @@ describe('Chats — one hosted conversation', () => {
     expect(
       container.ownerDocument.querySelector('[data-slot="side-sheet"]'),
     ).toBeNull();
+  });
+
+  describe('on a phone', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('opens the side panel of a hosted chat as a page of its own, the conversation out of the way', async () => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: query === narrowViewportQuery(),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        })),
+      );
+      const { client } = makeClient();
+      const container = await mount(client, undefined, {
+        hosted: hostedThread({
+          compact: true,
+          hideHeaderTitle: true,
+          open: vi.fn(async () => ({ ...HOSTED, id: 'h-phone' })),
+        }),
+      });
+      const inspector = (): HTMLElement | null =>
+        container.querySelector('[data-slot="thread-inspector"]');
+      const conversation = (): HTMLElement =>
+        container
+          .querySelector('[data-slot="chat-header"]')!
+          .closest('section')!;
+
+      await clickEl(
+        container.querySelector(
+          '[data-slot="chat-header"] button[aria-label="Agents"]',
+        )!,
+      );
+
+      expect(inspector()?.dataset.placement).toBe('page');
+      expect(conversation().classList.contains('hidden')).toBe(true);
+      expect(inspector()?.textContent).not.toContain(HOSTED.title);
+
+      await clickEl(
+        container.querySelector('button[aria-label="Back to the thread"]')!,
+      );
+      expect(inspector()).toBeNull();
+      expect(conversation().classList.contains('hidden')).toBe(false);
+    });
   });
 
   it('keeps the agents panel and the composer shelf on a hosted conversation that is not compact', async () => {

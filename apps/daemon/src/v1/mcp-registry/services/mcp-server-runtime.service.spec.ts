@@ -1455,7 +1455,6 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
 
   it('never tries again a server that refused, or a silent command', async () => {
     const h = harness();
-    pools.at(-1)!.connectTimeoutMs = 200;
     h.runtime.silentRetries.delaysMs = [20];
     await putServer(h.store, null, 'refused', {
       kind: 'remote',
@@ -1470,6 +1469,7 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     const tries = vi.spyOn(h.runtime, 'check');
 
     await h.runtime.check(null, 'refused');
+    pools.at(-1)!.connectTimeoutMs = 200;
     await h.runtime.check(null, 'mute-command');
     await later(PAUSE_MS * 2);
 

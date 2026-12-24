@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
-import { frozenClock, releasedBy } from '../../../__tests__/frozen-clock';
+import {
+  frozenClock,
+  heldTimer,
+  releasedBy,
+} from '../../../__tests__/frozen-clock';
 import type {
   AutomaticFlagInput,
   GeniroToolsMode,
@@ -722,7 +726,8 @@ describe('execute — the answer', () => {
       decide: (name) => (name === toolName('update_task') ? null : true),
     });
 
-    const reply = await executeCall(
+    const handBack = heldTimer(toolCallHandBackMs(1000));
+    const run = executeCall(
       server,
       "return await Promise.all([geniro.update_task({ id: 't1' }), geniro.update_task({ id: 't2' })]);",
     );
@@ -730,6 +735,8 @@ describe('execute — the answer', () => {
       const found = rows.filter((row) => row.kind === 'approval_request');
       return found.length === 2 ? found : undefined;
     }, 'two approval cards');
+    handBack();
+    const reply = await run;
 
     expect(executeAnswerOf(reply).error?.kind).toBe('waiting');
     expect(approvals.listByRun(RUN_ID).map((entry) => entry.standing)).toEqual([

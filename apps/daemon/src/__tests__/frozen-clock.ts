@@ -1,4 +1,4 @@
-import { expect, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 
 export interface FrozenClock {
   /** The delays of the timers armed with one of the lengths named, in order. */
@@ -86,4 +86,26 @@ export async function releasedBy<T>(
   expect(settled).toBe(false);
   clock.advance(1);
   return watched;
+}
+
+/** Holds a `setTimeout` of exactly `ms` until the returned function fires it; every other timer stays real. */
+export function heldTimer(ms: number): () => void {
+  let held: (() => void) | undefined;
+  const real = globalThis.setTimeout;
+  const spy = vi
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation((handler: () => void, delay?: number) => {
+      if (delay !== ms) {
+        return real(handler, delay);
+      }
+      held = handler;
+      return real(() => undefined, 0);
+    });
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+  return () => {
+    expect(held).toBeDefined();
+    held?.();
+  };
 }

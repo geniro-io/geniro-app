@@ -60,6 +60,16 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
     return [...new Set(rows.map((row) => row.toRunId))];
   }
 
+  async listByIds(
+    ids: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<ThreadMessage[]> {
+    return this.getRepo(txEm ?? this.em.fork()).find(
+      { id: { $in: [...ids] } },
+      { disableIdentityMap: true },
+    );
+  }
+
   async countWaiting(toRunId: string, txEm?: EntityManager): Promise<number> {
     return this.count({ toRunId, status: 'waiting' }, txEm ?? this.em.fork());
   }

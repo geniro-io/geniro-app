@@ -754,6 +754,20 @@ describe('listings', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('asks codex for the model list even when an effort question holds one', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn([
+      answered(MODELS),
+      answered({ data: [{ id: 'gpt-next', displayName: 'GPT Next' }] }),
+    ]);
+    const adapter = adapterWith({ groupSpawnFn });
+    await adapter.listModelEfforts('gpt-5.5');
+
+    await expect(adapter.listModels({ configDir: null })).resolves.toEqual([
+      { id: 'gpt-next', label: 'GPT Next', source: 'cli' },
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
   it('offers the speed tiers one model states, under the profile asked about', async () => {
     const { groupSpawnFn, calls } = oneshotSpawn(
       answered({

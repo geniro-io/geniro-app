@@ -1077,14 +1077,20 @@ export abstract class AgentAdapter {
    *
    * Every CLI answers this differently — one has a subcommand, another only a
    * documented alias set — so the shape is fixed here and each subclass
-   * decides how to obtain it. An implementation must NEVER throw or hang: a
-   * CLI that cannot be asked returns its built-in set, so the picker always
-   * offers something.
+   * decides how to obtain it. An implementation must NEVER throw or hang, and
+   * answers what the CLI says NOW: `ModelsService` keeps the answer and dates
+   * it, so one served from an adapter's own cache is filed as new. A CLI that
+   * could not be asked returns `[]`, which keeps the last good list.
    */
   abstract listModels(
     input: AgentModelsInput,
     options?: AgentCommandOptions,
   ): Promise<AgentModel[]>;
+
+  /** What the picker offers while the CLI has never answered {@link listModels}. */
+  fallbackModels(_configDir: string | null): AgentModel[] {
+    return [];
+  }
 
   /**
    * The MCP servers this CLI loads in a given folder, with the health it

@@ -34,7 +34,6 @@ import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import { NotifyBroker } from '../../agents/services/notify.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
@@ -124,7 +123,6 @@ export class ThreadDeliveryService implements OnModuleInit {
     private readonly itemDao: ItemDao,
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
-    private readonly notify: NotifyBroker,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
@@ -286,12 +284,6 @@ export class ThreadDeliveryService implements OnModuleInit {
         forUser,
       }),
     );
-    if (
-      forUser &&
-      (routed.outcome === 'joined' || routed.outcome === 'woken')
-    ) {
-      await this.notify.clear(draft.toRunId);
-    }
     const target = await this.runDao.getById(draft.toRunId, this.em.fork());
     const title = target === null ? UNTITLED_THREAD : titleOf(target);
     const answer: ThreadMessageAnswer = {

@@ -13680,6 +13680,86 @@ describe('Chats — where a new chat starts, and with what', () => {
     expect(container.querySelector('aside')?.textContent).toContain('Fresh');
   });
 
+  it.each(['by way of another thread', 'by pressing New chat again'])(
+    'keeps a draft begun %s while the first chat was created',
+    async (way) => {
+      const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
+      const billing = aProject({
+        id: 'p2',
+        name: 'Billing',
+        folder: '/billing',
+      });
+      projectsApi.listProjects.mockResolvedValue([shop, billing]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: shop });
+      api.listChats.mockResolvedValue([
+        { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+      ]);
+      const made = pending<ChatRun>();
+      api.createChat.mockReturnValueOnce(made.promise);
+      const opened: (string | null)[] = [];
+      const container = await mount(aClient(), undefined, {
+        onActiveRunChange: (id: string | null) => {
+          opened.push(id);
+        },
+      });
+      await settle();
+      await typeTask(container, 'for Shop');
+      await pressEnter(container);
+      if (way === 'by way of another thread') {
+        await clickRun(container, 'Other thread');
+      }
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await settle();
+      await pickWhere(container, 'Project', 'Billing');
+      await settle();
+      await typeTask(container, 'for Billing');
+
+      made.answer({ ...run1, id: 'r-new', title: 'Fresh' });
+      await settle();
+      await settle();
+
+      expect(opened).not.toContain('r-new');
+      expect(boxText(container)).toBe('for Billing');
+      expect(pillText(container)).toContain('Billing');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(api.sendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: 'r-new',
+          sendMessageDto: expect.objectContaining({ text: 'for Shop' }),
+        }),
+      );
+
+      // The draft is a chat of its own, in the folder it was written for.
+      api.createChat.mockResolvedValue({ ...run1, id: 'r-billing' });
+      await pressEnter(container);
+      expect(api.createChat).toHaveBeenLastCalledWith({
+        createChatDto: expect.objectContaining({ cwd: '/billing' }),
+      });
+      expect(opened.at(-1)).toBe('r-billing');
+    },
+  );
+
+  it('empties the new-chat box of the message once its chat was made elsewhere', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const made = pending<ChatRun>();
+    api.createChat.mockReturnValue(made.promise);
+    const container = await mount(aClient());
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    await clickRun(container, 'Other thread');
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await settle();
+
+    made.answer({ ...run1, id: 'r-new', title: 'Fresh' });
+    await settle();
+    await settle();
+
+    expect(container.querySelector('aside')?.textContent).toContain('Fresh');
+    expect(boxText(container)).toBe('');
+  });
+
   it('waits for the branch and stays put for a team run too', async () => {
     teamApi.listTeams.mockResolvedValue([
       { slug: 'dev', name: 'Dev team', members: [] },
@@ -13884,6 +13964,11 @@ describe('Chats — where a new chat starts, and with what', () => {
     });
     await settle();
     expect(pillText(container)).toContain('main');
+
+    branch = 'dev';
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await settle();
+    expect(pillText(container)).toContain('dev');
   });
 
   it('drops what git answered about a folder the user has left', async () => {
@@ -27943,6 +28028,37 @@ describe('Chats — the phone layout (narrow viewport)', () => {
    */
   const pressBack = (container: HTMLElement): Promise<void> =>
     afterPopstate(() => backButton(container)!.click(), 'the back button');
+
+  it('reads the branch again when New chat is opened from the list', async () => {
+    stubNarrowMatchMedia(true);
+    let branch = 'main';
+    window.geniro.getGitInfo = vi.fn(() =>
+      Promise.resolve({
+        isRepo: true,
+        branch,
+        branches: ['main', 'dev'],
+        dirty: false,
+        worktrees: [],
+        worktreeOf: null,
+      }),
+    );
+    const container = await mount(makeClient().client);
+    const openNewChat = async (): Promise<void> => {
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    };
+    await openNewChat();
+    expect(wherePill(container).textContent).toContain('main');
+    await pressBack(container);
+
+    branch = 'dev';
+    await openNewChat();
+    expect(wherePill(container).textContent).toContain('dev');
+  });
 
   it('opens on the chat LIST as a page of its own, with no back button and the composer off screen', async () => {
     stubNarrowMatchMedia(true);

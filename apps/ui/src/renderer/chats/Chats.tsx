@@ -2019,9 +2019,22 @@ export function Chats({
     [attachments],
   );
 
-  /** Move the new-chat box's contents to the thread its message started, ahead of opening it. */
+  /**
+   * Move the new-chat box's contents to the thread its message started, ahead
+   * of opening it. A box the user has left since the press may hold another
+   * message by now, so only what was `sent` leaves it.
+   */
   const handDraftTo = useLatestCallback(
-    (runId: string): void => {
+    (
+      runId: string,
+      left: boolean,
+      sent: SentDraft & { staged: StagedAttachment[] },
+    ): void => {
+      if (left) {
+        draftsRef.current.set(runId, { text: sent.typed, images: sent.staged });
+        clearSent(NEW_CHAT_DRAFT, sent);
+        return;
+      }
       const onScreen = composerOwnerRef.current === NEW_CHAT_DRAFT;
       const draft = onScreen
         ? { text: composerText.get(), images: attachmentsRef.current }
@@ -5510,16 +5523,33 @@ export function Chats({
     agentsApi,
   ]);
 
-  /**
-   * What is on screen: an open thread, the new-chat page, or a phone's list. A
-   * chat takes a while to create, and opening it over a screen the user went to
-   * meanwhile would hand it the words they are typing there.
-   */
+  /** What is on screen: an open thread, the new-chat page, or a phone's list. */
   const shownBox = useLatestCallback(
     (): string | null =>
       activeRunIdRef.current ?? (phoneListPage ? null : NEW_CHAT_DRAFT),
     [],
   );
+  /**
+   * Counts the new chats begun on the new-chat page: leaving it, or pressing
+   * New chat on it, ends the one a message was sent from.
+   */
+  const newChatVisit = useRef(0);
+  const onNewChatPage = activeRunId === null && !phoneListPage;
+  useEffect(() => {
+    if (!onNewChatPage) {
+      newChatVisit.current += 1;
+    }
+  }, [onNewChatPage]);
+  /**
+   * The place a chat is started from. It takes a while to create, and opening
+   * it anywhere else would hand it the words the user is typing there.
+   */
+  const shownPlace = useLatestCallback((): string => {
+    const box = shownBox();
+    return box === NEW_CHAT_DRAFT
+      ? `${NEW_CHAT_DRAFT}:${newChatVisit.current}`
+      : (box ?? '');
+  }, []);
 
   /**
    * Take over one of those conversations: create a chat bound to it and open
@@ -5543,7 +5573,7 @@ export function Chats({
       }
       setResumingSessionId(session.id);
       setSessionsError(null);
-      const from = shownBox();
+      const from = shownPlace();
       try {
         const run = await chatApi.createChat({
           createChatDto: {
@@ -5585,7 +5615,7 @@ export function Chats({
         });
         addRun(run);
         setSessionPickerOpen(false);
-        if (shownBox() === from) {
+        if (shownPlace() === from) {
           await activateRun(run.id);
         }
       } catch (err) {
@@ -5625,6 +5655,7 @@ export function Chats({
   const ensureRun = useLatestCallback(
     async (
       firstMessage: string,
+      from: string,
       onCreated: (run: ChatRun) => void,
     ): Promise<{
       runId: string;
@@ -5651,7 +5682,7 @@ export function Chats({
       );
       addRun(run);
       onCreated(run);
-      if (shownBox() === NEW_CHAT_DRAFT) {
+      if (shownPlace() === from) {
         await activateRun(run.id);
       }
       return { runId: run.id, created: run };
@@ -5670,10 +5701,13 @@ export function Chats({
   }, [deactivateRun]);
 
   /** The sidebar's + : back to the new-run composer. Nothing is created —
-   *  the run (chat or team) is only seeded when the composer sends. */
+   *  the run (chat or team) is only seeded when the composer sends. The
+   *  branch is read here too: pressed on the new-chat page, nothing else is. */
   const newChat = useLatestCallback((): void => {
+    newChatVisit.current += 1;
     closeOpenThread();
     refreshRuns();
+    void git.refresh();
   }, [closeOpenThread, refreshRuns]);
 
   useEffect(() => {
@@ -6219,7 +6253,13 @@ export function Chats({
     if (pending === null) {
       return;
     }
-    const draft = { typed, text, sentKeys };
+    const draft = {
+      typed,
+      text,
+      sentKeys,
+      staged: attachments.attachments,
+    };
+    const from = shownPlace();
     let box = NEW_CHAT_DRAFT;
     try {
       // A team target ALWAYS seeds a fresh run — never routes the task
@@ -6257,11 +6297,12 @@ export function Chats({
           },
         });
         sendAttempts.settle(NEW_CHAT_DRAFT);
-        handDraftTo(run.id);
+        const stayed = shownPlace() === from;
+        handDraftTo(run.id, !stayed, draft);
         pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
         box = run.id;
         addRun(run);
-        if (shownBox() === NEW_CHAT_DRAFT) {
+        if (stayed) {
           await activateRun(run.id);
           // A run can fail-fast within the activation window (missing CLI →
           // instant terminal item in the replayed history); re-arming Stop then
@@ -6276,8 +6317,8 @@ export function Chats({
       }
       // The message moves to the new thread's own box before that thread opens,
       // and waits there until the daemon confirms it.
-      const target = await ensureRun(text, (run) => {
-        handDraftTo(run.id);
+      const target = await ensureRun(text, from, (run) => {
+        handDraftTo(run.id, shownPlace() !== from, draft);
         pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
         box = run.id;
       });
@@ -8249,7 +8290,7 @@ export function Chats({
   // to run a second read for a read-only branch chip beside its own cwd; that
   // chip is gone, and keeping the read alive would mean an IPC call per run
   // whose only surviving effect was an error strip about a control nobody sees.
-  const git = useGitInfo(folder, active && activeRunId === null);
+  const git = useGitInfo(folder, active && onNewChatPage);
 
   /**
    * Press a fast action: write its description into the message box.

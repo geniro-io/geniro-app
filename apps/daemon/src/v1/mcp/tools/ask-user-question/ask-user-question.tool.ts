@@ -82,6 +82,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
     if (!artifacts.ok) {
       return this.invalidArgs(artifacts.error);
     }
+    const calledIn = this.questions.turnOf(runId, caller);
     if (artifacts.ids.length > 0 && this.pages !== undefined) {
       const { unknown, published } = await this.pages.unknownPages(
         runId,
@@ -114,6 +115,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
         signal,
         artifacts.ids,
         rowOriginOf(context),
+        calledIn,
       ),
     );
     // An error on purpose: a script's call throws, so it has no value to take

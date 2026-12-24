@@ -41,7 +41,6 @@ import { ProfileIdentityService } from '../../agents/services/profile-identity.s
 import { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
-import { ASKED_AFTER_STOP } from '../../agents/services/user-question.broker';
 import {
   hostPluginResultText,
   pluginCardInput,
@@ -152,16 +151,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       this.proposeResource(runId, card, origin),
     );
     this.executor.useMemberQuestionCards({
-      ask: (
-        runId,
-        memberId,
-        questions,
-        title,
-        onScreen,
-        artifacts,
-        origin,
-        stopped,
-      ) =>
+      ask: (runId, memberId, questions, title, onScreen, artifacts, origin) =>
         this.askMember(
           runId,
           memberId,
@@ -170,7 +160,6 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           onScreen,
           artifacts,
           origin,
-          stopped,
         ),
       retireForUserMessage: (runId) => this.retireMemberQuestions(runId),
       raisingQuestion: (runId) => this.raisingMemberQuestion(runId),
@@ -618,7 +607,6 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     onScreen?: string,
     artifacts: readonly string[] = [],
     origin?: RowOrigin,
-    stopped?: () => boolean,
   ): Promise<HostQuestionOutcome> {
     const key = StandingQuestions.keyFor(title, questions);
     const claim = `${runId}::${memberId}`;
@@ -637,7 +625,6 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       onScreen,
       artifacts,
       origin,
-      stopped,
     );
     this.asking.set(claim, { key, outcome });
     return outcome.finally(() => {
@@ -656,7 +643,6 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     onScreen: string | undefined,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
-    stopped: (() => boolean) | undefined,
   ): Promise<HostQuestionOutcome> {
     const standing = (await this.memberQuestions(runId)).find(
       (entry) => entry.memberId === memberId,
@@ -685,21 +671,17 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         );
       }
       if (onScreen === undefined) {
-        const attached = await this.questionAttachments?.cardFields(
-          runId,
-          hostCardQuestions(questions),
-          artifacts,
-        );
-        if (stopped?.()) {
-          return ASKED_AFTER_STOP;
-        }
         await this.persist(runId, memberId, 'approval_request', {
           id: card.requestId,
           nodeId: memberId,
           toolName: HOST_QUESTION_TOOL,
           input: hostQuestionCardInput(title, questions),
           questions: hostCardQuestions(questions),
-          ...attached,
+          ...(await this.questionAttachments?.cardFields(
+            runId,
+            hostCardQuestions(questions),
+            artifacts,
+          )),
           ...originFields(origin),
         });
         raised = true;

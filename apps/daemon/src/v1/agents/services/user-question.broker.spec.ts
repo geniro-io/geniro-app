@@ -223,33 +223,30 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     expect(asker).toHaveBeenCalledTimes(2);
   });
 
-  it('puts no question up for any member once Stop was pressed, until a new turn', async () => {
+  it('forgets every member of a run at once, and nothing of another run', async () => {
     const { broker, asker } = turn();
     const helper = vi.fn(async (): Promise<HostQuestionOutcome> => ({
-      status: 'posted',
+      status: 'answered',
+      answer: 'Wait',
     }));
     const elsewhere = vi.fn(async (): Promise<HostQuestionOutcome> => ({
-      status: 'posted',
+      status: 'answered',
+      answer: 'Merge',
     }));
     broker.register('run-1', 'helper', helper);
     broker.register('run-2', 'lead', elsewhere);
     await broker.ask('run-1', 'lead', merge(), null);
-
-    broker.stopAsking('run-1');
-    const stopped = { status: 'unavailable', reason: 'the user pressed Stop' };
-    expect(await broker.ask('run-1', 'lead', merge(), null)).toEqual(stopped);
-    expect(
-      await broker.ask('run-1', 'lead', merge({ question: 'New one?' }), null),
-    ).toEqual(stopped);
-    expect(await broker.ask('run-1', 'helper', merge(), null)).toEqual(stopped);
+    await broker.ask('run-1', 'helper', merge(), null);
     await broker.ask('run-2', 'lead', merge(), null);
 
-    expect(asker).toHaveBeenCalledTimes(1);
-    expect(helper).not.toHaveBeenCalled();
+    broker.forgetAnswers('run-1');
+    await broker.ask('run-1', 'lead', merge(), null);
+    await broker.ask('run-1', 'helper', merge(), null);
+    await broker.ask('run-2', 'lead', merge(), null);
+
+    expect(asker).toHaveBeenCalledTimes(2);
+    expect(helper).toHaveBeenCalledTimes(2);
     expect(elsewhere).toHaveBeenCalledTimes(1);
-    expect(broker.stopped('run-1', 'lead')).toBe(true);
-    broker.register('run-1', 'lead', asker);
-    expect(broker.stopped('run-1', 'lead')).toBe(false);
   });
 
   it('tells the turn about each repeat, so it can be shown, and survives that failing', async () => {

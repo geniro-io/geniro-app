@@ -173,10 +173,7 @@ import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
-import {
-  ASKED_AFTER_STOP,
-  UserQuestionBroker,
-} from '../../agents/services/user-question.broker';
+import { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import { WallWorkService } from '../../agents/services/wall-work.service';
 import { WriteFailureNotices } from '../../agents/services/write-failure.notices';
 import { SPAN_ROW_KINDS } from '../../agents/utils/active-spans';
@@ -2868,7 +2865,7 @@ export class TeamExecutorService
     if (driving !== undefined) {
       driving.stopped = true;
     }
-    this.userQuestions?.stopAsking(runId);
+    this.userQuestions?.forgetAnswers(runId);
     // Before the cancel, which can end a process at once: that ending says it
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
@@ -4987,7 +4984,7 @@ export class TeamExecutorService
       this.userQuestions.register(
         runId,
         memberId,
-        async (questions, title, _signal, artifacts = [], origin, stopped) =>
+        async (questions, title, _signal, artifacts = [], origin) =>
           this.sessions.peek(nodeSessionKey(runId, memberId)) === null
             ? { status: 'unavailable', reason: 'this run was stopped' }
             : this.askMemberDeferred(
@@ -4997,7 +4994,6 @@ export class TeamExecutorService
                 title,
                 artifacts,
                 origin,
-                stopped,
               ),
       ),
     );
@@ -5011,7 +5007,6 @@ export class TeamExecutorService
     title: string | null,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
-    stopped: (() => boolean) | undefined,
   ): Promise<HostQuestionOutcome> {
     return (
       this.memberQuestionCards?.ask(
@@ -5022,7 +5017,6 @@ export class TeamExecutorService
         undefined,
         artifacts,
         origin,
-        stopped,
       ) ??
       Promise.resolve({
         status: 'unavailable',
@@ -8412,7 +8406,6 @@ export class TeamExecutorService
         signal?: AbortSignal,
         artifacts: readonly string[] = [],
         origin?: RowOrigin,
-        stopped?: () => boolean,
       ): Promise<HostQuestionOutcome> => {
         const key = StandingQuestions.keyFor(title, questions);
         const input = hostQuestionCardInput(title, questions);
@@ -8423,32 +8416,19 @@ export class TeamExecutorService
           async () => {
             const cardId = this.approvals.mintCardId(randomUUID(), sessionKey);
             try {
-              const attached = await this.questionAttachments?.cardFields(
-                runId,
-                hostCardQuestions(questions),
-                artifacts,
-              );
-              if (stopped?.()) {
-                return ASKED_AFTER_STOP;
-              }
               await persistItem(node.id, 'approval_request', null, {
                 id: cardId,
                 toolName: HOST_QUESTION_TOOL,
                 input,
                 questions: hostCardQuestions(questions),
-                ...attached,
+                ...(await this.questionAttachments?.cardFields(
+                  runId,
+                  hostCardQuestions(questions),
+                  artifacts,
+                )),
                 nodeId: node.id,
                 ...originFields(origin),
               });
-              // A Stop during that write: the turn's sweep may already be over.
-              if (stopped?.()) {
-                await persistItem(node.id, 'unanswerable', null, {
-                  id: cardId,
-                  toolName: HOST_QUESTION_TOOL,
-                  nodeId: node.id,
-                });
-                return ASKED_AFTER_STOP;
-              }
             } catch (err) {
               return {
                 status: 'unavailable',
@@ -10130,7 +10110,7 @@ export class TeamExecutorService
           ? this.userQuestions.register(
               runId,
               caller,
-              (questions, title, signal, artifacts = [], origin, stopped) =>
+              (questions, title, signal, artifacts = [], origin) =>
                 callContext !== undefined
                   ? askCaller(
                       callContext.callId,
@@ -10147,16 +10127,8 @@ export class TeamExecutorService
                         title,
                         artifacts,
                         origin,
-                        stopped,
                       )
-                    : askUser(
-                        questions,
-                        title,
-                        signal,
-                        artifacts,
-                        origin,
-                        stopped,
-                      ),
+                    : askUser(questions, title, signal, artifacts, origin),
               {
                 answersAtOnce: deferQuestions,
                 noteRepeat: (questions, origin) =>
@@ -10285,14 +10257,11 @@ export class TeamExecutorService
       };
       if (disposeQuestions !== null) {
         const endQuestions = (): void => {
-          const stopped = this.userQuestions?.stopped(runId, caller) === true;
           disposeQuestions();
           if (callContext === undefined) {
             this.keepMemberAsker(runId, node.id);
           }
-          if (!stopped) {
-            handOverQuestion();
-          }
+          handOverQuestion();
           keepAskedCaller();
           standingQuestions.sweep({
             status: 'unavailable',

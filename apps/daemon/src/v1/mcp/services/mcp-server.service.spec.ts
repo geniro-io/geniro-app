@@ -2005,6 +2005,45 @@ describe('McpServerService', () => {
     expect(again.content[1]!.text).toContain('«Postgres»');
   });
 
+  it('tools/call ask_user_question keeps no answer of a call that waited past its own turn', async () => {
+    const questions = new UserQuestionBroker();
+    const nextTurn = vi.fn(async () => ({
+      status: 'answered' as const,
+      answer: 'Postgres',
+    }));
+    questions.register('run-1', 'agent', async () => ({
+      status: 'declined',
+    }));
+    let reading = 0;
+    const endpoint = serviceAskingPages(questions, {
+      namedPagesLeftOut: async () => {
+        if (reading++ === 0) {
+          questions.register('run-1', 'agent', nextTurn);
+        }
+        return [];
+      },
+    });
+    const ask = async () =>
+      post(
+        endpoint,
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_QUESTION_TOOL,
+          arguments: {
+            questions: [
+              { question: 'Which database?', options: [{ label: 'Postgres' }] },
+            ],
+          },
+        }),
+      );
+    await ask();
+
+    await ask();
+
+    expect(nextTurn).toHaveBeenCalledTimes(2);
+  });
+
   it('tools/call ask_user_question refuses an artifacts id the thread never published, naming it, and asks nobody', async () => {
     const questions = new UserQuestionBroker();
     const asked: unknown[] = [];

@@ -410,7 +410,7 @@ import { TeamProposalBroker } from './team-proposal.broker';
 import { ThreadAnswerService } from './thread-answer.service';
 import { ThreadInboxService } from './thread-inbox.service';
 import { TurnFolderService } from './turn-folder.service';
-import { ASKED_AFTER_STOP, UserQuestionBroker } from './user-question.broker';
+import { UserQuestionBroker } from './user-question.broker';
 import { WallWorkService } from './wall-work.service';
 import { WriteFailureNotices } from './write-failure.notices';
 
@@ -2449,7 +2449,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     title: string | null,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
-    stopped: (() => boolean) | undefined,
   ): Promise<HostQuestionOutcome> {
     return this.withDeferredClaim(runId, key, () =>
       this.raiseDeferredQuestion(
@@ -2458,7 +2457,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         key,
         { questions, title, artifacts },
         origin,
-        stopped,
       ),
     );
   }
@@ -2641,7 +2639,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       artifacts: readonly string[];
     },
     origin: RowOrigin | undefined,
-    stopped: (() => boolean) | undefined,
   ): Promise<HostQuestionOutcome> {
     const standing = await this.standingCard(em, runId, key);
     if (standing !== null) {
@@ -2655,14 +2652,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       title,
       questions,
     };
-    const attached = await this.questionAttachments?.cardFields(
-      runId,
-      cardQuestions,
-      artifacts,
-    );
-    if (stopped?.()) {
-      return ASKED_AFTER_STOP;
-    }
     return this.commitDeferredCard(
       em,
       runId,
@@ -2672,7 +2661,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         toolName: HOST_QUESTION_TOOL,
         input: deferredCardInput(snapshot),
         questions: cardQuestions,
-        ...attached,
+        ...(await this.questionAttachments?.cardFields(
+          runId,
+          cardQuestions,
+          artifacts,
+        )),
         ...originFields(origin),
       },
       'the question card could not be written',
@@ -4699,7 +4692,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.cancel(run.id);
       return;
     }
-    this.userQuestions.stopAsking(run.id);
+    this.userQuestions.forgetAnswers(run.id);
     this.sessions.noteUserStop(run.id);
     this.registry.cancel(run.id);
   }
@@ -4747,7 +4740,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // converge on the same registry key, so a wrong-endpoint call must 400
     // instead of silently cancelling the other kind's run.
     let run = assertChatRun(await this.runDao.getById(runId, em), runId);
-    this.userQuestions.stopAsking(runId);
+    this.userQuestions.forgetAnswers(runId);
     // Ahead of every early return below: a Stop ends the thread's monitors
     // whether or not a turn was in flight, and wakes nobody — what they had
     // already printed is dropped too.
@@ -7942,7 +7935,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         signal?: AbortSignal,
         artifacts: readonly string[] = [],
         origin?: RowOrigin,
-        stopped?: () => boolean,
       ): Promise<HostQuestionOutcome> => {
         // What IDENTIFIES an ask: every word the card shows. A retry after the
         // client's deadline re-sends exactly this — observed on the reported
@@ -7965,7 +7957,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             title,
             artifacts,
             origin,
-            stopped,
           );
         }
         const input = hostQuestionCardInput(title, questions);
@@ -7976,14 +7967,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           async () => {
             const requestId = randomUUID();
             try {
-              const attached = await this.questionAttachments?.cardFields(
-                runId,
-                hostCardQuestions(questions),
-                artifacts,
-              );
-              if (stopped?.()) {
-                return ASKED_AFTER_STOP;
-              }
               await this.persist(
                 em,
                 runId,
@@ -7995,22 +7978,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   toolName: HOST_QUESTION_TOOL,
                   input,
                   questions: hostCardQuestions(questions),
-                  ...attached,
+                  ...(await this.questionAttachments?.cardFields(
+                    runId,
+                    hostCardQuestions(questions),
+                    artifacts,
+                  )),
                   ...originFields(origin),
                 },
               );
-              // A Stop during that write: the turn's sweep may already be over.
-              if (stopped?.()) {
-                await this.persist(
-                  em,
-                  runId,
-                  await this.seqs.reserve(runId),
-                  'unanswerable',
-                  null,
-                  { id: requestId, toolName: HOST_QUESTION_TOOL },
-                );
-                return ASKED_AFTER_STOP;
-              }
             } catch (err) {
               // The card is what the user answers through, so a card that was
               // never written is a question nobody can ever see — reported
@@ -9737,11 +9712,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // it, and for the same reason on its own terms — the persist chain
           // has just been drained, so a report landing after this point would
           // reserve a seq against a turn that has finished writing.
-          const stopped = this.userQuestions.stopped(runId, SINGLE_AGENT_NODE);
           disposeHostTools();
-          if (!stopped) {
-            await handOverQuestion();
-          }
+          await handOverQuestion();
           standingQuestions.sweep({
             status: 'unavailable',
             reason: TURN_ENDED_UNANSWERED,
@@ -9775,11 +9747,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // verdict can ever reach. Each swept request is SAID so in the
           // transcript: dropping it silently is what left the card on screen
           // with live buttons that answer into nothing.
-          const swept = this.approvals.sweepNode(runId, SINGLE_AGENT_NODE);
-          if (swept.length > 0) {
-            this.announceAwaiting(runId);
-          }
-          for (const approval of swept) {
+          for (const approval of this.approvals.sweepNode(
+            runId,
+            SINGLE_AGENT_NODE,
+          )) {
             await this.persist(
               em,
               runId,
@@ -10357,7 +10328,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.userQuestions.register(
         runId,
         SINGLE_AGENT_NODE,
-        async (questions, title, _signal, artifacts = [], origin, stopped) =>
+        async (questions, title, _signal, artifacts = [], origin) =>
           this.sessions.peek(runId) === null
             ? { status: 'unavailable', reason: 'this chat was stopped' }
             : this.askUserDeferred(
@@ -10368,7 +10339,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 title,
                 artifacts,
                 origin,
-                stopped,
               ),
       ),
     );

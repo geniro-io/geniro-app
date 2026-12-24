@@ -763,33 +763,6 @@ describe('TeamCardsService — a member’s own question', () => {
     });
   });
 
-  it('writes no member card when Stop lands while its pages are read', async () => {
-    const { service, rowsOf, approvals } = harness();
-    let stopped = false;
-    vi.spyOn(
-      QuestionAttachmentsService.prototype,
-      'cardFields',
-    ).mockImplementationOnce(async () => {
-      stopped = true;
-      return {};
-    });
-
-    const asked = await service.askMember(
-      RUN,
-      'worker',
-      QUESTIONS,
-      null,
-      undefined,
-      [],
-      undefined,
-      () => stopped,
-    );
-
-    expect(asked.status).toBe('unavailable');
-    expect(rowsOf('approval_request')).toHaveLength(0);
-    expect(approvals.listByRun(RUN)).toHaveLength(0);
-  });
-
   it('stamps a member’s deferred question with the origin of the script call that asked it', async () => {
     const stamped = harness();
     const plain = harness();

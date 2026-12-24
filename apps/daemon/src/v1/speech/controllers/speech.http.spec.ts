@@ -170,7 +170,8 @@ describe('/v1/speech', () => {
     expect(await busy()).toBe(MODEL_DIR);
     expect(stopped).not.toHaveBeenCalled();
 
-    await tell('release');
+    // The child is stopped on the recording's answer, maybe before it gives this one.
+    await tell('release').catch(() => undefined);
     const answer = (await first).json<{ text: string }>();
     expect(JSON.parse(answer.text)).toMatchObject({ modelDir: MODEL_DIR });
     expect(await busy()).toBeNull();

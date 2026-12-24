@@ -1688,7 +1688,7 @@ export interface CliDetection {
   found: boolean;
   /** Set only while `found` is false and there is more to say than that. */
   notice?: CliNotice;
-  /** Absolute path to the resolved binary, when found. */
+  /** Absolute path of the program, kept when it reported no version; null when this Mac has none. */
   path: string | null;
   /** Version string the binary reported, when found. */
   version: string | null;

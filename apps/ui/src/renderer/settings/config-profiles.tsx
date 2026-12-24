@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef } from 'react';
 
 import {
   type CliAccount,
+  type CliDetection,
   type CliKind,
   type ConfigProfile,
   MAX_CONFIG_PROFILE_NAME,
@@ -32,6 +33,14 @@ import { cn } from '../components/ui/utils';
 import { randomId } from '../random-id';
 import { ON_YOUR_MAC } from '../remote/on-your-mac';
 import { isRemoteRuntime } from '../remote/remote-session';
+
+/** Whether this Mac has the CLI's program, whatever it answered about its version. */
+export function hasCliProgram(
+  clis: readonly CliDetection[] | null | undefined,
+  kind: CliKind,
+): boolean {
+  return clis?.some((cli) => cli.kind === kind && cli.path !== null) === true;
+}
 
 /**
  * The user's named agent configurations, as a list they can keep in order.

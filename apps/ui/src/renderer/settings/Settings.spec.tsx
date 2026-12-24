@@ -1817,7 +1817,10 @@ describe('Settings — sign in to a new configuration', () => {
     expect(document.body.textContent).toContain('Move MCP servers');
   });
 
-  it('offers no sign-in under a CLI that is not installed, while an installed one keeps it', async () => {
+  it.each([
+    ['this Mac lacks', null, false],
+    ['is on this Mac but reports no version', '/bin/cursor-agent', true],
+  ])('gates sign-in under a CLI that %s', async (_case, path, offered) => {
     capabilitiesApi.getCapabilities.mockResolvedValue({
       hostPreamble: '',
       approvals: [],
@@ -1842,7 +1845,7 @@ describe('Settings — sign in to a new configuration', () => {
     });
     geniro.detectClis.mockResolvedValue([
       det('claude'),
-      det('cursor-agent', { found: false, path: null, version: null }),
+      det('cursor-agent', { found: false, path, version: null }),
     ]);
     await mount('agents');
     for (const toggle of [...container.querySelectorAll('button')].filter(
@@ -1870,9 +1873,13 @@ describe('Settings — sign in to a new configuration', () => {
       ].map((button) => button.textContent ?? '');
 
     expect(labels('claude')).toContain('Sign in to a new configuration');
-    const missing = labels('cursor-agent');
-    expect(missing.filter((label) => label.includes('Sign in'))).toEqual([]);
-    expect(missing).toContain('Add configuration');
+    const cursor = labels('cursor-agent');
+    expect(cursor.filter((label) => label.includes('Sign in'))).toEqual(
+      offered ? ['Sign in', 'Sign in to a new configuration'] : [],
+    );
+    expect(cursor).toContain(
+      offered ? 'Add existing folder' : 'Add configuration',
+    );
     expect(
       container.querySelector('input[aria-label^="Name for"]'),
     ).not.toBeNull();

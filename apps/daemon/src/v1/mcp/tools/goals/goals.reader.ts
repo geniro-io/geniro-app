@@ -240,11 +240,18 @@ function unsourcedLine(
   unsourced: readonly string[],
 ): string {
   const ids = changed
-    .filter((goal) => unsourced.includes(goal.text))
+    .filter((goal) => goal.source !== 'user' && unsourced.includes(goal.text))
     .map((goal) => goal.id);
   return ids.length === 0
     ? ''
     : `\nNo source was sent for ${ids.join(', ')}, so ${ids.length === 1 ? 'it is' : 'they are'} recorded as agent — a goal the user asked for in so many words is source "user".`;
+}
+
+/** The user's own goals a `set` left on the list, which it must still close. */
+function keptLine(kept: readonly RunGoal[]): string {
+  return kept.length === 0
+    ? ''
+    : `\nThe user wrote ${kept.map((goal) => goal.id).join(', ')}, so ${kept.length === 1 ? 'it stays' : 'they stay'} on the list: work to ${kept.length === 1 ? 'it' : 'them'} too, and close ${kept.length === 1 ? 'it' : 'each'} with evidence.`;
 }
 
 /** The receipt for a write. */
@@ -274,7 +281,7 @@ export function goalsResultText(
           ? `Reopened ${outcome.changed.map((goal) => goal.id).join(', ')}.`
           : `Saved ${outcome.changed.map((goal) => goal.id).join(', ')}.`;
   return {
-    text: `${head}${unsourcedLine(outcome.changed, unsourced)}\n${goalsListText(outcome.goals)}`,
+    text: `${head}${unsourcedLine(outcome.changed, unsourced)}${keptLine(outcome.kept ?? [])}\n${goalsListText(outcome.goals)}`,
     isError: false,
   };
 }

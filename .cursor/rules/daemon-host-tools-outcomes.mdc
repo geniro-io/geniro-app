@@ -23,6 +23,7 @@ These tools write or read only the run's own records and decide nothing, so `rec
 ## `goals`
 
 - In a team run only the LEAD writes them, in its own conversation while its turn runs or its CLI works by itself after it (user decision: a member answering a call had replaced the run's goals with its own checklist); `list` stays open to every member. A chat and the user's own edits are not held to that.
+- `set` never takes away a goal the user added or reworded (`Goal.byUser`, never `source`, which an agent sends as `user` too); its answer names the ones kept.
 - An agent touches open goals only; a removed goal is soft-deleted, so its number is never handed out again. A stage with `requireGoals` refuses `complete` while the run has none.
 - It carries `ALWAYS_LOADED_TOOL_META`: deferred, its description reached a model only after it had decided to search for it.
 

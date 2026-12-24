@@ -64,7 +64,10 @@ export class GoalsService implements OnModuleInit {
     return run !== null && run.teamId !== null;
   }
 
-  /** Replace the run's open goals with these; closed goals stay. */
+  /**
+   * Replace the agents' open goals with these; closed goals stay, and so does
+   * every goal the user wrote: a draft in the same words is that goal.
+   */
   set(
     runId: string,
     actor: GoalActor,
@@ -72,19 +75,28 @@ export class GoalsService implements OnModuleInit {
   ): Promise<GoalsWriteOutcome> {
     return this.write(runId, async (goals, em, run) => {
       const open = goals.filter((goal) => goal.status === 'open');
-      if (goals.length - open.length + drafts.length > GOALS_PER_RUN) {
+      const written = open.filter((goal) => goal.byUser);
+      const replaced = open.filter((goal) => !goal.byUser);
+      const writtenAs = (draft: GoalDraft): Goal | undefined =>
+        written.find((goal) => goal.text === draft.text);
+      const fresh = drafts.filter((draft) => writtenAs(draft) === undefined);
+      if (goals.length - replaced.length + fresh.length > GOALS_PER_RUN) {
         return tooMany();
       }
       const removedAt = new Date();
-      for (const goal of open) {
+      for (const goal of replaced) {
         goal.deletedAt = removedAt;
       }
       let number = (await this.goalDao.highestNumber(run.id, em)) + 1;
-      const added = drafts.map((draft) =>
-        this.newGoal(em, run, actor, draft, number++),
+      const saved = drafts.map(
+        (draft) =>
+          writtenAs(draft) ?? this.newGoal(em, run, actor, draft, number++),
       );
       await em.flush();
-      return added;
+      return {
+        changed: saved,
+        kept: written.filter((goal) => !saved.includes(goal)),
+      };
     });
   }
 
@@ -124,6 +136,7 @@ export class GoalsService implements OnModuleInit {
         );
       }
       goal.text = text;
+      goal.byUser ||= actor.kind === 'user';
       goal.memberId = memberOf(actor);
       await em.flush();
       return [goal];
@@ -215,6 +228,7 @@ export class GoalsService implements OnModuleInit {
         memberId: memberOf(actor),
         text: draft.text,
         source: draft.source,
+        byUser: actor.kind === 'user',
         status: 'open',
         evidence: null,
         closedAt: null,
@@ -231,7 +245,7 @@ export class GoalsService implements OnModuleInit {
       goals: Goal[],
       em: EntityManager,
       run: { id: string; teamId: string | null },
-    ) => Promise<Goal[] | Refusal | Unchanged>,
+    ) => Promise<Goal[] | Replaced | Refusal | Unchanged>,
   ): Promise<GoalsWriteOutcome> {
     return this.writes.run(runId, async () => {
       const em = this.em.fork();
@@ -252,7 +266,14 @@ export class GoalsService implements OnModuleInit {
         return { status: 'unchanged', goals, reason: changed.unchanged };
       }
       await this.project(runId, goals, em);
-      return { status: 'ok', goals, changed: changed.map(toWire) };
+      return 'kept' in changed
+        ? {
+            status: 'ok',
+            goals,
+            changed: changed.changed.map(toWire),
+            kept: changed.kept.map(toWire),
+          }
+        : { status: 'ok', goals, changed: changed.map(toWire) };
     });
   }
 
@@ -286,6 +307,12 @@ export class GoalsService implements OnModuleInit {
       outcome: threadOutcomeOf(readThreadOutcome(recorded), goals),
     });
   }
+}
+
+/** What `set` saved, and the user's open goals it left as they were. */
+interface Replaced {
+  changed: Goal[];
+  kept: Goal[];
 }
 
 interface Refusal {

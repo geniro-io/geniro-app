@@ -168,6 +168,8 @@ export interface FailedCall {
   at: string;
   tool: string;
   error: string;
+  /** `errorSignature` of the whole error, when `error` holds only its start. */
+  signature?: string;
   /** What began it, when it is a script's failure: grouped apart from the same words of another cause. */
   cause?: FailureCause;
 }
@@ -223,7 +225,7 @@ export function groupFailures(
     }
   >();
   for (const call of calls) {
-    const signature = errorSignature(call.error);
+    const signature = call.signature ?? errorSignature(call.error);
     const key = [
       call.tool,
       signature,

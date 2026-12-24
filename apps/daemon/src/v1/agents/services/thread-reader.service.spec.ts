@@ -20,6 +20,8 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import type { McpCallContext } from '../../mcp/mcp.types';
+import { ReadAnalyzedThreadTool } from '../../mcp/tools/read-analyzed-thread/read-analyzed-thread.tool';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -59,6 +61,7 @@ import type { FailureRetry } from '../utils/failure-retry';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
+import { AnalysisBroker } from './analysis.broker';
 import { checkItems, isProjectFolder } from './analysis-reports.service';
 import { ChatWaterfallService } from './chat-waterfall.service';
 import type { HeldWorkService } from './held-work.service';
@@ -4942,8 +4945,12 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       it('leaves retry out when the read ran out of time, rather than calling it none', async () => {
         await call(12, { a: 1, pr: 2 }, { error: 'refused: too long' });
         await call(14, { a: 1 }, { result: 'ok' });
-        vi.spyOn(itemDao, 'turnEndingsAfter').mockRejectedValueOnce(
-          new ReadTimeSpent(),
+        const rowsAtSeqs = itemDao.rowsAtSeqs.bind(itemDao);
+        vi.spyOn(itemDao, 'rowsAtSeqs').mockImplementation(
+          (runId, seqs, ...rest) =>
+            seqs.includes(12)
+              ? Promise.reject(new ReadTimeSpent())
+              : rowsAtSeqs(runId, seqs, ...rest),
         );
 
         expect((await editGroup()).examples[0]).not.toHaveProperty('retry');
@@ -5083,6 +5090,182 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(ofExecute(all)).toEqual(expected);
       expect(ofExecute(narrowed)).toEqual(expected);
       expect(narrowed.failedCalls).toBe(2);
+    });
+
+    describe('when the call’s time runs out', () => {
+      const THREADS = () =>
+        systemAnalysisTurn('analysis-x', [
+          { runId: 'source', snapshotSeq: 20, working: false },
+          { runId: 'second', snapshotSeq: 5, working: false },
+          { runId: 'third', snapshotSeq: 5, working: false },
+        ])!;
+
+      beforeEach(async () => {
+        const fork = orm.em.fork();
+        fork.persist(
+          Object.assign(new Run(), {
+            id: 'third',
+            status: 'completed',
+            title: 'The third thread',
+            agentKind: 'claude',
+          } as Run),
+        );
+        await fork.flush();
+        await failedCall('third', 1, 'Bash', 'Exit code 9');
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** The second thread's tool rows arrive only once `release` is called. */
+      function slowSecond() {
+        const toolCallTimes = itemDao.toolCallTimes.bind(itemDao);
+        const started = Promise.withResolvers<void>();
+        const released = Promise.withResolvers<void>();
+        const reads = vi
+          .spyOn(itemDao, 'toolCallTimes')
+          .mockImplementation(async (runId, ...rest) => {
+            if (runId === 'second') {
+              started.resolve();
+              await released.promise;
+            }
+            return toolCallTimes(runId, ...rest);
+          });
+        return {
+          started: started.promise,
+          release: () => released.resolve(),
+          read: () => reads.mock.calls.map(([runId]) => runId),
+        };
+      }
+
+      const readUntil = (start: number) =>
+        start + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS - 4_000;
+
+      const countsIn = (answer: Record<string, unknown>) =>
+        (answer.groups as { count: number }[]).reduce(
+          (sum, group) => sum + group.count,
+          0,
+        );
+
+      it('answers the threads read with the others named, and the next read goes on from there', async () => {
+        const slow = slowSecond();
+        const start = Date.now();
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+
+        const first = reader.read(
+          THREADS(),
+          { view: 'failures' },
+          null,
+          null,
+          start,
+        );
+        await slow.started;
+        await vi.advanceTimersByTimeAsync(readUntil(start) - start);
+        const part = await first;
+
+        expect(part).toMatchObject({
+          threadsRead: 1,
+          threadsNotRead: ['second', 'third'],
+          failedCalls: 3,
+          next: { cursor: 0 },
+        });
+        expect(countsIn(part)).toBe(3);
+        expect(slow.read()).toEqual(['source', 'second']);
+
+        slow.release();
+        const whole = await reader.read(
+          THREADS(),
+          { view: 'failures', cursor: 0 },
+          null,
+          null,
+          Date.now(),
+        );
+
+        expect(whole).toMatchObject({
+          threadsRead: 3,
+          failedCalls: 5,
+          next: null,
+        });
+        expect(whole).not.toHaveProperty('threadsNotRead');
+        expect(countsIn(whole)).toBe(5);
+        expect(slow.read()).toEqual(['source', 'second', 'third']);
+      });
+
+      it('answers that part through the tool instead of READ_TIME_SPENT', async () => {
+        const slow = slowSecond();
+        const analysis = new AnalysisBroker();
+        analysis.register('analysis-x', 'agent', {
+          turn: THREADS(),
+          report: () => Promise.reject(new Error('unused')),
+          mark: () => Promise.reject(new Error('unused')),
+        });
+        const tool = new ReadAnalyzedThreadTool(
+          analysis,
+          reader,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        );
+        const start = Date.now();
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+
+        const answering = tool.call(
+          'read_analyzed_thread',
+          { view: 'failures' },
+          {
+            runId: 'analysis-x',
+            memberId: 'agent',
+            conversationId: null,
+            caller: 'agent',
+            requestId: 1,
+          } as McpCallContext,
+        );
+        await slow.started;
+        await vi.advanceTimersByTimeAsync(10_000 + readUntil(start) - start);
+        const text = (await answering).content[0]!.text;
+        slow.release();
+
+        expect(text).not.toContain('READ_TIME_SPENT');
+        expect(JSON.parse(text.slice(text.indexOf('\n') + 1))).toMatchObject({
+          threadsNotRead: ['second', 'third'],
+          next: { cursor: 0 },
+        });
+      });
+
+      it('reads each thread’s failed calls once, whatever the later reads narrow to', async () => {
+        const reads = vi.spyOn(itemDao, 'toolCallTimes');
+
+        await reader.read(THREADS(), { view: 'failures' });
+        await reader.read(THREADS(), { view: 'failures', tool: 'bash' });
+        await reader.read(THREADS(), { view: 'failures', runId: 'second' });
+
+        expect(reads.mock.calls.map(([runId]) => runId)).toEqual([
+          'source',
+          'second',
+          'third',
+        ]);
+      });
+
+      it('names a thread deleted since its failed calls were read as gone', async () => {
+        await reader.read(THREADS(), { view: 'failures' });
+        await orm.em.fork().nativeDelete(Run, { id: 'second' });
+
+        const answer = await reader.read(THREADS(), { view: 'failures' });
+
+        expect(answer).toMatchObject({
+          threadsRead: 2,
+          threadsGone: ['second'],
+          failedCalls: 4,
+        });
+      });
     });
 
     it('narrows the failures to one tool and to one thread', async () => {

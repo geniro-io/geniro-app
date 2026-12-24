@@ -980,8 +980,9 @@ describe('a reply that did not go out, after the page is reloaded', () => {
 
     expect(field()?.value).toBe('the older one');
     expect(slot('thread-event-reply-retry')).not.toBeNull();
-    expect(sender.send.mock.calls.map(([, message]) => message.text)).toEqual([
-      'the newer one',
-    ]);
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(sender.send.mock.calls[0]![1]).toMatchObject({
+      text: 'the newer one',
+    });
   });
 });

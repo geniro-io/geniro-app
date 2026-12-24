@@ -119,6 +119,7 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 
 - Read [`scripts/stand/README.md`](scripts/stand/README.md) before the first one: every option, the seed scenarios, and re-shooting the README and brand images.
 - Drive a stand only by its launch id. A port is never proof: stands of other sessions take the same slots.
+- A boot rebuilds what the stand runs: the daemon, and the app with `--built`. `--no-build` serves what is already built.
 - A stand starts no real agent unless booted with `--real-agents`, which spends the user's own account.
 - Never start Chrome, Chromium or Chrome for Testing by hand, or from a script, without `--use-mock-keychain --password-store=basic`: macOS then asks the user for their login Keychain. `phone.mjs`, Playwright and `agent-browser` pass them.
 

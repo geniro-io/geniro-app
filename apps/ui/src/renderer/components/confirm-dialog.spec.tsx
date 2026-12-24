@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDialog } from './confirm-dialog';
+import { DOUBLE_TAP_MS } from './ui/dialog';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -108,6 +109,73 @@ describe('ConfirmDialog', () => {
       );
     });
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  describe('when the question changes under the press that answered the first', () => {
+    const FIRST = 'Delete task';
+    const SECOND = 'Stop the agent and delete';
+
+    /** The first question answered, and the second one asked in its place. */
+    function changeQuestion(onConfirm: () => void): void {
+      render({ confirmLabel: FIRST, onConfirm });
+      act(() => button(FIRST).focus());
+      click(button(FIRST));
+      render({ confirmLabel: FIRST, busy: true, onConfirm });
+      render({ confirmLabel: SECOND, busy: true, onConfirm });
+      render({ confirmLabel: SECOND, onConfirm });
+    }
+
+    const enter = (repeat: boolean): KeyboardEvent => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.activeElement!.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    it('stands on Cancel and lets the held key press nothing until it is pressed anew', () => {
+      changeQuestion(vi.fn());
+
+      expect(document.activeElement).toBe(button('Cancel'));
+      expect(enter(true).defaultPrevented).toBe(true);
+      expect(enter(true).defaultPrevented).toBe(true);
+      expect(enter(false).defaultPrevented).toBe(false);
+    });
+
+    it('takes the second tap of a double tap for no answer, and a later press for one', async () => {
+      const onConfirm = vi.fn();
+      changeQuestion(onConfirm);
+
+      onConfirm.mockClear();
+      click(button(SECOND));
+      expect(onConfirm).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, DOUBLE_TAP_MS + 20);
+        });
+      });
+      click(button(SECOND));
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the focus where it is when it is not on the destructive button', () => {
+      const children = <input aria-label="Name" />;
+      render({ confirmLabel: FIRST, children });
+      const field = document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Name"]',
+      )!;
+      act(() => field.focus());
+
+      render({ confirmLabel: SECOND, children });
+
+      expect(document.activeElement).toBe(field);
+    });
   });
 
   it('keeps a failed action visible instead of pretending it worked', () => {

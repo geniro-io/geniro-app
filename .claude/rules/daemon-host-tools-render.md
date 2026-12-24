@@ -43,7 +43,7 @@ geniro's render and card tools. Layout and wiring: `mcp-tools.md`. Brokers live 
 ## `notify_user` and the flag
 
 - For a request only: the user must decide, check, try or do something, never because a monitor, server or command is still running. A flag is drawn as "Needs your decision" everywhere, so no informational flag may exist.
-- It writes one `user_flag` row and the run's standing flag (`Run.userFlag`), announced on `run_status`. The user's next message to the thread, the manager's `tell_threads` that reached it, or the Inbox's Dismiss lowers it; a turn a monitor opens does not. It never moves the thread's column.
+- It writes one `user_flag` row and the run's standing flag (`Run.userFlag`), announced on `run_status`. The user's next message to the thread, the manager's `tell_threads` once the agent has it (read off the thread's own `threadMessages` row, so however long it waited), or the Inbox's Dismiss lowers it. A flag raised after the manager's message was sent stands; a turn a monitor opens does not. It never moves the thread's column.
 
 ## `show_ui` (A2UI v1.0, `utils/a2ui/`)
 

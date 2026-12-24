@@ -19,6 +19,8 @@ export interface ClaudeSettingsFile {
   /** The folder a `/p` pattern of a rule in this file is read against. */
   folder: string;
   managed: boolean;
+  /** A `settings.local.json`: the folder's own, or the main checkout's (`mainLocalSettingsPath`). */
+  local?: 'own' | 'main';
   settings: Record<string, unknown>;
 }
 
@@ -43,6 +45,10 @@ export function permissionRulesOf(
       continue;
     }
     for (const list of CLAUDE_PERMISSION_LIST_KEYS) {
+      // The main checkout's file only adds guards: claude itself drops these for an untrusted folder that tracks it.
+      if (list === 'allow' && file.local === 'main') {
+        continue;
+      }
       const entries: unknown = permissions[list];
       if (!Array.isArray(entries)) {
         continue;

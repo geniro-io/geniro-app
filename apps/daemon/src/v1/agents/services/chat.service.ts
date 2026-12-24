@@ -4730,6 +4730,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     return answer;
   }
 
+  /** Send every client this chat's row as the list answers it. */
+  async announceRun(runId: string): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run !== null) {
+      this.announceRefiled(await this.wireOf(run, em));
+    }
+  }
+
   /**
    * Stop a run that is being shelved, whichever engine owns it.
    *

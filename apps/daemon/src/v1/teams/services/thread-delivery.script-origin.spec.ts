@@ -18,7 +18,6 @@ import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import type { NotifyBroker } from '../../agents/services/notify.broker';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
@@ -316,7 +315,6 @@ function harness(
     {} as ItemDao,
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
-    { clear: async () => undefined } as unknown as NotifyBroker,
   );
   service.onModuleInit();
   return {

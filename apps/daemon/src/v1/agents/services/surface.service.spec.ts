@@ -672,6 +672,39 @@ const LOGIN_COMPONENTS = [
   TEXT('go_label', 'Log in'),
 ];
 
+const NOTED_LOGIN_COMPONENTS = [
+  { id: 'root', component: 'Column', children: ['pw', 'note', 'go'] },
+  {
+    id: 'pw',
+    component: 'TextField',
+    label: 'Password',
+    value: { '@path': '/password' },
+    variant: 'obscured',
+  },
+  {
+    id: 'note',
+    component: 'TextField',
+    label: 'Public note',
+    value: { '@path': '/note' },
+  },
+  {
+    id: 'go',
+    component: 'Button',
+    child: 'go_label',
+    action: {
+      event: {
+        name: 'login',
+        context: {
+          pass: { '@path': '/password' },
+          note: { '@path': '/note' },
+          line: { '@path': '/line' },
+        },
+      },
+    },
+  },
+  TEXT('go_label', 'Log in'),
+];
+
 const WHO_COMPONENTS = [
   { id: 'root', component: 'Column', children: ['who', 'go'] },
   {
@@ -784,6 +817,34 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(published).toHaveBeenCalledTimes(1);
     await service.press(runId, 'login', login('w2'), deliver);
     expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('calls a mask typed only where the card shows it came from a public field', async () => {
+    await draw(
+      [createSurface('noted', NOTED_LOGIN_COMPONENTS)],
+      countingSink(),
+    );
+    const typed = (
+      context: Record<string, unknown> | null,
+      said = 'Log in',
+      surfaceId = 'noted',
+    ) =>
+      service.typedTheMask(runId, {
+        surfaceId,
+        componentId: 'go',
+        said,
+        context,
+      });
+
+    await expect(typed({ note: 'see ••••', pass: '' })).resolves.toBe(true);
+    await expect(typed({ note: 'x', pass: '••••' })).resolves.toBe(false);
+    // A value no field on the card holds may have been made from the secret.
+    await expect(typed({ line: 'Bearer ••••' })).resolves.toBe(false);
+    await expect(typed({ note: 'x' }, 'Use ••••')).resolves.toBe(false);
+    await expect(typed(null)).resolves.toBe(false);
+    await expect(typed({ note: '••••' }, 'Log in', 'gone')).resolves.toBe(
+      false,
+    );
   });
 
   it('marks nothing withheld on a press that hides nothing', async () => {

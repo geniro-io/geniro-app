@@ -13,7 +13,13 @@ import {
 export function SurfaceCard({ row }: { row: SurfaceRow }): React.JSX.Element {
   const host = useContext(SurfaceHostContext);
   return (
-    <div data-slot="surface-card" className="min-w-0">
+    <div
+      data-slot="surface-card"
+      data-jump-focus
+      role="group"
+      aria-label={row.title ?? 'Card'}
+      tabIndex={-1}
+      className="min-w-0 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
       {host === null ? (
         <>
           <SurfaceTitle title={row.title ?? 'Card'} />

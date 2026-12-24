@@ -28868,18 +28868,21 @@ describe('Chats — system chats', () => {
         );
       expect(marked()).toHaveLength(0);
 
+      const retry = [...container.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Retry',
+      )!;
+      retry.focus();
       await act(async () => {
-        [...container.querySelectorAll('button')]
-          .find((b) => b.textContent?.trim() === 'Retry')!
-          .click();
+        retry.click();
       });
       await savePage();
       await act(async () => {});
 
       expect(marked()).toHaveLength(1);
-      expect(
-        marked()[0]!.querySelector('[data-slot="surface-card"]'),
-      ).not.toBeNull();
+      const card = marked()[0]!.querySelector('[data-slot="surface-card"]');
+      expect(card).not.toBeNull();
+      // The keyboard goes with the view, so the next Tab starts in the form.
+      expect(document.activeElement).toBe(card);
       expect(container.textContent).toContain('type it into the card again');
     });
 

@@ -40,6 +40,7 @@ import {
   type A2uiMessage,
   readA2uiMessages,
 } from '../utils/a2ui/a2ui-validate';
+import type { UnmarkedPress } from '../utils/failed-turn';
 import { randomFenceTag } from '../utils/fence-tag';
 import { failedInside } from './host-sink.broker';
 import {
@@ -95,19 +96,26 @@ function messagesOf(raw: unknown): unknown {
   }
 }
 
-/** The obscured TextFields' bindings: absolute pointers, and relative paths a List template resolves per item. */
-function obscuredBindings(components: readonly A2uiComponent[]): string[] {
+function boundPath(binding: unknown): string | null {
+  return isRecord(binding) && typeof binding['@path'] === 'string'
+    ? binding['@path']
+    : null;
+}
+
+/** Where the TextFields that hide their value, or show it, keep it: absolute pointers, and relative paths a List template resolves per item. */
+function textFieldPaths(
+  components: readonly A2uiComponent[],
+  obscured: boolean,
+): string[] {
   return components.flatMap((component) => {
     if (
       component.component !== 'TextField' ||
-      component.variant !== 'obscured'
+      (component.variant === 'obscured') !== obscured
     ) {
       return [];
     }
-    const value = component.value;
-    return isRecord(value) && typeof value['@path'] === 'string'
-      ? [value['@path']]
-      : [];
+    const path = boundPath(component.value);
+    return path === null ? [] : [path];
   });
 }
 
@@ -129,24 +137,29 @@ function isObscured(pointer: string, bindings: readonly string[]): boolean {
   });
 }
 
+/** The values a button declares it sends, each a literal or a `@path` binding. */
+function declaredContext(button: A2uiComponent): Record<string, unknown> {
+  const action = button.action;
+  return isRecord(action) &&
+    isRecord(action.event) &&
+    isRecord(action.event.context)
+    ? action.event.context
+    : {};
+}
+
 /** The values a button's context binds to an obscured field, as the renderer resolved them. */
 function obscuredContext(
   button: A2uiComponent,
   context: Record<string, unknown>,
   bindings: readonly string[],
 ): string[] {
-  const action = button.action;
-  const declared =
-    isRecord(action) && isRecord(action.event) && isRecord(action.event.context)
-      ? action.event.context
-      : {};
-  return Object.entries(declared).flatMap(([key, binding]) => {
+  return Object.entries(declaredContext(button)).flatMap(([key, binding]) => {
     const value = context[key];
-    return isRecord(binding) &&
-      typeof binding['@path'] === 'string' &&
+    const path = boundPath(binding);
+    return path !== null &&
       typeof value === 'string' &&
       value.length > 0 &&
-      isObscured(binding['@path'], bindings)
+      isObscured(path, bindings)
       ? [value]
       : [];
   });
@@ -528,7 +541,7 @@ export class SurfaceService {
           'this button can be pressed once',
         );
       }
-      const bindings = obscuredBindings(snapshot.components);
+      const bindings = textFieldPaths(snapshot.components, true);
       const secrets = [
         ...Object.entries(body.changes)
           .filter(
@@ -570,6 +583,41 @@ export class SurfaceService {
       }
       await this.surfaces.save(surface, em);
       return this.wireOf(surface);
+    });
+  }
+
+  /**
+   * Whether every mask in a press stored without its mark is one the user typed
+   * into a field that shows it. What the card cannot show counts as hidden.
+   */
+  async typedTheMask(runId: string, press: UnmarkedPress): Promise<boolean> {
+    const surface = await this.surfaces.find(runId, press.surfaceId);
+    if (
+      surface === null ||
+      press.context === null ||
+      press.said.includes(UI_OBSCURED_MASK)
+    ) {
+      return false;
+    }
+    const { components } = parsed<SurfaceSnapshot>(surface.snapshot, {
+      components: [],
+      dataModel: {},
+    });
+    const button = components.find(
+      (component) => component.id === press.componentId,
+    );
+    if (button === undefined) {
+      return false;
+    }
+    const declared = declaredContext(button);
+    const hidden = textFieldPaths(components, true);
+    const shown = new Set(textFieldPaths(components, false));
+    return Object.entries(press.context).every(([key, value]) => {
+      if (!JSON.stringify(value).includes(UI_OBSCURED_MASK)) {
+        return true;
+      }
+      const path = boundPath(declared[key]);
+      return path !== null && shown.has(path) && !isObscured(path, hidden);
     });
   }
 
@@ -663,7 +711,7 @@ export class SurfaceService {
       components: [],
       dataModel: {},
     });
-    const bindings = obscuredBindings(snapshot.components);
+    const bindings = textFieldPaths(snapshot.components, true);
     const drafts = parsed<Record<string, unknown>>(surface.drafts, {});
     for (const [pointer, value] of Object.entries(changes)) {
       if (!pointer.startsWith('/')) {

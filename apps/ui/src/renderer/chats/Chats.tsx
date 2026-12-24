@@ -12260,7 +12260,7 @@ export function Chats({
           // The card asking for the value may be far above the failed turn.
           const card = daemonErrorNumber(err, 'cardSeq');
           if (card !== null) {
-            jumpToSeq(card);
+            jumpToSeq(card, { focus: true });
           }
           setError(stripFailureOf(err, { action: 'retry the turn' }));
         }

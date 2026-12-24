@@ -26,13 +26,38 @@ export function retryStale(why: 'finished' | 'retried'): ConflictException {
   );
 }
 
+/** A press read back from a row that says nothing of what it hid. */
+export interface UnmarkedPress extends WithheldPress {
+  /** The words ahead of the envelope. */
+  said: string;
+  /** What the button sent, null when the envelope no longer reads. */
+  context: Record<string, unknown> | null;
+}
+
+/**
+ * The `withheld` key of a user row. Its presence says the row knows: null is a
+ * mask the user wrote themselves. A resent copy cannot know what its original
+ * hid.
+ */
+export function withheldMark(
+  storedText: string,
+  press: WithheldPress | undefined,
+  resends: readonly string[] | undefined,
+): { withheld?: WithheldPress | null } {
+  return press === undefined &&
+    (resends !== undefined || !storedText.includes(UI_OBSCURED_MASK))
+    ? {}
+    : { withheld: press ?? null };
+}
+
 /** The card press whose hidden value this user row does not keep. */
-export function withheldPress(row: FailedTurnRow): WithheldPress | null {
+export function withheldPress(
+  row: FailedTurnRow,
+): WithheldPress | UnmarkedPress | null {
   const payload = payloadOf(row);
-  return (
-    pressNamedBy(payload.withheld, 'componentId') ??
-    unmarkedPress(asString(payload.text) ?? '')
-  );
+  return 'withheld' in payload
+    ? pressNamedBy(payload.withheld, 'componentId')
+    : unmarkedPress(asString(payload.text) ?? '');
 }
 
 function pressNamedBy(
@@ -48,23 +73,26 @@ function pressNamedBy(
 }
 
 /**
- * A press stored before rows carried `withheld`: its envelope holds the mask.
- * One that no longer reads still counts, naming no card, so the mask is never
- * sent. TWIN PARSER: `SurfaceService.pressText`.
+ * A row without the mark whose card envelope holds the mask: only the card can
+ * say whether the user typed it. An envelope that no longer reads names no
+ * card, so the mask is never sent. TWIN PARSER: `SurfaceService.pressText`.
  */
-function unmarkedPress(text: string): WithheldPress | null {
+function unmarkedPress(text: string): UnmarkedPress | null {
   if (!text.includes(UI_OBSCURED_MASK) || !text.includes('\n<card-action-')) {
     return null;
   }
   const envelope = /\n<card-action-[^\n]*>\n(.*)\n<\/card-action-[^\n]*>$/.exec(
     text,
-  )?.[1];
-  return (
-    pressNamedBy(
-      asRecord(parseJsonColumn(envelope))?.action,
-      'sourceComponentId',
-    ) ?? { surfaceId: '', componentId: '' }
   );
+  const action = asRecord(asRecord(parseJsonColumn(envelope?.[1]))?.action);
+  return {
+    ...(pressNamedBy(action, 'sourceComponentId') ?? {
+      surfaceId: '',
+      componentId: '',
+    }),
+    said: text.slice(0, envelope?.index),
+    context: asRecord(action?.context),
+  };
 }
 
 function ownFlow(row: { inCall?: string | null; memberId?: string | null }) {

@@ -174,6 +174,7 @@ import {
   type FailedTurn,
   failedTurn,
   retryStale,
+  withheldMark,
   withheldPress,
 } from '../utils/failed-turn';
 import { firstTurnWindow } from '../utils/first-turn-window';
@@ -6926,8 +6927,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     failed: FailedTurn,
     em: EntityManager,
   ): Promise<void> {
-    const press = failed.asked.map(withheldPress).find((each) => each !== null);
-    if (!press) {
+    let press: WithheldPress | null = null;
+    for (const found of failed.asked.map(withheldPress)) {
+      // A row without the mark is judged by its card, which may show that the
+      // user typed the mask themselves.
+      if (
+        found !== null &&
+        !(
+          'context' in found &&
+          (await this.surfaces?.typedTheMask(runId, found))
+        )
+      ) {
+        press = found;
+        break;
+      }
+    }
+    if (press === null) {
       return;
     }
     if (
@@ -7706,9 +7721,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.answersCard === undefined
                     ? {}
                     : { answersCard: options.answersCard }),
-                  ...(options.withheld === undefined
-                    ? {}
-                    : { withheld: options.withheld }),
+                  ...withheldMark(
+                    options.storedText ?? text,
+                    options.withheld,
+                    options.resends,
+                  ),
                   ...retryOf,
                   ...(options.resends === undefined
                     ? {}
@@ -10572,7 +10589,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     return this.persist(em, runId, seq, 'message', 'user', {
       text: storedText ?? text,
       ...(attachments.length > 0 ? { images: attachments } : {}),
-      ...(withheld === undefined ? {} : { withheld }),
+      ...withheldMark(storedText ?? text, withheld, resends),
       ...(resends === undefined ? {} : { resends }),
       deliveryId,
       // NOT stamped with how it was sent. A `midTurn: true` flag used to ride

@@ -9,6 +9,7 @@ import {
 
 import { useLatestCallback } from '../components/use-latest-callback';
 import { forgetQuestionDrafts } from './question-draft';
+import { forgetReviewMemory } from './review-memory';
 
 /**
  * The thread whose UI state the components below are remembering — the open
@@ -140,17 +141,19 @@ export function readThreadFlag(runId: string, key: string): boolean | null {
   return flagsOf(runId).get(key) ?? null;
 }
 
-/** Remember a choice for `key` in this thread, and wake everyone reading it. */
+/** Remember a choice for `key` in this thread, or forget it (null), and wake everyone reading it. */
 export function writeThreadFlag(
   runId: string,
   key: string,
-  value: boolean,
+  value: boolean | null,
 ): void {
   // A copy, so the cached map is never mutated behind a snapshot that still
   // holds it; delete-then-set moves the key to the recent end for eviction.
   const flags = new Map(flagsOf(runId));
   flags.delete(key);
-  flags.set(key, value);
+  if (value !== null) {
+    flags.set(key, value);
+  }
   while (flags.size > MAX_FLAGS_PER_THREAD) {
     const oldest = flags.keys().next().value;
     if (oldest === undefined) {
@@ -174,6 +177,7 @@ export function writeThreadFlag(
  */
 export function forgetThread(runId: string): void {
   forgetQuestionDrafts(runId);
+  forgetReviewMemory(runId);
   localStorage.removeItem(storageKey(runId));
   parsed.delete(runId);
   localStorage.setItem(
@@ -272,13 +276,15 @@ export function useThreadFlag(
  * Every fold of the open thread at once, for a component that draws a VARIABLE
  * number of them (one per agent card) and so cannot call a hook per fold.
  * Re-renders on any write to the thread; outside a provider it is component
- * state keyed the same way.
+ * state keyed the same way. `thread` names another thread than the one in
+ * context, such as the one a review was opened for.
  */
-export function useThreadFlags(): {
+export function useThreadFlags(thread?: string): {
   get: (key: string) => boolean | null;
-  set: (key: string, value: boolean) => void;
+  set: (key: string, value: boolean | null) => void;
 } {
-  const runId = useContext(ThreadUiMemoryContext);
+  const context = useContext(ThreadUiMemoryContext);
+  const runId = thread ?? context;
   const [local, setLocal] = useState<ReadonlyMap<string, boolean>>(new Map());
   const subscribeToRun = useLatestCallback(
     (notify: () => void) =>
@@ -293,7 +299,16 @@ export function useThreadFlags(): {
   if (runId === null) {
     return {
       get: (key) => local.get(key) ?? null,
-      set: (key, value) => setLocal((prev) => new Map(prev).set(key, value)),
+      set: (key, value) =>
+        setLocal((prev) => {
+          const next = new Map(prev);
+          if (value === null) {
+            next.delete(key);
+          } else {
+            next.set(key, value);
+          }
+          return next;
+        }),
     };
   }
   return {

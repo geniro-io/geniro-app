@@ -15,6 +15,7 @@ import {
   readActionOutcome,
   readActionPayload,
 } from './action-payload';
+import type { BlockStatus } from './block-shell';
 import { callErrorOf } from './call-error';
 import { startedCallTitle } from './call-title';
 import type { MemberCallWait } from './call-waits';
@@ -5463,6 +5464,29 @@ function joinConversation(
 }
 
 /**
+ * Where one tool invocation stands.
+ *
+ * `settled` is "nothing more can arrive for this row" — its own turn ended, or
+ * the whole run stopped. It is what separates a call still in flight from one
+ * whose result never came, and both are unpaired on the wire, so the row cannot
+ * tell them apart on its own.
+ */
+export function toolPairStatus(pair: ToolPair, settled: boolean): BlockStatus {
+  if (pair.result === null) {
+    return settled ? 'stopped' : 'running';
+  }
+  const payload = pair.result.payload as {
+    isError?: unknown;
+    outcome?: unknown;
+  } | null;
+  // TWIN PARSER: `outcome` of the daemon's `tool_result` event.
+  if (payload?.outcome === 'stopped') {
+    return 'stopped';
+  }
+  return payload?.isError === true ? 'error' : 'done';
+}
+
+/**
  * The file a tool RESULT names, when the call itself named none.
  *
  * An agent may disclose nothing about an edit up front and then report the whole
@@ -5722,6 +5746,17 @@ function foldToolGroup(pairs: readonly ToolPair[]): {
         bucket.add(`#${accounted}`);
       }
     };
+    // A change is claimed only once its call succeeded: one waiting for an
+    // answer, refused or stopped changed nothing, so it stays in the total.
+    if (
+      (operation === 'edit' ||
+        operation === 'create' ||
+        operation === 'delete' ||
+        operation === 'move') &&
+      toolPairStatus({ call, result }, false) !== 'done'
+    ) {
+      continue;
+    }
     switch (operation) {
       case 'read':
         addPath(opened);

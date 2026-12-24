@@ -161,6 +161,7 @@ export function capRegion(region: HTMLElement): void {
   }
   const messages = region.querySelector<HTMLElement>(MESSAGES);
   const read = [region.scrollTop, messages?.scrollTop ?? 0] as const;
+  const scrolled = scroller.scrollTop;
   reset(region);
   const asked =
     shownIn(scroller, QUESTION, (element) => follows(region, element)) ??
@@ -180,6 +181,10 @@ export function capRegion(region: HTMLElement): void {
   region.scrollTop = read[0];
   if (messages) {
     messages.scrollTop = read[1];
+  }
+  // Measured at its smallest the block leaves the box less to scroll, and the browser holds it there.
+  if (scroller.scrollTop < scrolled) {
+    scroller.scrollTop = scrolled;
   }
 }
 

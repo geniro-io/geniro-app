@@ -16,14 +16,12 @@ export function ProjectRunConfigs({
   projects,
   agentsApi,
   sources,
-  onSaved,
   onError,
 }: {
   project: ProjectDto;
   projects: readonly ProjectDto[];
   agentsApi: DaemonApis['agents'] | null;
   sources: RunConfigSources;
-  onSaved: () => void;
   onError: (message: string) => void;
 }): React.JSX.Element {
   const own = sources.runConfigs.filter(
@@ -33,7 +31,7 @@ export function ProjectRunConfigs({
   const write = (
     edit: (current: readonly RunConfig[]) => RunConfig[],
   ): void => {
-    sources.writeRunConfigs(edit).then(onSaved, (err: unknown) => {
+    sources.writeRunConfigs(edit).catch((err: unknown) => {
       onError(describeDaemonError(err));
     });
   };

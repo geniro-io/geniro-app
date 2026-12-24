@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect } from 'react';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
@@ -6,6 +6,7 @@ import {
   useSoftKeyboardOpen,
 } from '../components/use-soft-keyboard-open';
 import { capRegion, dockedQuestionRoom } from './question-context-room';
+import { FIELD_ROOM } from './use-keep-field-in-view';
 
 // The least room for the header rows, a line of the question and its answer
 // buttons; a question standing lower in its card takes more, as measured.
@@ -46,6 +47,24 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
 const answeringIn = (cards: HTMLElement): boolean =>
   cards.contains(document.activeElement) && takesTyping(document.activeElement);
 
+// Judged by a squeezed answer, the room given changes the squeeze and the two fields trade heights forever.
+function atOwnHeight<T>(cards: HTMLElement, measure: () => T): T {
+  const squeezed = [...cards.querySelectorAll('textarea')]
+    .map((field) => ({
+      field,
+      room: field.style.getPropertyValue(FIELD_ROOM),
+      typed: field.scrollTop,
+    }))
+    .filter(({ room }) => room !== '');
+  squeezed.forEach(({ field }) => field.style.removeProperty(FIELD_ROOM));
+  const measured = measure();
+  squeezed.forEach(({ field, room, typed }) => {
+    field.style.setProperty(FIELD_ROOM, room);
+    field.scrollTop = typed;
+  });
+  return measured;
+}
+
 // Layout sizes, never rects: a chat on the command center's graph is drawn scaled.
 function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
   const chat = chatColumnOf(dock);
@@ -55,7 +74,6 @@ function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
   }
   const { column, transcript, composer, panel, cards } = chat;
   composer.hidden = false;
-  const uncut = panel.scrollHeight + cards.scrollHeight - cards.clientHeight;
   const others = [...column.children].reduce(
     (total, child) =>
       child instanceof HTMLElement && child !== transcript && child !== dock
@@ -63,11 +81,19 @@ function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
         : total,
     0,
   );
-  const asked = dockedQuestionRoom(cards);
-  const kept = Math.max(
-    PINNED_CARD_ROOM_PX,
-    asked === null ? 0 : panel.offsetHeight - cards.offsetHeight + asked.height,
-  );
+  const { uncut, kept, region } = atOwnHeight(cards, () => {
+    const asked = dockedQuestionRoom(cards);
+    return {
+      uncut: panel.scrollHeight + cards.scrollHeight - cards.clientHeight,
+      kept: Math.max(
+        PINNED_CARD_ROOM_PX,
+        asked === null
+          ? 0
+          : panel.offsetHeight - cards.offsetHeight + asked.height,
+      ),
+      region: asked?.region,
+    };
+  });
   const free =
     column.clientHeight -
     (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) -
@@ -78,8 +104,8 @@ function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
     phoneKeyboard &&
     answeringIn(cards) &&
     free - draft.offsetHeight < Math.min(PINNED_CARD_ROOM_PX, uncut);
-  if (asked?.region) {
-    capRegion(asked.region);
+  if (region) {
+    capRegion(region);
   }
 }
 
@@ -90,11 +116,13 @@ export function useDraftRoom(
   const keyboard = useSoftKeyboardOpen();
   const phone = useNarrowViewport();
   const phoneKeyboard = keyboard && phone;
-  useLayoutEffect(
-    () => fitDraft(dockRef.current, phoneKeyboard),
-    [dockRef, shown, phoneKeyboard],
-  );
+  const keyboardUp = useRef(phoneKeyboard);
+  useLayoutEffect(() => {
+    keyboardUp.current = phoneKeyboard;
+    fitDraft(dockRef.current, phoneKeyboard);
+  }, [dockRef, shown, phoneKeyboard]);
 
+  // Made once, before the card's observers, so the message box steps aside before the card fits its answer.
   useLayoutEffect(() => {
     const dock = dockRef.current;
     const chat = chatColumnOf(dock);
@@ -103,9 +131,16 @@ export function useDraftRoom(
     }
     const { column, transcript, composer, cards } = chat;
     let frame = 0;
+    const fit = (): void => fitDraft(dock, keyboardUp.current);
     const refit = (): void => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => fitDraft(dock, phoneKeyboard));
+      frame = requestAnimationFrame(fit);
+    };
+    // From the message box to the card the keyboard stays up and nothing resizes.
+    const typingMoved = (): void => {
+      if (keyboardUp.current) {
+        refit();
+      }
     };
     const observer =
       typeof ResizeObserver === 'undefined'
@@ -114,7 +149,7 @@ export function useDraftRoom(
             // Only the outermost box may resize the others inside its own callback without a loop error.
             if (entries.some((entry) => entry.target === column)) {
               cancelAnimationFrame(frame);
-              fitDraft(dock, phoneKeyboard);
+              fit();
             } else {
               refit();
             }
@@ -128,16 +163,13 @@ export function useDraftRoom(
     ]) {
       observer?.observe(element);
     }
-    // From the message box to the card the keyboard stays up and nothing resizes.
-    if (phoneKeyboard) {
-      cards.addEventListener('focusin', refit);
-    }
+    cards.addEventListener('focusin', typingMoved);
     return () => {
-      cards.removeEventListener('focusin', refit);
+      cards.removeEventListener('focusin', typingMoved);
       observer?.disconnect();
       cancelAnimationFrame(frame);
       composer.hidden = false;
       draftIn(composer)?.style.removeProperty(DRAFT_ROOM);
     };
-  }, [dockRef, phoneKeyboard]);
+  }, [dockRef]);
 }

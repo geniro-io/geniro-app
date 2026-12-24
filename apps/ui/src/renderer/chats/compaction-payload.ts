@@ -191,8 +191,8 @@ export function compactionDetail(
  * Only the ROW goes. The item is untouched, so the turn still counts toward
  * the header's worked/turns totals and its usage still reaches the ledger.
  *
- * Run-level rows only (`nodeId === null`) — a team node's own turn end is
- * a different statement, and its rows are not this turn's content.
+ * A team's run ending is judged by its members' rows too: their status and
+ * turn ends, and whatever a compaction wrote, are not work.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/services/chat.service.ts` decides the
  * same thing LIVE, from the events of the turn it is running, as its
@@ -212,6 +212,15 @@ export function compactionOnlyTurnEnds(
   let replaced = false;
   for (const item of items) {
     if (item.memberId !== null) {
+      if (item.kind === 'system' && compactionFacts(item.payload) !== null) {
+        compactions += 1;
+      } else if (
+        item.kind !== 'status' &&
+        item.kind !== 'turn_complete' &&
+        !writtenByCompaction(item.payload)
+      ) {
+        work += 1;
+      }
       continue;
     }
     if (TERMINAL_KINDS.has(item.kind)) {

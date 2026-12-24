@@ -3371,6 +3371,111 @@ describe('useChatRun', () => {
       expect(harness.missed.mock.calls).toEqual([['r2', 'filed-away']]);
     });
 
+    async function onTheArchive(
+      desk: ChatRun[],
+      archive: ChatRun[],
+      open: ChatRun,
+    ) {
+      const state = {
+        desk,
+        archive,
+        byId: { [open.id]: open } as Record<string, ChatRun | undefined>,
+      };
+      chatApi.listChats.mockImplementation(
+        (query: { runId?: string; scope?: string }) => {
+          if (query.runId !== undefined) {
+            const answer = state.byId[query.runId];
+            return Promise.resolve(answer === undefined ? [] : [answer]);
+          }
+          return Promise.resolve(
+            query.scope === 'archived' ? state.archive : state.desk,
+          );
+        },
+      );
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().showScope('archived');
+      });
+      await act(async () => {
+        await harness.state().activateRun(open.id);
+      });
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      return { harness, state, reconnect };
+    }
+
+    it('leaves open a thread the filter never held', async () => {
+      const { harness, reconnect } = await onTheArchive([r1, r2], [], r2);
+
+      await reconnect();
+
+      expect(harness.missed).not.toHaveBeenCalled();
+    });
+
+    it('leaves open a thread whose work ran past the end of the period while away', async () => {
+      const inside = { ...r2, lastActivityAt: at, updatedAt: at };
+      const state = {
+        filtered: [inside],
+        byId: { r2: inside } as Record<string, ChatRun>,
+      };
+      chatApi.listChats.mockImplementation(
+        (query: { runId?: string; activeSince?: string }) => {
+          if (query.runId !== undefined) {
+            const answer = state.byId[query.runId];
+            return Promise.resolve(answer === undefined ? [] : [answer]);
+          }
+          return Promise.resolve(
+            query.activeSince === undefined
+              ? [r1, ...Object.values(state.byId)]
+              : state.filtered,
+          );
+        },
+      );
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().showActivityWindow({
+          since: before,
+          until: '2026-09-27T23:00:00.000Z',
+        });
+      });
+      await act(async () => {
+        await harness.state().activateRun('r2');
+      });
+      const later = '2026-09-28T10:00:00.000Z';
+      state.filtered = [];
+      state.byId.r2 = { ...inside, lastActivityAt: later, updatedAt: later };
+
+      await act(async () => {
+        socket.fireDisconnect();
+        socket.fireReconnect();
+        await Promise.resolve();
+      });
+
+      expect(harness.missed).not.toHaveBeenCalled();
+    });
+
+    it('says the open one left the filter when it was unarchived while away', async () => {
+      const shelved = { ...r2, archivedAt: at, awaiting: null };
+      const { harness, state, reconnect } = await onTheArchive(
+        [r1],
+        [shelved],
+        shelved,
+      );
+      state.desk = [r1, r2];
+      state.archive = [];
+      state.byId.r2 = r2;
+
+      await reconnect();
+
+      expect(harness.missed.mock.calls).toEqual([['r2', 'filed-away']]);
+    });
+
     it('keeps a thread it could not read and asks again on the next reconnect', async () => {
       const { harness, state, reconnect } = await dropped();
       state.desk = [r1];

@@ -2240,6 +2240,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             (row.id === activeRunIdRef.current ||
               ((row.archivedAt ?? null) === null && !desk.has(row.id))),
         );
+        // Not the date window: activity alone never closes an open thread.
+        const held = (run: ChatRun): boolean =>
+          inScope(run, chatScopeRef.current, null);
         const reader = async (): Promise<void> => {
           for (let row = suspects.shift(); row; row = suspects.shift()) {
             try {
@@ -2250,11 +2253,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               } else if (
                 read.kind === 'placed' &&
                 activeRunIdRef.current === row.id &&
-                !inScope(
-                  read.row,
-                  chatScopeRef.current,
-                  activityWindowRef.current,
-                )
+                held(row) &&
+                !held(read.row)
               ) {
                 onRunMissedRef?.current(row.id, 'filed-away');
               }

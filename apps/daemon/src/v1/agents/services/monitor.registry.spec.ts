@@ -639,7 +639,7 @@ describe('MonitorRegistry', () => {
   });
 
   it.each(['exec 1>&2', 'exec 2>&1', 'exec >/dev/null 2>&1'])(
-    'loses and mixes nothing after \`%s\` in a start-up file',
+    'loses and mixes nothing after `%s` in a start-up file',
     async (redirect) => {
       writeFileSync(join(dir, '.zshenv'), `${redirect}\n`);
       expect((await printed('echo out; echo err >&2')).sort()).toEqual([

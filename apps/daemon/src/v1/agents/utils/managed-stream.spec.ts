@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -141,8 +142,8 @@ describe('startManagedStream — the output of the shell', () => {
       expect(Date.now() - startedAt).toBeLessThan(4_000);
       expect(data.join('')).toBe('done\n');
       const child = spawn.mock.results[0]?.value as ChildProcess;
-      expect(child.stdio[7]?.destroyed).toBe(true);
-      expect(child.stdio[8]?.destroyed).toBe(true);
+      const [out, errors] = [7, 8].map((fd) => child.stdio[fd] as Readable);
+      expect([out?.destroyed, errors?.destroyed]).toEqual([true, true]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

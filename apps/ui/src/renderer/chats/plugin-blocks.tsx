@@ -406,7 +406,7 @@ export function PluginBlockSection({
       : [
           {
             key: 'note',
-            tone: note.lost ? ('unsure' as const) : ('failed' as const),
+            state: note.lost ? ('needs-you' as const) : ('failed' as const),
             text: note.text,
           },
         ]),
@@ -414,7 +414,7 @@ export function PluginBlockSection({
       ? [
           {
             key: 'sending',
-            tone: 'running' as const,
+            state: 'working' as const,
             text: [buttonLabel(pressing), 'Running…']
               .filter((part) => part !== null)
               .join(': '),

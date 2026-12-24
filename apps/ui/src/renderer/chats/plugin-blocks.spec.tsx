@@ -707,6 +707,9 @@ describe('PluginBlockSection', () => {
     await flush();
     click(buttonNamed('Review'));
     await flush();
+    const held = document
+      .querySelector('[role="dialog"] [data-text]')
+      ?.getAttribute('data-text');
     api.readPlugin.mockResolvedValue({
       ...DETAIL,
       name: 'Weather v3',
@@ -720,6 +723,7 @@ describe('PluginBlockSection', () => {
     expect(dialog).toContain('Review plugin Weather v3');
     expect(dialog).not.toContain('Weather v2');
     expect(dialog).toContain('nothing was approved');
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(held);
     click(buttonNamed('Approve'));
     await flush();
     expect(api.approvePlugin).toHaveBeenLastCalledWith({
@@ -759,6 +763,25 @@ describe('PluginBlockSection', () => {
 
     expect(api.readPlugin).toHaveBeenCalledTimes(2);
     expect(document.body.textContent).toContain('disk is full');
+  });
+
+  it('gives one line to why an Approve failed, though the file cannot be read again either', async () => {
+    const api = fakeApi();
+    api.approvePlugin.mockRejectedValue(
+      daemonRefusal('approve', 'PLUGIN_UNREADABLE', 'no answer'),
+    );
+    renderBlock(blockOf({ state: 'changed' }), api);
+    await flush();
+    click(buttonNamed('Review'));
+    await flush();
+    api.readPlugin.mockRejectedValue(new Error('still no answer'));
+    click(buttonNamed('Approve'));
+    await flush();
+
+    const alerts = document.querySelectorAll('[role="dialog"] [role="alert"]');
+    expect([...alerts].map((alert) => alert.textContent)).toEqual([
+      'still no answer',
+    ]);
   });
 
   it('folds the body and remembers the fold for this thread only', async () => {

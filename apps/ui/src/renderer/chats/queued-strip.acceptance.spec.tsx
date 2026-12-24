@@ -79,6 +79,16 @@ describe('a queued row’s own state at phone width', () => {
     },
   );
 
+  it('gives a message that failed to send a line of its own on a phone', () => {
+    const el = render({ failedId: 'a' });
+    const row = el.querySelector<HTMLElement>('[data-slot="queued-controls"]')!;
+    const message = row.querySelector<HTMLElement>('[title]:not(button)')!;
+
+    expect(row.className.split(' ')).toContain('max-sm:flex-wrap');
+    expect(message.textContent).toContain('Also add a long note');
+    expect(message.className).toMatch(/max-sm:basis-/);
+  });
+
   const imageWordOf = (props: Partial<ComponentProps<typeof QueuedStrip>>) => {
     const el = render({
       messages: [{ id: 'a', text: 'Screens', images: [1, 2] }],

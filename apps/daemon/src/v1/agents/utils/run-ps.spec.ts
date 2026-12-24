@@ -43,12 +43,23 @@ describe('runPs', () => {
   it('takes the answer `ps` had ready while the daemon could not read it', async () => {
     const real =
       await vi.importActual<typeof ChildProcess>('node:child_process');
-    execFile.mockImplementation(real.execFile);
+    let child: ChildProcess.ChildProcess | undefined;
+    execFile.mockImplementation((...args: Parameters<typeof real.execFile>) => {
+      child = real.execFile(...args);
+      return child;
+    });
+    const exited = (): boolean =>
+      real
+        .execFileSync('ps', ['-o', 'stat=', '-p', String(child?.pid)])
+        .toString()
+        .trim()
+        .startsWith('Z');
 
     const reading = runPs(['-o', 'pid=', '-p', String(process.pid)], 1024, 500);
     const until = Date.now() + 1_500;
-    while (Date.now() < until) {
-      // The event loop is held past the timeout.
+    // The event loop is held past the timeout, and until `ps` has its answer.
+    while (Date.now() < until || !exited()) {
+      // Nothing here yields.
     }
 
     expect((await reading)?.trim()).toBe(String(process.pid));

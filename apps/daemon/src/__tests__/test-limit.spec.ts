@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   TestSpan,
   waitAsLongAsTheTest,
+  withHeartbeatLimit,
   withinHeartbeats,
 } from '../../../../vitest.test-limit';
 
@@ -47,6 +48,12 @@ describe('the time limit of a test', () => {
     );
 
     expect(performance.now() - started).toBeGreaterThan(LIMIT_MS * 2);
+  });
+
+  it('fails a body with a limit of its own that never settles', async () => {
+    await expect(
+      withHeartbeatLimit(LIMIT_MS, () => new Promise<void>(() => {}))(),
+    ).rejects.toThrow('Test timed out');
   });
 
   it('hands on what the test itself failed with', async () => {

@@ -465,17 +465,16 @@ describe('MonitorRegistry', () => {
 
   it('ends when its shell exits, ending what it backgrounded rather than waiting on the pipes it holds', async () => {
     const ended = endOf(registry);
-    const startedAt = Date.now();
     registry.start({
       owner,
-      command: 'sleep 30 & echo started',
+      command: 'sleep 600 & echo started',
       description: 'bg',
       timeoutMs: 60_000,
     });
     const pgid = registry.list(owner.runId)[0]?.pid ?? 0;
     const end = await ended;
+    // A monitor that waited for the pipes would end at its deadline instead.
     expect(end.end).toEqual({ kind: 'exit', code: 0 });
-    expect(Date.now() - startedAt).toBeLessThan(10_000);
     expect(await groupGone(pgid)).toBe(true);
   });
 

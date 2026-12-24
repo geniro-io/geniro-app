@@ -1537,6 +1537,15 @@ export function registerIpc(
       getBrowser().focusActiveTab(browserRunIdSchema.parse(runId)),
   );
   handle(
+    IPC.browserPaneInUse,
+    denyRemotely(browserDenial),
+    (event, runId: unknown) =>
+      getBrowser().setPaneInUse(
+        browserRunIdSchema.nullable().parse(runId),
+        event.sender,
+      ),
+  );
+  handle(
     IPC.browserForgetRun,
     denyRemotely(browserDenial),
     (_event, runId: unknown) =>

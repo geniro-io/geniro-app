@@ -1,5 +1,6 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 
+import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
 import { AgentsModule } from '../agents/agents.module';
 import { RunDao } from '../agents/dao/run.dao';
 import { AccountSignIns } from '../agents/services/account-sign-ins.service';
@@ -89,6 +90,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     RecommendationsTextController,
   ],
   providers: [
+    DesktopOnlyGuard,
     DeleteTeamCard,
     ImportTeamCard,
     ExportTeamCard,

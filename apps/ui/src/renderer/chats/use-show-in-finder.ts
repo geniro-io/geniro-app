@@ -24,7 +24,7 @@ export function pathToOpen(path: unknown): string | null {
 }
 
 /** Whether the user's click (or key) that this action follows is still fresh. */
-function userJustActed(): boolean {
+export function userJustActed(): boolean {
   return (
     (navigator as { userActivation?: { isActive: boolean } }).userActivation
       ?.isActive === true

@@ -2731,8 +2731,15 @@ describe('ChatService', () => {
       });
 
       it('keeps no card standing that was up when Stop was pressed, though the turn reports it completed', async () => {
-        const { service, claude, run, userQuestions, runDao, itemDao } =
-          await answeredTurn();
+        const {
+          service,
+          claude,
+          run,
+          userQuestions,
+          runDao,
+          itemDao,
+          statuses,
+        } = await answeredTurn();
         claude.handles[0]!.cancel.mockImplementation(() => undefined);
         const held = userQuestions.ask(
           run.id,
@@ -2749,6 +2756,9 @@ describe('ChatService', () => {
         expect(
           itemDao.items.filter((i) => i.kind === 'unanswerable'),
         ).toHaveLength(1);
+        expect(
+          statuses.filter((s) => s.runId === run.id && 'awaiting' in s).at(-1),
+        ).toMatchObject({ awaiting: null });
       });
 
       it('raises no card on a team thread that archiving stops', async () => {

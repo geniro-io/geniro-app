@@ -9750,10 +9750,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // verdict can ever reach. Each swept request is SAID so in the
           // transcript: dropping it silently is what left the card on screen
           // with live buttons that answer into nothing.
-          for (const approval of this.approvals.sweepNode(
-            runId,
-            SINGLE_AGENT_NODE,
-          )) {
+          const swept = this.approvals.sweepNode(runId, SINGLE_AGENT_NODE);
+          if (swept.length > 0) {
+            this.announceAwaiting(runId);
+          }
+          for (const approval of swept) {
             await this.persist(
               em,
               runId,

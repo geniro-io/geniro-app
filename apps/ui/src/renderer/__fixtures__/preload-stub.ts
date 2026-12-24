@@ -758,6 +758,10 @@ export function createPreloadStub(
       note('browserAgentRequest');
       return Promise.resolve({ ok: false, error: 'Storybook has no browser.' });
     },
+    browserAgentCancel: () => {
+      note('browserAgentCancel');
+      return Promise.resolve();
+    },
     onBrowserState: () => noSubscription('onBrowserState'),
 
     filePath: () => {

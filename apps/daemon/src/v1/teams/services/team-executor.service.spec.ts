@@ -11556,6 +11556,23 @@ describe('TeamExecutorService — agent calls', () => {
       };
     }
 
+    it('ends the run’s browser waits on the user’s Stop', async () => {
+      const { service, browser } = browserSetup();
+      const stopWaits = vi.spyOn(browser, 'stopWaits').mockReturnValue();
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      await service.cancel(run.id);
+
+      expect(stopWaits).toHaveBeenCalledWith(run.id);
+      await service.deleteRun(run.id);
+    });
+
     it('offers browser_* tools to every member', async () => {
       const { service, browser } = browserSetup();
       const run = await service.startRun({

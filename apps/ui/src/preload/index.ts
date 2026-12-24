@@ -568,6 +568,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.browserAgentRequest, request) as ReturnType<
       GeniroApi['browserAgentRequest']
     >,
+  browserAgentCancel: (id) =>
+    ipcRenderer.invoke(IPC.browserAgentCancel, id) as ReturnType<
+      GeniroApi['browserAgentCancel']
+    >,
   onBrowserState: (listener) => {
     const handler = (_event: IpcRendererEvent, event: unknown): void => {
       listener(event as Parameters<typeof listener>[0]);

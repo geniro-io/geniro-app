@@ -220,6 +220,9 @@ export function withMediaRoute(
 export const ARTIFACT_HOST_SOURCE = 'geniro-host';
 export const ARTIFACT_FRAME_SOURCE = 'geniro-artifact';
 
+/** Set on a page's root once the host's theme is applied; a page can set the theme's variables itself. TWIN: `DIAGNOSIS_SCRIPT` in `apps/ui/src/main/artifact-preview.ts`. */
+export const ARTIFACT_THEMED_ATTRIBUTE = 'data-geniro-themed';
+
 /**
  * The source of one of the page's own pictures, as the store inlines it
  * (`withInlineImages`). The wrapper matches a clicked `<img>` and a link target
@@ -407,6 +410,7 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   function ground() {
     if (!host) return;
     setVars(host.vars);
+    root.setAttribute(${JSON.stringify(ARTIFACT_THEMED_ATTRIBUTE)}, '');
     root.style.removeProperty('background-color');
     var scheme = host.scheme === 'dark' ? 'dark' : 'light';
     var asked = askedScheme();

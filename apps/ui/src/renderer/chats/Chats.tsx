@@ -5875,6 +5875,10 @@ export function Chats({
     () => client.onGroupsChanged(refreshGroups),
     [client, refreshGroups],
   );
+  useEffect(
+    () => (isHosted ? undefined : client.onReconnect(() => refreshGroups())),
+    [client, isHosted, refreshGroups],
+  );
 
   /**
    * Start one turn: mark the run working, send, render the user message

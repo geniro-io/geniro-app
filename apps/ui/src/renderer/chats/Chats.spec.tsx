@@ -25498,6 +25498,21 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(headerOf(container, 'Work')).toBeTruthy();
   });
 
+  it('re-reads the group list after a reconnect', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    groupApi.listRunGroups.mockResolvedValue([]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(headerOf(container, 'Work')).toBeTruthy();
+  });
+
   it('folds a group shut and keeps saying what is inside it', async () => {
     api.listChats.mockResolvedValue([{ ...run1, groupId: 'g1' }]);
     groupApi.listRunGroups.mockResolvedValue([work]);

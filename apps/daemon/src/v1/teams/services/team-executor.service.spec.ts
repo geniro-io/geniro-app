@@ -126,6 +126,7 @@ import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { HeldWorkService } from '../../agents/services/held-work.service';
+import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
@@ -1500,6 +1501,7 @@ function setup(
   opts: {
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
+    hostCallWaits?: HostCallWaits;
     /** The monitors a run reads as still running, when a test needs one. */
     monitors?: Pick<
       MonitorRegistry,
@@ -2163,6 +2165,7 @@ function setup(
     undefined,
     undefined,
     opts.commitAttribution,
+    opts.hostCallWaits,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -15011,6 +15014,38 @@ describe('TeamExecutorService — agent calls', () => {
       completeTurn(claude.starts[0]!, 'done');
       await drain();
     });
+  });
+
+  it('names each conversation’s turn to the calls geniro’s own tools hold open', async () => {
+    const hostCallWaits = new HostCallWaits();
+    const started = vi.spyOn(hostCallWaits, 'turnStarted');
+    const { service, claude, callBroker } = setup(4870, { hostCallWaits });
+    const run = await service.startRun({
+      slug: 'pair',
+      team: teamOf([member('lead'), member('res')], { name: 'pair' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'lead', {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    await drain();
+
+    const callers = started.mock.calls.map(([runId, caller]) => [
+      runId,
+      caller,
+    ]);
+    expect(callers).toEqual([
+      [run.id, 'lead'],
+      [run.id, callerKey('res', 'call-1')],
+    ]);
+    completeTurn(claude.starts[1]!, 'done');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
   });
 
   it('wakes a member’s OWN conversation for its result though a call to that member is still running', async () => {

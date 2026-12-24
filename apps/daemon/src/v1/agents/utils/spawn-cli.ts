@@ -773,6 +773,9 @@ const MAX_REMEMBERED_COMMANDS = 256;
  * `unanswerable`. The line was false in every clause: the CLI had produced an
  * answer AND a question, and it had not given up on anything.
  *
+ * A call to geniro's own tools that is still open ({@link TurnState.hostWaits})
+ * suspends it on the same reading, on every CLI.
+ *
  * The process is deliberately LEFT ALIVE on expiry — it holds the run's MCP
  * servers, and the next turn reuses it. Only the turn is given up on.
  *
@@ -899,6 +902,12 @@ interface TurnState {
    * between-turns race at all, just a turn that ends before its user does.
    */
   outstanding: Map<string, ApprovalRequestEvent>;
+  /**
+   * Calls to geniro's own tools the CLI is waiting on right now
+   * ({@link AgentTurnHandle.pauseSilence}): they suspend the deadline as
+   * {@link outstanding} does.
+   */
+  hostWaits: number;
   /**
    * The terminal event held back because background work was outstanding
    * (`openWork` at SESSION scope), to be emitted when the last unit reports (or
@@ -1944,13 +1953,13 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       return;
     }
     armQuietWatch(turn);
-    if (turn.outstanding.size > 0) {
+    if (turn.outstanding.size > 0 || turn.hostWaits > 0) {
       if (turn.silenceTimer) {
         turn.silenceTimer.clear();
         turn.silenceTimer = null;
       }
       opts.logger?.debug?.(
-        `${opts.command}: the silence deadline is suspended — the turn is blocked on ${turn.outstanding.size} unanswered request(s)`,
+        `${opts.command}: the silence deadline is suspended — the turn is blocked on ${turn.outstanding.size} unanswered request(s) and ${turn.hostWaits} call(s) to geniro`,
       );
       return;
     }
@@ -4387,6 +4396,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       interruptTimer: null,
       silenceTimer: null,
       outstanding: new Map(),
+      hostWaits: 0,
       deferredTerminal: null,
       promptHeld: turnOptions.holdPrompt !== undefined,
       heldFollowUps: [],
@@ -4767,6 +4777,18 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
           return false;
         }
         return deliverFollowUp(message);
+      },
+      pauseSilence: () => {
+        turn.hostWaits += 1;
+        armSilenceDeadline(turn);
+        let paused = true;
+        return () => {
+          if (paused) {
+            paused = false;
+            turn.hostWaits -= 1;
+            armSilenceDeadline(turn);
+          }
+        };
       },
       subagentsAFollowUpCancels: () =>
         turn.settled || turn.terminalEmitted || turn.cancelRequested

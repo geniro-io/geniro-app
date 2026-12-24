@@ -6,7 +6,9 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
+import type { AgentTurnHandle } from '../../agents/adapters/adapter.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { HostToolResultLedger } from '../../agents/services/host-tool-result.ledger';
 import {
   type LoopbackMcpServer,
@@ -124,7 +126,10 @@ async function connect(
   return client;
 }
 
-function geniroEndpoint(tool: EraTool): Promise<ServedRoute> {
+function geniroEndpoint(
+  tool: EraTool,
+  hostCallWaits?: HostCallWaits,
+): Promise<ServedRoute> {
   const service = new McpServerService(
     [tool],
     RUNTIME,
@@ -132,6 +137,7 @@ function geniroEndpoint(tool: EraTool): Promise<ServedRoute> {
     NO_TOOL_FLAGS,
     new AgentEventBus(),
     NO_USAGE_REGISTRY,
+    hostCallWaits,
   );
   return serveRoute(`/v1/mcp/${RUN_ID}/${MEMBER_ID}`, (req, reply) =>
     service.handlePost(RUN_ID, MEMBER_ID, req, reply),
@@ -183,6 +189,32 @@ describe.each([
 
     await expect(call).rejects.toThrow();
     await tool.parked;
+  });
+
+  it('pauses the asking turn’s silence for as long as a parked call is open', async () => {
+    const resume = vi.fn();
+    const pauseSilence = vi.fn(() => resume);
+    const waits = new HostCallWaits();
+    waits.turnStarted(RUN_ID, MEMBER_ID, {
+      done: new Promise<void>(() => {}),
+      pauseSilence,
+    } as unknown as AgentTurnHandle);
+    const tool = new EraTool();
+    const client = await connect(await geniroEndpoint(tool, waits), mode);
+    await client.callTool({ name: 'echo', arguments: { text: 'hi' } });
+    expect(pauseSilence).not.toHaveBeenCalled();
+    const abort = new AbortController();
+
+    const call = client.callTool(
+      { name: 'park', arguments: {} },
+      { signal: abort.signal },
+    );
+    await expect.poll(() => pauseSilence.mock.calls.length).toBe(1);
+    expect(resume).not.toHaveBeenCalled();
+    abort.abort();
+
+    await expect(call).rejects.toThrow();
+    await expect.poll(() => resume.mock.calls.length).toBe(1);
   });
 });
 

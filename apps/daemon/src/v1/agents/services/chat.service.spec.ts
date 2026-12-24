@@ -176,6 +176,7 @@ import { EffortsService } from './efforts.service';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import type { HeldWorkService } from './held-work.service';
+import { HostCallWaits } from './host-call-waits';
 import { HostWakeBus } from './host-wake.bus';
 import { HostWakeChatDelivery } from './host-wake-chat-delivery.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
@@ -1414,6 +1415,7 @@ function setup(
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** What the chat answered and whether its turn was news, when a case drives it. */
     threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
+    hostCallWaits?: HostCallWaits;
   } = {},
 ) {
   const runDao = new FakeRunDao();
@@ -1744,6 +1746,9 @@ function setup(
     opts.profiles,
     opts.signIns,
     opts.threadAnswers as ThreadAnswerService | undefined,
+    undefined,
+    undefined,
+    opts.hostCallWaits,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -2608,6 +2613,23 @@ describe('ChatService', () => {
         hostQuestionDeferredReason: null,
       });
     }
+
+    it('pauses the running turn’s silence while a call to geniro’s tools is open', async () => {
+      const hostCallWaits = new HostCallWaits();
+      const { service, claude } = setup({ hostCallWaits });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hi');
+      const resume = vi.fn();
+      const pauseSilence = vi.fn(() => resume);
+      Object.assign(claude.handles[0]!, { pauseSilence });
+
+      await hostCallWaits.during(run.id, SINGLE_AGENT_NODE, async () => {
+        expect(pauseSilence).toHaveBeenCalledTimes(1);
+        expect(resume).not.toHaveBeenCalled();
+      });
+
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
 
     describe('the answered question asked again', () => {
       const MERGE = [{ question: 'Merge it?', options: [{ label: 'Yes' }] }];

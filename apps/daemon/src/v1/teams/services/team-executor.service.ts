@@ -131,6 +131,7 @@ import { FreshSessionContextRecorder } from '../../agents/services/fresh-session
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import { HeldWorkService } from '../../agents/services/held-work.service';
+import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import {
   HostWakeBus,
@@ -1323,6 +1324,8 @@ export class TeamExecutorService
     @Optional() private readonly cliProfiles?: CliProfilesService,
     /** How members mark their commits. Optional for the positional specs. */
     @Optional() private readonly commitAttribution?: CommitAttributionService,
+    /** The turn a call to geniro's tools keeps waiting. Optional for the positional specs. */
+    @Optional() private readonly hostCallWaits?: HostCallWaits,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -10420,6 +10423,7 @@ export class TeamExecutorService
         callsBySessionKey.set(sessionKey, calls);
       }
       conversationTurns.set(caller, handle);
+      this.hostCallWaits?.turnStarted(runId, caller, handle);
       let turnEnded = false;
       const endTurn = (): void => {
         turnEnded = true;

@@ -127,6 +127,7 @@ import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
 import { HeldWorkService } from './services/held-work.service';
+import { HostCallWaits } from './services/host-call-waits';
 import { HostToolResultLedger } from './services/host-tool-result.ledger';
 import { HostWakeBus } from './services/host-wake.bus';
 import { HostWakeChatDelivery } from './services/host-wake-chat-delivery.service';
@@ -422,6 +423,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     PullRequestLifecycleService,
     PullRequestAfterDoneService,
     HostWakeBus,
+    HostCallWaits,
     HostWakeChatDelivery,
     {
       provide: CommandEndWakeService,
@@ -838,6 +840,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     // For `McpModule`'s MCP host, which files each result it serves here for a
     // CLI that reports none (`HostToolResultLedger`).
     HostToolResultLedger,
+    // For the same host: a call it holds open pauses its turn's silence deadline.
+    HostCallWaits,
     ApprovalRegistry,
     // Exported for `McpModule` (`v1/mcp`): its MCP host serves the
     // `ask_user_question` tool through this broker, and the turn that can

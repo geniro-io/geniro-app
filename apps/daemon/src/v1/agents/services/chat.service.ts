@@ -369,6 +369,7 @@ import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import { HeldWorkService } from './held-work.service';
+import { HostCallWaits } from './host-call-waits';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
 import { HostWakeBus, lateResultRow, lateResultWake } from './host-wake.bus';
 import { ItemCallIndexService } from './item-call-index.service';
@@ -1128,6 +1129,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly monitorStops?: MonitorStopNotes,
     /** Its handed-back script calls still running. Optional for the positional specs. */
     @Optional() private readonly scriptWaits?: ScriptWaits,
+    /** The turn a call to geniro's tools keeps waiting. Optional for the positional specs. */
+    @Optional() private readonly hostCallWaits?: HostCallWaits,
   ) {}
 
   /**
@@ -9774,6 +9777,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       owningSession = this.sessions.peek(runId);
       this.registry.register(runId, handle);
+      this.hostCallWaits?.turnStarted(runId, SINGLE_AGENT_NODE, handle);
       this.startStops.delete(runId);
       this.commandEndWakes?.turnStarted(chatWakeOwner(runId));
       // A Stop can arrive during the claim→register window, before there is

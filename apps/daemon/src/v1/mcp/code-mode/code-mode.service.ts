@@ -84,6 +84,7 @@ import {
   ScriptCapabilityError,
   type ScriptCapabilityView,
 } from './script-capability';
+import { ScriptLog } from './script-log';
 import { readScriptResult } from './script-result';
 import {
   SCRIPT_LIMITS,
@@ -116,6 +117,8 @@ export interface StartedCall {
   state: ScriptCallOutcome | 'refused';
   /** The start of its answer, which names what it saved or why it failed; absent while unanswered. */
   answer?: string;
+  /** How many equal calls came to this, when more than one. */
+  times?: number;
 }
 
 /**
@@ -127,7 +130,12 @@ interface TrackedCall {
   /** Set as the call goes out: from then on, ending without an answer may still have taken effect. */
   sent: boolean;
   /** How it ended; null while it runs. A call settled before it went out never does. */
-  settled: { state: StartedCall['state']; answer: string } | null;
+  settled: {
+    state: StartedCall['state'];
+    answer: string;
+    /** The note its answer opened with, and the start of what followed it. */
+    note?: { text: string; rest: string };
+  } | null;
 }
 
 /** Said with every refused name while the caller's CLI works by itself. */
@@ -233,8 +241,7 @@ interface ScriptCall {
   innerStop: AbortController;
   pending: Map<number, PendingCall>;
   images: McpToolImage[];
-  /** Writes one line into the script's `logs`. */
-  log: (level: string, text: string) => void;
+  log: ScriptLog;
   calls: number;
   /** The functions `<namespace>.describe` read, in the order first read: a `geniro` one by its bare name. */
   described: Set<string>;
@@ -401,6 +408,34 @@ function startedCall({ call, sent, settled }: TrackedCall): StartedCall {
     : { call, state: settled.state, answer: settled.answer };
 }
 
+/**
+ * The calls as the agent is told of them: equal ones that came to the same
+ * once with their count, and a note several answers opened with only in the
+ * first, so the others show what they themselves answered.
+ */
+function startedEntries(calls: readonly TrackedCall[]): StartedCall[] {
+  const entries = new Map<string, StartedCall>();
+  const notes = new Set<string>();
+  for (const tracked of calls) {
+    const entry = startedCall(tracked);
+    const key = JSON.stringify(entry);
+    const known = entries.get(key);
+    if (known !== undefined) {
+      known.times = (known.times ?? 1) + 1;
+      continue;
+    }
+    const note = tracked.settled?.note;
+    if (note !== undefined && notes.has(note.text)) {
+      entry.answer = note.rest;
+    }
+    if (note !== undefined) {
+      notes.add(note.text);
+    }
+    entries.set(key, entry);
+  }
+  return [...entries.values()];
+}
+
 /** What a call's row says beside `isError`, which cannot tell a failure from an unknown end. */
 function rowOutcome(state: StartedCall['state']): { outcome?: 'unknown' } {
   // TWIN PARSER: `callStateOf` in apps/ui/src/renderer/chats/script-payload.ts.
@@ -412,17 +447,19 @@ function startedOf(script: ScriptCall): Pick<ExecuteAnswer, 'started'> {
   if (script.started.size === 0) {
     return {};
   }
-  const calls = [...script.started.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([, tracked]) => startedCall(tracked));
-  const shown = calls.slice(0, RAN_CALLS_SHOWN);
+  const entries = startedEntries(
+    [...script.started.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, tracked]) => tracked),
+  );
+  const notShown = entries
+    .slice(RAN_CALLS_SHOWN)
+    .reduce((count, { times }) => count + (times ?? 1), 0);
   return {
     started: {
       note: STARTED_CALLS_NOTE,
-      calls: shown,
-      ...(calls.length > shown.length
-        ? { notShown: calls.length - shown.length }
-        : {}),
+      calls: entries.slice(0, RAN_CALLS_SHOWN),
+      ...(notShown > 0 ? { notShown } : {}),
     },
   };
 }
@@ -541,18 +578,8 @@ export class CodeModeService {
       sink.toolOutputLimitChars(context.caller) ??
       claudeMcpOutputLimitChars({});
     const deadlineMs = sink.toolCallDeadlineMs(context.caller);
-    const logs: string[] = [];
     // Half the answer at most, so the result and the error still fit beside them.
-    const logBudget = Math.floor(limit / 2);
-    let logged = 0;
-    const onLog = (level: string, text: string): void => {
-      if (logged > logBudget) {
-        return;
-      }
-      const line = level === 'log' ? text : `${level}: ${text}`;
-      logged += line.length;
-      logs.push(logged > logBudget ? '[logs truncated]' : line);
-    };
+    const log = new ScriptLog(Math.floor(limit / 2));
     const parentCallId = sink.openExecuteCall(context.caller, code);
     const innerStop = new AbortController();
     let roots: Promise<string[]> | null = null;
@@ -631,7 +658,7 @@ export class CodeModeService {
       innerStop,
       pending: new Map(),
       images: [],
-      log: onLog,
+      log,
       calls: 0,
       described: new Set(),
       handedBack: false,
@@ -682,7 +709,7 @@ export class CodeModeService {
             namespace === GENIRO_NAMESPACE
               ? this.innerCall(script, name, args[0])
               : this.capabilityCall(script, namespace, name, args),
-          onLog,
+          onLog: (level, text) => log.write(level, text),
           onDescribe: (namespace, name) => {
             script.described.add(
               namespace === GENIRO_NAMESPACE ? name : `${namespace}.${name}`,
@@ -693,7 +720,7 @@ export class CodeModeService {
             deadlineMs === null ? null : toolCallHandBackMs(deadlineMs),
         });
         if (script.handedBack) {
-          return this.handBack(script, logs);
+          return this.handBack(script);
         }
         if (!outcome.ok) {
           // A namespace call made just before the failure may still be reading
@@ -704,13 +731,13 @@ export class CodeModeService {
         return outcome.ok
           ? {
               result: outcome.value,
-              logs,
+              logs: log.lines(),
               calls: script.calls,
               ...describedOf(script),
               ...effectsOf(script),
             }
           : {
-              logs,
+              logs: log.lines(),
               calls: script.calls,
               error: outcome.error,
               ...describedOf(script),
@@ -747,7 +774,7 @@ export class CodeModeService {
    * agent is told its outcome as its next message once it settles, unless the
    * outcome is a message of its own.
    */
-  private handBack(script: ScriptCall, logs: string[]): ExecuteAnswer {
+  private handBack(script: ScriptCall): ExecuteAnswer {
     const waiting = [...script.pending.values()];
     const first = waiting[0];
     for (const call of waiting) {
@@ -780,7 +807,7 @@ export class CodeModeService {
       script.leave,
     );
     return {
-      logs,
+      logs: script.log.lines(),
       calls: script.calls,
       error: {
         kind: 'waiting',
@@ -861,7 +888,25 @@ export class CodeModeService {
     }
     try {
       const { result, text, ran, state } = await run;
-      tracked.settled = { state, answer: answerStart(text) };
+      const read =
+        ran && result?.isError !== true
+          ? readScriptResult(text, result?.noteThenJson)
+          : null;
+      const note = read?.note ?? null;
+      tracked.settled = {
+        state,
+        answer: answerStart(text),
+        ...(note === null
+          ? {}
+          : {
+              note: {
+                text: note,
+                rest: answerStart(
+                  text.slice(text.indexOf(note) + note.length).trimStart(),
+                ),
+              },
+            }),
+      };
       // It changed nothing, so it is no call a failed script has to weigh.
       if (result?.expected === true) {
         script.started.delete(index);
@@ -896,11 +941,10 @@ export class CodeModeService {
           error: { kind: 'tool', message: text, callId: rowId },
         };
       }
-      const { value, note } = readScriptResult(text, result?.noteThenJson);
       if (note !== null) {
-        script.log('log', `geniro.${name}: ${note}`);
+        script.log.note(`geniro.${name}: ${note}`);
       }
-      return { ok: true, value };
+      return { ok: true, value: read?.value };
     } finally {
       script.pending.delete(index);
     }

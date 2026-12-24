@@ -127,6 +127,66 @@ describe('a browser tool row', () => {
     expect(openPane).toHaveBeenCalledWith('t3');
   });
 
+  it('names what a wait waits for and how it ended', () => {
+    const waited = (args: object, text: string): string => {
+      draw(pair('browser_wait_for', args, { text }));
+      return line();
+    };
+
+    expect(
+      waited(
+        { tab: 't1', text: 'Saved' },
+        'Page content follows.\nMet after 2.3 s. Tab t1 shows https://a.b/ — A.',
+      ),
+    ).toContain('Waited for “Saved” (2.3 s)');
+    expect(
+      waited(
+        { tab: 't1', gone: 'Loading' },
+        'Page content follows.\nNot met after 15.0 s: the text "Loading" was still on the page.',
+      ),
+    ).toContain('Waited for “Loading” to go (not met in 15.0 s)');
+    expect(
+      waited({ tab: 't1', expression: 'window.ready' }, 'Met after 0.1 s.'),
+    ).toContain('Waited for a condition (0.1 s)');
+
+    draw(pair('browser_wait_for', { tab: 't1', text: 'Saved' }), {
+      status: 'running',
+    });
+    expect(line()).toContain('Waiting for “Saved”');
+  });
+
+  it('names every condition a wait was given, however long the first', () => {
+    const args = {
+      tab: 't1',
+      text: 'All changes saved '.repeat(12),
+      gone: 'Loading',
+      expression: 'window.ready',
+    };
+    draw(pair('browser_wait_for', args), { status: 'running' });
+
+    expect(line()).toMatch(
+      /^Waiting for “All changes saved .{40,80}…” and “Loading” to go and a condition/,
+    );
+    const row = container.querySelector('[data-role="browser-tool"]');
+    expect(row?.querySelector('.truncate')).toBeNull();
+    const tail = row?.querySelector('[data-slot="spinner"]')?.parentElement;
+    expect(tail?.className).toContain('whitespace-nowrap');
+    expect(tail?.textContent?.trim()).toBe('n');
+  });
+
+  it('keeps a stopped wait’s cause apart from what it waited for', () => {
+    draw(
+      pair(
+        'browser_wait_for',
+        { tab: 't1', expression: 'window.ready' },
+        { text: 'The user stopped the turn.', isError: true },
+      ),
+      { status: 'error', pane: false },
+    );
+
+    expect(line()).toBe('Waited for a condition — The user stopped the turn.');
+  });
+
   it('counts the cookies set and never shows a value or the typed text', () => {
     draw(
       pair(

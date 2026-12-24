@@ -292,6 +292,7 @@ export class TeamsController {
       undefined,
       dto.pressTrace,
       dto.waitForAnswer === true,
+      dto.resends,
     );
   }
 
@@ -406,6 +407,8 @@ export class TeamsController {
       dto.text,
       dto.images,
       dto.clientMessageId,
+      undefined,
+      dto.resends,
     );
   }
 

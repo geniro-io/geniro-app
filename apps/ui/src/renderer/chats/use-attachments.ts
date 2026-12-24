@@ -41,6 +41,8 @@ export interface StagedAttachment {
   /** `data:` URL for the thumbnail. */
   preview: string;
   name: string;
+  /** The `deliveryId` of the "not sent" message it was put back from. */
+  resends?: string;
   /**
    * Which part of a MULTI-PART field this image was pasted into, or null for a
    * field that has only one.

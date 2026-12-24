@@ -208,9 +208,9 @@ export interface AgentUsage {
    */
   contextEstimated?: boolean;
   /**
-   * Whether the window and count were already there before this turn's request
-   * (a session store, a restated count), so they measure no request of the
-   * current model.
+   * Whether this turn's own request wrote no reading (an unchanged session
+   * store, a count replayed from an earlier turn), so the window here measures
+   * no request of the current model.
    */
   contextCarried?: boolean;
   costUsd: number | null;
@@ -1053,8 +1053,6 @@ type AgentEventBody =
        */
       contextWindowTokens?: number | null;
       contextModel?: string | null;
-      /** As {@link AgentUsage.contextCarried}. */
-      contextCarried?: boolean;
     }
   | {
       /**

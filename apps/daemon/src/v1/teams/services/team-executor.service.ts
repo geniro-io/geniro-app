@@ -9565,7 +9565,7 @@ export class TeamExecutorService
                 event.contextWindowTokens,
                 event.contextModel ?? null,
                 node.contextWindow ?? null,
-                event.contextCarried,
+                true,
               );
             if (ownWindow) {
               lastWindowTokens = event.contextWindowTokens ?? lastWindowTokens;
@@ -10207,7 +10207,7 @@ export class TeamExecutorService
                 event.contextWindowTokens,
                 event.contextModel ?? null,
                 node.contextWindow ?? null,
-                event.contextCarried,
+                true,
               );
             this.partials.context(
               runId,

@@ -5501,7 +5501,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           runId,
           SINGLE_AGENT_NODE,
           event.contextModel ?? null,
-          event.contextCarried,
+          true,
         )
           ? (event.contextWindowTokens ?? null)
           : null,
@@ -8949,7 +8949,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   event.contextWindowTokens,
                   event.contextModel ?? null,
                   contextWindow,
-                  event.contextCarried,
+                  true,
                 );
               // The live plane is what lets the meter move DURING the turn
               // instead of only when it ends — and it is EPHEMERAL, so the same

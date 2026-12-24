@@ -183,7 +183,7 @@ export class CodexTurnDriver {
   private baseline: CodexTokenBreakdown | null = null;
   /** The thread's running total at this turn's previous reading. */
   private previousTotal: CodexTokenBreakdown | null = null;
-  /** Whether a request of this turn has reported a count of its own. */
+  /** Whether a count arrived under this turn's own id. */
   private measured = false;
   /** The context size a compaction started from. */
   private compactingFrom: number | null = null;
@@ -1650,14 +1650,8 @@ export class CodexTurnDriver {
     if (usage === null) {
       return [];
     }
-    // A resume replays the last count under its own turn, and a failed request
-    // repeats it under this one.
-    const before = this.previousTotal ?? this.session.lastUsage?.total;
-    const carried =
-      this.turnId === null ||
-      (reportedTurn !== null && reportedTurn !== this.turnId) ||
-      before?.totalTokens === usage.total.totalTokens;
-    this.measured ||= !carried;
+    // A resume replays the last count under the turn that made it.
+    this.measured ||= this.turnId !== null && reportedTurn === this.turnId;
     if (this.baseline === null) {
       this.baseline = baselineOf(usage);
     }
@@ -1674,7 +1668,6 @@ export class CodexTurnDriver {
         contextWindowTokens: usage.modelContextWindow,
         contextModel:
           usage.modelContextWindow !== null ? this.session.threadModel : null,
-        ...(carried ? { contextCarried: true } : {}),
       });
     }
     events.push(...this.spendEvents(spendBetween(usage, previous, null)));

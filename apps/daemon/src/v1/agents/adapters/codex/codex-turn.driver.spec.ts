@@ -128,33 +128,33 @@ describe('the speed tier a turn asks for', () => {
 });
 
 describe('a window codex restates rather than measures', () => {
-  const count = (turnId: string, total: number, window: number) => ({
+  const count = (turnId: string) => ({
     method: 'thread/tokenUsage/updated',
     params: {
       threadId: THREAD,
       turnId,
       tokenUsage: {
-        total: { totalTokens: total, inputTokens: total, outputTokens: 0 },
+        total: { totalTokens: 100, inputTokens: 100, outputTokens: 0 },
         last: { totalTokens: 10, inputTokens: 10, outputTokens: 0 },
-        modelContextWindow: window,
+        modelContextWindow: 200_000,
       },
     },
   });
-  const ended = (turnId: string, status: string) => ({
-    method: 'turn/completed',
-    params: { threadId: THREAD, turn: { id: turnId, status } },
-  });
-  const carried = (events: AgentEvent[]) =>
-    events.flatMap((event) => {
-      if (event.type === 'context_progress') {
-        return [event.contextCarried === true];
-      }
-      return event.type === 'turn_complete' || event.type === 'error'
-        ? [event.usage?.contextCarried === true]
-        : [];
-    });
+  const carriedAtEnd = (
+    session: ReturnType<typeof openConversation>['session'],
+    turnId: string,
+  ) =>
+    session
+      .onMessage({
+        method: 'turn/completed',
+        params: {
+          threadId: THREAD,
+          turn: { id: turnId, status: 'completed' },
+        },
+      })
+      .find((event) => event.type === 'turn_complete')?.usage?.contextCarried;
 
-  it('marks a replayed count and a failed turn’s repeat of it, not the next request’s own', () => {
+  it('calls a window carried until a count arrives under the finished turn’s own id', () => {
     const { session, request, io } = openConversation({
       prompt: 'Hello',
       cwd: '/repo',
@@ -163,33 +163,20 @@ describe('a window codex restates rather than measures', () => {
       id: request('thread/start')!.id,
       result: { thread: { id: THREAD } },
     });
-
-    expect(
-      carried(session.onMessage(count('earlier-turn', 100, 200_000))),
-    ).toEqual([true]);
+    session.onMessage(count('earlier-turn'));
     session.onMessage({
       id: request('turn/start')!.id,
       result: { turn: { id: TURN } },
     });
-    expect(carried(session.onMessage(count(TURN, 100, 200_000)))).toEqual([
-      true,
-    ]);
-    expect(carried(session.onMessage(ended(TURN, 'failed')))).toEqual([true]);
+    expect(carriedAtEnd(session, TURN)).toBe(true);
 
     session.openTurn(io, { prompt: 'again', cwd: '/repo' });
     session.onMessage({
       id: request('turn/start')!.id,
       result: { turn: { id: 'next-turn' } },
     });
-    expect(
-      carried(session.onMessage(count('next-turn', 100, 200_000))),
-    ).toEqual([true]);
-    expect(
-      carried(session.onMessage(count('next-turn', 220, 600_000))),
-    ).toEqual([false]);
-    expect(carried(session.onMessage(ended('next-turn', 'completed')))).toEqual(
-      [false],
-    );
+    session.onMessage(count('next-turn'));
+    expect(carriedAtEnd(session, 'next-turn')).toBeUndefined();
   });
 });
 

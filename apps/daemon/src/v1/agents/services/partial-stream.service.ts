@@ -774,21 +774,32 @@ export class PartialStreamService {
     contextWindowTokens: number | null,
     model: string | null = null,
     contextWindow: string | null = null,
-    carried = false,
+    unproven = false,
   ): boolean {
     try {
       if (contextWindowTokens === null || contextWindowTokens <= 0) {
         return false;
       }
-      if (!this.acceptsReading(runId, ownerKey, model, carried)) {
+      if (!this.acceptsReading(runId, ownerKey, model, unproven)) {
         return false;
       }
       const owner = this.ownerId(runId, ownerKey);
       const announced = this.runModels.get(owner);
       const dropped = this.droppedWindows.has(owner);
       if (!dropped) {
+        const awaited = this.awaitsMeasurement(runId, ownerKey);
         this.windows.set(owner, contextWindowTokens);
         this.noteMeasured(runId, ownerKey);
+        if (awaited) {
+          this.publish(
+            this.eventOf(
+              runId,
+              ownerKey,
+              nodeIdOfOwner(ownerKey),
+              this.tails.get(runId)?.get(ownerKey) ?? newLiveState(),
+            ),
+          );
+        }
       }
       if (announced && model !== null) {
         this.windowsByModel.set(announced.key, contextWindowTokens);
@@ -810,17 +821,18 @@ export class PartialStreamService {
   }
 
   /**
-   * {@link isOwnReading}, and not a figure the conversation already held while
-   * a new model's first measurement is awaited.
+   * {@link isOwnReading}, and, while a new model's first measurement is
+   * awaited, not an `unproven` one: taken mid-turn, or by a turn whose own
+   * request wrote none.
    */
   acceptsReading(
     runId: string,
     ownerKey: string,
     model: string | null,
-    carried = false,
+    unproven = false,
   ): boolean {
     return (
-      !(carried && this.awaitsMeasurement(runId, ownerKey)) &&
+      !(unproven && this.awaitsMeasurement(runId, ownerKey)) &&
       this.isOwnReading(runId, ownerKey, model)
     );
   }

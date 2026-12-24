@@ -1435,6 +1435,18 @@ describe('PartialStreamService — the measurement it awaits survives a restart'
     );
   });
 
+  it('publishes the window as a finished turn ends the wait', async () => {
+    service.dropWindow(RUN, OWNER);
+    service.resumeWindow(RUN, OWNER);
+    const before = published.length;
+
+    service.rememberWindow(RUN, OWNER, 600_000, null);
+
+    expect(published.slice(before)).toEqual([
+      expect.objectContaining({ contextWindowTokens: 600_000 }),
+    ]);
+  });
+
   it('boots over a column it cannot read', async () => {
     column.runs.set(RUN, 'not json');
 

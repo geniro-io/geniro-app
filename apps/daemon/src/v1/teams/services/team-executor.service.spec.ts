@@ -28808,7 +28808,6 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
       type: 'context_progress',
       contextTokens: 150_000,
       contextWindowTokens: 200_000,
-      contextCarried: true,
     });
     second.emit({ type: 'error', message: 'boom' });
     second.finish();
@@ -28816,6 +28815,31 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
 
     expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
     expect(harness.partials.awaitsMeasurement(run.id, 'a')).toBe(true);
+
+    await harness.service.sendMessage(run.id, 'once more');
+    await drain();
+    const third = turnsOf(harness.claude, 'role-a')[2]!;
+    third.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    third.emit({
+      type: 'turn_complete',
+      usage: {
+        ...NO_USAGE,
+        contextTokens: 160_000,
+        contextWindowTokens: 600_000,
+        contextModel: 'claude-opus-5-5',
+      },
+      stopReason: 'end_turn',
+      finalText: 'A done',
+    });
+    third.finish();
+    await drain();
+
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBe(600_000);
+    expect(harness.partials.awaitsMeasurement(run.id, 'a')).toBe(false);
+    expect(
+      harness.deltas.filter((delta) => delta.memberId === 'a').at(-1)
+        ?.contextWindowTokens,
+    ).toBe(600_000);
   });
 
   it('keeps the member’s own window when a delegate’s reading arrives in a turn that then fails', async () => {

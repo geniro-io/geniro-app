@@ -574,6 +574,8 @@ export interface AcpContextReading {
   windowTokens: number | null;
   /** Which model that window belongs to, when the source named one. */
   model: string | null;
+  /** The source's own id for the version these figures were read from. */
+  checkpoint: string;
 }
 
 /**
@@ -1434,8 +1436,8 @@ export class AcpTurnDriver {
    * is drawn from between turns.
    */
   private contextReading: AcpContextReading | null = null;
-  /** What the source held when this turn's prompt went out; undefined until it has. */
-  private readingAtPrompt: AcpContextReading | null | undefined;
+  /** The source's checkpoint when this turn's prompt went out; undefined until it has. */
+  private checkpointAtPrompt: string | null | undefined;
   /**
    * When the last reading was taken, so the mid-turn re-read is bounded by the
    * clock rather than by how chatty the agent happens to be.
@@ -2146,7 +2148,7 @@ export class AcpTurnDriver {
     // already holds for the whole of this turn instead of only once the turn
     // ends. A fresh session has written nothing yet and reads as no figure,
     // which is the honest answer for a window that holds nothing.
-    this.readingAtPrompt = undefined;
+    this.checkpointAtPrompt = undefined;
     this.emitContextReading(events);
 
     const modeId = this.pickMode(root);
@@ -2247,7 +2249,13 @@ export class AcpTurnDriver {
     }
     this.conversationAtPrompt =
       this.readSavedConversation(Number.MAX_SAFE_INTEGER)?.messages ?? null;
-    this.readingAtPrompt = this.readContextSource();
+    if (this.checkpointAtPrompt === undefined) {
+      // A read that fails here falls back to the one this turn opened with.
+      this.checkpointAtPrompt =
+        this.readContextSource()?.checkpoint ??
+        this.contextReading?.checkpoint ??
+        null;
+    }
     const waiting = this.compaction === null ? [] : this.takeCarriedPrompt();
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
@@ -4383,7 +4391,6 @@ export class AcpTurnDriver {
       contextTokens: reading.usedTokens,
       contextWindowTokens: reading.windowTokens,
       contextModel: reading.model,
-      ...(this.isCarried(reading) ? { contextCarried: true } : {}),
     });
   }
 
@@ -4404,11 +4411,11 @@ export class AcpTurnDriver {
     }
   }
 
-  /** Whether this turn's request wrote none of `reading`. */
+  /** Whether `reading` comes from no checkpoint this turn's request wrote. */
   private isCarried(reading: AcpContextReading): boolean {
     return (
-      this.readingAtPrompt === undefined ||
-      sameContextReading(this.readingAtPrompt, reading)
+      this.checkpointAtPrompt === undefined ||
+      reading.checkpoint === this.checkpointAtPrompt
     );
   }
 

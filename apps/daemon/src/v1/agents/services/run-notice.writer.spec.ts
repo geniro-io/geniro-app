@@ -3,6 +3,7 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
+import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';
@@ -176,6 +177,27 @@ describe('RunNoticeWriter', () => {
         setImmediate(resolve);
       });
       expect(await messages()).toHaveLength(1);
+    });
+
+    it('is neither repeated nor lost when the thread could not be asked', async () => {
+      launch()('run-1');
+      await expect.poll(messages).toHaveLength(1);
+      const asked = vi
+        .spyOn(itemDao, 'rowsByPayloadId')
+        .mockRejectedValueOnce(new Error('database is locked'));
+      const logged = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const start = launch();
+      start('run-1');
+      await expect
+        .poll(() => logged.mock.calls)
+        .toEqual([[expect.stringContaining('database is locked')]]);
+      logged.mockRestore();
+      expect(await messages()).toHaveLength(1);
+
+      start('run-1');
+      expect(asked).toHaveBeenCalledTimes(2);
     });
 
     it('is said by the next process when its row could not be written', async () => {

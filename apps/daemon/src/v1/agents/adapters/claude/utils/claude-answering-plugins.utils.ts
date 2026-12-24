@@ -6,6 +6,9 @@ import type { AgentEvent } from '../../adapter.types';
 import {
   CLAUDE_ANSWERING_PLUGINS,
   CLAUDE_ENABLED_PLUGINS_KEY,
+  CLAUDE_INSTALLED_PLUGINS_FILE,
+  CLAUDE_INSTALLED_PLUGINS_KEY,
+  CLAUDE_KNOWN_MARKETPLACES_FILE,
   CLAUDE_MANAGED_SETTINGS_FILE,
   CLAUDE_PROFILE_SETTINGS_FILE,
   CLAUDE_PROJECT_SETTINGS_FILES,
@@ -20,27 +23,37 @@ export function answeringPluginsOn(cwd: string, profileDir: string): string[] {
     join(mainCheckoutOf(cwd), local),
     CLAUDE_MANAGED_SETTINGS_FILE,
   ];
-  const switches = files.map(enabledPluginsIn);
+  const switches = files.map(
+    (file) => asRecord(readJson(file)[CLAUDE_ENABLED_PLUGINS_KEY]) ?? {},
+  );
   return Object.keys(CLAUDE_ANSWERING_PLUGINS).filter(
     (key) => switches.findLast((file) => key in file)?.[key] === true,
   );
 }
 
-/** What the thread is told of each plugin of `keys` once the CLI names what it loaded. */
+/** What the thread is told of each plugin of `keys` once the CLI names what it loaded; nothing of one that would not have run anyway. */
 export function answeringPluginNotices(
   keys: readonly string[],
+  profileDir: string,
   message: unknown,
 ): AgentEvent[] {
   const line = asRecord(message);
-  if (line?.type !== 'system' || line.subtype !== 'init') {
+  const loaded: unknown = line?.plugins;
+  if (
+    line?.type !== 'system' ||
+    line.subtype !== 'init' ||
+    !Array.isArray(loaded)
+  ) {
     return [];
   }
-  const loaded: unknown[] = Array.isArray(line.plugins) ? line.plugins : [];
-  return keys.map((key): AgentEvent => {
+  return keys.flatMap((key): AgentEvent[] => {
     const app = CLAUDE_ANSWERING_PLUGINS[key]!;
     const kept = loaded.some((plugin) => asRecord(plugin)?.source === key);
+    if (!kept && !profileHolds(key, profileDir)) {
+      return [];
+    }
     const answers = `${app}'s Claude plugin answers permission requests instead of you`;
-    return {
+    const notice: AgentEvent = {
       type: 'notice',
       severity: kept ? 'warning' : 'info',
       caption: `${app} ${kept ? 'still answers' : 'plugin off'}`,
@@ -49,13 +62,29 @@ export function answeringPluginNotices(
         : `${answers}, so Geniro switched it off for its own agents in this thread. ${app} will not show these agents. Your Claude settings are unchanged.`,
       oncePerRun: `answering-plugin-${kept ? 'on' : 'off'}:${key}`,
     };
+    return [notice];
   });
 }
 
-function enabledPluginsIn(path: string): Record<string, unknown> {
+/**
+ * Whether claude would run the plugin once it is switched on. MEASURED on
+ * 2.1.354: a marketplace that is a folder is read in place, with or without an
+ * install; any other needs the install, and none runs from an unknown one.
+ */
+function profileHolds(key: string, profileDir: string): boolean {
+  const known = readJson(join(profileDir, CLAUDE_KNOWN_MARKETPLACES_FILE));
+  const source = asRecord(asRecord(known[key.split('@')[1]!])?.source);
+  const installed = readJson(join(profileDir, CLAUDE_INSTALLED_PLUGINS_FILE));
+  return (
+    source?.source === 'directory' ||
+    (source !== null &&
+      key in (asRecord(installed[CLAUDE_INSTALLED_PLUGINS_KEY]) ?? {}))
+  );
+}
+
+function readJson(path: string): Record<string, unknown> {
   try {
-    const settings = asRecord(JSON.parse(readFileSync(path, 'utf8')));
-    return asRecord(settings?.[CLAUDE_ENABLED_PLUGINS_KEY]) ?? {};
+    return asRecord(JSON.parse(readFileSync(path, 'utf8'))) ?? {};
   } catch {
     return {};
   }
@@ -67,7 +96,13 @@ function mainCheckoutOf(cwd: string): string {
   if (!existsSync(dotGit)) {
     return dirname(cwd) === cwd ? cwd : mainCheckoutOf(dirname(cwd));
   }
-  const pointer = statSync(dotGit).isFile() ? readFileSync(dotGit, 'utf8') : '';
-  const main = /^gitdir: (.+)\/\.git\/worktrees\//.exec(pointer)?.[1];
-  return main === undefined ? cwd : resolve(cwd, main);
+  try {
+    const pointer = statSync(dotGit).isFile()
+      ? readFileSync(dotGit, 'utf8')
+      : '';
+    const main = /^gitdir: (.+)\/\.git\/worktrees\//.exec(pointer)?.[1];
+    return main === undefined ? cwd : resolve(cwd, main);
+  } catch {
+    return cwd;
+  }
 }

@@ -3231,9 +3231,10 @@ export class ClaudeAdapter extends AgentAdapter {
     if (input.promptCacheWarmup !== true) {
       const codeModeNotice = new ClaudeCodeModeNotice();
       const pluginsOff = this.pluginsOff(input.cwd, input.configDir);
+      const profileDir = this.profileDir(input.configDir ?? null);
       return (obj) => [
         ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
-        ...answeringPluginNotices(pluginsOff, obj),
+        ...answeringPluginNotices(pluginsOff, profileDir, obj),
       ];
     }
     const prices = this.costLedger.prices;

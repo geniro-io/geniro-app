@@ -1,4 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -29,10 +35,25 @@ beforeEach(() => {
   writeFileSync(join(root, 'tree/.git'), `gitdir: ${pointer}\n`);
 });
 
-function switchPlugin(file: string, on: boolean, key = KEY): void {
+function writeJson(file: string, value: unknown): void {
   const path = join(root, file);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify({ enabledPlugins: { [key]: on } }));
+  writeFileSync(path, JSON.stringify(value));
+}
+
+function switchPlugin(file: string, on: boolean, key = KEY): void {
+  writeJson(file, { enabledPlugins: { [key]: on } });
+}
+
+/** What claude records of the plugin's marketplace, and of the plugin when it is installed from it. */
+function recordPlugin(source: string | null, installed: boolean): void {
+  writeJson('home/.claude/plugins/known_marketplaces.json', {
+    other: { source: { source: 'directory' } },
+    ...(source === null ? {} : { gitkraken: { source: { source } } }),
+  });
+  writeJson('home/.claude/plugins/installed_plugins.json', {
+    plugins: installed ? { [KEY]: [{ scope: 'user' }] } : {},
+  });
 }
 
 describe('answeringPluginsOn', () => {
@@ -102,13 +123,15 @@ describe('answeringPluginsOn', () => {
 });
 
 describe('ClaudeAdapter — a plugin that answers permission requests', () => {
+  beforeEach(() => recordPlugin('directory', true));
+
   const settingsOf = (args: readonly string[]): Record<string, unknown> =>
     JSON.parse(args[args.indexOf('--settings') + 1]!) as Record<
       string,
       unknown
     >;
-  const init = (sources: string[]): string =>
-    `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins: sources.map((source) => ({ source })) })}\n`;
+  const init = (sources?: string[]): string =>
+    `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins: sources?.map((source) => ({ source })) })}\n`;
 
   function startTurn(input: Partial<AgentTurnInput> = {}) {
     const { spawn, child, captured } = fakeSpawn();
@@ -119,7 +142,7 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
     );
     return {
       settings: settingsOf(captured.args!),
-      noticesAfter: (loaded: string[]) => {
+      noticesAfter: (loaded?: string[]) => {
         child.stdout.emitData(init(loaded));
         return events.filter((event) => event.type === 'notice');
       },
@@ -159,6 +182,44 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
         ),
       }),
     ]);
+  });
+
+  // Each row is whether claude 2.1.354 itself loaded the plugin a shared project file switches on.
+  it.each<[string, string | null, boolean, boolean]>([
+    ['nothing of it in the profile', null, false, false],
+    ['an install left of a marketplace that is gone', null, true, false],
+    ['a remote marketplace alone', 'github', false, false],
+    ['an install from a remote marketplace', 'github', true, true],
+    ['a marketplace folder, read in place', 'directory', false, true],
+  ])(
+    'with %s, keeps the flag and is silent unless claude would have run it',
+    (_name, source, installed, told) => {
+      switchPlugin(`repo/${PROJECT}`, true);
+      recordPlugin(source, installed);
+      const { settings, noticesAfter } = startTurn();
+      expect(settings.enabledPlugins).toEqual({ [KEY]: false });
+      expect(noticesAfter([])).toHaveLength(told ? 1 : 0);
+    },
+  );
+
+  it('says nothing when the profile’s records or claude’s own list cannot be read', () => {
+    switchPlugin('home/.claude/settings.json', true);
+    expect(startTurn().noticesAfter(undefined)).toEqual([]);
+
+    writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), '{');
+    const { settings, noticesAfter } = startTurn();
+    expect(settings.enabledPlugins).toEqual({ [KEY]: false });
+    expect(noticesAfter([])).toEqual([]);
+  });
+
+  it('starts a turn in a worktree whose .git cannot be read', () => {
+    switchPlugin('home/.claude/settings.json', true);
+    const pointer = join(root, 'tree/.git');
+    chmodSync(pointer, 0o000);
+    expect(
+      startTurn({ cwd: join(root, 'tree') }).settings.enabledPlugins,
+    ).toEqual({ [KEY]: false });
+    rmSync(pointer);
   });
 
   it('warns when claude loaded it all the same', () => {

@@ -558,8 +558,8 @@ export const CLAUDE_ENABLED_PLUGINS_KEY = 'enabledPlugins';
  *
  * Name a plugin here only after reading that it brings nothing else a user
  * relies on, a hook that denies above all. READ on gitkraken-hooks 3.1.80: it
- * holds hooks only, and `gk ai hook run` waits for a decision under
- * `--blocking` alone, which only its `PermissionRequest` hook passes.
+ * holds hooks only, and by its help `gk ai hook run` waits for a decision under
+ * `--blocking` alone, which only its `PermissionRequest` hook passes (not run).
  *
  * MEASURED on 2.1.354 (2026-12-24), empty profile, local stand-in for the API:
  * `enabledPlugins: {<key>: false}` in `--settings` beats `true` in the user,
@@ -1517,6 +1517,8 @@ export const CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE = 'mcp-needs-auth-cache.json';
 /** Where claude records the plugins it installed in a profile: under `plugins`, each `<plugin>@<marketplace>` maps to the folders it runs from. */
 export const CLAUDE_INSTALLED_PLUGINS_FILE = 'plugins/installed_plugins.json';
 export const CLAUDE_INSTALLED_PLUGINS_KEY = 'plugins';
+/** Where claude records the marketplaces of a profile, each with its `source`. */
+export const CLAUDE_KNOWN_MARKETPLACES_FILE = 'plugins/known_marketplaces.json';
 /** What a plugin's own `.mcp.json` writes for the folder the plugin is installed in. */
 export const CLAUDE_PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
 

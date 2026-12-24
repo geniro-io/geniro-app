@@ -20,7 +20,7 @@ Static CLI facts and the base class: `agent-adapters.md`. codex: `codex-adapter.
 - Every AskUserQuestion answer goes on `response` and per question on `answers` (`withResponse`); no caller picks the field. Every claude driver path wires both halves of `ClaudeQuestionLeadIn` / `withNotice`.
 - **Plugins that answer for the user** (`CLAUDE_ANSWERING_PLUGINS`): their `PermissionRequest` hook races Geniro's card and the first answer wins, so every claude turn, title and one-shot question runs with them off (`enabledPlugins` in `--settings`), never through the user's files.
   - The list names plugins; never recognise one by what its hooks look like: a long time-out does not tell an app's window from a hook meant to deny. Add one only after reading that it brings nothing else a user relies on.
-  - `answeringPluginsOn` reads the settings in the CLI's measured order, for the notice only to be true. The thread gets the notice once per run (`oncePerRun`), and a warning instead when the CLI still loaded the plugin.
+  - `answeringPluginsOn` reads the settings in the CLI's measured order, for the notice only to be true. The thread gets the notice once per run (`oncePerRun`), only for a plugin the profile holds, and a warning instead when the CLI still loaded it.
 - Lapsed-account markers are evidence-gated (`[]` until observed).
 
 ## Kept sessions (`agent-session.registry`)

@@ -45,15 +45,20 @@ export class RunNoticeWriter {
       return;
     }
     this.told.add(key);
-    const written = await this.itemDao
-      .rowsByPayloadId(runId, ['system'], [id])
-      .catch(() => []);
-    if (
-      written.length === 0 &&
-      !(await this.write(runId, row.kind, row.role, row.payload))
-    ) {
-      this.told.delete(key);
+    try {
+      const rows = await this.itemDao.rowsByPayloadId(runId, ['system'], [id]);
+      if (
+        rows.length > 0 ||
+        (await this.write(runId, row.kind, row.role, row.payload))
+      ) {
+        return;
+      }
+    } catch (err) {
+      this.logger.error(
+        `run ${runId} could not look for its ${id} notice: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
+    this.told.delete(key);
   }
 
   /** Never throws; a deleted run gets no row. */

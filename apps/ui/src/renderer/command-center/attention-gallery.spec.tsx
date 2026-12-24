@@ -332,6 +332,26 @@ describe('AttentionGallery', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('never says all caught up over a failed read once loaded, and offers Retry beside the cards it has', () => {
+    const onRetry = vi.fn();
+    const failed = { loaded: true, error: 'database is locked', onRetry };
+    paint([], vi.fn(), false, true, undefined, failed);
+
+    expect(document.body.textContent).not.toContain('All caught up');
+    expect(
+      document.body.querySelector('[data-slot="load-failed"]')?.textContent,
+    ).toContain('database is locked');
+
+    paint([QUESTION], vi.fn(), false, true, undefined, failed);
+
+    expect(document.body.textContent).toContain('database is locked');
+    const retry = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Retry')!;
+    act(() => retry.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('heads the gallery with the split by kind, each count with its icon, a failed card counted under a red tag of its own', () => {
     paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
     const tags = [

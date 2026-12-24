@@ -551,7 +551,8 @@ export class MemoryDao extends BaseDao<Memory> {
 
   /**
    * Forget these active and pending rows as one batch, outside the entity so
-   * the list's order does not move, and name the rows it took.
+   * the list's order does not move, and name the rows it took. `spareKept`
+   * leaves the ones the user keeps.
    */
   async forgetBatch(
     ids: readonly string[],
@@ -560,6 +561,7 @@ export class MemoryDao extends BaseDao<Memory> {
     em: EntityManager = this.em,
     mergedIntoId: string | null = null,
     reason: string | null = null,
+    spareKept = false,
   ): Promise<string[]> {
     if (ids.length === 0) {
       return [];
@@ -577,6 +579,7 @@ export class MemoryDao extends BaseDao<Memory> {
       .where('id', 'in', [...ids])
       .where('deleted_at', 'is', null)
       .where('status', 'in', ['active', 'pending'])
+      .$if(spareKept, (query) => query.where('kept_at', 'is', null))
       .returning('id')
       .execute();
     return rows.map((row) => row.id);

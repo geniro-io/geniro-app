@@ -1385,6 +1385,7 @@ describe('CallBlock', () => {
                 queues: {} as CallMessageQueues,
                 followUpOf: () => null,
                 settleStall,
+                upload: () => Promise.reject(new Error('no upload here')),
               }}>
               {card}
             </CallMessageChannelContext.Provider>

@@ -513,11 +513,14 @@ const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
 export function FolderChangesChip({
   reading,
   comments = NO_COMMENTS,
+  reviewWaiting = false,
   onOpen,
 }: {
   reading: ChangesReading | null;
   /** The open review comments on these changes: drafts not sent to the agent yet, and those sent. */
   comments?: CommentCounts;
+  /** A review of these changes was sent and waits for the turn to end. */
+  reviewWaiting?: boolean;
   onOpen: () => void;
 }): React.JSX.Element | null {
   const figures = reading?.summary ?? null;
@@ -534,7 +537,7 @@ export function FolderChangesChip({
     figures === null ? null : linesPhrase(figures.added, figures.removed);
   const parts =
     reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
-  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
+  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"

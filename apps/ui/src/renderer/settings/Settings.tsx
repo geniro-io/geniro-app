@@ -44,9 +44,11 @@ import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
+import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
+import { ipcErrorText } from '../components/ipc-error-text';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { LoadingState } from '../components/load-state';
@@ -74,6 +76,7 @@ import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { TitleLine } from '../components/ui/title-line';
 import { cn } from '../components/ui/utils';
+import { useBinaryPaths } from '../components/use-binary-paths';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -222,19 +225,6 @@ function savableInstructions(value: string): boolean {
   return !hasControlCharacters(value);
 }
 
-function normalizedCliPaths(
-  paths: Partial<Record<CliKind, string>>,
-): Partial<Record<CliKind, string>> {
-  const cliPaths: Partial<Record<CliKind, string>> = {};
-  for (const kind of CLI_KINDS) {
-    const path = paths[kind]?.trim();
-    if (path) {
-      cliPaths[kind] = path;
-    }
-  }
-  return cliPaths;
-}
-
 const NO_PROJECTS: ProjectDto[] = [];
 
 export type { SettingsSection } from './settings-sections';
@@ -275,7 +265,7 @@ function PreambleDisclosure({
  * adds the one control onboarding does not offer: signing a CLI itself back
  * in, in the user's own terminal — the decided placement for that action.
  * Everything is saved automatically — no Save button: the update toggle
- * persists on flip, binary-path edits persist debounced. Persists via
+ * persists on flip, a binary path once its edit is finished. Persists via
  * updateSettings — never `completeOnboarding`, which is first-run only.
  */
 export function Settings({
@@ -484,7 +474,6 @@ export function Settings({
   const [configProfiles, setConfigProfiles] = useState<ConfigProfile[]>([]);
   const [settingsRead, setSettingsRead] = useState(false);
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
-  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [checkForUpdates, setCheckForUpdates] = useState(true);
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>('stable');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -525,7 +514,6 @@ export function Settings({
     DEFAULT_SETTINGS.preventSleepWhileWorking,
   );
   const theme = useThemePreference();
-  const [forgetting, setForgetting] = useState(false);
   /** What the last purge reached, in words — `null` until one has run. */
   const [forgetResult, setForgetResult] = useState<string | null>(null);
   /** Where the on-demand banner got to: idle → testing → what happened. */
@@ -561,7 +549,6 @@ export function Settings({
   const preventSleepDirtyRef = useRef(false);
   const daemonInspectDirtyRef = useRef(false);
   const persistGenerationRef = useRef({
-    cliPaths: 0,
     checkForUpdates: 0,
     notificationsEnabled: 0,
     daemonInspect: 0,
@@ -622,29 +609,40 @@ export function Settings({
   );
   const replyLanguageValid = useLiveValueFact(replyLanguage, isReplyLanguage);
 
-  const pathTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    return () => {
-      if (pathTimer.current) {
-        clearTimeout(pathTimer.current);
-        pathTimer.current = null;
-        void window.geniro
-          .updateSettings({
-            cliPaths: normalizedCliPaths(binaryPaths.get()),
-          })
-          .catch((err: unknown) => {
-            console.error('failed to flush CLI path settings on unmount', err);
-          });
-      }
-    };
-  }, []);
+  const binaryPaths = useBinaryPaths((cliPaths) =>
+    saveState.save.track(
+      () => window.geniro.updateSettings({ cliPaths }),
+      () => commitBinaryPaths(),
+    ),
+  );
+  const commitBinaryPath = useLatestCallback(
+    (kind: CliKind): Promise<void> =>
+      binaryPaths.commit(kind).then(
+        (outcome) => {
+          if (outcome === 'same' && error !== null) {
+            // A refused path put back as it was leaves nothing to retry.
+            void saveState.save.track(() => Promise.resolve());
+          }
+          if (outcome !== 'none') {
+            setError(null);
+          }
+        },
+        (err: unknown) => setError(ipcErrorText(err)),
+      ),
+    [],
+  );
+  const commitBinaryPaths = useLatestCallback((): void => {
+    for (const kind of CLI_KINDS) {
+      void commitBinaryPath(kind);
+    }
+  }, [commitBinaryPath]);
+  useEffect(() => () => commitBinaryPaths(), [commitBinaryPaths]);
 
   useEffect(() => {
     void window.geniro.getSettings().then((s) => {
       setSeenChangelog(s.lastSeenChangelogVersion);
       setRemoteAccessOn(s.remoteAccessEnabled);
-      // Seed saved overrides; the detection effect backfills the rest.
-      binaryPaths.set((prev) => ({ ...s.cliPaths, ...prev }));
+      binaryPaths.load(s.cliPaths ?? {});
       if (!checkForUpdatesDirtyRef.current) {
         setCheckForUpdates(s.checkForUpdates);
       }
@@ -708,45 +706,28 @@ export function Settings({
     void window.geniro.detectClis().then(showClis);
   }, [showClis, customInstructions, commandCenterInstructions, replyLanguage]);
 
-  // Pre-fill each detected binary's resolved path into its (empty) field, so a
-  // found agent shows exactly which binary will be used. Never clobbers a saved
-  // override or a value the user typed. (Detected paths are NOT auto-persisted —
-  // only user edits are; an unpinned agent re-resolves on PATH each launch.)
   useEffect(() => {
-    if (!clis) {
-      return;
+    if (clis) {
+      binaryPaths.showDetected(clis);
     }
-    binaryPaths.set((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const d of clis) {
-        if (d.found && d.path && !next[d.kind]) {
-          next[d.kind] = d.path;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
   }, [clis]);
 
   const persist = useLatestCallback(
     async (patch: Partial<SettingsShape>): Promise<void> => {
       const domain =
-        patch.cliPaths !== undefined
-          ? 'cliPaths'
-          : patch.checkForUpdates !== undefined
-            ? 'checkForUpdates'
-            : patch.notificationsEnabled !== undefined
-              ? 'notificationsEnabled'
-              : patch.daemonInspect !== undefined
-                ? 'daemonInspect'
-                : patch.customInstructions !== undefined
-                  ? 'customInstructions'
-                  : patch.commandCenterInstructions !== undefined
-                    ? 'commandCenterInstructions'
-                    : patch.replyLanguage !== undefined
-                      ? 'replyLanguage'
-                      : 'other';
+        patch.checkForUpdates !== undefined
+          ? 'checkForUpdates'
+          : patch.notificationsEnabled !== undefined
+            ? 'notificationsEnabled'
+            : patch.daemonInspect !== undefined
+              ? 'daemonInspect'
+              : patch.customInstructions !== undefined
+                ? 'customInstructions'
+                : patch.commandCenterInstructions !== undefined
+                  ? 'commandCenterInstructions'
+                  : patch.replyLanguage !== undefined
+                    ? 'replyLanguage'
+                    : 'other';
       const generation = ++persistGenerationRef.current[domain];
       setError(null);
       try {
@@ -895,19 +876,6 @@ export function Settings({
     [fastActions, persistFastActions],
   );
 
-  /** Debounced auto-save of the binary-path overrides (reads the latest ref). */
-  const schedulePathPersist = useLatestCallback((): void => {
-    if (pathTimer.current) {
-      clearTimeout(pathTimer.current);
-    }
-    pathTimer.current = setTimeout(() => {
-      pathTimer.current = null;
-      void persist({
-        cliPaths: normalizedCliPaths(binaryPaths.get()),
-      });
-    }, 600);
-  }, [persist]);
-
   /**
    * Debounced auto-save of the custom instructions.
    *
@@ -948,7 +916,6 @@ export function Settings({
       if (!apis) {
         return;
       }
-      setForgetting(true);
       setForgetResult(null);
       setError(null);
       try {
@@ -959,9 +926,7 @@ export function Settings({
             : `Removed from ${cleared} existing ${cleared === 1 ? 'run' : 'runs'}.`,
         );
       } catch (err) {
-        setError(describeDaemonError(err));
-      } finally {
-        setForgetting(false);
+        throw new Error(describeDaemonError(err), { cause: err });
       }
     }, [apis]);
 
@@ -1031,11 +996,11 @@ export function Settings({
     async (kind: CliKind): Promise<void> => {
       const chosen = await window.geniro.pickAgentBinary();
       if (chosen) {
-        binaryPaths.set((prev) => ({ ...prev, [kind]: chosen }));
-        schedulePathPersist();
+        binaryPaths.edit(kind, chosen);
+        await commitBinaryPath(kind);
       }
     },
-    [schedulePathPersist],
+    [commitBinaryPath],
   );
 
   /**
@@ -1577,11 +1542,9 @@ export function Settings({
                       clis={clis}
                       open={open}
                       onToggle={toggle}
-                      binaryPaths={binaryPaths}
-                      onBinaryPathChange={(kind, value) => {
-                        binaryPaths.set((prev) => ({ ...prev, [kind]: value }));
-                        schedulePathPersist();
-                      }}
+                      binaryPaths={binaryPaths.shown}
+                      onBinaryPathChange={binaryPaths.edit}
+                      onBinaryPathCommit={(kind) => void commitBinaryPath(kind)}
                       onBrowse={(kind) => void browse(kind)}
                       pathLocked={remote}
                       // Withheld until the daemon answers: `AgentConfigList` renders no
@@ -1944,17 +1907,18 @@ export function Settings({
                                 .description
                             }
                           </p>
-                          <Button
-                            type="button"
+                          <ConfirmActionButton
                             variant="ghost"
-                            size="sm"
                             className="shrink-0"
-                            busy={forgetting}
                             disabled={apis === null}
                             title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
-                            onClick={() => void forgetExistingInstructions()}>
+                            question="Remove instructions from existing chats?"
+                            description="Every chat and team run that already started stops getting the instructions it began with. The text here and new chats are not changed. This can’t be undone."
+                            confirmLabel="Remove"
+                            busyLabel="Removing…"
+                            onConfirm={forgetExistingInstructions}>
                             Remove from existing chats
-                          </Button>
+                          </ConfirmActionButton>
                         </div>
                         {forgetResult ? (
                           <p className="text-xs text-muted-foreground">
@@ -2116,8 +2080,13 @@ export function Settings({
                       lands under this row's description, never under an unrelated one. */}
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.delivery)}
+                        hint={
+                          remote ? undefined : GENERAL_SETTINGS.delivery.hint
+                        }
                         description={
-                          notificationTestResult ? (
+                          remote ? (
+                            'Check delivery in Geniro on your Mac.'
+                          ) : notificationTestResult ? (
                             <span
                               data-slot="notification-test-result"
                               className={
@@ -2129,26 +2098,30 @@ export function Settings({
                             </span>
                           ) : undefined
                         }>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
-                          onClick={() =>
-                            void window.geniro.openNotificationSettings()
-                          }>
-                          <ExternalLink aria-hidden="true" />
-                          macOS settings
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          busy={notificationTest === 'testing'}
-                          title="Post one notification now to check that macOS shows Geniro's banners."
-                          onClick={onTestNotification}>
-                          Send a test
-                        </Button>
+                        {remote ? null : (
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
+                              onClick={() =>
+                                void window.geniro.openNotificationSettings()
+                              }>
+                              <ExternalLink aria-hidden="true" />
+                              macOS settings
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              busy={notificationTest === 'testing'}
+                              title="Post one notification now to check that macOS shows Geniro's banners."
+                              onClick={onTestNotification}>
+                              Send a test
+                            </Button>
+                          </>
+                        )}
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>

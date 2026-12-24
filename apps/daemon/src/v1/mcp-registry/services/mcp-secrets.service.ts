@@ -11,6 +11,8 @@ import {
   type McpSecretBundle,
 } from '../mcp-registry.types';
 
+type SecretValues = NonNullable<McpSecretBundle['secrets']>;
+
 /**
  * One Keychain item per registry server: service `geniro.mcp`, account the
  * server id (`global/<name>`, `project/<projectId>/<name>`), the value base64
@@ -45,12 +47,14 @@ export class McpSecretsService {
   /**
    * Add or replace these values. With `keep`, every other env and header
    * value the item holds is dropped unless `keep` names it; an item left with
-   * nothing is deleted.
+   * nothing is deleted. `renamed` maps a new name to the one its value is
+   * stored under.
    */
   async putSecrets(
     id: string,
-    values: { env?: Record<string, string>; headers?: Record<string, string> },
+    values: SecretValues,
     keep?: { env: readonly string[]; headers: readonly string[] },
+    renamed: Required<SecretValues> = { env: {}, headers: {} },
   ): Promise<void> {
     const current = (await this.read(id)) ?? {};
     const kept = (
@@ -62,12 +66,27 @@ export class McpSecretsService {
           ([name]) => names === undefined || names.includes(name),
         ),
       );
+    const carried = (
+      stored: Record<string, string> | undefined,
+      names: Record<string, string>,
+    ): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries(names).flatMap(([name, from]) => {
+          const value = stored?.[from];
+          return value === undefined ? [] : [[name, value]];
+        }),
+      );
     const next: McpSecretBundle = {
       ...current,
       secrets: {
-        env: { ...kept(current.secrets?.env, keep?.env), ...values.env },
+        env: {
+          ...kept(current.secrets?.env, keep?.env),
+          ...carried(current.secrets?.env, renamed.env),
+          ...values.env,
+        },
         headers: {
           ...kept(current.secrets?.headers, keep?.headers),
+          ...carried(current.secrets?.headers, renamed.headers),
           ...values.headers,
         },
       },

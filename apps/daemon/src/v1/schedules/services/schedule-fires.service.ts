@@ -16,7 +16,11 @@ import {
   SCHEDULE_MISSED_GRACE_MS,
   type ScheduleFireWire,
 } from '../schedules.types';
-import { missedFiresBetween, nextFireAfter } from '../utils/next-fire';
+import {
+  dueAfterZoneChange,
+  missedFiresBetween,
+  nextFireAfter,
+} from '../utils/next-fire';
 import {
   currentTimeZone,
   scheduleBranchName,
@@ -186,16 +190,18 @@ export class ScheduleFiresService {
       : await this.schedules.listTimed(em);
     const changed = new Map<string, 'fired' | 'skipped' | 'missed'>();
     for (const schedule of timed) {
+      const repeat = repeatOf(schedule);
+      let due = schedule.nextFireAt;
       if (schedule.nextFireZone !== zone) {
-        schedule.nextFireAt = nextFireAfter(repeatOf(schedule), now);
+        if (due !== null && schedule.nextFireZone !== null) {
+          due = dueAfterZoneChange(repeat, due, schedule.nextFireZone, now);
+        }
+        schedule.nextFireAt = nextFireAfter(repeat, now);
         schedule.nextFireZone = zone;
-        continue;
       }
-      const due = schedule.nextFireAt;
       if (due === null || due > now) {
         continue;
       }
-      const repeat = repeatOf(schedule);
       if (now.getTime() - due.getTime() > SCHEDULE_MISSED_GRACE_MS) {
         await this.markMissed(
           em,

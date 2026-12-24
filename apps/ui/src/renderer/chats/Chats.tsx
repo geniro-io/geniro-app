@@ -1562,11 +1562,8 @@ export function Chats({
   // The paperclip. Images join the stage above; anything else becomes a path
   // in the text — its own on the Mac, an uploaded copy's on a phone — written
   // into whichever draft it was picked for. See `useFileAttach`.
-  const fileAttach = useFileAttach({
-    remote: isRemoteRuntime(),
-    stageImages: attachments.addFiles,
-    resolvePath: (file) => window.geniro.filePath(file),
-    upload: async (file) =>
+  const uploadFile = useLatestCallback(
+    async (file: File): Promise<string> =>
       (
         await chatApi.uploadChatFile(
           {
@@ -1578,6 +1575,13 @@ export function Chats({
           { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
         )
       ).path,
+    [],
+  );
+  const fileAttach = useFileAttach({
+    remote: isRemoteRuntime(),
+    stageImages: attachments.addFiles,
+    resolvePath: (file) => window.geniro.filePath(file),
+    upload: uploadFile,
     currentOwner: () => composerOwnerRef.current,
     deliver: (owner, paths) => {
       if (owner === composerOwnerRef.current) {
@@ -7618,8 +7622,15 @@ export function Chats({
         }
         return capabilities.followUps.find((f) => f.agent === agent) ?? null;
       },
+      upload: uploadFile,
     };
-  }, [activeTeamRunId, callQueues, settleStalledCall, capabilities]);
+  }, [
+    activeTeamRunId,
+    callQueues,
+    settleStalledCall,
+    capabilities,
+    uploadFile,
+  ]);
   // User messages a turn accepted and then dropped because it ended before
   // the agent took them, each drawn "not sent" with a Resend.
   const notSentIds = useMemo(
@@ -10247,10 +10258,11 @@ export function Chats({
         );
   const review = useReviewComments({
     api: chatApi,
-    teamApi: activeTeamId === null ? null : teamApi,
+    teamApi,
     client,
     replyTo,
     runId: activeRunId,
+    isTeam: activeTeamId !== null,
     agentWorking:
       activeTeamId === null
         ? runState.turnStartedAt !== null
@@ -10271,12 +10283,18 @@ export function Chats({
       setRosterReview({ group, result }),
     [],
   );
+  const rosterReviewStatus = hosted?.shelfRoster?.pullRequests.find(
+    (group) => group.id === rosterReview?.group.id,
+  )?.status;
   const rosterReviewComments = useReviewComments({
     api: chatApi,
-    teamApi: rosterReview?.group.teamRun === true ? teamApi : null,
+    teamApi,
     client,
     runId: rosterReview?.group.id ?? null,
-    agentWorking: rosterReview?.group.status?.status === 'running',
+    isTeam: rosterReview?.group.teamRun === true,
+    agentWorking: rosterReviewStatus
+      ? rosterReviewStatus.status === 'running'
+      : null,
   });
   const rosterReviewPlan = useMemo(
     () =>
@@ -13363,6 +13381,7 @@ export function Chats({
       <FolderChangesChip
         reading={changesReading}
         comments={reviewCounts}
+        reviewWaiting={review.sending === 'waiting'}
         onOpen={openChatChanges}
       />
       <ThreadPullRequestChips
@@ -14615,6 +14634,7 @@ export function Chats({
                                 changesReading?.partial === true
                               }
                               unsentComments={unsentComments}
+                              reviewWaiting={review.sending === 'waiting'}
                               onOpenChanges={openChatChanges}
                               inspectorOpen={inspectorOpen}
                               onTogglePanel={() =>

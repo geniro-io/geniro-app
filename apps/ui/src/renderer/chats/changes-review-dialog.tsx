@@ -464,7 +464,6 @@ function ReviewScreen({
   const [finishing, setFinishing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
-  const note = useOwnLiveValue('');
   const scroller = useRef<HTMLDivElement | null>(null);
   const [bodyRef, body] = useElementSize();
   const navMax =
@@ -768,6 +767,13 @@ function ReviewScreen({
       : group.root.local !== null
         ? group.root.local.folder
         : `${PULL_REQUEST_PLACE}${pullRequestKey(group.root.result.ref)}`;
+  // A phone opens on the file it names; what has no file to show stands under it.
+  const drawnGroups = narrow
+    ? [
+        ...groups.filter((group) => group.files.length > 0),
+        ...groups.filter((group) => group.files.length === 0),
+      ]
+    : groups;
   const shownGroupKeys = new Set(
     groups
       .filter(
@@ -842,13 +848,11 @@ function ReviewScreen({
     pinned.current = file.key;
     setCurrent(file.key);
     setSheetOpen(false);
-    if (!narrow) {
-      const group = groups.find((one) => one.key === file.group);
-      if (group !== undefined && !groupOpen(group)) {
-        setFold(group.key, true);
-      }
-      setScrollTo(file.key);
+    const group = groups.find((one) => one.key === file.group);
+    if (group !== undefined && !groupOpen(group)) {
+      setFold(group.key, true);
     }
+    setScrollTo(file.key);
   };
 
   const jumpToGroup = (key: string): void => {
@@ -865,6 +869,7 @@ function ReviewScreen({
     (sum, file) => sum + (file.change.removed ?? 0),
     0,
   );
+  const nothingToCompare = startSha === null && plan.roots.length === 0;
   const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
   const refresh = (): void => {
     onRefresh();
@@ -896,7 +901,8 @@ function ReviewScreen({
     <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
       <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
       <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
-        {plan.hasPullRequests && files.length === 0 ? null : (
+        {(plan.hasPullRequests && files.length === 0) ||
+        nothingToCompare ? null : (
           <>
             {`${files.length}${floor ? '+' : ''} ${files.length === 1 ? 'file' : 'files'}`}
             {measured ? (
@@ -912,7 +918,11 @@ function ReviewScreen({
       <span
         data-slot="review-scope"
         className="shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink">
-        {plan.hasPullRequests ? scopeLine(plan) : 'since the thread started'}
+        {plan.hasPullRequests
+          ? scopeLine(plan)
+          : nothingToCompare
+            ? null
+            : 'since the thread started'}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
         <Button
@@ -986,12 +996,11 @@ function ReviewScreen({
                   ? null
                   : folderName(draft.folder)
             }
-            note={note}
+            note={review.note}
             onClose={() => setFinishing(false)}
             onSend={() => {
-              const text = note.get().trim();
+              const text = review.note.get().trim();
               setFinishing(false);
-              note.set('');
               void review.send(text === '' ? null : text, outdatedDrafts());
             }}
           />
@@ -1002,7 +1011,9 @@ function ReviewScreen({
             {`Comment #${focusComment} was deleted.`}
           </p>
         ) : null}
-        <div ref={bodyRef} className="flex min-h-0 flex-1">
+        <div
+          ref={bodyRef}
+          className={cn('flex min-h-0 flex-1', narrow && 'flex-col')}>
           {narrow ? null : (
             <div
               data-slot="review-files-pane"
@@ -1023,47 +1034,50 @@ function ReviewScreen({
               />
             </div>
           )}
+          {narrow && files.length > 0 && selected !== null ? (
+            <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Previous file"
+                disabled={selectedIndex <= 0}
+                onClick={() => jumpTo(files[selectedIndex - 1]!)}>
+                <ChevronLeft className="size-4" aria-hidden />
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                data-slot="review-files-button"
+                aria-haspopup="dialog"
+                aria-expanded={sheetOpen}
+                title={selected.change.path}
+                className="min-w-0 flex-1 justify-start"
+                onClick={() => setSheetOpen(true)}>
+                <FolderTree className="size-4 shrink-0" aria-hidden />
+                <span className="shrink-0">Files</span>
+                <RowText className="font-mono text-[12px] text-muted-foreground">
+                  {`${selectedIndex + 1}/${files.length} · ${selected.change.path.split('/').pop()}`}
+                </RowText>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Next file"
+                disabled={selectedIndex >= files.length - 1}
+                onClick={() => jumpTo(files[selectedIndex + 1]!)}>
+                <ChevronRight className="size-4" aria-hidden />
+              </Button>
+            </div>
+          ) : null}
           <div
             ref={scroller}
             data-slot="review-feed"
-            className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
-            {narrow && files.length > 0 && selected !== null ? (
-              <div className="mb-3 flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Previous file"
-                  disabled={selectedIndex <= 0}
-                  onClick={() => setCurrent(files[selectedIndex - 1]!.key)}>
-                  <ChevronLeft className="size-4" aria-hidden />
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  data-slot="review-files-button"
-                  aria-haspopup="dialog"
-                  aria-expanded={sheetOpen}
-                  title={selected.change.path}
-                  className="min-w-0 flex-1 justify-start"
-                  onClick={() => setSheetOpen(true)}>
-                  <FolderTree className="size-4 shrink-0" aria-hidden />
-                  <span className="shrink-0">Files</span>
-                  <RowText className="font-mono text-[12px] text-muted-foreground">
-                    {`${selectedIndex + 1}/${files.length} · ${selected.change.path.split('/').pop()}`}
-                  </RowText>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Next file"
-                  disabled={selectedIndex >= files.length - 1}
-                  onClick={() => setCurrent(files[selectedIndex + 1]!.key)}>
-                  <ChevronRight className="size-4" aria-hidden />
-                </Button>
-              </div>
-            ) : null}
+            className={cn(
+              'min-h-0 flex-1 overflow-y-auto p-3 sm:p-4',
+              narrow && files.length > 0 && 'pt-1',
+            )}>
             <SearchResultList
               className={cn('overflow-clip', framed && 'rounded-none border-0')}
               loading={!plan.hasPullRequests && loading && files.length === 0}
@@ -1081,14 +1095,16 @@ function ReviewScreen({
               }
               empty={
                 <EmptyState>
-                  Nothing has changed in this folder since the chat started.
+                  {nothingToCompare
+                    ? 'Geniro cannot tell what changed in this folder. Look at it in your own git.'
+                    : 'Nothing has changed in this folder since the chat started.'}
                 </EmptyState>
               }>
               <div className="flex flex-col gap-3">
                 {!plan.hasPullRequests && reason && plan.roots.length > 1 ? (
                   <EmptyState>{reason}</EmptyState>
                 ) : null}
-                {groups.map((group) => {
+                {drawnGroups.map((group) => {
                   if (narrow && framed && group.files.length === 0) {
                     return (
                       <GroupFrame

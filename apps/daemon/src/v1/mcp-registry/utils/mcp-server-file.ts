@@ -22,6 +22,8 @@ const KEY_ORDER = [
   'movedFrom',
 ] as const satisfies readonly (keyof McpServerFile)[];
 
+type SecretsByPlace = Record<'env' | 'headers', Record<string, string>>;
+
 export type McpServerRead =
   { ok: true; value: McpServerFile } | { ok: false; error: string };
 
@@ -130,22 +132,21 @@ export function signInOf(server: McpServerFile): McpSignInMethod {
   return server.auth === 'key' ? 'header_key' : 'none';
 }
 
-/** The file for an Add or an Edit, and the secret values that go to the Keychain. */
+/** The file for an Add or an Edit, the secret values that go to the Keychain, and the stored ones it renames (new name to old). */
 export function mcpServerFileOf(
   name: string,
   input: McpServerInput,
   current: McpServerFile | null,
 ): {
   file: McpServerFile;
-  secrets: { env: Record<string, string>; headers: Record<string, string> };
+  secrets: SecretsByPlace;
+  renamed: SecretsByPlace;
 } {
-  const secrets = {
-    env: {} as Record<string, string>,
-    headers: {} as Record<string, string>,
-  };
+  const secrets: SecretsByPlace = { env: {}, headers: {} };
+  const renamed: SecretsByPlace = { env: {}, headers: {} };
   const values = (
     entries: McpServerInput['env'],
-    into: Record<string, string>,
+    place: keyof SecretsByPlace,
     previous: McpServerFile['env'],
   ): McpServerFile['env'] => {
     if (entries === undefined || Object.keys(entries).length === 0) {
@@ -156,7 +157,9 @@ export function mcpServerFileOf(
       if (entry.secret) {
         out[key] = { secret: true };
         if (entry.value !== null && entry.value.length > 0) {
-          into[key] = entry.value;
+          secrets[place][key] = entry.value;
+        } else if (entry.storedAs !== undefined && entry.storedAs !== key) {
+          renamed[place][key] = entry.storedAs;
         }
       } else {
         const kept = previous?.[key];
@@ -173,17 +176,17 @@ export function mcpServerFileOf(
       ? {
           url: input.url,
           transport: input.transport ?? 'auto',
-          headers: values(input.headers, secrets.headers, current?.headers),
+          headers: values(input.headers, 'headers', current?.headers),
         }
       : {
           command: input.command,
           args: input.args?.length ? input.args : undefined,
-          env: values(input.env, secrets.env, current?.env),
+          env: values(input.env, 'env', current?.env),
         }),
     auth: input.auth,
     ...(current?.oauth ? { oauth: current.oauth } : {}),
     enabled: input.enabled ?? current?.enabled ?? true,
     ...(current?.movedFrom ? { movedFrom: current.movedFrom } : {}),
   };
-  return { file, secrets };
+  return { file, secrets, renamed };
 }

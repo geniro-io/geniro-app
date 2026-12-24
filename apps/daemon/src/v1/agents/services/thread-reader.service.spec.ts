@@ -3332,14 +3332,18 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         },
       };
       const start = 1_000_000;
+      // The call began 1 ms before its first fold, so the deadline falls inside
+      // a fold and only the deadline's own timer can end that wait.
+      const called = start - 1;
       const deadline =
-        start + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
+        called + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
       const foldMs = 400;
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'Date'],
         now: start,
       });
       const timeline = ThreadTimelineService.prototype.read;
+      let folding = Promise.withResolvers<void>();
       vi.spyOn(ThreadTimelineService.prototype, 'read').mockImplementation(
         async function (
           this: ThreadTimelineService,
@@ -3347,20 +3351,30 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         ) {
           await new Promise((resolve) => {
             setTimeout(resolve, foldMs);
+            folding.resolve();
           });
           return timeline.apply(this, args);
         },
       );
 
       try {
-        let answeredAt: number | null = null;
-        const first = reader
-          .read(wide, { view: 'runs', offset: 0 })
-          .then((page) => {
-            answeredAt = Date.now();
-            return page;
-          });
-        await vi.advanceTimersByTimeAsync(deadline - start + 10 * foldMs);
+        const first = reader.read(
+          wide,
+          { view: 'runs', offset: 0 },
+          null,
+          null,
+          called,
+        );
+        // Time moves only while a fold waits on it, and stops at the deadline:
+        // the reader's own work takes real turns of the event loop, and an
+        // answer that waited for a later moment never comes.
+        while (Date.now() < deadline) {
+          await Promise.race([folding.promise, first]);
+          folding = Promise.withResolvers<void>();
+          await vi.advanceTimersByTimeAsync(
+            Math.min(foldMs, deadline - Date.now()),
+          );
+        }
         let page = await first;
         let text = '';
         let whole: Record<string, unknown> | null = null;
@@ -3382,8 +3396,6 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         };
         const late = answer.runs.filter((run) => run.notFolded === true);
 
-        expect(answeredAt).not.toBeNull();
-        expect(answeredAt!).toBeLessThanOrEqual(deadline);
         expect(answer.runs).toHaveLength(140);
         expect(late.length).toBe(
           140 - (Math.ceil((deadline - start) / foldMs) - 1),

@@ -12,6 +12,7 @@ import {
   PHONE_TOUCH_REACH_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { formatClockTime } from './relative-time';
 import type { ChatSearchState } from './use-chat-search';
 
@@ -71,6 +72,9 @@ function speakerOf(hit: ChatSearchHit): { initial: string; label: string } {
  * previous one, Escape closes the bar. Closing it gives the keyboard back to
  * what opened it, or to the header's More actions.
  *
+ * On a phone a pick folds the hits and lets the keyboard go, since they would
+ * stand over the row just jumped to; taking up the field again shows them.
+ *
  * The search and the jump are the chat's own (`useChatSearch`, `onJump` into the
  * transcript); this draws them, nothing more.
  */
@@ -88,8 +92,14 @@ export function ThreadFindBar({
     search;
   const [picked, setPicked] = useState(0);
   const current = hits.length === 0 ? 0 : Math.min(picked, hits.length - 1);
+  const phone = useNarrowViewport();
+  const [folded, setFolded] = useState(false);
+  const unfold = (): void => setFolded(false);
 
-  useEffect(() => setPicked(0), [query]);
+  useEffect(() => {
+    setPicked(0);
+    setFolded(false);
+  }, [query]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -111,6 +121,10 @@ export function ThreadFindBar({
     const next = (index + hits.length) % hits.length;
     setPicked(next);
     onJump(hits[next]?.seq ?? 0);
+    if (phone) {
+      setFolded(true);
+      inputRef.current?.blur();
+    }
   };
 
   const emptyText =
@@ -138,6 +152,8 @@ export function ThreadFindBar({
           ref={inputRef}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onFocus={unfold}
+          onClick={unfold}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
@@ -191,7 +207,7 @@ export function ThreadFindBar({
           </Button>
         </span>
       </div>
-      {query.trim() === '' ? null : (
+      {query.trim() === '' || (folded && phone) ? null : (
         <div className="mt-[8px] flex flex-col overflow-hidden rounded-dialog bg-background shadow-[0_0_0_1px_var(--border)]">
           {error ? (
             <ErrorText className="px-[16px] py-[10px]">{error}</ErrorText>
@@ -205,7 +221,7 @@ export function ThreadFindBar({
               {emptyText}
             </p>
           ) : (
-            <ul className="m-0 flex max-h-[320px] list-none flex-col overflow-y-auto p-0">
+            <ul className="m-0 flex max-h-[320px] list-none flex-col overflow-y-auto p-0 max-sm:max-h-[min(320px,calc(var(--visible-viewport-height,100dvh)*0.4))]">
               {hits.map((hit, index) => {
                 const speaker = speakerOf(hit);
                 return (
@@ -217,10 +233,7 @@ export function ThreadFindBar({
                         index === current && 'bg-accent',
                       )}
                       aria-current={index === current ? 'true' : undefined}
-                      onClick={() => {
-                        setPicked(index);
-                        onJump(hit.seq);
-                      }}>
+                      onClick={() => go(index)}>
                       <span
                         aria-label={speaker.label}
                         className="flex size-[20px] shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
@@ -241,7 +254,7 @@ export function ThreadFindBar({
           {partialReason ? (
             <NoteBox className="shrink-0">{partialReason}</NoteBox>
           ) : null}
-          <div className="flex h-[34px] shrink-0 items-center border-t border-border px-[16px] text-[11.5px] text-hint">
+          <div className="flex min-h-[34px] shrink-0 items-center border-t border-border px-[16px] py-[6px] text-[11.5px] text-hint">
             {FOOTER_NOTE}
           </div>
         </div>

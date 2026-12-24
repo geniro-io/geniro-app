@@ -8096,6 +8096,8 @@ export class TeamExecutorService
         folder?: string;
         /** What the call's own opening attempts carry after its brief — never a wake's. */
         opening?: CallOpeningContext;
+        /** The line naming the calls already in this folder, for the opening attempts. */
+        sharedFolder?: string;
         trustedFolder?: string;
         /** False once the call has used its wakes, so a completed turn cannot hold it. */
         mayHold?: boolean;
@@ -8713,6 +8715,7 @@ export class TeamExecutorService
               : null,
             deliveryNotice?.prompt ?? null,
             prompt,
+            plainTurn ? (callContext?.sharedFolder ?? null) : null,
             openingContext?.text ?? null,
             notesSheet,
             threadMessages.length === 0
@@ -11576,6 +11579,8 @@ export class TeamExecutorService
         opening: CallOpeningContext | null = null,
         /** The folder the user trusted for the call's opening turn; a wake's is already trusted. */
         trusted?: string,
+        /** Said after the brief of an opening attempt; null for a wake. */
+        sharedFolder: string | null = null,
       ): Promise<{
         outcome: CalleeTurnOutcome;
         handedOn: boolean;
@@ -11635,6 +11640,7 @@ export class TeamExecutorService
               ...(member !== undefined ? { poolMember: member } : {}),
               ...(folder !== undefined ? { folder } : {}),
               ...(opening !== null ? { opening } : {}),
+              ...(sharedFolder !== null ? { sharedFolder } : {}),
               ...(trusted !== undefined ? { trustedFolder: trusted } : {}),
               mayHold,
             },
@@ -12235,6 +12241,9 @@ export class TeamExecutorService
             );
             attemptPrompt = await transcriptPrompt();
           }
+          const sharedFolder = wake
+            ? null
+            : this.callBroker.sharedFolderNoteOf(runId, callId, cwd);
           // Read once for the call, so an attempt handed on carries the same
           // notes the one before it may already have counted as read.
           const opening = wake
@@ -12282,6 +12291,7 @@ export class TeamExecutorService
               callWakes < MAX_CALL_WAKES,
               opening,
               trustedFolder,
+              sharedFolder,
             );
             let { outcome } = attempted;
             const { handedOn, hold } = attempted;

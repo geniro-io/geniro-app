@@ -38,6 +38,7 @@ import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
 import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
+  CallAgentAnswer,
   CalleeActivityWire,
   CalleePoolPlan,
   CalleeTurnOutcome,
@@ -100,6 +101,7 @@ import {
 } from '../utils/prompt-cache-standing';
 import { resetClock, resetInstantFrom } from '../utils/reset-instant';
 import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
+import { type CallInFolder, sharedFolderNote } from '../utils/shared-folder';
 import { wakeResultsText } from '../utils/wake-results';
 import { PoolCooldowns, type PoolSite } from './pool-cooldowns.store';
 
@@ -309,6 +311,9 @@ export interface OpenToolCall {
 
 interface ActiveCall {
   calleeId: string;
+  /** What a later call sharing its folder is told: who it is, and the run's subfolder. */
+  calleeName: string;
+  folder: string | null;
   /** The caller that started the call — only it may answer or collect. A caller key. */
   owner: string;
   depth: number;
@@ -544,6 +549,13 @@ interface ThreadRecord {
    * for the run's folder: a CLI session belongs to the folder it was opened in.
    */
   folder: string | null;
+}
+
+interface OpenedCall {
+  callId: string;
+  call: ActiveCall;
+  calleeId: string;
+  mode: CallMode;
 }
 
 interface RunCallState {
@@ -1590,7 +1602,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
      * a client that cuts long tool calls off. Absent = cannot be abandoned.
      */
     signal?: AbortSignal,
-  ): Promise<CallEnvelope> {
+  ): Promise<CallAgentAnswer> {
     const state = this.runs.get(runId);
     if (!state) {
       return RUN_NOT_ACTIVE;
@@ -1602,7 +1614,60 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if ('refused' in opened) {
       return opened.refused;
     }
-    const { callId, call, calleeId, mode } = opened;
+    // Read before any wait, so a sync answer names who was there at the start.
+    const note = this.sharedFolderNoteOf(
+      runId,
+      opened.callId,
+      state.capability.cwd,
+    );
+    const answer = await this.answerOpened(
+      runId,
+      state,
+      caller,
+      opened,
+      signal,
+    );
+    return note === null ? answer : { ...answer, shared_folder: note };
+  }
+
+  /**
+   * What `callId` is told about the calls already in its checkout: those opened
+   * before it that have started, as they stand now.
+   */
+  sharedFolderNoteOf(
+    runId: string,
+    callId: string,
+    root: string | null | undefined,
+  ): string | null {
+    const state = this.runs.get(runId);
+    const mine = state?.activeCalls.get(callId);
+    if (!state || !mine || !root) {
+      return null;
+    }
+    const earlier: CallInFolder[] = [];
+    for (const [id, call] of state.activeCalls) {
+      if (id === callId) {
+        break;
+      }
+      if (!call.queued) {
+        earlier.push({
+          callId: id,
+          name: call.calleeName,
+          folder: call.folder,
+        });
+      }
+    }
+    return sharedFolderNote(root, mine.folder, earlier);
+  }
+
+  /** `call_agent`'s reply to an opened call: at once, or the sync outcome. */
+  private async answerOpened(
+    runId: string,
+    state: RunCallState,
+    caller: string,
+    { callId, call, calleeId, mode }: OpenedCall,
+    signal: AbortSignal | undefined,
+  ): Promise<CallEnvelope> {
     if (mode === 'sync') {
       const lease: WaitLease = { release: () => {} };
       // A sync call had no bound of its own, so one longer than the caller
@@ -1858,9 +1923,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       /** {@link callAgain}'s call: the failed one it repeats, its folder trusted. */
       again?: { callId: string; trustedFolder: string };
     },
-  ):
-    | { refused: CallEnvelope }
-    | { callId: string; call: ActiveCall; calleeId: string; mode: CallMode } {
+  ): { refused: CallEnvelope } | OpenedCall {
     const refuse = (error: string): { refused: CallEnvelope } => ({
       refused: { status: 'error', error },
     });
@@ -2009,6 +2072,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const mode: CallMode = args.mode ?? 'sync';
     const call: ActiveCall = {
       calleeId: callee.id,
+      calleeName: callee.name ?? callee.id,
+      folder,
       owner: caller,
       depth,
       mode,

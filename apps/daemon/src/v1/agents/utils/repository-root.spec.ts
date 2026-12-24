@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   checkedOutBranchOf,
+  checkoutHeadOf,
   checkoutStateOf,
   mainRepositoryOfWorktree,
 } from './repository-root';
@@ -217,5 +219,41 @@ describe('checkoutStateOf', () => {
         cutsWorktrees: true,
       });
     }
+  });
+});
+
+describe('checkoutHeadOf', () => {
+  it('reads a checkout, a linked worktree, a detached HEAD and a plain folder as checkoutStateOf does', async () => {
+    const repo = checkout('repo', 'feat/card');
+    const tree = worktree(repo, 'tree');
+    writeFileSync(
+      join(repo, '.git', 'worktrees', 'tree', 'HEAD'),
+      'ref: refs/heads/feat/own\n',
+    );
+    const detached = dir('detached');
+    writeFileSync(
+      join(dir('detached', '.git'), 'HEAD'),
+      '9fceb02d0ae598e95d\n',
+    );
+    const plain = dir('plain');
+    const link = join(root, 'link');
+    symlinkSync(dir('repo', 'packages'), link);
+
+    for (const folder of [repo, tree, detached, plain, link]) {
+      const { root: at, repository, branch } = await checkoutStateOf(folder);
+      expect(checkoutHeadOf(folder)).toEqual({ root: at, repository, branch });
+    }
+    expect(checkoutHeadOf(tree).branch).toBe('feat/own');
+    expect(checkoutHeadOf(link)).toMatchObject({ root: repo });
+  });
+
+  it('is its own root for a folder that is not there', () => {
+    const gone = join(root, 'gone');
+
+    expect(checkoutHeadOf(gone)).toEqual({
+      root: gone,
+      repository: false,
+      branch: null,
+    });
   });
 });

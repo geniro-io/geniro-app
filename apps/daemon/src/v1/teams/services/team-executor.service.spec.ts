@@ -1379,6 +1379,10 @@ class FakeAdapter {
   }
 }
 
+/** A callee's prompt without the shared-folder line parallel calls in one folder carry. */
+const briefOf = (prompt: string): string =>
+  prompt.split('\n\n[geniro] Shared folder:')[0]!;
+
 const drain = async (): Promise<void> => {
   for (let i = 0; i < 25; i++) {
     await new Promise((resolve) => {
@@ -10936,6 +10940,29 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('tells a callee starting in a folder another call works in who is there, right after its brief', async () => {
+      mkdirSync(join(dir, '.git'), { recursive: true });
+      writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/feat/card\n');
+      const { claude, callBroker, run } = await callingHelper();
+      const call = (message: string) =>
+        void callBroker.callAgent(run.id, 'orch', {
+          title: 'stand',
+          agent: 'helper',
+          message,
+          mode: 'async',
+        });
+      call('boot the stand');
+      await drain();
+      call('check the stand');
+      await drain();
+
+      const [first, second] = claude.starts.slice(-2);
+      expect(first!.input.prompt).not.toContain('Shared folder');
+      expect(second!.input.prompt).toContain(
+        'check the stand\n\n[geniro] Shared folder: Helper (call-1) is already running in the folder this call works in, on branch "feat/card". Make your own worktree before switching branches.\n\n[geniro] Team notes',
+      );
+    });
+
     it('carries the sheet of where things are after the notes, and a later turn of that conversation only after a compaction', async () => {
       const { claude, callBroker, run, teamNotes } = await callingHelper();
       await teamNotes.write(run.id, 'orch', 'orch', {
@@ -12269,7 +12296,7 @@ describe('TeamExecutorService — agent calls', () => {
       });
     }
     await drain();
-    const afterB = claude.starts.map((t) => t.input.prompt);
+    const afterB = claude.starts.map((t) => briefOf(t.input.prompt));
     for (const i of ids) {
       expect(afterB).toContain(`to-b${i}`);
     }
@@ -12286,7 +12313,7 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
 
     // Every level-2 callee turn must have launched.
-    const prompts = claude.starts.map((t) => t.input.prompt);
+    const prompts = claude.starts.map((t) => briefOf(t.input.prompt));
     for (const i of ids) {
       expect(prompts).toContain(`to-d${i}`);
     }
@@ -12320,7 +12347,7 @@ describe('TeamExecutorService — agent calls', () => {
     }
     await drain();
     const calleeTurns = () =>
-      claude.starts.slice(orchTurn).map((t) => t.input.prompt);
+      claude.starts.slice(orchTurn).map((t) => briefOf(t.input.prompt));
     // Exactly four callee turns are live; the fifth waits for a slot.
     expect(calleeTurns()).toHaveLength(4);
     // Complete one callee → its slot frees → the queued fifth launches.
@@ -13856,7 +13883,7 @@ describe('TeamExecutorService — agent calls', () => {
         });
       }
       await drain();
-      const prompts = () => claude.starts.map((t) => t.input.prompt);
+      const prompts = () => claude.starts.map((t) => briefOf(t.input.prompt));
       // The Engineer is still working, so only one research turn fits.
       expect(prompts().slice(2)).toEqual(['research one']);
       const queued = itemDao.items
@@ -13957,7 +13984,7 @@ describe('TeamExecutorService — agent calls', () => {
         mode: 'async',
       });
       await drain();
-      expect(claude.starts.map((t) => t.input.prompt)).toContain(
+      expect(claude.starts.map((t) => briefOf(t.input.prompt))).toContain(
         'build feature B',
       );
       await service.cancel(run.id);
@@ -14626,11 +14653,9 @@ describe('TeamExecutorService — agent calls', () => {
         });
       }
       await drain();
-      expect(claude.starts.slice(3).map((t) => t.input.prompt)).toEqual([
-        'feature 2',
-        'feature 3',
-        'feature 4',
-      ]);
+      expect(
+        claude.starts.slice(3).map((t) => briefOf(t.input.prompt)),
+      ).toEqual(['feature 2', 'feature 3', 'feature 4']);
       const before = claude.starts.length;
 
       // The research ends: its slot goes to the queued fifth feature, and the
@@ -14640,7 +14665,9 @@ describe('TeamExecutorService — agent calls', () => {
 
       const started = claude.starts.slice(before);
       expect(started).toHaveLength(2);
-      expect(started.map((t) => t.input.prompt)).toContain('feature 5');
+      expect(started.map((t) => briefOf(t.input.prompt))).toContain(
+        'feature 5',
+      );
       const woken = started.find((t) =>
         /\/eng\/call-1$/.test(t.input.mcpEndpoint?.url ?? ''),
       );

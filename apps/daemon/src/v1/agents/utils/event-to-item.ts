@@ -508,6 +508,7 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
           // And `caption`, on the same two terms: stamped only when the
           // producer named one, dropped entirely for CLI-authored text.
           ...(event.caption && !event.origin ? { caption: event.caption } : {}),
+          ...(event.oncePerRun ? { id: event.oncePerRun } : {}),
         },
       };
     case 'turn_cancelled':

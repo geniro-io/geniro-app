@@ -207,6 +207,10 @@ import {
   ClaudeTurnDriver,
 } from './claude-turn.driver';
 import {
+  answeringPluginNotices,
+  answeringPluginsOn,
+} from './utils/claude-answering-plugins.utils';
+import {
   codeModeModelRefusal,
   codeModeParameter,
   codeModeRouteRefusal,
@@ -2164,6 +2168,10 @@ export class ClaudeAdapter extends AgentAdapter {
           CLAUDE_MODEL_FLAG,
           local.args.length ? local.model! : CLAUDE_TITLE_MODEL,
           ...local.args,
+          ...claudeSettingsArgs({
+            env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
+          }),
           titlePrompt(input),
         ],
         {
@@ -2210,6 +2218,7 @@ export class ClaudeAdapter extends AgentAdapter {
           ...claudeSettingsArgs({
             modelParameters: input.modelParameters,
             env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
           }),
           input.prompt,
         ],
@@ -2929,7 +2938,12 @@ export class ClaudeAdapter extends AgentAdapter {
       ).sort(),
       allowedMcpServers: this.allowedServers(input),
       blockEveryTool: input.promptCacheWarmup === true,
+      pluginsOff: this.pluginsOff(input.cwd, input.configDir),
     });
+  }
+
+  private pluginsOff(cwd: string, configDir?: string | null): string[] {
+    return answeringPluginsOn(cwd, this.profileDir(configDir ?? null));
   }
 
   /**
@@ -3216,7 +3230,12 @@ export class ClaudeAdapter extends AgentAdapter {
   ): (obj: unknown) => AgentEvent[] {
     if (input.promptCacheWarmup !== true) {
       const codeModeNotice = new ClaudeCodeModeNotice();
-      return (obj) => codeModeNotice.onMessage(obj, this.mapMessage(obj));
+      const pluginsOff = this.pluginsOff(input.cwd, input.configDir);
+      const profileDir = this.profileDir(input.configDir ?? null);
+      return (obj) => [
+        ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
+        ...answeringPluginNotices(pluginsOff, profileDir, obj),
+      ];
     }
     const prices = this.costLedger.prices;
     const ledger = new ClaudeSessionCostLedger(prices);

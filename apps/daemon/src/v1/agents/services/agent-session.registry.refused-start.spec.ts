@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeChild } from '../__tests__/fake-child';
+import { tempDir } from '../__tests__/temp-dir';
 import type { AgentEvent, AgentSession } from '../adapters/adapter.types';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
 import { CLAUDE_MCP_READY_SILENCE_MS } from '../adapters/claude/claude.const';
@@ -55,6 +56,7 @@ describe('AgentSessionRegistry — a Claude session refused for now', () => {
     const argv: string[][] = [];
     const adapter = new ClaudeAdapter({
       ...options,
+      homeDir: tempDir('claude-refused-start-'),
       spawn: (_command, args) => {
         const child = new FakeChild();
         children.push(child);

@@ -10341,10 +10341,11 @@ export function Chats({
         );
   const review = useReviewComments({
     api: chatApi,
-    teamApi: activeTeamId === null ? null : teamApi,
+    teamApi,
     client,
     replyTo,
     runId: activeRunId,
+    isTeam: activeTeamId !== null,
     agentWorking:
       activeTeamId === null
         ? runState.turnStartedAt !== null
@@ -10365,12 +10366,18 @@ export function Chats({
       setRosterReview({ group, result }),
     [],
   );
+  const rosterReviewStatus = hosted?.shelfRoster?.pullRequests.find(
+    (group) => group.id === rosterReview?.group.id,
+  )?.status;
   const rosterReviewComments = useReviewComments({
     api: chatApi,
-    teamApi: rosterReview?.group.teamRun === true ? teamApi : null,
+    teamApi,
     client,
     runId: rosterReview?.group.id ?? null,
-    agentWorking: rosterReview?.group.status?.status === 'running',
+    isTeam: rosterReview?.group.teamRun === true,
+    agentWorking: rosterReviewStatus
+      ? rosterReviewStatus.status === 'running'
+      : null,
   });
   const rosterReviewPlan = useMemo(
     () =>
@@ -13433,6 +13440,7 @@ export function Chats({
       <FolderChangesChip
         reading={changesReading}
         comments={reviewCounts}
+        reviewWaiting={review.sending === 'waiting'}
         onOpen={openChatChanges}
       />
       <ThreadPullRequestChips
@@ -14685,6 +14693,7 @@ export function Chats({
                                 changesReading?.partial === true
                               }
                               unsentComments={unsentComments}
+                              reviewWaiting={review.sending === 'waiting'}
                               onOpenChanges={openChatChanges}
                               inspectorOpen={inspectorOpen}
                               onTogglePanel={() =>

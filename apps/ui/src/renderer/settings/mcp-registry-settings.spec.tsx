@@ -660,6 +660,19 @@ describe('Signing in', () => {
     expect(buttonIn(dialog!, 'Save and sign in')?.disabled).toBe(true);
   });
 
+  it('offers a paired phone with no server nothing it cannot do, and says where to add one', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(listOf());
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [],
+      unreadable: [],
+    });
+    await renderPage({ remote: true });
+
+    expect(document.body.textContent).toContain('No servers yet');
+    expect(document.body.textContent).toContain('on your Mac');
+    expect(document.body.textContent).not.toContain('Add one');
+  });
+
   it('says to sign in on the Mac on a paired phone', async () => {
     await renderPage({ remote: true });
 

@@ -83,6 +83,7 @@ import type { LiveTextEvent } from './live-text';
 import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
 import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
+import { forgetReviewSends } from './review-sends';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
 import { writeReplyDraft } from './thread-reply';
@@ -135,6 +136,7 @@ const api = vi.hoisted(() => ({
   setRunColor: vi.fn(),
   readChatMetrics: vi.fn(),
   listReviewComments: vi.fn(),
+  sendChatReview: vi.fn(),
   readChatTotals: vi.fn(),
   sweepArchivedChats: vi.fn(),
   searchChat: vi.fn(),
@@ -30527,6 +30529,101 @@ describe('Chats — one hosted conversation', () => {
     ]);
     expect(api.listReviewComments).toHaveBeenLastCalledWith(
       expect.objectContaining({ runId: 'run-b' }),
+    );
+  });
+  it('sends the review of a thread that was working once that thread is done, its row on the list read live', async () => {
+    api.readRunState.mockResolvedValue(emptyRunState());
+    const draft = {
+      id: 'c1',
+      number: 1,
+      folder: 'pull-request:acme/web#9',
+      path: 'src/a.ts',
+      side: 'file',
+      startLine: null,
+      endLine: null,
+      quote: '',
+      body: 'Fix this',
+      status: 'draft',
+      sentSeq: null,
+      sentAt: null,
+      agentStatus: null,
+      agentReply: null,
+      agentRepliedAt: null,
+      agentMemberId: null,
+      createdAt: '2026-11-24T10:00:00.000Z',
+      updatedAt: '2026-11-24T10:00:00.000Z',
+    };
+    api.listReviewComments.mockResolvedValue({ comments: [draft] });
+    api.sendChatReview.mockReset();
+    api.sendChatReview.mockResolvedValue({ seq: 3, sent: 1 });
+    onTestFinished(forgetReviewSends);
+    const { client } = makeClient();
+    const hosted = hostedThread({ compact: true, shelf: true });
+    const withStatus = (status: 'running' | 'completed'): HostedThread => ({
+      ...hosted,
+      shelfRoster: {
+        ownName: 'Manager',
+        monitors: [],
+        refreshMonitors: vi.fn(),
+        refreshPullRequests: vi.fn(),
+        pullRequests: [
+          {
+            id: 'run-b',
+            name: 'Cache rebase',
+            teamRun: false,
+            status: { status, awaiting: null, activity: null },
+            results: [
+              {
+                ref: {
+                  owner: 'acme',
+                  repo: 'web',
+                  number: 9,
+                  url: 'https://github.com/acme/web/pull/9',
+                },
+                pullRequest: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const container = await mount(client, undefined, {
+      hosted: withStatus('running'),
+    });
+    window.geniro.getPullRequestChanges = vi.fn(async () => []);
+    const click = (target: Element | null | undefined): Promise<void> =>
+      act(async () => {
+        target!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    const button = (label: RegExp): HTMLButtonElement | undefined =>
+      [...document.querySelectorAll('button')].find((one) =>
+        label.test((one.textContent ?? '').trim()),
+      );
+    await click(
+      container.querySelector('[data-slot="thread-pull-requests"] button'),
+    );
+    await click(document.querySelector('[data-slot="pull-request-review"]'));
+    await click(button(/^Send review ·/));
+    await click(button(/^Send review$/));
+    expect(api.sendChatReview).not.toHaveBeenCalled();
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats
+            client={client}
+            handle={handle}
+            onOpenSettings={undefined}
+            hosted={withStatus('completed')}
+          />,
+        );
+    });
+
+    await vi.waitFor(() =>
+      expect(api.sendChatReview).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ runId: 'run-b' }),
+      ),
     );
   });
 

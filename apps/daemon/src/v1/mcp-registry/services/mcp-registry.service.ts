@@ -35,6 +35,7 @@ import {
 import {
   mcpServerFileOf,
   mcpServerFileText,
+  readMcpServerText,
   secretNamesOf,
   signInOf,
   targetOf,
@@ -146,7 +147,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return this.wire(projectId, stored);
   }
 
-  /** An edit needs review again, as a hand edit does; a new address drops the old sign-in. */
+  /**
+   * An edit needs review again, as a hand edit does; a new address drops the
+   * old sign-in. The file and the Keychain change together or not at all, so a
+   * refused edit can be sent again as it is.
+   */
   async edit(
     projectId: string | null,
     name: string,
@@ -155,18 +160,39 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const files = this.store.files(projectId);
     const current = await files.getOrThrow(name);
-    const { file, secrets } = mcpServerFileOf(name, input, current.value);
-    const stored = await files.write(
+    const { file, secrets, renamed } = mcpServerFileOf(
       name,
-      mcpServerFileText(file, current.text),
-      { baseHash, approve: false },
+      input,
+      current.value,
     );
-    await this.secrets.putSecrets(
-      mcpServerId(projectId, name),
-      secrets,
-      secretNamesOf(file),
-    );
-    await this.oauth.dropStaleTokens(projectId, name);
+    const id = mcpServerId(projectId, name);
+    let undo: (() => Promise<void>) | null = null;
+    const stored = await files
+      .write(name, mcpServerFileText(file, current.text), {
+        baseHash,
+        approve: false,
+        before: async () => {
+          const held = (await this.secrets.read(id)) ?? {};
+          await this.secrets.putSecrets(
+            id,
+            secrets,
+            secretNamesOf(file),
+            renamed,
+          );
+          undo = () => this.secrets.write(id, held);
+        },
+      })
+      .catch(async (error: unknown) => {
+        await undo?.();
+        throw error;
+      });
+    await this.oauth
+      .dropStaleTokens(projectId, name)
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `could not drop the old sign-in of ${name}; its next sign-in does: ${String(error)}`,
+        ),
+      );
     this.disconnectIfOff(projectId, stored);
     return this.wire(projectId, stored);
   }
@@ -281,18 +307,16 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     name: string,
     change: (server: McpServerFile) => McpServerFile,
   ): Promise<StoredMcpServer> {
-    const files = this.store.files(projectId);
-    const stored = await files.getOrThrow(name);
-    const server = stored.value;
-    if (server === null) {
-      throw new BadRequestException(
-        'MCP_SERVER_INVALID',
-        `${name} does not read: fix its file first`,
-      );
-    }
-    return files.update(name, stored.hash, (text) =>
-      mcpServerFileText(change(server), text),
-    );
+    return this.store.files(projectId).update(name, undefined, (text) => {
+      const read = readMcpServerText(text, name);
+      if (!read.ok) {
+        throw new BadRequestException(
+          'MCP_SERVER_INVALID',
+          `${name} does not read: fix its file first`,
+        );
+      }
+      return mcpServerFileText(change(read.value), text);
+    });
   }
 
   private disconnectIfOff(

@@ -101,7 +101,7 @@ function draftOfBody(
       value: value.value ?? '',
       secret: value.secret,
       secretTouched: true,
-      stored: value.secret && stored.env.includes(name),
+      ...(value.secret && stored.env.includes(name) ? { storedAs: name } : {}),
     })),
   };
 }
@@ -594,7 +594,7 @@ export function McpAddServerSheet({
                   <EnvRow
                     key={row.id}
                     row={row}
-                    missing={missing.has(row.name.trim())}
+                    missing={missing.has(row.storedAs ?? row.name.trim())}
                     onChange={(patch) => editEnv(row.id, patch)}
                     onRemove={() => removeEnv(row.id)}
                   />
@@ -756,7 +756,7 @@ function EnvRow({
       {row.secret ? (
         <SecretField
           aria-label="Secret value"
-          {...keyHint(row.stored === true, missing, undefined)}
+          {...keyHint(row.storedAs !== undefined, missing, undefined)}
           value={row.value}
           onChange={(event) => onChange({ value: event.target.value })}
         />

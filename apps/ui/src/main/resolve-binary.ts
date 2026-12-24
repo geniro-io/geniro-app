@@ -1,4 +1,4 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
@@ -28,10 +28,11 @@ export function withWellKnownDirs(path: string | undefined): string {
   return [...entries, ...missing].join(':');
 }
 
-function isExecutable(path: string): boolean {
+/** Whether `path` is a file this Mac can run, as the daemon's `executableOnPath` reads it. */
+export function isExecutable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
-    return true;
+    return statSync(path).isFile();
   } catch {
     return false;
   }

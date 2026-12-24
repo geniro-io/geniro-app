@@ -11947,6 +11947,7 @@ describe('TeamExecutorService — agent calls', () => {
       });
       await drain();
 
+      expect(browser.callCeilingMs(run.id, 'a')).toBe(240_000);
       await service.cancel(run.id);
 
       expect(stopWaits).toHaveBeenCalledWith(run.id);

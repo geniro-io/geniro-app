@@ -23,6 +23,7 @@ import {
   isWebUrl,
   NAVIGATION_ABORTED,
   type OpenTabOptions,
+  webHostOf,
 } from './browser-service';
 import {
   type AxNode,
@@ -32,17 +33,30 @@ import {
   formatAxTree,
 } from './browser-snapshot';
 import { proxyConnectFailure } from './egress-proxy';
+import {
+  type PageDocument,
+  PageDocuments,
+  type RemoteObject,
+} from './page-documents';
 
 const OP_TIMEOUT_MS = 18_000;
 const LOAD_WAIT_MS = 15_000;
 const RESIZE_SETTLE_MS = 150;
 const SETTLE_MS = 150;
 const SETTLE_LOAD_WAIT_MS = 5_000;
-const CONSOLE_LIMIT = 200;
-const CONSOLE_ENTRY_MAX = 1_000;
+const CONSOLE_HOSTS_WAIT_MS = 1_000;
 const EVALUATE_MAX_BYTES = 20 * 1024;
 const FULL_PAGE_MAX_HEIGHT = 10_000;
 const DEFAULT_SCROLL = 600;
+const WAIT_POLL_MS = 250;
+/** How long past the limit the last check, sent at it, may still answer. */
+const WAIT_LAST_CHECK_MS = 1_000;
+/** What a wait may take past its own limit to word its answer. */
+const WAIT_ANSWER_MS = 3_000;
+/** How long a load the page began under a wait may hold its answer, inside `WAIT_ANSWER_MS`. */
+const WAIT_LOAD_MS = 1_500;
+const WAIT_OBJECT_GROUP = 'geniro-wait';
+const WAIT_QUOTE_MAX = 120;
 
 export const SCREENSHOT_TOO_LARGE =
   'The screenshot is too large to send — take one without fullPage, or scroll and take several.';
@@ -97,6 +111,7 @@ const stepOf = (method: string): string =>
     : (DOMAIN_STEPS[method.split('.', 1)[0]!] ?? `waiting for ${method}`);
 
 const LOADING_STEP = 'waiting for the page to load';
+const LOCATING_STEP = 'finding the page the tab shows';
 
 const pageState = (tab: BrowserTab): string => {
   const contents = tab.view.webContents;
@@ -117,7 +132,7 @@ interface Done {
 interface TabState {
   bound: boolean;
   enabled: boolean;
-  console: string[];
+  documents: PageDocuments;
 }
 
 const tabStates = new WeakMap<BrowserTab, TabState>();
@@ -177,32 +192,16 @@ const sleep = (ms: number): Promise<void> =>
 function stateOf(tab: BrowserTab): TabState {
   let state = tabStates.get(tab);
   if (state === undefined) {
-    state = { bound: false, enabled: false, console: [] };
+    state = {
+      bound: false,
+      enabled: false,
+      documents: new PageDocuments((method, params) =>
+        tab.view.webContents.debugger.sendCommand(method, params),
+      ),
+    };
     tabStates.set(tab, state);
   }
   return state;
-}
-
-function remember(state: TabState, line: string): void {
-  state.console.push(line.slice(0, CONSOLE_ENTRY_MAX));
-  if (state.console.length > CONSOLE_LIMIT) {
-    state.console.shift();
-  }
-}
-
-interface RemoteObject {
-  value?: unknown;
-  description?: string;
-}
-
-function describeRemote(object: RemoteObject): string {
-  if (typeof object.value === 'string') {
-    return object.value;
-  }
-  if (object.value !== undefined) {
-    return JSON.stringify(object.value);
-  }
-  return object.description ?? '';
 }
 
 async function ensureAttached(tab: BrowserTab): Promise<void> {
@@ -217,27 +216,16 @@ async function ensureAttached(tab: BrowserTab): Promise<void> {
   if (!state.bound) {
     state.bound = true;
     dbg.on('message', (_event, method, params: Record<string, unknown>) => {
-      if (method === 'Runtime.consoleAPICalled') {
-        const args = (params.args as RemoteObject[] | undefined) ?? [];
-        remember(
-          state,
-          `[${String(params.type)}] ${args.map(describeRemote).join(' ')}`,
-        );
-      } else if (method === 'Runtime.exceptionThrown') {
-        const details = params.exceptionDetails as
-          { text?: string; exception?: RemoteObject } | undefined;
-        remember(
-          state,
-          `[exception] ${details?.exception?.description ?? details?.text ?? 'Uncaught'}`,
-        );
-      }
+      state.documents.hear(method, params);
     });
     dbg.on('detach', () => {
       state.enabled = false;
+      state.documents.forget();
     });
   }
   if (!dbg.isAttached()) {
     state.enabled = false;
+    state.documents.forget();
     try {
       dbg.attach('1.3');
     } catch (error) {
@@ -257,6 +245,7 @@ async function guarded<T>(
   op: AgentOp,
   work: () => Promise<T>,
   timeoutDetail: () => string,
+  limitMs = OP_TIMEOUT_MS,
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let onAbort: (() => void) | undefined;
@@ -269,11 +258,11 @@ async function guarded<T>(
     timer = setTimeout(() => {
       reject(
         new AgentTimeoutError(
-          `The browser operation took longer than ${OP_TIMEOUT_MS / 1000} s ${timeoutDetail()}`,
+          `The browser operation took longer than ${limitMs / 1000} s ${timeoutDetail()}`,
         ),
       );
       op.abort();
-    }, OP_TIMEOUT_MS);
+    }, limitMs);
   });
   const running = work();
   running.catch(() => undefined);
@@ -840,7 +829,16 @@ async function tabOp(
   {
     readsCurrentPage = true,
     action,
-  }: { readsCurrentPage?: boolean; action?: PageAction } = {},
+    observes = false,
+    waits = false,
+    limitMs,
+  }: {
+    readsCurrentPage?: boolean;
+    action?: PageAction;
+    observes?: boolean;
+    waits?: boolean;
+    limitMs?: number;
+  } = {},
 ): Promise<Done> {
   const tab = host.getTab(req.runId, tabId);
   if (tab === undefined) {
@@ -855,12 +853,17 @@ async function tabOp(
     memberName: req.memberName,
     allowedHosts: req.allowedHosts,
     vettedHosts: [...vettedHosts, ...host.userHosts(req.runId)],
+    observes,
+    waits,
   });
-  const current = tab.view.webContents.getURL();
-  if (readsCurrentPage && isWebUrl(current) && !op.permitsNavigation(current)) {
-    throw new AgentError(navigationNeedsApproval(op.blockedHost ?? current));
+  const { host: shown } = shownPage(tab);
+  if (readsCurrentPage && shown !== null && !op.approves(shown)) {
+    throw new AgentError(navigationNeedsApproval(shown));
   }
   host.attachAgentOp(tab, op);
+  if (waits) {
+    operations.set(req.id, op);
+  }
   let attached: Promise<void> | null = null;
   const endCommands: { method: string; params?: Record<string, unknown> }[] =
     [];
@@ -900,12 +903,18 @@ async function tabOp(
               ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
               : 'Nothing was sent to the page, so repeating is safe.',
           ];
-    return [`while ${op.step}.`, ...effect, pageState(tab)].join(' ');
+    const unread = unreadableHost(ctx);
+    return [
+      `while ${op.step}.`,
+      ...effect,
+      unread === null ? pageState(tab) : onUnreadHost(tab, unread),
+    ].join(' ');
   };
   try {
-    const done = await guarded(op, () => work(ctx), timeoutDetail);
+    const done = await guarded(op, () => work(ctx), timeoutDetail, limitMs);
     return { ...done, tab: done.tab ?? tab.id };
   } finally {
+    operations.delete(req.id);
     const contents = tab.view.webContents;
     if (!contents.isDestroyed()) {
       for (const { method, params } of endCommands.splice(0)) {
@@ -914,7 +923,7 @@ async function tabOp(
           .catch(() => undefined);
       }
     }
-    if (op.signal.aborted && !contents.isDestroyed()) {
+    if (op.stopsLoad && op.signal.aborted && !contents.isDestroyed()) {
       contents.stop();
     }
     op.end();
@@ -993,6 +1002,318 @@ async function evaluate(ctx: Ctx, expression: string): Promise<Done> {
     };
   }
   return { text: rendered };
+}
+
+type WaitOp = Extract<BrowserOp, { kind: 'waitFor' }>;
+
+const comparable = (text: string): string =>
+  text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+const quoted = (text: string): string =>
+  `"${text.length > WAIT_QUOTE_MAX ? `${text.slice(0, WAIT_QUOTE_MAX)}…` : text}"`;
+
+const TEXT_IS_AS_WANTED = 'met';
+
+/** Answers which of a wait's two texts is not yet as wanted, or that both are. */
+function textProbe({ text, gone }: WaitOp): string {
+  const literal = (value: string | undefined): string =>
+    JSON.stringify(value === undefined ? null : comparable(value));
+  return `((wanted, unwanted) => {
+    const body = document.body;
+    if (!body || document.readyState === 'loading') { return 'loading'; }
+    const shown = body.innerText.replace(/\\s+/g, ' ').toLowerCase();
+    if (wanted !== null && !shown.includes(wanted)) { return 'absent'; }
+    return unwanted !== null && shown.includes(unwanted) ? 'present' : ${JSON.stringify(TEXT_IS_AS_WANTED)};
+  })(${literal(text)}, ${literal(gone)})`;
+}
+
+interface Evaluated {
+  result?: RemoteObject & {
+    type?: string;
+    subtype?: string;
+    unserializableValue?: string;
+  };
+  exceptionDetails?: { text?: string; exception?: RemoteObject };
+}
+
+const thrown = (details: NonNullable<Evaluated['exceptionDetails']>): string =>
+  details.exception?.description ?? details.text ?? 'unknown error';
+
+function truthy(result: NonNullable<Evaluated['result']>): boolean {
+  if (result.unserializableValue !== undefined) {
+    return !['NaN', '-0', '0n'].includes(result.unserializableValue);
+  }
+  if (result.type === 'object') {
+    return result.subtype !== 'null';
+  }
+  return result.type === 'function' || result.type === 'symbol'
+    ? true
+    : Boolean(result.value);
+}
+
+/**
+ * What the document still lacks for the wait's condition, or null when it
+ * holds. Every command names the document, so none runs in the one after it.
+ */
+async function lackingIn(
+  ctx: Ctx,
+  document: PageDocument,
+  wait: WaitOp,
+): Promise<string | null> {
+  if (wait.text !== undefined || wait.gone !== undefined) {
+    const { result, exceptionDetails } = await ctx.send<Evaluated>(
+      'Runtime.evaluate',
+      {
+        expression: textProbe(wait),
+        uniqueContextId: document.uniqueId,
+        returnByValue: true,
+      },
+    );
+    if (exceptionDetails !== undefined) {
+      return `reading the page's text threw ${quoted(thrown(exceptionDetails))}`;
+    }
+    switch (result?.value) {
+      case TEXT_IS_AS_WANTED:
+        break;
+      case 'loading':
+        return 'the page was still loading';
+      case 'absent':
+        return `the text ${quoted(wait.text ?? '')} was not on the page`;
+      case 'present':
+        return `the text ${quoted(wait.gone ?? '')} was still on the page`;
+      default:
+        return "the page's text could not be read";
+    }
+  }
+  if (wait.expression === undefined) {
+    return null;
+  }
+  const { result, exceptionDetails } = await ctx.send<Evaluated>(
+    'Runtime.evaluate',
+    {
+      expression: wait.expression,
+      uniqueContextId: document.uniqueId,
+      awaitPromise: true,
+      objectGroup: WAIT_OBJECT_GROUP,
+    },
+  );
+  if (exceptionDetails !== undefined) {
+    return `the expression threw ${quoted(thrown(exceptionDetails))}`;
+  }
+  return result !== undefined && truthy(result)
+    ? null
+    : 'the expression was not truthy';
+}
+
+/**
+ * The page a tab shows, never one still on its way. A blank window belongs to
+ * the page that opened it, which may have written into it.
+ */
+function shownPage(tab: BrowserTab): {
+  url: string;
+  title: string;
+  host: string | null;
+} {
+  const contents = tab.view.webContents;
+  try {
+    const { url, origin } = contents.mainFrame;
+    return {
+      url,
+      title: contents.getTitle(),
+      host: webHostOf(url) ?? webHostOf(origin),
+    };
+  } catch {
+    // With the page gone the address may already be the next one's, the title not.
+    const url = contents.getURL();
+    return { url, title: '', host: webHostOf(url) };
+  }
+}
+
+const mayRead = (ctx: Ctx, host: string | null): boolean =>
+  ctx.op.approves(host) ||
+  (host !== null && ctx.host.userHosts(ctx.runId).includes(host));
+
+/** The tab's host when the chat may not read it, else null. */
+function unreadableHost(ctx: Ctx): string | null {
+  const { host } = shownPage(ctx.tab);
+  return host === null || mayRead(ctx, host) ? null : host;
+}
+
+/** The document the tab shows, when the chat may read it, else why it cannot be read now. */
+async function readableDocument(ctx: Ctx): Promise<PageDocument | string> {
+  const unread = unreadableHost(ctx);
+  if (unread !== null) {
+    return `the tab was on ${unread}`;
+  }
+  const { frameTree } = await ctx.send<{
+    frameTree: { frame: { id: string } };
+  }>('Page.getFrameTree', undefined, LOCATING_STEP);
+  const document = await stateOf(ctx.tab).documents.inFrame(frameTree.frame.id);
+  if (document === null) {
+    return 'the page was still loading';
+  }
+  if (mayRead(ctx, document.host)) {
+    return document;
+  }
+  return document.host === null
+    ? 'the tab showed no web page'
+    : `the tab was on ${document.host}`;
+}
+
+const onUnreadHost = (tab: BrowserTab, host: string): string =>
+  `Tab ${tab.id} is on ${host}. ${navigationNeedsApproval(host)}.`;
+
+function waitedOn(ctx: Ctx): string {
+  const unread = unreadableHost(ctx);
+  if (unread !== null) {
+    return onUnreadHost(ctx.tab, unread);
+  }
+  const { url, title, host } = shownPage(ctx.tab);
+  const failed =
+    ctx.tab.error === null
+      ? ''
+      : ` The page did not load: ${ctx.tab.error.description}.`;
+  const shown = mayRead(ctx, host)
+    ? `shows ${url || '(blank)'} — ${shortTitle(title) || '(untitled)'}`
+    : 'shows no page of a known site, so its address and title are left out';
+  return `Tab ${ctx.tab.id} ${shown}.${failed}`;
+}
+
+async function refuseUnparsable(
+  ctx: Ctx,
+  document: PageDocument,
+  expression: string,
+): Promise<void> {
+  const { exceptionDetails } = await ctx.send<Evaluated>(
+    'Runtime.compileScript',
+    {
+      expression,
+      sourceURL: '',
+      persistScript: false,
+      executionContextId: document.contextId,
+    },
+  );
+  if (exceptionDetails !== undefined) {
+    throw new AgentError(
+      `The expression does not parse: ${thrown(exceptionDetails)}`,
+    );
+  }
+}
+
+/** A load a wait's expression began still answers to the wait, so a redirect in it meets the guard. */
+async function ownLoadsEnd(ctx: Ctx): Promise<void> {
+  await sleep(SETTLE_MS);
+  await loadsEnd(
+    [...(ctx.op.startedLoad ? [ctx.tab] : []), ...popupsOf(ctx.host, ctx.tab)],
+    WAIT_LOAD_MS,
+  );
+  checkOp(ctx.op);
+}
+
+/**
+ * Asks the page again and again from here, so a page's own timers, which a
+ * hidden tab slows, play no part in how soon the condition is seen.
+ */
+async function waitFor(ctx: Ctx, wait: WaitOp): Promise<Done> {
+  const started = Date.now();
+  const deadline = started + wait.timeoutMs;
+  const answer = async (lacking: string | null): Promise<Done> => {
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    const outcome =
+      lacking === null
+        ? `Met after ${seconds} s.`
+        : `Not met after ${seconds} s: ${lacking}.`;
+    if (!ctx.op.observes) {
+      await ownLoadsEnd(ctx);
+    }
+    return { text: `${outcome} ${waitedOn(ctx)}` };
+  };
+  let parses = wait.expression === undefined;
+  const check = async (): Promise<string | null> => {
+    const document = await readableDocument(ctx);
+    if (typeof document === 'string') {
+      return document;
+    }
+    if (!parses && wait.expression !== undefined) {
+      await refuseUnparsable(ctx, document, wait.expression);
+      parses = true;
+    }
+    return lackingIn(ctx, document, wait);
+  };
+  let expiry: NodeJS.Timeout | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    expiry = setTimeout(
+      resolve,
+      wait.timeoutMs + WAIT_LAST_CHECK_MS,
+      undefined,
+    );
+  });
+  const contents = ctx.tab.view.webContents;
+  let lacking = 'the page did not answer';
+  try {
+    for (;;) {
+      const checked = check().catch((error: unknown) => {
+        if (
+          error instanceof AgentError ||
+          contents.isDestroyed() ||
+          !contents.debugger.isAttached()
+        ) {
+          throw error;
+        }
+        // A page that is navigating answers no question; ask the next one.
+        return `the last check failed: ${error instanceof Error ? error.message : String(error)}`;
+      });
+      checked.catch(() => undefined);
+      const found = await Promise.race([checked, expired]);
+      if (!ctx.op.observes) {
+        checkOp(ctx.op);
+      }
+      if (found === null) {
+        return await answer(null);
+      }
+      lacking = found ?? lacking;
+      const left = deadline - Date.now();
+      if (found === undefined || left <= 0) {
+        return await answer(lacking);
+      }
+      await sleep(Math.min(WAIT_POLL_MS, left));
+      if (ctx.op.signal.aborted) {
+        throw new AgentError(AGENT_STOP_SENTENCE);
+      }
+    }
+  } finally {
+    clearTimeout(expiry);
+    if (wait.expression !== undefined && !contents.isDestroyed()) {
+      void contents.debugger
+        .sendCommand('Runtime.releaseObjectGroup', {
+          objectGroup: WAIT_OBJECT_GROUP,
+        })
+        .catch(() => undefined);
+    }
+  }
+}
+
+async function readConsole(ctx: Ctx): Promise<Done> {
+  await ctx.send('Runtime.enable');
+  const { documents } = stateOf(ctx.tab);
+  await Promise.race([documents.hostsAsked(), sleep(CONSOLE_HOSTS_WAIT_MS)]);
+  const { shown, withheld } = documents.consoleLines((host) =>
+    mayRead(ctx, host),
+  );
+  const lines =
+    shown.length === 0 && withheld === 0
+      ? ['No console messages since the browser attached to this tab.']
+      : shown;
+  return {
+    text: [
+      ...lines,
+      ...(withheld === 0
+        ? []
+        : [
+            `Not shown: ${withheld} message(s) from pages or frames of hosts this chat has not approved.`,
+          ]),
+    ].join('\n'),
+  };
 }
 
 interface ScreenshotOptions {
@@ -1394,20 +1715,17 @@ async function execute(
         }),
       );
     case 'console':
-      return tabOp(host, req, op.tab, [], async (ctx) => {
-        await ctx.send('Runtime.enable');
-        const entries = stateOf(ctx.tab).console;
-        return {
-          text:
-            entries.length === 0
-              ? 'No console messages since the browser attached to this tab.'
-              : entries.join('\n'),
-        };
-      });
+      return tabOp(host, req, op.tab, [], readConsole);
     case 'evaluate':
       return tabOp(host, req, op.tab, [], (ctx) =>
         evaluate(ctx, op.expression),
       );
+    case 'waitFor':
+      return tabOp(host, req, op.tab, [], (ctx) => waitFor(ctx, op), {
+        observes: op.expression === undefined,
+        waits: true,
+        limitMs: op.timeoutMs + WAIT_ANSWER_MS,
+      });
     case 'tabs': {
       const tabs = host.listTabs(req.runId);
       if (tabs.length === 0) {
@@ -1523,9 +1841,10 @@ export async function runBrowserAgentRequest(
   }
   const request = parsed.data;
   const unwatch =
-    sender === undefined || request.op.kind !== 'artifactPreview'
-      ? null
-      : cancelWithSender(sender, request.id);
+    sender !== undefined &&
+    (request.op.kind === 'waitFor' || request.op.kind === 'artifactPreview')
+      ? cancelWithSender(sender, request.id)
+      : null;
   try {
     const done = await execute(host, request, request.op);
     return { id: request.id, ok: true, ...done };

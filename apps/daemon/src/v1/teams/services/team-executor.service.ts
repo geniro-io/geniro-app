@@ -4780,6 +4780,17 @@ export class TeamExecutorService
               (member) =>
                 member !== null && isUnattendedApproval(approvalOf(member)),
             ),
+          toolCallDeadlineMs: () =>
+            Math.min(
+              ...members.flatMap((member) =>
+                member === null
+                  ? []
+                  : [
+                      this.adapterFor(member.agent).getConfig().mcp
+                        .toolCallDeadlineMs,
+                    ],
+              ),
+            ),
           askHost: (ask) =>
             this.raiseBrowserHostCard(broker, runId, node, persistItem, ask),
         };

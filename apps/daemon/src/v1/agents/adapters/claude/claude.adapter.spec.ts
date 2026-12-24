@@ -3200,9 +3200,6 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
 
 describe('ClaudeAdapter — models', () => {
   const dirs: string[] = [];
-  const unavailableSpawn = (() => {
-    throw new Error('CLI unavailable');
-  }) as typeof spawn;
 
   afterEach(() => {});
 
@@ -3215,9 +3212,9 @@ describe('ClaudeAdapter — models', () => {
   it('floors the picker with the set its CONFIG declares, not the shipped const', async () => {
     // `config.builtinModels` is documented as THE fallback contract — "what a
     // CLI that cannot be asked answers with so the picker is never empty" — so
-    // it must be what listModels actually reads. An adapter whose config
+    // it must be what fallbackModels actually reads. An adapter whose config
     // carries a different floor answers with THAT floor; hardcoding the alias
-    // list in listModels instead would leave the field write-only, and this
+    // list in fallbackModels instead would leave the field write-only, and this
     // test is the thing that fails when someone does.
     class ConfiguredClaudeAdapter extends ClaudeAdapter {
       override getConfig(): AdapterConfig {
@@ -3234,10 +3231,9 @@ describe('ClaudeAdapter — models', () => {
       }
     }
 
-    const models = await new ConfiguredClaudeAdapter({
+    const models = new ConfiguredClaudeAdapter({
       homeDir: emptyHome(),
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({ configDir: null });
+    }).fallbackModels(null);
 
     expect(models).toEqual([
       {
@@ -3276,12 +3272,7 @@ describe('ClaudeAdapter — models', () => {
       }),
     );
 
-    const models = await new ClaudeAdapter({
-      homeDir,
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({
-      configDir: profile,
-    });
+    const models = new ClaudeAdapter({ homeDir }).fallbackModels(profile);
 
     expect(models.map((model) => model.id)).toContain('this-account-model');
     expect(models.map((model) => model.id)).not.toContain(

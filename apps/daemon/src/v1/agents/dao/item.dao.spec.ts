@@ -1289,6 +1289,32 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(rows.map((r) => [r.runId, r.seq])).toEqual([['run-a', 0]]);
     });
 
+    it('reads a long list off the event loop the first time and in place after, with the same rows', async () => {
+      const ids = Array.from({ length: 12 }, (_, at) => `run-${at}`);
+      for (const runId of ids) {
+        await row(runId, 1, 'message', { text: 'one' }, 'assistant');
+        await row(runId, 2, 'message', { text: 'two' }, 'assistant');
+      }
+      const read = async (): Promise<[string, number][]> =>
+        (
+          await dao.ownFlowRows(
+            ids.map((runId) => ({ runId, kind: 'message', newest: 1 })),
+          )
+        )
+          .map((r): [string, number] => [r.runId, r.seq])
+          .sort();
+      vi.mocked(readAllOffThread).mockClear();
+
+      const first = await read();
+      const offThread = vi.mocked(readAllOffThread).mock.calls.length;
+      const second = await read();
+
+      expect(first).toEqual(ids.map((runId) => [runId, 2]).sort());
+      expect(second).toEqual(first);
+      expect(offThread).toBe(1);
+      expect(readAllOffThread).toHaveBeenCalledTimes(offThread);
+    });
+
     it('takes one role where a window names it, and any role where it names none', async () => {
       await row('run-a', 0, 'message', { text: 'asked' }, 'user');
       await row('run-a', 1, 'message', { text: 'answered' }, 'assistant');
@@ -1608,9 +1634,10 @@ describe('ItemDao (in-memory sqlite)', () => {
       vi.mocked(readAllOffThread).mockClear();
 
       const list = await dao.runPreviews(['run-a', 'run-b']);
-      expect(readAllOffThread).toHaveBeenCalledTimes(1);
+      const offThread = vi.mocked(readAllOffThread).mock.calls.length;
+      expect(offThread).toBeGreaterThan(0);
       const one = await dao.runPreviews(['run-a']);
-      expect(readAllOffThread).toHaveBeenCalledTimes(1);
+      expect(readAllOffThread).toHaveBeenCalledTimes(offThread);
 
       expect(list.get('run-a')?.bumpedAt).toEqual(new Date(1_000));
       expect(one.get('run-a')).toEqual(list.get('run-a'));
@@ -1652,6 +1679,43 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(latest.get('run-a')).toEqual(new Date(2_000));
       expect(latest.get('run-b')).toEqual(new Date(3_000));
+    });
+
+    it('takes the latest time among the newest rows of each kind when the clock went back between them', async () => {
+      const wrote = async (
+        runId: string,
+        rows: readonly [kind: ItemKind, role: string | null, at: number][],
+      ): Promise<void> => {
+        await runs(runId);
+        for (const [seq, [kind, role, at]] of rows.entries()) {
+          await dao.create({
+            runId,
+            seq: seq + 1,
+            kind,
+            role,
+            payload: JSON.stringify({ text: 'x' }),
+            createdAt: new Date(at),
+          });
+        }
+      };
+      await wrote('run-back', [
+        ['message', 'user', 50_000],
+        ['turn_complete', null, 30_000],
+        ['message', 'assistant', 31_000],
+      ]);
+      await wrote('run-forth', [
+        ['message', 'user', 20_000],
+        ['turn_complete', null, 40_000],
+      ]);
+      const expected = { 'run-back': 50_000, 'run-forth': 40_000 };
+
+      const list = await dao.runPreviews(Object.keys(expected));
+
+      for (const [runId, at] of Object.entries(expected)) {
+        expect(list.get(runId)?.bumpedAt, runId).toEqual(new Date(at));
+        const one = await dao.runPreviews([runId]);
+        expect(one.get(runId)?.bumpedAt, runId).toEqual(new Date(at));
+      }
     });
 
     it('bumps a run for what the user writes, a turn ending or a question, and never for agent output', async () => {

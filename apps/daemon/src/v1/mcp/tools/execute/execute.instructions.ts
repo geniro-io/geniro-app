@@ -63,11 +63,12 @@ export function executeInstructions(
     'geniro',
     ...capabilities.map((capability) => capability.namespace),
     'console',
+    'sleep',
   ]);
   const reach =
     capabilities.length === 0
-      ? 'no network, files, modules, process or timers'
-      : 'no network, modules, process or timers, and files only through the functions above';
+      ? 'no network, files, modules, process or other timers'
+      : 'no network, modules, process or other timers, and files only through the functions above';
   const describers = [
     'geniro',
     ...capabilities
@@ -87,7 +88,7 @@ export function executeInstructions(
     '',
     'Always pass `description`: one line, in plain words, saying what the script does and why. The user sees it as the title of the script on screen; without it they see only your code.',
     '',
-    `\`code\` is the body of an async function: \`return\` the value you want back. \`console.log\` lines come back in \`logs\`. The script can reach nothing but ${globals}: ${reach}. Limits per script: ${SCRIPT_LIMITS.runMs / 1000} s of its own run time (time a call waits on a person or an agent does not count), ${SCRIPT_LIMITS.memoryBytes / (1024 * 1024)} MB of memory, ${SCRIPT_LIMITS.maxCalls} calls.`,
+    `\`code\` is the body of an async function: \`return\` the value you want back. \`console.log\` lines come back in \`logs\`. \`await sleep(ms)\` pauses the script, at most ${SCRIPT_LIMITS.sleepMs / 1000} s a call and ${SCRIPT_LIMITS.sleepTotalMs / 1000} s a script. The script can reach nothing but ${globals}: ${reach}. Limits per script: ${SCRIPT_LIMITS.runMs / 1000} s of its own run time (a pause, and the time a call waits on a person or an agent, do not count), ${SCRIPT_LIMITS.memoryBytes / (1024 * 1024)} MB of memory, ${SCRIPT_LIMITS.maxCalls} calls.`,
     '',
     "Each call keeps its tool's rules: a call that needs the user's approval puts the same card on screen and waits for it inside the script. When a call waits longer than this agent's tool call may last, `execute` answers with `error.kind: 'waiting'`: the call goes on by itself, so do not make it again; go on with work that does not need its result, and its `error.message` says how the result reaches you. Redo the rest of the script once it has.",
     '',

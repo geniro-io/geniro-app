@@ -687,6 +687,8 @@ export class CodeModeService {
             );
           },
           signal: stop.signal,
+          answerWithinMs:
+            deadlineMs === null ? null : toolCallHandBackMs(deadlineMs),
         });
         if (script.handedBack) {
           return this.handBack(script, logs);

@@ -125,6 +125,8 @@ export function RunTaskDialog({
     !task.runAttached &&
     !getsWorktree(task, { createWorktree: projectCreatesWorktree });
   const checking = task !== null && !task.runAttached && reading;
+  const uncheckedWhy =
+    task !== null && !task.runAttached && place === null ? error : null;
   const needsConfirm = place !== null && checkoutNeedsConfirm(place);
 
   const run = async (): Promise<void> => {
@@ -198,18 +200,18 @@ export function RunTaskDialog({
         )}
 
         {place === null ? null : <CheckoutNotes place={place} />}
-        {task !== null && !task.runAttached && error !== null ? (
+        {uncheckedWhy === null ? null : (
           <div
             data-slot="run-task-place-error"
             className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px]">
             <ErrorText className="min-w-0 flex-1">
-              {`Couldn’t check the folder: ${error}`}
+              {`Couldn’t check the folder: ${uncheckedWhy}`}
             </ErrorText>
             <Button variant="outline" size="sm" onClick={retry}>
               Check again
             </Button>
           </div>
-        ) : null}
+        )}
 
         <div className="flex flex-col gap-1.5">
           <Label
@@ -235,7 +237,9 @@ export function RunTaskDialog({
         </div>
 
         <FormErrorSlot>
-          {refused && refusal !== error ? refusal : null}
+          {refused && (refusal === null || refusal !== uncheckedWhy)
+            ? (refusal ?? error)
+            : null}
         </FormErrorSlot>
 
         <div

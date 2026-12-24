@@ -6,8 +6,9 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { failureCause } from '../strip-failure';
 
 export interface TaskStartPlaceReading {
-  /** Where a Run press would start the card, or null until it was read. */
+  /** Where a Run press would start the card, as last read; null until it was. */
   place: TaskStartPlace | null;
+  /** Why the latest read failed. */
   error: string | null;
   /** A read is on its way; the last reading of the same card stays until it answers. */
   checking: boolean;
@@ -45,11 +46,15 @@ export function useTaskStartPlace(
       .then((result) => {
         if (live) {
           setAnswered(asked);
-          setRead({
+          setRead((last) => ({
             taskId,
-            place: result.ok ? result.place : null,
+            place: result.ok
+              ? result.place
+              : last?.taskId === taskId
+                ? last.place
+                : null,
             error: result.ok ? null : result.error,
-          });
+          }));
         }
       });
     return () => {

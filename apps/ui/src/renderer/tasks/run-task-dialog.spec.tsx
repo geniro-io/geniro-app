@@ -268,6 +268,30 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     expect(onRun).toHaveBeenLastCalledWith('', true);
   });
 
+  it('says a folder that vanished under a refused run in the room kept for it, and moves nothing above', async () => {
+    const answers: TaskStartPlaceResult[] = [
+      { ok: true, place: free },
+      { ok: false, error: 'task folder does not exist: /Users/dev/acme' },
+    ];
+    const { onRun } = await openOn(async () => answers.shift()!);
+    onRun.mockResolvedValue(false);
+    const placeLine = (): string | null | undefined =>
+      dialog().querySelector('[data-slot="run-task-place"]')?.textContent;
+    const placeBefore = placeLine();
+
+    await act(async () => {
+      button('Run task')!.click();
+    });
+
+    expect(
+      dialog().querySelector('[data-slot="form-error-slot"]')?.textContent,
+    ).toContain('task folder does not exist');
+    expect(
+      dialog().querySelector('[data-slot="run-task-place-error"]'),
+    ).toBeNull();
+    expect(placeLine()).toBe(placeBefore);
+  });
+
   it('says that work on a main branch stays uncommitted, without asking for more', async () => {
     const { onRun } = await openOn(async () => ({
       ok: true,

@@ -2118,6 +2118,43 @@ describe('Chats — searching one conversation', () => {
     );
   });
 
+  it('keeps the later hit on screen when the window of an earlier one arrives after it', async () => {
+    let arrive: (rows: ChatItem[]) => void = () => undefined;
+    api.listRunItems.mockImplementation(
+      (args: { beforeSeq?: number; afterSeq?: number }) =>
+        args.beforeSeq === 62
+          ? new Promise<ChatItem[]>((resolve) => {
+              arrive = resolve;
+            })
+          : Promise.resolve(
+              args.afterSeq === undefined
+                ? [msg(900, 'user', 'the newest row')]
+                : [],
+            ),
+    );
+    api.searchChat.mockResolvedValue({
+      hits: [hit(12, 'an older hit'), hit(900, 'the newest row')],
+      partialReason: null,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const rows = await search(container, 'row');
+
+    await act(async () => {
+      rows[0]!.click();
+    });
+    await act(async () => {
+      rows[1]!.click();
+    });
+    await act(async () => {
+      arrive([msg(12, 'assistant', 'the window of the first hit')]);
+    });
+
+    expect(container.textContent).toContain('the newest row');
+    expect(container.textContent).not.toContain('the window of the first hit');
+  });
+
   it('opens the tool group and the tool row a hit is inside, and marks that row', async () => {
     // A hit in a command's OUTPUT is inside two folds: the group, shut by
     // default, and the row, whose result is drawn only once it is open.

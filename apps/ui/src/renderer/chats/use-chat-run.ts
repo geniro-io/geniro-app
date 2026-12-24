@@ -608,6 +608,8 @@ export interface ChatRunState {
    * window moved, so the caller only scrolls when there is a row to scroll to.
    */
   loadAround: (seq: number) => Promise<boolean>;
+  /** Drop a {@link loadAround} still on its way: the reader has gone elsewhere. */
+  dropAround: () => void;
   /**
    * While {@link awayFromTail}, load the page AFTER the newest item on screen —
    * the forward twin of {@link loadOlder}. Resolves true when rows were
@@ -1064,8 +1066,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * was there — an older one, or a renewal's — is dropped.
    */
   const windowGenerationRef = useRef(0);
-  /** The latest {@link loadAround}; an earlier one answering after it is dropped. */
-  const aroundAskRef = useRef<object | null>(null);
+  /** Moves each time the reader asks to be somewhere else, so a window read for an earlier move is dropped. */
+  const readerMoveRef = useRef(0);
   /** The renewal in flight; a later one supersedes it. */
   const renewalRef = useRef<object | null>(null);
   /** After a failed renewal, the arrivals the next one waits for. */
@@ -3108,6 +3110,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // swapping a draft out and back through that path would hand the
       // composer whatever the map held rather than what is on screen.
       if (previous !== runId) {
+        readerMoveRef.current += 1;
         swapDraft(previous, runId);
       }
       resetSteerStatus();
@@ -4242,8 +4245,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (runId === null) {
         return false;
       }
-      const ask = {};
-      aroundAskRef.current = ask;
+      const move = ++readerMoveRef.current;
       try {
         // Asking a little PAST the target is what leaves context on both sides of it.
         const around = await readAround(
@@ -4251,7 +4253,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           seq + JUMP_CONTEXT_AFTER,
           pageSizeRef.current,
         );
-        if (around === null || aroundAskRef.current !== ask) {
+        if (around === null || readerMoveRef.current !== move) {
           return false;
         }
         showAround(runId, around);
@@ -4365,6 +4367,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       return true;
     }
     const pageSize = pageSizeRef.current;
+    const move = readerMoveRef.current;
     try {
       const { items: history, anchors: historyAnchors } =
         await chatApi.listRunItems({
@@ -4374,6 +4377,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         });
       if (activeRunIdRef.current !== runId) {
         return false;
+      }
+      // A later jump has the window now; nothing failed.
+      if (readerMoveRef.current !== move) {
+        return true;
       }
       commitItems(history);
       windowGenerationRef.current += 1;
@@ -4393,6 +4400,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       return false;
     }
   }, [chatApi, catchUpTail]);
+
+  const dropAround = useLatestCallback((): void => {
+    readerMoveRef.current += 1;
+  }, []);
 
   const markRunSeen = useLatestCallback(
     (runId: string): void => {
@@ -4453,6 +4464,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     loadOlder,
     awayFromTail,
     loadAround,
+    dropAround,
     loadNewer,
     returnToTail,
     namingRunIds,

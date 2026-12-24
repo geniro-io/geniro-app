@@ -919,6 +919,7 @@ export class CodexAdapter extends AgentAdapter {
   private async readModels(
     configDir: string | null,
     options: AgentCommandOptions,
+    cache: { refresh?: boolean } = {},
   ): Promise<CodexModelEntry[]> {
     const version = await this.resolveBinaryVersion(options);
     return this.modelsCache.read(
@@ -937,6 +938,7 @@ export class CodexAdapter extends AgentAdapter {
         // models" — never cached, so the next listing asks again.
         return models.length === 0 ? volatile(models) : models;
       },
+      cache,
     );
   }
 
@@ -944,7 +946,9 @@ export class CodexAdapter extends AgentAdapter {
     input: AgentModelsInput,
     options: AgentCommandOptions = {},
   ): Promise<AgentModel[]> {
-    const models = await this.readModels(input.configDir, options);
+    const models = await this.readModels(input.configDir, options, {
+      refresh: true,
+    });
     return models.map((model) => ({
       id: model.id,
       label: model.label,

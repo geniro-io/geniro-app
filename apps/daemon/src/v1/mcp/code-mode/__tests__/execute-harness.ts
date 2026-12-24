@@ -193,7 +193,12 @@ export function buildExecuteServer(
   sandbox: ScriptSandbox,
   modes: GeniroToolsModeService,
   extra: readonly BaseMcpTool[] = [],
-  gateway?: { service: McpGatewayService; grants: ChatGrants },
+  gateway?: {
+    service: McpGatewayService;
+    grants: ChatGrants;
+    /** The `mcp` namespace to serve; a new one over `service` when not given. */
+    capability?: McpCapability;
+  },
   flags: ToolFailureFlagsService = NO_TOOL_FLAGS,
   runScripts?: RunScripts,
 ) {
@@ -209,7 +214,9 @@ export function buildExecuteServer(
     bus,
     NAMES_EVERY_PATH,
     new FilesCapability(modes, processes),
-    gateway === undefined ? noMcpServers() : new McpCapability(gateway.service),
+    gateway === undefined
+      ? noMcpServers()
+      : (gateway.capability ?? new McpCapability(gateway.service)),
     new ShellCapability(modes, processes),
     processes,
     gateway?.grants,
@@ -263,6 +270,7 @@ const HOOKED_TOOL_NAMES: Record<ScriptHookedAction, string> = {
   command: 'Bash',
   edit: 'Edit',
   write: 'Write',
+  read: 'Read',
 };
 
 /** A CLI as the policy reads it: its rules, its hooks (each for the tool it names), its word on commands. */

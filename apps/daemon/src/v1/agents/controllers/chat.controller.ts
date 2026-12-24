@@ -797,6 +797,7 @@ export class ChatController {
   ): Promise<ItemWire> {
     return this.chatService.sendMessage(runId, dto.text, dto.images, {
       clientMessageId: dto.clientMessageId,
+      resends: dto.resends,
       backgroundWork: dto.backgroundWork,
       waitForAnswer: dto.waitForAnswer,
       pressTrace: dto.pressTrace,

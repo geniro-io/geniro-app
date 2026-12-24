@@ -534,6 +534,7 @@ export const CLAUDE_HOOKED_TOOL_NAMES = {
   command: CLAUDE_SHELL_TOOL_NAME,
   edit: CLAUDE_FILE_EDIT_TOOL_NAME,
   write: CLAUDE_FILE_WRITE_TOOL_NAME,
+  read: CLAUDE_FILE_READ_TOOL_NAME,
 } as const;
 
 /** The administrator's settings file on macOS; absent on a machine without one. */
@@ -922,6 +923,8 @@ export const CLAUDE_CONFIG_LOCK_RETRIES = 10;
  */
 export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
 
+export const CLAUDE_LOCAL_SETTINGS_FILE = '.claude/settings.local.json';
+
 /**
  * The user's own settings files, resolved against a run's cwd. Read ONLY — a
  * name found in one is a server geniro cannot re-enable, because the CLI
@@ -929,7 +932,7 @@ export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
  */
 export const CLAUDE_PROJECT_SETTINGS_FILES = [
   '.claude/settings.json',
-  '.claude/settings.local.json',
+  CLAUDE_LOCAL_SETTINGS_FILE,
 ] as const;
 
 /** The same, in the user's home directory. */

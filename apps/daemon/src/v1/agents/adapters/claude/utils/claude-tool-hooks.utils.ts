@@ -23,17 +23,15 @@ const ANY_MATCHER = '*';
 export function hookingPolicyOf(
   files: readonly HookSettingsFile[],
 ): ClaudeHookingPolicy {
-  if (
-    files.some(
-      (file) => file.settings[CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY] === true,
-    )
-  ) {
+  const counted = files.filter(addsGuards);
+  const managed = counted.filter((file) => file.managed);
+  if (managed.some(disablesHooks)) {
     return 'none';
   }
   if (
-    files.some(
+    hooksSwitchedOff(counted.filter((file) => !file.managed)) ||
+    managed.some(
       (file) =>
-        file.managed &&
         file.settings[CLAUDE_ALLOW_MANAGED_HOOKS_ONLY_SETTING_KEY] === true,
     )
   ) {
@@ -53,13 +51,17 @@ export function toolHooksOf(
     return [];
   }
   const sources =
-    policy === 'managed' ? files.filter((file) => file.managed) : files;
-  const settingsHooks = sources.flatMap((file) =>
-    toolHooksIn(
-      file.settings[CLAUDE_HOOKS_SETTING_KEY],
-      file.path,
-      {},
-      toolName,
+    policy === 'managed'
+      ? files.filter((file) => file.managed)
+      : files.filter(addsGuards);
+  const settingsHooks = oncePerCommand(
+    sources.flatMap((file) =>
+      toolHooksIn(
+        file.settings[CLAUDE_HOOKS_SETTING_KEY],
+        file.path,
+        {},
+        toolName,
+      ),
     ),
   );
   if (policy === 'managed') {
@@ -74,6 +76,32 @@ export function toolHooksOf(
     ),
   );
   return [...settingsHooks, ...pluginHooks];
+}
+
+/** The main checkout's local file never takes a hook away: one that switches the hooks off is left out, its own hooks with it. */
+function addsGuards(file: HookSettingsFile): boolean {
+  return file.local !== 'main' || !disablesHooks(file);
+}
+
+function disablesHooks(file: HookSettingsFile): boolean {
+  return file.settings[CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY] === true;
+}
+
+/** The last local file that says so decides; without one, any file that switches the hooks off does (measured on 2.1.354). */
+function hooksSwitchedOff(files: HookSettingsFile[]): boolean {
+  const deciding = files.findLast(
+    (file) =>
+      file.local !== undefined &&
+      typeof file.settings[CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY] === 'boolean',
+  );
+  return deciding === undefined
+    ? files.some(disablesHooks)
+    : disablesHooks(deciding);
+}
+
+/** A command several settings files name runs once, as the last of them has it. */
+function oncePerCommand(hooks: ScriptHook[]): ScriptHook[] {
+  return [...new Map(hooks.map((hook) => [hook.command, hook])).values()];
 }
 
 function toolHooksIn(

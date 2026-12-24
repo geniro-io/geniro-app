@@ -1,13 +1,29 @@
 import { createHash } from 'node:crypto';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  type BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { ConflictException } from '@packages/common';
-import { filter, firstValueFrom, type Observable, race, timer } from 'rxjs';
+import {
+  delay,
+  filter,
+  firstValueFrom,
+  from,
+  map,
+  merge,
+  type Observable,
+  race,
+  ReplaySubject,
+  timer,
+} from 'rxjs';
 
 import {
   type ActionVia,
   HOST_THREAD_QUESTION_CARD,
+  SEND_WITHDRAWN,
   type SendMessageImage,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -25,22 +41,39 @@ import { TeamExecutorService } from './team-executor.service';
 /** The waits between tries of pictures a run refuses RUN_BUSY; the last one repeats. */
 export const BUSY_RECHECKS_MS = [300, 600, 1200, 2400, 5000];
 
+/**
+ * How long a stopping daemon waits for the pictures it still holds. With
+ * `SHUTDOWN_DRAIN_MS` it must stay below the grace after which the app kills
+ * the daemon (`SHUTDOWN_GRACE_MS`, apps/ui/src/main/daemon-supervisor.ts).
+ */
+export const QUIT_WAIT_MS = 1000;
+
+/**
+ * When a stopping daemon takes back a send that has not reached the agent,
+ * which leaves the rest of `QUIT_WAIT_MS` to keep its pictures.
+ */
+export const QUIT_WITHDRAW_MS = 500;
+
 /** How many answers are remembered, so a repeat whose reply was lost is not refused. */
 const ANSWERS_REMEMBERED = 200;
 
 /**
  * Answers a question with pictures: one request carries both, the answer closes
  * the question first, and the pictures follow as the thread's next message once
- * the agent has the answer. A refused answer sends no picture.
+ * the agent has the answer. A refused answer sends no picture. Pictures still
+ * waiting when Geniro quits or updates stay in the thread marked not sent.
  *
  * Lives in `v1/teams` because it needs both `ChatService` and
  * `TeamExecutorService`.
  */
 @Injectable()
-export class AnswerImagesService {
+export class AnswerImagesService implements BeforeApplicationShutdown {
   private readonly logger = new Logger(AnswerImagesService.name);
   /** Digest of each accepted answer, by run and request. */
   private readonly accepted = new Map<string, string>();
+  private readonly sends = new Set<Promise<void>>();
+  /** Emits once the daemon begins to stop, to a later subscriber too. */
+  private readonly quitting = new ReplaySubject<void>(1);
 
   constructor(
     private readonly em: EntityManager,
@@ -52,6 +85,11 @@ export class AnswerImagesService {
     private readonly notices: RunNoticeWriter,
     private readonly attachments: AttachmentStoreService,
   ) {}
+
+  async beforeApplicationShutdown(): Promise<void> {
+    this.quitting.next();
+    await firstValueFrom(race(Promise.all(this.sends), timer(QUIT_WAIT_MS)));
+  }
 
   /** Accept the answer or throw; the same answer sent again is accepted once. */
   answer(
@@ -77,12 +115,14 @@ export class AnswerImagesService {
       throw questionClosed();
     }
     this.remember(key, digest);
-    void this.send(asked.runId, images, asked.handedOver).catch(
-      (err: unknown) =>
+    const send = this.send(asked.runId, images, asked.handedOver)
+      .catch((err: unknown) =>
         this.logger.error(
           `run ${asked.runId} could not send an answer's pictures: ${messageOf(err)}`,
         ),
-    );
+      )
+      .finally(() => this.sends.delete(send));
+    this.sends.add(send);
   }
 
   /** The open request a card answers: the card itself, or the thread's own behind the manager's relay. */
@@ -118,20 +158,45 @@ export class AnswerImagesService {
     images: SendMessageImage[],
     handedOver: Promise<void>,
   ): Promise<void> {
-    let stopped = false;
-    const stops = this.bus
-      .allStatuses()
-      .pipe(
-        filter(
-          (event) => event.runId === runId && event.status === 'cancelled',
+    const claim = new PicturesClaim();
+    const sent = this.sendOrKeep(runId, images, handedOver, claim);
+    const withdrawn = await firstValueFrom(
+      race(
+        from(sent).pipe(map(() => false)),
+        this.quitting.pipe(
+          delay(QUIT_WITHDRAW_MS),
+          filter(() => claim.withdraw()),
+          map(() => true),
         ),
-      )
-      .subscribe(() => {
-        stopped = true;
-      });
+      ),
+    );
+    if (withdrawn) {
+      await this.keepUnsent(runId, images);
+    }
+  }
+
+  private async sendOrKeep(
+    runId: string,
+    images: SendMessageImage[],
+    handedOver: Promise<void>,
+    claim: PicturesClaim,
+  ): Promise<void> {
+    let stopped = false;
+    const stops = merge(
+      this.quitting,
+      this.bus
+        .allStatuses()
+        .pipe(
+          filter(
+            (event) => event.runId === runId && event.status === 'cancelled',
+          ),
+        ),
+    ).subscribe(() => {
+      stopped = true;
+    });
     try {
-      await handedOver;
-      await this.sendUnless(() => stopped, runId, images);
+      await firstValueFrom(race(handedOver, this.quitting));
+      await this.sendUnless(() => stopped, runId, images, claim);
     } finally {
       stops.unsubscribe();
     }
@@ -141,14 +206,16 @@ export class AnswerImagesService {
     stopped: () => boolean,
     runId: string,
     images: SendMessageImage[],
+    claim: PicturesClaim,
   ): Promise<void> {
     for (let refusals = 0; ; refusals += 1) {
       const run = await this.runDao.getById(runId, this.em.fork());
       if (run === null) {
         return;
       }
-      // The pictures would start the stopped thread again.
+      // The pictures would start the stopped thread again, or a turn the quit cuts off.
       if (stopped()) {
+        claim.take();
         await this.keepUnsent(runId, images);
         return;
       }
@@ -156,23 +223,28 @@ export class AnswerImagesService {
         if (run.teamId === null) {
           await this.chats.sendMessage(runId, '', images, {
             sparesQuestion: true,
+            beforeHandOff: () => claim.take(),
           });
         } else {
-          await this.executor.sendAnswerImages(runId, images);
+          await this.executor.sendAnswerImages(runId, images, () =>
+            claim.take(),
+          );
         }
         return;
       } catch (err) {
         const code = err instanceof ConflictException ? err.errorCode : null;
         if (code !== 'RUN_BUSY' && code !== 'RUN_AWAITS_ANSWER') {
+          claim.take();
           await this.keepUnsent(runId, images, messageOf(err));
           return;
         }
+        claim.release();
         await this.nextChance(runId, code === 'RUN_BUSY' ? refusals : null);
       }
     }
   }
 
-  /** The thread's turn ending; a busy one is also asked again on a timer, as its slot can come free without an event. */
+  /** The thread's turn ending, or Geniro quitting; a busy one is also asked again on a timer, as its slot can come free without an event. */
   private async nextChance(
     runId: string,
     busyRefusals: number | null,
@@ -194,7 +266,8 @@ export class AnswerImagesService {
         : BUSY_RECHECKS_MS[
             Math.min(busyRefusals, BUSY_RECHECKS_MS.length - 1)
           ]!;
-    await firstValueFrom(delay === null ? ended : race(ended, timer(delay)), {
+    const chance = merge(ended, this.quitting);
+    await firstValueFrom(delay === null ? chance : race(chance, timer(delay)), {
       defaultValue: null,
     });
   }
@@ -211,6 +284,36 @@ export class AnswerImagesService {
       ),
       reason,
     );
+  }
+}
+
+/**
+ * Whose the pictures are to deal with. Taken right before they reach the agent
+ * or the thread, so a quit takes back only pictures that reached neither.
+ */
+class PicturesClaim {
+  private state: 'open' | 'taken' | 'withdrawn' = 'open';
+
+  take(): void {
+    if (this.state === 'withdrawn') {
+      throw new ConflictException(SEND_WITHDRAWN, 'Geniro is quitting');
+    }
+    this.state = 'taken';
+  }
+
+  release(): void {
+    if (this.state === 'taken') {
+      this.state = 'open';
+    }
+  }
+
+  /** False when they are no longer to be taken back. */
+  withdraw(): boolean {
+    if (this.state === 'taken') {
+      return false;
+    }
+    this.state = 'withdrawn';
+    return true;
   }
 }
 

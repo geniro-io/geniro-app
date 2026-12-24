@@ -465,6 +465,26 @@ describe('ItemDao (in-memory sqlite)', () => {
     expect(await dao.userMessageByClientId('run-a', 'missing')).toBeNull();
   });
 
+  it('finds the message that sent a dropped one again, in its own run only', async () => {
+    const add = (runId: string, seq: number, resends?: string[]) =>
+      dao.create({
+        runId,
+        seq,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '', resends }),
+      });
+    await add('run-a', 0);
+    const both = await add('run-a', 1, ['d-1', 'd-2']);
+    await add('run-b', 0, ['d-3']);
+
+    expect((await dao.userMessageResending('run-a', ['d-2']))?.id).toBe(
+      both.id,
+    );
+    expect(await dao.userMessageResending('run-a', ['d-3'])).toBeNull();
+    expect(await dao.userMessageResending('run-a', ['d'])).toBeNull();
+  });
+
   it('stores the press trace as an object beside the client message id', async () => {
     const row = await dao.create({
       runId: 'run-a',

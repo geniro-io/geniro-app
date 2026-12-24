@@ -1,0 +1,61 @@
+name: Release mac retry
+
+# Temporary, while GitHub is short of Macs: a beta whose macOS job got no
+# machine stays a draft without files, so its release run is started again.
+# Every release run that ends asks about develop's newest beta, whichever run
+# that was, so a retry held back by a busy queue is taken up when it empties.
+# To remove it, delete this file, scripts/release/mac-retry.mjs with its test,
+# its paragraph in docs/development.md, and the draft check of a second attempt
+# in release.yaml (Attach artifacts to the release).
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [develop]
+
+# One at a time: of two waiting retries the second finds the first one's build
+# running and leaves it.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  actions: write # start the run again
+  checks: read # why the macOS job ended is an annotation of its check run
+  contents: read
+
+jobs:
+  retry:
+    runs-on: ubuntu-22.04
+    name: Retry the macOS build
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          # No pnpm in this job: without this, setup-node reads `packageManager`
+          # and tries to cache pnpm's store, failing on the missing executable.
+          package-manager-cache: false
+
+      - name: Decide
+        id: decide
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/mac-retry.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Give GitHub time to free a Mac
+        if: ${{ steps.decide.outputs.retry == 'true' }}
+        run: sleep 1200
+
+      # Decided again first: a run started again joins the Release queue, where
+      # it would push out a newer run that waits. A build that failed during the
+      # pause is left to the retry its own end asked for.
+      - name: Start the release run again
+        if: ${{ steps.decide.outputs.retry == 'true' }}
+        env:
+          BUILD: ${{ steps.decide.outputs.build }}
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/mac-retry.mjs --rerun "$BUILD"

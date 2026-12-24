@@ -44,7 +44,7 @@ const SCRATCHPAD_NOTE =
 
 const EDITS_INSTRUCTIONS = `\`fs.edit\` and \`fs.write\` change and create files in the same folders, each held to this chat's approval mode, your CLI's own permission rules and its hooks, as your own edit tools are: a refused one throws, one that needs the user waits on their card. \`fs.edit\` replaces text that occurs exactly once (or every occurrence with \`{all: true}\`), as your own edit tool does. Each file is written whole or not at all; a script that throws midway keeps the changes it already made, and \`execute\`'s answer lists them under \`effects\`.`;
 
-const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws; ${SCRATCHPAD_NOTE} \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. Reads never wait for the user's approval. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
+const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws; ${SCRATCHPAD_NOTE} \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. \`fs.read\` is held to your CLI's own read rules and hooks, as your own read tool is: a refused one throws, one they ask about waits on the user's card; no other read waits, unless an ask rule names its path. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
 
 type Options = Record<string, unknown>;
 
@@ -302,7 +302,7 @@ export class FilesCapability implements ScriptCapability {
       signature:
         'fs.read(path: string, options?: {offset?: number; limit?: number}): Promise<{path: string; content: string; startLine: number; endLine: number; totalLines: number; truncated: boolean}>',
       summary: `a text file's lines: \`offset\` is the first line (1-based), \`limit\` how many (${READ_DEFAULT_LINES} when not given); \`truncated\` says lines follow.`,
-      description: `Resolves with the lines asked for, joined by newlines, and the real path read. A file of any size is read a window at a time; only the lines handed back count against the script's budget. Throws for a folder (fs.list reads one) or a file that is not text.`,
+      description: `Resolves with the lines asked for, joined by newlines, and the real path read. A file of any size is read a window at a time; only the lines handed back count against the script's budget. Throws for a folder (fs.list reads one) or a file that is not text, and when the read is refused — by your CLI's rules or hooks, or the user.`,
       prepare: (args, folder): PreparedScriptCall => {
         const path = pathArg('read', args[0]);
         const options = optionsArg('read', args[1], ['offset', 'limit']);
@@ -318,6 +318,7 @@ export class FilesCapability implements ScriptCapability {
           'limit',
           Number.MAX_SAFE_INTEGER,
         );
+        let landed: string | null = null;
         return {
           row: {
             name: 'Read',
@@ -328,8 +329,21 @@ export class FilesCapability implements ScriptCapability {
             },
           },
           action: { class: 'read', path: askedPath(path, folder) },
+          land: async (scope) => {
+            landed = await readablePath(path, await fileRoots(path, scope));
+            return {
+              class: 'read',
+              path: askedPath(path, folder),
+              file: { real: landed, folder },
+            };
+          },
           run: async (scope) => {
             const real = await readablePath(path, await fileRoots(path, scope));
+            if (real !== landed) {
+              throw new ScriptCapabilityError(
+                `${path} leads somewhere else than when the read was decided`,
+              );
+            }
             if ((await scope.readDenied())(real)) {
               throw new ScriptCapabilityError(
                 `${path} is denied by your CLI's permission rules`,

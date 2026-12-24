@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation(
     (element) =>
       ({
-        height: `${(element as HTMLElement).dataset.height ?? 0}px`,
+        height: `${Number((element as HTMLElement).dataset.height ?? 0).toPrecision(6)}px`,
       }) as CSSStyleDeclaration,
   );
 });

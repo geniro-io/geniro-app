@@ -84,11 +84,15 @@ export function skipOffscreenRows(
           // A skipped row that holds rows would take their heights with it.
           row.querySelector(`${TRANSCRIPT_ROW}, ${LIVE_CONTENT}`) === null,
       )
-      // The row's own height: its box on screen is scaled while a canvas is
-      // pinched, and a rounded one drifts the thread by every row's rounding.
-      .map(({ row }) => ({ row, height: getComputedStyle(row).height }));
+      .map(({ row, height }) => {
+        // The box is exact, but scaled while the canvas is pinched; the
+        // computed height never is, and is rounded: over a thread that drifts.
+        const exact = height / cssZoomOf(row);
+        const own = Number.parseFloat(getComputedStyle(row).height);
+        return { row, height: Math.abs(exact - own) < 0.1 ? exact : own };
+      });
     for (const { row, height } of leaving) {
-      row.style.height = height;
+      row.style.height = `${height}px`;
       row.style.flexShrink = '0';
       row.style.contentVisibility = 'auto';
       drawn.delete(row);

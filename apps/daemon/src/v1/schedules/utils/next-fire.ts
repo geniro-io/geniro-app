@@ -38,6 +38,52 @@ export function nextFireAfter(
   return null;
 }
 
+/**
+ * The instant a fire computed in `zone` came due, once the Mac moved to
+ * another time zone; null while it is still ahead. A wall-clock fire moves
+ * with the clock, so one whose time the new zone has not reached yet runs then
+ * and one it has passed is due. Every N hours counts elapsed time instead.
+ */
+export function dueAfterZoneChange(
+  repeat: ScheduleRepeatLike,
+  due: Date,
+  zone: string,
+  now: Date,
+): Date | null {
+  if (repeat.kind === 'hourly') {
+    return due <= now ? due : null;
+  }
+  const moved = new Date(wallToInstant(wallIn(zone, due)));
+  if (moved > now) {
+    return null;
+  }
+  return due <= now && due > moved ? due : moved;
+}
+
+/** An instant's wall time in a named zone, written as UTC milliseconds. */
+function wallIn(zone: string, at: Date): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, Number(part.value)]),
+  );
+  return Date.UTC(
+    parts.year!,
+    parts.month! - 1,
+    parts.day!,
+    parts.hour!,
+    parts.minute!,
+  );
+}
+
 export function missedFiresBetween(
   repeat: ScheduleRepeatLike,
   from: Date,

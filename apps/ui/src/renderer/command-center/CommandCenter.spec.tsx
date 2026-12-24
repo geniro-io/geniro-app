@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useContext } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { rowMenuLabels } from '../__tests__/row-menu';
+import { ThreadBoardContext } from '../chats/thread-done-context';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
@@ -115,8 +116,15 @@ vi.mock('./manager-dock', () => ({
     workingThreads: readonly WorkingThread[];
   }) => {
     probes.dock = props;
+    const board = useContext(ThreadBoardContext);
     return (
       <div data-slot="stub-manager-dock">
+        <button
+          type="button"
+          data-slot="stub-chat-retry"
+          onClick={() => void board?.retry?.('run-f')}>
+          Retry in chat
+        </button>
         <button
           type="button"
           data-slot="stub-open-chat"
@@ -252,6 +260,7 @@ function managerNoticesOf(unresolved: number) {
     doneDismissedFinish: new Map(),
     doneDismissedAt: new Map(),
     unresolved,
+    reload: vi.fn(),
     dismiss: vi.fn(),
     dismissDone: vi.fn(),
   };
@@ -835,6 +844,54 @@ describe('CommandCenter — the Inbox gallery', () => {
 
     expect(retryChat).toHaveBeenCalledTimes(2);
     expect(gallery()!.textContent).not.toContain('the chat is busy');
+  });
+
+  it("says why a failed thread's Retry in the manager chat was refused, and leaves the Inbox alone", async () => {
+    const failed = cardOf('run-f', 'p1') as { run: { status: string } };
+    failed.run.status = 'failed';
+    fakes.board = boardOf([failed]);
+    fakes.requests = { requests: [], error: null, answer: vi.fn() };
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: vi.fn(() => Promise.reject(new Error('the chat is busy'))),
+      },
+    };
+    await renderPage();
+
+    clickOn(container.querySelector('[data-slot="stub-chat-retry"]')!);
+    await settle();
+
+    expect(
+      document.body.querySelector('[data-slot="action-notice"]')?.textContent,
+    ).toContain('the chat is busy');
+    clickOn(needsToggle());
+    expect(gallery()!.textContent).not.toContain('the chat is busy');
+  });
+
+  it('shows decisions that could not be read as a failure with Retry, not as an empty Inbox', async () => {
+    const notices = { ...managerNoticesOf(0), notices: null };
+    fakes.managerNotices = notices;
+    fakes.noticeStore = { notices: null };
+    fakes.board = boardOf([cardOf('run-d', 'p1', 'done')]);
+    fakes.requests = {
+      requests: [],
+      loaded: true,
+      error: null,
+      answer: vi.fn(),
+      retry: vi.fn(),
+    };
+    await renderPage();
+
+    clickOn(needsToggle());
+
+    expect(gallery()!.textContent).not.toContain('All caught up');
+    clickOn(
+      gallery()!.querySelector<HTMLElement>(
+        '[data-slot="load-failed"] button',
+      )!,
+    );
+    expect(notices.reload).toHaveBeenCalledTimes(1);
   });
 
   it('opens the gallery from the header button, with no sidebar list', async () => {

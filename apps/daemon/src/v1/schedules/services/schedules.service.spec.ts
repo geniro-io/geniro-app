@@ -199,6 +199,69 @@ describe('SchedulesService (in-memory sqlite)', () => {
       expect(wire.nextFireAt).toBe(new Date(2030, 0, 17, 14).toISOString());
     });
 
+    describe('of a one-off', () => {
+      const once = (date: string, time = '09:00'): ScheduleRepeat => ({
+        kind: 'once',
+        time,
+        date,
+        weekday: null,
+        everyHours: null,
+      });
+      const switchedOff = async (ran: boolean, date: string) => {
+        const row = await db.seedSchedule(projectId, {
+          repeatKind: 'once',
+          repeatDate: date,
+          enabled: false,
+          nextFireAt: null,
+        });
+        if (ran) {
+          await db.seedFire(row.id);
+        }
+        return row.id;
+      };
+
+      it('runs a finished one again once it is moved to a time ahead', async () => {
+        const id = await switchedOff(true, '2030-01-15');
+        const change = { repeat: once('2030-01-16') };
+
+        const preview = await h.schedules.previewUpdate(id, change);
+        const wire = await h.schedules.update(id, change);
+
+        expect(preview.after.enabled).toBe(true);
+        expect(wire).toMatchObject({
+          enabled: true,
+          nextFireAt: new Date(2030, 0, 16, 9).toISOString(),
+        });
+        vi.setSystemTime(new Date(2030, 0, 16, 9, 1));
+        expect((await h.fires.claimDue()).fires).toHaveLength(1);
+      });
+
+      it('saves a new name of a finished one and leaves it finished', async () => {
+        const id = await switchedOff(true, '2030-01-15');
+
+        const wire = await h.schedules.update(id, {
+          name: 'Renamed',
+          repeat: once('2030-01-15'),
+        });
+
+        expect(wire).toMatchObject({
+          name: 'Renamed',
+          enabled: false,
+          nextFireAt: null,
+        });
+      });
+
+      it('leaves one paused before it ever ran paused when its time moves', async () => {
+        const id = await switchedOff(false, '2030-01-16');
+
+        const wire = await h.schedules.update(id, {
+          repeat: once('2030-01-17'),
+        });
+
+        expect(wire).toMatchObject({ enabled: false, nextFireAt: null });
+      });
+    });
+
     it('drops the next fire when switched off', async () => {
       const row = await db.seedSchedule(projectId, {
         nextFireAt: new Date(2030, 0, 16, 9),

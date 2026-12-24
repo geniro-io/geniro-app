@@ -1499,6 +1499,7 @@ export function App(): React.JSX.Element {
                         }}
                         onStop={(alertId) => void resourceAlerts.stop(alertId)}
                         onDismiss={resourceAlerts.dismiss}
+                        onDismissError={resourceAlerts.dismissError}
                         onOpenStorage={
                           remote
                             ? undefined

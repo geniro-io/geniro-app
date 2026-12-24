@@ -8228,6 +8228,12 @@ export interface ForgetMemoryBatchDto {
      * @memberof ForgetMemoryBatchDto
      */
     ids: Array<string>;
+    /**
+     * Forget an entry the user keeps too: set when the user pressed Forget on that very entry. Otherwise a kept entry is skipped.
+     * @type {boolean}
+     * @memberof ForgetMemoryBatchDto
+     */
+    includeKept?: boolean;
 }
 /**
  * 
@@ -13283,6 +13289,12 @@ export interface McpServerAddRequestDtoEnvValue {
      * @memberof McpServerAddRequestDtoEnvValue
      */
     secret: boolean;
+    /**
+     * The name a kept secret is stored under, when the edit renames it
+     * @type {string}
+     * @memberof McpServerAddRequestDtoEnvValue
+     */
+    storedAs?: string;
 }
 /**
  * 

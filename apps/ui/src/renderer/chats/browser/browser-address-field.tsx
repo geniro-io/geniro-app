@@ -15,20 +15,26 @@ function displayAddress(address: string): string {
  * empty tab shows the search glass. `trailing` sits inside the bar, after the address.
  */
 export function BrowserAddressField({
+  tabId,
   address,
   loading,
   onSubmit,
   trailing,
   className,
 }: {
+  /** The tab on show; null before the first one. */
+  tabId: string | null;
   address: string;
   loading: boolean;
-  /** What the user typed: an address, or words to search. */
-  onSubmit: (input: string) => void;
+  /** What the user typed, an address or words to search, and the tab they typed it over. */
+  onSubmit: (input: string, tabId: string | null) => void;
   trailing?: ReactNode;
   className?: string;
 }): React.JSX.Element {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{
+    text: string;
+    tabId: string | null;
+  } | null>(null);
   const secure = address.startsWith('https://');
   const Icon = address === '' ? Search : secure ? Lock : Globe;
 
@@ -40,10 +46,10 @@ export function BrowserAddressField({
       )}
       onSubmit={(event) => {
         event.preventDefault();
-        const input = (draft ?? address).trim();
+        const input = (draft?.text ?? address).trim();
         setDraft(null);
         if (input !== '') {
-          onSubmit(input);
+          onSubmit(input, draft === null ? tabId : draft.tabId);
         }
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
@@ -61,11 +67,17 @@ export function BrowserAddressField({
         aria-label="Address"
         className="h-[26px] min-w-0 flex-1 rounded-none border-0 bg-transparent px-[8px] text-[12px] text-muted-foreground shadow-none focus:text-foreground"
         placeholder="Search or enter an address"
-        value={draft ?? displayAddress(address)}
+        value={draft?.text ?? displayAddress(address)}
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          const text = event.target.value;
+          setDraft((typed) => ({
+            text,
+            tabId: typed === null ? tabId : typed.tabId,
+          }));
+        }}
         onFocus={(event) => event.target.select()}
         onBlur={() => setDraft(null)}
       />

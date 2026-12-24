@@ -143,6 +143,7 @@ export function ReviewActions({
         confirmLabel="Reject"
         busyLabel="Rejecting…"
         confirmVariant="destructive"
+        subject={revision.id}
         onConfirm={onReject}>
         Reject
       </ConfirmActionButton>
@@ -163,6 +164,7 @@ export function ReviewActions({
           confirmLabel={approve.label}
           busyLabel="Approving…"
           confirmVariant="default"
+          subject={revision.id}
           onConfirm={onApprove}>
           {approve.label}
         </ConfirmActionButton>

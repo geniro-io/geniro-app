@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { defineSettings, searchSettings } from './settings-catalog';
 
 const general = defineSettings('general', {
@@ -42,6 +43,18 @@ describe('searchSettings', () => {
   it('drops desktop-only entries from a paired device and keeps them on the Mac', () => {
     expect(idsOf('chats')).toContain('general.archivedChats');
     expect(idsOf('chats', true)).not.toContain('general.archivedChats');
+  });
+});
+
+describe('searchSettings over the app’s own settings', () => {
+  it('offers a paired device no Sharing row, which its Sharing page does not draw', () => {
+    const sharing = (remote: boolean): string[] =>
+      searchSettings(SETTINGS_CATALOG, 'share', remote)
+        .filter((entry) => entry.section === 'sharing')
+        .map((entry) => entry.id);
+
+    expect(sharing(false)).toContain('sharing.defaultPlace');
+    expect(sharing(true)).toEqual([]);
   });
 });
 

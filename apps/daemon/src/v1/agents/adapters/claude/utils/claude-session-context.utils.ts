@@ -17,24 +17,22 @@ import {
 } from '../claude.const';
 import { claudeProjectDirName } from './claude-sessions.utils';
 
-/** A user message's content block carrying the session context beside the prompt. */
-export interface ClaudeHostContextDocument {
+/** A user message's content block carrying text beside the prompt. */
+export interface ClaudeTextDocument {
   type: 'document';
   source: { type: 'text'; media_type: 'text/plain'; data: string };
 }
 
-/** The session context as its document block; {@link heldSessionContext} reads it back. */
-export function hostContextDocument(
-  context: string,
-): ClaudeHostContextDocument {
+export function textDocument(data: string): ClaudeTextDocument {
   return {
     type: 'document',
-    source: {
-      type: 'text',
-      media_type: 'text/plain',
-      data: wrapHostContext('', context),
-    },
+    source: { type: 'text', media_type: 'text/plain', data },
   };
+}
+
+/** The session context as its document block; {@link heldSessionContext} reads it back. */
+export function hostContextDocument(context: string): ClaudeTextDocument {
+  return textDocument(wrapHostContext('', context));
 }
 
 /**

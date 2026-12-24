@@ -4,11 +4,28 @@ import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 import { LiveTextarea } from '../components/live-text-fields';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
+import {
+  type ComposerDictation,
+  useComposerDictation,
+} from '../dictation/composer-dictation';
+import {
+  DictationAlert,
+  DictationAnnouncer,
+  DictationAtEndNote,
+  DictationButton,
+  DictationInsertButton,
+  DictationRow,
+} from '../dictation/dictation-controls';
 import { AttachFilesButton } from './attach-files-button';
 import { AttachmentStrip } from './attachment-strip';
 import { COMPOSER_TEXTAREA_GROWTH } from './composer-card';
-import type { ComposerText } from './composer-text';
+import {
+  type ComposerText,
+  createComposerText,
+  useComposerTextFact,
+} from './composer-text';
 import { insertPastedFilePaths } from './paste-file-paths';
+import { SendHeldContext } from './send-button';
 import type { StagedAttachment } from './use-attachments';
 
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
@@ -56,6 +73,12 @@ export const FIELD_CLASS: Record<ComposerLook, string> = {
   line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px] max-sm:order-first max-sm:basis-full max-sm:px-[6px]',
 };
 
+/** While a one-line card is dictated into, its empty field gives the row its place and keeps the focus. */
+const LINE_FIELD_YIELDS_CLASS =
+  'sm:placeholder-shown:order-first sm:placeholder-shown:-mr-[5px] sm:placeholder-shown:h-[24px] sm:placeholder-shown:w-px sm:placeholder-shown:flex-none sm:placeholder-shown:overflow-hidden sm:placeholder-shown:opacity-0';
+
+const NO_TEXT = createComposerText('');
+
 const isFileDrag = (event: React.DragEvent): boolean =>
   [...event.dataTransfer.types].includes('Files');
 
@@ -67,6 +90,8 @@ export function MessageComposer({
   text,
   textareaProps,
   actions,
+  stop,
+  dictation: dictated,
   notice,
   shelf,
   alert,
@@ -82,6 +107,10 @@ export function MessageComposer({
   text?: ComposerText;
   textareaProps: TextareaProps;
   actions: ReactNode;
+  /** The agent's Stop, which stays while the rest of the row gives way to a recording. */
+  stop?: ReactNode;
+  /** Where dictated words go; left out, the field has no microphone. */
+  dictation?: ComposerDictation;
   notice?: ReactNode;
   /** The chips over the field (pull requests, goals, the queue line), under any staged pictures. */
   shelf?: ReactNode;
@@ -95,12 +124,21 @@ export function MessageComposer({
 }): React.JSX.Element {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+  const storeEmpty = useComposerTextFact(text ?? NO_TEXT, (now) => now === '');
+  const voice = useComposerDictation(
+    dictated,
+    root,
+    text === undefined ? textareaProps.value === '' : storeEmpty,
+  );
+  const phase = voice?.phase ?? null;
   const fieldProps: TextareaProps = {
     ...textareaProps,
     className: cn(
       COMPOSER_TEXTAREA_GROWTH,
       FIELD_RESET_CLASS,
       FIELD_CLASS[look],
+      look === 'line' && phase !== null && LINE_FIELD_YIELDS_CLASS,
       textareaProps.className,
     ),
   };
@@ -136,8 +174,37 @@ export function MessageComposer({
       {children}
     </>
   );
+  const presses = (
+    <>
+      {voice === null ? null : (
+        <DictationAnnouncer phase={phase} textAtEnd={voice.textAtEnd} />
+      )}
+      {phase === null ? (
+        <>
+          {voice === null ? null : (
+            <DictationButton
+              view={voice}
+              disabled={textareaProps.disabled === true}
+            />
+          )}
+          <SendHeldContext value={voice?.landed === true}>
+            <span data-slot="composer-actions" className="contents">
+              {actions}
+            </span>
+          </SendHeldContext>
+        </>
+      ) : (
+        <DictationInsertButton
+          phase={phase}
+          className={cn(look === 'dock' && 'size-[34px] rounded-[17px]')}
+        />
+      )}
+      {stop}
+    </>
+  );
   return (
     <div
+      ref={root}
       data-slot="composer-drop"
       onDragEnter={(event) => {
         if (droppable && isFileDrag(event)) {
@@ -197,6 +264,11 @@ export function MessageComposer({
           {alert}
         </div>
       )}
+      {voice === null || voice.notice === null ? null : (
+        <div data-slot="composer-dictation-alert" className="pb-[8px]">
+          <DictationAlert view={voice} />
+        </div>
+      )}
       <div
         data-slot="composer-card"
         data-look={look}
@@ -214,14 +286,28 @@ export function MessageComposer({
                 {queued}
               </div>
             )}
-            {attach}
+            <span className={cn('contents', phase !== null && 'hidden')}>
+              {attach}
+            </span>
             {field}
-            <div className="flex min-w-0 shrink-0 items-center gap-[2px] max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:[&>*]:min-w-0">
+            {voice?.textAtEnd ? (
+              <DictationAtEndNote className="basis-full px-[6px]" />
+            ) : null}
+            {phase === null ? null : <DictationRow phase={phase} />}
+            <div
+              className={cn(
+                'flex min-w-0 shrink-0 items-center gap-[2px] max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:[&>*]:min-w-0',
+                phase !== null && 'hidden',
+              )}>
               {fastActions}
               {children}
             </div>
-            <span className="ml-auto flex shrink-0 items-center gap-[12px]">
-              {actions}
+            <span
+              className={cn(
+                'ml-auto flex shrink-0 items-center gap-[12px]',
+                voice !== null && 'min-h-[30px]',
+              )}>
+              {presses}
             </span>
           </>
         ) : (
@@ -240,12 +326,26 @@ export function MessageComposer({
             />
             {field}
             {notice}
+            {voice?.textAtEnd ? (
+              <DictationAtEndNote className="mt-[4px]" />
+            ) : null}
             <div className="mt-[4px] flex items-center gap-[2px] max-sm:mt-[5px]">
-              <div className="-ml-[8px] flex min-w-0 flex-1 items-center gap-[2px] [&>*]:min-w-0">
+              {phase === null ? null : (
+                <DictationRow phase={phase} className="-ml-[8px]" />
+              )}
+              <div
+                className={cn(
+                  '-ml-[8px] flex min-w-0 flex-1 items-center gap-[2px] [&>*]:min-w-0',
+                  phase !== null && 'hidden',
+                )}>
                 {bar}
               </div>
-              <span className="flex shrink-0 items-center gap-[12px]">
-                {actions}
+              <span
+                className={cn(
+                  'flex shrink-0 items-center gap-[12px]',
+                  voice !== null && 'min-h-[30px]',
+                )}>
+                {presses}
               </span>
             </div>
           </>

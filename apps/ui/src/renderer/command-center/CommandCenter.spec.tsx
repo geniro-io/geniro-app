@@ -1512,6 +1512,31 @@ function answerPopover(): HTMLElement | null {
   return container.querySelector<HTMLElement>('[data-slot="answer-popover"]');
 }
 
+describe('CommandCenter — a thread’s question on the graph', () => {
+  it('is what the thread says while it is open, and no longer once an answer to it was refused as closed', async () => {
+    const asked = openRequestOf('run-a', 'item-7', 'How should it retry?');
+    const lineOfThread = (): string | null | undefined =>
+      probes.graph!.threads.find((thread) => thread.id === 'run-a')?.view
+        .lastMessage;
+    fakes.requests = { requests: [asked], error: null, answer: vi.fn() };
+    await renderPage();
+    expect(lineOfThread()).toBe('Asks: How should it retry?');
+
+    fakes.requests = {
+      requests: [
+        {
+          ...(asked as object),
+          refusal: { reason: 'Not sent', closed: true, forget: vi.fn() },
+        },
+      ],
+      error: null,
+      answer: vi.fn(),
+    };
+    await renderPage();
+    expect(lineOfThread()).not.toBe('Asks: How should it retry?');
+  });
+});
+
 describe('CommandCenter — answering a timeline question', () => {
   it('answers a question from the timeline in a popover, titled with its thread', async () => {
     fakes.requests = {

@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { PageHeader } from './page-header';
+import { SaveState } from './save-state';
+import { PHONE_TOUCH_SUBLINE_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -88,6 +90,37 @@ describe('PageHeader', () => {
         'ATLSaved',
       );
       expect(title.parentElement!.className.split(' ')).toContain('h-[22px]');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a phone detail page’s Retry on its line, with nothing round it that clips the button', () => {
+    stubPhone();
+    try {
+      const host = mount({
+        title: 'Fork crew',
+        parents: ['Teams'],
+        onBack: () => {},
+        phoneSub: '',
+        saveState: <SaveState state="error" />,
+      });
+      const retry = [...host.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Retry',
+      )!;
+
+      expect(retry.closest('.row-start-2')!.className.split(' ')).toEqual(
+        expect.arrayContaining(PHONE_TOUCH_SUBLINE_CLASS.split(' ')),
+      );
+      for (
+        let parent = retry.parentElement!;
+        parent.tagName !== 'HEADER' && parent.tagName !== 'DIV';
+        parent = parent.parentElement!
+      ) {
+        expect(parent.className).not.toMatch(
+          /(^| )(truncate|overflow-hidden)( |$)/,
+        );
+      }
     } finally {
       vi.unstubAllGlobals();
     }

@@ -20,6 +20,7 @@ export * from './PluginsApi';
 export * from './ProjectsApi';
 export * from './SchedulesApi';
 export * from './SharesApi';
+export * from './SpeechApi';
 export * from './StatsApi';
 export * from './StorageApi';
 export * from './SystemAnalysesApi';

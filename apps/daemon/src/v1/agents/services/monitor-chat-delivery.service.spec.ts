@@ -275,7 +275,7 @@ describe('MonitorChatDelivery', () => {
   it('tells the agent a monitor that printed has not ended, and names its others', async () => {
     const chat = fakeChat();
     chat.setHold('wait');
-    delivery(chat);
+    const { service } = delivery(chat);
     registry.start({
       owner,
       command: `echo SEED_EXIT=0; ${FOREVER}`,
@@ -288,9 +288,7 @@ describe('MonitorChatDelivery', () => {
       description: 'quiet one',
       timeoutMs: 60_000,
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 500);
-    });
+    await until(() => service.owesOutput(owner.runId));
     chat.setHold(null);
     chat.settle();
     await until(() => chat.sendMessage.mock.calls.length === 1);
@@ -320,16 +318,15 @@ describe('MonitorChatDelivery', () => {
   it("sends nothing more once the agent's own stop or the thread's Stop ended the monitor", async () => {
     const chat = fakeChat();
     chat.setHold('wait');
-    delivery(chat);
+    const { service } = delivery(chat);
     registry.start({
       owner,
       command: `echo early; ${FOREVER}`,
       description: 'loop',
       timeoutMs: 60_000,
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 500);
-    });
+    // A Stop before the output arrived would leave nothing to hold back.
+    await until(() => service.owesOutput(owner.runId));
     registry.stopRun(owner.runId, 'thread-stop');
     await registry.settled(owner.runId, 5000);
 

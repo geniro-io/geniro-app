@@ -24,6 +24,7 @@ import {
   type PanelSection,
 } from './composer-panel';
 import { targetAgentKind } from './composer-values';
+import { effortWords } from './effort-words';
 import { LOADING_MODELS_TEXT } from './model-options';
 import {
   modelSettingsPick,
@@ -256,7 +257,7 @@ export function WhoChip({
     settings.efforts.length === 0 ||
     effortRefused
       ? null
-      : optionLabel(settings.efforts, settings.effort);
+      : effortWords(optionLabel(settings.efforts, settings.effort));
   const whoText =
     who ??
     teamName ??

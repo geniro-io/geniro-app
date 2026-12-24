@@ -559,6 +559,13 @@ describe('ProjectTeamOverrides — comparing with the team', () => {
       }
     ).saveTeamOverlayDto.overlay;
 
+  it('writes the effort every Claude member takes with a capital letter', async () => {
+    await openCompare({ allMembers: { claude: { effort: 'high' } } });
+
+    expect(rows()[0]!.textContent).toContain('members');
+    expect(rows()[0]!.textContent).toContain('High');
+  });
+
   it('draws each member once, whatever backups they have', async () => {
     await openCompare();
     expect(

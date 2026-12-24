@@ -72,6 +72,30 @@ describe('a run-scoped claude session', () => {
     expect(child.kills).toBe(0);
   });
 
+  it('names the plugins its process loaded, as the latest init listed them', async () => {
+    const { spawn, child } = fakeSpawn();
+    const session = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+    }).startSession(CHAT, { runScoped: true });
+    const init = (plugins?: unknown[]): void =>
+      child.stdout.emitData(
+        `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins })}\n`,
+      );
+    session.startTurn(CHAT, () => {});
+    expect(session.loadedHooks).toBeNull();
+
+    init([{ name: 'guard', source: 'guard@market', path: '/p/guard' }]);
+    expect(session.loadedHooks?.plugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
+    ]);
+
+    init();
+    expect(session.loadedHooks?.plugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
+    ]);
+  });
+
   it('refuses a turn whose argv would differ, so the caller spawns afresh', async () => {
     // A model, folder or plugin directory change is baked into argv at spawn.
     // Serving it on the running process would silently run the turn under the
@@ -856,6 +880,23 @@ describe("a claude session's scratchpad", () => {
     const resumed = started({ resumeSessionId: 'moved-on' });
     resumed.init('moved-on', padOf('moved-on'));
     expect(resumed.session.scratchpad).toBe(padOf('moved-on'));
+  });
+
+  it('leaves the plugins its process loaded named when the scratchpad is not taken', () => {
+    const { child, session } = started();
+    child.stdout.emitData(
+      `${JSON.stringify({
+        type: 'system',
+        subtype: 'init',
+        session_id: 'moved-on',
+        scratchpad_path: padOf('moved-on'),
+        plugins: [{ name: 'guard', source: 'guard@market', path: '/p/guard' }],
+      })}\n`,
+    );
+    expect(session.scratchpad ?? null).toBeNull();
+    expect(session.loadedHooks?.plugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
+    ]);
   });
 
   it('is none for a fork, which answers under an id of its own', () => {

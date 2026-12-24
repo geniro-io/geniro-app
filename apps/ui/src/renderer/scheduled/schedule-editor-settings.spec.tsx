@@ -358,7 +358,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(valueRow('Opus 5.5'));
     await settle();
     press(settingRow('Effort'));
-    press(valueRow('high'));
+    press(valueRow('High'));
     press(saveButton());
     await settle();
 
@@ -400,7 +400,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(valueRow('Opus 5.5'));
     await settle();
     press(settingRow('Effort'));
-    press(valueRow('high'));
+    press(valueRow('High'));
 
     pick('Agent or team for this schedule', 'cursor-agent');
     press(saveButton());

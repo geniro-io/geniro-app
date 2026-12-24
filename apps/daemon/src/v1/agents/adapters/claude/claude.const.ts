@@ -545,8 +545,15 @@ export const CLAUDE_PLUGIN_HOOKS_FILE = 'hooks/hooks.json';
 
 export const CLAUDE_PLUGIN_ROOT_ENV = 'CLAUDE_PLUGIN_ROOT';
 
-/** The timeout of a hook that names none, in seconds. */
-export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 60;
+/**
+ * The timeout of a hook that names none, in seconds. MEASURED on 2.1.354
+ * (2026-12-24, PreToolUse before Bash): claude stops the hook at 600 s and lets
+ * the call through, where a script's call is refused (`runScriptHooks`).
+ */
+export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 600;
+
+/** Ends the `source` of a plugin built into the CLI, which has no install folder. */
+export const CLAUDE_BUILTIN_PLUGIN_SUFFIX = '@builtin';
 
 export const CLAUDE_ENABLED_PLUGINS_KEY = 'enabledPlugins';
 

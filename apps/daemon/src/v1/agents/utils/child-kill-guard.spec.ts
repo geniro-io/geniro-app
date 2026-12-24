@@ -33,6 +33,7 @@ import {
   withChildKillGuard,
   writeKillGuard,
 } from './child-kill-guard';
+import { commandShellLine } from './command-shell';
 
 // Every kill these specs let through lands in a recorder: the guard is
 // generated with it in place of both the builtin and /bin/kill, each shell
@@ -122,12 +123,20 @@ function toolPath(name: string): string {
   return found;
 }
 
+/** zsh as `sh.run` and a monitor start it. */
+const COMMAND_ZSH = 'zsh for an agent command';
 const SAFE_PREAMBLE = {
   zsh: 'disable kill 2>/dev/null; ',
+  [COMMAND_ZSH]: 'disable kill 2>/dev/null; ',
   bash: 'enable -n kill; ',
 } as const;
 type Shell = keyof typeof SAFE_PREAMBLE;
-const SHELL_BINARY: Record<Shell, string> = { zsh: ZSH, bash: BASH };
+const SHELL_BINARY: Record<Shell, string> = {
+  zsh: ZSH,
+  [COMMAND_ZSH]: ZSH,
+  bash: BASH,
+};
+const GUARDED_SHELLS = ['zsh', COMMAND_ZSH, 'bash'] as const;
 
 let uninstall: () => void = () => undefined;
 
@@ -173,11 +182,12 @@ function run(
   line: string,
   options: { env?: NodeJS.ProcessEnv; flags?: string[]; safe?: boolean } = {},
 ): { status: number | null; stdout: string; stderr: string } {
+  const whole = (options.safe === false ? '' : SAFE_PREAMBLE[shell]) + line;
   const result = spawnSync(
     SHELL_BINARY[shell],
     [
       ...(options.flags ?? ['-c']),
-      (options.safe === false ? '' : SAFE_PREAMBLE[shell]) + line,
+      shell === COMMAND_ZSH ? commandShellLine(whole, ZSH) : whole,
     ],
     {
       env: options.env ?? guardedEnv(),
@@ -202,14 +212,14 @@ function recordedCalls(): string[] {
 const targets = (count: number): string =>
   Array.from({ length: count }, (_, i) => String(20000 + i)).join(' ');
 
-describe.each(['zsh', 'bash'] as const)('kill guard in %s -c', (shell) => {
+describe.each(GUARDED_SHELLS)('kill guard in %s -c', (shell) => {
   beforeAll(() => {
     const line =
-      shell === 'zsh' ? 'whence -ap kill; whence -w kill' : 'type -a kill';
+      shell === 'bash' ? 'type -a kill' : 'whence -ap kill; whence -w kill';
     const reach = run(shell, line);
     expect(reach.status).toBe(0);
     const lines = reach.stdout.trim().split('\n');
-    if (shell === 'zsh') {
+    if (shell !== 'bash') {
       expect(lines).toEqual([join(guardDir, 'bin', 'kill'), 'kill: function']);
     } else {
       expect(lines[0]).toBe('kill is a function');
@@ -307,7 +317,20 @@ describe.each(['zsh', 'bash'] as const)('kill guard in %s -c', (shell) => {
   );
 });
 
-describe.each(['zsh', 'bash'] as const)(
+it.each([COMMAND_ZSH, 'bash'] as const)(
+  'refuses PID 1 among the words a variable is split into, in %s',
+  (shell) => {
+    const result = run(shell, 'a="-9 23456 1"; kill $a');
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      'geniro: refused kill: target 1 is launchd',
+    );
+    expect(recordedCalls()).toEqual([]);
+  },
+);
+
+describe.each(GUARDED_SHELLS)(
   'kill guard on macOS system processes in %s -c',
   (shell) => {
     it.each([

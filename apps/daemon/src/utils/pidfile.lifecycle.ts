@@ -9,6 +9,7 @@ import { AgentSessionRegistry } from '../v1/agents/services/agent-session.regist
 import { ProcessRegistry } from '../v1/agents/services/process-registry';
 import { EmbeddingProcessService } from '../v1/embeddings/services/embedding-process.service';
 import { McpServerProcesses } from '../v1/mcp-registry/services/mcp-server-processes.service';
+import { SpeechProcessService } from '../v1/speech/services/speech-process.service';
 import { removePidfile } from './pidfile';
 
 /**
@@ -31,6 +32,7 @@ export class PidfileLifecycle implements OnApplicationShutdown {
     private readonly sessions: AgentSessionRegistry,
     @Optional() private readonly embeddings?: EmbeddingProcessService,
     @Optional() private readonly mcpServers?: McpServerProcesses,
+    @Optional() private readonly speech?: SpeechProcessService,
   ) {}
 
   async onApplicationShutdown(): Promise<void> {
@@ -41,6 +43,7 @@ export class PidfileLifecycle implements OnApplicationShutdown {
     const ended = this.sessions.closeAll();
     this.embeddings?.closeAll();
     this.mcpServers?.closeAll();
+    this.speech?.closeAll();
     await Promise.all([drained, ended]);
     removePidfile(environment.pidfilePath);
   }

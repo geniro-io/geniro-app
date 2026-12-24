@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS,
   BROWSER_REQUEST_TIMEOUT_MS,
   type BrowserRequest,
 } from '../browser.types';
 import {
   BROWSER_CANCELLED_REASON,
   BROWSER_NO_WINDOW_REASON,
+  BROWSER_STOPPED_REASON,
   BROWSER_TIMEOUT_REASON,
   BROWSER_WINDOW_DISCONNECTED_REASON,
   BrowserBridgeService,
@@ -140,6 +142,129 @@ describe('BrowserBridgeService', () => {
       status: 'failed',
       reason: BROWSER_TIMEOUT_REASON,
       failure: 'timeout',
+    });
+  });
+
+  it('waits past 20 s for an artifact preview, which may draw its page twice, and hands on what it waited for', async () => {
+    const { bridge, lastId } = setup();
+    bridge.register('mac');
+    const outcome = bridge.request({
+      ...draft,
+      op: {
+        kind: 'artifactPreview',
+        pages: { light: ['a', 'b'], dark: ['c', 'd'] },
+      },
+    });
+    const settled = vi.fn();
+    void outcome.then(settled);
+
+    await vi.advanceTimersByTimeAsync(2 * BROWSER_REQUEST_TIMEOUT_MS);
+    expect(settled).not.toHaveBeenCalled();
+
+    const shot = {
+      theme: 'light' as const,
+      png: 'bGlnaHQ=',
+      height: 640,
+      clipped: false,
+      findings: [],
+      more: 0,
+      unscored: { count: 0, examples: [] },
+      unsettled: {
+        waitedFor: ["The page's height was still changing."],
+        scanned: true,
+      },
+    };
+    bridge.reply('mac', {
+      id: lastId(),
+      ok: true,
+      text: '',
+      shots: [shot],
+    });
+
+    await expect(outcome).resolves.toEqual({
+      status: 'done',
+      text: '',
+      shots: [shot],
+    });
+  });
+
+  describe('a preview the daemon stops waiting for', () => {
+    const preview: Omit<BrowserRequest, 'id'> = {
+      ...draft,
+      op: {
+        kind: 'artifactPreview',
+        pages: { light: ['a', 'b'], dark: ['c', 'd'] },
+      },
+    };
+    const cancelled = (emit: ReturnType<typeof vi.fn>): unknown[] =>
+      emit.mock.calls.filter(([, event]) => event === 'browser_cancel');
+
+    it('is given up by the window when its call is cancelled', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const stop = new AbortController();
+      const outcome = bridge.request(preview, stop.signal);
+      const id = lastId();
+
+      stop.abort();
+
+      await expect(outcome).resolves.toEqual({
+        status: 'failed',
+        reason: BROWSER_CANCELLED_REASON,
+      });
+      expect(cancelled(emit)).toEqual([['mac', 'browser_cancel', { id }]]);
+    });
+
+    it('is given up by the window when it runs past its wait', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const outcome = bridge.request(preview);
+      const id = lastId();
+
+      await vi.advanceTimersByTimeAsync(ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS);
+
+      await expect(outcome).resolves.toMatchObject({ failure: 'timeout' });
+      expect(cancelled(emit)).toEqual([['mac', 'browser_cancel', { id }]]);
+    });
+
+    it('ends on the user’s Stop of its run, and nothing else does', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const elsewhere = bridge.request({ ...preview, runId: 'run-2' });
+      const click = bridge.request({
+        ...draft,
+        op: { kind: 'click', tab: 't2', ref: 'e1' },
+      });
+      const clickId = lastId();
+      const outcome = bridge.request(preview);
+      const previewId = lastId();
+
+      bridge.stopWaits('run-1');
+
+      await expect(outcome).resolves.toEqual({
+        status: 'failed',
+        reason: BROWSER_STOPPED_REASON,
+      });
+      expect(cancelled(emit)).toEqual([
+        ['mac', 'browser_cancel', { id: previewId }],
+      ]);
+      bridge.reply('mac', { id: clickId, ok: true, text: 'clicked' });
+      await expect(click).resolves.toMatchObject({ status: 'done' });
+      const settled = vi.fn();
+      void elsewhere.then(settled);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+    });
+
+    it('is left alone once the window has answered it', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const outcome = bridge.request(preview);
+
+      bridge.reply('mac', { id: lastId(), ok: true, text: '', shots: [] });
+
+      await expect(outcome).resolves.toMatchObject({ status: 'done' });
+      expect(cancelled(emit)).toEqual([]);
     });
   });
 

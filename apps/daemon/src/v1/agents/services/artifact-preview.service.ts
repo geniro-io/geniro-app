@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { mintToken } from '../../../auth/mint-token';
 import { safeEqual } from '../../../auth/safe-equal';
 import {
+  ARTIFACT_PREVIEW_ATTEMPTS,
   ARTIFACT_PREVIEW_THEMES,
   type PreviewShot,
 } from '../../browser/browser.types';
@@ -56,8 +57,8 @@ function shotPerTheme(shots: PreviewShot[]): PreviewShot[] | null {
  * `show_artifact` with `preview`: the page a publish would serve, drawn by the
  * Mac's window in the frame a reader sees, in each theme, and handed back as
  * pictures with the texts that read badly. Nothing is stored and no row is
- * written: the page lives in memory under one key per theme, each good for a
- * single read and only while the window draws it.
+ * written: the page lives in memory under one key per window a theme may be drawn
+ * in, each good for a single read and only while the preview is being drawn.
  */
 @Injectable()
 export class ArtifactPreviewService {
@@ -87,7 +88,9 @@ export class ArtifactPreviewService {
     const { html, ...page } = prepared.preview;
     const held = ARTIFACT_PREVIEW_THEMES.map((theme) => ({
       theme,
-      ...this.hold(html),
+      windows: Array.from({ length: ARTIFACT_PREVIEW_ATTEMPTS }, () =>
+        this.hold(html),
+      ),
     }));
     try {
       const outcome = await this.bridge.request(
@@ -97,8 +100,11 @@ export class ArtifactPreviewService {
           op: {
             kind: 'artifactPreview',
             pages: Object.fromEntries(
-              held.map(({ theme, path }) => [theme, path]),
-            ) as Record<PreviewTheme, string>,
+              held.map(({ theme, windows }) => [
+                theme,
+                windows.map((one) => one.path),
+              ]),
+            ) as Record<PreviewTheme, string[]>,
           },
           allowedHosts: [],
         },
@@ -124,8 +130,10 @@ export class ArtifactPreviewService {
       }
       return { status: 'previewed', page, shots };
     } finally {
-      for (const { previewId } of held) {
-        this.release(previewId);
+      for (const { windows } of held) {
+        for (const { previewId } of windows) {
+          this.release(previewId);
+        }
       }
     }
   }

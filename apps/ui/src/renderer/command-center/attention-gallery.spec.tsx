@@ -362,6 +362,65 @@ describe('AttentionGallery', () => {
   });
 });
 
+describe('AttentionGallery header on a narrow screen', () => {
+  it('keeps every count on one line: the row never wraps, what cannot fit scrolls sideways', () => {
+    paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
+    const split = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-split"]',
+    )!;
+    const classes = split.className.split(' ');
+
+    expect(classes.filter((name) => /(^|:)flex-wrap$/.test(name))).toEqual([]);
+    expect(classes).toContain('max-sm:overflow-x-auto');
+  });
+
+  const tags = (): HTMLElement[] => [
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[data-slot="attention-gallery-split"] [data-slot="tag"]',
+    ),
+  ];
+  const none = {
+    total: 0,
+    questions: 0,
+    decisions: 0,
+    finished: 0,
+    approvals: 0,
+    failed: 0,
+    reviews: 0,
+    other: 0,
+  };
+
+  it('puts each number under its icon when several kinds wait, so seven three-digit counts stand side by side', () => {
+    paint([QUESTION], vi.fn(), true, true, undefined, {
+      counts: {
+        total: 6993,
+        questions: 999,
+        decisions: 999,
+        finished: 999,
+        approvals: 999,
+        failed: 999,
+        reviews: 999,
+        other: 999,
+      },
+    });
+
+    expect(tags()).toHaveLength(7);
+    for (const tag of tags()) {
+      expect(tag.textContent).toContain('999');
+      expect(tag.className).toContain('max-sm:flex-col');
+    }
+  });
+
+  it('leaves a lone kind on one line beside its word', () => {
+    paint([QUESTION], vi.fn(), true, true, undefined, {
+      counts: { ...none, total: 1, questions: 1 },
+    });
+
+    expect(tags()).toHaveLength(1);
+    expect(tags()[0]!.className).not.toContain('max-sm:flex-col');
+  });
+});
+
 describe('AttentionGallery across a width change', () => {
   const CARDS = [QUESTION, APPROVAL, FAILED, REVIEW, FINISHED];
 

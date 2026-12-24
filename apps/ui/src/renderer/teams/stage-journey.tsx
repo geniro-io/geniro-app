@@ -113,6 +113,17 @@ export function shortNumber(placed: PlacedStage): string {
     : `${placed.column + 1}${BRANCH_LETTERS[placed.branch] ?? ''}`;
 }
 
+/** Each stage's number as the Stages rows draw it, keyed by stage id. */
+export function stageNumbersOf(
+  stages: readonly TeamStage[],
+): Map<string, string> {
+  return new Map(
+    layoutStages(stages)
+      .flat()
+      .map((placed) => [placed.stage.id, shortNumber(placed)]),
+  );
+}
+
 function responsibleOf(
   stage: TeamStage,
   members: readonly JourneyMember[],

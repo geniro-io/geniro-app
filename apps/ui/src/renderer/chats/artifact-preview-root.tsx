@@ -32,11 +32,23 @@ function groundOf(element: HTMLElement): string | null {
   return `${r},${g},${b}`;
 }
 
+function markGround(): void {
+  const host = document.querySelector<HTMLElement>(
+    '[data-slot="artifact-preview"]',
+  );
+  const ground = host === null ? null : groundOf(host);
+  if (ground !== null) {
+    document.documentElement.dataset.previewGround = ground;
+  }
+}
+
 /**
  * The window `show_artifact` previews a page in: the transcript's own
  * {@link ArtifactFrame} on the transcript's ground, in one theme, as tall as the
  * page. Once the page's height has held still it marks the document with that
  * height and the ground, which Electron main waits on before it reads the frame.
+ * Until then it marks the latest reported height and how often it changed, which
+ * main reads off a page that never held still.
  */
 export function ArtifactPreviewRoot({
   src,
@@ -60,6 +72,15 @@ export function ArtifactPreviewRoot({
         typeof message.height === 'number' &&
         message.height > 0
       ) {
+        const root = document.documentElement;
+        const reported = String(Math.ceil(message.height));
+        const before = root.dataset.previewReported;
+        if (before !== undefined && before !== reported) {
+          root.dataset.previewChanges = String(
+            Number(root.dataset.previewChanges ?? 0) + 1,
+          );
+        }
+        root.dataset.previewReported = reported;
         setHeight(Math.ceil(message.height));
       }
     };
@@ -67,20 +88,15 @@ export function ArtifactPreviewRoot({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  useEffect(markGround, []);
+
   useEffect(() => {
     if (height === null) {
       return undefined;
     }
     const settled = setTimeout(() => {
-      const root = document.documentElement;
-      const host = document.querySelector<HTMLElement>(
-        '[data-slot="artifact-preview"]',
-      );
-      const ground = host === null ? null : groundOf(host);
-      if (ground !== null) {
-        root.dataset.previewGround = ground;
-      }
-      root.dataset.previewHeight = String(height);
+      markGround();
+      document.documentElement.dataset.previewHeight = String(height);
     }, PREVIEW_SETTLE_MS);
     return () => clearTimeout(settled);
   }, [height]);

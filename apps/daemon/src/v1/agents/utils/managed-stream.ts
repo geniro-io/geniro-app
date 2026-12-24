@@ -6,7 +6,7 @@ import type { ProcessRegistry } from '../services/process-registry';
 import { buildChildEnv } from './child-env';
 import { childProcessHandle } from './child-handle';
 import { trackDetachedChild } from './child-journal';
-import { COMMAND_SHELL } from './command-shell';
+import { COMMAND_SHELL, commandShellLine } from './command-shell';
 import {
   createGroupTerminator,
   GROUP_KILL_GRACE_MS,
@@ -65,7 +65,7 @@ function launchOf(commandLine: string): {
     fd === OUT_FD || fd === ERR_FD ? ('pipe' as const) : ('ignore' as const),
   );
   return {
-    args: ['-c', wrapper, COMMAND_SHELL, commandLine],
+    args: ['-c', wrapper, COMMAND_SHELL, commandShellLine(commandLine)],
     stdio,
     output: [OUT_FD, ERR_FD],
   };

@@ -4,10 +4,12 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
+import { heldTimer } from '../../../__tests__/frozen-clock';
 import type { ScriptPermissionRules } from '../../agents/adapters/adapter.types';
 import { ChatGrants } from '../../agents/services/chat-grants';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { COMMAND_GRANT_OPTION } from '../../agents/utils/script-action-policy';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import {
   buildExecuteServer,
@@ -106,6 +108,25 @@ describe('sh bridge — running a command', () => {
     expect(call?.payload).toMatchObject({
       input: { command: 'pwd; echo out; echo err 1>&2; exit 3' },
       parentCallId: EXECUTE_CALL,
+    });
+  });
+
+  it('reads an unmatched glob and an unquoted variable as sh does, in one file for a path with a space', async () => {
+    const { server } = await script();
+    const line =
+      'for f in none/*.log; do echo "$f"; done; x="a b"; for i in $x; do echo "<$i>"; done; echo kept > $x; ls';
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        `return await sh.run(${JSON.stringify(line)});`,
+      ),
+    );
+
+    expect(answer.result).toMatchObject({
+      exitCode: 0,
+      stdout: 'none/*.log\n<a>\n<b>\na b\n',
+      stderr: '',
     });
   });
 
@@ -292,12 +313,14 @@ describe('sh bridge — a script handed back while a card waits', () => {
       },
     });
 
-    const answer = executeAnswerOf(
-      await executeCall(
-        server,
-        "await sh.run('touch first.txt'); await sh.run('mkdir second'); await sh.run('touch third.txt'); return 'done';",
-      ),
+    const handBack = heldTimer(toolCallHandBackMs(2000));
+    const run = executeCall(
+      server,
+      "await sh.run('touch first.txt'); await sh.run('mkdir second'); await sh.run('touch third.txt'); return 'done';",
     );
+    const card = await cardOf(rows);
+    handBack();
+    const answer = executeAnswerOf(await run);
 
     expect(answer.error?.kind).toBe('waiting');
     expect(answer.error?.message).toMatch(
@@ -314,7 +337,6 @@ describe('sh bridge — a script handed back while a card waits', () => {
       refused: [],
     });
 
-    const card = await cardOf(rows);
     approvals.resolve(RUN_ID, String(card.payload.id), true);
     await waitFor(
       () => (deliverLater.mock.calls.length > 0 ? true : undefined),

@@ -10,6 +10,7 @@ import type {
   AppStorageUsage,
   StorageWorktree,
 } from '../shared/contracts';
+import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { PARTITION_DIR_PREFIX } from './browser/browser-sessions';
 import {
@@ -147,6 +148,7 @@ export async function readAppStorage(
   const browserCache: AppStorageEntry[] = [];
   const appData: AppStorageEntry[] = [];
   let searchModel: AppStorageEntry | null = null;
+  let speechModel: AppStorageEntry | null = null;
   for (const name of names) {
     if (
       name === WORKTREES_DIR_NAME ||
@@ -159,10 +161,14 @@ export async function readAppStorage(
       searchModel = entry;
       continue;
     }
+    if (name === SPEECH_MODEL_DIR_NAME) {
+      speechModel = entry;
+      continue;
+    }
     (BROWSER_CACHE_DIRS.includes(name) ? browserCache : appData).push(entry);
   }
   appData.push(...partitionEntries(partitionNames, partitionPath, sizes));
-  return { worktrees, browserCache, appData, searchModel };
+  return { worktrees, browserCache, appData, searchModel, speechModel };
 }
 
 /**

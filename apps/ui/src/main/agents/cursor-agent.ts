@@ -106,7 +106,7 @@ export const CURSOR_AGENT_DESCRIPTOR: CliAgentDescriptor = {
     isSwitchRecorded(env)
       ? {
           label: 'Switched to Grok',
-          text: 'This Cursor install has been switched to Grok. Use Grok, or switch back with cursor-agent update --channel cursor.',
+          text: 'This Cursor install has been switched to Grok. Use Grok, or switch back with `cursor-agent update --channel cursor`.',
         }
       : null,
 };

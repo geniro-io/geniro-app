@@ -53,6 +53,7 @@ import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { textHash } from '../text-hash';
 import {
   buildChangesTree,
   type ChangeTreeNode,
@@ -109,16 +110,6 @@ interface ReviewGroup {
   answer: PullRequestChanges | undefined;
 }
 
-/** FNV-1a over the diff body: cheap, and it needs no secure context, which a phone's page lacks. */
-function bodyHash(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
-}
-
 function reviewFile(
   group: string,
   folder: string,
@@ -130,7 +121,7 @@ function reviewFile(
     key: `${id}\0${change.status}`,
     folder,
     change,
-    bodyKey: `review-viewed:${id}\0${bodyHash(change.diff ?? '')}`,
+    bodyKey: `review-viewed:${id}\0${textHash(change.diff ?? '')}`,
     anyKey: `review-viewed-any:${id}`,
     host,
     group,

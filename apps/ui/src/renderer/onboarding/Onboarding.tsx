@@ -57,6 +57,7 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import {
   addConfigProfile,
   ConfigProfileList,
+  hasCliProgram,
 } from '../settings/config-profiles';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { SIGN_INS_ONLY_MAX_AGE_MS } from '../teams/use-sign-in-health';
@@ -810,6 +811,7 @@ export function Onboarding({
                           <ConfigProfileList
                             compact
                             agent={kind}
+                            installed={hasCliProgram(clis, kind)}
                             profiles={own}
                             onChange={(next) => changeProfiles(kind, next)}
                             onPickDirectory={() =>

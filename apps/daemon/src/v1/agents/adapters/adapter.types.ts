@@ -1348,6 +1348,8 @@ type AgentEventBody =
   | {
       type: 'session';
       sessionId: string;
+      /** What this process was started with to run hooks from; null or absent when nobody can tell. */
+      loadedHooks?: LoadedHooks | null;
       /**
        * The folder this CLI tells the agent to keep its temporary files in,
        * one per session: `<root>/<project>/<session id>/<name>`, as the CLI
@@ -2165,10 +2167,38 @@ export interface ScriptPermissionRules {
 export type ScriptPermissionRulesReading =
   { rules: ScriptPermissionRules } | { unavailableReason: string };
 
+/** A plugin a CLI process loaded: its key in the CLI's settings, the folder it runs from, and its hooks file as it stood then (null: it ships none). */
+export interface LoadedPlugin {
+  key: string;
+  installPath: string;
+  hooks: Record<string, unknown> | null;
+}
+
+/** What one of a CLI's settings files says about hooks. */
+export interface HookSettingsFile {
+  path: string;
+  managed: boolean;
+  settings: Record<string, unknown>;
+}
+
+/** What a CLI process was started with to run hooks from. */
+export interface LoadedHooks {
+  settings: readonly HookSettingsFile[];
+  /** Null when nobody can tell which plugins it loaded. */
+  plugins: readonly LoadedPlugin[] | null;
+}
+
 /** Where a turn runs, for reading what its CLI's own settings say about it. */
 export interface ScriptPolicyPlace {
   cwd: string;
   configDir: string | null;
+  /**
+   * What the turn's CLI process was started with to run hooks from
+   * (`AgentSession.loadedHooks`): the files as they are now can add a hook to
+   * it, never take one away. Null or absent when nobody can tell: a call a hook
+   * could refuse is refused.
+   */
+  loadedHooks?: LoadedHooks | null;
 }
 
 /** A script's call that the CLI's own hooks are run for, as before its own tool for the same action. */
@@ -3522,6 +3552,11 @@ export interface AgentTurnInput {
   /** The user's message text for this turn. */
   prompt: string;
   /**
+   * Text the agent reads beside `prompt`, never inside it, for a prompt that
+   * must stay as written: a slash command takes what follows it as arguments.
+   */
+  promptAside?: string;
+  /**
    * Runs when the CLI echoes this turn's own prompt as taken. Never on a CLI
    * without `followUp.consumptionReported`.
    */
@@ -4063,6 +4098,8 @@ export interface AgentSession {
    * The CLI's own pid — see `CliSession.pid`. Null once the process has ended.
    */
   readonly pid: number | null;
+  /** What this process was started with to run hooks from, as its latest `session` event held it; null or absent when nobody can tell. */
+  readonly loadedHooks?: LoadedHooks | null;
   /**
    * The scratchpad of the session this process is in now, as its latest
    * `session` event named it; null or absent when it named none.

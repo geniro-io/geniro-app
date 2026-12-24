@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cpuMs } from '../../../__tests__/cpu-time';
 import type { ScriptPermissionRules } from '../adapters/adapter.types';
 import type { ChatApprovalMode } from '../chat.types';
 import {
@@ -939,12 +940,13 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
     }
   });
 
-  it('reads the text of a very long line in time that grows with its length', () => {
-    const started = performance.now();
-    expect(inAuto(`P=gsutil; ${'$x '.repeat(50_000)}; echo $((1+1))`)).toBe(
-      'allow',
-    );
-    expect(performance.now() - started).toBeLessThan(5_000);
+  it('reads the text of a very long line in time that grows with its length', async () => {
+    const spent = await cpuMs(() => {
+      expect(inAuto(`P=gsutil; ${'$x '.repeat(50_000)}; echo $((1+1))`)).toBe(
+        'allow',
+      );
+    });
+    expect(spent).toBeLessThan(5_000);
   });
 
   it('reads a wildcard, an exact and an any ask rule against the text of a line it cannot read', () => {
@@ -1131,6 +1133,83 @@ describe('decideScriptAction — a deny rule beside expansions in arguments', ()
     expect(inAuto('git push --forc{e,e} origin')).toBe('card');
     expect(inAuto('gh pr view $n 2>/dev/null')).toBe('allow');
     expect(inAuto('git log $REV')).toBe('allow');
+  });
+});
+
+describe('decideScriptAction — a command an unquoted variable is split into', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [{ kind: 'command', match: 'prefix', command: 'rm' }],
+    ask: [],
+    allow: [],
+  };
+  const inAuto = (line: string): string =>
+    decide(command(line), { mode: 'auto', rules });
+
+  it('refuses a denied command the words of a variable the line sets hold', () => {
+    for (const line of [
+      'T="5 rm -rf y"; timeout $T ls',
+      'T="5 rm -rf y"; timeout ${T} ls',
+      'export T="5 rm -rf y"; timeout $T ls',
+      'T="5 rm -rf y"; echo "$(timeout $T ls)"',
+      'A=". -exec rm {} +"; find $A',
+      'M="use rm x"; env N=$M ls',
+      'T=" 5 rm x"; timeout $T ls',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('puts on a card what such a variable makes git or awk run', () => {
+    for (const line of [
+      'G="-c alias.x=!rm x"; git $G',
+      'E="-f x.awk"; awk $E y',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('runs a line whose variable only names the denied command as text', () => {
+    for (const line of [
+      'M="do not rm x"; git commit -m "$M"',
+      'M="use rm x"; N="$M"; ls',
+      'G="-C /tmp/a"; git $G status',
+      'D="/a b"; find "$D" -name x',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+    expect(inAuto('M="use rm x"; env N="$M" ls')).toBe('card');
+  });
+
+  it('keeps a quoted variable, an assignment and a redirection one word, as the shell does', () => {
+    for (const line of [
+      'T="5 rm -rf y"; timeout "$T" ls',
+      'T="5 rm -rf y"; timeout "${T}" ls',
+      'T="5 rm -rf y"; echo "$(timeout "$T" ls)"',
+      'A=". -exec rm {} +"; find "$A"',
+      'A=". -exec rm {} +"; find . > $A',
+      'A=". -exec rm {} +"; B=$A; export C=$A; ls',
+      'M="use rm x"; for i in 1; do N=$M; export O=$M; done',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+  });
+
+  it('refuses the exact command only where the variable is split into its words, and leaves the quoted one on a card', () => {
+    const exact = { kind: 'command', match: 'exact' } as const;
+    for (const kind of ['deny', 'ask'] as const) {
+      const only: ScriptPermissionRules = {
+        deny: [],
+        ask: [],
+        allow: [],
+        [kind]: [{ ...exact, command: 'tool quote alpha beta' }],
+      };
+      const verdict = (line: string): string =>
+        decide(command(line), { mode: 'auto', rules: only });
+      expect(verdict('V="alpha beta"; tool quote $V')).toBe(
+        kind === 'deny' ? 'deny' : 'card',
+      );
+      expect(verdict('V="alpha beta"; tool quote "$V"')).toBe('card');
+    }
   });
 });
 

@@ -393,7 +393,18 @@ describe('AnswerPopover — the keyboard a tap on its field raises', () => {
     });
     expect(place().bottom).toBe(440);
 
-    draw({ requests: [{ ...RETRY, refusal: 'Not sent: it closed' }] });
+    draw({
+      requests: [
+        {
+          ...RETRY,
+          refusal: {
+            reason: 'Not sent: no answer',
+            closed: false,
+            forget: vi.fn(),
+          },
+        },
+      ],
+    });
     expect(document.activeElement).not.toBe(field);
     expect(place().bottom).toBe(457 - FOOTER - 8);
 

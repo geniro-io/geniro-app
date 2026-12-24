@@ -10,7 +10,7 @@ The Electron main process (`apps/ui/src/main/`): IPC, git and worktrees, daemon 
 - `main/agents/` holds one descriptor per CLI, and no other main file names a CLI; the daemon's twin is that CLI's `AdapterConfig`.
 - Every show, restore and focus of a window goes through `headless.ts`. `toggleDevTools` and `closeWindow` act on `event.sender` only. `navigation-policy.ts` keeps the top frame on the renderer document (`URL.origin` is `null` for every `file:` URL).
 - `stand-launch.ts` answers a stand's launch id only beside a `GENIRO_UI_USER_DATA` of its own; it grants nothing.
-- `artifact-preview.ts` draws a page in a window that is never shown nor focusable, pinned to its one address, which opens no window and hands no link to the system browser, and the IPC seam refuses every call from it.
+- `artifact-preview.ts` draws a page in a window that is never shown nor focusable, pinned to its one address, which opens no window and hands no link to the system browser, and the IPC seam refuses every call from it. A request the daemon gives up, or whose asking window reloads, closes or crashes, destroys the preview windows and starts no second one.
 - Main's own failures go to the daemon's log (`reportMainLog`), never to stdout, which a Finder launch discards.
 
 ## Child processes

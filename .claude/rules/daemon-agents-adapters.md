@@ -22,7 +22,14 @@ Static CLI facts and the base class: `agent-adapters.md`. codex: `codex-adapter.
 - The CLI's note to the model on a stopped call is replaced with `CLAUDE_STOPPED_CALL_RESULT`; a refusal carrying the user's words stays as written.
 - A CLI that refuses to start a turn for a cause that passes, before the prompt reached the model, stamps `startRefused` on its `error` event. `AgentSessionRegistry.startTurn` then starts the same turn again after each of `REFUSED_START_RETRY_DELAYS_MS`, telling each pause as a notice. The last refusal is the turn's error with Retry, and never a start without Code Mode, which the CLI makes permanent (user decision); the pool's side is `daemon-team-calls.md` → _Agent pool_. claude's is a Code Mode session resumed while the organization's policy cannot be read (`code_mode_refusal` ending in `admin_unread`).
 - Every AskUserQuestion answer goes on `response` and per question on `answers` (`withResponse`); no caller picks the field. Every claude driver path wires both halves of `ClaudeQuestionLeadIn` / `withNotice`.
+- **Plugins that answer for the user** (`CLAUDE_ANSWERING_PLUGINS`): their `PermissionRequest` hook races Geniro's card and the first answer wins, so every claude turn, title and one-shot question runs with them off (`enabledPlugins` in `--settings`), never through the user's files.
+  - The list names plugins; never recognise one by what its hooks look like: a long time-out does not tell an app's window from a hook meant to deny. Add one only after reading that it brings nothing else a user relies on.
+  - `answeringPluginsOn` reads the settings in the CLI's measured order, for the notice only to be true. The thread gets the notice once per run (`oncePerRun`), only for a plugin the profile holds, and a warning instead when the CLI still loaded it.
 - Lapsed-account markers are evidence-gated (`[]` until observed).
+
+## Text beside a prompt
+
+`AgentTurnInput.promptAside` is never put inside the prompt, so a slash command keeps its arguments: claude takes it as a document block BEFORE the text block (its CLI reads a command only from the last block), codex as a text item before the words, ACP as a `resource` block after the text, to an agent that advertises `embeddedContext` or is known to read one anyway (cursor).
 
 ## Kept sessions (`agent-session.registry`)
 

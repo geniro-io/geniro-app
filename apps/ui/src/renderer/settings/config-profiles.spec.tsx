@@ -9,7 +9,10 @@ import type {
   ConfigProfile,
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
+import {
+  memoryRowActions,
+  pressMemoryRowAction,
+} from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { AgentIdentityContext } from '../agent-identity';
@@ -52,6 +55,7 @@ function render(
   act(() => {
     root.render(
       <ConfigProfileList
+        installed
         compact={compact}
         agent={agent}
         profiles={profiles}
@@ -78,6 +82,7 @@ describe('ConfigProfileList — a new configuration', () => {
       root.render(
         <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
           <ConfigProfileList
+            installed
             agent="codex"
             profiles={[]}
             onChange={() => undefined}
@@ -329,6 +334,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
   function renderAuth(
     profiles: ConfigProfile[],
     auth: {
+      installed?: boolean;
       withHandlers?: boolean;
       signingIn?: string | null;
       busy?: boolean;
@@ -350,6 +356,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     act(() => {
       root.render(
         <ConfigProfileList
+          installed={auth.installed ?? true}
           agent="claude"
           profiles={profiles}
           onChange={(next) => changes.push(next)}
@@ -411,6 +418,15 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     await pressMemoryRowAction(rowAt(el, 1), 'Sign in again');
     expect(signIns).toEqual(['/Users/x/.claude-home']);
     expect(signOuts).toEqual([]);
+  });
+
+  it('offers no sign-in or sign-out on a row whose CLI is not installed, keeping Remove', async () => {
+    const { el } = renderAuth(two(), {
+      installed: false,
+      logins: { '/Users/x/.claude-home': true },
+    });
+    expect(el.textContent).not.toContain('Sign in');
+    expect(await memoryRowActions(rowAt(el, 1))).toEqual(['Remove']);
   });
 
   it('moves a signed-out row’s state under its name on a phone', () => {

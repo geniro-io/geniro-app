@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,6 +15,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { fakeWorktree } from './fake-worktree.mjs';
 import { waitUntil } from './wait-until.mjs';
 
 const BOOT = fileURLToPath(new URL('../boot.mjs', import.meta.url));
@@ -23,10 +23,6 @@ const BOOT = fileURLToPath(new URL('../boot.mjs', import.meta.url));
 const APP = `
 require('node:fs').writeFileSync(process.env.APP_PID, String(process.pid));
 setTimeout(() => process.exit(0), 120000);
-`;
-
-const ELECTRON = `#!/bin/sh
-echo '{}'
 `;
 
 /** `ps` that dies of SIGINT once, as the one a repeated Ctrl+C reaches does, after the flag file appears. */
@@ -58,58 +54,6 @@ const alive = (pid) => {
   }
 };
 
-/** A linked git worktree holding just what boot.mjs checks, with an "app" that only stays up. */
-function fakeWorktree(temp) {
-  const main = join(temp, 'repo');
-  const worktree = join(temp, 'wt');
-  const git = (...args) =>
-    execFileSync('git', ['-C', main, ...args], { stdio: 'ignore' });
-  mkdirSync(main);
-  git('init', '-q');
-  git(
-    '-c',
-    'user.email=t@example.com',
-    '-c',
-    'user.name=t',
-    'commit',
-    '-q',
-    '--allow-empty',
-    '-m',
-    'init',
-  );
-  git('worktree', 'add', '-q', '--detach', worktree);
-  const vite = join(
-    worktree,
-    'node_modules',
-    'electron-vite',
-    'bin',
-    'electron-vite.js',
-  );
-  const electron = join(
-    worktree,
-    'node_modules',
-    'electron',
-    'dist',
-    'Electron.app',
-    'Contents',
-    'MacOS',
-    'Electron',
-  );
-  for (const dir of [
-    join(vite, '..'),
-    join(electron, '..'),
-    join(worktree, 'apps', 'daemon', 'dist'),
-    join(worktree, 'apps', 'ui'),
-  ]) {
-    mkdirSync(dir, { recursive: true });
-  }
-  writeFileSync(vite, APP);
-  writeFileSync(electron, ELECTRON);
-  chmodSync(electron, 0o755);
-  writeFileSync(join(worktree, 'apps', 'daemon', 'dist', 'main.js'), '');
-  return worktree;
-}
-
 describe('a boot that is interrupted', () => {
   let temp;
   let worktree;
@@ -118,7 +62,7 @@ describe('a boot that is interrupted', () => {
 
   before(() => {
     temp = realpathSync(mkdtempSync(join(tmpdir(), 'boot-interrupt-')));
-    worktree = fakeWorktree(temp);
+    worktree = fakeWorktree(temp, APP);
     mkdirSync(join(temp, 'bin'));
     writeFileSync(join(temp, 'bin', 'ps'), PS, { mode: 0o755 });
     writeFileSync(join(temp, 'bin', 'lsof'), LSOF, { mode: 0o755 });

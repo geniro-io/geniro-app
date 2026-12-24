@@ -14,9 +14,11 @@ import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
+import { heldTimer } from '../../../__tests__/frozen-clock';
 import type { ScriptHook } from '../../agents/adapters/adapter.types';
 import { ChatGrants } from '../../agents/services/chat-grants';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import {
   buildExecuteServer,
@@ -1324,12 +1326,14 @@ describe('edit bridge — effects of a script', () => {
       },
     });
 
-    const answer = executeAnswerOf(
-      await executeCall(
-        s.server,
-        "await fs.edit('notes.txt', 'alpha', 'ALPHA'); await fs.edit('dup.txt', 'item', 'ITEM', { all: true }); return 'done';",
-      ),
+    const handBack = heldTimer(toolCallHandBackMs(2000));
+    const run = executeCall(
+      s.server,
+      "await fs.edit('notes.txt', 'alpha', 'ALPHA'); await fs.edit('dup.txt', 'item', 'ITEM', { all: true }); return 'done';",
     );
+    await cardRaisedBy(s.rows, run);
+    handBack();
+    const answer = executeAnswerOf(await run);
 
     expect(answer.error?.kind).toBe('waiting');
     expect(answer.effects).toEqual({

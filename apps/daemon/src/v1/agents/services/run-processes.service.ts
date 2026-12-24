@@ -21,6 +21,7 @@ import {
   type ThreadResourceSample,
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
+import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
 import {
   listProcessUsage,
@@ -458,7 +459,7 @@ interface Attribution {
 const MAX_COMMAND_LABEL_CHARS = 160;
 
 function oneLineCommand(args: string): string {
-  const flat = maskedCommand(args).replace(/\s+/g, ' ').trim();
+  const flat = maskedCommand(asAgentWrote(args)).replace(/\s+/g, ' ').trim();
   return flat.length > MAX_COMMAND_LABEL_CHARS
     ? `${flat.slice(0, MAX_COMMAND_LABEL_CHARS - 1)}…`
     : flat;
@@ -546,7 +547,10 @@ function toWire(row: OwnedProcess): RunProcess {
     name: processName(row),
     // Redacted before it leaves the daemon: argv is where an MCP server's
     // launch line can carry a credential this daemon registered.
-    args: redactSecrets(row.args).slice(0, MAX_PROCESS_ARGS_CHARS),
+    args: redactSecrets(asAgentWrote(row.args)).slice(
+      0,
+      MAX_PROCESS_ARGS_CHARS,
+    ),
     cpuPercent: roundCpu(row.cpuPercent),
     rssBytes: row.rssBytes,
     elapsedSeconds: row.elapsedSeconds,

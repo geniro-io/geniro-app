@@ -84,8 +84,11 @@ export interface BrowserAgentHost {
   ): BrowserTabLabelField[];
   /** Hosts the user opened in the chat themselves. */
   userHosts(runId: string): readonly string[];
-  /** A page `show_artifact` previews, drawn in the transcript's frame once per theme. */
-  previewArtifact(pages: ArtifactPreviewPages): Promise<PreviewShot[]>;
+  /** A page `show_artifact` previews, drawn in the transcript's frame once per theme until `signal` trips. */
+  previewArtifact(
+    pages: ArtifactPreviewPages,
+    signal: AbortSignal,
+  ): Promise<PreviewShot[]>;
 }
 
 class AgentError extends Error {}
@@ -1589,15 +1592,23 @@ async function execute(
   op: BrowserOp,
 ): Promise<Done> {
   switch (op.kind) {
-    case 'artifactPreview':
+    case 'artifactPreview': {
+      const given = new AbortController();
+      operations.set(req.id, given);
       try {
-        return { text: '', shots: await host.previewArtifact(op.pages) };
+        return {
+          text: '',
+          shots: await host.previewArtifact(op.pages, given.signal),
+        };
       } catch (error) {
         if (error instanceof ArtifactPreviewTimeoutError) {
           throw new AgentTimeoutError(error.message);
         }
         throw error;
+      } finally {
+        operations.delete(req.id);
       }
+    }
     case 'open':
       return openOp(host, req, op);
     case 'navigate': {
@@ -1818,9 +1829,10 @@ export async function runBrowserAgentRequest(
   }
   const request = parsed.data;
   const unwatch =
-    sender === undefined || request.op.kind !== 'waitFor'
-      ? null
-      : cancelWithSender(sender, request.id);
+    sender !== undefined &&
+    (request.op.kind === 'waitFor' || request.op.kind === 'artifactPreview')
+      ? cancelWithSender(sender, request.id)
+      : null;
   try {
     const done = await execute(host, request, request.op);
     return { id: request.id, ok: true, ...done };

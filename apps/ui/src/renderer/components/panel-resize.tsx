@@ -1,6 +1,5 @@
 import { useState } from 'react';
 
-import { createLiveValue, type LiveValue } from './live-value';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
@@ -46,9 +45,6 @@ function readWidth(
   // drag handle can ever reach again.
   return Math.min(max, Math.max(min, value));
 }
-
-/** True while any resize handle is being dragged, for a surface that eases its own layout meanwhile. */
-export const panelDragging: LiveValue<boolean> = createLiveValue(false);
 
 export function usePanelWidth({
   storageKey,
@@ -111,7 +107,6 @@ export function usePanelWidth({
           frame = null;
         }
         setWidth(latestWidth);
-        panelDragging.set(false);
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
         // Persist once, at drag-end — NOT on every mousemove-driven render.
@@ -123,7 +118,6 @@ export function usePanelWidth({
       document.body.style.userSelect = 'none';
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
-      panelDragging.set(true);
     },
     [width, handleEdge, minWidth, maxWidth, storageKey],
   );

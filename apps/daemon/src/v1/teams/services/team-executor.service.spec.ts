@@ -1379,6 +1379,10 @@ class FakeAdapter {
   }
 }
 
+/** A callee's prompt without the shared-folder line parallel calls in one folder carry. */
+const briefOf = (prompt: string): string =>
+  prompt.split('\n\n[geniro] Shared folder:')[0]!;
+
 const drain = async (): Promise<void> => {
   for (let i = 0; i < 25; i++) {
     await new Promise((resolve) => {
@@ -10860,7 +10864,7 @@ describe('TeamExecutorService — agent calls', () => {
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
 
-    async function callingHelper(memoryFails = false) {
+    async function callingHelper(memoryFails = false, team: Team = CALL_WF) {
       const briefs: string[] = [];
       const harness = setup(4870, {
         memory: {
@@ -10882,7 +10886,7 @@ describe('TeamExecutorService — agent calls', () => {
       const { service, teamNotes } = harness;
       const run = await service.startRun({
         slug: 'c',
-        team: CALL_WF,
+        team,
         cwd: dir,
         prompt: 'go',
       });
@@ -10934,6 +10938,90 @@ describe('TeamExecutorService — agent calls', () => {
       expect(teamNotes.unreadCount(run.id, helper)).toBe(0);
       completeTurn(turn, 'booted');
       await drain();
+    });
+
+    it('tells a callee starting in a folder another call works in who is there, right after its brief', async () => {
+      mkdirSync(join(dir, '.git'), { recursive: true });
+      writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/feat/card\n');
+      const { claude, callBroker, run } = await callingHelper();
+      const call = (message: string) =>
+        void callBroker.callAgent(run.id, 'orch', {
+          title: 'stand',
+          agent: 'helper',
+          message,
+          mode: 'async',
+        });
+      call('boot the stand');
+      await drain();
+      call('check the stand');
+      await drain();
+
+      const [first, second] = claude.starts.slice(-2);
+      expect(first!.input.prompt).not.toContain('Shared folder');
+      expect(second!.input.prompt).toContain(
+        'check the stand\n\n[geniro] Shared folder: Helper (call-1) is already running in the folder this call works in, on branch "feat/card". Make your own worktree before switching branches.\n\n[geniro] Team notes',
+      );
+    });
+
+    /** `callingHelper` with at most `cap` callee turns at once, and its async call. */
+    async function callingCapped(cap: number) {
+      const harness = await callingHelper(false, {
+        ...CALL_WF,
+        maxActiveTurns: cap,
+      });
+      const call = async (message: string) => {
+        const answer = await harness.callBroker.callAgent(
+          harness.run.id,
+          'orch',
+          { title: 'stand', agent: 'helper', message, mode: 'async' },
+        );
+        await drain();
+        return answer;
+      };
+      return { ...harness, call };
+    }
+
+    it('claims nothing for a queued call, and tells it of no call that has finished', async () => {
+      const { claude, call } = await callingCapped(1);
+      await call('boot the stand');
+      const first = claude.starts.at(-1)!;
+
+      const queued = await call('check the stand');
+
+      expect(queued).not.toHaveProperty('shared_folder');
+      completeTurn(first, 'booted');
+      await drain();
+      const second = claude.starts.at(-1)!;
+      expect(second.input.prompt).toContain('check the stand');
+      expect(second.input.prompt).not.toContain('Shared folder');
+    });
+
+    it('tells a queued call who is still there when it gets a slot', async () => {
+      const { claude, call } = await callingCapped(2);
+      await call('boot the stand');
+      const first = claude.starts.at(-1)!;
+      await call('check the stand');
+
+      const queued = await call('stop the stand');
+
+      expect(queued).not.toHaveProperty('shared_folder');
+      completeTurn(first, 'booted');
+      await drain();
+      expect(claude.starts.at(-1)!.input.prompt).toContain(
+        'stop the stand\n\n[geniro] Shared folder: Helper (call-2) is already running',
+      );
+    });
+
+    it('gives a slash-command brief the line beside it, leaving the command as it was', async () => {
+      const { claude, call } = await callingCapped(2);
+      await call('boot the stand');
+
+      const answer = await call('/qa-cmd now');
+
+      const { prompt, promptAside } = claude.starts.at(-1)!.input;
+      expect(prompt).toBe('/qa-cmd now');
+      expect(promptAside).toContain('Shared folder: Helper (call-1)');
+      expect(answer).toMatchObject({ shared_folder: promptAside });
     });
 
     it('carries the sheet of where things are after the notes, and a later turn of that conversation only after a compaction', async () => {
@@ -12287,7 +12375,7 @@ describe('TeamExecutorService — agent calls', () => {
       });
     }
     await drain();
-    const afterB = claude.starts.map((t) => t.input.prompt);
+    const afterB = claude.starts.map((t) => briefOf(t.input.prompt));
     for (const i of ids) {
       expect(afterB).toContain(`to-b${i}`);
     }
@@ -12304,7 +12392,7 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
 
     // Every level-2 callee turn must have launched.
-    const prompts = claude.starts.map((t) => t.input.prompt);
+    const prompts = claude.starts.map((t) => briefOf(t.input.prompt));
     for (const i of ids) {
       expect(prompts).toContain(`to-d${i}`);
     }
@@ -12338,7 +12426,7 @@ describe('TeamExecutorService — agent calls', () => {
     }
     await drain();
     const calleeTurns = () =>
-      claude.starts.slice(orchTurn).map((t) => t.input.prompt);
+      claude.starts.slice(orchTurn).map((t) => briefOf(t.input.prompt));
     // Exactly four callee turns are live; the fifth waits for a slot.
     expect(calleeTurns()).toHaveLength(4);
     // Complete one callee → its slot frees → the queued fifth launches.
@@ -13874,7 +13962,7 @@ describe('TeamExecutorService — agent calls', () => {
         });
       }
       await drain();
-      const prompts = () => claude.starts.map((t) => t.input.prompt);
+      const prompts = () => claude.starts.map((t) => briefOf(t.input.prompt));
       // The Engineer is still working, so only one research turn fits.
       expect(prompts().slice(2)).toEqual(['research one']);
       const queued = itemDao.items
@@ -13975,7 +14063,7 @@ describe('TeamExecutorService — agent calls', () => {
         mode: 'async',
       });
       await drain();
-      expect(claude.starts.map((t) => t.input.prompt)).toContain(
+      expect(claude.starts.map((t) => briefOf(t.input.prompt))).toContain(
         'build feature B',
       );
       await service.cancel(run.id);
@@ -14644,11 +14732,9 @@ describe('TeamExecutorService — agent calls', () => {
         });
       }
       await drain();
-      expect(claude.starts.slice(3).map((t) => t.input.prompt)).toEqual([
-        'feature 2',
-        'feature 3',
-        'feature 4',
-      ]);
+      expect(
+        claude.starts.slice(3).map((t) => briefOf(t.input.prompt)),
+      ).toEqual(['feature 2', 'feature 3', 'feature 4']);
       const before = claude.starts.length;
 
       // The research ends: its slot goes to the queued fifth feature, and the
@@ -14658,7 +14744,9 @@ describe('TeamExecutorService — agent calls', () => {
 
       const started = claude.starts.slice(before);
       expect(started).toHaveLength(2);
-      expect(started.map((t) => t.input.prompt)).toContain('feature 5');
+      expect(started.map((t) => briefOf(t.input.prompt))).toContain(
+        'feature 5',
+      );
       const woken = started.find((t) =>
         /\/eng\/call-1$/.test(t.input.mcpEndpoint?.url ?? ''),
       );
@@ -19138,9 +19226,115 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(policy.place).toEqual({
       cwd: ctx.codeModeSinks.sinkFor(run.id, 'a')!.folder('a'),
       configDir: null,
+      loadedHooks: null,
     });
     expect(policy.place?.cwd).toEqual(expect.any(String));
     completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("holds each conversation's scripts to the hooks its own CLI process started with, a member's calls apart from its own turns", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const own = {
+      settings: [],
+      plugins: [{ key: 'own@market', installPath: '/p/own', hooks: null }],
+    };
+    const called = {
+      settings: [],
+      plugins: [
+        { key: 'called@market', installPath: '/p/called', hooks: null },
+      ],
+    };
+    const loaded: Record<string, typeof own> = {
+      [nodeSessionKey(run.id, 'a')]: own,
+      [callSessionKey(run.id, 'call-7')]: called,
+    };
+    const peek = vi
+      .spyOn(ctx.sessions, 'peek')
+      .mockImplementation(
+        (key) =>
+          ({ loadedHooks: loaded[key] ?? null }) as unknown as ReturnType<
+            AgentSessionRegistry['peek']
+          >,
+      );
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
+      (caller) => sink.policy(caller).place?.loadedHooks,
+    );
+    peek.mockRestore();
+
+    expect(lent).toEqual([own, called, null]);
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("lends each conversation the scratchpad of its own CLI session, a member's calls apart from its own turns", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const scratchpads: Record<string, string> = {
+      [nodeSessionKey(run.id, 'a')]: '/tmp/claude-501/-p/own/scratchpad',
+      [callSessionKey(run.id, 'call-7')]: '/tmp/claude-501/-p/call/scratchpad',
+    };
+    const peek = vi.spyOn(ctx.sessions, 'peek').mockImplementation(
+      (key) =>
+        ({
+          scratchpad: scratchpads[key] ?? null,
+        }) as ReturnType<AgentSessionRegistry['peek']>,
+    );
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
+      (caller) => sink.scratchpad(caller),
+    );
+    peek.mockRestore();
+
+    expect(lent).toEqual([
+      '/tmp/claude-501/-p/own/scratchpad',
+      '/tmp/claude-501/-p/call/scratchpad',
+      null,
+    ]);
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("tells a member's turn from its next one, and from none", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const first = sink.turnOf('a');
+    expect(first).not.toBeNull();
+    expect(sink.turnOf('a')).toBe(first);
+
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+    expect(sink.turnOf('a')).toBeNull();
+
+    await ctx.service.sendMessage(run.id, 'again');
+    await drain();
+    const next = ctx.codeModeSinks.sinkFor(run.id, 'a')!.turnOf('a');
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(first);
+    completeTurn(ctx.claude.starts[1]!, 'done');
     await drain();
   });
 
@@ -26756,6 +26950,31 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
   });
 
+  it("tells a member's script its turn is over while the compaction after it runs", async () => {
+    const { service, claude, codeModeSinks } = setup();
+    const run = await service.startRun({
+      slug: 'chain',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sink = codeModeSinks.sinkFor(run.id, 'a')!;
+    const worked = sink.turnOf('a');
+    expect(worked).not.toBeNull();
+
+    fillAndComplete(turnsOf(claude, 'role-a')[0]!, 170_000, 'A done');
+    await drain();
+    const compaction = turnsOf(claude, 'role-a')[1]!;
+    expect(compaction.input.prompt).toBe('/compact');
+    expect(sink.turnOf('a')).not.toBe(worked);
+    expect(sink.betweenTurns('a')).toBe(false);
+
+    fillAndComplete(compaction, 20_000, 'compacted.');
+    await drain();
+    expect(sink.turnOf('a')).toBeNull();
+  });
+
   it('keeps a root that is COMPACTING counted as working, even if the compaction turn is held', async () => {
     const { service, claude, rootsEvents } = setup();
     const run = await service.startRun({
@@ -29290,6 +29509,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const raising = { card: false };
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
+    const deferredStops: ((() => boolean) | undefined)[] = [];
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -29299,9 +29519,11 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         onScreen,
         artifacts = [],
         origin,
+        stopped,
       ) => {
         deferredArtifacts.push([...artifacts]);
         deferredOrigins.push(origin);
+        deferredStops.push(stopped);
         deferred.push({
           memberId,
           title,
@@ -29322,6 +29544,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       raising,
       deferredArtifacts,
       deferredOrigins,
+      deferredStops,
     };
   }
 
@@ -30271,9 +30494,236 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
   });
 
-  it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
+  it('raises no card for any member once Stop was pressed, and keeps none standing', async () => {
+    const { service, claude, userQuestions, deferred, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const held = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    await service.cancel(run.id);
+    await drain();
+
+    const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Another');
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    expect((await late).status).toBe('unavailable');
+    expect((await held).status).toBe('unavailable');
+    expect(deferred).toEqual([]);
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(1);
+  });
+
+  it('raises no card when Stop lands while a member’s question pages are read', async () => {
     const { service, claude, userQuestions, approvals, itemDao } =
       questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(
+      QuestionAttachmentsService.prototype,
+      'cardFields',
+    ).mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return {};
+    });
+
+    const asked = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await entered.promise;
+    await service.cancel(run.id);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    release.resolve();
+    await drain();
+
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(0);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect((await asked).status).toBe('unavailable');
+  });
+
+  it('closes a member’s card at once when Stop lands while it is being written', async () => {
+    const { service, claude, userQuestions, approvals, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    const create = itemDao.create.bind(itemDao);
+    vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+      await service.cancel(run.id);
+      completeTurn(claude.starts[0]!, 'done');
+      return create(...args);
+    });
+
+    const asked = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+
+    expect((await asked).status).toBe('unavailable');
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    const idsOf = (kind: string) =>
+      itemDao.items
+        .filter((i) => i.kind === kind)
+        .map((i) => (JSON.parse(i.payload) as { id: string }).id);
+    expect(idsOf('unanswerable')).toEqual(idsOf('approval_request'));
+    expect(idsOf('unanswerable')).toHaveLength(1);
+  });
+
+  const LATE_QUESTION = {
+    type: 'approval_request' as const,
+    id: 'q-late',
+    toolName: 'AskUserQuestion',
+    input: {
+      questions: [
+        {
+          question: 'Which color?',
+          options: [{ label: 'Red' }, { label: 'Blue' }],
+        },
+      ],
+    },
+    requiresUserInteraction: true,
+  };
+
+  it('refuses a member’s own CLI question once Stop was pressed, without a card', async () => {
+    const { service, claude, approvals, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = claude.starts[0]!;
+    turn.answersCancelLater = true;
+    await service.cancel(run.id);
+
+    turn.emit(LATE_QUESTION);
+    await drain();
+
+    expect(turn.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+      false,
+    );
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
+  it('closes a member’s own CLI question at once when Stop lands while its card is being written', async () => {
+    const { service, claude, approvals, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = claude.starts[0]!;
+    turn.answersCancelLater = true;
+    const create = itemDao.create.bind(itemDao);
+    vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+      await service.cancel(run.id);
+      return create(...args);
+    });
+
+    turn.emit(LATE_QUESTION);
+    await drain();
+
+    expect(turn.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect(itemDao.items.filter((i) => i.kind === 'unanswerable')).toHaveLength(
+      1,
+    );
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
+  it('passes no question of a stopped call to its caller, whichever tool asks, and lets the caller ask', async () => {
+    const { service, claude, userQuestions, callBroker, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    callee.answersCancelLater = true;
+    callBroker.cancelAgent(run.id, 'a', { call_id: 'call-1', reason: 'done' });
+
+    const late = userQuestions.ask(
+      run.id,
+      callerKey('callee', 'call-1'),
+      QUESTIONS,
+      null,
+    );
+    callee.emit(LATE_QUESTION);
+    await drain();
+
+    expect((await late).status).toBe('unavailable');
+    expect(callee.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(itemDao.items.some((i) => i.kind === 'call_question')).toBe(false);
+
+    void userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(1);
+    completeTurn(callee, 'done');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('tells a standing member card whether Stop reached the turn that asked', async () => {
+    const { service, userQuestions, deferredStops } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([false]);
+
+    await service.cancel(run.id);
+    await drain();
+
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([true]);
+  });
+
+  it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
+    const { service, claude, userQuestions, approvals } = questionSetup();
     const run = await service.startRun({
       slug: 'q',
       team: teamOf([member('a')], { name: 'q' }),
@@ -30297,9 +30747,6 @@ describe("TeamExecutorService — geniro's own question tool", () => {
 
     const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
     await drain();
-    expect(
-      itemDao.items.filter((i) => i.kind === 'approval_request'),
-    ).toHaveLength(2);
     claude.starts[0]!.finish();
     await drain();
 

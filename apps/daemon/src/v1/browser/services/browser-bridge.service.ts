@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import {
+  ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS,
   BROWSER_REQUEST_TIMEOUT_MS,
   BROWSER_WAIT_REPLY_MARGIN_MS,
   type BrowserOp,
@@ -28,10 +29,16 @@ export type BrowserRequestEmitter = (
   payload: BrowserRequest | { id: string },
 ) => void;
 
-const limitOf = (op: BrowserOp): number =>
-  op.kind === 'waitFor'
-    ? op.timeoutMs + BROWSER_WAIT_REPLY_MARGIN_MS
-    : BROWSER_REQUEST_TIMEOUT_MS;
+function limitOf(op: BrowserOp): number {
+  switch (op.kind) {
+    case 'waitFor':
+      return op.timeoutMs + BROWSER_WAIT_REPLY_MARGIN_MS;
+    case 'artifactPreview':
+      return ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS;
+    default:
+      return BROWSER_REQUEST_TIMEOUT_MS;
+  }
+}
 
 interface PendingRequest {
   socketId: string;
@@ -95,7 +102,8 @@ export class BrowserBridgeService {
       });
     }
     const id = randomUUID();
-    const waits = req.op.kind === 'waitFor';
+    const waits =
+      req.op.kind === 'waitFor' || req.op.kind === 'artifactPreview';
     const limitMs = limitOf(req.op);
     return new Promise<BrowserOutcome>((resolve) => {
       let timer: AwakeTimer | null = null;
@@ -107,7 +115,7 @@ export class BrowserBridgeService {
         }
         timer?.clear();
         signal?.removeEventListener('abort', onAbort);
-        // A wait given up on here would go on holding its tab in the window.
+        // A request given up on here would go on running in the window.
         if (waits && !answered) {
           this.cancel(socketId, id);
         }

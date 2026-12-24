@@ -465,17 +465,16 @@ describe('MonitorRegistry', () => {
 
   it('ends when its shell exits, ending what it backgrounded rather than waiting on the pipes it holds', async () => {
     const ended = endOf(registry);
-    const startedAt = Date.now();
     registry.start({
       owner,
-      command: 'sleep 30 & echo started',
+      command: 'sleep 600 & echo started',
       description: 'bg',
       timeoutMs: 60_000,
     });
     const pgid = registry.list(owner.runId)[0]?.pid ?? 0;
     const end = await ended;
+    // A monitor that waited for the pipes would end at its deadline instead.
     expect(end.end).toEqual({ kind: 'exit', code: 0 });
-    expect(Date.now() - startedAt).toBeLessThan(10_000);
     expect(await groupGone(pgid)).toBe(true);
   });
 
@@ -547,6 +546,14 @@ describe('MonitorRegistry', () => {
     } finally {
       uninstall();
     }
+  });
+
+  it('reads an unmatched glob and an unquoted variable as sh does, in one file for a path with a space', async () => {
+    expect(
+      await printed(
+        `for f in ${dir}/none*.log; do echo "$f"; done; x="a b"; for i in $x; do echo "<$i>"; done; out="${dir}/p q"; echo kept > $out; cat "$out"`,
+      ),
+    ).toEqual([`${dir}/none*.log`, '<a>', '<b>', 'kept']);
   });
 
   const NOISY_ZSHENV = [

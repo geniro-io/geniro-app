@@ -8,6 +8,7 @@ import {
   CLAUDE_DENIED_MCP_SERVER_NAME_FIELD,
   CLAUDE_DENIED_MCP_SERVERS_KEY,
   CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
+  CLAUDE_ENABLED_PLUGINS_KEY,
   CLAUDE_FAST_MODE_PARAMETER_ID,
   CLAUDE_HOOKS_SETTING_KEY,
   CLAUDE_LANGUAGE_SETTING_KEY,
@@ -41,6 +42,8 @@ export interface ClaudeTurnSettings {
    */
   allowedMcpServers?: readonly ClaudeAllowedMcpServer[];
   blockEveryTool?: boolean;
+  /** The plugins this process runs without (`answeringPluginsOn`). */
+  pluginsOff?: readonly string[];
 }
 
 export type ClaudeAllowedMcpServer =
@@ -85,6 +88,11 @@ export function claudeSettingsArgs(settings: ClaudeTurnSettings): string[] {
         'serverName' in entry
           ? { [CLAUDE_ALLOWED_MCP_SERVER_NAME_FIELD]: entry.serverName }
           : { [CLAUDE_ALLOWED_MCP_SERVER_URL_FIELD]: entry.serverUrl },
+    );
+  }
+  if (settings.pluginsOff && settings.pluginsOff.length > 0) {
+    value[CLAUDE_ENABLED_PLUGINS_KEY] = Object.fromEntries(
+      settings.pluginsOff.map((key) => [key, false]),
     );
   }
   if (settings.blockEveryTool === true) {

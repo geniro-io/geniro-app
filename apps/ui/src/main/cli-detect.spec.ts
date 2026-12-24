@@ -286,7 +286,7 @@ describe('detectClis', () => {
       notice: { label: 'Switched to Grok' },
     });
     expect(cursor?.notice?.text).toContain(
-      'cursor-agent update --channel cursor',
+      '`cursor-agent update --channel cursor`',
     );
   });
 

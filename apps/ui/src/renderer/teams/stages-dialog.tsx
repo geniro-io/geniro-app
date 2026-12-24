@@ -35,7 +35,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { AddChipMenu, ChipIconButton } from './chip-list';
 import { memberLabels, ResponsiblePick } from './member-pick';
-import { StageJourney } from './stage-journey';
+import { StageJourney, stageNumbersOf } from './stage-journey';
 import {
   MAX_TEAM_STAGES,
   stageIdFor,
@@ -211,6 +211,7 @@ export function StagesDialog({
     () => draft.map((stage) => ({ ...stage, title: stageTitle(stage) })),
     [draft],
   );
+  const numbers = useMemo(() => stageNumbersOf(draft), [draft]);
 
   const selected = draft.find((stage) => stage.id === selectedId) ?? null;
   const shownInForm = (issue: StageIssue): boolean =>
@@ -435,11 +436,11 @@ export function StagesDialog({
                 aria-label="Stages"
                 data-slot="stage-list"
                 className="flex min-w-0 flex-1 gap-[6px] overflow-x-auto">
-                {draft.map((stage, index) => (
+                {draft.map((stage) => (
                   <StageChip
                     key={stage.id}
                     stage={stage}
-                    index={index}
+                    number={numbers.get(stage.id) ?? ''}
                     title={stageTitle(stage)}
                     selected={stage.id === selectedId}
                     hasError={errorIds.has(stage.id)}
@@ -483,7 +484,7 @@ export function StagesDialog({
                   <StageRow
                     key={stage.id}
                     stage={stage}
-                    index={index}
+                    number={numbers.get(stage.id) ?? ''}
                     title={stageTitle(stage)}
                     people={peopleOf(stage)}
                     selected={stage.id === selectedId}
@@ -765,7 +766,7 @@ function StageMoveMenu({
 
 function StageRow({
   stage,
-  index,
+  number,
   title,
   people,
   selected,
@@ -780,7 +781,7 @@ function StageRow({
   onDragStart,
 }: {
   stage: TeamStage;
-  index: number;
+  number: string;
   title: string;
   people: AvatarPerson[];
   selected: boolean;
@@ -822,7 +823,7 @@ function StageRow({
               ? 'bg-primary text-primary-foreground'
               : 'bg-muted text-muted-foreground',
           )}>
-          {index + 1}
+          {number}
         </span>
         <span
           data-slot="stage-row-title"
@@ -852,7 +853,7 @@ function StageRow({
 
 function StageChip({
   stage,
-  index,
+  number,
   title,
   selected,
   hasError,
@@ -861,7 +862,7 @@ function StageChip({
   onSelect,
 }: {
   stage: TeamStage;
-  index: number;
+  number: string;
   title: string;
   selected: boolean;
   hasError: boolean;
@@ -882,7 +883,7 @@ function StageChip({
             : 'text-muted-foreground',
         )}
         onClick={onSelect}>
-        <span className="text-[12px] tabular-nums text-hint">{index + 1}</span>
+        <span className="text-[12px] tabular-nums text-hint">{number}</span>
         <span data-slot="stage-row-title">{title}</span>
         {hasError ? (
           <TriangleAlert
@@ -999,6 +1000,7 @@ function StageForm({
 }): React.JSX.Element {
   const others = stages.filter((other) => other.id !== stage.id);
   const next = stage.next ?? [];
+  const numbers = stageNumbersOf(stages);
   const at = (
     field: FormField,
   ): { errors: StageIssue[]; warnings: StageIssue[] } => ({
@@ -1123,6 +1125,7 @@ function StageForm({
           ) : (
             <NextStageChips
               stages={stages}
+              numbers={numbers}
               others={others}
               next={next}
               onToggle={onToggleNext}
@@ -1173,17 +1176,19 @@ function withStageAdded(draft: readonly TeamStage[]): {
 
 function NextStageChips({
   stages,
+  numbers,
   others,
   next,
   onToggle,
 }: {
   stages: readonly TeamStage[];
+  numbers: ReadonlyMap<string, string>;
   others: readonly TeamStage[];
   next: readonly string[];
   onToggle: (id: string) => void;
 }): React.JSX.Element {
   const describe = (stage: TeamStage): string =>
-    `${stages.findIndex((other) => other.id === stage.id) + 1} · ${stageTitle(stage)}`;
+    `${numbers.get(stage.id) ?? ''} · ${stageTitle(stage)}`;
   const addable = others.filter((other) => !next.includes(other.id));
   return (
     <div

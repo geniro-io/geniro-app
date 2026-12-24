@@ -414,7 +414,12 @@ export class CodexTurnDriver {
       CODEX_METHODS.turnStart,
       {
         threadId,
-        input: codexUserInput(this.input.prompt, this.input.images, this.skill),
+        input: codexUserInput(
+          this.input.prompt,
+          this.input.images,
+          this.skill,
+          this.input.promptAside,
+        ),
         cwd: this.input.cwd,
         approvalPolicy: policy.approvalPolicy,
         sandboxPolicy: policy.sandboxPolicy,

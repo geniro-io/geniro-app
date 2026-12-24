@@ -117,18 +117,16 @@ export function Knowledge({
                 {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
                 layout="choice"
                 description="Wait for my review: a new document or change waits for you first.">
-                <div id="settings-knowledge-agent-writes">
-                  <SegmentedControl
-                    ariaLabel="Agent writes"
-                    options={KNOWLEDGE_AGENT_WRITES}
-                    value={current.agentWrites}
-                    disabled={knowledge === null || !current.enabled}
-                    size={narrow ? 'touch' : 'default'}
-                    onSelect={(value) =>
-                      saveSettings({ ...current, agentWrites: value })
-                    }
-                  />
-                </div>
+                <SegmentedControl
+                  ariaLabel="Agent writes"
+                  options={KNOWLEDGE_AGENT_WRITES}
+                  value={current.agentWrites}
+                  disabled={knowledge === null || !current.enabled}
+                  size={narrow ? 'touch' : 'default'}
+                  onSelect={(value) =>
+                    saveSettings({ ...current, agentWrites: value })
+                  }
+                />
               </SettingsPanelRow>
             </SettingsPanel>
           )}

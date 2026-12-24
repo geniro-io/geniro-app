@@ -88,4 +88,42 @@ describe('PinnedRequests with an analysis card beside a question', () => {
     draw([recommendations, lessons, later]);
     expect(shown()).toBe('pinned-later-question');
   });
+
+  describe('beside an answer that was not sent', () => {
+    const refused = { ...question, id: 'pinned-refused', notSent: true };
+    const newer = { ...question, id: 'pinned-newer' };
+    const older = { ...question, id: 'pinned-older' };
+    const draw = (cards: DockCard[]) =>
+      act(() => {
+        root.render(
+          <PinnedRequests
+            requests={cards}
+            renderCard={(card) => <div>{card.id}</div>}
+            askerOf={() => null}
+          />,
+        );
+      });
+    const shown = () =>
+      container.querySelector<HTMLElement>('[data-dock-card]:not([hidden])')
+        ?.textContent;
+
+    it('shows the question that arrives after it', () => {
+      draw([refused]);
+      expect(shown()).toBe('pinned-refused');
+      draw([refused, newer]);
+      expect(shown()).toBe('pinned-newer');
+    });
+
+    it('opens on the open question even when the refused one is newer', () => {
+      draw([older, refused]);
+      expect(shown()).toBe('pinned-older');
+    });
+
+    it('keeps the card on screen when the answer pressed on it is refused', () => {
+      draw([older, newer]);
+      expect(shown()).toBe('pinned-newer');
+      draw([older, { ...newer, notSent: true }]);
+      expect(shown()).toBe('pinned-newer');
+    });
+  });
 });

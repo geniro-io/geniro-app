@@ -19,6 +19,7 @@ apis/PluginsApi.ts
 apis/ProjectsApi.ts
 apis/SchedulesApi.ts
 apis/SharesApi.ts
+apis/SpeechApi.ts
 apis/StatsApi.ts
 apis/StorageApi.ts
 apis/SystemAnalysesApi.ts

@@ -23,6 +23,11 @@ export function withReadBudget<T>(
   return budget.run(deadline, work);
 }
 
+/** `work` under no call's deadline: a read later calls share must not be cut by the first's. */
+export function outsideReadBudget<T>(work: () => T): T {
+  return budget.exit(work);
+}
+
 /** Throws {@link ReadTimeSpent} inside a budgeted call past its deadline; anywhere else, nothing. */
 export function checkReadBudget(): void {
   const deadline = budget.getStore();

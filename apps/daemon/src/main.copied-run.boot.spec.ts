@@ -100,7 +100,7 @@ describe('a stand daemon’s own runs', () => {
       dirs.push(userData);
       const work = join(userData, 'work');
       mkdirSync(work);
-      seedProfile(userData, [], work);
+      await seedProfile(userData, [], work);
       const now = Date.now();
       await withDb(userData, (db) =>
         db

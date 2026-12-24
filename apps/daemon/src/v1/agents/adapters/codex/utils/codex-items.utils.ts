@@ -225,13 +225,14 @@ export function skillCommandName(prompt: string): string | null {
 
 /**
  * One user message as `UserInput` items: its pictures, the skill it invokes,
- * then its words. codex loads a skill's body only from a `skill` item whose
- * path is the one `skills/list` reported.
+ * then what goes beside its words, then its words. codex loads a skill's body
+ * only from a `skill` item whose path is the one `skills/list` reported.
  */
 export function codexUserInput(
   text: string,
   images: readonly TurnImage[] | undefined,
   skill: CodexSkill | null = null,
+  promptAside?: string,
 ): unknown[] {
   return [
     ...(images ?? []).map((image) => ({
@@ -240,6 +241,9 @@ export function codexUserInput(
     })),
     ...(skill?.path
       ? [{ type: 'skill', name: skill.name, path: skill.path }]
+      : []),
+    ...(promptAside
+      ? [{ type: 'text', text: promptAside, text_elements: [] }]
       : []),
     { type: 'text', text, text_elements: [] },
   ];

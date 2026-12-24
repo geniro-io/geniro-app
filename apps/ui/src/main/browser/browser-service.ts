@@ -130,7 +130,10 @@ export interface BrowserServiceOptions {
   /** Whether a chat's jar folder is on disk from an earlier launch. */
   hasJarOnDisk?: (runId: string) => boolean;
   /** Draws a page `show_artifact` previews; absent where no window can be made. */
-  previewArtifact?: (pages: ArtifactPreviewPages) => Promise<PreviewShot[]>;
+  previewArtifact?: (
+    pages: ArtifactPreviewPages,
+    signal: AbortSignal,
+  ) => Promise<PreviewShot[]>;
 }
 
 export interface OpenTabOptions {
@@ -499,11 +502,14 @@ export class BrowserService {
     return [...(this.chats.get(runId)?.userHosts ?? [])];
   }
 
-  previewArtifact(pages: ArtifactPreviewPages): Promise<PreviewShot[]> {
+  previewArtifact(
+    pages: ArtifactPreviewPages,
+    signal: AbortSignal,
+  ): Promise<PreviewShot[]> {
     const preview = this.options.previewArtifact;
     return preview === undefined
       ? Promise.reject(new Error('pages cannot be previewed in this launch'))
-      : preview(pages);
+      : preview(pages, signal);
   }
 
   history(runId: string, tabId: string, action: BrowserHistoryAction): void {

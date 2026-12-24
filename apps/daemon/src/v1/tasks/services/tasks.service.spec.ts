@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +27,7 @@ import {
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type * as environments from '../../../environments';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -38,6 +40,20 @@ import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 import { TasksService } from './tasks.service';
+
+const dataFolder = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get userDataDir() {
+        return dataFolder.path ?? actual.environment.userDataDir;
+      },
+    },
+  };
+});
 
 /**
  * Real database, real DAOs. The behaviour under test is a compare-and-set
@@ -578,6 +594,27 @@ describe('TasksService (in-memory sqlite)', () => {
       expect(await service.finishedAmong([taskId])).toEqual({
         taskIds: [taskId],
       });
+    });
+
+    it('knows its folder when the data folder is reached through a link', async () => {
+      const real = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-data-')));
+      mkdirSync(join(real, 'worktrees'));
+      const linked = join(worktree, 'linked-data');
+      symlinkSync(real, linked);
+      dataFolder.path = linked;
+      try {
+        const { taskId, run } = await workedCard('running');
+        run.cwd = join(real, 'worktrees', taskId);
+        await em.flush();
+
+        await service.remove(taskId);
+
+        expect(changes.map((event) => event.reason)).toEqual([undefined]);
+        expect(await service.finishedAmong([taskId])).toEqual({ taskIds: [] });
+      } finally {
+        dataFolder.path = null;
+        rmSync(real, { recursive: true, force: true });
+      }
     });
 
     it('waits for work left running after the turn', async () => {

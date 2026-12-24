@@ -47,7 +47,7 @@ const task = (over: Partial<TaskDto> = {}): TaskDto =>
 function detail(
   over: Partial<TaskDto> & {
     onRun?: () => void;
-    onDelete?: (options: { stopAgent: boolean }) => void | Promise<void>;
+    onDelete?: React.ComponentProps<typeof TaskDetail>['onDelete'];
     onOpenThread?: (runId: string) => void;
     task?: TaskDto;
     projectTaskKey?: string | null;
@@ -324,6 +324,35 @@ describe('TaskDetail', () => {
       buttonNamed(popup, 'Stop the agent and delete').click();
     });
     expect(onDelete).toHaveBeenCalledWith({ stopAgent: true });
+  });
+
+  it('keeps the confirm open, now offering the stop, when the delete finds an agent at work', async () => {
+    const onDelete = vi
+      .fn()
+      .mockResolvedValueOnce('agent-working')
+      .mockResolvedValueOnce('deleted');
+    const el = detail({
+      onRun: vi.fn(),
+      onDelete,
+      task: aTask({ status: TaskStatus.InReview, runId: 'run-1' }),
+      working: false,
+    });
+
+    pickFromMore('Delete task');
+    await act(async () => {
+      buttonNamed(deletePopup(el) as HTMLElement, 'Delete task').click();
+    });
+    await act(async () => {
+      buttonNamed(
+        deletePopup(el) as HTMLElement,
+        'Stop the agent and delete',
+      ).click();
+    });
+
+    expect(onDelete.mock.calls).toEqual([
+      [{ stopAgent: false }],
+      [{ stopAgent: true }],
+    ]);
   });
 
   it('keeps the confirm open with the reason when the stop is refused', async () => {
@@ -999,7 +1028,7 @@ async function renderCard({
     'onRunStatus' | 'onRunsChanged' | 'onRunDeleted'
   > | null;
   onOpenThread?: (runId: string) => void;
-  onDelete?: (options: { stopAgent: boolean }) => void | Promise<void>;
+  onDelete?: React.ComponentProps<typeof TaskDetail>['onDelete'];
   over?: Partial<TaskDto>;
   teams?: readonly { slug: string; name: string }[];
   working?: boolean;

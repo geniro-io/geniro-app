@@ -1,3 +1,5 @@
+import { realpath } from 'node:fs/promises';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
@@ -351,14 +353,25 @@ export class TasksService implements OnModuleInit {
     if (this.starting.has(taskId)) {
       return true;
     }
-    const placed = await this.runDao.placedUnder(
-      taskRunFolder(taskId, taskWorktreesRoot()),
-      em,
-    );
-    return placed.some(
-      (run) =>
-        run.status === 'running' || this.liveWork.heldBy(run.id) !== null,
-    );
+    // A run stores the resolved path of its folder, and the data folder may be
+    // reached through a link.
+    const root = taskWorktreesRoot();
+    const roots = new Set([root, await realpath(root).catch(() => root)]);
+    for (const place of roots) {
+      const placed = await this.runDao.placedUnder(
+        taskRunFolder(taskId, place),
+        em,
+      );
+      if (
+        placed.some(
+          (run) =>
+            run.status === 'running' || this.liveWork.heldBy(run.id) !== null,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   async listForProject(projectId: string): Promise<TaskWire[]> {
@@ -958,6 +971,7 @@ export class TasksService implements OnModuleInit {
     };
   }
 
+  /** Asks nothing about an agent at work: `TaskRunsService.removeCard` does. */
   async remove(taskId: string): Promise<{ deleted: boolean }> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);

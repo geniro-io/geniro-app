@@ -88,6 +88,7 @@ import {
   RUN_CONFIG_SOURCE_HINT,
   runConfigSource,
 } from './task-target';
+import type { CardDeletion } from './use-board';
 import { useCutsWorktrees } from './use-cuts-worktrees';
 import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
@@ -191,9 +192,10 @@ export function TaskDetail({
   onRun?: () => void;
   /**
    * Delete this card, once its confirmation is answered — stopping the agent
-   * working it first when `stopAgent` is set. Throws when the stop is refused.
+   * working it first when `stopAgent` is set; `agent-working` keeps the
+   * confirmation open and has it offer that stop.
    */
-  onDelete?: (options: { stopAgent: boolean }) => void | Promise<void>;
+  onDelete?: (options: { stopAgent: boolean }) => Promise<CardDeletion>;
   /** Follow this card's own conversation — the run its agent is working in. */
   onOpenThread?: (runId: string) => void;
   /** Bind files to this card, by absolute path — geniro copies nothing. */
@@ -294,6 +296,8 @@ export function TaskDetail({
   const [preferDialog, setAsDialog] = usePersistedFlag(DIALOG_KEY, false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  /** A delete came back because an agent works the card, which this board had not heard. */
+  const [agentFound, setAgentFound] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   /**
    * At phone width the card is a full-screen page, never the popup: the popup
@@ -961,16 +965,18 @@ export function TaskDetail({
     onDelete === undefined ? null : (
       <TaskDeleteConfirm
         open={confirmingDelete}
-        working={running}
+        working={running || agentFound}
         inCheckout={
           task.workplace === 'checkout' || task.workplace === 'folder'
         }
         onCancel={() => {
           setConfirmingDelete(false);
+          setAgentFound(false);
         }}
         onConfirm={async () => {
-          await onDelete({ stopAgent: running });
-          setConfirmingDelete(false);
+          const outcome = await onDelete({ stopAgent: running || agentFound });
+          setAgentFound(outcome === 'agent-working');
+          setConfirmingDelete(outcome === 'agent-working');
         }}
       />
     );

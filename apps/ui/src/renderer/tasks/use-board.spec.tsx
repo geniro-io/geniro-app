@@ -22,7 +22,12 @@ import type { DaemonClient } from '../daemon-client';
 import { aProject, aTask } from './__tests__/fixtures';
 import { soonestRetryInMs } from './queue-holds';
 import { TaskDetail } from './task-detail';
-import { type BoardApi, columnOrderAfterDrop, useBoard } from './use-board';
+import {
+  type BoardApi,
+  type CardDeletion,
+  columnOrderAfterDrop,
+  useBoard,
+} from './use-board';
 import type { StagedImage } from './use-description-paste';
 
 (
@@ -853,12 +858,12 @@ describe('useBoard', () => {
     const { apis, deleteTask } = stubApis();
     const board = await mount(apis);
 
-    let deleted = false;
+    let deleted: CardDeletion | null = null;
     await act(async () => {
       deleted = await board.current.deleteTask('t1');
     });
 
-    expect(deleted).toBe(true);
+    expect(deleted).toBe('deleted');
     expect(deleteTask).toHaveBeenCalledWith({ taskId: 't1' });
     expect(board.current.tasks).toEqual([]);
     expect(prune).toHaveBeenCalledWith('t1');
@@ -1019,12 +1024,12 @@ describe('useBoard', () => {
     });
     const board = await mount(apis);
 
-    let deleted = true;
+    let deleted: CardDeletion | null = null;
     await act(async () => {
       deleted = await board.current.deleteTask('t1');
     });
 
-    expect(deleted).toBe(false);
+    expect(deleted).toBe('refused');
     expect(board.current.tasks).toHaveLength(1);
     expect(board.current.error).toContain('no task with id t1');
     // Nothing is collected for a card that is still on the board.

@@ -72,6 +72,28 @@ export class ProjectQueueService {
     this.decisionsStanding = reader;
   }
 
+  /**
+   * The run at work on a card right now, whatever column the card is in — one
+   * of those `working` lists — or null. Read off the row at the call, so it
+   * holds for a caller whose own reading is old or missing.
+   */
+  async runAtWorkOn(task: Task): Promise<QueueRunFacts | null> {
+    if (task.runId === null) {
+      return null;
+    }
+    const [run] = await this.runDao.queueFactsOf([task.runId], this.em.fork());
+    return run !== undefined && mayWork(run, task) && this.isAtWork(run)
+      ? run
+      : null;
+  }
+
+  /** A run in a turn, or one whose ended turn left something that holds it. */
+  private isAtWork(run: QueueRunFacts): boolean {
+    return (
+      !isTerminalRunStatus(run.status) || this.holdsSlotBetweenTurns(run.id)
+    );
+  }
+
   async readRaw(projectId: string): Promise<ProjectQueueRaw> {
     const em = this.em.fork();
     const slice = eventLoopSlicer();
@@ -216,15 +238,13 @@ export class ProjectQueueService {
       const task = byRunId.get(run.id);
       return task !== undefined && this.mayHoldSlot(run, task);
     });
-    const heldBetweenTurns = (run: QueueRunFacts): boolean =>
-      !isTerminalRunStatus(run.status) || this.holdsSlotBetweenTurns(run.id);
     const unheld = candidates
-      .filter((run) => !heldBetweenTurns(run))
+      .filter((run) => !this.isAtWork(run))
       .map((run) => run.id);
     const deciding =
       unheld.length === 0 ? new Set() : await this.decisionsStanding(unheld);
     const holding = candidates.filter(
-      (run) => heldBetweenTurns(run) || deciding.has(run.id),
+      (run) => this.isAtWork(run) || deciding.has(run.id),
     );
     const holdingIds = new Set(holding.map((run) => run.id));
     const workingIds = new Set([
@@ -232,9 +252,7 @@ export class ProjectQueueService {
       ...runs
         .filter((run) => {
           const task = byRunId.get(run.id);
-          return (
-            task !== undefined && mayWork(run, task) && heldBetweenTurns(run)
-          );
+          return task !== undefined && mayWork(run, task) && this.isAtWork(run);
         })
         .map((run) => run.id),
     ]);

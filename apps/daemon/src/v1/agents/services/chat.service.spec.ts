@@ -15111,6 +15111,112 @@ describe('ChatService — approval modes (parity M1)', () => {
     });
   });
 
+  describe('a card raised between turns once its process is gone', () => {
+    const QUESTION = {
+      type: 'approval_request' as const,
+      id: 'q-off',
+      toolName: 'AskUserQuestion',
+      input: QUESTION_INPUT,
+      requiresUserInteraction: true,
+    };
+    const PERMISSION = {
+      type: 'approval_request' as const,
+      id: 'p-off',
+      toolName: 'Write',
+      input: { file_path: 'a.txt' },
+    };
+
+    async function betweenTurns() {
+      const built = setup();
+      const run = await built.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        approval: 'ask',
+      });
+      await built.service.sendMessage(run.id, 'hi');
+      built.claude.finish();
+      await drain();
+      return { ...built, run };
+    }
+
+    it.each([
+      ['the user pressed Stop', 'stop'],
+      ['the process ended by itself', 'exit'],
+    ])('is closed when %s, and the queue may send again', async (_, how) => {
+      const { service, claude, itemDao, approvals, run } = await betweenTurns();
+      const session = claude.sessions[0]!;
+      session.onHeldApproval!(
+        QUESTION,
+        vi.fn(() => true),
+      );
+      session.onHeldApproval!(
+        PERMISSION,
+        vi.fn(() => true),
+      );
+      await drain();
+      expect(approvals.awaitingFor(run.id)).toBe('question');
+
+      if (how === 'stop') {
+        await service.cancel(run.id);
+      } else {
+        session.exit();
+      }
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      const idsOf = (kind: string): unknown[] =>
+        itemDao.items
+          .filter((item) => item.kind === kind)
+          .map((item) => (JSON.parse(item.payload) as { id: unknown }).id);
+      expect(idsOf('unanswerable')).toEqual(idsOf('approval_request'));
+      expect(idsOf('unanswerable')).toHaveLength(2);
+      await expect(
+        service.sendMessage(run.id, 'queued', [], { waitForAnswer: true }),
+      ).resolves.toMatchObject({ kind: 'message' });
+    });
+
+    it('is closed when the process ends while the card is being written', async () => {
+      const { claude, itemDao, approvals, run } = await betweenTurns();
+      const session = claude.sessions[0]!;
+      const create = itemDao.create.bind(itemDao);
+      vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+        session.exit();
+        await drain();
+        return create(...args);
+      });
+
+      session.onHeldApproval!(
+        PERMISSION,
+        vi.fn(() => true),
+      );
+      await drain();
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      expect(
+        itemDao.items.filter((i) => i.kind === 'unanswerable'),
+      ).toHaveLength(1);
+    });
+
+    it('stays up while its process lives, whatever another chat’s does', async () => {
+      const { service, claude, approvals, run } = await betweenTurns();
+      const other = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(other.id, 'hi');
+      claude.finish();
+      await drain();
+      claude.sessions[0]!.onHeldApproval!(
+        QUESTION,
+        vi.fn(() => true),
+      );
+      await drain();
+
+      claude.sessions[1]!.exit();
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toHaveLength(1);
+    });
+  });
+
   it("carries the CLI's remembering options onto the card, and a picked one to the CLI and the verdict row", async () => {
     const { service, claude, approvals, itemDao } = setup();
     const run = await service.createChat({

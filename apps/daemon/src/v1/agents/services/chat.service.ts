@@ -892,6 +892,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly leaseClaims = new Map<string, symbol>();
 
   /**
+   * The cards raised between turns, by run and card id, each with whether the
+   * process that asked is still the run's: no turn sweeps them, so they end
+   * with that process ({@link closeOrphanedCards}).
+   */
+  private readonly betweenTurnCards = new Map<
+    string,
+    Map<string, () => boolean>
+  >();
+
+  /**
    * Runs whose off-turn `running` flip is in flight — the same claim, for
    * {@link restatusAfterOffTurnSignal}.
    *
@@ -5185,7 +5195,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       adapter.getConfig().questionToolName,
       event.toolName,
     );
-    if (isQuestion && !stillKept()) {
+    if (!stillKept()) {
       respond(false);
       return true;
     }
@@ -5227,13 +5237,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         );
         return;
       }
-      if (isQuestion && !stillKept()) {
+      if (!stillKept()) {
         this.withdrawnWhileRaising.add(cardId);
         respond(false);
       }
       if (await this.finishRaising(runId, cardId, event.toolName)) {
         return;
       }
+      const raised =
+        this.betweenTurnCards.get(runId) ?? new Map<string, () => boolean>();
+      raised.set(cardId, stillKept);
+      this.betweenTurnCards.set(runId, raised);
       this.approvals.track({
         runId,
         memberId: SINGLE_AGENT_NODE,
@@ -6159,6 +6173,49 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
+  /** Close the cards whose asking process is gone: nothing can take their answer. */
+  private closeOrphanedCards(runId: string): void {
+    const raised = this.betweenTurnCards.get(runId);
+    if (raised === undefined) {
+      return;
+    }
+    const orphaned: PendingApproval[] = [];
+    for (const [cardId, stillKept] of raised) {
+      if (stillKept()) {
+        continue;
+      }
+      raised.delete(cardId);
+      const card = this.approvals.abandon(runId, cardId);
+      if (card !== null) {
+        orphaned.push(card);
+      }
+    }
+    if (raised.size === 0) {
+      this.betweenTurnCards.delete(runId);
+    }
+    if (orphaned.length === 0 || this.deleting.has(runId)) {
+      return;
+    }
+    this.announceAwaiting(runId);
+    void (async () => {
+      const em = this.em.fork();
+      for (const card of orphaned) {
+        await this.persist(
+          em,
+          runId,
+          await this.seqs.reserve(runId),
+          'unanswerable',
+          null,
+          unanswerablePayload(card),
+        );
+      }
+    })().catch((err: unknown) => {
+      this.logger.error(
+        `run ${runId} could not close the cards of its ended process: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
+
   /**
    * The run's CLI process is gone, so no terminal event is ever coming.
    *
@@ -6207,6 +6264,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     exited = false,
     cause: SessionCloseCause | null = null,
   ): Promise<void> {
+    this.closeOrphanedCards(runId);
     this.clearDelegateLease(runId);
     // No process, so nothing is held for: a hold announced between turns has
     // no finalizer to clear it, and its own release arrives after the session

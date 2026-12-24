@@ -25,6 +25,7 @@ import {
   UI_MEDIA_URL_PREFIX,
   UI_OBSCURED_MASK,
   UI_ONE_SHOT_EXTENSION,
+  type WithheldPress,
 } from '../chat.types';
 import { UiSurfaceDao } from '../dao/ui-surface.dao';
 import {
@@ -52,6 +53,8 @@ export type SurfaceRowSink = (payload: SurfaceRowPayload) => Promise<number>;
 export interface SurfacePressMessage {
   text: string;
   storedText: string;
+  /** Set when `storedText` hides what was typed into the card. */
+  withheld?: WithheldPress;
   clientMessageId: string;
   title: string | null;
   publisher: SurfacePublisher;
@@ -542,9 +545,13 @@ export class SurfaceService {
       }
       const drafts = this.mergedDrafts(surface, body.changes, true);
       const text = this.pressText(surface, button.id, action.event.name, body);
+      const storedText = maskSecrets(text, secrets);
       await deliver({
         text,
-        storedText: maskSecrets(text, secrets),
+        storedText,
+        ...(storedText === text
+          ? {}
+          : { withheld: { surfaceId, componentId: button.id } }),
         clientMessageId: body.clientMessageId,
         title: surface.title,
         publisher: {
@@ -560,6 +567,34 @@ export class SurfaceService {
       }
       await this.surfaces.save(surface, em);
       return this.wireOf(surface);
+    });
+  }
+
+  /**
+   * Make a one-shot button pressable again, so the hidden value of a press
+   * whose turn failed can be typed once more. False when the card is gone.
+   */
+  async rearm(
+    runId: string,
+    surfaceId: string,
+    componentId: string,
+  ): Promise<boolean> {
+    return this.serialize(runId, async () => {
+      const em = this.em.fork();
+      const surface = await this.surfaces.find(runId, surfaceId, em);
+      if (surface === null || surface.removedAt !== null) {
+        return false;
+      }
+      const pressed = parsed<string[]>(surface.oneShotPressed, []);
+      if (pressed.includes(componentId)) {
+        surface.oneShotPressed = JSON.stringify(
+          pressed.filter((id) => id !== componentId),
+        );
+        // The open card rereads only for a newer version.
+        surface.version += 1;
+        await this.surfaces.save(surface, em);
+      }
+      return true;
     });
   }
 

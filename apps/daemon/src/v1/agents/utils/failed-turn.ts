@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { ConflictException } from '@packages/common';
 
 import type { Item } from '../../runs/entity/item.entity';
+import type { WithheldPress } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
 
@@ -16,13 +17,23 @@ export interface FailedTurn {
   hostSeq: number | null;
 }
 
-function retryStale(why: 'finished' | 'retried'): ConflictException {
+export function retryStale(why: 'finished' | 'retried'): ConflictException {
   return new ConflictException(
     'RETRY_STALE',
     why === 'retried'
       ? 'this was already tried again — look further down the conversation'
       : 'that turn finished after this error — there is nothing to run again',
   );
+}
+
+/** The card press whose hidden value this user row does not keep. */
+export function withheldPress(row: FailedTurnRow): WithheldPress | null {
+  const press = asRecord(payloadOf(row).withheld);
+  const surfaceId = asString(press?.surfaceId);
+  const componentId = asString(press?.componentId);
+  return surfaceId === null || componentId === null
+    ? null
+    : { surfaceId, componentId };
 }
 
 function ownFlow(row: { inCall?: string | null; memberId?: string | null }) {

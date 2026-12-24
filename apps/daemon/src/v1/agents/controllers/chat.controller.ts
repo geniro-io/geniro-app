@@ -618,6 +618,7 @@ export class ChatController {
       await this.chatService.sendMessage(runId, message.text, [], {
         clientMessageId: message.clientMessageId,
         storedText: message.storedText,
+        withheld: message.withheld,
       });
     });
   }

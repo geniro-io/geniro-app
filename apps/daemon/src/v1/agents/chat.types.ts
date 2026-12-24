@@ -7328,6 +7328,15 @@ export type ReviewCommentsOutcome =
     }
   | { status: 'refused'; code: ReviewCommentRefusalCode; reason: string };
 
+/**
+ * A card press whose hidden value the user's row does not keep, so a retry
+ * cannot send it again: the user has to enter it on that card once more.
+ */
+export interface WithheldPress {
+  surfaceId: string;
+  componentId: string;
+}
+
 /** What the review message hands its delivery: the agent's text and the user's row. */
 export interface ReviewMessage {
   text: string;

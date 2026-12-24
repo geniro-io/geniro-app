@@ -12170,11 +12170,21 @@ export function Chats({
           if (raised) {
             refuseHostedTurn();
           }
+          // The refusal re-armed the card's button.
+          if (daemonErrorCode(err) === 'RETRY_NEEDS_SECRET') {
+            refreshRunState();
+          }
           setError(stripFailureOf(err, { action: 'retry the turn' }));
         }
       })();
     };
-  }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn]);
+  }, [
+    activeRun?.id,
+    chatApi,
+    startHostedTurn,
+    refuseHostedTurn,
+    refreshRunState,
+  ]);
   const triedKey = useMemo(
     () => JSON.stringify(triedRows(transcriptRows)),
     [transcriptRows],

@@ -729,6 +729,68 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
   });
 
+  it('names the card of a press whose hidden value is not kept, and lets its one-shot button be pressed again', async () => {
+    const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+    const login = (clientMessageId: string) =>
+      pressBody({
+        sourceComponentId: 'go',
+        userMessage: 'Log in',
+        context: { pass: 'hunter2-secret' },
+        clientMessageId,
+      });
+    await draw(
+      [
+        createSurface(
+          'login',
+          LOGIN_COMPONENTS.map((component) =>
+            component.id === 'go'
+              ? {
+                  ...component,
+                  '@metadata': { extensions: { geniroOneShot: true } },
+                }
+              : component,
+          ),
+        ),
+      ],
+      countingSink(),
+      ALICE,
+      'Login',
+    );
+    await service.press(runId, 'login', login('w1'), deliver);
+    expect(deliver.mock.calls[0]?.[0].withheld).toEqual({
+      surfaceId: 'login',
+      componentId: 'go',
+    });
+    const before = await service.read(runId, 'login');
+
+    await expect(service.rearm(runId, 'login', 'go')).resolves.toBe(true);
+
+    const after = await service.read(runId, 'login');
+    expect(after.oneShotPressed).toEqual([]);
+    expect(after.version).toBeGreaterThan(before.version);
+    await service.press(runId, 'login', login('w2'), deliver);
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks nothing withheld on a press that hides nothing', async () => {
+    await draw([createSurface('who', WHO_COMPONENTS)], countingSink());
+    const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+
+    await service.press(
+      runId,
+      'who',
+      pressBody({
+        sourceComponentId: 'go',
+        userMessage: 'Greet',
+        context: { who: 'Ann' },
+        clientMessageId: 'w3',
+      }),
+      deliver,
+    );
+
+    expect(deliver.mock.calls[0]?.[0].withheld).toBeUndefined();
+  });
+
   it('keeps a value a button sends as context from a field that is not obscured in the stored copy', async () => {
     await draw([createSurface('who', WHO_COMPONENTS)], countingSink());
     const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);

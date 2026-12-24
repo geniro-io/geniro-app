@@ -210,6 +210,7 @@ import { RunTeardownService } from './run-teardown.service';
 import { RunWriteQueue } from './run-write.queue';
 import type { SessionTranscriptsService } from './session-transcripts.service';
 import type { SkillHarvestStore } from './skill-harvest.store';
+import type { SurfaceService } from './surface.service';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
 import type { ThreadAnswerService } from './thread-answer.service';
@@ -810,6 +811,22 @@ class FakeItemDao {
       (row) =>
         row.seq > afterSeq && JSON.parse(row.payload).insideTurn !== true,
     );
+  }
+  async hasWithheldAfter(
+    runId: string,
+    seq: number,
+    press: { surfaceId: string; componentId: string },
+  ): Promise<boolean> {
+    return this.items.some((row) => {
+      const withheld = JSON.parse(row.payload).withheld;
+      return (
+        row.runId === runId &&
+        row.seq > seq &&
+        row.kind === 'message' &&
+        withheld?.surfaceId === press.surfaceId &&
+        withheld?.componentId === press.componentId
+      );
+    });
   }
   async hasRetryOf(runId: string, seq: number): Promise<boolean> {
     return this.items.some(
@@ -1431,10 +1448,10 @@ function setup(
     mcpGateway?: McpGatewayDirectory;
     mcpGrants?: ChatGrants;
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
-    heldWork?: Pick<
-      HeldWorkService,
-      'catchUpRun'
-    >; /** What the chat answered and whether its turn was news, when a case drives it. */
+    heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
+    /** The cards a retry re-arms, when a case drives it. */
+    surfaces?: Pick<SurfaceService, 'rearm'>;
+    /** What the chat answered and whether its turn was news, when a case drives it. */
     threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
   } = {},
 ) {
@@ -1751,7 +1768,7 @@ function setup(
     milestones,
     opts.modelParameterListings as ModelParametersService | undefined,
     undefined,
-    undefined,
+    opts.surfaces as SurfaceService | undefined,
     opts.pluginCards,
     questionAttachments,
     opts.heldWork as HeldWorkService | undefined,
@@ -8630,6 +8647,43 @@ describe('ChatService', () => {
         /no message to send again/,
       );
       expect(prompts()).toEqual(['message A', 'message A']);
+    });
+
+    it('asks for a hidden card value again instead of sending its mask', async () => {
+      const rearm = vi.fn(async () => true);
+      const { service, run, fail, prompts } = await chat({
+        surfaces: { rearm },
+      });
+      await service.sendMessage(run.id, 'Log in: hunter2', [], {
+        storedText: 'Log in: ••••',
+        withheld: { surfaceId: 'login', componentId: 'go' },
+      });
+      const failed = await fail();
+
+      await expect(service.retry(run.id, failed)).rejects.toMatchObject({
+        errorCode: 'RETRY_NEEDS_SECRET',
+      });
+      expect(prompts()).toEqual(['Log in: hunter2']);
+      expect(rearm).toHaveBeenCalledWith(run.id, 'login', 'go');
+    });
+
+    it('leaves the card alone once the hidden value was entered again', async () => {
+      const rearm = vi.fn(async () => true);
+      const { service, run, fail, done } = await chat({ surfaces: { rearm } });
+      const press = () =>
+        service.sendMessage(run.id, 'Log in: hunter2', [], {
+          storedText: 'Log in: ••••',
+          withheld: { surfaceId: 'login', componentId: 'go' },
+        });
+      await press();
+      const failed = await fail();
+      await press();
+      await done();
+
+      await expect(service.retry(run.id, failed)).rejects.toMatchObject({
+        errorCode: 'RETRY_STALE',
+      });
+      expect(rearm).not.toHaveBeenCalled();
     });
 
     it('asks the original message again once a restart continuation could not start', async () => {

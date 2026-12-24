@@ -28632,6 +28632,42 @@ describe('Chats — system chats', () => {
       });
     });
 
+    it('rereads the cards when a Retry needs a hidden value entered again', async () => {
+      const { guards, savePage } = heldPage();
+      api.listChats.mockResolvedValue([{ ...BUILDER, status: 'failed' }]);
+      api.listRunItems.mockResolvedValue([
+        onBuilder(msg(0, 'user', 'go')),
+        {
+          ...onBuilder(msg(1, 'assistant', '')),
+          kind: 'error',
+          role: null,
+          payload: { message: 'the CLI exited' },
+        },
+      ]);
+      api.retryChat
+        .mockReset()
+        .mockRejectedValue(
+          new Error(
+            'daemon POST /v1/chats/builder-1/retry failed (409): ' +
+              '{"code":"RETRY_NEEDS_SECRET","message":"type it into the card again"}',
+          ),
+        );
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+      const reads = api.readRunState.mock.calls.length;
+
+      await act(async () => {
+        [...container.querySelectorAll('button')]
+          .find((b) => b.textContent?.trim() === 'Retry')!
+          .click();
+      });
+      await savePage();
+
+      expect(api.readRunState.mock.calls.length).toBeGreaterThan(reads);
+      expect(container.textContent).toContain('type it into the card again');
+    });
+
     it('starts an ordinary chat’s turn with no page to wait for', async () => {
       const { guards, guard } = heldPage();
       api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);

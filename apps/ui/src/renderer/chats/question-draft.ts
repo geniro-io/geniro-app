@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import {
   readRunRecords,
@@ -8,6 +8,7 @@ import {
 import {
   createLiveValue,
   type LiveValue,
+  useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
 import type { StagedAttachment } from './use-attachments';
@@ -50,6 +51,34 @@ const EMPTY_DRAFT: QuestionDraft = {
 };
 
 const openDrafts = new Map<string, OpenDraft>();
+
+// A draft another window of the app answered or cleared is gone here too, or
+// its card would offer the same answer a second time.
+function followOtherWindows({ key, oldValue, newValue }: StorageEvent): void {
+  if (key !== DRAFTS_KEY) {
+    return;
+  }
+  const before = storedKeys(oldValue);
+  const after = storedKeys(newValue);
+  for (const [id, open] of openDrafts) {
+    if (open.stored && before.has(id) && !after.has(id)) {
+      dropDraft(open);
+    }
+  }
+}
+
+function storedKeys(value: string | null): ReadonlySet<string> {
+  try {
+    return new Set(Object.keys(JSON.parse(value ?? '{}') as object));
+  } catch {
+    return new Set();
+  }
+}
+
+function dropDraft(open: OpenDraft): void {
+  open.requestIds.clear();
+  open.store.set(EMPTY_DRAFT);
+}
 
 function isRecordOf(value: unknown, holds: (entry: unknown) => boolean) {
   return (
@@ -200,13 +229,15 @@ function openDraftOf(key: string, stored: boolean): OpenDraft {
     persist(key, open);
   });
   openDrafts.set(key, open);
+  window.addEventListener('storage', followOtherWindows);
   return open;
 }
 
-function noteRequest(key: string, open: OpenDraft, requestId: string): void {
+function noteRequest(open: OpenDraft, requestId: string): void {
   if (!open.requestIds.has(requestId)) {
     open.requestIds.add(requestId);
-    persist(key, open);
+    // A new value, so a closed card that held this answer hears it has moved.
+    open.store.set((draft) => ({ ...draft }));
   }
 }
 
@@ -219,9 +250,24 @@ function settleRequest(key: string, stored: boolean, requestId: string): void {
   }
   const open = openDraftOf(key, stored);
   if (open.requestIds.has(requestId)) {
-    open.requestIds.clear();
-    open.store.set(EMPTY_DRAFT);
+    dropDraft(open);
   }
+}
+
+/** One question's answer as it is sent: the labels picked, then the words typed. */
+export function joinParts(parts: string[]): string {
+  return parts.filter((part) => part.length > 0).join(', ');
+}
+
+/** The pictures pasted into one question of a card. */
+export function imagesOfQuestion(
+  images: readonly StagedAttachment[],
+  questionCount: number,
+  index: number,
+): StagedAttachment[] {
+  return images.filter(
+    (image) => (image.owner ?? 0) === (questionCount > 1 ? index : 0),
+  );
 }
 
 /** Drop every unsent answer of a thread that no longer exists. */
@@ -239,6 +285,65 @@ export function forgetQuestionDrafts(runId: string): void {
       writeRunRecords(storageKey, withoutRecord(records, ofThread));
     }
   }
+}
+
+function draftKeyOf(runId: string, questions: readonly unknown[]): string {
+  return `${runId}:${JSON.stringify(questions)}`;
+}
+
+/**
+ * The answer a closed question left unsent, or null once it holds none. The same
+ * questions asked again take it along, so only the newest request shown for it
+ * still has it. A card with a secret question has none: it would be written into
+ * the thread.
+ */
+export function useHeldAnswer({
+  runId,
+  requestId,
+  questions,
+}: {
+  runId: string | null;
+  requestId: string | null;
+  questions: readonly { secret: boolean }[];
+}): {
+  draft: QuestionDraft;
+  /** The answer as it stands at a press; null once it was sent or dropped. */
+  current: () => QuestionDraft | null;
+  drop: () => void;
+} | null {
+  const none = useOwnLiveValue<QuestionDraft>(EMPTY_DRAFT);
+  const key =
+    runId === null || questions.some((question) => question.secret)
+      ? null
+      : draftKeyOf(runId, questions);
+  const open = useMemo(
+    () =>
+      key !== null &&
+      (openDrafts.has(key) || key in readRunRecords(DRAFTS_KEY, isStoredDraft))
+        ? openDraftOf(key, true)
+        : null,
+    [key],
+  );
+  useLiveValue(open?.store ?? none);
+  if (open === null) {
+    return null;
+  }
+  const current = (): QuestionDraft | null =>
+    [...open.requestIds].at(-1) === requestId && !isEmpty(open.store.get())
+      ? open.store.get()
+      : null;
+  const draft = current();
+  return draft === null
+    ? null
+    : {
+        draft,
+        current,
+        drop: () => {
+          if (current() !== null) {
+            dropDraft(open);
+          }
+        },
+      };
 }
 
 /**
@@ -262,9 +367,7 @@ export function useQuestionDraft({
 }): LiveValue<QuestionDraft> {
   const own = useOwnLiveValue<QuestionDraft>(EMPTY_DRAFT);
   const key =
-    runId === null || requestId === null
-      ? null
-      : `${runId}:${JSON.stringify(questions)}`;
+    runId === null || requestId === null ? null : draftKeyOf(runId, questions);
   const stored = !questions.some((question) => question.secret);
   useEffect(() => {
     if (key === null || requestId === null) {
@@ -273,7 +376,7 @@ export function useQuestionDraft({
     if (verdict !== null) {
       settleRequest(key, stored, requestId);
     } else if (!expired) {
-      noteRequest(key, openDraftOf(key, stored), requestId);
+      noteRequest(openDraftOf(key, stored), requestId);
     }
   }, [key, stored, requestId, verdict, expired]);
   return key === null || verdict !== null || expired

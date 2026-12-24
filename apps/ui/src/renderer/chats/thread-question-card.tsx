@@ -410,6 +410,7 @@ export function ThreadQuestionCard({
   folded = false,
   question = null,
   questionCount = 0,
+  closed = (note) => note,
   children,
 }: {
   relay: ThreadQuestionRelay;
@@ -424,6 +425,8 @@ export function ThreadQuestionCard({
   question?: RelayedQuestionLine | null;
   /** How many questions the relayed request asks; 0 for a permission. */
   questionCount?: number;
+  /** Draws the foot of a closed card around the line saying so. */
+  closed?: (note: React.ReactNode) => React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
   const state = stateOf(verdict, expired);
@@ -529,13 +532,13 @@ export function ThreadQuestionCard({
           {head}
           {messages}
           {askedLine}
-          {state === 'closed' ? (
-            <p className="text-xs text-muted-foreground">
-              No longer open — answered in the thread, or its turn ended.
-            </p>
-          ) : (
-            children
-          )}
+          {state === 'closed'
+            ? closed(
+                <p className="text-xs text-muted-foreground">
+                  No longer open — answered in the thread, or its turn ended.
+                </p>,
+              )
+            : children}
         </>
       )}
       {dockedOpen ? null : noteLine}

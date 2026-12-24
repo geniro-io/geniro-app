@@ -842,13 +842,23 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         replay();
       }
     });
+    const applied = new Set<string>();
     const unsubscribeVerdict = client.onVerdictAck((ack: VerdictAck) => {
+      if (ack.runId === null || ack.requestId === null) {
+        return;
+      }
+      const requestKey = `${ack.runId}:${ack.requestId}`;
+      if (ack.status === 'applied') {
+        applied.add(requestKey);
+        return;
+      }
+      // A second press of an answer already taken is told expired too, ahead of
+      // the verdict's row: that card is answered, not closed.
       if (
         ack.status === 'expired' &&
         ack.runId === runIdRef.current &&
-        ack.requestId !== null
+        !applied.has(requestKey)
       ) {
-        const requestKey = `${ack.runId}:${ack.requestId}`;
         setDeadRequestKeys((prev) => new Set(prev).add(requestKey));
       }
     });

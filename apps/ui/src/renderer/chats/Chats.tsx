@@ -248,6 +248,7 @@ import { chatToMarkdown } from './chat-markdown';
 import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
+import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import {
@@ -553,6 +554,7 @@ import {
 import { agentNameOf } from './team-note-author';
 import { teamNoteCount } from './team-note-count';
 import { rootAgentOf } from './team-root';
+import { deliverToThread } from './thread-delivery';
 import {
   doneRowFates,
   newestDoneSeqByRun,
@@ -6536,7 +6538,58 @@ export function Chats({
     [teamApi, setError],
   );
 
+  /** Put one message in the run's queue, and start the queue where nothing else will. */
+  const sendThroughQueue = useLatestCallback(
+    (
+      runId: string,
+      message: {
+        text: string;
+        images: SendMessageDtoImagesInner[];
+        clientMessageId: string;
+      },
+    ): void => {
+      enqueueMessage(runId, message);
+      // The kick `sendFollowUp` would make for a message typed now: not
+      // while the agent is working, whose turn end drains the queue anyway.
+      const decision = followUpDelivery({
+        streaming: activeRunIdRef.current === runId && streamingRef.current,
+        queued: true,
+        held: holdingRef.current.has(runId),
+        awaitingCalls: awaitingCallsRef.current.has(runId),
+        rootsIdle: rootsIdleRef.current.has(runId),
+        subagentsOut: delegatesOutRef.current.has(runId),
+        shellsOut: shellsOutRef.current.has(runId),
+      });
+      if (decision.action !== 'queue' || decision.kickDrain) {
+        drainQueueRef.current(runId);
+      }
+    },
+    [enqueueMessage],
+  );
+
   const pictureAnswers = usePictureAnswers<ChatItem>(apis);
+  /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
+  const closedAnswerSenderOf = useLatestCallback(
+    (item: ChatItem): SendClosedAnswer | undefined => {
+      const relay = threadQuestionRelayOfRow(item.payload);
+      if (relay === null) {
+        return activeRun === null || (activeRun.archivedAt ?? null) !== null
+          ? undefined
+          : (message) => sendThroughQueue(item.runId, message);
+      }
+      const { threadRunId } = relay;
+      return async (message) => {
+        const thread = await readRunById(chatApi, teamApi, threadRunId);
+        await deliverToThread(
+          { runId: threadRunId, isTeam: (thread?.teamId ?? null) !== null },
+          sendDtoOf(message),
+          apis,
+          client,
+        );
+      };
+    },
+    [activeRun, sendThroughQueue, chatApi, teamApi, apis, client],
+  );
   const respondApproval = useLatestCallback(
     (
       item: ChatItem,
@@ -6714,13 +6767,20 @@ export function Chats({
         verdicts.has(id) ||
         unanswerableIds.has(id) ||
         deadRequestKeys.has(`${item.runId}:${id}`) ||
+        pictureAnswers.closed.has(requestKeyOf(item.runId, id)) ||
         closedOnDaemon.has(item.id)
       ) {
         return null;
       }
       return id;
     },
-    [verdicts, unanswerableIds, deadRequestKeys, closedOnDaemon],
+    [
+      verdicts,
+      unanswerableIds,
+      deadRequestKeys,
+      pictureAnswers.closed,
+      closedOnDaemon,
+    ],
   );
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
@@ -6928,6 +6988,9 @@ export function Chats({
     (item: ChatItem): React.JSX.Element => {
       const requestId = payloadString(item.payload, 'id');
       const unsent = unsentAnswerOf(item);
+      const toldClosed =
+        requestId !== null &&
+        pictureAnswers.closed.has(requestKeyOf(item.runId, requestId));
       const settled =
         requestId !== null && unsent === undefined
           ? (verdicts.get(requestId) ?? null)
@@ -6937,7 +7000,7 @@ export function Chats({
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
             (requestId !== null &&
-            deadRequestKeys.has(`${item.runId}:${requestId}`)
+            (toldClosed || deadRequestKeys.has(`${item.runId}:${requestId}`))
               ? 'closed'
               : 'turn-ended')
           }>
@@ -6972,13 +7035,21 @@ export function Chats({
             onOpenProject={onOpenProject}
             expired={
               requestId !== null &&
-              unsent === undefined &&
-              (unanswerableIds.has(requestId) ||
-                // A DIFFERENT plane, deliberately kept: the live verdict_ack
-                // round-trip, which is what corrects a card the daemon never got
-                // to annotate.
-                deadRequestKeys.has(`${item.runId}:${requestId}`))
+              (toldClosed ||
+                (unsent === undefined &&
+                  (unanswerableIds.has(requestId) ||
+                    // A DIFFERENT plane, deliberately kept: the live verdict_ack
+                    // round-trip, which is what corrects a card the daemon never got
+                    // to annotate.
+                    deadRequestKeys.has(`${item.runId}:${requestId}`))))
             }
+            asker={
+              typeof item.memberId === 'string' &&
+              item.memberId !== wfNodes.rootId
+                ? requesterOf(item)
+                : null
+            }
+            onSendAsMessage={closedAnswerSenderOf(item)}
             onRespond={(allow, answer, images, optionId) =>
               respondApproval(item, allow, answer, images, optionId)
             }
@@ -6996,6 +7067,8 @@ export function Chats({
       unanswerableIds,
       deadRequestKeys,
       unsentAnswerOf,
+      pictureAnswers.closed,
+      closedAnswerSenderOf,
       respondApproval,
       onOpenTeam,
       onOpenProject,
@@ -7438,22 +7511,11 @@ export function Chats({
             void callQueues.drain(call);
             return;
           }
-          enqueueMessage(runId, { text, images, clientMessageId: randomId() });
-          // The kick `sendFollowUp` would make for a message typed now: not
-          // while the agent is working, whose turn end drains the queue anyway.
-          // Read at this moment, after the pictures loaded, from the refs.
-          const decision = followUpDelivery({
-            streaming: activeRunIdRef.current === runId && streamingRef.current,
-            queued: true,
-            held: holdingRef.current.has(runId),
-            awaitingCalls: awaitingCallsRef.current.has(runId),
-            rootsIdle: rootsIdleRef.current.has(runId),
-            subagentsOut: delegatesOutRef.current.has(runId),
-            shellsOut: shellsOutRef.current.has(runId),
+          sendThroughQueue(runId, {
+            text,
+            images,
+            clientMessageId: randomId(),
           });
-          if (decision.action !== 'queue' || decision.kickDrain) {
-            drainQueueRef.current(runId);
-          }
         })
         .catch((err: unknown) => {
           if (activeRunIdRef.current === runId) {
@@ -7461,7 +7523,7 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, enqueueMessage],
+    [unsentContent, callQueues, sendThroughQueue],
   );
   const notSent = useMemo(
     () => ({ unsent: notSentIds, resend: resendNotSent }),

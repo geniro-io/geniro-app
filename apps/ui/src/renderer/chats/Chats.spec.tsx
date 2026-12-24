@@ -23829,7 +23829,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     expect(api.sendChatMessage).not.toHaveBeenCalled();
   });
 
-  it('keeps the card open with the text, the image and the reason when the question had already closed', async () => {
+  it('keeps the card with the text, the image and the reason when the question had already closed, and sends them as one message on the press', async () => {
     api.answerWithImages.mockRejectedValue(
       new Error(
         'daemon POST /v1/chats/r1/questions/q-1/answer failed (409): ' +
@@ -23886,18 +23886,116 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     expect(
       container.querySelector('h2')!.parentElement!.textContent,
     ).not.toContain('Needs your');
-    expect(field().value).toBe('the left one');
-    expect(field().disabled).toBe(false);
+    expect(pinned().textContent).toContain('the left one');
     expect(
       pinned().querySelector('[data-slot="staged-attachment"]'),
     ).not.toBeNull();
 
+    api.sendChatMessage.mockResolvedValue(msg(3, 'user', 'sent'));
     await act(async () => {
-      [...pinned().querySelectorAll('button')]
-        .find((b) => b.textContent === 'Decline')!
-        .click();
+      emitItem(terminal(3));
+    });
+    await act(async () => {
+      sendAsMessage(pinned())!.click();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'r1',
+      sendMessageDto: expect.objectContaining({
+        text: 'My answer to a question that is no longer open:\n\n> Which looks right?\n\nthe left one\n(1 image attached)',
+        images: [{ mediaType: 'image/png', data: PNG_B64 }],
+        clientMessageId: expect.stringMatching(/^answer-/),
+      }),
     });
     expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
+    expect(sendAsMessage(container)).toBeUndefined();
+  });
+
+  const sendAsMessage = (el: HTMLElement): HTMLButtonElement | undefined =>
+    [...el.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Send as a message',
+    );
+  const typeAnswer = async (container: HTMLElement): Promise<void> => {
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="pinned-request"] textarea',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'the left one');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const closing = (requestId: string, toolName: string): ChatItem => ({
+    ...question(requestId),
+    id: 'r1-closed',
+    seq: 2,
+    kind: 'unanswerable',
+    payload: { id: requestId, toolName, cause: 'withdrawn' },
+  });
+
+  it('sends an answer typed before the question closed behind the turn the agent is working on', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), question('q-2')]);
+    api.sendChatMessage.mockResolvedValue(msg(4, 'user', 'sent'));
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await typeAnswer(container);
+    await act(async () => {
+      emitItem(closing('q-2', 'AskUserQuestion'));
+    });
+    expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
+
+    await act(async () => {
+      sendAsMessage(container)!.click();
+    });
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(sendAsMessage(container)).toBeUndefined();
+
+    await act(async () => {
+      emitItem(terminal(3));
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'r1',
+      sendMessageDto: expect.objectContaining({
+        text: expect.stringContaining('> Which looks right?\n\nthe left one'),
+        waitForAnswer: true,
+      }),
+    });
+  });
+
+  it('sends the answer held on a closed relayed card to the thread that asked, never to the manager', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      relayedQuestion([]),
+    ]);
+    teamApi.listTeamRuns.mockResolvedValue([]);
+    api.sendChatMessage.mockResolvedValue(msg(4, 'user', 'sent'));
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await typeAnswer(container);
+    await act(async () => {
+      emitItem(closing('thread_question#1', 'thread_question'));
+    });
+
+    await act(async () => {
+      sendAsMessage(container)!.click();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'thread-9',
+      sendMessageDto: expect.objectContaining({
+        text: expect.stringContaining('the left one'),
+        waitForAnswer: true,
+      }),
+    });
+    expect(sendAsMessage(container)).toBeUndefined();
   });
 
   const relayedQuestion = (options: { label: string }[]): ChatItem => {

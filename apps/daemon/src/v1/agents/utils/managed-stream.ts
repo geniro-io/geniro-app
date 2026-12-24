@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
+import type { Readable } from 'node:stream';
 
 import { awakeTimeout } from '../../../utils/sleep-watch';
 import type { ProcessRegistry } from '../services/process-registry';
@@ -13,7 +14,6 @@ import {
 } from './kill-tree';
 import { isGroupAnchored } from './process-descendants';
 import { type PlainProcess, scanPlainTable } from './run-process-scan';
-import { gateStartupOutput } from './startup-gate';
 
 /**
  * How long a shell that has exited may leave its pipes open — a descendant
@@ -21,16 +21,55 @@ import { gateStartupOutput } from './startup-gate';
  */
 const EXIT_DRAIN_MS = 1000;
 
+/** High enough that a start-up file which opens fd 3 for itself takes neither. */
+const OUT_FD = 7;
+const ERR_FD = 8;
+
 type StreamSpawnFn = (
   command: string,
   args: string[],
   options: {
     env: NodeJS.ProcessEnv;
     cwd?: string;
-    stdio: ['ignore', 'pipe', 'pipe'];
+    stdio: ('ignore' | 'pipe')[];
     detached: true;
   },
 ) => ChildProcess;
+
+/**
+ * How {@link COMMAND_SHELL} is spawned for a command line, and which of the
+ * child's descriptors carry the command's output.
+ *
+ * zsh reads `.zshenv` before anything, so it starts with stdout and stderr on
+ * /dev/null and the wrapper, which runs after that file, moves the two pipes
+ * into place and then evaluates the line: what start-up files print, now or
+ * later, is no event of the command. The line is evaluated because zsh finds a
+ * syntax error before running any of a `-c` string, the redirect included.
+ * `\builtin` steps past a start-up file's function or alias of the same name.
+ * `/bin/sh` reads no start-up file.
+ */
+function launchOf(commandLine: string): {
+  args: string[];
+  stdio: ('ignore' | 'pipe')[];
+  output: [number, number];
+} {
+  if (!COMMAND_SHELL.endsWith('zsh')) {
+    return {
+      args: ['-c', commandLine],
+      stdio: ['ignore', 'pipe', 'pipe'],
+      output: [1, 2],
+    };
+  }
+  const wrapper = `\\builtin exec 1>&${OUT_FD} 2>&${ERR_FD} ${OUT_FD}>&- ${ERR_FD}>&-; \\builtin eval "\\\\builtin set --; $1"`;
+  const stdio = Array.from({ length: ERR_FD + 1 }, (_, fd) =>
+    fd === OUT_FD || fd === ERR_FD ? ('pipe' as const) : ('ignore' as const),
+  );
+  return {
+    args: ['-c', wrapper, COMMAND_SHELL, commandLine],
+    stdio,
+    output: [OUT_FD, ERR_FD],
+  };
+}
 
 export interface ManagedStreamOptions {
   /** The whole ProcessRegistry key — never a bare run id, which reads as a busy run. */
@@ -42,7 +81,7 @@ export interface ManagedStreamOptions {
   env?: Record<string, string>;
   timeoutMs: number;
   processes: ProcessRegistry;
-  /** The command's stdout and stderr, as they arrive, in arrival order. */
+  /** stdout and stderr, as they arrive, in arrival order. */
   onData: (chunk: string) => void;
   spawn?: StreamSpawnFn;
   /** The table the exit path reads the group's members from. */
@@ -54,8 +93,6 @@ export interface ManagedStreamEnd {
   code: number | null;
   signal: NodeJS.Signals | null;
   timedOut: boolean;
-  /** False when the shell ended before reaching the command line. */
-  commandStarted: boolean;
   /** Set when the shell could not be started at all. */
   spawnError?: string;
 }
@@ -78,7 +115,7 @@ export interface ManagedStream {
  * line is an agent's own pipeline (`gh run watch … | grep --line-buffered …`),
  * shown to the user by the CLI's permission prompt before it runs. stdin is
  * closed; stdout and stderr are read together, without what the shell's
- * start-up files print ({@link gateStartupOutput}).
+ * start-up files print ({@link launchOf}).
  *
  * The deadline is an `awakeTimeout`, so time the Mac spent asleep is not
  * counted against the command.
@@ -99,18 +136,13 @@ export function startManagedStream(
   const ended = new Promise<ManagedStreamEnd>((resolve) => {
     resolveEnd = resolve;
   });
-  const forward = (chunk: string): void => {
-    if (!settled) {
-      options.onData(chunk);
-    }
-  };
-  const gate = gateStartupOutput(COMMAND_SHELL, options.commandLine, forward);
+  const launch = launchOf(options.commandLine);
   let child: ChildProcess;
   try {
-    child = spawnFn(COMMAND_SHELL, gate.args, {
+    child = spawnFn(COMMAND_SHELL, launch.args, {
       env: buildChildEnv(options.env),
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: launch.stdio,
       detached: true,
     });
   } catch (err) {
@@ -118,7 +150,6 @@ export function startManagedStream(
       code: null,
       signal: null,
       timedOut: false,
-      commandStarted: false,
       spawnError: errorText(err),
     });
     return { pid: null, stop: () => undefined, ended };
@@ -133,9 +164,7 @@ export function startManagedStream(
     terminator.terminate();
   }, options.timeoutMs);
   let drain: NodeJS.Timeout | undefined;
-  const settle = (
-    end: Omit<ManagedStreamEnd, 'timedOut' | 'commandStarted'>,
-  ): void => {
+  const settle = (end: Omit<ManagedStreamEnd, 'timedOut'>): void => {
     if (settled) {
       return;
     }
@@ -143,17 +172,23 @@ export function startManagedStream(
     deadline.clear();
     clearTimeout(drain);
     terminator.disarm();
-    resolveEnd({ ...end, timedOut, commandStarted: gate.started() });
+    resolveEnd({ ...end, timedOut });
   };
   trackDetachedChild(child, COMMAND_SHELL);
   options.processes.register(
     options.registryKey,
     childProcessHandle(child, { processGroup: true }),
   );
-  child.stdout?.setEncoding('utf8');
-  child.stdout?.on('data', gate.stdout);
-  child.stderr?.setEncoding('utf8');
-  child.stderr?.on('data', gate.stderr);
+  const forward = (chunk: string): void => {
+    if (!settled) {
+      options.onData(chunk);
+    }
+  };
+  const outputs = launch.output.map((fd) => child.stdio[fd] as Readable | null);
+  for (const output of outputs) {
+    output?.setEncoding('utf8');
+    output?.on('data', forward);
+  }
   child.on('error', (err) => {
     if (!exited) {
       terminator.terminate();
@@ -168,8 +203,9 @@ export function startManagedStream(
     terminator.disarm();
     endGroupAfterExit(child.pid, options.listProcesses ?? scanPlainTable);
     drain = setTimeout(() => {
-      child.stdout?.destroy();
-      child.stderr?.destroy();
+      for (const output of outputs) {
+        output?.destroy();
+      }
       settle({ code, signal });
     }, EXIT_DRAIN_MS);
     drain.unref();

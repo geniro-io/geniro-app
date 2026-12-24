@@ -595,15 +595,15 @@ describe('MonitorRegistry', () => {
     expect(lines).toEqual([expect.stringContaining('parse error')]);
   });
 
-  it('does not hide the output when a start-up file names functions printf, eval and set', async () => {
+  it('keeps the output when a start-up file defines functions named printf, exec, eval and set', async () => {
     writeFileSync(
       join(dir, '.zshenv'),
-      'printf() { echo fn-printf; }\neval() { echo fn-eval; }\nset() { echo fn-set; }\n',
+      'printf() { echo fn-printf; }\nexec() { echo fn-exec; }\neval() { echo fn-eval; }\nset() { echo fn-set; }\n',
     );
     expect(await printed('echo own')).toEqual(['own']);
   });
 
-  it('ends a monitor whose start-up file exits with a reason and none of its output', async () => {
+  it('reports the raw exit code of a shell a start-up file ends, with none of its output', async () => {
     writeFileSync(join(dir, '.zshenv'), `${NOISY_ZSHENV}exit 7\n`);
     const ended = endOf(registry);
     registry.start({
@@ -614,10 +614,47 @@ describe('MonitorRegistry', () => {
     });
     const end = await ended;
     expect(end.end).toEqual({ kind: 'exit', code: 7 });
-    expect(end.batch?.lines).toEqual([
-      expect.stringContaining('without reaching the command'),
-    ]);
-    expect(end.batch?.lines.join()).not.toContain('synthetic-startup');
+    expect(end.batch).toBeNull();
+  });
+
+  it('wakes nobody with what a start-up background job prints later', async () => {
+    writeFileSync(
+      join(dir, '.zshenv'),
+      '(sleep 0.3; print -r -- late-out; print -u2 -r -- late-err) &\n',
+    );
+    const events: MonitorEvent[] = [];
+    registry.subscribe((event) => {
+      events.push(event);
+    });
+    registry.start({
+      owner,
+      command: FOREVER,
+      description: 'quiet wait',
+      timeoutMs: 10_000,
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1500);
+    });
+    expect(events.map((event) => event.type)).toEqual(['start']);
+  });
+
+  it.each(['exec 1>&2', 'exec 2>&1', 'exec >/dev/null 2>&1'])(
+    'loses and mixes nothing after \`%s\` in a start-up file',
+    async (redirect) => {
+      writeFileSync(join(dir, '.zshenv'), `${redirect}\n`);
+      expect((await printed('echo out; echo err >&2')).sort()).toEqual([
+        'err',
+        'out',
+      ]);
+    },
+  );
+
+  it("gives the command's own children no descriptor beyond the three usual ones", async () => {
+    expect(
+      await printed(
+        "/bin/sh -c 'echo leaked >&7; echo leaked >&8' 2>/dev/null; echo checked",
+      ),
+    ).toEqual(['checked']);
   });
 
   it('holds the thread place of a stopped monitor until its process has ended', async () => {

@@ -1,5 +1,8 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,6 +21,18 @@ class FakeShell extends EventEmitter {
   readonly pid = PGID;
   readonly stdout = new FakeReadable();
   readonly stderr = new FakeReadable();
+  /** Both places the output may be read from, zsh's and /bin/sh's. */
+  readonly stdio = [
+    null,
+    this.stdout,
+    this.stderr,
+    null,
+    null,
+    null,
+    null,
+    this.stdout,
+    this.stderr,
+  ];
   kill = vi.fn(() => true);
 }
 
@@ -93,58 +108,44 @@ describe('startManagedStream — the group once the shell has exited', () => {
   });
 });
 
-describe('startManagedStream — the start-up output of the shell', () => {
+describe('startManagedStream — the output of the shell', () => {
   afterEach(() => {
     vi.doUnmock('./command-shell');
     vi.resetModules();
+    vi.unstubAllEnvs();
   });
 
-  /** A stream over a fake shell, and the two marks its command line prints. */
-  function open() {
-    const shell = new FakeShell();
-    const data: string[] = [];
-    let line = '';
-    const stream = startManagedStream({
-      registryKey: 'monitor:run-1:m1',
-      commandLine: 'echo real',
-      timeoutMs: 60_000,
-      processes: new ProcessRegistry(),
-      onData: (chunk) => data.push(chunk),
-      spawn: (_command, args) => {
-        line = args[1] ?? '';
-        return shell as unknown as ChildProcess;
-      },
-      listProcesses: async () => [],
-    });
-    const marks = [...line.matchAll(/\\036([^\\]+)\\036/g)].map(
-      (match) => `\x1e${match[1]}\x1e`,
+  it('closes its pipes once the drain is over, though a start-up job outside the group still holds them', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'managed-stream-'));
+    const holder = join(dir, 'holder.pid');
+    writeFileSync(
+      join(dir, '.zshenv'),
+      `perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", $ARGV[0]); print F $$; close F; sleep 5' ${holder} &\nwhile [[ ! -s ${holder} ]]; do sleep 0.05; done\n`,
     );
-    const [errMark = '', outMark = ''] = marks;
-    return { shell, data, stream, errMark, outMark };
-  }
-
-  it('drops what came before the mark however the chunks split it, and keeps what follows', () => {
-    const { shell, data, errMark, outMark } = open();
-    expect(outMark).not.toBe(errMark);
-    for (const piece of `startup noise${outMark}real`.match(/[^]{1,3}/g) ??
-      []) {
-      shell.stdout.emitData(piece);
+    vi.stubEnv('HOME', dir);
+    vi.stubEnv('ZDOTDIR', dir);
+    const spawn = vi.fn(nodeSpawn);
+    const data: string[] = [];
+    try {
+      const stream = startManagedStream({
+        registryKey: 'monitor:run-1:m3',
+        commandLine: 'echo done',
+        timeoutMs: 30_000,
+        processes: new ProcessRegistry(),
+        onData: (chunk) => data.push(chunk),
+        spawn,
+      });
+      const startedAt = Date.now();
+      expect(await stream.ended).toMatchObject({ code: 0 });
+      // Sooner than the holder's own exit, so the drain is what ended it.
+      expect(Date.now() - startedAt).toBeLessThan(4_000);
+      expect(data.join('')).toBe('done\n');
+      const child = spawn.mock.results[0]?.value as ChildProcess;
+      expect(child.stdio[7]?.destroyed).toBe(true);
+      expect(child.stdio[8]?.destroyed).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    shell.stderr.emitData(`startup noise${errMark.slice(0, 5)}`);
-    shell.stderr.emitData(`${errMark.slice(5)}trouble`);
-    expect(data.join('')).toBe('realtrouble');
-  });
-
-  it('says the command never started when the shell ends before either mark', async () => {
-    const { shell, data, stream } = open();
-    shell.stderr.emitData('startup noise');
-    shell.emit('exit', 7, null);
-    shell.emit('close', 7, null);
-    expect(await stream.ended).toMatchObject({
-      code: 7,
-      commandStarted: false,
-    });
-    expect(data).toEqual([]);
   });
 
   it('runs the line as it is under the /bin/sh fallback, with the same options', async () => {
@@ -167,10 +168,7 @@ describe('startManagedStream — the start-up output of the shell', () => {
       onData: (chunk) => data.push(chunk),
       spawn,
     });
-    expect(await stream.ended).toMatchObject({
-      code: 0,
-      commandStarted: true,
-    });
+    expect(await stream.ended).toMatchObject({ code: 0 });
     expect(spawn).toHaveBeenCalledWith(
       '/bin/sh',
       ['-c', 'echo hi; echo there >&2'],

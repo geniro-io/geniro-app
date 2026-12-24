@@ -18,7 +18,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { usePrefersReducedMotion } from '../components/use-prefers-reduced-motion';
 import { describeDaemonError } from '../daemon-api';
-import { megabytes } from '../settings/search-model-state';
+import { formatBytes } from '../format-bytes';
 import type { ComposerDictationView } from './composer-dictation';
 import {
   type DictationNotice,
@@ -132,7 +132,7 @@ function DictationOffer({
             <p className="m-0 text-muted-foreground tabular-nums">
               {model.phase === 'checking'
                 ? 'Checking the speech model…'
-                : `Downloading the model, ${megabytes(model.receivedBytes)} of ${megabytes(model.totalBytes)}\u00a0MB`}
+                : `Downloading the model, ${formatBytes(model.receivedBytes)} of ${formatBytes(model.totalBytes)}`}
             </p>
           </div>
         ) : (
@@ -145,7 +145,9 @@ function DictationOffer({
               {here
                 ? 'Turn on'
                 : failure === null
-                  ? `Download ${model === null ? '' : `${megabytes(model.totalBytes)} `}MB`
+                  ? model === null
+                    ? 'Download'
+                    : `Download ${formatBytes(model.totalBytes)}`
                   : 'Try again'}
             </Button>
             <Button type="button" size="sm" variant="secondary" onClick={close}>

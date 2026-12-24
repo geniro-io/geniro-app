@@ -628,7 +628,7 @@ describe('before the model is here', () => {
     const offer = document.querySelector('[data-slot="dictation-offer"]')!;
     expect(offer.textContent).toContain('commands your agents run');
     expect(download).not.toHaveBeenCalled();
-    act(() => button('Download 621 MB')!.click());
+    act(() => button('Download 592 MB')!.click());
     await flush();
     expect(download).toHaveBeenCalledTimes(1);
     expect(fakes.start).not.toHaveBeenCalled();

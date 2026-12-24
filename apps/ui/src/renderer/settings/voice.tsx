@@ -36,9 +36,9 @@ import {
   updateSpeechModel,
   useVoiceInput,
 } from '../dictation/voice-input';
+import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { VOICE_SETTINGS } from './catalog/voice';
-import { megabytes } from './search-model-state';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 import { forgetStorageReading } from './storage';
@@ -166,7 +166,7 @@ function DownloadProgress({
       <span>
         {checking
           ? 'Checking the download…'
-          : `${megabytes(receivedBytes)} of ${megabytes(totalBytes)} MB`}
+          : `${formatBytes(receivedBytes)} of ${formatBytes(totalBytes)}`}
       </span>
       <ProgressBar
         className="w-[72px] shrink-0"
@@ -223,7 +223,7 @@ function ModelUpdateRow({
         }
         description={
           update.reason === null ? (
-            `${megabytes(totalBytes)} MB. Dictation works meanwhile.`
+            `${formatBytes(totalBytes)}. Dictation works meanwhile.`
           ) : (
             <span className="text-destructive">
               {SPEECH_MODEL_FAILURE_SENTENCES[update.reason]}
@@ -309,7 +309,7 @@ function DesktopVoice(): React.JSX.Element {
 
   const on = settings.mode !== 'off';
   const moving = model.phase === 'downloading' || model.phase === 'checking';
-  const size = `${megabytes(model.totalBytes)} MB`;
+  const size = formatBytes(model.totalBytes);
   const wordsText = wordsTyped ?? settings.words.join(', ');
   const problem = wordsTyped === null ? null : wordsProblem(wordsTyped);
 
@@ -331,7 +331,7 @@ function DesktopVoice(): React.JSX.Element {
             {...settingRow(VOICE_SETTINGS.model)}
             description={
               model.phase === 'ready' ? (
-                `On this Mac, ${megabytes(model.modelBytes)} MB`
+                `On this Mac, ${formatBytes(model.modelBytes)}`
               ) : model.phase === 'failed' && model.reason !== null ? (
                 <span className="text-destructive">
                   {SPEECH_MODEL_FAILURE_SENTENCES[model.reason]}
@@ -352,7 +352,7 @@ function DesktopVoice(): React.JSX.Element {
                 size="sm"
                 title="Delete the speech model from this Mac"
                 question="Delete the speech model?"
-                description={`The model is removed from this Mac and frees ${megabytes(model.modelBytes + model.leftoverBytes)} MB. Dictation needs it, and offers to download it again.`}
+                description={`The model is removed from this Mac and frees ${formatBytes(model.modelBytes + model.leftoverBytes)}. Dictation needs it, and offers to download it again.`}
                 confirmLabel="Delete"
                 busyLabel="Deleting…"
                 onConfirm={async () => {

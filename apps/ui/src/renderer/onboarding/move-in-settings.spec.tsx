@@ -316,7 +316,7 @@ describe('MoveInSettings', () => {
     const row = rowOf(SEARCH_SETTINGS.searchByMeaning.id);
 
     expect(row.textContent).toContain(
-      'Downloading the search model · 5 of 50 MB',
+      'Downloading the search model · 4.8 MB of 48 MB',
     );
     expect(
       switchById('onboarding-search-enabled').getAttribute('aria-checked'),

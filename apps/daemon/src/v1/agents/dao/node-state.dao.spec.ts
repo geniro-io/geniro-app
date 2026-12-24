@@ -20,6 +20,8 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { AgentKind } from '../../runs/runs.types';
+import { UsageEvent } from '../../stats/entity/usage-event.entity';
 import { readNodeSessions } from '../utils/node-sessions';
 import { NodeStateDao } from './node-state.dao';
 
@@ -38,7 +40,7 @@ describe('NodeStateDao (in-memory sqlite)', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName: ':memory:',
-        entities: [Run, Item, NodeState],
+        entities: [Run, Item, NodeState, UsageEvent],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,
@@ -374,6 +376,53 @@ describe('NodeStateDao (in-memory sqlite)', () => {
           'missing-node',
         ),
       ).toBeNull();
+    });
+  });
+
+  describe('runIdsForAgent', () => {
+    it('names the runs a member of the CLI is in, and those holding a bill from before a member moved off it', async () => {
+      const move = (runId: string, agentKind: AgentKind) =>
+        dao.setStatus(runId, 'lead', { status: 'running', agentKind });
+      await move('on-cursor', AgentKind.CursorAgent);
+      await move('never-cursor', AgentKind.Claude);
+      await move('moved-off', AgentKind.CursorAgent);
+      await dao.writePolledSpend('moved-off', 'lead', {
+        ledger: '{"conv-1":1}',
+        cents: 40,
+        events: 1,
+      });
+      await move('moved-off', AgentKind.Claude);
+
+      expect((await dao.runIdsForAgent(AgentKind.CursorAgent)).sort()).toEqual([
+        'moved-off',
+        'on-cursor',
+      ]);
+    });
+  });
+
+  describe('recordedTurnKinds', () => {
+    it('answers the CLI the ledger recorded for each turn of the run, by seq', async () => {
+      const em = orm.em.fork();
+      const record = (
+        runId: string,
+        seq: number,
+        agentKind: AgentKind | null,
+      ) =>
+        em.create(
+          UsageEvent,
+          { runId, seq, agentKind, occurredAt: new Date() },
+          { partial: true },
+        );
+      record('run-1', 4, AgentKind.Claude);
+      record('run-1', 9, AgentKind.CursorAgent);
+      record('run-1', 11, null);
+      record('run-2', 4, AgentKind.Codex);
+      await em.flush();
+
+      expect([...(await dao.recordedTurnKinds('run-1'))]).toEqual([
+        [4, AgentKind.Claude],
+        [9, AgentKind.CursorAgent],
+      ]);
     });
   });
 

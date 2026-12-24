@@ -1674,6 +1674,38 @@ describe('ChatWaterfallService', () => {
     expect(result.totals.costUsd).toBeCloseTo(8, 5);
   });
 
+  it('keeps in a lane what its member spent on another CLI before it moved', async () => {
+    const spent = (seq: number, memberId: string, kind: string) =>
+      row(
+        seq,
+        'turn_complete',
+        { usage: { durationMs: 1_000, costUsd: 4 }, turnAgentKind: kind },
+        seq + 1,
+        memberId,
+      );
+    const result = await build(
+      [spent(0, 'to-cursor', 'claude'), spent(1, 'to-claude', 'claude')],
+      {
+        teamId: 'wf',
+        nodeStates: [
+          { memberId: 'to-cursor', agentKind: 'cursor-agent' },
+          {
+            memberId: 'to-claude',
+            agentKind: 'claude',
+            polledCostCents: 300,
+            polledCostEvents: 1,
+          },
+        ],
+      },
+    ).read('run-a');
+
+    expect(result.lanes.map((lane) => [lane.memberId, lane.costUsd])).toEqual([
+      ['to-cursor', 4],
+      ['to-claude', 7],
+    ]);
+    expect(result.totals.costUsd).toBe(11);
+  });
+
   it('calls a host-raised card a question, though the CLI set no flag', async () => {
     // A question asked through geniro's own `ask_user_question` names the tool
     // and sets no `requiresUserInteraction`, so reading the flag alone labelled

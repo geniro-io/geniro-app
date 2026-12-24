@@ -23181,7 +23181,10 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       rows
         .filter((i) => i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
-    ).toEqual([{ nodeId: 'a' }, { nodeId: 'callee', callId: 'call-1' }]);
+    ).toEqual([
+      { nodeId: 'a', turnAgentKind: 'claude' },
+      { nodeId: 'callee', callId: 'call-1', turnAgentKind: 'claude' },
+    ]);
     expect(
       rows
         .filter((i) => i.kind === 'status')
@@ -23235,6 +23238,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             continues: true,
             nodeId: 'callee',
             callId: 'call-1',
+            turnAgentKind: 'claude',
           },
         },
         {
@@ -23243,6 +23247,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             usage: { ...NO_USAGE, costUsd: 0.24 },
             continues: true,
             nodeId: 'a',
+            turnAgentKind: 'claude',
           },
         },
       ]);
@@ -23276,7 +23281,13 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       itemDao.items
         .filter((i) => i.runId === run.id && i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
-    ).toEqual([{ usage: { ...NO_USAGE, costUsd: 0.24 }, nodeId: 'a' }]);
+    ).toEqual([
+      {
+        usage: { ...NO_USAGE, costUsd: 0.24 },
+        nodeId: 'a',
+        turnAgentKind: 'claude',
+      },
+    ]);
   });
 
   it("records the session id a callee is assigned at spawn for its call, and not for a member's own turn", async () => {
@@ -31802,6 +31813,58 @@ describe('TeamExecutorService — chat teams', () => {
       expect(resumed.input.resumeSessionId).toBe('sess-1');
       expect(resumed.input.configDir).toBe(realpathSync(work));
       expect(resumed.input.prompt).not.toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+    });
+
+    it('keeps on each usage row the CLI that ran it, and the member’s cost with it, after a move to cursor', async () => {
+      const { service, claude, itemDao, nodeDao, run, moveLead } =
+        await settledLead();
+      await service.sendMessage(run.id, 'and price it');
+      await drain();
+      const priced = claude.starts.at(-1)!;
+      priced.emit({
+        type: 'turn_complete',
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadTokens: null,
+          cacheCreationTokens: null,
+          thinkingTokens: null,
+          contextTokens: null,
+          contextWindowTokens: null,
+          contextModel: null,
+          costUsd: 178,
+          durationMs: null,
+          apiMs: null,
+          ttftMs: null,
+          timeToRequestMs: null,
+          numTurns: null,
+        },
+        stopReason: 'end_turn',
+        finalText: 'priced',
+      });
+      priced.finish();
+      await drain();
+      const costOf = async () =>
+        (await service.getNodeStates(run.id)).find(
+          (state) => state.memberId === 'lead',
+        )?.totals.costUsd;
+      expect(await costOf()).toBe(178);
+
+      await moveLead({ agent: 'cursor-agent' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const first = itemDao.items.find(
+        (item) => item.kind === 'turn_complete' && item.memberId === 'lead',
+      )!;
+      expect(JSON.parse(first.payload)).toMatchObject({
+        turnAgentKind: 'claude',
+      });
+      expect(
+        [...nodeDao.rows.values()].find((row) => row.memberId === 'lead')
+          ?.agentKind,
+      ).toBe('cursor-agent');
+      expect(await costOf()).toBe(178);
     });
 
     it('starts a new session from the transcript when the CLI cannot move the conversation', async () => {

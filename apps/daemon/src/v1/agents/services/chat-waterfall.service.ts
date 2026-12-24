@@ -52,7 +52,6 @@ import { delegateIdOf } from '../utils/open-delegates';
 import {
   addPolledSpendToTotals,
   applyPolledSpend,
-  nodePolledSpend,
   polledDollars,
   type PolledSpend,
 } from '../utils/polled-spend';
@@ -60,16 +59,13 @@ import {
   addPromptCacheWarmupSpend,
   type PromptCacheWarmupSpent,
 } from '../utils/prompt-cache-warmup-spend';
-import {
-  snapshotNodePoolProfiles,
-  snapshotPoolKinds,
-} from '../utils/snapshot-config-dirs';
+import { snapshotNodePoolProfiles } from '../utils/snapshot-config-dirs';
 import { foldThreadTimeline } from '../utils/thread-timeline';
 import { foldToolUsage } from '../utils/tool-usage';
+import { turnKindReader } from '../utils/turn-kinds';
 import {
   carriesUsage,
   sumUsagePayloads,
-  turnAgentKindOf,
   turnMemberOf,
   USAGE_ITEM_KINDS,
   type UsageFigures,
@@ -320,19 +316,15 @@ export class ChatWaterfallService {
 
     const pollsSpend = (kind: string | null): boolean =>
       this.polledSpend.pollsSpend(kind);
-    const poolKinds = snapshotPoolKinds(run.teamSnapshot);
     const polledByNode = new Map<string | null, PolledSpend>(
-      nodeStates
-        .filter(
-          (state) =>
-            pollsSpend(state.agentKind) ||
-            (poolKinds.get(state.memberId) ?? []).some(pollsSpend),
-        )
-        .map((state) => [
-          state.memberId,
-          nodePolledSpend(state, pollsSpend, poolKinds.get(state.memberId)),
-        ]),
+      nodeStates.map((state) => [state.memberId, state]),
     );
+    const usageRows = payloadRows.filter((row) => carriesUsage(row.kind));
+    const kindOf = await turnKindReader(usageRows, agentKinds, pollsSpend, () =>
+      this.nodeStateDao.recordedTurnKinds(runId, em),
+    );
+    const selfPriced = (row: PayloadRow, body: unknown): boolean =>
+      !pollsSpend(kindOf(row, body));
     // A chat produces exactly ONE lane, so the run row answers for it whatever
     // key that lane ended up under — which is what keeps this independent of
     // the sentinel a chat's rows happen to be filed under.
@@ -344,7 +336,7 @@ export class ChatWaterfallService {
     }
 
     const lanes = foldLanes({
-      spend: spendByMember(payloadRows, agentKinds, pollsSpend),
+      spend: spendByMember(usageRows, selfPriced),
       warmed: warmupsByMember(isChat ? [] : nodeStates),
       worked: workedByAgent(payloadRows, cards),
       spine,
@@ -374,26 +366,16 @@ export class ChatWaterfallService {
       // and the polled member's bill goes on top.
       totals: withPolledSpend(
         {
-          ...sumUsagePayloads(
-            payloadRows
-              .filter((row) => carriesUsage(row.kind))
-              .map((row) => row.payload),
-          ),
+          ...sumUsagePayloads(usageRows.map((row) => row.payload)),
           workedMs: workedNetOfCards(payloadRows, cards),
         },
         // A team's own figure judged per TURN, as `ChatMetricsService`
         // totals it: a polled CLI's turns are its bill's to account for.
         sumUsagePayloads(
-          payloadRows
+          usageRows
             .filter(
               (row) =>
-                carriesUsage(row.kind) &&
-                (row.memberId === null ||
-                  !pollsSpend(
-                    turnAgentKindOf(parsed(row.payload)) ??
-                      agentKinds.get(row.memberId) ??
-                      null,
-                  )),
+                row.memberId === null || selfPriced(row, parsed(row.payload)),
             )
             .map((row) => row.payload),
         ),
@@ -1332,14 +1314,10 @@ interface MemberSpend {
  */
 function spendByMember(
   rows: readonly PayloadRow[],
-  agentKinds: ReadonlyMap<string | null, AgentKind | null>,
-  pollsSpend: (kind: string | null) => boolean,
+  selfPriced: (row: PayloadRow, body: unknown) => boolean,
 ): Map<string | null, MemberSpend> {
   const spend = new Map<string | null, MemberSpend>();
   for (const row of rows) {
-    if (!carriesUsage(row.kind)) {
-      continue;
-    }
     const body = parsed(row.payload);
     const figures = usageFiguresFrom(body);
     if (figures === null) {
@@ -1349,13 +1327,8 @@ function spendByMember(
       selfPricedCostUsd: null,
       estimatedCostUsd: null,
     };
-    const selfPriced =
-      figures.costUsd !== null &&
-      !pollsSpend(
-        turnAgentKindOf(body) ?? agentKinds.get(row.memberId) ?? null,
-      );
     spend.set(row.memberId, {
-      selfPricedCostUsd: selfPriced
+      selfPricedCostUsd: selfPriced(row, body)
         ? addMeasured(current.selfPricedCostUsd, figures.costUsd)
         : current.selfPricedCostUsd,
       estimatedCostUsd: addMeasured(

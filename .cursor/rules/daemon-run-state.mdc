@@ -21,7 +21,7 @@ alwaysApply: false
 
 ## Polled spend
 
-- `NodeState.polledSpend` is a per-EVENT ledger (the vendor revises charges): each poll replaces each event's figure; never a watermark. A node answers for its sessions, its callees' and their delegates'.
+- `NodeState.polledSpend` is a per-EVENT ledger (the vendor revises charges): each poll replaces each event's figure; never a watermark. A node answers for its sessions, its callees' and their delegates'. One moved to a CLI that prices its own turns keeps its bill, still polled for the conversations its ledger holds and still in the run's total.
 - Each conversation is asked of the accounts its entry records, one request per account, and settles only once every one was read whole or has no login (`ACCOUNT_SIGNED_OUT`, never a failed ask), with at least one read. An entry that holds an event stays with its account when a chat switches profile. In `callFigures` a session is billed to the first call naming it.
 
 ## Promoted columns and caches

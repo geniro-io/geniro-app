@@ -2,11 +2,7 @@ import { useEffect, useState } from 'react';
 
 import type { SearchModelState } from '../../shared/contracts';
 import { describeDaemonError } from '../daemon-api';
-
-/** Megabytes as the copy says them: decimal, as the release page does. */
-export function megabytes(bytes: number): number {
-  return Math.round(bytes / 1_000_000);
-}
+import { formatBytes } from '../format-bytes';
 
 /** Whether the switch reads as on: a download, its check, a ready model, or an update in progress. */
 export function switchReadsOn(phase: SearchModelState['phase']): boolean {
@@ -27,7 +23,7 @@ export function searchModelLine(state: SearchModelState): string | null {
   if (switchReadsOn(state.phase)) {
     return null;
   }
-  return `A one-time download of the ${megabytes(state.totalBytes)} MB search model from Geniro’s releases. It runs on this Mac.`;
+  return `A one-time download of the ${formatBytes(state.totalBytes)} search model from Geniro’s releases. It runs on this Mac.`;
 }
 
 export function messageOf(err: unknown): string {

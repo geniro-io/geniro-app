@@ -24,6 +24,8 @@ export interface ComposerDictationView {
   /** Another field of this window is being dictated into. */
   elsewhere: boolean;
   notice: DictationNotice | null;
+  /** The words stopped coming while this field records. */
+  textAtEnd: boolean;
   /** Its last text has only just landed: the presses that send read as unavailable, and are. */
   landed: boolean;
   offered: boolean;
@@ -65,6 +67,10 @@ export function useComposerDictation(
   );
   const notice = useLiveValueFact(dictation.state, ({ notices }) =>
     key === null ? null : (notices[key] ?? null),
+  );
+  const textAtEnd = useLiveValueFact(
+    dictation.state,
+    ({ active }) => active?.key === key && active.textAtEnd === true,
   );
   const landed = useLiveValueFact(
     dictation.state,
@@ -197,6 +203,7 @@ export function useComposerDictation(
     phase,
     elsewhere,
     notice,
+    textAtEnd,
     landed,
     offered,
     focusField: () => fieldIn(root.current)?.focus(),

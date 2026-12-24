@@ -109,9 +109,13 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
       .execute();
   }
 
-  /** The runs a search with `options` may return messages of, each asked only up to its first indexed row. */
+  /**
+   * The runs a search with `options` may return messages of, each asked only up
+   * to its first indexed row. A run with none is walked whole, so the walk stays
+   * on a covering index and off the event loop.
+   */
   async reachableRunIds(options: ChatSearchReach): Promise<string[]> {
-    const rows = await this.database()
+    const query = this.database()
       .selectFrom('runs as r')
       .select('r.id')
       .where((eb) => this.runInReach(eb, options))
@@ -120,14 +124,13 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
           eb
             .selectFrom('items as i')
             .innerJoin('chat_text', 'chat_text.rowid', 'i.rowid')
-            .select('i.id')
+            .select('i.rowid')
             .whereRef('i.run_id', '=', 'r.id')
             .where('i.kind', 'in', [...CHAT_TEXT_KINDS])
             .where('i.deleted_at', 'is', null),
         ),
-      )
-      .execute();
-    return rows.map((row) => row.id);
+      );
+    return (await readOffThread(this.em, query)).map((row) => row.id);
   }
 
   /** How many messages search by meaning embeds with an `items` rowid in `(after, upTo]`, created at or after `createdAfter` (epoch ms) unless it is null: user and assistant messages long enough to mean something. */

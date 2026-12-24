@@ -638,6 +638,14 @@ describe('UsageEventDao (in-memory sqlite)', () => {
       );
     }
 
+    /** What `work` answers, started on the event loop's next turn. */
+    const nextTurn = <T>(work: () => Promise<T>): Promise<T> =>
+      new Promise((resolve, reject) => {
+        setImmediate(() => {
+          work().then(resolve, reject);
+        });
+      });
+
     it('answers every row once, oldest first', async () => {
       await busyPeriod();
 
@@ -649,6 +657,29 @@ describe('UsageEventDao (in-memory sqlite)', () => {
       expect(times).toEqual([...times].sort((a, b) => a - b));
       expect(await dao.inRange(minute(4_099), to)).toHaveLength(1);
       expect(await dao.inRange(from, minute(1_980))).toHaveLength(1_980);
+    });
+
+    it('answers the rows held when the read began, not the ones recorded meanwhile', async () => {
+      await busyPeriod();
+      const recorder = new UsageEventDao(orm.em.fork());
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+      const recorded = nextTurn(() =>
+        Promise.all(
+          [1_980, 4_050].map((at) =>
+            recorder.recordOnce(
+              input({ runId: 'run-b', seq: at, occurredAt: minute(at) }),
+            ),
+          ),
+        ),
+      );
+
+      const events = await dao.inRange(from, to);
+      vi.restoreAllMocks();
+
+      expect(await recorded).toEqual([true, true]);
+      expect(events).toHaveLength(4_100);
+      expect(await dao.inRange(from, to)).toHaveLength(4_102);
     });
 
     it.each([
@@ -664,14 +695,13 @@ describe('UsageEventDao (in-memory sqlite)', () => {
         );
         let clock = 0;
         vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
-        let redated: Promise<number> | null = null;
-        setImmediate(() => {
-          redated = poll.nativeUpdate(
+        const redated = nextTurn(() =>
+          poll.nativeUpdate(
             UsageEvent,
             { seq: POLLED_SPEND_SEQ },
             { occurredAt: day === 0 ? minute(4_050) : to },
-          );
-        });
+          ),
+        );
 
         const events = await dao.inRange(from, to);
         vi.restoreAllMocks();

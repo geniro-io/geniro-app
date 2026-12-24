@@ -1,6 +1,5 @@
 import {
   EntityManager,
-  type FilterQuery,
   UniqueConstraintViolationException,
 } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
@@ -21,10 +20,7 @@ const PROMPT_CACHE_WARMUP_INSERT_ATTEMPTS = 5;
 /** Runs per {@link UsageEventDao.rowsByRuns} statement: a long team run holds hundreds of rows. */
 const RUNS_PER_READ = 25;
 
-/** Rows per {@link UsageEventDao.inRange} statement. */
-const RANGE_PAGE_ROWS = 2_000;
-
-/** One ledger row as {@link UsageEventDao.rowsByRuns} reads it: all but its own identity and its team's name. */
+/** One ledger row as a bulk read answers it: all but its own identity and its team's name. */
 export type UsageRunRow = Omit<
   UsageEvent,
   'id' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'teamName'
@@ -226,45 +222,47 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     runIds: readonly string[],
     txEm?: EntityManager,
   ): Promise<UsageRunRow[]> {
-    const db = (txEm ?? this.em.fork()).getKysely<UsageEventDatabase>({
-      convertValues: false,
-    });
     const slice = eventLoopSlicer();
     const rows: UsageRunRow[] = [];
     for (const batch of idBatches(runIds, RUNS_PER_READ)) {
-      for (const row of await db
-        .selectFrom('usage_events')
-        .select([
-          'run_id as runId',
-          'member_id as memberId',
-          'seq',
-          'occurred_at as occurredAt',
-          'agent_kind as agentKind',
-          'model',
-          'cwd',
-          'purpose',
-          'cost_usd as costUsd',
-          'estimated_cost_usd as estimatedCostUsd',
-          'input_tokens as inputTokens',
-          'output_tokens as outputTokens',
-          'cache_read_tokens as cacheReadTokens',
-          'cache_creation_tokens as cacheCreationTokens',
-          'thinking_tokens as thinkingTokens',
-          'duration_ms as durationMs',
-          'held_ms as heldMs',
-          'api_ms as apiMs',
-          'ttft_ms as ttftMs',
-          'time_to_request_ms as timeToRequestMs',
-          'num_turns as numTurns',
-        ])
+      for (const row of await this.ledgerRows(txEm)
         .where('run_id', 'in', batch)
-        .where('deleted_at', 'is', null)
         .execute()) {
         rows.push({ ...row, occurredAt: new Date(row.occurredAt) });
       }
       await slice();
     }
     return rows;
+  }
+
+  private ledgerRows(txEm?: EntityManager) {
+    return (txEm ?? this.em.fork())
+      .getKysely<UsageEventDatabase>({ convertValues: false })
+      .selectFrom('usage_events')
+      .select([
+        'run_id as runId',
+        'member_id as memberId',
+        'seq',
+        'occurred_at as occurredAt',
+        'agent_kind as agentKind',
+        'model',
+        'cwd',
+        'purpose',
+        'cost_usd as costUsd',
+        'estimated_cost_usd as estimatedCostUsd',
+        'input_tokens as inputTokens',
+        'output_tokens as outputTokens',
+        'cache_read_tokens as cacheReadTokens',
+        'cache_creation_tokens as cacheCreationTokens',
+        'thinking_tokens as thinkingTokens',
+        'duration_ms as durationMs',
+        'held_ms as heldMs',
+        'api_ms as apiMs',
+        'ttft_ms as ttftMs',
+        'time_to_request_ms as timeToRequestMs',
+        'num_turns as numTurns',
+      ])
+      .where('deleted_at', 'is', null);
   }
 
   /** The polled-spend rows of `runIds`, by run, read in ONE query. */
@@ -375,12 +373,13 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
   /**
    * Every turn recorded in a period, oldest first — the one query the whole
    * stats page is built on. Every row of the range comes back, since the
-   * aggregation needs all of them to bucket, but they are read a page at a time.
+   * aggregation needs all of them to bucket, in one statement of plain rows: a
+   * row written or dated again between two pages would be mixed into the answer.
    *
    * The range is half-open (`from` inclusive, `to` exclusive) so consecutive
    * periods tile without a turn landing in both.
    *
-   * Runs' POLLED-spend rows come back too, after the turns, dated by their run's last activity —
+   * Runs' POLLED-spend rows come back too, dated by their run's last activity —
    * a caller that counts turns tells them apart with `isSpendWithoutTurn`.
    */
   /** Every row of these purposes since `from`, polled spend included — the lessons spend readout. */
@@ -399,39 +398,16 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     from: Date,
     to: Date,
     txEm?: EntityManager,
-  ): Promise<UsageEvent[]> {
-    const read = (where: FilterQuery<UsageEvent>, limit?: number) =>
-      this.getRepo(txEm).find(where, {
-        orderBy: { occurredAt: 'asc' },
-        disableIdentityMap: true,
-        ...(limit === undefined ? {} : { limit }),
-      });
-    // In one read: a polled row is dated again at each poll, so one written
-    // between two pages would be missed or read twice.
-    const spend = await read({
-      seq: { $lte: POLLED_SPEND_SEQ },
-      occurredAt: { $gte: from, $lt: to },
-    });
-    const seq = { $gt: POLLED_SPEND_SEQ };
-    const slice = eventLoopSlicer();
-    const turns: UsageEvent[] = [];
-    for (let after = from; ;) {
-      const page = await read(
-        { seq, occurredAt: { $gte: after, $lt: to } },
-        RANGE_PAGE_ROWS,
-      );
-      const last = page.at(-1)?.occurredAt;
-      if (last === undefined || page.length < RANGE_PAGE_ROWS) {
-        return [...turns, ...page, ...spend];
-      }
-      // The page may end between rows of one instant, so that instant is read whole.
-      turns.push(
-        ...page.filter((event) => event.occurredAt < last),
-        ...(await read({ seq, occurredAt: last })),
-      );
-      after = new Date(last.getTime() + 1);
-      await slice();
-    }
+  ): Promise<UsageRunRow[]> {
+    const rows = await this.ledgerRows(txEm)
+      .where('occurred_at', '>=', from.getTime())
+      .where('occurred_at', '<', to.getTime())
+      .orderBy('occurred_at')
+      .execute();
+    return rows.map((row) => ({
+      ...row,
+      occurredAt: new Date(row.occurredAt),
+    }));
   }
 
   /**

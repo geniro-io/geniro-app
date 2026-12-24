@@ -609,7 +609,7 @@ export function Tasks({
     ) ??
     columns[0] ??
     null;
-  const runningCount = board.queue?.running ?? 0;
+  const runningCount = board.queue === null ? null : board.activeTasks.length;
   const pausedChips =
     openProject !== null
       ? null
@@ -635,7 +635,9 @@ export function Tasks({
           />
         ));
   const phoneStatusLine = [
-    runningCount > 0 ? runningCount + ' running' : null,
+    runningCount !== null && runningCount > 0
+      ? runningCount + ' running'
+      : null,
     openProject?.autopilotEnabled === true
       ? 'Autopilot starts from ' +
         taskStatusMeta(openProject.autopilotIntakeStatus).label
@@ -708,7 +710,7 @@ export function Tasks({
                     })}
               />
               <div className="contents max-sm:hidden">
-                <RunningTasks running={board.queue?.running ?? null} />
+                <RunningTasks running={runningCount} />
               </div>
             </>
           ) : phone ? null : (

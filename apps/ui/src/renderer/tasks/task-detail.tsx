@@ -309,17 +309,14 @@ export function TaskDetail({
     maxWidth: MAX_WIDTH,
     handleEdge: 'left',
   });
-  // Worked only while the daemon's queue says an agent works it: a run whose
-  // turn ended leaves the card in progress until its agent moves it.
+  // Worked only while the daemon's queue says an agent works it, never by the
+  // column: a run whose turn ended leaves the card in progress until its agent
+  // moves it, and one written to after review works on a card already handed in.
   const archive = useTaskRunArchived(chatsApi, teamsApi, task.runId, runClient);
   const threadGone =
     archive.state === 'archived' || archive.state === 'missing';
   const attached = task.runAttached && !threadGone;
-  const running =
-    task.runId !== null &&
-    task.status === 'in_progress' &&
-    !threadGone &&
-    working;
+  const running = task.runId !== null && !threadGone && working;
   const hasThread = task.runId !== null && archive.state !== 'missing';
   const shelved = archive.state === 'archived' && task.status === 'in_progress';
   const [tab, setTab] = useState<PanelTab>('task');

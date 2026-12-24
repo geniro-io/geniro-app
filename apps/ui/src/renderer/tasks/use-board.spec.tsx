@@ -46,6 +46,7 @@ const EMPTY_QUEUE = {
   queued: [],
   blocked: [],
   active: [],
+  working: [],
   statusCounts: {},
 };
 
@@ -137,10 +138,12 @@ function fakeClient(): {
   taskChanged: (event: unknown) => void;
   runStatus: (event: unknown) => void;
   projectsChanged: (event: unknown) => void;
+  reconnect: () => void;
 } {
   const onTask = new Set<(event: unknown) => void>();
   const onRun = new Set<(event: unknown) => void>();
   const onProjects = new Set<(event: unknown) => void>();
+  const onReconnected = new Set<(event: unknown) => void>();
   const listen =
     (listeners: Set<(event: unknown) => void>) =>
     (listener: (event: unknown) => void) => {
@@ -156,7 +159,7 @@ function fakeClient(): {
   };
   const client = {
     onProjectsChanged: listen(onProjects),
-    onReconnect: () => () => undefined,
+    onReconnect: listen(onReconnected),
     onTaskChanged: listen(onTask),
     onRunStatus: listen(onRun),
   } as unknown as DaemonClient;
@@ -165,6 +168,7 @@ function fakeClient(): {
     taskChanged: (event: unknown) => emit(onTask, event),
     runStatus: (event: unknown) => emit(onRun, event),
     projectsChanged: (event: unknown) => emit(onProjects, event),
+    reconnect: () => emit(onReconnected, undefined),
   };
 }
 
@@ -315,6 +319,7 @@ describe('a card held for a worktree failure', () => {
       queued: [],
       blocked: [worktreeHold('t1', retryInMs)],
       active: [],
+      working: [],
       statusCounts: {},
     });
 
@@ -560,7 +565,7 @@ describe('the autopilot queue read for the board on view', () => {
         'p1',
         handedQueue('p1', {
           blocked: [dependencyHold('p1-1', 'waits on ONE-1')],
-          active: [
+          working: [
             {
               id: 'p1-0',
               runId: 'run-1',
@@ -1058,7 +1063,7 @@ describe('useBoard', () => {
     readProjectQueue.mockImplementation(async ({ projectId }) => ({
       ...EMPTY_QUEUE,
       projectId,
-      active:
+      working:
         projectId === 'p2'
           ? [{ id: 't2', runId: 'run-2', agentKind: 'claude' }]
           : [],
@@ -1745,6 +1750,208 @@ describe('creating a card with what the dialog staged', () => {
     expect(stub.attachTaskFile.mock.calls).toEqual([
       [{ taskId: 'new', attachTaskFileDto: { path: '/docs/a.zip' } }],
       [{ taskId: 'new', attachTaskFileDto: { path: '/docs/b.csv' } }],
+    ]);
+  });
+});
+
+describe('a board that keeps up with the daemon', () => {
+  const cardChanged = { taskId: 't1', projectId: 'p1', status: 'todo' };
+
+  /** Card reads the spec answers by hand, oldest first. */
+  function heldReads(apis: DaemonApis): {
+    count: () => number;
+    answer: (index: number, rows: TaskDto[]) => Promise<void>;
+  } {
+    const answers: ((rows: TaskDto[]) => void)[] = [];
+    (apis.tasks.reconcileTasks as unknown as ReconcileTasks).mockImplementation(
+      () =>
+        new Promise<TaskDto[]>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    return {
+      count: () => answers.length,
+      answer: async (index, rows) => {
+        await act(async () => {
+          answers[index]!(rows);
+        });
+      },
+    };
+  }
+
+  const twoProjects = (apis: DaemonApis): void => {
+    vi.mocked(apis.projects.listProjects).mockResolvedValue([
+      project({ id: 'p1' }),
+      project({ id: 'p2', name: 'Atlas' }),
+    ]);
+  };
+
+  const workingCard = {
+    id: 't1',
+    runId: 'run-1',
+    agentKind: 'claude',
+    title: null,
+    taskIdentifier: null,
+    taskTitle: 'card',
+    teamName: null,
+    startedAt: '2026-12-15T07:00:00.000Z',
+  };
+
+  it('reads the cards again after a lost connection, without waiting for a read the old one left', async () => {
+    const { apis } = stubApis();
+    const { client, taskChanged, reconnect } = fakeClient();
+    const board = await mount(apis, client);
+    const reads = heldReads(apis);
+    await act(async () => {
+      taskChanged(cardChanged);
+    });
+    expect(reads.count()).toBe(1);
+
+    await act(async () => {
+      reconnect();
+    });
+    expect(reads.count()).toBe(2);
+    await reads.answer(1, [task({ title: 'after the gap' })]);
+    await reads.answer(0, [task({ title: 'before the gap' })]);
+
+    expect(board.current.tasks.map((row) => row.title)).toEqual([
+      'after the gap',
+    ]);
+  });
+
+  it('draws each answer while changes keep coming, one read at a time', async () => {
+    const { apis } = stubApis();
+    const { client, taskChanged } = fakeClient();
+    const board = await mount(apis, client);
+    const reads = heldReads(apis);
+    const burst = async (): Promise<void> => {
+      await act(async () => {
+        taskChanged(cardChanged);
+        taskChanged(cardChanged);
+        taskChanged(cardChanged);
+      });
+    };
+
+    await burst();
+    expect(reads.count()).toBe(1);
+    for (const round of [0, 1, 2]) {
+      await burst();
+      await reads.answer(round, [task({ title: `answer ${round}` })]);
+
+      expect(board.current.tasks[0]?.title).toBe(`answer ${round}`);
+      expect(reads.count()).toBe(round + 2);
+    }
+    await reads.answer(3, [task({ title: 'last' })]);
+
+    expect(board.current.tasks[0]?.title).toBe('last');
+    expect(board.current.loading).toBe(false);
+    expect(reads.count()).toBe(4);
+  });
+
+  it('never puts a card back over a move made while a read was out', async () => {
+    const { apis } = stubApis();
+    const { client, taskChanged } = fakeClient();
+    const board = await mount(apis, client);
+    const reads = heldReads(apis);
+    await act(async () => {
+      taskChanged(cardChanged);
+    });
+    await act(async () => {
+      await board.current.moveTask('t1', 'done');
+    });
+
+    await reads.answer(0, [task({ status: 'todo' })]);
+
+    expect(board.current.tasks[0]?.status).toBe('done');
+    await reads.answer(1, [task({ status: 'done', title: 'read after' })]);
+    expect(board.current.tasks[0]?.title).toBe('read after');
+  });
+
+  it('keeps the working cards when one read of the queue fails', async () => {
+    const { apis } = stubApis();
+    const { client, taskChanged } = fakeClient();
+    queueReadOf(apis).mockResolvedValue({
+      ...EMPTY_QUEUE,
+      working: [workingCard],
+    });
+    const board = await mount(apis, client);
+    await act(async () => {
+      board.current.selectProject('p1');
+    });
+    queueReadOf(apis).mockRejectedValueOnce(new Error('timeout'));
+
+    await act(async () => {
+      taskChanged(cardChanged);
+    });
+
+    expect(board.current.activeTasks.map((row) => row.id)).toEqual(['t1']);
+    expect(board.current.error).toBeNull();
+  });
+
+  it('shows no card, figure or empty board of its own until the project picked answers', async () => {
+    const { apis } = stubApis();
+    twoProjects(apis);
+    queueReadOf(apis).mockResolvedValue({
+      ...EMPTY_QUEUE,
+      running: 1,
+      working: [workingCard],
+    });
+    const board = await mount(apis);
+    await act(async () => {
+      board.current.selectProject('p1');
+    });
+    expect(board.current.activeTasks).toHaveLength(1);
+    const reads = heldReads(apis);
+    queueReadOf(apis).mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      board.current.selectProject('p2');
+    });
+
+    expect(board.current.tasks).toEqual([]);
+    expect(board.current.queue).toBeNull();
+    expect(board.current.activeTasks).toEqual([]);
+    expect(board.current.loading).toBe(true);
+
+    await reads.answer(0, [task({ id: 't9', projectId: 'p2' })]);
+
+    expect(board.current.tasks.map((row) => row.id)).toEqual(['t9']);
+    expect(board.current.loading).toBe(false);
+  });
+
+  it('draws a picked blocker as its card before the daemon answers, and a second pick keeps the first', async () => {
+    const { apis, reconcileTasks } = stubApis();
+    reconcileTasks.mockResolvedValue([
+      task(),
+      task({ id: 't2', number: 2, title: 'First', status: 'todo' }),
+      task({ id: 't3', number: 3, title: 'Second', status: 'done' }),
+    ]);
+    const updateTask = vi.fn(() => new Promise<TaskDto>(() => {}));
+    (apis.tasks as unknown as { updateTask: unknown }).updateTask = updateTask;
+    const board = await mount(apis);
+
+    await act(async () => {
+      void board.current.updateTask('t1', { blockedBy: ['t2'] });
+    });
+    expect(board.current.tasks[0]?.blockedBy).toEqual([
+      { id: 't2', number: 2, title: 'First', status: 'todo' },
+    ]);
+    await act(async () => {
+      void board.current.updateTask('t1', {
+        blockedBy: [
+          ...board.current.tasks[0]!.blockedBy.map((row) => row.id),
+          't3',
+        ],
+      });
+    });
+
+    expect(updateTask).toHaveBeenLastCalledWith({
+      taskId: 't1',
+      updateTaskDto: { blockedBy: ['t2', 't3'] },
+    });
+    expect(board.current.tasks[0]?.blockedBy.map((row) => row.title)).toEqual([
+      'First',
+      'Second',
     ]);
   });
 });

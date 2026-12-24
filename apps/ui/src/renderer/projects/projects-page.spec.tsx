@@ -167,6 +167,7 @@ function aQueue(
       retryInMs: null,
     })),
     active: [],
+    working: [],
     statusCounts: {},
   };
 }

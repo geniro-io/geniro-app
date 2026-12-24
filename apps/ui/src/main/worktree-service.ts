@@ -876,6 +876,21 @@ export async function pruneWorktreeForTask(taskId: string): Promise<boolean> {
 }
 
 /**
+ * {@link pruneWorktreeForTask} for a card that was deleted, once the daemon
+ * says that no agent works in its worktree. A board that had not heard the
+ * agent was back at work, or a card another agent deleted, asks for this under
+ * a live agent; the worktree then stays until its work ends, and an answer
+ * that could not be had keeps it too.
+ */
+export async function pruneDeletedCardWorktree(
+  taskId: string,
+  isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+): Promise<boolean> {
+  const finished = await isFinished([taskId]).catch(() => null);
+  return finished?.has(taskId) === true && (await pruneWorktreeForTask(taskId));
+}
+
+/**
  * {@link pruneWorktreeForTask} for a scheduled fire's worktree: the
  * failed-start path, which refuses a dirty tree or one off its branch.
  */

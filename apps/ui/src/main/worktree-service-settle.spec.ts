@@ -30,6 +30,7 @@ import {
 } from './__tests__/worktree-service-repo';
 import {
   prepareWorktree,
+  pruneDeletedCardWorktree,
   pruneWorktreeForTask,
   readRegistry,
   settleFinishedWorktree,
@@ -187,6 +188,34 @@ describe('pruneWorktreeForTask', () => {
       await expect(pruneWorktreeForTask('t1')).resolves.toBe(false);
 
       expect(existsSync(join(target, 'inner', 'precious.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('pruneDeletedCardWorktree', () => {
+  it(
+    'keeps the worktree of a deleted card an agent still works in, and removes it once the daemon calls it free',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => new Set<string>()),
+      ).resolves.toBe(false);
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => null),
+      ).resolves.toBe(false);
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => {
+          throw new Error('daemon gone');
+        }),
+      ).resolves.toBe(false);
+      expect(existsSync(made.path)).toBe(true);
+
+      await expect(
+        pruneDeletedCardWorktree('t1', async (ids) => new Set(ids)),
+      ).resolves.toBe(true);
+      expect(existsSync(made.path)).toBe(false);
     },
     TIMEOUT_MS,
   );

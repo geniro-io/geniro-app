@@ -26,7 +26,7 @@ alwaysApply: false
 - `Task.position` is allocated past the column's live max, never from a count; only `reorder` renumbers. A card whose start failed goes back to its position, except the autopilot's, which goes to the end so the next card is handed out.
 - Module direction: `TasksModule` imports `ProjectsModule`, never the reverse; the queue split lives in `v1/tasks` because of that. No cascades: `ProjectsService.remove` deletes tasks itself.
 - **Blocked by**: cards of the SAME project; a loop, itself or an unknown card is refused `TASK_BLOCKED_BY_INVALID` with nothing saved. While armed, the queue holds a card with a live blocker not in `done` (a deleted one is ignored); a Run press or a command-center start is never refused for it (user decision).
-- A delete is announced `task_changed` with `reason: 'deleted'`, and the board prunes the card's worktree off it, keeping a dirty tree and the branch.
+- A delete is announced `task_changed` with `reason: 'deleted'`, and the board prunes the card's worktree off it, keeping a dirty tree and the branch. While a thread works in that worktree the announce carries no reason, and comes again with it once the work ends; `finishedAmong` answers for a deleted card by the same question.
 - A reported merge moves only a card still `in_review`, only for a URL its run captured.
 - Label instructions go into `Run.taskInstructions`, separate from `customInstructions` (forget must not purge them), re-resolved on resume.
 
@@ -49,7 +49,7 @@ alwaysApply: false
 
 ## The autopilot
 
-- A card's run holds a slot while it is live, and after its turn ended while a card of it waits on the user, work it left still runs, or its thread waits on the user's decision (`decisionStands`, twin of the renderer's `boardAttentionOf`). A card in `in_review`, `done` or `failed` holds none.
+- A card's run holds a slot while it is live, and after its turn ended while a card of it waits on the user, work it left still runs, or its thread waits on the user's decision (`decisionStands`, twin of the renderer's `boardAttentionOf`). A card in `in_review`, `done` or `failed` holds none, though its agent may work: the queue's `active` is the slots, `working` every card an agent works, which the board marks and a delete stops.
 - The queue is read on every tick, so read each run through `RunDao.queueFactsOf`, never a whole run row, and a board card only of a thread whose own row asks the user for something (`CommandCenterSlotHolds`): a card per finished thread took 12 s after a start on a 10 GB history.
 - `refuseUnattended`: a chat not in `auto` may not put a card in an armed intake, change any card on an armed board (except the working run moving its own out of intake), set `approval: 'auto'`, or change a card's run configuration. The armed-intake rule is one util (`tasks/utils/armed-intake.ts`).
 - A working run, in any approval mode, may move its own card to every column except a waiting one its project's armed autopilot starts from (`restartsFinishedCard`), where it would re-run itself. A paused autopilot (failure breaker, usage limit) still counts as armed.

@@ -818,6 +818,7 @@ const queueWith = (agentKind: 'claude' | null): void => {
     eligible: [],
     blocked: [],
     active: [{ id: 't1', runId: 'run-1', agentKind }],
+    working: [{ id: 't1', runId: 'run-1', agentKind }],
   } as never);
 };
 
@@ -1733,6 +1734,47 @@ describe('deleting a working card from the board', () => {
     );
   });
 
+  describe('handed in for review, its agent at work again', () => {
+    beforeEach(() => {
+      mocks.reconcileTasks.mockResolvedValue([
+        working({
+          status: TaskStatus.InReview,
+          reportedAt: '2026-12-01T10:00:00.000Z',
+        }),
+      ]);
+      mocks.readProjectQueue.mockResolvedValue({
+        running: 0,
+        waiting: 0,
+        eligible: [],
+        blocked: [],
+        active: [],
+        working: [{ id: 't1', runId: 'run-1', agentKind: 'claude' }],
+      } as never);
+    });
+
+    it('reads as working on the board and in its panel', async () => {
+      const el = await board();
+
+      expect(cardNode(el).textContent).toContain('Working');
+      expect(cardNode(el).textContent).not.toContain('Report ready');
+      await act(async () => {
+        cardNode(el).click();
+      });
+      expect(document.body.textContent).toContain(
+        'An agent is working this task.',
+      );
+    });
+
+    it('has that agent stopped before the delete', async () => {
+      await deleteWithStop();
+
+      expect(mocks.cancelChat).toHaveBeenCalledWith({ runId: 'run-1' });
+      expect(mocks.cancelChat.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.deleteTask.mock.invocationCallOrder[0]!,
+      );
+    });
+  });
+
   it('stops a team run through the team cancel', async () => {
     queueWith(null);
     await deleteWithStop();
@@ -1897,6 +1939,7 @@ describe("the autopilot's skipped cards on the every-project board", () => {
       eligible: [],
       blocked: blockedRows(projectId),
       active: [],
+      working: [],
     })) as never);
   });
 

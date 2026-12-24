@@ -632,6 +632,36 @@ it('counts a lifted edit by the lines it added and removed', () => {
   ).toBe('+2 −1');
 });
 
+describe('a newly written file', () => {
+  const write = toolItem('tool_call', {
+    id: 'w',
+    name: 'Write',
+    input: { file_path: 'src/note.txt', content: 'Synthetic note only.' },
+  });
+  const counts = (): string | undefined =>
+    container.querySelector('[data-slot="tool-row-result"]')?.textContent;
+
+  it('counts the lines it added and none removed', () => {
+    render(
+      makeGroup([write, toolItem('tool_result', { id: 'w', result: 'ok' })]),
+      true,
+    );
+    expect(counts()).toBe('+1 −0');
+  });
+
+  it('states no counts when the write was stopped before it happened', () => {
+    render(makeGroup([write]), true);
+    expect(container.querySelector('[data-slot="tool-row"]')).not.toBeNull();
+    expect(counts()).toBeUndefined();
+  });
+
+  it('states no counts while the write has not happened yet, and keeps its preview', () => {
+    render(makeGroup([write]), false);
+    expect(counts()).toBeUndefined();
+    expect(container.textContent).toContain('Synthetic note only.');
+  });
+});
+
 it('marks a row whose result is an error as failed', () => {
   const group = makeGroup([
     toolItem('tool_call', {

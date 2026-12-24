@@ -8,6 +8,14 @@ export function runBusy(why: string): ConflictException {
   return new ConflictException('RUN_BUSY', queuedBehind(why));
 }
 
+/** The refusal of a command geniro carries out itself while a turn is running. */
+export function commandNeedsIdle(name: string): ConflictException {
+  return new ConflictException(
+    'RUN_BUSY',
+    `/${name} needs the agent to be idle — wait for this turn to finish`,
+  );
+}
+
 /** The refusal of a queued message that would retire a card the user has yet to answer. */
 export function awaitsAnswer(): ConflictException {
   return new ConflictException(

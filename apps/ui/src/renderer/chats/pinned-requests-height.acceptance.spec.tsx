@@ -268,6 +268,58 @@ describe('a long draft under a pinned card', () => {
     expect(draftRoom()).toBe('43px');
   });
 
+  it('gives the draft the same room however far the card squeezes its answer', () => {
+    layOut({ ...cramped(), chat: 700, cards: { [question.id]: 900 } });
+    const boxes: Record<string, [number, number]> = {
+      'question-card-question': [100, 20],
+      'transcript-card-footer': [0, 56],
+    };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const squeezed =
+          this instanceof HTMLElement &&
+          this.style.getPropertyValue('--field-room') !== '';
+        const [top, height] =
+          this instanceof HTMLTextAreaElement && this.dataset.slot === undefined
+            ? [200, squeezed ? 58 : 130]
+            : this.matches('[data-slot="option-list"] > button')
+              ? [240, 30]
+              : (boxes[this.getAttribute('data-slot') ?? ''] ?? [0, 0]);
+        return { top, height, bottom: top + height } as DOMRect;
+      },
+    );
+    show([question], {
+      card: (
+        <div>
+          <div data-slot="question-card-panel">
+            <div data-slot="question-card-question">Which colour?</div>
+            <div data-slot="option-list">
+              <button type="button">Blue</button>
+              <button type="button">Green</button>
+            </div>
+            <textarea aria-label="Answer" />
+          </div>
+          <div data-slot="transcript-card-footer" />
+        </div>
+      ),
+    });
+    const answer = container.querySelector<HTMLTextAreaElement>(
+      '[aria-label="Answer"]',
+    )!;
+    const message = (): string =>
+      container
+        .querySelector<HTMLElement>('[data-slot="composer-field"]')!
+        .style.getPropertyValue('--draft-room');
+    const own = message();
+
+    answer.style.setProperty('--field-room', '58px');
+    press('[data-slot="pinned-request-toggle"]');
+    press('[data-slot="pinned-request-toggle"]');
+
+    expect(message()).toBe(own);
+    expect(answer.style.getPropertyValue('--field-room')).toBe('58px');
+  });
+
   it("is capped by the limit through the composer field's own growth rule, never under two lines", () => {
     expect(COMPOSER_TEXTAREA_GROWTH).toContain(
       'max-h-[min(calc(7lh+1.375rem),max(2lh,var(--draft-room,100vh)))]',
@@ -339,11 +391,12 @@ describe('the message box while an answer is typed on a phone', () => {
   function open(
     kind: 'phone' | 'tablet' | 'desktop',
     chat = 394,
+    card: React.ReactNode = <textarea aria-label="Answer" />,
   ): ChatMeasures {
     device(kind);
     const measures = { ...cramped(), chat };
     layOut(measures);
-    show([question], { card: <textarea aria-label="Answer" /> });
+    show([question], { card });
     return measures;
   }
 
@@ -357,6 +410,83 @@ describe('the message box while an answer is typed on a phone', () => {
 
     act(() => answerField().blur());
     expect(messageBoxShown()).toBe(true);
+  });
+
+  it('steps aside before the card fits a long answer, in the one pass the cut window gets', () => {
+    // A browser tells resize observers in the order made, and paints before a frame asked for inside them.
+    const made: { run: () => void }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly targets = new Set<Element>();
+        constructor(callback: (entries: ResizeObserverEntry[]) => void) {
+          made.push({
+            run: () => {
+              if (this.targets.size > 0) {
+                callback(
+                  [...this.targets].map(
+                    (target) => ({ target }) as unknown as ResizeObserverEntry,
+                  ),
+                );
+              }
+            },
+          });
+        }
+        observe(element: Element): void {
+          this.targets.add(element);
+        }
+        unobserve(element: Element): void {
+          this.targets.delete(element);
+        }
+        disconnect(): void {
+          this.targets.clear();
+        }
+      },
+    );
+    const measures = open(
+      'phone',
+      729,
+      <div>
+        <div data-slot="question-card">
+          <div data-slot="question-card-question">Which colour?</div>
+          <textarea aria-label="Answer" />
+        </div>
+        <div data-slot="transcript-card-footer" />
+      </div>,
+    );
+    const heights = vi.spyOn(Element.prototype, 'clientHeight', 'get');
+    const column = heights.getMockImplementation()!;
+    heights.mockImplementation(function (this: Element) {
+      if (this.getAttribute('data-slot') !== 'pinned-request-cards') {
+        return column.call(this);
+      }
+      if (measures.chat === 729) {
+        return 500;
+      }
+      return messageBoxShown() ? 120 : 300;
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const boxes: Record<string, [number, number]> = {
+          'question-card': [0, 380],
+          'question-card-question': [40, 20],
+          'transcript-card-footer': [0, 56],
+        };
+        const [top, height] =
+          this instanceof HTMLTextAreaElement && this.dataset.slot === undefined
+            ? [200, this.style.getPropertyValue('--field-room') ? 80 : 130]
+            : (boxes[this.getAttribute('data-slot') ?? ''] ?? [0, 0]);
+        return { top, height, bottom: top + height } as DOMRect;
+      },
+    );
+    focus(answerField());
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+
+    measures.chat = 394;
+    act(() => made.forEach(({ run }) => run()));
+
+    expect(messageBoxShown()).toBe(false);
+    expect(answerField().style.getPropertyValue('--field-room')).toBe('80px');
   });
 
   it('gives its room when typing moves from it to the card', () => {

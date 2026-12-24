@@ -166,16 +166,14 @@ describe('LessonsCard — a lesson with no decision yet', () => {
 
 describe('LessonsCard — a lesson with a title longer than 120 characters', () => {
   const title = `WHEN ${'a'.repeat(138)}`;
-  const shown = `${title.slice(0, 119)}…`;
 
-  it('lists it cut, and Edit opens the whole title in a field with no HTML length limit', async () => {
+  it('shows the whole title on the thread row, and Edit opens it in a field with no HTML length limit', async () => {
     const el = await render({
       lessons: [{ ...LESSON_CORRECTION, title }],
       onSave: async () => undefined,
     });
 
-    expect(shownText(el)).toContain(shown);
-    expect(shownText(el)).not.toContain(title);
+    expect(el.textContent).toContain(title);
 
     await press(buttonNamed(el, 'Edit'));
     const field = el.querySelector<HTMLInputElement>(
@@ -185,7 +183,7 @@ describe('LessonsCard — a lesson with a title longer than 120 characters', () 
     expect(field.getAttribute('maxlength')).toBeNull();
   });
 
-  it('lists a saved lesson cut too', async () => {
+  it('shows a saved lesson’s whole title on the thread row too', async () => {
     const el = await render({
       lessons: [{ ...LESSON_CORRECTION, title }],
       outcomes: {
@@ -196,8 +194,7 @@ describe('LessonsCard — a lesson with a title longer than 120 characters', () 
       },
     });
 
-    expect(shownText(el)).toContain(shown);
-    expect(shownText(el)).not.toContain(title);
+    expect(el.textContent).toContain(title);
   });
 });
 

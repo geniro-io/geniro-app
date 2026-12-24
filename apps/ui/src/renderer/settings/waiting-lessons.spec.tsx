@@ -488,3 +488,88 @@ describe('LessonProposalRow detailed card of a lesson whose title is its rule', 
     expect(el.textContent?.match(/Short/g)).toHaveLength(1);
   });
 });
+
+describe('LessonProposalRow with a title past 160 characters', () => {
+  async function renderRow(
+    api: LessonsApiMock,
+    layout: 'card' | 'row',
+    overrides: Partial<LessonProposal> = {},
+  ): Promise<HTMLElement> {
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <LessonProposalRow
+          proposal={proposal({ id: 'p-1', ...overrides })}
+          lessonsApi={asLessonsApi(api)}
+          layout={layout}
+          onChanged={() => undefined}
+        />,
+      );
+    });
+    return container;
+  }
+
+  function typeTitle(el: HTMLElement, value: string): void {
+    const field = el.querySelector<HTMLInputElement>(
+      'input[aria-label="Lesson title"]',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  const tooLong = `${'a'.repeat(160)}🧪`;
+
+  it('sends nothing from the row menu and says why', async () => {
+    const api = lessonsApiMock([]);
+    const el = await renderRow(api, 'row');
+    await press(
+      el.querySelector<HTMLButtonElement>('button[aria-label^="Edit "]')!,
+    );
+    typeTitle(el, tooLong);
+
+    await press(
+      el.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!,
+    );
+    const options = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="listbox"] [role="option"]',
+      ),
+    ];
+    expect(options.length).toBeGreaterThan(1);
+    for (const option of options) {
+      await press(option);
+    }
+
+    expect(api.saveLesson).not.toHaveBeenCalled();
+    expect(api.updateLessonRule).not.toHaveBeenCalled();
+    expect(el.textContent).toContain(
+      '161 / 160 characters. Shorten the title to save.',
+    );
+  });
+
+  it('sends nothing from the save offered after an error', async () => {
+    const api = lessonsApiMock([]);
+    api.saveLesson.mockRejectedValueOnce(
+      new Error('the instructions are full'),
+    );
+    const el = await renderRow(api, 'row', {
+      target: { kind: 'project_instructions' },
+    });
+    await press(
+      el.querySelector<HTMLButtonElement>('button[aria-label^="Edit "]')!,
+    );
+    await press(buttonNamed(el, 'Save to Project instructions'));
+    await flush();
+    const wayOut = buttonNamed(el, 'Save to Memory · project instead');
+    typeTitle(el, tooLong);
+
+    expect(wayOut.disabled).toBe(true);
+    await press(wayOut);
+    expect(api.saveLesson).toHaveBeenCalledTimes(1);
+  });
+});

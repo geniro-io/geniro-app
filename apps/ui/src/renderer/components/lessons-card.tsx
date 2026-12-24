@@ -823,7 +823,7 @@ function LessonTitleInput({
       />
       {fits ? null : (
         <p className="m-0 text-xs text-muted-foreground">
-          <MemoryTitleCount text={text} />
+          <MemoryTitleCount text={text} />. Shorten the title to save.
         </p>
       )}
     </>
@@ -1017,7 +1017,7 @@ export function DecidedRow({
                 ? `${LESSON_TITLE_CLASS} text-muted-foreground`
                 : LESSON_TITLE_CLASS
             }>
-            {shownMemoryTitle(outcome.title)}
+            {outcome.title}
           </p>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {outcome.status === 'saved' ? null : (
@@ -1466,6 +1466,8 @@ export function LessonRow({
   const rejectDisabled = onReject === undefined || busy;
   const rejectHeld = request !== 'reject' && (onReject === undefined || busy);
   const draftValid = titleFilled && titleWithin && ruleFilled;
+  /** No action that writes the edited text may send it. */
+  const draftBlocked = editing && !draftValid;
   const draftEdits = (): { title?: string; rule?: string } =>
     editing
       ? { title: titleText.get().trim(), rule: ruleText.get().trim() }
@@ -1586,7 +1588,7 @@ export function LessonRow({
     (busy ||
       primaryHandler === undefined ||
       (action === 'save' && selected === undefined) ||
-      (editing && !draftValid));
+      draftBlocked);
   const menuDisabled =
     busy || (onSave === undefined && !refines && moveUp === null);
 
@@ -1644,7 +1646,7 @@ export function LessonRow({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || draftBlocked}
               title="The lesson stays waiting here until you save or reject it."
               onClick={() => {
                 vouch.drop();
@@ -1666,7 +1668,7 @@ export function LessonRow({
         label: `Save to ${option.label}`,
         subLabel: option.subLabel,
         action: true,
-        disabled: onSave === undefined,
+        disabled: onSave === undefined || draftBlocked,
       }));
     const items: MenuItem[] = [
       ...(action !== 'update' && updateLabel !== null
@@ -1675,7 +1677,7 @@ export function LessonRow({
               value: UPDATE_CHOICE,
               label: updateLabel,
               action: true,
-              disabled: onUpdateRule === undefined,
+              disabled: onUpdateRule === undefined || draftBlocked,
             },
           ]
         : []),
@@ -1895,7 +1897,7 @@ export function LessonRow({
             aria-hidden="true"
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <p className={LESSON_TITLE_CLASS}>{shownMemoryTitle(lesson.title)}</p>
+          <p className={LESSON_TITLE_CLASS}>{lesson.title}</p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {primary}
             {action === 'moveUp' ? (

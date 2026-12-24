@@ -1700,6 +1700,24 @@ describe('ChangesReviewDialog — QA round five', () => {
       ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),
     ].find((section) => section.getAttribute('data-group')?.endsWith(tail));
 
+  it('opens a phone on the file it names, above the pull requests that could not be read', async () => {
+    stubViewport(true);
+    await mount(
+      screen({ plan: { ...hostPlan, roots: [...hostPlan.roots].reverse() } }),
+    );
+    await settle();
+
+    expect(
+      [...document.querySelectorAll('[data-review-key],[data-group]')].map(
+        (one) => one.getAttribute('data-group') ?? 'the file',
+      ),
+    ).toEqual([
+      expect.stringMatching(/acme\/web#2$/),
+      'the file',
+      expect.stringMatching(/group\/api!9$/),
+    ]);
+  });
+
   it('shows on a phone why a pull request with no files was not read, and goes to it from the Files sheet', async () => {
     stubViewport(true);
     await mount(screen({ plan: hostPlan }));

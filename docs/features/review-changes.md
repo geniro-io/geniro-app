@@ -22,4 +22,4 @@ The diff is drawn as GitHub's: a changed file has its old and new line numbers s
 
 In the tree a file's tick and comment count stand before its name, and only on a row that has one, so every other name starts at once. When the tree is narrow a name keeps its start and its extension and gives up its middle, and a file's line figures leave the row first; the whole path is in the row's tooltip. The dot before a file's name is its kind (modified, added, deleted, renamed), named in its tooltip; a file you marked Viewed shows its tick there instead, green for an added file, red for a deleted one and quiet for any other. Collapse all and Expand all are the two icons beside the viewed count.
 
-On a phone the screen shows one file at a time; Files opens the same tree in a sheet from the bottom. The arrows beside it stay in place as you scroll and bring the file they pick into view.
+On a phone the screen shows one file at a time, above the pull requests that have no files to show; Files opens the same tree in a sheet from the bottom. The arrows beside it stay in place as you scroll and bring the file they pick into view.

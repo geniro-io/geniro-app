@@ -767,6 +767,13 @@ function ReviewScreen({
       : group.root.local !== null
         ? group.root.local.folder
         : `${PULL_REQUEST_PLACE}${pullRequestKey(group.root.result.ref)}`;
+  // A phone opens on the file it names; what has no file to show stands under it.
+  const drawnGroups = narrow
+    ? [
+        ...groups.filter((group) => group.files.length > 0),
+        ...groups.filter((group) => group.files.length === 0),
+      ]
+    : groups;
   const shownGroupKeys = new Set(
     groups
       .filter(
@@ -1097,7 +1104,7 @@ function ReviewScreen({
                 {!plan.hasPullRequests && reason && plan.roots.length > 1 ? (
                   <EmptyState>{reason}</EmptyState>
                 ) : null}
-                {groups.map((group) => {
+                {drawnGroups.map((group) => {
                   if (narrow && framed && group.files.length === 0) {
                     return (
                       <GroupFrame

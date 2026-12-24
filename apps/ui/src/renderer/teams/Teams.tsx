@@ -88,7 +88,6 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import {
   type KnowledgeFate,
-  KnowledgeFatePick,
   useKnowledgeHeld,
 } from '../knowledge/knowledge-fate';
 import { renamedNotice, teamPlace } from '../knowledge/knowledge-text';
@@ -148,10 +147,10 @@ import {
 import { TeamFreshSessionBases } from './team-fresh-session-bases';
 import { TeamStatsTab } from './team-insights';
 import {
+  TeamHeldPick,
   type TeamMemoriesHeld,
   type TeamMemoryFate,
   teamMemoryFateFor,
-  TeamMemoryFatePick,
   useTeamMemoriesHeld,
 } from './team-memory-fate';
 import { TeamMemoryPanel } from './team-memory-panel';
@@ -1715,15 +1714,13 @@ export function Teams({
             are kept.
           </p>
           <TeamDeleteProjects api={api} slug={pendingDelete?.slug ?? null} />
-          <TeamMemoryFatePick
-            held={libraryMemoriesHeld}
-            value={memoryFate}
-            onChange={setMemoryFate}
-          />
-          <KnowledgeFatePick
-            held={libraryKnowledgeHeld}
-            value={knowledgeFate}
-            onChange={setKnowledgeFate}
+          <TeamHeldPick
+            memories={libraryMemoriesHeld}
+            knowledge={libraryKnowledgeHeld}
+            memoryFate={memoryFate}
+            knowledgeFate={knowledgeFate}
+            onMemoryFate={setMemoryFate}
+            onKnowledgeFate={setKnowledgeFate}
           />
         </ConfirmDialog>
       </DialogTakesBackContext.Provider>
@@ -2666,15 +2663,13 @@ export function Teams({
           kept.
         </p>
         <TeamDeleteProjects api={api} slug={removeOpen ? activeSlug : null} />
-        <TeamMemoryFatePick
-          held={builderMemoriesHeld}
-          value={memoryFate}
-          onChange={setMemoryFate}
-        />
-        <KnowledgeFatePick
-          held={builderKnowledgeHeld}
-          value={knowledgeFate}
-          onChange={setKnowledgeFate}
+        <TeamHeldPick
+          memories={builderMemoriesHeld}
+          knowledge={builderKnowledgeHeld}
+          memoryFate={memoryFate}
+          knowledgeFate={knowledgeFate}
+          onMemoryFate={setMemoryFate}
+          onKnowledgeFate={setKnowledgeFate}
         />
       </ConfirmDialog>
 

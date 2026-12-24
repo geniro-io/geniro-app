@@ -3002,6 +3002,10 @@ describe('Teams — deleting a team that keeps memories', () => {
     await press('Team actions');
     await press('Delete team');
     expect(confirmInDialog('Delete').disabled).toBe(true);
+    expect(
+      document.body.querySelector('[data-slot="team-held-status"]')
+        ?.textContent,
+    ).toContain('Counting');
 
     await act(async () => count.reject(new Error('daemon failed (500)')));
     expect(confirmInDialog('Delete').disabled).toBe(false);

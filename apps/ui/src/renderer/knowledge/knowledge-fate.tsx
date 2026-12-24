@@ -32,6 +32,10 @@ const FATES_OF_ONE: readonly FateOption<KnowledgeFate>[] = [
   },
 ];
 
+/** What a delete says of documents it could not count. */
+export const KNOWLEDGE_COUNT_FAILED =
+  'Its knowledge documents could not be counted. Any it holds move to Global.';
+
 /** What a place holds, counted when its delete dialog opens. */
 export interface KnowledgeHeld {
   /** Null when the count failed, or for a closed dialog. */
@@ -100,12 +104,7 @@ export function KnowledgeFatePick({
     return null;
   }
   if (held.count === null) {
-    return (
-      <p>
-        Its knowledge documents could not be counted. Any it holds move to
-        Global.
-      </p>
-    );
+    return <p>{KNOWLEDGE_COUNT_FAILED}</p>;
   }
   return (
     <div data-slot="knowledge-fate" className="flex flex-col gap-2">

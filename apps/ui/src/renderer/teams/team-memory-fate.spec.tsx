@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonApis } from '../daemon-api';
 import {
+  TeamHeldPick,
   type TeamMemoryFate,
-  TeamMemoryFatePick,
   useTeamMemoriesHeld,
 } from './team-memory-fate';
 
@@ -55,7 +55,16 @@ function Asked({
   onChange: (fate: TeamMemoryFate) => void;
 }): React.JSX.Element {
   const held = useTeamMemoriesHeld(apis, 'dev');
-  return <TeamMemoryFatePick held={held} value="forget" onChange={onChange} />;
+  return (
+    <TeamHeldPick
+      memories={held}
+      knowledge={{ count: 0, settled: true }}
+      memoryFate="forget"
+      knowledgeFate="global"
+      onMemoryFate={onChange}
+      onKnowledgeFate={() => undefined}
+    />
+  );
 }
 
 async function draw(
@@ -67,7 +76,7 @@ async function draw(
   });
 }
 
-describe('TeamMemoryFatePick', () => {
+describe('TeamHeldPick', () => {
   it('asks nothing when the team keeps no memories', async () => {
     const { apis, listMemories } = apisListing(0);
     await draw(apis);

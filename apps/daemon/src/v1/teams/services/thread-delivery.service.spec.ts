@@ -18,7 +18,6 @@ import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import type { NotifyBroker } from '../../agents/services/notify.broker';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
@@ -284,7 +283,6 @@ function harness(
   }));
   const published: HostWake[] = [];
   const statuses = new Subject<RunStatusEvent>();
-  const notify = { clear: vi.fn(async () => undefined) };
   const service = new ThreadDeliveryService(
     { fork: () => ({}) } as never,
     {
@@ -324,7 +322,6 @@ function harness(
     {} as ItemDao,
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
-    notify as unknown as NotifyBroker,
     opts.ownRuns === undefined
       ? undefined
       : ({
@@ -345,7 +342,6 @@ function harness(
     approvals,
     executor,
     published,
-    notify,
     settle: async (status: RunStatusEvent['status'], runId = TARGET) => {
       statuses.next({ runId, status });
       await new Promise((resolve) => {
@@ -1520,42 +1516,5 @@ describe('ThreadDeliveryService: a message the user sends through the command ce
       title: 'Target',
     });
     expect(h.published).toHaveLength(0);
-  });
-
-  it('lowers the thread’s flag once the message wakes it', async () => {
-    const h = harness();
-    fromCommandCenter(h);
-
-    await h.send('VPN is on');
-
-    expect(h.notify.clear).toHaveBeenCalledWith(TARGET);
-  });
-
-  it('lowers the thread’s flag once the message joins its running turn', async () => {
-    const h = harness({ status: 'running' }, { running: true });
-    fromCommandCenter(h);
-
-    const answer = await h.send('VPN is on');
-
-    expect(answer.outcome).toBe('joined');
-    expect(h.notify.clear).toHaveBeenCalledWith(TARGET);
-  });
-
-  it('keeps the flag while the message waits', async () => {
-    const h = harness({ status: 'cancelled' });
-    fromCommandCenter(h);
-
-    const answer = await h.send('VPN is on');
-
-    expect(answer.outcome).toBe('waiting');
-    expect(h.notify.clear).not.toHaveBeenCalled();
-  });
-
-  it('keeps the flag when another thread’s message wakes it', async () => {
-    const h = harness();
-
-    await h.send();
-
-    expect(h.notify.clear).not.toHaveBeenCalled();
   });
 });

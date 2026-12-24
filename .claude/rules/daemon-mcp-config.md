@@ -13,6 +13,7 @@ paths:
 ## Caches
 
 - `ModelVocabularyStore` serves an answer older than 30 minutes and re-asks the CLI behind it. An adapter's `listModels` therefore asks the CLI itself, never its own cache: an old answer would be filed as new.
+- A codex or cursor that gives no model list is not started again at once: its adapter waits 30 s, doubling to 30 min, per profile and CLI version (`utils/probe-backoff.ts`). Clear Agent Cache and a sign-in or out ask at once.
 - `ModelVocabularyStore` never files an answer that could not be obtained (an empty list). `forgetAgent` on sign-in or out carries an epoch, so in-flight answers are discarded.
 - Clear Agent Cache forgets cached answers only, never the harvest stores or `ContextWindowStore` (measurements nobody can re-take), and re-probes no CLI.
 

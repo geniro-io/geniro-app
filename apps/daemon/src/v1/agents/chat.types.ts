@@ -1560,6 +1560,9 @@ export const MAX_CARD_CALL_EDGES = 5;
 export const MAX_CARD_AGENTS = 100;
 export const MAX_CARD_AGENT_MODELS = 50;
 
+/** The most runs, or threads, one analysis may be asked to read. */
+export const MAX_ANALYSED_RUNS = 200;
+
 const msSchema = z.number().min(0);
 const countSchema = z.number().int().min(0);
 const usdSchema = z.number().min(0).nullable();
@@ -1696,7 +1699,7 @@ export const RecommendationsTeamStatsSchema = z.object({
     calls: countSchema,
     costUsd: usdSchema,
   }),
-  runList: z.array(RecommendationsRunStatsSchema).max(50),
+  runList: z.array(RecommendationsRunStatsSchema).max(MAX_ANALYSED_RUNS),
   agents: z.array(RecommendationsAgentStatsSchema).max(MAX_CARD_AGENTS),
   callEdges: countSchema,
   calls: z.array(RecommendationsCallStatsSchema).max(MAX_CARD_CALL_EDGES),
@@ -7148,7 +7151,13 @@ export type GoalActor =
 
 /** A goals write as its service answers it. */
 export type GoalsWriteOutcome =
-  | { status: 'ok'; goals: RunGoal[]; changed: RunGoal[] }
+  | {
+      status: 'ok';
+      goals: RunGoal[];
+      changed: RunGoal[];
+      /** On `set`: the open goals the user wrote or may have, left standing beside `changed`. */
+      kept?: RunGoal[];
+    }
   | { status: 'unchanged'; goals: RunGoal[]; reason: string }
   | { status: 'refused'; code: GoalRefusalCode; reason: string };
 

@@ -36,11 +36,35 @@ export interface SendAttempts {
   settle(box: string): void;
 }
 
-export function createSendAttempts(): SendAttempts {
-  const held = new Map<
-    string,
-    SendAttempt & { content: string; unanswered: boolean; presses: number }
-  >();
+/** A box's unconfirmed send as it is kept: with what decides whether the next press repeats it. */
+export type HeldAttempt = SendAttempt & {
+  content: string;
+  unanswered: boolean;
+  presses: number;
+};
+
+/** Where the unconfirmed sends are kept past a reload. */
+export interface AttemptStore {
+  read(): Iterable<readonly [string, HeldAttempt]>;
+  write(box: string, attempt: HeldAttempt | null): void;
+}
+
+export function createSendAttempts(store?: AttemptStore): SendAttempts {
+  // A send whose answer this page never saw may have been taken.
+  const held = new Map<string, HeldAttempt>(
+    [...(store?.read() ?? [])].map(([box, attempt]) => [
+      box,
+      { ...attempt, unanswered: true },
+    ]),
+  );
+  const put = (box: string, attempt: HeldAttempt): void => {
+    held.set(box, attempt);
+    store?.write(box, attempt);
+  };
+  const drop = (box: string): void => {
+    held.delete(box);
+    store?.write(box, null);
+  };
   return {
     next(box, draft, terms = null) {
       const content = JSON.stringify([draft.text, draft.sentKeys, terms]);
@@ -56,7 +80,7 @@ export function createSendAttempts(): SendAttempts {
               id: randomId(),
               pressedAt: new Date().toISOString(),
             };
-      held.set(box, attempt);
+      put(box, attempt);
       return attempt;
     },
     of(box) {
@@ -72,13 +96,13 @@ export function createSendAttempts(): SendAttempts {
         return;
       }
       if (!refused) {
-        held.set(box, { ...attempt, unanswered: true });
+        put(box, { ...attempt, unanswered: true });
       } else if (!attempt.unanswered) {
-        held.delete(box);
+        drop(box);
       }
     },
     settle(box) {
-      held.delete(box);
+      drop(box);
     },
   };
 }

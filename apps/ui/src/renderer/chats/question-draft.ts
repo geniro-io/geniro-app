@@ -11,6 +11,11 @@ import {
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
+import {
+  forgetDraftImages,
+  readDraftImages,
+  writeDraftImages,
+} from './draft-images';
 import type { StagedAttachment } from './use-attachments';
 
 /** What the user has answered on a question card and not sent yet, by question index. */
@@ -38,9 +43,7 @@ interface OpenDraft {
 }
 
 const DRAFTS_KEY = 'geniro.questionDrafts';
-const IMAGES_KEY = 'geniro.questionDraftImages';
 const DRAFTS_KEPT = 30;
-const IMAGE_CHARS_KEPT = 2_000_000;
 
 const EMPTY_DRAFT: QuestionDraft = {
   picked: {},
@@ -108,16 +111,6 @@ function isStoredDraft(value: unknown): value is StoredDraft {
   );
 }
 
-const isImages = (value: unknown): value is StagedAttachment[] =>
-  Array.isArray(value) &&
-  value.every(
-    (image) =>
-      typeof image === 'object' &&
-      image !== null &&
-      isText((image as StagedAttachment).key) &&
-      isText((image as StagedAttachment).data),
-  );
-
 function isEmpty(draft: QuestionDraft): boolean {
   return (
     draft.images.length === 0 &&
@@ -134,30 +127,6 @@ function withoutRecord<T>(
   return Object.fromEntries(
     Object.entries(records).filter(([key]) => !dropped(key)),
   );
-}
-
-const imageChars = (images: readonly StagedAttachment[]): number =>
-  images.reduce((total, image) => total + JSON.stringify(image).length, 0);
-
-function writeImages(key: string, images: StagedAttachment[]): void {
-  const others = withoutRecord(
-    readRunRecords(IMAGES_KEY, isImages),
-    (id) => id === key,
-  );
-  const newestFirst = Object.entries(others).reverse();
-  if (images.length > 0) {
-    newestFirst.unshift([key, images]);
-  }
-  let left = IMAGE_CHARS_KEPT;
-  const kept = newestFirst.filter(([, entry]) => {
-    const chars = imageChars(entry);
-    if (chars > left) {
-      return false;
-    }
-    left -= chars;
-    return true;
-  });
-  writeRunRecords(IMAGES_KEY, Object.fromEntries(kept.reverse()));
 }
 
 function persist(key: string, open: OpenDraft): void {
@@ -201,9 +170,7 @@ function openDraftOf(key: string, stored: boolean): OpenDraft {
     ? readRunRecords(DRAFTS_KEY, isStoredDraft)[key]
     : undefined;
   const images =
-    saved === undefined || saved.imageCount === 0
-      ? []
-      : (readRunRecords(IMAGES_KEY, isImages)[key] ?? []);
+    saved === undefined || saved.imageCount === 0 ? [] : readDraftImages(key);
   const open: OpenDraft = {
     store: createLiveValue<QuestionDraft>(
       saved === undefined
@@ -224,7 +191,7 @@ function openDraftOf(key: string, stored: boolean): OpenDraft {
     const { images: current } = open.store.get();
     if (stored && current !== writtenImages) {
       writtenImages = current;
-      writeImages(key, current);
+      writeDraftImages(key, current);
     }
     persist(key, open);
   });
@@ -276,15 +243,14 @@ export function forgetQuestionDrafts(runId: string): void {
   for (const key of [...openDrafts.keys()].filter(ofThread)) {
     openDrafts.delete(key);
   }
-  for (const storageKey of [DRAFTS_KEY, IMAGES_KEY]) {
-    const records = readRunRecords(
-      storageKey,
-      (value): value is unknown => value !== undefined,
-    );
-    if (Object.keys(records).some(ofThread)) {
-      writeRunRecords(storageKey, withoutRecord(records, ofThread));
-    }
+  const records = readRunRecords(
+    DRAFTS_KEY,
+    (value): value is unknown => value !== undefined,
+  );
+  if (Object.keys(records).some(ofThread)) {
+    writeRunRecords(DRAFTS_KEY, withoutRecord(records, ofThread));
   }
+  forgetDraftImages(ofThread);
 }
 
 function draftKeyOf(runId: string, questions: readonly unknown[]): string {

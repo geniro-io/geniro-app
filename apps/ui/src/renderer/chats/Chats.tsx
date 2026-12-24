@@ -71,7 +71,11 @@ import {
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
-import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
+import {
+  createLiveValue,
+  useOwnLiveValue,
+  useSettledLiveValue,
+} from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { ShowAllButton } from '../components/show-all';
@@ -251,6 +255,7 @@ import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
+import { createComposerDraftStore } from './composer-draft-store';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import {
   followUpPlaceholder,
@@ -487,7 +492,6 @@ import {
 } from './scroll-follow';
 import { SectionToggle } from './section-toggle';
 import {
-  createSendAttempts,
   holdsCopyOfSent,
   isCopyOfSent,
   isSentAs,
@@ -1180,6 +1184,11 @@ async function chatGitStamp(cwd: string): Promise<{
 /** Draft key for the landing composer, which has no run id of its own. */
 const NEW_CHAT_DRAFT = '__new__';
 
+const lostPicturesNotice = (count: number): string =>
+  count === 1
+    ? 'A picture was too large to keep through the reload. Attach it again.'
+    : `${count} pictures were too large to keep through the reload. Attach them again.`;
+
 /** The strip's source for a refused change of a one-agent chat's settings. */
 const CHAT_SETTINGS_SOURCE = 'chat-settings';
 
@@ -1507,7 +1516,13 @@ export function Chats({
    * on every thread switch because it was left open in another one is the
    * opposite of what a drawer is for.
    */
-  const [composerText] = useState(createComposerText);
+  const [composerStore] = useState(() =>
+    createComposerDraftStore(hosted?.queueScope ?? null),
+  );
+  const [initialDraft] = useState(() =>
+    composerStore.drafts.get(NEW_CHAT_DRAFT),
+  );
+  const [composerText] = useState(() => createComposerText(initialDraft?.text));
   const setInput = composerText.set;
   /**
    * The unsent message each thread is holding, with its staged images.
@@ -1527,9 +1542,7 @@ export function Chats({
    * Keyed by run id, with {@link NEW_CHAT_DRAFT} standing in for the landing
    * card, which is a composer the user can equally leave half-filled.
    */
-  const draftsRef = useRef(
-    new Map<string, { text: string; images: StagedAttachment[] }>(),
-  );
+  const draftsRef = useRef(composerStore.drafts);
   /**
    * Whose draft the composer on screen is — a run id, or
    * {@link NEW_CHAT_DRAFT}. Written by `swapDraft`, the one place the composer
@@ -1540,25 +1553,54 @@ export function Chats({
   // the follow-up card are never mounted at once, so one stage serves both.
   // Routed, because that one stage serves every thread's draft in turn and a
   // read can outlive the switch between two of them.
-  const attachments = useAttachments(browserImageCodec, {
-    current: () => composerOwnerRef.current,
-    elsewhere: (owner, attachment) => {
-      const draft = draftsRef.current.get(owner);
-      const images = draft?.images ?? [];
-      // The cap the live stage enforces, applied where nothing can say so: the
-      // draft is off screen, so the surplus image is dropped rather than
-      // parked where the daemon would refuse the whole message over it.
-      if (images.length >= MAX_ATTACHMENTS) {
-        return;
-      }
-      draftsRef.current.set(owner, {
-        text: draft?.text ?? '',
-        images: [...images, attachment],
-      });
+  const [stagedImages] = useState(() =>
+    createLiveValue<StagedAttachment[]>(initialDraft?.images ?? []),
+  );
+  const attachments = useAttachments(
+    browserImageCodec,
+    {
+      current: () => composerOwnerRef.current,
+      elsewhere: (owner, attachment) => {
+        const draft = draftsRef.current.get(owner);
+        const images = draft?.images ?? [];
+        // The cap the live stage enforces, applied where nothing can say so: the
+        // draft is off screen, so the surplus image is dropped rather than
+        // parked where the daemon would refuse the whole message over it.
+        if (images.length >= MAX_ATTACHMENTS) {
+          return;
+        }
+        draftsRef.current.set(owner, {
+          text: draft?.text ?? '',
+          images: [...images, attachment],
+        });
+      },
     },
-  });
+    stagedImages,
+  );
   const attachmentsRef = useRef<StagedAttachment[]>([]);
   attachmentsRef.current = attachments.attachments;
+  /** The box on screen is stored as it is written, so a reload brings it back. */
+  const storeDraft = useLatestCallback((): void => {
+    draftsRef.current.set(composerOwnerRef.current, {
+      text: composerText.get(),
+      images: attachmentsRef.current,
+    });
+  }, [composerText]);
+  useEffect(
+    () => composerText.subscribe(storeDraft),
+    [composerText, storeDraft],
+  );
+  useEffect(() => {
+    storeDraft();
+  }, [attachments.attachments, storeDraft]);
+  useEffect(() => {
+    if (initialDraft?.lostImages) {
+      attachments.restore(
+        initialDraft.images,
+        lostPicturesNotice(initialDraft.lostImages),
+      );
+    }
+  }, []);
   // The paperclip. Images join the stage above; anything else becomes a path
   // in the text — its own on the Mac, an uploaded copy's on a phone — written
   // into whichever draft it was picked for. See `useFileAttach`.
@@ -1670,7 +1712,7 @@ export function Chats({
   const [sendFailure, setSendFailure] = useState<
     (SendFailure & { box: string; retry: boolean }) | null
   >(null);
-  const [sendAttempts] = useState(createSendAttempts);
+  const { sendAttempts } = composerStore;
   const pendingSends = usePendingSends();
   const { openWaits, replyTo } = useAnsweredRequests(boardWaits);
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
@@ -1925,9 +1967,17 @@ export function Chats({
         draftsRef.current.delete(fromKey);
       }
       const incoming = draftsRef.current.get(to ?? NEW_CHAT_DRAFT);
-      setInput(incoming?.text ?? '');
-      attachments.restore(incoming?.images ?? []);
+      const staged = incoming?.images ?? [];
+      // The owner and its pictures first: writing the text stores the box.
       composerOwnerRef.current = to ?? NEW_CHAT_DRAFT;
+      attachmentsRef.current = staged;
+      setInput(incoming?.text ?? '');
+      attachments.restore(
+        staged,
+        incoming?.lostImages
+          ? lostPicturesNotice(incoming.lostImages)
+          : undefined,
+      );
     },
     [attachments],
   );
@@ -1941,9 +1991,7 @@ export function Chats({
    * images only onto an empty stage.
    */
   /** Per run: the words a drop put back into its composer, and the messages they were. */
-  const restoredUnsentRef = useRef(
-    new Map<string, { text: string; deliveryIds: string[] }>(),
-  );
+  const restoredUnsentRef = useRef(composerStore.restored);
   const restoreUnsent = useLatestCallback(
     (
       runId: string,
@@ -2028,9 +2076,9 @@ export function Chats({
       }
       draftsRef.current.delete(NEW_CHAT_DRAFT);
       if (onScreen) {
+        attachmentsRef.current = [];
         setInput('');
         attachments.restore([]);
-        attachmentsRef.current = [];
       }
     },
     [attachments],
@@ -5832,6 +5880,7 @@ export function Chats({
       // Nothing can ever show it again, so it must not be kept — the same rule
       // the daemon's own per-run maps follow, announced there on the bus.
       forgetContextReading(deleting.id);
+      composerStore.forget(deleting.id);
       forgetThread(deleting.id);
       callQueues.forgetRun(deleting.id);
       forgetReadMark(deleting.id);
@@ -5875,6 +5924,7 @@ export function Chats({
   const forgetDeletedRun = useLatestCallback(
     (runId: string): void => {
       forgetContextReading(runId);
+      composerStore.forget(runId);
       forgetThread(runId);
       callQueues.forgetRun(runId);
       forgetReadMark(runId);

@@ -20419,6 +20419,25 @@ export interface RunMonitor {
      */
     rssBytes: number;
 }
+/**
+ * 
+ * @export
+ * @interface RunNotesDto
+ */
+export interface RunNotesDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunNotesDto
+     */
+    saved: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunNotesDto
+     */
+    notes: string | null;
+}
 
 /**
  * 
@@ -22963,6 +22982,12 @@ export interface SetRunNotesDto {
      * @memberof SetRunNotesDto
      */
     notes: string;
+    /**
+     * The notes this edit began from, blank for none; a thread whose notes no longer read so keeps them and answers saved: false
+     * @type {string}
+     * @memberof SetRunNotesDto
+     */
+    base: string;
 }
 /**
  * 

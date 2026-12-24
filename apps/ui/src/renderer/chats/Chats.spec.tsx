@@ -84,6 +84,7 @@ import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
+import { forgetNotesConflict } from './thread-notes-conflicts';
 import {
   forgetThread,
   readThreadFlag,
@@ -17570,9 +17571,8 @@ describe('Chats sidebar list', () => {
         run1,
         { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
       ]);
-      api.setRunNotes.mockImplementation(async ({ runId, setRunNotesDto }) => ({
-        ...run1,
-        id: runId,
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
         notes: setRunNotesDto.notes,
       }));
       const { client } = makeClient();
@@ -17593,7 +17593,7 @@ describe('Chats sidebar list', () => {
       expect(api.setRunNotes).toHaveBeenCalledTimes(1);
       expect(api.setRunNotes).toHaveBeenCalledWith({
         runId: 'r1',
-        setRunNotesDto: { notes: 'belongs to the first chat' },
+        setRunNotesDto: { notes: 'belongs to the first chat', base: '' },
       });
     } finally {
       vi.useRealTimers();
@@ -17606,15 +17606,14 @@ describe('Chats sidebar list', () => {
       let answerFirst: () => void = () => {};
       api.setRunNotes
         .mockImplementationOnce(
-          ({ runId, setRunNotesDto }) =>
+          ({ setRunNotesDto }) =>
             new Promise((resolve) => {
               answerFirst = () =>
-                resolve({ ...run1, id: runId, notes: setRunNotesDto.notes });
+                resolve({ saved: true, notes: setRunNotesDto.notes });
             }),
         )
-        .mockImplementation(async ({ runId, setRunNotesDto }) => ({
-          ...run1,
-          id: runId,
+        .mockImplementation(async ({ setRunNotesDto }) => ({
+          saved: true,
           notes: setRunNotesDto.notes,
         }));
       const { client } = makeClient();
@@ -17652,12 +17651,52 @@ describe('Chats sidebar list', () => {
     }
   });
 
+  it('puts the notes that stand on the row when a save is refused, and shows them by the field', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.setRunNotes.mockImplementation(async () => ({
+        saved: false,
+        notes: 'from the phone',
+      }));
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'from the mac');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+
+      const marker = [
+        ...container.querySelectorAll<HTMLElement>(
+          'aside li[draggable="true"]',
+        ),
+      ]
+        .find((el) => el.textContent?.includes('My chat'))
+        ?.querySelector('[data-slot="thread-notes-marker"] button');
+      expect(marker?.getAttribute('aria-label')).toBe('Notes: from the phone');
+      expect(field.value).toBe('from the mac');
+      expect(
+        document.querySelector('[data-slot="thread-notes-theirs"]')
+          ?.textContent,
+      ).toBe('from the phone');
+    } finally {
+      forgetNotesConflict('r1');
+      vi.useRealTimers();
+    }
+  });
+
   it("saves notes typed into the open thread's notes popup to THAT run", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      api.setRunNotes.mockImplementation(async ({ runId, setRunNotesDto }) => ({
-        ...run1,
-        id: runId,
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
         notes: setRunNotesDto.notes,
       }));
       const { client } = makeClient();
@@ -17678,7 +17717,7 @@ describe('Chats sidebar list', () => {
 
       expect(api.setRunNotes).toHaveBeenCalledWith({
         runId: 'r1',
-        setRunNotesDto: { notes: 'check the migration' },
+        setRunNotesDto: { notes: 'check the migration', base: '' },
       });
     } finally {
       vi.useRealTimers();

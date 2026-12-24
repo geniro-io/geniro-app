@@ -106,6 +106,7 @@ import {
   type RunGroupColor,
   type RunHoldUnit,
   type RunListPage,
+  type RunNotesWire,
   type RunPreview,
   type RunReadWire,
   type RunSeenWire,
@@ -432,6 +433,11 @@ function changeChatSummaryOf(run: Run): ChangeChatSummary {
 
 /** A deferred card another module raised — one that stands across turns. */
 /** The sentence under the badge while a turn is held for `count` units. */
+/** Notes as the row holds them: null for blank ones. */
+function storedNotesOf(text: string): string | null {
+  return text.trim() === '' ? null : text;
+}
+
 function heldActivity(count: number, unit?: 'command'): string | null {
   if (count === 0) {
     return null;
@@ -4340,7 +4346,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * not an execution command that must reach the right engine.
    */
   async rename(runId: string, title: string): Promise<RunWire> {
-    return this.patchRunRow(runId, { title });
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (!run) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    await this.runDao.updateWithoutActivity(runId, { title }, em);
+    run.title = title;
+    const previews = await this.wireReads([run], em);
+    return this.announceRefiled(this.toRunWire(run, previews.of(runId)));
   }
 
   /**
@@ -4349,11 +4363,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * `updatedAt` so jotting a note does not move the thread up the sidebar.
    * Blank (whitespace only) clears them, so a row can never carry a notes
    * marker over an empty preview.
+   *
+   * `base` is the text the edit began from. When the thread's notes no longer
+   * read so, another device changed them meanwhile: nothing is written and the
+   * notes that stand come back.
    */
-  async setNotes(runId: string, notes: string): Promise<RunWire> {
-    return this.patchRunRow(runId, {
-      notes: notes.trim() === '' ? null : notes,
-    });
+  async setNotes(
+    runId: string,
+    notes: string,
+    base: string,
+  ): Promise<RunNotesWire> {
+    const em = this.em.fork();
+    const saved = await this.runDao.replaceNotes(
+      runId,
+      storedNotesOf(base),
+      storedNotesOf(notes),
+      em,
+    );
+    const run = await this.runDao.getById(runId, em);
+    if (!run) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    if (saved) {
+      const previews = await this.wireReads([run], em);
+      this.announceRefiled(this.toRunWire(run, previews.of(runId)));
+    }
+    return { saved, notes: run.notes };
   }
 
   /**
@@ -4406,26 +4441,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
     }
     return { runId, lastReadRootSeq: run.lastReadRootSeq };
-  }
-
-  /**
-   * Write user-owned fields of the run ROW and tell every window — the shared
-   * body of {@link rename} and {@link setNotes}. Without bumping `updatedAt`,
-   * so editing a label never re-sorts the sidebar.
-   */
-  private async patchRunRow(
-    runId: string,
-    patch: Partial<Pick<Run, 'title' | 'notes'>>,
-  ): Promise<RunWire> {
-    const em = this.em.fork();
-    const run = await this.runDao.getById(runId, em);
-    if (!run) {
-      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
-    }
-    await this.runDao.updateWithoutActivity(runId, patch, em);
-    Object.assign(run, patch);
-    const previews = await this.wireReads([run], em);
-    return this.announceRefiled(this.toRunWire(run, previews.of(runId)));
   }
 
   /**

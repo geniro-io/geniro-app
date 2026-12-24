@@ -9,6 +9,7 @@ import {
 
 import { useLatestCallback } from '../components/use-latest-callback';
 import { forgetQuestionDrafts } from './question-draft';
+import { forgetNotesConflict } from './thread-notes-conflicts';
 
 /**
  * The thread whose UI state the components below are remembering — the open
@@ -174,6 +175,7 @@ export function writeThreadFlag(
  */
 export function forgetThread(runId: string): void {
   forgetQuestionDrafts(runId);
+  forgetNotesConflict(runId);
   localStorage.removeItem(storageKey(runId));
   parsed.delete(runId);
   localStorage.setItem(

@@ -40,6 +40,7 @@ import type {
   LocalFileWire,
   LocalImageWire,
   RunArtifactsWire,
+  RunNotesWire,
   RunOutcomesWire,
   RunProcessesWire,
   RunReadWire,
@@ -96,6 +97,7 @@ import {
   RetriedDto,
   RunArtifactsDto,
   RunDto,
+  RunNotesDto,
   RunOutcomesDto,
   RunProcessesDto,
   RunReadDto,
@@ -284,12 +286,12 @@ export class ChatController {
 
   @Patch(':runId/notes')
   @ApiOperation({ operationId: 'setRunNotes' })
-  @ZodResponse({ status: 200, type: RunDto })
+  @ZodResponse({ status: 200, type: RunNotesDto })
   setNotes(
     @Param('runId') runId: string,
     @Body() dto: SetRunNotesDto,
-  ): Promise<RunWire> {
-    return this.chatService.setNotes(runId, dto.notes);
+  ): Promise<RunNotesWire> {
+    return this.chatService.setNotes(runId, dto.notes, dto.base);
   }
 
   @Post(':runId/seen')

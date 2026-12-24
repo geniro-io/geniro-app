@@ -11278,6 +11278,13 @@ export const RunSeenWireSchema = z.object({
 });
 export type RunSeenWire = z.infer<typeof RunSeenWireSchema>;
 
+/** What a notes write came to: `saved` is false when another device had changed the notes since `base`, and `notes` then are theirs. */
+export const RunNotesWireSchema = z.object({
+  saved: z.boolean(),
+  notes: z.string().nullable(),
+});
+export type RunNotesWire = z.infer<typeof RunNotesWireSchema>;
+
 /** Where a run's read position stands after a device reported reading it. */
 export const RunReadWireSchema = z.object({
   runId: z.string(),

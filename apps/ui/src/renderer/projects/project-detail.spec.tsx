@@ -390,7 +390,7 @@ describe('ProjectDetail · a write that was refused', () => {
           getProjectChat: async () => ({ chat: null }),
         }),
         [REVIEW_CREW],
-        { startSection: 'autopilot' },
+        { sectionAsk: { section: 'autopilot' } },
       ),
     );
     await act(async () =>
@@ -465,7 +465,7 @@ describe('ProjectDetail · a write that was refused', () => {
           getProjectChat: async () => ({ chat: null }),
         }),
         [REVIEW_CREW],
-        { startSection: 'instructions', ...props },
+        { sectionAsk: { section: 'instructions' }, ...props },
       ),
     );
     act(() => {

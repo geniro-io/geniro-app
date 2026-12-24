@@ -154,6 +154,26 @@ describe('the frame wrapper — a link to one of the page’s own pictures', () 
     expect(ofType('picture')).toEqual([]);
   });
 
+  it('relays no link the page’s script clicked by itself, and one the user’s gesture is behind', () => {
+    let isActive = false;
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      get: () => ({ isActive }),
+    });
+    try {
+      runWrapper('<a id="go" href="https://example.com/a">site</a>');
+      const link = document.getElementById('go')!;
+      expect(click(link).defaultPrevented).toBe(true);
+      expect(ofType('link')).toEqual([]);
+
+      isActive = true;
+      click(link);
+      expect(ofType('link')).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(navigator, 'userActivation');
+    }
+  });
+
   it.each([
     ['a data address that is no picture', 'data:text/html;base64,PHA+'],
     [

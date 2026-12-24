@@ -79,7 +79,12 @@ describe('ArtifactDialog — a link the full-screen page opens', () => {
 
     const frame = document.querySelector('iframe');
     expect(frame).not.toBeNull();
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: { isActive: true },
+    });
     await act(async () => {
+      frame?.focus();
       window.dispatchEvent(
         new MessageEvent('message', {
           data: {
@@ -91,6 +96,8 @@ describe('ArtifactDialog — a link the full-screen page opens', () => {
         }),
       );
     });
+
+    Reflect.deleteProperty(navigator, 'userActivation');
 
     expect(open).toHaveBeenCalledExactlyOnceWith(
       'https://example.com/a',

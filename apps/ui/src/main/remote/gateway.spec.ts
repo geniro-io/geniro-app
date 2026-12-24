@@ -75,12 +75,13 @@ function rawRequest(
 function rawUpgrade(
   port: number,
   host: string,
+  path = '/ws',
 ): Promise<{ gotResponse: boolean; closed: boolean }> {
   return new Promise((resolve, reject) => {
     const socket = netConnect(port, '127.0.0.1', () => {
       socket.write(
         [
-          'GET /ws HTTP/1.1',
+          `GET ${path} HTTP/1.1`,
           `Host: ${host}`,
           'Connection: Upgrade',
           'Upgrade: websocket',
@@ -294,6 +295,33 @@ describe('RemoteGateway: host guard', () => {
 
     expect(response.status).not.toBe(403);
   });
+});
+
+describe('RemoteGateway: an address that is not one', () => {
+  it.each(['//', '//%', '//:x/'])(
+    'answers %s with a refusal and keeps serving everyone else',
+    async (path) => {
+      const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));
+      writeFileSync(join(staticRoot, 'index.html'), '<html>ok</html>');
+      const gateway = new RemoteGateway(makeGatewayOptions(staticRoot));
+      gateways.push(gateway);
+      await gateway.start();
+      const port = gateway.port()!;
+
+      const refused = await rawRequest(port, { path, host: ALLOWED_HOST_NAME });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      expect(refused.status).toBeLessThan(500);
+
+      const upgrade = await rawUpgrade(port, ALLOWED_HOST_NAME, path);
+      expect(upgrade).toEqual({ gotResponse: false, closed: true });
+
+      const page = await rawRequest(port, {
+        path: '/',
+        host: ALLOWED_HOST_NAME,
+      });
+      expect(page).toMatchObject({ status: 200, body: '<html>ok</html>' });
+    },
+  );
 });
 
 describe('RemoteGateway: static serving', () => {

@@ -23,7 +23,11 @@ import {
   type FrameGesture,
   frameGestureOf,
 } from './scroll-follow';
-import { pathToOpen, useShowInFinder } from './use-show-in-finder';
+import {
+  pathToOpen,
+  userJustActed,
+  useShowInFinder,
+} from './use-show-in-finder';
 
 /**
  * The message `source` tags, and the messages either side sends.
@@ -85,9 +89,10 @@ function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
  * its scheme is not one a link may open.
  *
  * It is opened at once, with no confirmation: asked for in those words ("all links
- * should be opened without confirmation"). What still bounds it is the scheme — only
- * a web or mail address reaches the browser, here and again at main's window-open
- * handler.
+ * should be opened without confirmation"). What still bounds it is the user's own
+ * fresh click inside the page, since an address can carry the page's data out, and
+ * the scheme — only a web or mail address reaches the browser, here and again at
+ * main's window-open handler.
  */
 function linkToOpen(href: unknown): string | null {
   if (typeof href !== 'string') {
@@ -399,13 +404,6 @@ export function ArtifactFrame({
         restoreAnswers();
         return;
       }
-      if (message.type === 'link') {
-        const link = linkToOpen(message.href);
-        if (link !== null) {
-          openLink(link);
-        }
-        return;
-      }
       if (message.type === 'gesture') {
         const gesture = frameGestureOf(message.gesture);
         if (gesture !== null) {
@@ -425,6 +423,13 @@ export function ArtifactFrame({
         return;
       }
       const userIsInFrame = document.activeElement === frame.current;
+      if (message.type === 'link') {
+        const link = linkToOpen(message.href);
+        if (userIsInFrame && userJustActed() && link !== null) {
+          openLink(link);
+        }
+        return;
+      }
       if (message.type === 'picture') {
         if (!userIsInFrame) {
           return;

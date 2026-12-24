@@ -2,6 +2,8 @@
 
 Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. Tick files Viewed, comment on a line, a range or a whole file right in the diff (hover a line, or tap it on a touch screen, for its blue + button at the edge of the line numbers; Shift-click another line to cover a range), and send the comments to the agent as one review; it answers under each one. The changes chip counts the comments with a speech glyph: yellow while some are not sent, green once all are; its tooltip says how many. Comments stay in Geniro, never in git.
 
+Reading a folder's changes, branch and commits is only a look: Geniro runs no program the repository's own git settings name, and fetches nothing. In a partial clone (`git clone --filter=…`) a file whose earlier text was never downloaded can therefore be listed without its lines; when that file also has uncommitted edits, the screen says it could not read the folder's changes. A folder of a repository that is itself a git repository stored as plain files opens as an ordinary folder.
+
 ## Grouped by pull request
 
 The files are grouped the way GitHub's Files changed groups them: each of the thread's pull requests is a root of the tree on the left, with its files under their folders. Fold a pull request or a folder with a press, the arrow keys or Enter, or use Collapse all and Expand all; the thread remembers what you folded. A pull request whose files you have all marked Viewed folds by itself.

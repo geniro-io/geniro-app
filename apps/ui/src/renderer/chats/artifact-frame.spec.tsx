@@ -282,10 +282,14 @@ describe('ArtifactFrame', () => {
 });
 
 describe('ArtifactFrame — a link the page asks the host to open', () => {
+  let activation: { isActive: boolean };
+
+  /** Posts a link as a click inside the page does: the frame holds focus. */
   async function postLink(
     href: unknown,
     source: MessageEventSource | null = frame()?.contentWindow ?? null,
   ): Promise<void> {
+    focusFrame();
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -296,8 +300,36 @@ describe('ArtifactFrame — a link the page asks the host to open', () => {
     });
   }
 
+  beforeEach(() => {
+    activation = { isActive: true };
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      get: () => activation,
+    });
+  });
+
   afterEach(() => {
+    Reflect.deleteProperty(navigator, 'userActivation');
     vi.restoreAllMocks();
+  });
+
+  it('opens nothing a page asks for on its own: without the user in it, or without a fresh click though it took the focus', async () => {
+    const openUrl = vi.fn();
+    await render(ARTIFACT, URL, {
+      openPane: vi.fn(),
+      openUrl,
+      isOpen: () => true,
+    });
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    expect(document.activeElement).not.toBe(frame());
+    await post({ type: 'link', href: 'https://example.com/a' });
+
+    activation.isActive = false;
+    await postLink('https://example.com/a');
+    await postLink('mailto:someone@example.com');
+
+    expect(open).not.toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it('opens a web link in the browser at once, with no confirmation to press', async () => {

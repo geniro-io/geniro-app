@@ -302,7 +302,9 @@ export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
  * is how the page runtime (`artifact-runtime.ts`) knows to re-theme the charts
  * and diagrams it drew with the previous values.
  *
- * And it RELAYS a link click to the host, which opens it on a click it saw. The
+ * And it RELAYS a link click to the host, unless the page's script made the click
+ * with no gesture of the user's behind it. The host opens it, like a path, only
+ * while the user's click is fresh. The
  * sandbox grants the page no popups, so this is the only way a link leaves the
  * frame. A link to one of the page's own pictures ({@link ARTIFACT_PICTURE_SOURCE})
  * is sent as `picture` instead, which the host opens in its image viewer: no
@@ -501,6 +503,8 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
       post({ type: 'picture', src: href, alt: shown ? shown.getAttribute('alt') || '' : '' });
       return;
     }
+    var acting = navigator.userActivation;
+    if (acting && !acting.isActive) return;
     post({ type: 'link', href: href });
   }, true);
   window.addEventListener('keydown', function (event) {

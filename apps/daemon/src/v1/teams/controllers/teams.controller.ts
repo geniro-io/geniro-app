@@ -9,6 +9,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -18,6 +19,7 @@ import {
 } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import type {
   ActionPressWire,
@@ -502,6 +504,7 @@ export class TeamsController {
   }
 
   @Post('import')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'importTeam' })
   @ZodResponse({ status: 201, type: TeamFileDto })
   import(@Body() dto: ImportTeamDto): Promise<TeamWire> {
@@ -817,6 +820,7 @@ export class TeamsController {
   }
 
   @Post(':slug/export')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'exportTeam' })
   @ZodResponse({ status: 200, type: ExportedDto })
   async export(

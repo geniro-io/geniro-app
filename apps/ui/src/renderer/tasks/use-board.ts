@@ -859,7 +859,7 @@ export function useBoard(
         settle((edit) => edit.id <= id);
         setFailure((current) =>
           current?.taskId === taskId &&
-          current.fields.some((field) => field in editedFields(dto))
+          current.fields.some((field) => field in dto)
             ? null
             : current,
         );
@@ -889,7 +889,7 @@ export function useBoard(
           cardsProject,
           null,
           taskId,
-          Object.keys(editedFields(dto)),
+          Object.keys(dto),
         );
         return null;
       }

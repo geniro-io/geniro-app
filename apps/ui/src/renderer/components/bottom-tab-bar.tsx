@@ -145,7 +145,8 @@ export function BottomTabBar({
         data-held={held ? '' : undefined}
         className={cn(
           'flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar sm:hidden',
-          held && 'invisible',
+          // Seen until the keyboard covers it, so it reads as the page's ground.
+          held && 'border-transparent bg-background',
           className,
         )}>
         {PHONE_TABS.map((item) => {
@@ -175,6 +176,7 @@ export function BottomTabBar({
               className={cn(
                 'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
                 active ? 'text-foreground' : 'text-hint',
+                held && 'invisible',
               )}>
               <Icon
                 aria-hidden="true"

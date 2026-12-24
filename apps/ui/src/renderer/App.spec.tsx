@@ -2599,14 +2599,16 @@ describe('App — phone pages and the tab bar', () => {
     });
     await flush();
     expect(tabBar()?.hasAttribute('data-held')).toBe(true);
-    expect(tabBar()?.classList).toContain('invisible');
+    expect(tabBar()?.querySelector('button')?.classList).toContain('invisible');
 
     await act(async () => {
       field.blur();
     });
     await flush();
     expect(tabBar()?.hasAttribute('data-held')).toBe(false);
-    expect(tabBar()?.classList).not.toContain('invisible');
+    expect(tabBar()?.querySelector('button')?.classList).not.toContain(
+      'invisible',
+    );
   });
 
   it('takes the tab bar out in the step that shrinks the window for the keyboard, and keeps its place under a keyboard laid over the window', async () => {

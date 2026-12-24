@@ -112,8 +112,12 @@ describe('BottomTabBar held for the keyboard', () => {
     )!;
 
     expect(bar.classList).toContain('h-tab-bar');
-    expect(bar.classList).toContain('invisible');
     expect(bar.hasAttribute('data-held')).toBe(true);
+    expect(
+      [...bar.querySelectorAll('button')].map((tab) =>
+        tab.classList.contains('invisible'),
+      ),
+    ).toEqual([true, true, true, true, true]);
   });
 });
 

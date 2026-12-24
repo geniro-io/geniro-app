@@ -39,6 +39,15 @@ export interface ScriptCapabilityCaller {
 export interface ScriptCapabilityView {
   functions: ReadonlyMap<string, ScriptCapabilityFunction>;
   /**
+   * Its calls go out partway through `PreparedScriptCall.run`, which says so
+   * through `sent`, and never once their scope's signal has tripped: it does
+   * for a call still not out when its script stops, whatever it waits for.
+   * Absent: running a call is sending it.
+   */
+  sendsLater?: true;
+  /** Lines the namespace adds to the script's `logs` once the script is over. */
+  closingLines?(): readonly string[];
+  /**
    * JavaScript run in the script's realm once the namespace exists, before
    * the script: it may nest a dotted function name (`a.b`) into objects or
    * wrap one in a proxy. The namespace is `globalThis[<namespace>]`.
@@ -89,14 +98,9 @@ export interface PreparedScriptCall {
   land?(scope: ScriptCallScope): Promise<ScriptAction>;
   /**
    * Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}.
-   * `sent` is for a call that {@link sendsLater}.
+   * `sent` is for a namespace that sends later (`ScriptCapabilityView.sendsLater`).
    */
   run(scope: ScriptCallScope, sent?: () => void): Promise<unknown>;
-  /**
-   * The call goes out partway through {@link run}, which says so through
-   * `sent`; absent: running it is sending it.
-   */
-  sendsLater?: true;
   /**
    * How a call {@link run} resolved ended, where what it resolved with can say
    * it did not do what was asked; absent: it is done.

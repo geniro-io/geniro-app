@@ -25,7 +25,9 @@ export function uncappedRect(panel: HTMLElement): DOMRect {
  * the way a dialog and a sheet do.
  */
 export function panelFloor(): number {
-  const bar = document.querySelector('[data-slot="bottom-tab-bar"]');
+  const bar = document.querySelector(
+    '[data-slot="bottom-tab-bar"]:not([data-held])',
+  );
   const rect = bar?.getBoundingClientRect();
   return rect !== undefined && rect.height > 0
     ? Math.min(window.innerHeight, rect.top)

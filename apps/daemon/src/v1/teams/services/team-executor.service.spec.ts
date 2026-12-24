@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
-import type { BadRequestException } from '@packages/common';
+import { type BadRequestException, ConflictException } from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -88,6 +88,7 @@ import {
   type RunCreatedEvent,
   type RunDeltaEvent,
   type RunListPage,
+  SEND_WITHDRAWN,
 } from '../../agents/chat.types';
 import {
   CALL_CONTEXT_SNAPSHOT_LIMIT,
@@ -453,6 +454,23 @@ class FakeItemDao {
           item.kind === 'message' &&
           item.role === 'user' &&
           JSON.parse(item.payload).clientMessageId === clientMessageId,
+      ) ?? null
+    );
+  }
+
+  async userMessageResending(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item | null> {
+    return (
+      this.items.find(
+        (item) =>
+          item.runId === runId &&
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          (
+            (JSON.parse(item.payload) as { resends?: string[] }).resends ?? []
+          ).some((id) => deliveryIds.includes(id)),
       ) ?? null
     );
   }
@@ -9342,6 +9360,137 @@ describe('TeamExecutorService — agent calls', () => {
     });
   });
 
+  it('sends a message marked not sent again once, into a live pass and into a call', async () => {
+    const { service, claude, callBroker } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'work',
+      agent: 'helper',
+      message: 'help me',
+    });
+    await drain();
+    const toLead = (clientId: string, dropped: string) =>
+      service.sendMessage(
+        run.id,
+        'again',
+        [],
+        clientId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        [dropped],
+      );
+    const toCall = (clientId: string) =>
+      service.sendCallMessage(
+        run.id,
+        'helper',
+        'call-1',
+        'again',
+        [],
+        clientId,
+        undefined,
+        ['dropped-call'],
+      );
+
+    const called = await toCall('mac-1');
+    expect((await toCall('phone-1')).id).toBe(called.id);
+    expect(called.payload).toMatchObject({ resends: ['dropped-call'] });
+    expect(claude.starts[1]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    const live = await toLead('mac-2', 'dropped-live');
+    expect((await toLead('phone-2', 'dropped-live')).id).toBe(live.id);
+    expect(live.payload).toMatchObject({ resends: ['dropped-live'] });
+    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    completeTurn(claude.starts[1]!, 'helped');
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('sends a message marked not sent again once as a settled run’s next pass', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const resend = (clientId: string) =>
+      service.sendMessage(
+        run.id,
+        'again',
+        [],
+        clientId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        ['dropped-idle'],
+      );
+
+    const [sent, repeat] = await Promise.all([
+      resend('mac-1'),
+      resend('phone-1'),
+    ]);
+    await drain();
+
+    expect(repeat.id).toBe(sent.id);
+    expect(sent.payload).toMatchObject({ resends: ['dropped-idle'] });
+    expect(claude.starts).toHaveLength(2);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('hands an answer’s pictures to no agent once they are taken back, live or settled', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const takenBack = () =>
+      service.sendAnswerImages(
+        run.id,
+        [{ mediaType: 'image/png', data: 'AAAA' }],
+        () => {
+          throw new ConflictException(SEND_WITHDRAWN, 'taken back');
+        },
+      );
+
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+
+    await service.sendMessage(run.id, 'next');
+    await drain();
+    expect(claude.starts).toHaveLength(2);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it('hands a message addressed to a RUNNING call to that callee’s turn, filed under the call', async () => {
     const { service, claude, itemDao, callBroker } = setup();
     const run = await service.startRun({
@@ -11804,6 +11953,7 @@ describe('TeamExecutorService — agent calls', () => {
       });
       await drain();
 
+      expect(browser.callCeilingMs(run.id, 'a')).toBe(240_000);
       await service.cancel(run.id);
 
       expect(stopWaits).toHaveBeenCalledWith(run.id);
@@ -27451,6 +27601,37 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     ).toHaveLength(2);
   });
 
+  it('leaves automatic compaction armed after a /compact that compacted nothing', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'two',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    fillAndComplete(turnsOf(claude, 'role-a')[0]!, 30_000, 'First answer');
+    await drain();
+
+    await service.sendMessage(run.id, '/compact');
+    await drain();
+    expect(turnsOf(claude, 'role-a')[1]!.input.prompt).toBe('/compact');
+    fillAndComplete(
+      turnsOf(claude, 'role-a')[1]!,
+      40_000,
+      'State at compaction',
+    );
+    await drain();
+
+    await service.sendMessage(run.id, 'Next work');
+    await drain();
+    fillAndComplete(turnsOf(claude, 'role-a')[2]!, 172_000, 'Next answer');
+    await drain();
+    expect(
+      promptsOf(claude).filter((prompt) => prompt === '/compact'),
+    ).toHaveLength(2);
+  });
+
   it('compacts again when the turn after a compaction regrows past the threshold', async () => {
     // The baseline is what the compaction LEFT — the next turn's opening
     // reading — not the size that turn grew to by its end.
@@ -28045,6 +28226,302 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(next.input.prompt.endsWith('second try')).toBe(true);
     completeTurn(next, 'ok');
     await drain();
+  });
+
+  it('continues a cursor lead with results and two limit resets that came while it was busy, interrupting no turn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { service, claude, cursor, callBroker, runDao, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'cursor',
+      team: CURSOR_LEAD,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    for (const title of ['first', 'second']) {
+      await callBroker.callAgent(run.id, 'a', {
+        title,
+        agent: 'b',
+        message: title,
+        mode: 'async',
+      });
+      await drain();
+    }
+    for (const [index, minutes] of [5, 8].entries()) {
+      const at = new Date(Date.now() + minutes * 60_000);
+      const hours = at.getUTCHours();
+      const callee = turnsOf(claude, 'role-b')[index]!;
+      callee.emit({ type: 'session', sessionId: `sess-${index}` });
+      callee.emit({
+        type: 'error',
+        message: `You've hit your session limit · resets ${((hours + 11) % 12) + 1}:${String(at.getUTCMinutes()).padStart(2, '0')}${hours < 12 ? 'am' : 'pm'} (UTC)`,
+      });
+      callee.finish();
+      await drain();
+    }
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    await drain();
+
+    const turns = () => turnsOf(cursor, 'role-a');
+    for (let index = 0; index < turns().length && index < 8; index += 1) {
+      completeTurn(turns()[index]!, 'ok');
+      await drain();
+    }
+
+    expect(turns().flatMap((turn) => turn.sendUserMessage.mock.calls)).toEqual(
+      [],
+    );
+    const woken = turns()
+      .slice(1)
+      .map((turn) => turn.input.prompt)
+      .join('\n');
+    expect(woken).toContain('b has finished call-1');
+    expect(woken).toMatch(/has reset[\s\S]*b in call-1/);
+    expect(woken).toMatch(/has reset[\s\S]*b in call-2/);
+    expect(woken.indexOf('b has finished call-1')).toBeLessThan(
+      woken.indexOf('has reset'),
+    );
+    expect(
+      systemRows(itemDao, run.id).filter((row) =>
+        JSON.stringify(row.wake ?? []).includes('"call-1"'),
+      ),
+    ).toHaveLength(1);
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  describe('a /compact the user sends the lead', () => {
+    /** The lead's first turn done, with a member of its own still to report. */
+    async function ledBy(team: Team, opts: Parameters<typeof setup>[1] = {}) {
+      const harness = setup(4870, opts);
+      const events: RunStatusEvent[] = [];
+      harness.bus.allStatuses().subscribe((event) => events.push(event));
+      const run = await harness.service.startRun({
+        slug: 'cursor',
+        team,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const adapter =
+        team.members[0]!.agent === 'cursor-agent'
+          ? harness.cursor
+          : harness.claude;
+      const turns = () => turnsOf(adapter, 'role-a');
+      return { ...harness, run, adapter, turns, events };
+    }
+    const compactionRows = (itemDao: FakeItemDao, runId: string) =>
+      systemRows(itemDao, runId).filter((row) => row.compaction !== undefined);
+
+    it('compacts a cursor lead instead of sending it the word, and carries the summary on', async () => {
+      const { service, run, turns, itemDao, runDao, events } =
+        await ledBy(CURSOR_LEAD);
+      turns()[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+      completeTurn(turns()[0]!, 'A1');
+      await drain();
+      events.length = 0;
+
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      const compaction = turns()[1]!;
+      expect(compaction.input.prompt).toMatch(/summar/i);
+      expect(events).toContainEqual(
+        expect.objectContaining({ activity: 'compacting the conversation' }),
+      );
+      completeTurn(compaction, 'we agreed on plan B');
+      await drain();
+
+      expect(compactionRows(itemDao, run.id)).toEqual([
+        {
+          message: 'we agreed on plan B',
+          severity: 'info',
+          compaction: {
+            preTokens: null,
+            postTokens: null,
+            trigger: 'manual',
+          },
+          compactionTurn: true,
+          conversationReplaced: true,
+          nodeId: 'a',
+        },
+      ]);
+      expect(userTexts(itemDao, run.id)).toEqual(['go', '/compact']);
+      expect(runDao.runs.get(run.id)?.status).toBe('completed');
+      expect(
+        events.filter((event) => event.status === 'completed').at(-1),
+      ).toMatchObject({ housekeeping: true });
+
+      await service.sendMessage(run.id, 'now do it');
+      await drain();
+      const next = turns()[2]!;
+      expect(next.input.prompt).toContain('we agreed on plan B');
+      expect(next.input.resumeSessionId).toBeNull();
+      completeTurn(next, 'done');
+      await drain();
+    });
+
+    it.each([
+      ['cursor', CURSOR_LEAD],
+      ['claude', CHAIN],
+    ])(
+      'refuses it while a %s lead is in a turn, for the queue to send after it',
+      async (_agent, team) => {
+        const { service, run, turns, itemDao } = await ledBy(team);
+
+        await expect(service.sendMessage(run.id, '/compact')).rejects.toThrow(
+          '/compact needs the agent to be idle — wait for this turn to finish',
+        );
+        expect(turns()[0]!.sendUserMessage).not.toHaveBeenCalled();
+        expect(userTexts(itemDao, run.id)).toEqual(['go']);
+        completeTurn(turns()[0]!, 'A1');
+        await drain();
+      },
+    );
+
+    it('sends claude its own command, and tells it what arrived meanwhile only afterwards', async () => {
+      const { service, run, turns, claude, callBroker } = await ledBy(CHAIN);
+      await callBroker.callAgent(run.id, 'a', {
+        title: 'work',
+        agent: 'b',
+        message: 'work',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(turns()[0]!, 'waiting');
+      await drain();
+
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      const compaction = turns()[1]!;
+      expect(compaction.input.prompt).toBe('/compact');
+
+      completeTurn(turnsOf(claude, 'role-b')[0]!, 'the work is done');
+      await drain();
+      expect(compaction.sendUserMessage).not.toHaveBeenCalled();
+
+      completeTurn(compaction, 'compacted');
+      await drain();
+      expect(turns()[2]!.input.prompt).toContain('call-1');
+      completeTurn(turns()[2]!, 'ok');
+      await drain();
+    });
+
+    it.each([
+      ['wrote no summary', 'produced no summary'],
+      ['was stopped', 'did not finish'],
+    ])(
+      'leaves the conversation as it was, and says so, when the compaction %s',
+      async (ending, said) => {
+        const { service, run, turns, itemDao, adapter } =
+          await ledBy(CURSOR_LEAD);
+        completeTurn(turns()[0]!, 'A1');
+        await drain();
+        const opened = adapter.sessionsOpened;
+        await service.sendMessage(run.id, '/compact');
+        await drain();
+        if (ending === 'was stopped') {
+          await service.cancel(run.id);
+          turns()[1]!.finish();
+        } else {
+          completeTurn(turns()[1]!, '   ');
+        }
+        await drain();
+
+        expect(systemRows(itemDao, run.id)).toContainEqual(
+          expect.objectContaining({
+            message: `/compact ${said} — the conversation was left as it was.`,
+            severity: 'warning',
+          }),
+        );
+        expect(compactionRows(itemDao, run.id)).toEqual([]);
+        await service.sendMessage(run.id, 'now do it');
+        await drain();
+        expect(turns()[2]!.input.prompt).toBe('now do it');
+        if (ending !== 'was stopped') {
+          expect(adapter.sessionsOpened).toBe(opened);
+        }
+        completeTurn(turns()[2]!, 'ok');
+        await drain();
+      },
+    );
+
+    it('announces a compaction that changed nothing, even right after one that did', async () => {
+      const { service, run, turns, events, callBroker } =
+        await ledBy(CURSOR_LEAD);
+      await callBroker.callAgent(run.id, 'a', {
+        title: 'work',
+        agent: 'b',
+        message: 'work',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(turns()[0]!, 'waiting');
+      await drain();
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      completeTurn(turns()[1]!, 'we agreed');
+      await drain();
+
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      events.length = 0;
+      completeTurn(turns()[2]!, '  ');
+      await drain();
+
+      const idle = events.filter((event) => event.rootsWorking === 0).at(-1);
+      expect(idle).toBeDefined();
+      expect(idle?.housekeeping).toBeUndefined();
+    });
+
+    it('lets the next message through when the compaction cannot start', async () => {
+      const { service, run, turns, cursor } = await ledBy(CURSOR_LEAD);
+      completeTurn(turns()[0]!, 'A1');
+      await drain();
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      completeTurn(turns()[1]!, 'we agreed');
+      await drain();
+      cursor.throwNextStart = new Error('ENOSPC');
+
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      expect(turns()).toHaveLength(2);
+      await service.sendMessage(run.id, 'next');
+      await drain();
+
+      expect(turns()[2]!.input.prompt).toContain('we agreed');
+      completeTurn(turns()[2]!, 'ok');
+      await drain();
+    });
+
+    it('compacts a pooled lead where its conversation is, keeping a pool member the user picked for the next turn', async () => {
+      const pooled: Team = {
+        ...CURSOR_LEAD,
+        members: CURSOR_LEAD.members.map((node) =>
+          node.id === 'a'
+            ? { ...node, pool: [{ agent: 'claude' as const }] }
+            : node,
+        ),
+      };
+      const { service, run, turns, claude } = await ledBy(pooled);
+      await service.setOwnPoolMember(run.id, 'a', 2);
+      completeTurn(turns()[0]!, 'A1');
+      await drain();
+
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      expect(turns()[1]!.input.prompt).toMatch(/summar/i);
+      completeTurn(turns()[1]!, 'we agreed');
+      await drain();
+
+      await service.sendMessage(run.id, 'next');
+      await drain();
+      expect(turnsOf(claude, 'role-a')).toHaveLength(1);
+      completeTurn(turnsOf(claude, 'role-a')[0]!, 'ok');
+      await drain();
+    });
   });
 
   /** CHAIN with `a` naming its model by the alias claude resolves itself. */
@@ -32315,6 +32792,83 @@ describe('TeamExecutorService — chat teams', () => {
       expect(JSON.parse(calledOff!.payload).message).toBe(
         'Geniro will no longer pick up its turn when the usage limit resets: it went on before then.',
       );
+    });
+
+    it('summarises the transcript for a CLI the lead was just moved to, rather than an empty session', async () => {
+      const { service, cursor, run, moveLead } = await settledLead();
+
+      await moveLead({ agent: 'cursor-agent' });
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      const compaction = cursor.starts.at(-1)!;
+      expect(compaction.input.resumeSessionId ?? null).toBeNull();
+      expect(compaction.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      expect(compaction.input.prompt).toContain('hit the usage limit');
+      expect(compaction.input.prompt).toMatch(/summar/i);
+      completeTurn(compaction, 'the limit was hit once');
+      await drain();
+
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+      const next = cursor.starts.at(-1)!;
+      expect(next.input.prompt).toContain('the limit was hit once');
+      expect(next.input.prompt).not.toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      completeTurn(next, 'ok');
+      await drain();
+    });
+
+    it('carries the lead’s session to a new profile before claude compacts it there', async () => {
+      const { service, claude, run, moveLead } = await settledLead();
+      const work = mkdtempSync(join(tmpdir(), 'geniro-profile-'));
+
+      await moveLead({ configDir: work });
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+
+      const compaction = claude.starts.at(-1)!;
+      expect(compaction.input.prompt).toBe('/compact');
+      expect(compaction.input.resumeSessionId).toBe('sess-1');
+      completeTurn(compaction, 'compacted');
+      await drain();
+    });
+
+    it.each([
+      ['keeps the promised start at the reset through', true, 'compacted', 1],
+      ['promises no start at the reset after', false, null, 0],
+    ])('%s a /compact', async (_case, limitedFirst, summary, promises) => {
+      const { service, claude, runDao, itemDao, run } = await settledLead();
+      const at = new Date(Date.now() + 30 * 60_000);
+      const hours = at.getUTCHours();
+      const limit = `You've hit your session limit · resets ${((hours + 11) % 12) + 1}:${String(at.getUTCMinutes()).padStart(2, '0')}${hours < 12 ? 'am' : 'pm'} (UTC)`;
+      const failAtLimit = (): void => {
+        const turn = claude.starts.at(-1)!;
+        turn.emit({ type: 'error', message: limit });
+        turn.finish();
+      };
+      if (limitedFirst) {
+        await service.sendMessage(run.id, 'go on');
+        await drain();
+        failAtLimit();
+        await drain();
+      }
+
+      await service.sendMessage(run.id, '/compact');
+      await drain();
+      if (summary === null) {
+        failAtLimit();
+      } else {
+        completeTurn(claude.starts.at(-1)!, summary);
+      }
+      await drain();
+
+      expect(
+        JSON.parse(runDao.runs.get(run.id)!.resetWakes ?? '[]'),
+      ).toHaveLength(promises);
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('it went on before then'),
+        ),
+      ).toBe(false);
     });
 
     it('keeps the same session for a new model on the same profile', async () => {

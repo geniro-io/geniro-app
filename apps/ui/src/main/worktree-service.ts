@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { app } from 'electron';
@@ -293,18 +293,6 @@ export async function removeWorktree(record: WorktreeRecord): Promise<void> {
  * because the alternative is deleting on a question nobody could answer.
  */
 async function isDirty(path: string): Promise<boolean | null> {
-  const unsaved = await hasUnsavedFiles(path);
-  if (unsaved !== false) {
-    return unsaved;
-  }
-  // The status does not look INSIDE another repository (that look runs its own
-  // config), so a clean answer says nothing about work in one. A worktree
-  // holding one is unconfirmable, which every caller reads as "keep it".
-  return (await holdsAnotherRepository(path)) === false ? false : null;
-}
-
-/** Whether git's own status names a file in `path`; null when it cannot say. */
-async function hasUnsavedFiles(path: string): Promise<boolean | null> {
   const config = await readSafeConfig(path, GIT_TIMEOUT_MS);
   if (config === null) {
     return null;
@@ -323,50 +311,47 @@ async function hasUnsavedFiles(path: string): Promise<boolean | null> {
       ],
       { cwd: path, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
     );
-    return stdout.trim() !== '';
+    if (stdout.trim() !== '') {
+      return true;
+    }
+    // The status above does not look INSIDE another repository (that look runs
+    // its own config), so a clean answer says nothing about work in one. A
+    // worktree holding one is unconfirmable, which every caller reads as
+    // "keep it".
+    return (await holdsAnotherRepository(path)) === false ? false : null;
   } catch {
     return null;
   }
 }
 
 /**
- * A read inside a repository somebody put in the worktree. It never fetches: a
- * partial clone would do it through a program that repository's config names.
- */
-async function readInside(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync('git', [...SAFE_CONFIG, ...args], {
-    cwd,
-    env: {
-      ...process.env,
-      GIT_NO_LAZY_FETCH: '1',
-      GIT_ALLOW_PROTOCOL: 'none',
-    },
-    timeout: GIT_TIMEOUT_MS,
-  });
-  return stdout.trim();
-}
-
-/**
- * Whether this worktree holds a repository of its own inside it, whose commits
- * its removal would delete: a checked-out submodule, or one somebody cloned or
- * started there, bare or not, in a gitignored folder too. No commit here saves
- * them, since git records a link at most. Null when that cannot be told.
+ * Whether this worktree holds a git repository of its own inside it: a
+ * checked-out submodule, or one somebody cloned or started there, bare or not,
+ * in a gitignored folder too. Removing the worktree deletes it with its
+ * commits, and no commit here saves them, since git records a link at most.
+ * Null when that cannot be told.
+ *
+ * EVERY one counts, a package manager's clone included, and only a person may
+ * remove such a worktree's folder. Nothing on this disk proves that its commits
+ * exist elsewhere: a tag may be local, `origin/x` may name a branch the remote
+ * has deleted, and a mirror may have been pushed to.
  *
  * Looked for on DISK: the worktree's own git says nothing of a repository
  * started in a folder it already tracks. A submodule's git directory may
  * outlive its checkout, so that one is asked for too; one never initialised has
- * neither and is not counted.
- *
- * One is passed over only on proof that its commits exist elsewhere. That it is
- * a clone is no proof: its tags may be its own, and `origin/x` may name a
- * branch the remote has since deleted.
+ * neither.
  */
 async function holdsAnotherRepository(path: string): Promise<boolean | null> {
+  const modulesPath = await gitStdoutIn(path)([
+    'rev-parse',
+    '--git-path',
+    'modules',
+  ]);
+  if (modulesPath === null) {
+    return null;
+  }
   try {
-    const modules = resolve(
-      path,
-      await readInside(path, ['rev-parse', '--git-path', 'modules']),
-    );
+    const modules = resolve(path, modulesPath.trim());
     if (existsSync(modules) && readdirSync(modules).length > 0) {
       return true;
     }
@@ -374,96 +359,30 @@ async function holdsAnotherRepository(path: string): Promise<boolean | null> {
       '/usr/bin/find',
       [
         ...['.', '-mindepth', '2'],
-        ...['(', '-name', '.git', '-prune', '-o', '-name', 'objects', ')'],
+        ...['(', '-name', '.git', '-o', '-name', 'objects', ')'],
         '-print0',
       ],
       { cwd: path, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
     );
-    for (const found of stdout.split('\0').filter((entry) => entry !== '')) {
-      const inner = dirname(found);
-      const safe =
+    return stdout
+      .split('\0')
+      .filter((entry) => entry !== '')
+      .map((entry) => join(path, entry))
+      .some((found) =>
         basename(found) === '.git'
-          ? await isCheckoutKeptElsewhere(path, inner)
-          : !isGitDirectory(join(path, inner)) ||
-            (await isBareKeptElsewhere(path, inner));
-      if (!safe) {
-        return true;
-      }
-    }
-    return false;
+          ? !leadsNowhere(found)
+          : isGitDirectory(dirname(found)),
+      );
   } catch {
     return null;
   }
 }
 
 /**
- * Where SwiftPM, Terraform and CMake clone the dependencies they fetch again
- * from their manifest. Only a folder one of them alone writes to belongs here.
+ * Whether a `.git` is a FILE naming a directory that is not there, as some
+ * published packages carry: a leftover of a repository, not one.
  */
-const FETCHED_DEPENDENCIES =
-  /\/(\.build\/(checkouts|repositories)|\.terraform\/modules|_deps)\//;
-
-/**
- * Whether the worktree can go without losing work in the checkout at `inner`:
- * its `.git` leads nowhere, as some published packages carry; it is a clean
- * linked worktree whose commits stay on a branch of a repository outside this
- * one; or a dependency nobody has worked in since its tool cloned it.
- */
-async function isCheckoutKeptElsewhere(
-  worktree: string,
-  inner: string,
-): Promise<boolean> {
-  const dir = join(worktree, inner);
-  if (leadsNowhere(join(dir, '.git'))) {
-    return true;
-  }
-  if ((await hasUnsavedFiles(dir)) !== false) {
-    return false;
-  }
-  const [gitDir, commonDir] = (
-    await readInside(dir, [
-      'rev-parse',
-      '--path-format=absolute',
-      '--git-dir',
-      '--git-common-dir',
-    ])
-  ).split('\n');
-  if (gitDir === undefined || commonDir === undefined) {
-    return false;
-  }
-  if (gitDir !== commonDir) {
-    const outside = !realpathSync(commonDir).startsWith(
-      realpathSync(worktree) + sep,
-    );
-    return (
-      outside &&
-      (await hasNoCommit(dir, [
-        'HEAD',
-        '--not',
-        '--branches',
-        '--tags',
-        '--remotes',
-      ]))
-    );
-  }
-  return (
-    FETCHED_DEPENDENCIES.test(inner) &&
-    (await isUntouchedClone(dir)) &&
-    (await hasNoCommit(dir, [
-      '--exclude=refs/tags/*',
-      '--all',
-      '--not',
-      '--remotes',
-      '--tags',
-    ]))
-  );
-}
-
-/** A `.git` FILE holds no history, only the path of the directory that does. */
 function leadsNowhere(dotGit: string): boolean {
-  if (!existsSync(dotGit)) {
-    return true;
-  }
   if (!statSync(dotGit).isFile()) {
     return false;
   }
@@ -472,50 +391,6 @@ function leadsNowhere(dotGit: string): boolean {
     target === undefined ||
     !existsSync(resolve(dirname(dotGit), target.trimEnd()))
   );
-}
-
-async function hasNoCommit(dir: string, range: string[]): Promise<boolean> {
-  return (
-    (await readInside(dir, ['rev-list', '--max-count=1', ...range])) === ''
-  );
-}
-
-/** Whether HEAD's log shows a clone and checkouts alone; no log proves nothing. */
-async function isUntouchedClone(dir: string): Promise<boolean> {
-  const log = await readInside(dir, ['reflog', 'show', '--format=%gs', 'HEAD']);
-  return log.split('\n').every((line) => /^(clone|checkout): /.test(line));
-}
-
-/**
- * Whether the bare repository at `inner` survives the worktree: every file of
- * it is tracked here, as a test fixture is, or it is the mirror SwiftPM keeps.
- */
-async function isBareKeptElsewhere(
-  worktree: string,
-  inner: string,
-): Promise<boolean> {
-  const untracked = await readInside(worktree, [
-    '--literal-pathspecs',
-    'ls-files',
-    '--others',
-    '--directory',
-    '--no-empty-directory',
-    '--',
-    inner,
-  ]);
-  if (untracked === '') {
-    return true;
-  }
-  const mirror = await readInside(worktree, [
-    'config',
-    '--file',
-    join(worktree, inner, 'config'),
-    '--type=bool',
-    '--default=false',
-    '--get',
-    'remote.origin.mirror',
-  ]);
-  return FETCHED_DEPENDENCIES.test(inner) && mirror === 'true';
 }
 
 /** Where a worktree's HEAD stands, as far as collecting it is concerned. */

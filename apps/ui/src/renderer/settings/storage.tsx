@@ -1272,6 +1272,7 @@ function WorktreeItem({
           }
           confirmLabel="Remove"
           busyLabel="Removing…"
+          errorInPlace
           onConfirm={onRemove}>
           Remove
         </ConfirmActionButton>

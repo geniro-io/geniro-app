@@ -16,6 +16,7 @@ export function ConfirmActionButton({
   confirmLabel,
   busyLabel,
   confirmVariant,
+  errorInPlace,
   onConfirm,
   variant = 'outline',
   size = 'sm',
@@ -33,6 +34,8 @@ export function ConfirmActionButton({
     confirmLabel: string;
     busyLabel: string;
     confirmVariant?: 'destructive' | 'default';
+    /** See {@link ConfirmDialog}. */
+    errorInPlace?: boolean;
     onConfirm: () => void | Promise<void>;
   }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -72,6 +75,7 @@ export function ConfirmActionButton({
         open={open}
         busy={busy}
         error={error}
+        errorInPlace={errorInPlace}
         title={question}
         confirmLabel={confirmLabel}
         busyLabel={busyLabel}

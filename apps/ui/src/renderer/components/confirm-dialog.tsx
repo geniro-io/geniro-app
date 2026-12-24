@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
+import { cn } from './ui/utils';
 
 /**
  * The one modal confirmation for a destructive action — a title, what is about
@@ -19,6 +20,7 @@ export function ConfirmDialog({
   open,
   busy = false,
   error,
+  errorInPlace = false,
   title,
   confirmLabel,
   confirmVariant = 'destructive',
@@ -37,6 +39,12 @@ export function ConfirmDialog({
   /** The action is in flight — both buttons lock. */
   busy?: boolean;
   error?: string | null;
+  /**
+   * The error stands in the description's place, over the room it held, so the
+   * buttons stay where they are. For an expected refusal under a description
+   * that is longer than it.
+   */
+  errorInPlace?: boolean;
   title: string;
   /** Label of the destructive button (e.g. "Delete"). */
   confirmLabel: string;
@@ -80,10 +88,21 @@ export function ConfirmDialog({
       title={<span className="wrap-anywhere">{title}</span>}
       className={className}>
       <div className="flex flex-col">
-        <div className="text-[13px] leading-[1.5] text-muted-foreground">
-          {children}
+        <div className="grid grid-cols-1">
+          <div
+            className={cn(
+              'col-start-1 row-start-1 text-[13px] leading-[1.5] text-muted-foreground',
+              error && errorInPlace && 'invisible',
+            )}>
+            {children}
+          </div>
+          {error ? (
+            <ErrorText
+              className={errorInPlace ? 'col-start-1 row-start-1' : 'mt-[8px]'}>
+              {error}
+            </ErrorText>
+          ) : null}
         </div>
-        {error ? <ErrorText className="mt-[8px]">{error}</ErrorText> : null}
         <div
           data-slot="confirm-dialog-footer"
           className="-mx-[16px] mt-[14px] -mb-[14px] flex min-h-[49px] items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]">

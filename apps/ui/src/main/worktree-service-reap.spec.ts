@@ -424,28 +424,6 @@ describe('removeWorktreeOnRequest', () => {
   );
 
   it(
-    'removes a worktree whose repository tracks a bare one as a fixture',
-    async () => {
-      const fixture = join(repo, 'fixtures', 'sample.git');
-      git(repo, 'clone', '-q', '--bare', repo, fixture);
-      writeFileSync(join(fixture, 'refs', 'keep'), '');
-      git(repo, 'add', '-f', '.');
-      git(repo, 'commit', '-q', '-m', 'a bare fixture');
-      const made = await prepareWorktree({ taskId: 't1', folder: repo });
-
-      await expect(removeWorktreeOnRequest('t1', allFinished)).resolves.toEqual(
-        {
-          removed: true,
-          reason: null,
-        },
-      );
-
-      expect(existsSync(made.path)).toBe(false);
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
     'keeps a worktree on a detached HEAD, whose commits could be lost',
     async () => {
       const path = strayAt('stray', 'feat/stray');

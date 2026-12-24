@@ -3147,6 +3147,18 @@ describe('App — phone pages and the tab bar', () => {
     expect(location.hash).toBe('#/settings/fast-actions');
   });
 
+  it('goes to the phone’s list of sections when a link names Settings alone', async () => {
+    await openSettingsFromMore();
+    await waitForSettings();
+    await press('Fast actions');
+    expect(sectionOpen()).toBe(true);
+
+    await followLink('#/settings');
+
+    expect(sectionOpen()).toBe(false);
+    expect(location.hash).toBe('#/settings');
+  });
+
   it('leaves the view as it is for a Settings section a link names that does not exist', async () => {
     await followLink('#/settings/nowhere');
 

@@ -1430,12 +1430,22 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
 
   /**
    * Forget these entries as one cleanup batch, each restorable on its own or
-   * with the batch. An entry already forgotten or gone is left as it is and
-   * named.
+   * with the batch. An entry already forgotten or gone, or one the user keeps
+   * unless `includeKept` is set, is left as it is and named.
    */
-  forgetBatch(ids: readonly string[]): Promise<MemoryForgetBatchResult> {
+  forgetBatch(
+    ids: readonly string[],
+    includeKept = false,
+  ): Promise<MemoryForgetBatchResult> {
     return this.serialize(() =>
-      this.forgetAsBatch(ids, new Date(), this.em.fork()),
+      this.forgetAsBatch(
+        ids,
+        new Date(),
+        this.em.fork(),
+        '',
+        null,
+        !includeKept,
+      ),
     );
   }
 
@@ -2044,11 +2054,20 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     em: EntityManager,
     batchPrefix = '',
     reason: string | null = null,
+    spareKept = false,
   ): Promise<MemoryForgetBatchResult> {
     const wanted = [...new Set(ids)];
     const batchId = `${batchPrefix}${randomUUID()}`;
     const taken = new Set(
-      await this.memories.forgetBatch(wanted, batchId, at, em, null, reason),
+      await this.memories.forgetBatch(
+        wanted,
+        batchId,
+        at,
+        em,
+        null,
+        reason,
+        spareKept,
+      ),
     );
     const left = wanted.filter((id) => !taken.has(id));
     const known = new Map(
@@ -2059,7 +2078,12 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       return {
         id,
         handle: row ? memoryHandle(row.handle) : null,
-        reason: row ? `already ${row.status}` : 'no such entry',
+        reason:
+          row === undefined
+            ? 'no such entry'
+            : row.status === 'forgotten'
+              ? 'already forgotten'
+              : 'kept by the user',
       };
     });
     if (taken.size === 0) {

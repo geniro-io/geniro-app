@@ -13,10 +13,12 @@ export function pictureDigest(bytes: Uint8Array): string {
  * Otherwise a CLI may wrap a prompt (host context, its own tags) or re-flow its
  * whitespace, so a saved message counts when it holds the prompt on lines, or
  * between tags, of its own: a short one inside a sentence is not it. Pictures
- * alone are known only by their digests. Each prompt is looked for after the
- * message holding the one before it, so a CLI's own context message or an
- * earlier identical prompt cannot stand in for the last; an earlier prompt
- * found nowhere (cut off before its CLI saved it) is passed over.
+ * must be the same ones by their digests, so one its CLI re-encoded proves
+ * nothing without the id. Each prompt is looked for after the message holding
+ * the one before it, so a CLI's own context message or an earlier identical
+ * prompt cannot stand in for the last; an earlier prompt found nowhere (cut off
+ * before its CLI saved it) is passed over, and one with no picture goes by its
+ * words, since an imported message's row does not name its pictures.
  */
 export function sessionResumabilityOf(
   saved: readonly SessionPrompt[],
@@ -40,7 +42,11 @@ export function sessionResumabilityOf(
   }));
   let from = 0;
   for (const earlier of wanted) {
-    const at = savedIndexOf(kept, earlier, from);
+    const at = savedIndexOf(
+      kept,
+      earlier.images?.length === 0 ? { ...earlier, images: undefined } : earlier,
+      from,
+    );
     if (at !== -1) {
       from = at + 1;
     }
@@ -73,7 +79,7 @@ function holdsContent(saved: SessionPrompt, wanted: SessionPrompt): boolean {
     : holdsLines(saved.text, wanted.text) &&
         (saved.images === undefined ||
           wanted.images === undefined ||
-          saved.images.length === wanted.images.length);
+          sameDigests(saved.images, wanted.images));
 }
 
 function sameDigests(

@@ -131,6 +131,33 @@ describe('sessionResumabilityOf', () => {
         'prompt-missing',
       ],
       [
+        'is not the same words with another picture, in an imported session',
+        [{ id: 'cli-1', text: 'use it', images: [blue] }],
+        [{ id: 'm1', text: 'use it', images: [red] }],
+        'prompt-missing',
+      ],
+      [
+        'is the same words with the same picture when nothing kept its id',
+        [{ id: 'cli-1', text: 'use it', images: [red] }],
+        [{ id: 'm1', text: 'use it', images: [red] }],
+        'resumable',
+      ],
+      [
+        'is not the imported message of the same words and picture, whose row names no picture',
+        [{ id: 'cli-1', text: 'use it', images: [red] }],
+        [
+          { id: 'm1', text: 'use it', images: [] },
+          { id: 'm2', text: 'use it', images: [red] },
+        ],
+        'prompt-missing',
+      ],
+      [
+        'is found by its id with words, though the CLI re-encoded its picture',
+        [{ id: 'm1', text: 'use it', images: [blue] }],
+        [{ id: 'm1', text: 'use it', images: [red] }],
+        'resumable',
+      ],
+      [
         'is not the same words with another number of pictures',
         [{ text: 'use it', images: [] }],
         [{ text: 'use it', images: [red] }],

@@ -98,6 +98,11 @@ import type { RunConfigSources } from './use-run-config-sources';
 export type ProjectSection =
   'instructions' | 'tools' | 'autopilot' | 'run-configurations';
 
+/** One asking for a section, a new object each time; a null section is the project itself. */
+export interface SectionAsk {
+  readonly section: ProjectSection | null;
+}
+
 const SECTION_TITLE: Record<ProjectSection, string> = {
   instructions: 'Instructions',
   tools: 'Tools',
@@ -191,7 +196,7 @@ export function ProjectDetail({
   onOpenThread,
   onBack,
   startWithDetails = false,
-  startSection = null,
+  sectionAsk = null,
   onRequestDelete,
 }: {
   project: ProjectDto;
@@ -223,13 +228,20 @@ export function ProjectDetail({
   onRequestDelete: (project: ProjectDto) => void;
   /** Open with the details dialog up, from a gallery card's menu. */
   startWithDetails?: boolean;
-  /** The section the page opens on; null shows the project itself. */
-  startSection?: ProjectSection | null;
+  /** The section a link asks for: the page opens on it, and turns to it when asked again. */
+  sectionAsk?: SectionAsk | null;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
   const appCommitMarking = useAppCommitAttribution();
   const narrow = useNarrowViewport();
-  const [section, setSection] = useState<ProjectSection | null>(startSection);
+  const [section, setSection] = useState<ProjectSection | null>(
+    sectionAsk?.section ?? null,
+  );
+  useEffect(() => {
+    if (sectionAsk !== null) {
+      setSection(sectionAsk.section);
+    }
+  }, [sectionAsk]);
   const closeSectionForPhone = usePhoneBackEntry(
     'project-section',
     narrow && section !== null,

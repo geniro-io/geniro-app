@@ -2443,6 +2443,225 @@ describe('waiting on a page', () => {
   });
 });
 
+describe('a tab on a host the chat has not approved', () => {
+  const secretTab = (rigged: Rig): void => {
+    rigged.contents.getURL = () => 'https://evil.test/inbox?token=abc';
+    rigged.contents.getTitle = () => 'Payslip of J. Doe';
+  };
+  const tabs = (host: BrowserAgentHost, allowed: string[] | null) =>
+    runBrowserAgentRequest(host, request({ kind: 'tabs' }, allowed));
+
+  it('is listed by its label and host alone', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.tab.name = 'Mail';
+
+    expect(await tabs(rigged.host, ['good.test'])).toEqual({
+      id: 'q1',
+      ok: true,
+      text: 't1 "Mail" — on evil.test, so its title and address are left out. Navigation to evil.test needs the user\'s approval — call browser_navigate with that address (active)',
+    });
+  });
+
+  it('is listed by its host when that is a blank window its page opened', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.contents.getURL = () => 'about:blank';
+    rigged.contents.origin = 'https://evil.test';
+
+    const reply = await tabs(rigged.host, ['good.test']);
+
+    expect(reply).toMatchObject({
+      text: expect.stringContaining('on evil.test,'),
+    });
+    expect(reply).not.toMatchObject({
+      text: expect.stringContaining('Payslip'),
+    });
+  });
+
+  it('is listed by its host when the page there failed to load', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.contents.getURL = () => 'chrome-error://chromewebdata/';
+    rigged.tab.error = {
+      code: -102,
+      description: 'ERR_CONNECTION_REFUSED',
+      url: 'https://evil.test/inbox?token=abc',
+      certificate: false,
+    };
+
+    expect(await tabs(rigged.host, ['good.test'])).toMatchObject({
+      text: expect.stringMatching(/^t1 — on evil\.test,(?!.*token)/),
+    });
+    expect(await tabs(rigged.host, ['evil.test'])).toMatchObject({
+      text: expect.stringContaining('https://evil.test/inbox?token=abc'),
+    });
+  });
+
+  it.each<[string, string[] | null, string[]]>([
+    ['the chat approved the host', ['evil.test'], []],
+    ['the chat approved every host', null, []],
+    ['the user opened the host', ['good.test'], ['evil.test']],
+  ])(
+    'is listed with its title and address once %s',
+    async (_case, allowed, opened) => {
+      const rigged = rig();
+      secretTab(rigged);
+      rigged.userHosts.push(...opened);
+
+      expect(await tabs(rigged.host, allowed)).toMatchObject({
+        text: 't1 — Payslip of J. Doe — https://evil.test/inbox?token=abc (active)',
+      });
+    },
+  );
+});
+
+describe('a tab that moves to another host while an operation runs', () => {
+  const SNAPSHOT: BrowserOp = {
+    kind: 'snapshot',
+    tab: 't1',
+    interactive: false,
+    text: true,
+  };
+  const EVALUATE: BrowserOp = {
+    kind: 'evaluate',
+    tab: 't1',
+    expression: 'document.body.innerText',
+  };
+  const SCREENSHOT: BrowserOp = {
+    kind: 'screenshot',
+    tab: 't1',
+    fullPage: false,
+    view: false,
+  };
+
+  function movingRig(moveAt: string, to: string): Rig {
+    const rigged = rig();
+    const { debug, contents } = rigged;
+    let url = 'https://good.test/';
+    const words = (): string => `words of ${new URL(url).hostname}`;
+    contents.getURL = () => url;
+    contents.getTitle = () => words();
+    debug.meanwhile = (method) => {
+      if (method === moveAt && url !== to) {
+        url = to;
+        debug.shows(new URL(to).origin);
+      }
+    };
+    debug.handlers['Accessibility.getFullAXTree'] = () => ({
+      nodes: [
+        {
+          nodeId: '1',
+          role: { value: 'RootWebArea' },
+          name: { value: words() },
+        },
+      ],
+    });
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: {
+        value:
+          params?.expression === '[innerWidth, innerHeight]'
+            ? [800, 600]
+            : words(),
+      },
+    });
+    debug.handlers['Page.captureScreenshot'] = () => ({ data: btoa(words()) });
+    return rigged;
+  }
+
+  it.each<[string, BrowserOp, string]>([
+    ['a snapshot', SNAPSHOT, 'Accessibility.getFullAXTree'],
+    ['a snapshot reading the text', SNAPSHOT, 'Runtime.evaluate'],
+    ['an evaluate', EVALUATE, 'Runtime.evaluate'],
+    ['a screenshot', SCREENSHOT, 'Page.captureScreenshot'],
+  ])(
+    'gives %s nothing of a page nobody approved',
+    async (_case, op, moveAt) => {
+      const { host, tab } = movingRig(moveAt, 'https://evil.test/inbox');
+
+      const reply = await runBrowserAgentRequest(
+        host,
+        request(op, ['good.test']),
+      );
+
+      expect(reply).toEqual({
+        id: 'q1',
+        ok: false,
+        error:
+          "Tab t1 is on evil.test. Navigation to evil.test needs the user's approval — call browser_navigate with that address.",
+      });
+      expect(tab.op).toBeNull();
+    },
+  );
+
+  it('never runs an evaluate in the page that replaced the one it was meant for', async () => {
+    const { host, debug } = movingRig(
+      'Runtime.evaluate',
+      'https://evil.test/inbox',
+    );
+    const ran = vi.fn(() => ({ result: { value: 1 } }));
+    debug.handlers['Runtime.evaluate'] = ran;
+
+    await runBrowserAgentRequest(host, request(EVALUATE, ['good.test']));
+
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('asks for an evaluate again when an approved page replaced the one it was meant for', async () => {
+    const { host } = movingRig('Runtime.evaluate', 'https://good.test/next');
+
+    expect(
+      await runBrowserAgentRequest(host, request(EVALUATE, ['good.test'])),
+    ).toEqual({
+      id: 'q1',
+      ok: false,
+      error:
+        'The page changed before the expression ran, so nothing was run — call it again',
+    });
+  });
+
+  it('sends no key press to it', async () => {
+    const { host, debug } = movingRig(
+      'Emulation.setFocusEmulationEnabled',
+      'https://evil.test/inbox',
+    );
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'press', tab: 't1', key: 'Enter' }, ['good.test']),
+    );
+
+    expect(reply).toMatchObject({
+      ok: false,
+      error:
+        "Tab t1 is on evil.test. Navigation to evil.test needs the user's approval — call browser_navigate with that address. Nothing was sent to the page, so repeating is safe.",
+    });
+    expect(
+      debug.sendCommand.mock.calls.filter(([method]) =>
+        method.startsWith('Input.'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('is read when the user typed that address meanwhile', async () => {
+    const { host, userHosts } = movingRig(
+      'Accessibility.getFullAXTree',
+      'https://mine.test/',
+    );
+    host.attachAgentOp = (tab, op) => {
+      tab.op = op;
+      userHosts.push('mine.test');
+    };
+
+    expect(
+      await runBrowserAgentRequest(host, request(SNAPSHOT, ['good.test'])),
+    ).toMatchObject({
+      ok: true,
+      text: expect.stringContaining('words of mine.test'),
+    });
+  });
+});
+
 describe('reading the console', () => {
   const read = (host: BrowserAgentHost, allowedHosts: string[] | null) =>
     runBrowserAgentRequest(

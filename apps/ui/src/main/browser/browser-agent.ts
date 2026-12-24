@@ -705,14 +705,18 @@ const TITLE_MAX = 200;
 const shortTitle = (title: string): string =>
   title.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX);
 
-const describeTab = (tab: BrowserTab): string => {
-  const contents = tab.view.webContents;
+function describeTab(tab: BrowserTab, reader: AgentOp): string {
+  const { url, title, host } = shownPage(tab);
   const label = [
     tab.name === null ? null : `"${tab.name}"`,
     tab.color === null ? null : `[${tab.color}]`,
   ].filter((part) => part !== null);
-  return `${tab.id}${label.length === 0 ? '' : ` ${label.join(' ')}`} — ${contents.getTitle() || '(untitled)'} — ${contents.getURL() || '(blank)'}`;
-};
+  const page =
+    host === null || reader.approves(host)
+      ? `${title || '(untitled)'} — ${url || '(blank)'}`
+      : `on ${host}, so its title and address are left out. ${navigationNeedsApproval(host)}`;
+  return `${tab.id}${label.length === 0 ? '' : ` ${label.join(' ')}`} — ${page}`;
+}
 
 function labelReply(
   tabId: string,
@@ -867,6 +871,21 @@ async function tabOp(
   let attached: Promise<void> | null = null;
   const endCommands: { method: string; params?: Record<string, unknown> }[] =
     [];
+  const effect = (): string[] =>
+    action === undefined
+      ? []
+      : [
+          op.sent
+            ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
+            : 'Nothing was sent to the page, so repeating is safe.',
+        ];
+  /** A load begun before the operation can still bring a host nobody approved. A wait judges each document itself. */
+  const refuseUnread = (): void => {
+    const unread = waits ? null : unreadableHost(ctx);
+    if (unread !== null) {
+      throw new AgentError([onUnreadHost(tab, unread), ...effect()].join(' '));
+    }
+  };
   const ctx: Ctx = {
     host,
     runId: req.runId,
@@ -883,30 +902,27 @@ async function tabOp(
       if (op.signal.aborted) {
         throw new AgentError(AGENT_STOP_SENTENCE);
       }
+      refuseUnread();
       op.step = step ?? stepOf(method);
       op.sent ||= method.startsWith('Input.');
-      return (await tab.view.webContents.debugger.sendCommand(
-        method,
-        params,
-      )) as T;
+      try {
+        return (await tab.view.webContents.debugger.sendCommand(
+          method,
+          params,
+        )) as T;
+      } finally {
+        refuseUnread();
+      }
     },
     atEnd: (method, params) => {
       endCommands.push(params === undefined ? { method } : { method, params });
     },
   };
   const timeoutDetail = (): string => {
-    const effect =
-      action === undefined
-        ? []
-        : [
-            op.sent
-              ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
-              : 'Nothing was sent to the page, so repeating is safe.',
-          ];
     const unread = unreadableHost(ctx);
     return [
       `while ${op.step}.`,
-      ...effect,
+      ...effect(),
       unread === null ? pageState(tab) : onUnreadHost(tab, unread),
     ].join(' ');
   };
@@ -961,11 +977,11 @@ async function snapshot(
     pageText =
       typeof evaluated.result?.value === 'string' ? evaluated.result.value : '';
   }
-  const contents = ctx.tab.view.webContents;
+  const { url, title } = shownPage(ctx.tab);
   return {
     text: composeSnapshot({
-      url: contents.getURL(),
-      title: contents.getTitle(),
+      url,
+      title,
       tree,
       pageText,
     }),
@@ -973,15 +989,25 @@ async function snapshot(
 }
 
 async function evaluate(ctx: Ctx, expression: string): Promise<Done> {
-  const response = await ctx.send<{
-    exceptionDetails?: { text?: string; exception?: RemoteObject };
-    result?: RemoteObject & { type?: string };
-  }>('Runtime.evaluate', {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-    userGesture: true,
-  });
+  const document = await shownDocument(ctx);
+  const response = await ctx
+    .send<{
+      exceptionDetails?: { text?: string; exception?: RemoteObject };
+      result?: RemoteObject & { type?: string };
+    }>('Runtime.evaluate', {
+      expression,
+      ...(document === null ? {} : { uniqueContextId: document.uniqueId }),
+      returnByValue: true,
+      awaitPromise: true,
+      userGesture: true,
+    })
+    .catch((error: unknown) => {
+      throw error instanceof Error && /uniqueContextId/.test(error.message)
+        ? new AgentError(
+            'The page changed before the expression ran, so nothing was run — call it again',
+          )
+        : error;
+    });
   if (response.exceptionDetails !== undefined) {
     const details = response.exceptionDetails;
     throw new AgentError(
@@ -1116,7 +1142,9 @@ function shownPage(tab: BrowserTab): {
 } {
   const contents = tab.view.webContents;
   try {
-    const { url, origin } = contents.mainFrame;
+    const { url: shown, origin } = contents.mainFrame;
+    // A page that failed to load goes by the address it was asked for.
+    const url = isWebUrl(shown) ? shown : (tab.error?.url ?? shown);
     return {
       url,
       title: contents.getTitle(),
@@ -1139,16 +1167,21 @@ function unreadableHost(ctx: Ctx): string | null {
   return host === null || mayRead(ctx, host) ? null : host;
 }
 
+/** The document the tab shows, or null while it has none that runs scripts. */
+async function shownDocument(ctx: Ctx): Promise<PageDocument | null> {
+  const { frameTree } = await ctx.send<{
+    frameTree: { frame: { id: string } };
+  }>('Page.getFrameTree', undefined, LOCATING_STEP);
+  return stateOf(ctx.tab).documents.inFrame(frameTree.frame.id);
+}
+
 /** The document the tab shows, when the chat may read it, else why it cannot be read now. */
 async function readableDocument(ctx: Ctx): Promise<PageDocument | string> {
   const unread = unreadableHost(ctx);
   if (unread !== null) {
     return `the tab was on ${unread}`;
   }
-  const { frameTree } = await ctx.send<{
-    frameTree: { frame: { id: string } };
-  }>('Page.getFrameTree', undefined, LOCATING_STEP);
-  const document = await stateOf(ctx.tab).documents.inFrame(frameTree.frame.id);
+  const document = await shownDocument(ctx);
   if (document === null) {
     return 'the page was still loading';
   }
@@ -1365,13 +1398,12 @@ async function screenshot(ctx: Ctx, options: ScreenshotOptions): Promise<Done> {
   ) {
     throw new AgentError(SCREENSHOT_TOO_LARGE);
   }
-  const contents = ctx.tab.view.webContents;
   const size =
     area === null
       ? ''
       : ` (${Math.round(area.width)}×${Math.round(area.height)} CSS px)`;
   return {
-    text: `Screenshot of tab ${ctx.tab.id}${size} — ${contents.getURL()}`,
+    text: `Screenshot of tab ${ctx.tab.id}${size} — ${shownPage(ctx.tab).url}`,
     png: full,
     ...(viewPng === undefined ? {} : { viewPng }),
   };
@@ -1732,6 +1764,11 @@ async function execute(
         return { text: 'No tabs are open in this chat.' };
       }
       const active = host.activeTabId(req.runId);
+      const reader = new AgentOp({
+        memberName: req.memberName,
+        allowedHosts: req.allowedHosts,
+        vettedHosts: host.userHosts(req.runId),
+      });
       return {
         text: tabs
           .map((tab) => {
@@ -1742,7 +1779,7 @@ async function execute(
                 ? null
                 : `own cookies: ${tab.ownCookiesLabel}`,
             ].filter((note) => note !== null);
-            return `${describeTab(tab)}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`;
+            return `${describeTab(tab, reader)}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`;
           })
           .join('\n'),
       };

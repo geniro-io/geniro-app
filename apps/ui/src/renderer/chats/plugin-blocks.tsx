@@ -337,9 +337,13 @@ export function PluginBlockSection({
         void run(false);
       }
     } finally {
-      setPressing(null);
+      setPressing((current) => (current === buttonId ? null : current));
     }
   };
+
+  // Until the daemon names the press as running; after that only its own
+  // button is held, so another one can be pressed meanwhile.
+  const sending = pressing !== null && pressOf(pressing)?.finishedAt !== null;
 
   const runningId =
     pressing ??
@@ -363,7 +367,7 @@ export function PluginBlockSection({
     const button = block.buttons.find((candidate) => candidate.id === buttonId);
     if (
       button === undefined ||
-      pressing !== null ||
+      sending ||
       pressOf(button.id)?.finishedAt === null ||
       result === null
     ) {
@@ -580,7 +584,7 @@ export function PluginBlockSection({
               </div>
             )
           ) : null}
-          {pressing !== null && pressOf(pressing)?.finishedAt !== null ? (
+          {sending ? (
             <p className="text-xs break-words text-muted-foreground">
               {[buttonLabel(pressing), 'Running…']
                 .filter((part) => part !== null)

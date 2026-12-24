@@ -547,6 +547,31 @@ describe('PluginBlockSection', () => {
     expect(container.textContent).toContain('After it');
   });
 
+  it('takes another button while a long one runs, and keeps showing the long one', async () => {
+    const api = fakeApi();
+    api.pressPluginButton.mockReturnValueOnce(new Promise(() => {}));
+    const block = blockOf({
+      view: BUTTON_VIEW,
+      buttons: [{ ...PUBLISH, confirm: false }, RESTART],
+    });
+    renderBlock(block, api);
+    await flush();
+    click(buttonNamed('Publish'));
+    await flush();
+    const running = pressOf({ buttonId: 'publish', finishedAt: null });
+    renderBlock({ ...block, presses: [running] }, api);
+    await flush();
+
+    click(buttonNamed('Restart'));
+    await flush();
+
+    expect(
+      api.pressPluginButton.mock.calls.map(([call]) => call.buttonId),
+    ).toEqual(['publish', 'restart']);
+    expect(container.textContent).toContain('Publish: Running…');
+    expect(container.textContent).toContain('Restart: Done');
+  });
+
   it('never calls a press whose answer was lost failed, and shows its outcome once the daemon tells it', async () => {
     const api = fakeApi();
     api.pressPluginButton.mockRejectedValue(

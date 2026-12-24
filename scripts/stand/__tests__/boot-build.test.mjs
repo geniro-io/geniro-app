@@ -18,7 +18,10 @@ import { fakeWorktree } from './fake-worktree.mjs';
 
 const BOOT = fileURLToPath(new URL('../boot.mjs', import.meta.url));
 
-/** `turbo run build` that writes the output of each filtered workspace, as the real builds do. */
+/**
+ * `turbo run build` that writes the output of each filtered workspace, as the real builds do; with
+ * DAEMON_BUILD_FAILS it writes all but the daemon's and exits 1.
+ */
 const TURBO = `
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { dirname } = require('node:path');
@@ -26,13 +29,21 @@ const outputs = {
   '--filter=@geniro/daemon': 'apps/daemon/dist/main.js',
   '--filter=@geniro/ui': 'apps/ui/out/main/index.js',
 };
+const daemonFails = process.env.DAEMON_BUILD_FAILS === '1';
 for (const arg of process.argv) {
-  if (outputs[arg]) {
+  if (outputs[arg] && !(daemonFails && arg === '--filter=@geniro/daemon')) {
     mkdirSync(dirname(outputs[arg]), { recursive: true });
     writeFileSync(outputs[arg], 'rebuilt');
   }
 }
+if (daemonFails) {
+  console.error('@geniro/daemon#build: command exited (1)');
+  process.exit(1);
+}
 `;
+
+/** The app, which leaves a mark when a boot starts it. */
+const APP = `require('node:fs').writeFileSync(process.env.APP_STARTED, '');`;
 
 /** `pnpm` that fails the seed, the first step after the builds, so no app starts. */
 const PNPM = '#!/bin/sh\nexit 1\n';
@@ -47,7 +58,7 @@ describe('what a boot rebuilds before it starts the stand', () => {
 
   before(() => {
     temp = realpathSync(mkdtempSync(join(tmpdir(), 'boot-build-')));
-    worktree = fakeWorktree(temp, '');
+    worktree = fakeWorktree(temp, APP);
     daemonDist = join(worktree, 'apps', 'daemon', 'dist', 'main.js');
     appOut = join(worktree, 'apps', 'ui', 'out', 'main', 'index.js');
     const turbo = join(worktree, 'node_modules', 'turbo', 'bin');
@@ -60,29 +71,32 @@ describe('what a boot rebuilds before it starts the stand', () => {
 
   after(() => rmSync(temp, { recursive: true, force: true }));
 
-  const bootUpToSeed = (...options) => {
+  const boot = (options, env) => {
     writeFileSync(daemonDist, 'stale');
     rmSync(join(worktree, 'apps', 'ui', 'out'), {
       recursive: true,
       force: true,
     });
-    const { stdout } = spawnSync(
+    const { status, stdout } = spawnSync(
       process.execPath,
-      [BOOT, worktree, '--seed', 'fixtures', ...options],
+      [BOOT, worktree, ...options],
       {
         env: {
           ...process.env,
           TMPDIR: temp,
           PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
+          ...env,
         },
         encoding: 'utf8',
       },
     );
+    return { status, printed: JSON.parse(stdout.trim().split('\n').at(-1)) };
+  };
+  const bootUpToSeed = (...options) =>
     assert.equal(
-      JSON.parse(stdout.trim().split('\n').at(-1)).error,
+      boot(['--seed', 'fixtures', ...options]).printed.error,
       'the seed failed',
     );
-  };
 
   it('rebuilds the daemon as well as the app for --built', () => {
     bootUpToSeed('--built');
@@ -94,5 +108,32 @@ describe('what a boot rebuilds before it starts the stand', () => {
     bootUpToSeed();
     assert.equal(readFileSync(daemonDist, 'utf8'), 'rebuilt');
     assert.equal(existsSync(appOut), false);
+  });
+
+  it('starts nothing and names the build log when the daemon build fails', () => {
+    const appStarted = join(temp, 'app-started');
+    const { status, printed } = boot(['--built', '--timeout', '1'], {
+      DAEMON_BUILD_FAILS: '1',
+      APP_STARTED: appStarted,
+    });
+    assert.deepEqual(
+      {
+        status,
+        error: printed.error,
+        appStarted: existsSync(appStarted),
+        launchRecorded: existsSync(join(temp, 'geniro-stands', 'launches')),
+      },
+      {
+        status: 1,
+        error: 'the daemon and app build failed',
+        appStarted: false,
+        launchRecorded: false,
+      },
+    );
+    assert.match(printed.log, /build\.log$/);
+    assert.match(
+      printed.logTail,
+      /@geniro\/daemon#build: command exited \(1\)/,
+    );
   });
 });

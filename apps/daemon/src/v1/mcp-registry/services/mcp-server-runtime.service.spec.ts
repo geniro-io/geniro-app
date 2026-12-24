@@ -344,6 +344,27 @@ describe('McpServerRuntime.stateOf', () => {
     }
   });
 
+  it('asks for the sign-in once per refused connection, not once for the check and once for its outcome', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    const asked = vi.spyOn(McpOAuthService.prototype, 'askSignInOffer');
+    try {
+      await putServer(h.store, null, 'datadog', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'none',
+      });
+
+      await h.runtime.check(null, 'datadog');
+      expect(asked).toHaveBeenCalledTimes(1);
+      await h.runtime.check(null, 'datadog');
+      expect(asked).toHaveBeenCalledTimes(2);
+    } finally {
+      await guarded.close();
+    }
+  });
+
   it('names every key the server did not accept', async () => {
     const h = harness();
     const guarded = await startFakeOAuthServer({ protectedResource: false });

@@ -186,3 +186,26 @@ describe('panelFloor', () => {
     expect(panelFloor()).toBe(window.innerHeight);
   });
 });
+
+describe('panelFloor beside the tab bar', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  const bar = (): HTMLElement => {
+    const nav = document.createElement('nav');
+    nav.setAttribute('data-slot', 'bottom-tab-bar');
+    nav.getBoundingClientRect = () => ({ top: 500, height: 48 }) as DOMRect;
+    document.body.append(nav);
+    return nav;
+  };
+
+  it('ends above a bar in sight, and not above one held out of sight for the keyboard', () => {
+    const nav = bar();
+    expect(panelFloor()).toBe(500);
+
+    nav.setAttribute('data-held', '');
+
+    expect(panelFloor()).toBe(window.innerHeight);
+  });
+});

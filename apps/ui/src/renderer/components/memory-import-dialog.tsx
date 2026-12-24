@@ -21,6 +21,7 @@ import {
   projectIdOfScope,
   scopeSelectValue,
 } from './memory-form';
+import { shownMemoryTitle } from './memory-row-text';
 import {
   type MemorySort,
   MemorySortPanel,
@@ -230,7 +231,7 @@ const ImportRow = memo(function ImportRow({
             'min-w-0 font-medium break-words',
             !ticked && 'text-muted-foreground',
           )}>
-          {row.title}
+          {shownMemoryTitle(row.title)}
         </span>
       </button>
       <div className="flex min-w-0 flex-col gap-1.5 pl-6">
@@ -273,7 +274,8 @@ const ImportRow = memo(function ImportRow({
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {row.similarTo.map((similar) => (
               <Mark key={similar.handle}>
-                Similar entry exists: {similar.handle} {similar.title}
+                Similar entry exists: {similar.handle}{' '}
+                {shownMemoryTitle(similar.title)}
               </Mark>
             ))}
             {row.sameAs !== null ? (

@@ -117,6 +117,28 @@ describe('MemoryImportDialog', () => {
     ).toBe('6 notes found · 3 ticked');
   });
 
+  it('lists a note’s long title, and a similar entry’s, cut to 120 characters', () => {
+    const title = 'a'.repeat(143);
+    const similar = 'b'.repeat(143);
+    const el = render({
+      preview: {
+        rows: [
+          memoryImportRow({
+            key: 'long',
+            title,
+            similarTo: [{ handle: 'm3', title: similar, status: 'active' }],
+          }),
+        ],
+        sources: [],
+        triageAgents: [],
+      },
+    });
+
+    expect(rowOf(el, 'long').textContent).toContain(`${'a'.repeat(119)}…`);
+    expect(rowOf(el, 'long').textContent).toContain(`m3 ${'b'.repeat(119)}…`);
+    expect(rowOf(el, 'long').textContent).not.toContain(title);
+  });
+
   it('leaves a note forgotten earlier unticked and says so, and imports it once ticked', () => {
     const onImport = vi.fn();
     const el = render({

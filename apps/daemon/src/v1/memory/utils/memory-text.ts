@@ -5,6 +5,7 @@ import {
   anyTermMatchQuery,
   chatTextQueryTerms,
 } from '../../agents/utils/chat-text-query';
+import { clipCardText } from '../../agents/utils/resource-card-values';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import {
   MEMORY_INDEX_MATCH_TERMS,
@@ -12,6 +13,7 @@ import {
   MEMORY_INDEX_PREFACE,
   MEMORY_INDEX_RELEVANT_MAX_BYTES,
   MEMORY_RESULT_PREFACE,
+  MEMORY_TITLE_SHOWN_CHARS,
   type MemoryEntry,
   type MemoryHit,
 } from '../memory.types';
@@ -45,9 +47,14 @@ export function memoryEntryLine(
   return `${entry.handle} (rev ${entry.rev}, ${scope}, ${entry.type}) — ${entry.title}`;
 }
 
+/** A title as a list shows it; the entry keeps the whole one. */
+export function shownTitle(title: string): string {
+  return clipCardText(title, MEMORY_TITLE_SHOWN_CHARS);
+}
+
 /** A search hit as the memory tools list it: its line, then its excerpt. */
 export function memoryHitLine(hit: MemoryHit): string {
-  return `- ${memoryEntryLine(hit)}: ${hit.excerpt}`;
+  return `- ${memoryEntryLine({ ...hit, title: shownTitle(hit.title) })}: ${hit.excerpt}`;
 }
 
 /**
@@ -175,7 +182,7 @@ function indexLine(entry: MemoryEntry, now: Date): string {
     entry.lastUsedAt === null
       ? ''
       : `, used ${usedAgo(new Date(entry.lastUsedAt), now)}`;
-  return `- ${entry.handle} [${entry.type}] ${redactSecrets(entry.title)} (${scope}${used})`;
+  return `- ${entry.handle} [${entry.type}] ${shownTitle(redactSecrets(entry.title))} (${scope}${used})`;
 }
 
 function usedAgo(at: Date, now: Date): string {

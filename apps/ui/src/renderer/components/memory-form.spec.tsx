@@ -160,6 +160,15 @@ describe('MemoryForm', () => {
     expect(submit(render({ ...VALID, body: '\n ' }).el).disabled).toBe(true);
   });
 
+  it('takes a title of 160 characters and not of 161', () => {
+    expect(
+      submit(render({ ...VALID, title: 'a'.repeat(160) }).el).disabled,
+    ).toBe(false);
+    expect(
+      submit(render({ ...VALID, title: 'a'.repeat(161) }).el).disabled,
+    ).toBe(true);
+  });
+
   it('counts the note in UTF-8 bytes and disables submit past the byte limit', () => {
     const { el } = render({ ...VALID, body: 'é' });
     expect(

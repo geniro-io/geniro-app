@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { forgottenNoteOf, trackLineOf } from './memory-row-text';
+import {
+  forgottenNoteOf,
+  shownMemoryTitle,
+  trackLineOf,
+} from './memory-row-text';
+
+describe('shownMemoryTitle', () => {
+  it('cuts a longer title to 120 characters, an emoji counting for one and never split', () => {
+    const shown = shownMemoryTitle(`${'a'.repeat(118)}🙂🙂🙂`);
+
+    expect(shown).toBe(`${'a'.repeat(118)}🙂…`);
+    expect([...shown]).toHaveLength(120);
+  });
+
+  it('leaves a title of 120 characters whole', () => {
+    expect(shownMemoryTitle('a'.repeat(120))).toBe('a'.repeat(120));
+  });
+});
 
 describe('forgottenNoteOf', () => {
   it('is the reason alone when no purge day is set', () => {

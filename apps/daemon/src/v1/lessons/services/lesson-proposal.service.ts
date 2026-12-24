@@ -28,6 +28,7 @@ import {
 import { MemoryService } from '../../memory/services/memory.service';
 import { memoryBodyOf } from '../../memory/utils/lesson-body';
 import { savedEntryOrThrow } from '../../memory/utils/memory-outcome';
+import { shownTitle } from '../../memory/utils/memory-text';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
 import { PROJECT_INSTRUCTIONS_MAX } from '../../projects/projects.types';
 import { ProjectsService } from '../../projects/services/projects.service';
@@ -669,7 +670,7 @@ export class LessonProposalService {
             ? { memberId: target.memberId }
             : {}),
           line: ruleLine(rule),
-          summary: 'Lesson: ' + title,
+          summary: 'Lesson: ' + shownTitle(title),
           proposalId: row.id,
           sourceRunId: row.sourceRunId,
         });
@@ -768,7 +769,7 @@ export class LessonProposalService {
       line: ruleLine(rule),
       proposalId: row.id,
       sourceRunId: row.sourceRunId,
-      summary: `Lesson for ${memberId}: ${title}`,
+      summary: `Lesson for ${memberId}: ${shownTitle(title)}`,
     });
     return this.teamResult(answer, slug);
   }

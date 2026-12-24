@@ -76,7 +76,35 @@ function setHeights(scrollHeight: number, clientHeight: number): void {
   );
 }
 
+const LONG_TITLE = `WHEN ${'a'.repeat(138)}`;
+const SHOWN_TITLE = `${LONG_TITLE.slice(0, 119)}…`;
+
 describe('MemoryRow', () => {
+  it('lists a title longer than 120 characters cut, with the whole one as its tooltip', () => {
+    const el = render(
+      <MemoryRow
+        entry={memoryEntry({ title: LONG_TITLE })}
+        projectName={null}
+      />,
+    );
+
+    const title = el.querySelector(`[title="${LONG_TITLE}"]`);
+    expect(title?.textContent).toBe(SHOWN_TITLE);
+    expect(el.textContent).not.toContain(LONG_TITLE);
+  });
+
+  it('gives a title that fits no tooltip', () => {
+    const el = render(
+      <MemoryRow
+        entry={memoryEntry({ title: 'Use pnpm' })}
+        projectName={null}
+      />,
+    );
+
+    expect(el.querySelector('[title="Use pnpm"]')).toBeNull();
+    expect(el.textContent).toContain('Use pnpm');
+  });
+
   it('keeps an active note’s actions in its menu and draws no Approve, whatever the pane passes', async () => {
     const el = row('active');
 

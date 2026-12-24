@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ChatApprovalMode } from '../agents/chat.types';
 import {
   MEMORY_TITLE_MAX_CHARS,
+  MEMORY_TITLE_SHOWN_CHARS,
   MEMORY_TYPES,
   NotDuplicateOfSchema,
 } from '../memory/memory.types';
@@ -789,7 +790,7 @@ export const ProposeLessonsCallSchema = z.object({
             .string()
             .min(1)
             .describe(
-              `The rule itself, as later agents see it in their memory index: "WHEN <observable condition> → DO / DON'T <action>", at most ${LESSON_TITLE_MAX_CHARS} characters`,
+              `The rule itself, as later agents see it in their memory index: "WHEN <observable condition> → DO / DON'T <action>", at most ${MEMORY_TITLE_SHOWN_CHARS} characters`,
             ),
           rule: z
             .string()
@@ -970,7 +971,7 @@ export const CheckLessonsCallSchema = z.object({
                 .string()
                 .min(1)
                 .describe(
-                  `The reworded rule for the memory index, at most ${LESSON_TITLE_MAX_CHARS} characters`,
+                  `The reworded rule for the memory index, at most ${MEMORY_TITLE_SHOWN_CHARS} characters`,
                 ),
               rule: z
                 .string()

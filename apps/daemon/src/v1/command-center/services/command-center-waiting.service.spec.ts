@@ -123,6 +123,20 @@ describe('CommandCenterWaitingService', () => {
     ]);
   });
 
+  it("names a memory's long title cut to 120 characters in the message, keeping it whole in the item", async () => {
+    const title = 'a'.repeat(143);
+    memories = [{ id: 'mem-1', title }];
+
+    await service.review('memory');
+
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        message: `memory waits for your review: ${'a'.repeat(119)}…`,
+        waitingItems: { kind: 'memory', items: [{ id: 'mem-1', title }] },
+      }),
+    ]);
+  });
+
   it('announces six waiting lessons at once as one summary row', async () => {
     lessons = lessonsOf(6);
 

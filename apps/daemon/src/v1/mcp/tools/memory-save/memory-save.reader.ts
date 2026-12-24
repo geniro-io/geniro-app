@@ -8,7 +8,7 @@ import {
   MEMORY_BODY_MAX_BYTES,
   MEMORY_HANDLE_PATTERN,
   MEMORY_RESULT_PREFACE,
-  MEMORY_TITLE_MAX_CHARS,
+  MEMORY_TITLE_SHOWN_CHARS,
   MEMORY_TYPES,
   type MemorySaveInput,
   type MemorySaveOutcome,
@@ -43,7 +43,7 @@ export const MemorySaveArgsSchema = z
     title: z
       .string()
       .describe(
-        `One line naming the fact, at most ${MEMORY_TITLE_MAX_CHARS} characters — it is what other agents see in their index.`,
+        `One line naming the fact, at most ${MEMORY_TITLE_SHOWN_CHARS} characters — it is what other agents see in their index.`,
       ),
     body: z
       .string()

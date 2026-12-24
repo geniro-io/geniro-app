@@ -164,6 +164,43 @@ describe('LessonsCard — a lesson with no decision yet', () => {
   });
 });
 
+describe('LessonsCard — a lesson with a title longer than 120 characters', () => {
+  const title = `WHEN ${'a'.repeat(138)}`;
+  const shown = `${title.slice(0, 119)}…`;
+
+  it('lists it cut, and Edit opens the whole title in a field that takes 160', async () => {
+    const el = await render({
+      lessons: [{ ...LESSON_CORRECTION, title }],
+      onSave: async () => undefined,
+    });
+
+    expect(shownText(el)).toContain(shown);
+    expect(shownText(el)).not.toContain(title);
+
+    await press(buttonNamed(el, 'Edit'));
+    const field = el.querySelector<HTMLInputElement>(
+      'input[aria-label="Lesson title"]',
+    )!;
+    expect(field.value).toBe(title);
+    expect(field.maxLength).toBe(160);
+  });
+
+  it('lists a saved lesson cut too', async () => {
+    const el = await render({
+      lessons: [{ ...LESSON_CORRECTION, title }],
+      outcomes: {
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, {
+          by: 'auto',
+          title,
+        }),
+      },
+    });
+
+    expect(shownText(el)).toContain(shown);
+    expect(shownText(el)).not.toContain(title);
+  });
+});
+
 describe('LessonsCard — a lesson saved to memory', () => {
   it('undoes the lesson when Undo is pressed', async () => {
     const onUndo = vi.fn(async () => undefined);

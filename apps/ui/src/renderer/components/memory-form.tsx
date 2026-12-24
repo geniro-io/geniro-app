@@ -31,7 +31,7 @@ export interface MemoryTeamOption {
 }
 
 // TWIN: MEMORY_TITLE_MAX_CHARS and MEMORY_BODY_MAX_BYTES in apps/daemon/src/v1/memory/memory.types.ts
-export const MEMORY_TITLE_MAX_CHARS = 120;
+export const MEMORY_TITLE_MAX_CHARS = 160;
 export const MEMORY_BODY_MAX_BYTES = 8192;
 
 const GLOBAL_SCOPE = '';

@@ -22,6 +22,8 @@ import { ErrorBanner } from './error-banner';
 import { LiveExpandableTextarea } from './expandable-textarea';
 import { LiveInput } from './live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from './live-value';
+import { MEMORY_TITLE_MAX_CHARS } from './memory-form';
+import { shownMemoryTitle } from './memory-row-text';
 import { Disclosure } from './recommendations-figures';
 import { SplitButton } from './split-button';
 import { TranscriptCard, TranscriptCardBody } from './transcript-card';
@@ -186,8 +188,6 @@ const EVERY_PLACE: LessonPlaces = {
   projectId: null,
   members: [],
 };
-
-const TITLE_MAX_CHARS = 120;
 
 /** A compact row's title keeps at least this much width; narrower, the actions wrap under it. */
 const LESSON_TITLE_CLASS =
@@ -779,7 +779,9 @@ function DroppedGroup({
             const reason = outcomes[lesson.id]?.reason ?? null;
             return (
               <li key={lesson.id} className="flex flex-col gap-0.5 text-xs">
-                <span className="text-muted-foreground">{lesson.title}</span>
+                <span className="text-muted-foreground">
+                  {shownMemoryTitle(lesson.title)}
+                </span>
                 {reason === null ? null : (
                   <span className="text-muted-foreground">{reason}</span>
                 )}
@@ -978,7 +980,7 @@ export function DecidedRow({
                 ? `${LESSON_TITLE_CLASS} text-muted-foreground`
                 : LESSON_TITLE_CLASS
             }>
-            {outcome.title}
+            {shownMemoryTitle(outcome.title)}
           </p>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {outcome.status === 'saved' ? null : (
@@ -1019,7 +1021,7 @@ export function DecidedRow({
           <LiveInput
             aria-label="Lesson title"
             text={titleText}
-            maxLength={TITLE_MAX_CHARS}
+            maxLength={MEMORY_TITLE_MAX_CHARS}
             disabled={busy}
             onChange={() => vouch.drop()}
           />
@@ -1039,7 +1041,7 @@ export function DecidedRow({
               ? 'm-0 text-sm font-medium text-muted-foreground'
               : 'm-0 text-sm font-medium'
           }>
-          {outcome.title}
+          {shownMemoryTitle(outcome.title)}
         </p>
       )}
       {detailed && !editing ? (
@@ -1680,7 +1682,7 @@ export function LessonRow({
                 <LiveInput
                   aria-label="Lesson title"
                   text={titleText}
-                  maxLength={TITLE_MAX_CHARS}
+                  maxLength={MEMORY_TITLE_MAX_CHARS}
                   disabled={busy}
                   onChange={() => vouch.drop()}
                 />
@@ -1859,7 +1861,7 @@ export function LessonRow({
             aria-hidden="true"
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <p className={LESSON_TITLE_CLASS}>{lesson.title}</p>
+          <p className={LESSON_TITLE_CLASS}>{shownMemoryTitle(lesson.title)}</p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {primary}
             {action === 'moveUp' ? (
@@ -1925,7 +1927,7 @@ export function LessonRow({
           <LiveInput
             aria-label="Lesson title"
             text={titleText}
-            maxLength={TITLE_MAX_CHARS}
+            maxLength={MEMORY_TITLE_MAX_CHARS}
             disabled={busy}
             onChange={() => vouch.drop()}
           />
@@ -1940,7 +1942,9 @@ export function LessonRow({
         </div>
       ) : (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="m-0 text-sm font-medium break-words">{lesson.title}</p>
+          <p className="m-0 text-sm font-medium break-words">
+            {shownMemoryTitle(lesson.title)}
+          </p>
           {lesson.rule.trim() === lesson.title.trim() ? null : (
             <p className="m-0 text-sm break-words">{lesson.rule}</p>
           )}

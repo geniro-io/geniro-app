@@ -27,15 +27,9 @@ function afterMark(mark: string, onData: (chunk: string) => void) {
 }
 
 /**
- * How `shell` runs a command line without what its start-up files print, which
- * is no event of the command: the arguments to spawn it with, and the gates its
- * stdout and stderr go through.
- *
- * zsh reads `.zshenv` before anything, so the line it gets prints a mark on
- * each pipe and then evaluates the command; a mark of the command's own string
- * would be lost with a syntax error, which zsh finds before it runs any of it.
- * `builtin` steps past a start-up file's function of the same name. `/bin/sh`
- * reads no start-up file, so it gets the command as it is.
+ * The arguments that run `commandLine` under `shell` without what its start-up
+ * files print, and the gates its pipes go through. zsh finds a syntax error
+ * before it runs anything, so the marks leave from a wrapper that `eval`s the line.
  */
 export function gateStartupOutput(
   shell: string,

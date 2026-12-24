@@ -328,6 +328,8 @@ interface SessionEntry {
    * call-1 and nested in call-1's block. Each turn now installs its own.
    */
   offTurn: { current: ((event: AgentEvent) => void) | undefined };
+  /** Where the user is asked what the posture will not decide between turns, held on {@link offTurn}'s terms. */
+  heldApproval: { current: CliSessionOptions['onHeldApproval'] };
 }
 
 /**
@@ -605,9 +607,9 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     onBetweenTurnEvent?: (event: AgentEvent) => void,
     /**
      * How a request the posture will not decide reaches the USER with no turn
-     * in flight — see `CliSessionOptions.onHeldApproval`. Bound at spawn like
-     * the event sink above and for the same reason: it files the card under the
-     * RUN, which does not change from turn to turn.
+     * in flight — see `CliSessionOptions.onHeldApproval`. Installed on every
+     * call, like the event sink above: the card belongs to the turn that filed
+     * the conversation last.
      */
     onHeldApproval?: CliSessionOptions['onHeldApproval'],
     /** The session now running this turn, when its first one was refused and it was started again. */
@@ -643,6 +645,9 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       // what the CLI does next on the floor.
       if (onBetweenTurnEvent !== undefined) {
         existing.offTurn.current = onBetweenTurnEvent;
+      }
+      if (onHeldApproval !== undefined) {
+        existing.heldApproval.current = onHeldApproval;
       }
       // A stale entry reaching here is one whose change may wait: it stays
       // marked, and the first turn that starts with no background work in it
@@ -693,6 +698,9 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       }
       const policy: SessionEntry['policy'] = { current: betweenTurnApproval };
       const offTurn: SessionEntry['offTurn'] = { current: onBetweenTurnEvent };
+      const heldApproval: SessionEntry['heldApproval'] = {
+        current: onHeldApproval,
+      };
       const session = adapter.startSession(turnInput, {
         // A daemon that is shutting down must not keep a process alive past the
         // drain: `close()` would have to arrive from a hook that has already run.
@@ -722,7 +730,11 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
                 this.touchOffTurn(runId);
                 offTurn.current?.(event);
               },
-        onHeldApproval,
+        onHeldApproval:
+          onHeldApproval === undefined
+            ? undefined
+            : (event, respond) =>
+                heldApproval.current?.(event, respond) ?? false,
         // The RUN, not this key: a team files each member and conversation
         // under its own key, and the run's teardown searches by the run alone.
         runTag: runTagEnv(runIdOfSessionKey(runId), this.runOwner),
@@ -755,6 +767,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
         timerArmedAt: null,
         policy,
         offTurn,
+        heldApproval,
       };
       this.entries.set(runId, entry);
       refused = entry;

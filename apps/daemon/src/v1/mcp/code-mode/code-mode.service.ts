@@ -53,6 +53,10 @@ import { runScriptHooks } from '../../agents/utils/script-hooks';
 import { scriptRowId } from '../../agents/utils/script-row-id';
 import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
+import {
+  createTurnSemaphore,
+  type TurnSemaphore,
+} from '../../teams/utils/turn-semaphore';
 import type {
   McpCallContext,
   McpTool,
@@ -148,6 +152,9 @@ const BETWEEN_TURNS_NOTE =
 
 /** What a call is answered with when the script stopped before it went out. */
 const NOT_SENT = 'not sent: the script stopped before this call went out';
+
+/** A script reads many files at once; their hooks are processes of the user's Mac. */
+const READ_HOOKS_AT_ONCE = 8;
 
 /** What serving one `geniro` call came to; `ran` is false for one refused or never made. */
 interface ServedCall {
@@ -265,6 +272,8 @@ interface ScriptCall {
   rules: () => Promise<ScriptPermissionRules | null>;
   /** The hooks the CLI runs before its tool for an action, read once per script and action on first need. */
   hooks: (action: ScriptHookedAction) => Promise<ScriptHook[]>;
+  /** How many of the script's reads may have their hooks running at once. */
+  readHooks: TurnSemaphore;
   effects: ScriptEffects;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
   stopScript: AbortController;
@@ -694,6 +703,7 @@ export class CodeModeService {
         hooks.set(action, read);
         return read;
       },
+      readHooks: createTurnSemaphore(READ_HOOKS_AT_ONCE),
       effects,
       stopScript,
       leave,
@@ -1222,8 +1232,9 @@ export class CodeModeService {
 
   /**
    * Hold one call beside `geniro` to the run's approval mode, the CLI's own
-   * permission rules and — for a command — its hooks, and this chat's grants
-   * (`decideScriptAction`). Rules or hooks that cannot be read refuse the call.
+   * permission rules and hooks, and this chat's grants (`decideScriptAction`).
+   * Rules or hooks that cannot be read refuse the call, but for a listing or a
+   * search, which goes ahead without rules and runs no hook.
    */
   private async judge(
     script: ScriptCall,
@@ -1237,7 +1248,7 @@ export class CodeModeService {
     try {
       rules = await script.rules();
     } catch (err) {
-      if (action.class !== 'read') {
+      if (action.class !== 'read' || action.file !== undefined) {
         return { kind: 'deny', reason: unreadableRulesText(err) };
       }
       rules = null;
@@ -1273,19 +1284,33 @@ export class CodeModeService {
     if (hooks.length === 0) {
       return unhooked;
     }
-    return decide(
-      await runScriptHooks(hooks, {
-        toolInput: hooked.input,
-        decides: hooked.decides,
-        subject: hooked.subject,
-        cwd: hooked.cwd,
-        mode: policy.mode,
-        callId: rowId,
-        env: runTagEnv(context.runId, currentRunOwner()),
-        processes: this.processes,
-        signal: script.innerStop.signal,
-      }),
-    );
+    const slot =
+      action.class === 'read'
+        ? await script.readHooks.acquire(script.innerStop.signal)
+        : null;
+    try {
+      let verdict: ScriptHookVerdict = null;
+      for (const toolInput of hooked.inputs) {
+        const said = await runScriptHooks(hooks, {
+          toolInput,
+          decides: hooked.decides,
+          subject: hooked.subject,
+          cwd: hooked.cwd,
+          mode: policy.mode,
+          callId: rowId,
+          env: runTagEnv(context.runId, currentRunOwner()),
+          processes: this.processes,
+          signal: script.innerStop.signal,
+        });
+        verdict = said ?? verdict;
+        if (said?.kind === 'deny') {
+          break;
+        }
+      }
+      return decide(verdict);
+    } finally {
+      slot?.release();
+    }
   }
 
   /** Whether this chat already allowed this class of call here. */
@@ -1633,17 +1658,18 @@ function cardInputOf(
 }
 
 /**
- * The CLI's own tool a call is held to the hooks of: the input its hooks read,
- * shaped as Claude Code's own tool input; the fields a hook's `updatedInput`
- * may not change; what a refusal calls it and where the hooks run. Null for a
- * call no hook is run for.
+ * The CLI's own tool a call is held to the hooks of: the inputs its hooks read
+ * in turn, shaped as Claude Code's own tool input (a read through a link has
+ * two, the path as written and where it leads); the fields a hook's
+ * `updatedInput` may not change; what a refusal calls it and where the hooks
+ * run. Null for a call no hook is run for.
  */
 function hookedOf(
   action: ScriptAction,
   rowInput: Record<string, unknown>,
 ): {
   action: ScriptHookedAction;
-  input: Record<string, unknown>;
+  inputs: readonly Record<string, unknown>[];
   decides: readonly string[];
   subject: string;
   cwd: string;
@@ -1652,7 +1678,7 @@ function hookedOf(
     case 'command':
       return {
         action: 'command',
-        input: { command: action.command },
+        inputs: [{ command: action.command }],
         decides: ['command'],
         subject: 'the command',
         cwd: action.cwd,
@@ -1661,24 +1687,37 @@ function hookedOf(
       return action.write
         ? {
             action: 'write',
-            input: { file_path: action.path, content: rowInput.content },
+            inputs: [{ file_path: action.path, content: rowInput.content }],
             decides: ['file_path', 'content'],
             subject: 'the write',
             cwd: action.folder,
           }
         : {
             action: 'edit',
-            input: {
-              file_path: action.path,
-              old_string: rowInput.old_string,
-              new_string: rowInput.new_string,
-              replace_all: rowInput.replace_all === true,
-            },
+            inputs: [
+              {
+                file_path: action.path,
+                old_string: rowInput.old_string,
+                new_string: rowInput.new_string,
+                replace_all: rowInput.replace_all === true,
+              },
+            ],
             decides: ['file_path', 'old_string', 'new_string', 'replace_all'],
             subject: 'the edit',
             cwd: action.folder,
           };
     case 'read':
+      return action.file === undefined
+        ? null
+        : {
+            action: 'read',
+            inputs: [...new Set([action.path, action.file.real])].map(
+              (path) => ({ ...rowInput, file_path: path }),
+            ),
+            decides: ['file_path', 'offset', 'limit'],
+            subject: 'the read',
+            cwd: action.file.folder,
+          };
     case 'mcp':
       return null;
   }

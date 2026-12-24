@@ -15,6 +15,7 @@ paths:
 
 ## Page
 
+- A status that comes and goes (a save error, Reloaded, Changed elsewhere) floats over the end of the page or of the phone's member panel (`components/floating-status.tsx`), never in the flow above the cards or fields: nothing moves when it appears.
 - `Teams.tsx` holds the state (load, autosave, the followed builder chat, dialogs); `teams-library.tsx` and `team-page.tsx` draw it. Never a canvas.
 - The Teams and Projects pages show the people first, one card each (`components/person-card.tsx`), then one `ValueRow` per setting that states its value and opens a section (user decision 2026-12-23): no tabs, no summary, never a second list of the members. A pool is "Backups" on these pages, a line inside the member and never cards of its own.
 - Every figure, mark and version diff is the daemon's; the heavy statistics read runs only while its page is on view.
@@ -38,7 +39,7 @@ paths:
 ## What the builder must never lose (pinned in `Teams.spec.tsx`)
 
 - Every save quotes the `hash` the team was loaded or saved at. `TEAM_CHANGED` holds autosave and offers Reload; nothing is written over a newer file.
-- `readBack` is the one way the open team is read again: on return to the page, on `teams_changed`, at a turn's end. With nothing unsaved it takes the newer file; over unsaved edits it keeps them and reads Changed elsewhere, and only Reload drops them. An answer older than a save that landed meanwhile is asked for again. In a header under 640px (a phone, or beside an open panel) `ChangedElsewhereNotice` says the whole of it under the header, with Reload. While Stages or Edit team is open it waits for the dialog to close: a fresh hash under an old draft would write over the change.
+- `readBack` is the one way the open team is read again: on return to the page, on `teams_changed`, at a turn's end. With nothing unsaved it takes the newer file; over unsaved edits it keeps them and reads Changed elsewhere, and only Reload drops them. An answer older than a save that landed meanwhile is asked for again. In a header under 640px (a phone, or beside an open panel) `ChangedElsewhereNotice` says the whole of it, with Reload. While Stages or Edit team is open it waits for the dialog to close: a fresh hash under an old draft would write over the change.
 - Every write goes through autosave, Edit team's Save included, so whatever holds autosave holds it too.
 - A page that keeps edits registers them with `useUnsavedEdits` (`renderer/unsaved-edits.ts`): they are written as the page is hidden, closed, reloaded or quit, and the user is asked before any that cannot be written are lost.
 - Autosave is paused while the builder chat's agent works. Before every turn there the `team:<slug>` guard waits for a running re-read, reads the team again, then writes the editor. The post-turn re-read compares against the last load or save, never against the editor; it alone replaces edits, those held while that turn worked, and says so.

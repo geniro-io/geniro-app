@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { CoveredConnectionStrip } from './alert-strip';
 import { useBottomTabBarShown } from './bottom-tab-bar';
+import { FloatingStatus, FloatingStatusCard } from './floating-status';
 import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { focusOnNothing } from './ui/return-focus';
@@ -46,6 +47,7 @@ export function SideSheet({
   banner,
   tabs,
   footer,
+  status,
   topBar,
   width = 360,
   placement = 'over',
@@ -75,6 +77,8 @@ export function SideSheet({
   tabs?: React.ReactNode;
   /** Docked under the scrolling content (a follow-up field, Restore). */
   footer?: React.ReactNode;
+  /** A status that comes and goes, floated over the content's end so that nothing moves; an empty one draws nothing. */
+  status?: React.ReactNode;
   /**
    * A row above the title (a task's mark and status): it carries the actions
    * and ×, and the title with its `sub` goes on a line of its own under it.
@@ -335,9 +339,15 @@ export function SideSheet({
           className={cn(
             'flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]',
             bodyClassName,
+            status !== undefined && 'pb-[80px]',
           )}>
           {children}
         </div>
+        {status === undefined ? null : (
+          <FloatingStatus>
+            <FloatingStatusCard>{status}</FloatingStatusCard>
+          </FloatingStatus>
+        )}
         {footer === undefined ? null : (
           <div
             data-slot="side-sheet-footer"

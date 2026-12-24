@@ -1,7 +1,6 @@
 import { TriangleAlert } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
-import { cn } from '../components/ui/utils';
 
 /**
  * Changed elsewhere where the header's one line is too short for it, on a phone
@@ -10,26 +9,21 @@ import { cn } from '../components/ui/utils';
 export function ChangedElsewhereNotice({
   label,
   onReload,
-  className,
 }: {
   label: string;
   onReload: () => void;
-  className?: string;
 }): React.JSX.Element {
   return (
     <div
       role="status"
       data-slot="changed-elsewhere-notice"
-      className={cn(
-        'flex items-center gap-[10px] type-meta text-attention',
-        className,
-      )}>
+      className="flex items-center gap-[10px] type-meta text-attention">
       <TriangleAlert aria-hidden="true" className="size-[14px] shrink-0" />
       <span className="min-w-0 flex-1 text-pretty">{label}</span>
       <Button
         type="button"
         variant="secondary"
-        className="shrink-0 max-sm:h-touch"
+        className="shrink-0"
         onClick={onReload}>
         Reload
       </Button>

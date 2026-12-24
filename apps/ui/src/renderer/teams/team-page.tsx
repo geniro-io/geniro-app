@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 
+import { FloatingStatus } from '../components/floating-status';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
@@ -35,7 +36,7 @@ export function TeamPage({
   onBack,
   onCloseSection,
   headerActions,
-  notice,
+  statuses,
   banner,
   sheet,
   children,
@@ -49,8 +50,8 @@ export function TeamPage({
   /** From a section to the team. */
   onCloseSection?: () => void;
   headerActions: React.ReactNode;
-  /** A line under the header that stays put while the page scrolls. */
-  notice?: React.ReactNode;
+  /** Statuses that come and go, each a `FloatingStatusCard` over the page's end. */
+  statuses?: React.ReactNode;
   banner?: React.ReactNode;
   sheet?: React.ReactNode;
   children: React.ReactNode;
@@ -83,7 +84,6 @@ export function TeamPage({
           onBack={inSection ? onCloseSection : onBack}
           phoneSub=""
         />
-        {notice}
         <div
           ref={scroller}
           tabIndex={-1}
@@ -92,13 +92,14 @@ export function TeamPage({
           className={cn(PAGE_BODY_SCROLL, 'outline-none')}>
           <div
             className={cn(
-              'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
+              'flex flex-col gap-[28px] pt-[24px] pb-[96px] max-sm:gap-[24px] max-sm:pt-[16px]',
               PEOPLE_PAGE_COLUMN,
             )}>
             {banner}
             {children}
           </div>
         </div>
+        <FloatingStatus>{statuses}</FloatingStatus>
       </div>
       {sheet}
     </section>

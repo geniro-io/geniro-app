@@ -51,6 +51,7 @@ import {
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
+import { FloatingStatusCard } from '../components/floating-status';
 import { LEAD_TITLE } from '../components/lead-mark';
 import {
   type LiveValue,
@@ -2039,23 +2040,39 @@ export function Teams({
         ? 'This team has problems to fix first.'
         : null;
 
-  const banner = (
+  const statuses = (
     <>
-      {error ? <ErrorText>{error}</ErrorText> : null}
-      {notice !== null && !error ? (
-        <p
-          role="status"
-          data-slot="team-notice"
-          className="m-0 type-meta text-muted-foreground">
-          {notice}
-        </p>
+      {error ? (
+        <FloatingStatusCard>
+          <ErrorText>{error}</ErrorText>
+        </FloatingStatusCard>
       ) : null}
-      <HeldProblems
-        problems={teamWideProblems}
-        slot="team-problems"
-        className="rounded-card p-4"
-      />
+      {notice !== null && !error ? (
+        <FloatingStatusCard>
+          <p
+            role="status"
+            data-slot="team-notice"
+            className="m-0 type-meta break-words text-muted-foreground">
+            {notice}
+          </p>
+        </FloatingStatusCard>
+      ) : null}
+      {stale ? (
+        <FloatingStatusCard className="@min-[640px]:hidden">
+          <ChangedElsewhereNotice
+            label={ELSEWHERE_LABEL}
+            onReload={reloadTeam}
+          />
+        </FloatingStatusCard>
+      ) : null}
     </>
+  );
+  const banner = (
+    <HeldProblems
+      problems={teamWideProblems}
+      slot="team-problems"
+      className="rounded-card p-4"
+    />
   );
 
   const toFix = (count: number): React.ReactNode => (
@@ -2503,13 +2520,15 @@ export function Teams({
                   selected.id === handlerKnown,
                 )}
                 saveTrouble={
-                  narrow && stale ? (
+                  stale ? (
                     <ChangedElsewhereNotice
                       label={ELSEWHERE_LABEL}
                       onReload={reloadTeam}
                     />
                   ) : (
-                    <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+                    (compactSaveState ?? (
+                      <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+                    ))
                   )
                 }
                 issuesFor={selectedIssues}
@@ -2638,17 +2657,7 @@ export function Teams({
             </>
           )
         }
-        notice={
-          stale ? (
-            <div className="@container">
-              <ChangedElsewhereNotice
-                label={ELSEWHERE_LABEL}
-                onReload={reloadTeam}
-                className="border-b border-border px-[24px] py-[6px] max-sm:px-[16px] @min-[640px]:hidden"
-              />
-            </div>
-          ) : null
-        }
+        statuses={statuses}
         onBack={narrow ? leaveForPhone : () => void leaveToLibrary()}
         headerActions={
           section === null ? (

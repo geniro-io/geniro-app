@@ -2549,7 +2549,17 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
-    const [row] = await this.getRepo(txEm).find(
+    const [row] = await this.newestUserMessages(runId, 1, txEm);
+    return row ?? null;
+  }
+
+  /** The newest `limit` things the user said in this run, newest first. */
+  async newestUserMessages(
+    runId: string,
+    limit: number,
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'seq' | 'payload'>[]> {
+    return this.getRepo(txEm).find(
       {
         runId,
         kind: 'message',
@@ -2559,12 +2569,11 @@ export class ItemDao extends BaseDao<Item> {
       },
       {
         orderBy: { seq: 'desc' },
-        limit: 1,
+        limit,
         fields: ['seq', 'payload'],
         disableIdentityMap: true,
       },
     );
-    return row ?? null;
   }
 
   /**

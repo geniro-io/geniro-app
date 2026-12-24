@@ -20,12 +20,14 @@ import {
   readRestartContinuation,
   restartContinuationColumn,
   restartContinuationPrompt,
+  untakenMessageNote,
 } from '../../agents/utils/run-restart-continuation';
 import {
   callSessionKey,
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
 import { stoppedCommandsText } from '../../agents/utils/session-replacement-notes';
+import type { UntakenMessage } from '../../agents/utils/untaken-message';
 import type { Run } from '../../runs/entity/run.entity';
 import type { AnswerHeldRuns, HeldRun, HeldRunsAnswered } from '../teams.types';
 import {
@@ -275,7 +277,13 @@ export class RestartContinuationService implements OnModuleInit {
   ): Promise<'continued' | 'busy' | 'gone'> {
     const clause = interruptCauseClause(record.cause);
     const commands = record.commands.map((entry) => entry.command);
-    const leftToUser = (): 'gone' => {
+    const leftToUser = (untaken: UntakenMessage | null): 'gone' => {
+      if (untaken !== null) {
+        this.sessions.oweKeyNote(
+          runId,
+          untakenMessageNote(record.cause, untaken.text),
+        );
+      }
       if (record.monitors.length > 0 || commands.length > 0) {
         this.sessions.oweKeyNote(
           runId,
@@ -291,8 +299,10 @@ export class RestartContinuationService implements OnModuleInit {
       return 'gone';
     };
     if (this.chats.hostTurnHold(runId) !== null) {
-      return leftToUser();
+      return leftToUser(null);
     }
+    const untaken =
+      record.turns.length > 0 ? await this.chats.untakenMessage(runId) : null;
     try {
       await this.chats.sendMessage(
         runId,
@@ -301,8 +311,9 @@ export class RestartContinuationService implements OnModuleInit {
           calls: [],
           monitors: record.monitors,
           commands,
+          userMessage: untaken?.text ?? null,
         }),
-        [],
+        untaken?.images ?? [],
         {
           ownTurn: true,
           hostRow: {
@@ -314,7 +325,7 @@ export class RestartContinuationService implements OnModuleInit {
       );
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
-        return leftToUser();
+        return leftToUser(untaken);
       }
       if (isInertRunRefusal(err)) {
         return 'gone';

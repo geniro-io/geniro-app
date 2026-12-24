@@ -1,0 +1,205 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { Item } from '../../runs/entity/item.entity';
+import type { ItemKind } from '../../runs/runs.types';
+import type {
+  SessionResumability,
+  SessionResumableInput,
+} from '../adapters/adapter.types';
+import { untakenMessage } from './untaken-message';
+
+interface Row {
+  kind: ItemKind;
+  role?: string;
+  memberId?: string | null;
+  payload?: Record<string, unknown>;
+}
+
+const said = (text: string, more: Record<string, unknown> = {}): Row => ({
+  kind: 'message',
+  role: 'user',
+  payload: { text, ...more },
+});
+const answered: Row = { kind: 'message', role: 'assistant' };
+const cutOff: Row = {
+  kind: 'error',
+  payload: { interrupted: true, continues: true },
+};
+
+function read(
+  rows: readonly Row[],
+  {
+    sessionId = null,
+    resumability = 'resumable',
+    memberId = null,
+  }: {
+    sessionId?: string | null;
+    resumability?: SessionResumability;
+    memberId?: string | null;
+  } = {},
+) {
+  const items = rows.map(
+    (row, seq) =>
+      ({
+        seq,
+        kind: row.kind,
+        role: row.role ?? null,
+        memberId: row.memberId ?? null,
+        payload: JSON.stringify(row.payload ?? {}),
+      }) as Item,
+  );
+  const sessionResumable = vi.fn(
+    async (_input: SessionResumableInput) => resumability,
+  );
+  const answer = untakenMessage(
+    {
+      itemDao: {
+        newestUserMessages: async (_run, limit) =>
+          items
+            .filter(({ role }) => role === 'user')
+            .reverse()
+            .slice(0, limit),
+        rowsOfKinds: async (_run, kinds, range) =>
+          items.filter(
+            ({ kind, seq }) =>
+              kinds.includes(kind) && seq > (range as { after: number }).after,
+          ),
+        agentWorkedAfter: async (_run, member, after) =>
+          items.some(
+            (item) =>
+              item.seq > after &&
+              item.memberId === member &&
+              (item.role === 'assistant' || item.kind === 'tool_call'),
+          ),
+      },
+      attachments: {
+        read: (_run, id) => {
+          if (id === 'gone') {
+            throw new Error('no such file');
+          }
+          return {
+            id,
+            mediaType: 'image/png',
+            bytes: Buffer.from('picture'),
+          } as never;
+        },
+      },
+      adapter: {
+        geniroCommandFor: (text) =>
+          text === '/compact' ? ({ name: 'compact' } as never) : null,
+        sessionResumable,
+      },
+    },
+    { runId: 'run-1', memberId },
+    { sessionId, configDir: null, cwd: '/work' },
+    {} as EntityManager,
+  );
+  return { answer, sessionResumable };
+}
+
+describe('untakenMessage', () => {
+  it('is the message the agent did nothing after, with its pictures', async () => {
+    const { answer } = read([
+      said('hello'),
+      answered,
+      { kind: 'turn_complete' },
+      said('rename it', { images: [{ id: 'pic' }, { id: 'gone' }] }),
+      cutOff,
+    ]);
+    expect(await answer).toEqual({
+      text: 'rename it',
+      images: [
+        {
+          mediaType: 'image/png',
+          data: Buffer.from('picture').toString('base64'),
+        },
+      ],
+    });
+  });
+
+  it('is still that message though the stop closed the turn it was to continue', async () => {
+    const { answer } = read(
+      [
+        said('rename it'),
+        {
+          kind: 'turn_cancelled',
+          memberId: 'lead',
+          payload: { continues: true },
+        },
+        cutOff,
+      ],
+      { memberId: 'lead' },
+    );
+    expect((await answer)?.text).toBe('rename it');
+  });
+
+  it('is still that message after a second stop cut its continuation off', async () => {
+    const { answer } = read([
+      said('rename it'),
+      cutOff,
+      { kind: 'system', payload: { woke: true } },
+      cutOff,
+    ]);
+    expect((await answer)?.text).toBe('rename it');
+  });
+
+  it.each<[string, Row[]]>([
+    ['the agent worked on', [said('rename it'), { kind: 'tool_call' }, cutOff]],
+    [
+      'the agent had answered, whose turn a monitor then followed',
+      [said('rename it'), { kind: 'turn_complete' }, cutOff],
+    ],
+    [
+      'the user saw fail',
+      [said('rename it'), { kind: 'error', payload: {} }, cutOff],
+    ],
+    [
+      'the user stopped',
+      [said('rename it'), { kind: 'turn_cancelled' }, cutOff],
+    ],
+    ['is Geniro’s own command', [said('/compact'), cutOff]],
+    ['is empty', [said('  '), cutOff]],
+  ])('is nothing for one %s', async (_which, rows) => {
+    expect(await read(rows).answer).toBeNull();
+  });
+
+  it('is never a message that joined a running turn, but the one that opened it', async () => {
+    const joined = said('and the tests', { deliveryId: 'd1' });
+    expect((await read([said('rename it'), joined, cutOff]).answer)?.text).toBe(
+      'rename it',
+    );
+    expect(
+      await read([said('rename it'), answered, joined, cutOff]).answer,
+    ).toBeNull();
+  });
+
+  it.each(['prompt-missing', 'unsaved'] as const)(
+    'is given again though the agent began on it when its session reads %s',
+    async (resumability) => {
+      const { answer, sessionResumable } = read(
+        [said('hello'), answered, said('rename it'), answered, cutOff],
+        { sessionId: 'sess-1', resumability },
+      );
+      expect((await answer)?.text).toBe('rename it');
+      expect(sessionResumable).toHaveBeenCalledWith({
+        sessionId: 'sess-1',
+        configDir: null,
+        cwd: '/work',
+        prompts: ['hello', 'rename it'],
+      });
+    },
+  );
+
+  it('reads a team member’s own work, not another’s', async () => {
+    const rows = (memberId: string): Row[] => [
+      said('rename it'),
+      { ...answered, memberId },
+      cutOff,
+    ];
+    expect(await read(rows('lead'), { memberId: 'lead' }).answer).toBeNull();
+    expect(
+      (await read(rows('builder'), { memberId: 'lead' }).answer)?.text,
+    ).toBe('rename it');
+  });
+});

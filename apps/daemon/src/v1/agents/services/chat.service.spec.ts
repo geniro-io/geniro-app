@@ -729,10 +729,25 @@ class FakeItemDao {
       .filter((i) => i.runId === runId && i.seq > afterSeq)
       .sort((a, b) => a.seq - b.seq);
   }
-  async rowsOfKinds(runId: string, kinds: readonly string[]): Promise<Item[]> {
+  async rowsOfKinds(
+    runId: string,
+    kinds: readonly string[],
+    range: { after?: number } = {},
+  ): Promise<Item[]> {
     return this.items
-      .filter((i) => i.runId === runId && kinds.includes(i.kind))
+      .filter(
+        (i) =>
+          i.runId === runId &&
+          kinds.includes(i.kind) &&
+          (range.after === undefined || i.seq > range.after),
+      )
       .sort((a, b) => a.seq - b.seq);
+  }
+  async newestUserMessages(runId: string, limit: number): Promise<Item[]> {
+    return (await this.rowsOfKinds(runId, ['message']))
+      .filter((row) => row.role === 'user')
+      .reverse()
+      .slice(0, limit);
   }
   async artifactRows(runId: string): Promise<Item[]> {
     return this.rowsOfKinds(runId, ['show_artifact']);
@@ -8284,6 +8299,29 @@ describe('ChatService', () => {
       expect(lastStart(cursor).resumeSessionId).toBe('sess-1');
       await finishTurn(cursor);
     });
+  });
+
+  it('names the message a stop would cut off before the agent read it, until it has', async () => {
+    const { service, cursor } = setup();
+    const run = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+    });
+    await service.sendMessage(run.id, 'rename the release');
+    cursor.emit({ type: 'session', sessionId: 'sess-1' });
+    await drain();
+    expect(await service.untakenMessage(run.id)).toEqual({
+      text: 'rename the release',
+      images: [],
+    });
+
+    cursor.emit({ type: 'text', text: 'on it' });
+    await drain();
+    expect(await service.untakenMessage(run.id)).toBeNull();
+    cursor.promptlessSessions.add('sess-1');
+    expect(await service.untakenMessage(run.id)).not.toBeNull();
+    await finishTurn(cursor);
+    expect(await service.untakenMessage(run.id)).toBeNull();
   });
 
   describe('retry carries a failed turn on', () => {

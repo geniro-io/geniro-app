@@ -38,18 +38,25 @@ export async function messageToResend(
   if (text.trim() === '' && stored.length === 0) {
     return null;
   }
-  const images: SendMessageImage[] = [];
-  for (const entry of stored) {
+  return { text, images: storedImages({ attachments }, runId, stored) };
+}
+
+/** A user row's `images` read back as bytes; one whose file has gone is left out. */
+export function storedImages(
+  { attachments }: { attachments: Pick<AttachmentStoreService, 'read'> },
+  runId: string,
+  stored: readonly unknown[],
+): SendMessageImage[] {
+  return stored.flatMap((entry) => {
     const id = asString(asRecord(entry)?.id);
     if (id === null) {
-      continue;
+      return [];
     }
     try {
       const { mediaType, bytes } = attachments.read(runId, id);
-      images.push({ mediaType, data: bytes.toString('base64') });
+      return [{ mediaType, data: bytes.toString('base64') }];
     } catch {
-      // See the doc block: a missing file costs its image, never the retry.
+      return [];
     }
-  }
-  return { text, images };
+  });
 }

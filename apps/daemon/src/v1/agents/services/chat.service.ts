@@ -324,6 +324,7 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../utils/unanswerable';
+import { type UntakenMessage, untakenMessage } from '../utils/untaken-message';
 import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
 import { refuseWithheldCommand } from '../utils/withheld-commands';
 import { AccountSignIns, awaitsSignIn } from './account-sign-ins.service';
@@ -1266,6 +1267,34 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `boot reconcile of orphaned running runs failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /** The user's message a stop cut off before this chat's agent read it ({@link untakenMessage}). */
+  async untakenMessage(runId: string): Promise<UntakenMessage | null> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run === null || !run.agentKind) {
+      return null;
+    }
+    const node = await this.nodeStateDao.getByRunNode(
+      runId,
+      SINGLE_AGENT_NODE,
+      em,
+    );
+    return untakenMessage(
+      {
+        itemDao: this.itemDao,
+        attachments: this.attachments,
+        adapter: this.adapterFor(run.agentKind),
+      },
+      { runId, memberId: null },
+      {
+        sessionId: node?.agentSessionId ?? null,
+        configDir: run.configDir ?? null,
+        cwd: run.cwd,
+      },
+      em,
+    );
   }
 
   /**

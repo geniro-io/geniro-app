@@ -304,6 +304,7 @@ import {
   readPolledSpendLedger,
 } from '../../agents/utils/polled-spend-ledger';
 import { showsPromptTaken } from '../../agents/utils/prompt-taken';
+import { reopenableSession } from '../../agents/utils/reopenable-session';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
@@ -326,6 +327,7 @@ import {
   readRestartContinuation,
   restartContinuationColumn,
   restartContinuationPrompt,
+  untakenMessageNote,
 } from '../../agents/utils/run-restart-continuation';
 import { CALLEE_INTERRUPTED_ERROR } from '../../agents/utils/run-state-folds';
 import {
@@ -367,6 +369,10 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../../agents/utils/unanswerable';
+import {
+  type UntakenMessage,
+  untakenMessage,
+} from '../../agents/utils/untaken-message';
 import {
   addUsage,
   carriesUsage,
@@ -877,6 +883,8 @@ interface RestartPass {
   afterRegister?: () => void;
   /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
   trustedFolder?: string;
+  /** Pictures of a message given to the lead again, kept off the pass's own row. */
+  againImages?: SendMessageImage[];
 }
 
 /** A user's message into a run a crash holds, carried by the pass that continues it. */
@@ -2177,6 +2185,13 @@ export class TeamExecutorService
         state.agentSessionId,
       ]),
     );
+    const leadMember = team.members.find(({ id }) => id === lead);
+    const untaken =
+      leadMember !== undefined &&
+      cutOff.has(leadMember.id) &&
+      !this.liveRuns.has(runId)
+        ? await this.untakenByLead(run, leadMember, sessionOf, em)
+        : null;
     const ownPrompt = async (memberId: string): Promise<string> => {
       const prompt = restartContinuationPrompt(record.cause, {
         working: cutOff.has(memberId) ? 'turn' : 'idle',
@@ -2185,6 +2200,7 @@ export class TeamExecutorService
         monitors: monitorsOf(memberId, null),
         commands: commandsOf(memberId, null),
         fresh: !sessionOf.get(memberId),
+        userMessage: memberId === lead ? (untaken?.text ?? null) : null,
       });
       return sessionOf.get(memberId)
         ? prompt
@@ -2341,6 +2357,12 @@ export class TeamExecutorService
     };
     if (this.liveRuns.has(runId)) {
       if (leadTurn && lead !== null) {
+        if (untaken !== null) {
+          this.sessions.oweKeyNote(
+            nodeSessionKey(runId, lead),
+            untakenMessageNote(record.cause, untaken.text),
+          );
+        }
         owedNews(lead, null);
       }
       afterRegister();
@@ -2362,6 +2384,7 @@ export class TeamExecutorService
         await this.walkAgain(em, run, leadNote ?? '', [], continuing, {
           leadTurn,
           afterRegister,
+          againImages: untaken?.images ?? [],
         });
         return { outcome: 'continued', item: null };
       }
@@ -2383,7 +2406,11 @@ export class TeamExecutorService
         leadNote === null ? message.text : `${leadNote}\n\n${message.text}`,
         message.images,
         null,
-        { leadTurn: true, afterRegister },
+        {
+          leadTurn: true,
+          afterRegister,
+          againImages: untaken?.images ?? [],
+        },
         message.storedText ?? message.text,
         message.review,
       );
@@ -2394,6 +2421,66 @@ export class TeamExecutorService
       }
       throw err;
     }
+  }
+
+  /**
+   * The user's message a stop cut off before the lead read it, if any. A
+   * session of the lead's its CLI never saved is dropped on the way, from the
+   * run and from `sessionOf`, so the lead continues in a fresh one.
+   */
+  private async untakenByLead(
+    run: TeamRun,
+    lead: TeamMember,
+    sessionOf: Map<string, string | null>,
+    em: EntityManager,
+  ): Promise<UntakenMessage | null> {
+    const runner = await this.ownRunner(run.id, lead);
+    const stored = sessionOf.get(lead.id) ?? null;
+    const sessionId = await this.reopenableByLead(run, lead, stored, em);
+    if (stored !== null && sessionId === null) {
+      await this.nodeStateDao.clearSessionId(run.id, lead.id, em);
+      sessionOf.set(lead.id, null);
+    }
+    return untakenMessage(
+      {
+        itemDao: this.itemDao,
+        attachments: this.attachments,
+        adapter: this.adapterFor(runner.agent),
+      },
+      { runId: run.id, memberId: lead.id },
+      { sessionId, configDir: runner.configDir ?? null, cwd: run.cwd },
+      em,
+    );
+  }
+
+  /** {@link reopenableSession} of the lead's own conversation. */
+  private async reopenableByLead(
+    run: TeamRun,
+    lead: TeamMember,
+    sessionId: string | null,
+    em: EntityManager,
+  ): Promise<string | null> {
+    if (
+      sessionId === null ||
+      this.sessions.peek(nodeSessionKey(run.id, lead.id)) !== null
+    ) {
+      return sessionId;
+    }
+    const runner = await this.ownRunner(run.id, lead);
+    return reopenableSession(
+      { itemDao: this.itemDao, adapter: this.adapterFor(runner.agent) },
+      { runId: run.id, memberId: lead.id },
+      { sessionId, configDir: runner.configDir ?? null, cwd: run.cwd },
+      em,
+    );
+  }
+
+  /** A member as its own conversation runs it: its settings, or its pool member's. */
+  private async ownRunner(
+    runId: string,
+    node: TeamMember,
+  ): Promise<TeamMember> {
+    return poolMemberNode(node, await this.ownPoolMember(runId, node)) ?? node;
   }
 
   /**
@@ -4097,6 +4184,19 @@ export class TeamExecutorService
     // how its last call ended.
     const lead = triggerMemberId(team);
     const leadTurn = restart?.leadTurn !== false;
+    const leadMember = team.members.find(({ id }) => id === lead);
+    if (
+      leadTurn &&
+      leadMember !== undefined &&
+      (await this.reopenableByLead(
+        run,
+        leadMember,
+        resumeSessions.get(leadMember.id) ?? null,
+        em,
+      )) === null
+    ) {
+      resumeSessions.delete(leadMember.id);
+    }
     const hasRow = new Set(states.map((state) => state.memberId));
     for (const node of team.members) {
       if ((node.id !== lead || !leadTurn) && hasRow.has(node.id)) {
@@ -4151,7 +4251,10 @@ export class TeamExecutorService
         nodeWindows,
         callSeed,
         seedPersisted: true,
-        seedImages: turnImages,
+        seedImages: [
+          ...this.storeImages(run.id, restart?.againImages ?? []).turnImages,
+          ...turnImages,
+        ],
         seedAttachments: [],
         ...(restart !== undefined ? { restart } : {}),
       },

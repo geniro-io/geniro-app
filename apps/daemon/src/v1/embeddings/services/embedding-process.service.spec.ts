@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Subscription } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { heldTimer } from '../../../__tests__/frozen-clock';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import {
   configureChildJournal,
@@ -290,10 +291,16 @@ describe('EmbeddingProcessService', () => {
   it('rejects the requests of a stopped child that a new one replaced', async () => {
     const service = start();
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+    // The stop's 2 s grace never runs out, so a child slow to leave on a busy
+    // machine still leaves by itself.
+    heldTimer(2_000);
     const left = expect(
       service.request({ op: 'getMeta', key: 'slow' }, 60_000),
     ).rejects.toThrow('the embedding process exited with code 0');
-    await pause(50);
+    // The request is sent once its own awaits resolve: within this loop turn.
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
 
     service.stop();
     expect(

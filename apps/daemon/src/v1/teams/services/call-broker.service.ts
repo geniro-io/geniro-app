@@ -4254,6 +4254,19 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       return;
     }
+    // A wake just opened has yet to read its reports: a reset sent now would
+    // start first and refuse it, so it waits for that turn's end.
+    if (!this.drainOwed(runId, state, caller)) {
+      this.deliverPendingResets(runId, caller);
+    }
+  }
+
+  /** What `caller`'s calls left it, now that its conversation is free; true when a wake took it on. */
+  private drainOwed(
+    runId: string,
+    state: RunCallState,
+    caller: string,
+  ): boolean {
     const standing = this.standsOnCard(state, caller);
     const questions: string[] = [];
     for (const [callId, call] of state.activeCalls) {
@@ -4280,10 +4293,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const results = untoldResults(state, caller);
     if (questions.length === 0 && results.length === 0) {
       this.tellOwedStalls(runId, state, caller);
-      return;
+      return false;
     }
     if (this.wakeOwner(runId, state, caller, questions, results)) {
-      return;
+      return true;
     }
     for (const callId of questions) {
       const call = state.activeCalls.get(callId);
@@ -4296,6 +4309,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         );
       }
     }
+    return false;
   }
 
   /**
@@ -4901,9 +4915,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * Tell one owner its usage limit has reset — inside its running turn, by a
-   * turn of its own, or, when its conversation's call is not free yet (queued,
-   * or its turn ending and not held yet), queued as owed work and delivered
-   * inside that call once it is held, or when it settles
+   * turn of its own, or, when neither can take it yet, queued as owed work
+   * and delivered once its turn has ended, its call is held or it settles
    * (`pendingResetDeliveries`). The run is re-read each time, for
    * `fireResetWake`'s reason.
    */
@@ -4960,9 +4973,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * Give one owner news of its calls wherever it can take it: inside its held
-   * call, inside its running turn, or by a turn of its own. `deferred` when
-   * its conversation's call is neither held nor free yet. `redeliver` runs
-   * when a turn that accepted the news ends before taking it.
+   * call, inside its running turn, or by a turn of its own. `deferred` when a
+   * running turn cannot take it, or its conversation's call is neither held nor
+   * free yet. `redeliver` runs when a turn that accepted the news ends before
+   * taking it.
    */
   private reachOwner(
     runId: string,
@@ -4988,14 +5002,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       heldCallId: null,
     });
     if (state.capability.isNodeLive(owner)) {
-      if (state.capability.tellLiveNode(owner, prompt, redeliver)) {
-        return answer('told');
-      }
-      // A live conversation that could not be told is one whose turn is
-      // ending with its call not held yet — waited for like a queued call.
+      // Not told mid-turn — its CLI takes no message then, or the turn is on
+      // its way out — so it is told once that turn has ended.
       return answer(
-        callInConversation(state, owner) === undefined
-          ? 'unreachable'
+        state.capability.tellLiveNode(owner, prompt, redeliver)
+          ? 'told'
           : 'deferred',
       );
     }
@@ -5010,9 +5021,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * Deliver the resets that fired while `owner`'s conversation had a call not
-   * yet free — now that the call is held or has settled. Taken off the queue
-   * first, so a delivery that defers again queues itself afresh.
+   * Deliver the resets that fired while `owner`'s conversation could not take
+   * them — now that its turn has ended, or its call is held or has settled.
+   * Taken off the queue first, so a delivery that defers again queues itself
+   * afresh.
    */
   private deliverPendingResets(runId: string, owner: string): void {
     const state = this.runs.get(runId);

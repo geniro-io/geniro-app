@@ -53,6 +53,16 @@ export function withCompactionTurnMark(
   return { ...payload, compactionTurn: true };
 }
 
+/** Said of a compaction the user asked for that changed nothing. */
+export function abandonedCompactionNotice(
+  command: string,
+  completed: boolean,
+): string {
+  return completed
+    ? `/${command} produced no summary — the conversation was left as it was.`
+    : `/${command} did not finish — the conversation was left as it was.`;
+}
+
 /**
  * The rows of a compaction geniro performs ITSELF (`replacesSession`: the
  * agent is asked for a summary, and its next turn opens a fresh session

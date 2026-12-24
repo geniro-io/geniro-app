@@ -286,9 +286,9 @@ describe('AnswerImagesService', () => {
   describe.each([
     'Keep the copy:\n(1 image attached)',
     'Keep the copy:\n(1 image attached — see the next message)',
-  ])('while the agent has not had the answer %j either', (QUOTE) => {
-    const NOTED = `${QUOTE}\n(1 image attached — see the next message)`;
-    const TOGETHER = `${QUOTE}\n(1 image attached)`;
+  ])('while the agent has not had the answer %j either', (quote) => {
+    const NOTED = `${quote}\n(1 image attached — see the next message)`;
+    const TOGETHER = `${quote}\n(1 image attached)`;
     const ONE = ['run-1', STORED, undefined, TOGETHER];
 
     async function waiting() {

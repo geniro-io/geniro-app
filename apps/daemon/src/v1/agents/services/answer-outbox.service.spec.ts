@@ -80,18 +80,18 @@ describe('AnswerOutbox', () => {
     'keep:\n(1 image attached — see the next message)',
   ])(
     'shows an answer with its own pictures as worded, %j kept, and hands them out no more',
-    async (QUOTE) => {
+    async (quote) => {
       const answers = outbox();
       answers.holdPictures(
         'run-1',
         'card-1',
         [{ mediaType: 'image/png', data: 'dock' }],
-        `What broke?: ${QUOTE}\n(1 image attached)\nCopy?: ${QUOTE}`,
+        `What broke?: ${quote}\n(1 image attached)\nCopy?: ${quote}`,
       );
       await answers.accept(
         'run-1',
         'card-1',
-        `What broke?: ${QUOTE}\n(1 image attached — see the next message)\nCopy?: ${QUOTE}`,
+        `What broke?: ${quote}\n(1 image attached — see the next message)\nCopy?: ${quote}`,
       );
       await answers.accept('run-1', 'card-2', 'Indigo');
 
@@ -102,7 +102,7 @@ describe('AnswerOutbox', () => {
           'run-1',
           [{ id: 'dock.png', mediaType: 'image/png' }],
           undefined,
-          `What broke?: ${QUOTE}\n(1 image attached)\nCopy?: ${QUOTE}`,
+          `What broke?: ${quote}\n(1 image attached)\nCopy?: ${quote}`,
         ],
         ['run-1', [], undefined, 'Indigo'],
       ]);

@@ -11,10 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Kysely } from 'kysely';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
   stopDaemon,
 } from './__tests__/boot-daemon';
@@ -92,17 +93,14 @@ async function makePreRenameProfile(): Promise<void> {
   );
 }
 
-beforeAll(
-  async () => {
-    userData = mkdtempSync(join(tmpdir(), 'geniro-team-rename-boot-'));
-    await makePreRenameProfile();
-    syncAfterRenameAlone = await syncSqlAfter(userData, [workflowToTeamNames]);
-    ({ child, info, output } = await bootDaemon(userData));
-  },
-  BOOT_TIMEOUT_MS * 2 + 10_000,
-);
+beforeAllDaemon(async () => {
+  userData = mkdtempSync(join(tmpdir(), 'geniro-team-rename-boot-'));
+  await makePreRenameProfile();
+  syncAfterRenameAlone = await syncSqlAfter(userData, [workflowToTeamNames]);
+  ({ child, info, output } = await bootDaemon(userData));
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   await stopDaemon(child);
   rmSync(userData, { recursive: true, force: true });
 });

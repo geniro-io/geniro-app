@@ -9,10 +9,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
   stopDaemon,
 } from './__tests__/boot-daemon';
@@ -208,7 +209,7 @@ function initProjectRepository(path: string): void {
   );
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-schedules-spec-')));
   const userData = join(root, 'user-data');
   mkdirSync(userData);
@@ -221,9 +222,9 @@ beforeAll(async () => {
   });
   expect(created.status).toBe(201);
   projectId = (created.body as { id: string }).id;
-}, BOOT_TIMEOUT_MS + 30_000);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }

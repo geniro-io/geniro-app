@@ -21,6 +21,8 @@ export interface LoopbackMcpOffers {
   port?: number;
   /** Each answer waits this long; read at every request, so a test can slow a live server down. */
   delayMs?: number;
+  /** Each answer waits for this first; read at every request, so a test says when a server answers. */
+  hold?: Promise<void>;
   /** The answer to connection number `connect` waits for `until`; read at every request. */
   holds?: { connect: number; until: Promise<void> };
   /** A request without `Authorization: Bearer <key>` answers 401. */
@@ -67,6 +69,8 @@ export interface LoopbackMcpServer {
   connects(): number;
   /** The `server/discover` requests answered so far. */
   discovers(): number;
+  /** The `tools/list` requests taken so far, counted as each arrives. */
+  toolLists(): number;
   /** Every `tasks/get` and `tasks/cancel`, in order, as `<method> <taskId>`. */
   taskRequests(): string[];
   /** The `Mcp-Param-Project` header of every `tools/call`, in order; null where none came. */
@@ -84,6 +88,7 @@ export async function startLoopbackMcpServer(
 ): Promise<LoopbackMcpServer> {
   let connects = 0;
   let discovers = 0;
+  let toolLists = 0;
   let unavailable = offers.unavailable ?? 0;
   const projectHeaders: (string | null)[] = [];
   const tasks = new LoopbackTasks(offers.tasks);
@@ -114,6 +119,9 @@ export async function startLoopbackMcpServer(
         if (methodOf(body) === 'server/discover') {
           discovers += 1;
         }
+        if (methodOf(body) === 'tools/list') {
+          toolLists += 1;
+        }
         if (methodOf(body) === 'tools/call') {
           const header = request.headers['mcp-param-project'];
           projectHeaders.push(typeof header === 'string' ? header : null);
@@ -127,7 +135,9 @@ export async function startLoopbackMcpServer(
             return offers.holds.until.then(() => body);
           }
         }
-        return later(offers.delayMs ?? 0).then(() => body);
+        return Promise.resolve(offers.hold)
+          .then(() => later(offers.delayMs ?? 0))
+          .then(() => body);
       })
       .then(async (body) => {
         if (offers.drops !== undefined && methodOf(body) === offers.drops) {
@@ -171,6 +181,7 @@ export async function startLoopbackMcpServer(
     url: `http://127.0.0.1:${port}/mcp`,
     connects: () => connects,
     discovers: () => discovers,
+    toolLists: () => toolLists,
     taskRequests: () => tasks.requests(),
     projectHeaders: () => [...projectHeaders],
     close: () =>
@@ -224,6 +235,7 @@ export async function startLoopbackSseMcpServer(
     url: `http://127.0.0.1:${port}/sse`,
     connects: () => opened,
     discovers: () => 0,
+    toolLists: () => 0,
     taskRequests: () => [],
     projectHeaders: () => [],
     close: () =>

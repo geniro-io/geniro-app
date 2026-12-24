@@ -10,9 +10,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { bootDaemon, seedProfile, stopDaemon } from './__tests__/boot-daemon';
+import {
+  afterAllDaemon,
+  beforeAllDaemon,
+  bootDaemon,
+  seedProfile,
+  stopDaemon,
+} from './__tests__/boot-daemon';
 import {
   LARGE_TEAM_TRANSCRIPT,
   LARGE_TEAM_WORKTREES,
@@ -97,7 +103,7 @@ async function checkWorktrees(): Promise<unknown> {
   ).body;
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   userData = realpathSync(
     mkdtempSync(join(tmpdir(), 'geniro-chat-open-spec-')),
   );
@@ -105,13 +111,13 @@ beforeAll(async () => {
   mkdirSync(repo);
   const stopNote = join(userData, DAEMON_STOP_CAUSE_NAME);
   writeFileSync(stopNote, 'restart');
-  seedProfile(userData, ['large-team-transcript'], repo);
+  await seedProfile(userData, ['large-team-transcript'], repo);
   stopNoteLeftBySeed = existsSync(stopNote);
   rmSync(stopNote, { force: true });
   ({ child, info } = await bootDaemon(userData));
-}, 180_000);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }

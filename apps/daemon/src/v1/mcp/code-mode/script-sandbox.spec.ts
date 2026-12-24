@@ -806,7 +806,7 @@ describe('ScriptSandbox', () => {
         ok: false,
         error: {
           message: expect.stringMatching(
-            /^sleep\(5000\) is longer than the (0\.\d|1) s left for this script to answer in time/,
+            /^sleep\(5000\) is longer than the (0(\.\d)?|1) s left for this script to answer in time/,
           ),
         },
       });

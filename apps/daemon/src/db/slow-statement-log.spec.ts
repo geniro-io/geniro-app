@@ -37,6 +37,10 @@ describe('valueFreeSql', () => {
 });
 
 describe('timedDriver', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   function driverRunning(msPerStatement: number, fail = false): Driver {
     const connection = {
       executeQuery: () => {
@@ -78,6 +82,13 @@ describe('timedDriver', () => {
 
   it('stays quiet for a fast statement, and wraps a reused connection once', async () => {
     const onSlow = vi.fn();
+    // Read at its start and its end, so every statement takes 1 ms under the
+    // threshold.
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => {
+      clock += SLOW_STATEMENT_MS - 1;
+      return clock;
+    });
     const driver = timedDriver(driverRunning(0), onSlow);
     const first = await driver.acquireConnection();
     const again = await driver.acquireConnection();

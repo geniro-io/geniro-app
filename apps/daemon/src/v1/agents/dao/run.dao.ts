@@ -958,6 +958,33 @@ export class RunDao extends BaseDao<Run> {
     return rows;
   }
 
+  /** Of these runs, those holding a user flag or a recorded outcome, with both. */
+  async askedFactsOf(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'userFlag' | 'threadOutcome'>[]> {
+    const em = txEm ?? this.em.fork();
+    const rows: Pick<Run, 'id' | 'userFlag' | 'threadOutcome'>[] = [];
+    for (const batch of idBatches([...new Set(runIds)])) {
+      rows.push(
+        ...(await this.getRepo(em).find(
+          {
+            id: { $in: batch },
+            $or: [
+              { userFlag: { $ne: null } },
+              { threadOutcome: { $ne: null } },
+            ],
+          },
+          {
+            fields: ['id', 'userFlag', 'threadOutcome'],
+            disableIdentityMap: true,
+          },
+        )),
+      );
+    }
+    return rows;
+  }
+
   /** The runs not archived whose folder is `root` or below it, by path alone. */
   async placedUnder(
     root: string,

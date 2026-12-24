@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { cpuMs } from '../../../__tests__/cpu-time';
 import { tempDir } from '../../agents/__tests__/temp-dir';
@@ -653,7 +653,18 @@ describe('EmbeddingStore', () => {
   });
 
   describe('a corpus of 2 000 chat chunks', () => {
-    it('answers a global and a scoped search within the CPU budget, waiting on no timer', async () => {
+    /** Fails a search that waits for anything: a wait costs no CPU time. */
+    const atOnce = async <T>(search: Promise<T>): Promise<T> => {
+      let turned = false;
+      setImmediate(() => {
+        turned = true;
+      });
+      const answer = await search;
+      expect(turned, 'the event loop turned before the answer').toBe(false);
+      return answer;
+    };
+
+    it('answers a global and a scoped search within the CPU budget, waiting on nothing', async () => {
       await storeCorpus(store);
       expect(await store.counts(MODEL)).toEqual({
         memory: 0,
@@ -661,19 +672,22 @@ describe('EmbeddingStore', () => {
         chats: CORPUS_RUNS * CORPUS_ITEMS_PER_RUN,
       });
 
-      const timers = vi.spyOn(globalThis, 'setTimeout');
       let global: Awaited<ReturnType<EmbeddingStore['searchChats']>> = [];
       const globalMs = await cpuMs(async () => {
-        global = await store.searchChats(MODEL, unit(1000 + 777), 20, null);
+        global = await atOnce(
+          store.searchChats(MODEL, unit(1000 + 777), 20, null),
+        );
       });
 
       let scoped: typeof global = [];
       const scopedMs = await cpuMs(async () => {
-        scoped = await store.searchChats(
-          MODEL,
-          unit(1000 + 7 * CORPUS_ITEMS_PER_RUN + 3),
-          20,
-          [runName(7)],
+        scoped = await atOnce(
+          store.searchChats(
+            MODEL,
+            unit(1000 + 7 * CORPUS_ITEMS_PER_RUN + 3),
+            20,
+            [runName(7)],
+          ),
         );
       });
 
@@ -685,9 +699,6 @@ describe('EmbeddingStore', () => {
       expect(scoped[0]?.itemId).toBe(`item-${7 * CORPUS_ITEMS_PER_RUN + 3}`);
       expect(scoped.every((hit) => hit.runId === runName(7))).toBe(true);
       expect(scopedMs).toBeLessThan(CPU_BUDGET_MS);
-      // CPU time does not see a wait, so a search may arm no timer either.
-      expect(timers).not.toHaveBeenCalled();
-      timers.mockRestore();
     }, 60_000);
 
     it('vacuums once deletions pass 10% of the chunks, and the file does not grow', async () => {

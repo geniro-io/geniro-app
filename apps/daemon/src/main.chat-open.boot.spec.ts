@@ -111,7 +111,7 @@ beforeAllDaemon(async () => {
   mkdirSync(repo);
   const stopNote = join(userData, DAEMON_STOP_CAUSE_NAME);
   writeFileSync(stopNote, 'restart');
-  seedProfile(userData, ['large-team-transcript'], repo);
+  await seedProfile(userData, ['large-team-transcript'], repo);
   stopNoteLeftBySeed = existsSync(stopNote);
   rmSync(stopNote, { force: true });
   ({ child, info } = await bootDaemon(userData));

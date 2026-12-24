@@ -82,8 +82,12 @@ describe('/v1/speech', () => {
     vi.waitFor(async () => {
       expect(await progress()).toEqual({ step: 'checking', seconds: 0.75 });
     });
-  const release = () =>
-    app.get(SpeechProcessService).request({ op: 'release' } as never, 5_000);
+  /**
+   * Tells the child holding a `wait` recording its next step. Its answer comes
+   * after what the step sent, so the service has read that by then.
+   */
+  const tell = (op: 'step-back' | 'release') =>
+    app.get(SpeechProcessService).request({ op } as never, 60_000);
 
   it('turns a recording into text with the model main pushed, the chosen language and the words', async () => {
     await ready();
@@ -166,7 +170,7 @@ describe('/v1/speech', () => {
     expect(await busy()).toBe(MODEL_DIR);
     expect(stopped).not.toHaveBeenCalled();
 
-    await release();
+    await tell('release');
     const answer = (await first).json<{ text: string }>();
     expect(JSON.parse(answer.text)).toMatchObject({ modelDir: MODEL_DIR });
     expect(await busy()).toBeNull();
@@ -181,7 +185,9 @@ describe('/v1/speech', () => {
     expect(await progress()).toBeNull();
     const answer = transcribe(['wait']);
     await held();
-    await release();
+    await tell('step-back');
+    expect(await progress()).toEqual({ step: 'checking', seconds: 0.75 });
+    await tell('release');
     expect((await answer).statusCode).toBe(200);
     expect(await progress()).toBeNull();
   });

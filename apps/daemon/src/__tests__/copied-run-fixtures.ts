@@ -129,7 +129,7 @@ export async function copiedRunProfile(): Promise<Profile> {
   const copiedFolder = join(userData, 'copied-run-folder');
   mkdirSync(work);
   mkdirSync(copiedFolder);
-  seedProfile(userData, [], work);
+  await seedProfile(userData, [], work);
   await withDb(userData, (db) =>
     db
       .updateTable('runs')
@@ -188,7 +188,7 @@ export async function wholeDatabaseCopy(
   const work = join(source, 'work');
   mkdirSync(work);
   mkdirSync(copiedFolder);
-  seedProfile(source, [], work);
+  await seedProfile(source, [], work);
   await withDb(source, async (db) => {
     await db
       .updateTable('runs')

@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,6 +18,8 @@ const OUTPUT_TAIL = 3000;
 export const STOP_TIMEOUT_MS = 20_000;
 /** How long a killed daemon may take to be gone, counted the same way. */
 const KILL_TIMEOUT_MS = 5_000;
+/** How long a seed may take, counted the same way. */
+const SEED_TIMEOUT_MS = 90_000;
 /** Longer than the waits a hook makes in turn, so each one's own failure is the one reported. */
 const HOOK_TIMEOUT_MS = 2 * (BOOT_TIMEOUT_MS + STOP_TIMEOUT_MS);
 
@@ -36,7 +38,7 @@ export const afterEachDaemon = (hook: Hook): void => {
   afterEach(bounded(hook), 0);
 };
 
-/** Every daemon spawned and not yet gone, so a cleanup reaches one still booting. */
+/** Every child spawned here and not yet gone, so a cleanup reaches one still booting or seeding. */
 const running = new Set<ChildProcess>();
 
 export interface BootedDaemon {
@@ -46,38 +48,46 @@ export interface BootedDaemon {
   output(): string;
 }
 
-/** How an entry point of the daemon compiled for this run (`compiled-daemon.ts`) is launched. */
-function compiledLaunch(
+/**
+ * Spawns an entry point of the daemon compiled for this run
+ * (`compiled-daemon.ts`), tracked until it is gone and keeping what it prints.
+ */
+function spawnCompiled(
   entry: string,
   env: Record<string, string>,
-): { args: string[]; options: { cwd: string; env: NodeJS.ProcessEnv } } {
+): { child: ChildProcess; output(): string } {
   const cwd = inject('compiledDaemonDir');
-  return {
-    args: [join(cwd, 'dist', entry)],
-    options: {
-      cwd,
-      env: {
-        ...process.env,
-        ELECTRON_RUN_AS_NODE: '1',
-        NODE_ENV: 'development',
-        // MikroORM looks for entities in `.ts` files wherever it is set.
-        VITEST: undefined,
-        ...env,
-      },
+  const child = spawn(process.execPath, [join(cwd, 'dist', entry)], {
+    cwd,
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      NODE_ENV: 'development',
+      // MikroORM looks for entities in `.ts` files wherever it is set.
+      VITEST: undefined,
+      ...env,
     },
-  };
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  running.add(child);
+  child.once('exit', () => running.delete(child));
+  child.once('error', () => running.delete(child));
+  child.stdout?.on('data', (chunk: Buffer) => (output += String(chunk)));
+  child.stderr?.on('data', (chunk: Buffer) => (output += String(chunk)));
+  return { child, output: () => output };
 }
 
 /**
  * Seeds `userData` the way `pnpm --filter @geniro/daemon seed` does, with the
  * stand scenarios named, filed under `cwd`.
  */
-export function seedProfile(
+export async function seedProfile(
   userData: string,
   scenarios: readonly string[],
   cwd: string,
-): void {
-  const { args, options } = compiledLaunch('db/seed.js', {
+): Promise<void> {
+  const { child, output } = spawnCompiled('db/seed.js', {
     GENIRO_USER_DATA: userData,
     GENIRO_SEED_SCENARIOS: scenarios.join(','),
     GENIRO_SEED_CWD: cwd,
@@ -85,13 +95,32 @@ export function seedProfile(
     // process writing into it.
     GENIRO_SEED_NO_PROCESSES: '1',
   });
-  const seeded = spawnSync(process.execPath, args, {
-    ...options,
-    encoding: 'utf8',
+  let status: number | null = null;
+  // `close` rather than `exit`: by then everything it printed has arrived.
+  const closed = new Promise<void>((resolve, reject) => {
+    child.once('close', (code) => {
+      status = code;
+      resolve();
+    });
+    child.once('error', reject);
   });
-  if (seeded.status !== 0) {
+  try {
+    await withinHeartbeats(
+      () => closed,
+      SEED_TIMEOUT_MS,
+      HEARTBEAT_MS,
+      (error) => {
+        error.message = `seed never finished:\n${output().slice(-OUTPUT_TAIL)}`;
+      },
+    );
+  } catch (error) {
+    // The seed's own failure is the one to report.
+    await stopDaemon(child).catch(() => undefined);
+    throw error;
+  }
+  if (status !== 0) {
     throw new Error(
-      `seed failed (${seeded.status}):\n${`${seeded.stdout}${seeded.stderr}`.slice(-OUTPUT_TAIL)}`,
+      `seed failed (${status}):\n${output().slice(-OUTPUT_TAIL)}`,
     );
   }
 }
@@ -119,8 +148,7 @@ export async function bootDaemon(
   if (!existsSync(userData)) {
     throw new Error(`no profile to boot at ${userData}`);
   }
-  let output = '';
-  const { args, options } = compiledLaunch('main.js', {
+  const { child, output } = spawnCompiled('main.js', {
     GENIRO_USER_DATA: userData,
     GENIRO_PORT: '',
     // An orphan left by a killed test worker shuts itself down.
@@ -128,15 +156,6 @@ export async function bootDaemon(
     GENIRO_API_DOCS: String(apiDocs),
     ...env,
   });
-  const child = spawn(process.execPath, args, {
-    ...options,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  running.add(child);
-  child.once('exit', () => running.delete(child));
-  child.once('error', () => running.delete(child));
-  child.stdout?.on('data', (chunk: Buffer) => (output += String(chunk)));
-  child.stderr?.on('data', (chunk: Buffer) => (output += String(chunk)));
   if (unreadOutput) {
     child.stdout?.destroy();
     child.stderr?.destroy();
@@ -144,7 +163,7 @@ export async function bootDaemon(
   const isReady = (): boolean =>
     unreadOutput
       ? existsSync(join(userData, 'daemon.json'))
-      : output.includes('GENIRO_DAEMON_READY');
+      : output().includes('GENIRO_DAEMON_READY');
 
   let poll: NodeJS.Timeout | undefined;
   let onExit: (code: number | null) => void = () => undefined;
@@ -158,7 +177,7 @@ export async function bootDaemon(
     onExit = (code) =>
       reject(
         new Error(
-          `daemon exited (${code}) during boot:\n${output.slice(-OUTPUT_TAIL)}`,
+          `daemon exited (${code}) during boot:\n${output().slice(-OUTPUT_TAIL)}`,
         ),
       );
     onError = reject;
@@ -177,7 +196,7 @@ export async function bootDaemon(
       BOOT_TIMEOUT_MS,
       HEARTBEAT_MS,
       (error) => {
-        error.message = `daemon never became ready:\n${output.slice(-OUTPUT_TAIL)}`;
+        error.message = `daemon never became ready:\n${output().slice(-OUTPUT_TAIL)}`;
       },
     );
   } catch (error) {
@@ -193,7 +212,7 @@ export async function bootDaemon(
     info: JSON.parse(
       readFileSync(join(userData, 'daemon.json'), 'utf8'),
     ) as DaemonInfo,
-    output: () => output,
+    output,
   };
 }
 
@@ -229,7 +248,7 @@ export async function stopDaemon(child: ChildProcess): Promise<void> {
   }
 }
 
-/** Stops every daemon this worker spawned and that still runs, one still booting included. */
+/** Stops every child this worker spawned here and that still runs, one still booting included. */
 export async function stopDaemons(): Promise<void> {
   const stopped = await Promise.allSettled([...running].map(stopDaemon));
   const failed = stopped.find((stop) => stop.status === 'rejected');

@@ -297,16 +297,18 @@ describe('EmbeddingProcessService', () => {
     const left = expect(
       service.request({ op: 'getMeta', key: 'slow' }, 60_000),
     ).rejects.toThrow('the embedding process exited with code 0');
-    // The request is sent once its own awaits resolve: within this loop turn.
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-
-    service.stop();
-    expect(
-      await service.request({ op: 'getMeta', key: 'next' }, ANSWER_MS),
-    ).toBe('next');
-    await left;
+    const replaced = (async () => {
+      // The request is sent once its own awaits resolve: within this loop turn.
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      service.stop();
+      expect(
+        await service.request({ op: 'getMeta', key: 'next' }, ANSWER_MS),
+      ).toBe('next');
+    })();
+    // Together: either may fail first, and neither is left unwatched.
+    await Promise.all([left, replaced]);
     expect(service.alive).toBe(true);
   });
 

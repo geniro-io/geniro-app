@@ -31,7 +31,7 @@ The NestJS loopback daemon the Electron UI spawns and supervises: CLI agent exec
 - `src/__tests__/setup.ts` gives each file a fresh module registry, so a `vi.mock` reaches every module the file loads. What a file must put back, and time limits: root `AGENTS.md` → _Testing conventions_.
 - A `*.boot.spec.ts` boots the real daemon (`src/__tests__/boot-daemon.ts`) from a copy of it and the workspace packages that `src/__tests__/compiled-daemon.ts` compiles once per run, before the first such spec and never from `dist/`. It renders no OpenAPI document (`GENIRO_API_DOCS=0`), over half of a boot's CPU, unless the spec passes `apiDocs`.
 
-- A spec never bounds elapsed time, which a busy machine stretches. Order a wait with `src/__tests__/frozen-clock.ts` or a double that answers when the test says, and bound synchronous work by `src/__tests__/cpu-time.ts`. A hook that boots or stops a daemon uses `beforeAllDaemon` and its siblings, so no wait in it is unbounded.
+- A spec never bounds elapsed time, which a busy machine stretches. Order a wait with `src/__tests__/frozen-clock.ts` or a double that answers when the test says, and bound synchronous work by `src/__tests__/cpu-time.ts`. A hook that seeds, boots or stops a daemon uses `beforeAllDaemon` and its siblings, so no wait in it is unbounded.
 
 ## Seeding
 

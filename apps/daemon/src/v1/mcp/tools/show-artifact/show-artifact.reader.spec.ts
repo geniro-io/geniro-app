@@ -359,6 +359,21 @@ describe('artifactPreviewResultText for a page that never finished drawing', () 
     expect(text(false)).toContain('not checked');
   });
 
+  it('counts the pictures, not the windows, since a theme may be drawn twice', () => {
+    const settled = artifactPreviewResultText(
+      {
+        status: 'previewed',
+        page: { artifactId: 'busy', title: 'Busy', kind: null, markup: null },
+        shots: [{ ...shot(true), unsettled: undefined }],
+      },
+      ['/attachments/run-1/shot-1.png'],
+    );
+    for (const receipt of [text(true), text(false), settled]) {
+      expect(receipt).not.toContain('once per theme');
+      expect(receipt).toContain('one picture of each theme is attached');
+    }
+  });
+
   it('claims neither applied theme colours nor a whole page for what it did not see finish', () => {
     for (const scanned of [true, false]) {
       expect(text(scanned)).not.toContain('theme colours applied');

@@ -51,9 +51,10 @@ const MARKS_SCRIPT =
  * What inside the page had not arrived: pictures, libraries and components drawn
  * with no size; whether the document was still loading; whether the block the
  * daemon appends to a served page is among its elements; and whether the host's
- * theme had reached it.
+ * theme had reached it, by the mark only the daemon's wrapper sets (TWIN:
+ * `ARTIFACT_THEMED_ATTRIBUTE` in the daemon's `artifact-page.ts`).
  */
-const DIAGNOSIS_SCRIPT = `(() => {
+export const DIAGNOSIS_SCRIPT = `(() => {
   const libraries = [...document.querySelectorAll('script[src], link[rel~="stylesheet"][href]')]
     .map((node) => node.src || node.href)
     .filter((url) => url.startsWith('http') && performance.getEntriesByName(url).length === 0);
@@ -63,7 +64,7 @@ const DIAGNOSIS_SCRIPT = `(() => {
     .map((node) => node.localName);
   const wrapped = document.querySelector('style[data-geniro="base"]') !== null;
   const loading = document.readyState === 'loading';
-  const themed = document.documentElement.style.getPropertyValue('--geniro-bg') !== '';
+  const themed = document.documentElement.hasAttribute('data-geniro-themed');
   return { images, libraries, components, wrapped, loading, themed };
 })()`;
 

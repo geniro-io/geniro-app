@@ -213,8 +213,8 @@ export function artifactPreviewResultText(
   const lines = [
     `Preview of "${page.title}" — NOT published: the user sees nothing and no version was written. ${
       partial
-        ? "It was opened in the frame the user's chat shows a page in, once per theme; the pictures are attached. The preview did not finish at least one of them in time, so that picture is not a checked result."
-        : "It was drawn in the frame the user's chat shows a page in, with the house style and theme colours applied, once per theme; the pictures are attached."
+        ? "It was opened in the frame the user's chat shows a page in; one picture of each theme is attached. The preview did not finish at least one of them in time, so that picture is not a checked result."
+        : "It was drawn in the frame the user's chat shows a page in, with the house style and theme colours applied; one picture of each theme is attached."
     }`,
   ];
   shots.forEach((shot, index) => {

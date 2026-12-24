@@ -1473,7 +1473,8 @@ export function Chats({
   const isHosted = hosted !== null;
   const compactComposer = hosted?.compact === true;
   const drawShelf = !compactComposer || hosted?.shelf === true;
-  const narrowViewport = useNarrowViewport() && !isHosted;
+  const phoneViewport = useNarrowViewport();
+  const narrowViewport = phoneViewport && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
   const [listAutoHidden, setListAutoHidden] = useState(false);
@@ -9622,7 +9623,7 @@ export function Chats({
       : (INSPECTOR_TABS.find(
           (tab) => readThreadFlag(activeRunId, inspectorTabFlag(tab)) === true,
         ) ?? 'agents');
-  const inspectorPlacement: InspectorPlacement = narrowViewport
+  const inspectorPlacement: InspectorPlacement = phoneViewport
     ? 'page'
     : 'column';
   const inspectorShut =
@@ -14242,7 +14243,7 @@ export function Chats({
                       ) : (
                         <section
                           className={
-                            narrowViewport && inspectorOpen
+                            phoneViewport && inspectorOpen
                               ? 'hidden'
                               : 'flex min-h-0 flex-col'
                           }>
@@ -15292,7 +15293,11 @@ export function Chats({
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}
-                          title={runLabel(activeRun, teamNames, identities)}
+                          title={
+                            hosted?.hideHeaderTitle === true
+                              ? ''
+                              : runLabel(activeRun, teamNames, identities)
+                          }
                           onClose={() => toggleInspector(false)}
                           plugins={{
                             blocks: pluginBlocks,

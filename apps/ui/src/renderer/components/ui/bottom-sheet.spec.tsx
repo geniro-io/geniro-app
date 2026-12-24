@@ -166,7 +166,7 @@ describe('BottomSheet — a dialog opened from it', () => {
 });
 
 describe('BottomSheet — the phone tab bar', () => {
-  it('keeps the tab bar’s room at the tap on a field, giving it up only as the window shrinks', () => {
+  it('keeps its own size and the tab bar’s room at the tap on a field', () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -189,21 +189,24 @@ describe('BottomSheet — the phone tab bar', () => {
           </BottomSheet>,
         );
       });
+      const sheet = document.body.querySelector<HTMLElement>(
+        '[data-slot="bottom-sheet"]',
+      )!;
+      const panel = sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!;
+      const atRest = panel.className;
       act(() => {
         field.focus();
       });
 
-      const sheet = document.body.querySelector<HTMLElement>(
-        '[data-slot="bottom-sheet"]',
-      )!;
+      expect(panel.className).toBe(atRest);
+      expect(panel.classList).toContain(
+        'max-sm:max-h-[min(100%,calc(85dvh+var(--keyboard-taken,0px)))]',
+      );
       expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
       for (const each of VISIBLE_VIEWPORT_BOX.split(' ')) {
         expect(sheet.classList).toContain(each);
       }
       expect(sheet.style.getPropertyValue('--keyboard-taken')).toBe('0px');
-      expect(
-        sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.classList,
-      ).toContain('max-sm:max-h-full');
       expect(sheet.hasAttribute('data-visible-viewport')).toBe(true);
       field.remove();
     } finally {

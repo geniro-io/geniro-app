@@ -50,5 +50,5 @@ paths:
 ## Tab bar
 
 - Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text, and takes a Back as Keep editing.
-- A surface holding a chat's field, a dismissible dialog, a bottom sheet and a phone page give the keyboard the bar's height only as the window shrinks, and take the bar back only once the window has its height again (`useHeldTabBar`: `null` in sight, else the px not yet given back). Moving it at the focus, or all at once past a threshold, moves the field and moves it back.
+- A surface holding a chat's field, a dismissible dialog, a bottom sheet and a phone page give the keyboard the bar's height only as the window shrinks, and take the bar back only once the window has its height again (`useHeldTabBar`: `null` in sight, else the px not yet given back). Moving it at the focus, or all at once past a threshold, moves the field and moves it back. A size limit follows the same figure, never the focus: the bottom sheet's cap grows by `--keyboard-taken`.
 - What scrolls a card to its field waits for the keyboard after a tap that raises one (`focusBringsKeyboard`), as the block above a question does.

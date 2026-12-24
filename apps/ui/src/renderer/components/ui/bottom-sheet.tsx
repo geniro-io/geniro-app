@@ -154,9 +154,10 @@ export function BottomSheet({
         tabIndex={-1}
         className={cn(
           'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card outline-none px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
+          // Grows only by what the window gave the keyboard, so a tap resizes nothing.
+          'max-sm:max-h-[min(100%,calc(85dvh+var(--keyboard-taken,0px)))]',
           leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
           (heldTabBar ?? 0) < KEYBOARD_MIN_PX && 'max-sm:pb-[22px]',
-          !tabBarShown && 'max-sm:max-h-full',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>

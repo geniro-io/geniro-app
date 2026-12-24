@@ -132,6 +132,7 @@ describe('the 40px phone press of a small icon in its own component', () => {
           loading: false,
           error: null,
           tooShort: false,
+          retry: () => undefined,
           reset: () => {},
         }}
         onClose={() => {}}

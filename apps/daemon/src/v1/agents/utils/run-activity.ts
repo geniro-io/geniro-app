@@ -85,6 +85,46 @@ export function activeIn(eb: RunScope, window: ActivityWindow) {
   return windowBounds(eb, newestItemAt(eb).$asScalar(), window);
 }
 
+/** Where one page of runs ordered by activity ended. */
+export interface RunActivityCursor {
+  at: Date;
+  id: string;
+}
+
+/**
+ * Every live run, last active first: its newest transcript row, else its own
+ * `updated_at`, with `id` breaking a tie — from the run after `before`.
+ *
+ * TWIN: `lastActivityOf` in apps/ui/src/renderer/chats/run-order.ts, which
+ * dates the cursor of the next page.
+ */
+export function runIdsByActivity(
+  db: Kysely<ChatTextDatabase>,
+  before?: RunActivityCursor,
+) {
+  const dated = db
+    .selectFrom('runs as r')
+    .select((eb) => [
+      'r.id',
+      eb.fn.coalesce(newestItemAt(eb), eb.ref('r.updated_at')).as('at'),
+    ])
+    .where('r.deleted_at', 'is', null);
+  const from = db.selectFrom(dated.as('t')).select('t.id');
+  const at = before?.at.getTime();
+  return (
+    before === undefined || at === undefined
+      ? from
+      : from.where((eb) =>
+          eb.or([
+            eb('t.at', '<', at),
+            eb.and([eb('t.at', '=', at), eb('t.id', '<', before.id)]),
+          ]),
+        )
+  )
+    .orderBy('t.at', 'desc')
+    .orderBy('t.id', 'desc');
+}
+
 export function runIdsActiveIn(
   db: Kysely<ChatTextDatabase>,
   window: ActivityWindow,

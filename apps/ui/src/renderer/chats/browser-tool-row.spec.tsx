@@ -167,11 +167,22 @@ describe('a browser tool row', () => {
     expect(line()).toMatch(
       /^Waiting for “All changes saved .{40,80}…” and “Loading” to go and a condition/,
     );
-    const words = container.querySelector('[data-role="waited-for"]');
-    expect(words?.querySelector('.truncate')).toBeNull();
-    expect(words?.nextElementSibling?.getAttribute('data-slot')).toBe(
-      'spinner',
+    const row = container.querySelector('[data-role="browser-tool"]');
+    expect(row?.querySelector('.truncate')).toBeNull();
+    expect(row?.lastElementChild?.getAttribute('data-slot')).toBe('spinner');
+  });
+
+  it('keeps a stopped wait’s cause apart from what it waited for', () => {
+    draw(
+      pair(
+        'browser_wait_for',
+        { tab: 't1', expression: 'window.ready' },
+        { text: 'The user stopped the turn.', isError: true },
+      ),
+      { status: 'error', pane: false },
     );
+
+    expect(line()).toBe('Waited for a condition — The user stopped the turn.');
   });
 
   it('counts the cookies set and never shows a value or the typed text', () => {

@@ -318,53 +318,49 @@ export function BrowserToolRow({
   const failed = status === 'error';
   const Icon = TOOL_ICON[entry.tool];
   const words = wordsOf(entry, running);
-  const object =
-    words.object === null ? null : (
-      <>
-        <span
-          className={cn(
-            'min-w-0 font-mono text-primary',
-            entry.waitedFor === null ? 'truncate' : 'wrap-anywhere',
-          )}>
-          {words.object}
-        </span>{' '}
-      </>
-    );
-  const aside =
-    words.aside === null || failed ? null : (
-      <>
-        <span>({words.aside})</span>{' '}
-      </>
-    );
+  // A wait's conditions may take several lines, so its row flows as text and the spinner follows the last word.
+  const flows = entry.waitedFor !== null;
   return (
     <div
       data-role="browser-tool"
       data-browser-tool={entry.tool}
-      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 py-0.5 text-xs text-muted-foreground">
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      className={cn(
+        'min-w-0 py-0.5 text-xs text-muted-foreground',
+        flows
+          ? 'wrap-anywhere'
+          : 'flex flex-wrap items-center gap-x-1.5 gap-y-0.5',
+      )}>
+      <Icon
+        aria-hidden="true"
+        className={cn('size-3.5 shrink-0', flows && 'mr-1.5 inline-block')}
+      />
       <span className={cn('font-medium', failed && 'text-destructive')}>
         {words.verb}
       </span>{' '}
-      {entry.waitedFor === null ? (
+      {words.object === null ? null : (
         <>
-          {object}
-          {aside}
+          <span
+            className={cn(
+              'min-w-0 font-mono text-primary',
+              !flows && 'truncate',
+            )}>
+            {words.object}
+          </span>{' '}
         </>
-      ) : (
-        <span className="flex min-w-0 items-center gap-x-1.5">
-          <span data-role="waited-for" className="min-w-0">
-            {object}
-            {aside}
-          </span>
-          {running ? <Spinner /> : null}
-        </span>
+      )}
+      {words.aside === null || failed ? null : (
+        <>
+          <span>({words.aside})</span>{' '}
+        </>
       )}
       {failed && entry.failure !== null ? (
         <>
-          <span className="min-w-0 truncate">{entry.failure}</span>{' '}
+          <span className={cn('min-w-0', !flows && 'truncate')}>
+            {flows ? `— ${entry.failure}` : entry.failure}
+          </span>{' '}
         </>
       ) : null}
-      {running && entry.waitedFor === null ? <Spinner /> : null}
+      {running ? <Spinner className={cn(flows && 'align-middle')} /> : null}
       {status === 'stopped' ? <span>no result</span> : null}
       {pane === null || running || entry.tool === 'browser_close' ? null : (
         <Button

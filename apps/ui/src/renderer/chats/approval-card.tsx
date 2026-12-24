@@ -103,6 +103,7 @@ import { useThreadIdentity } from './thread-title';
 import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
+import { useHeldSend } from './use-held-send';
 import { useKeptAnswerInView } from './use-keep-field-in-view';
 import { useOneShotVerdict } from './use-one-shot-verdict';
 import { AnswerRefusalContext } from './use-question-answers';
@@ -884,24 +885,35 @@ function QuestionCard({
         : canSubmit || nextTab !== null
           ? null
           : PICK_HINT;
-  const pickOption = (index: number, label: string): void => {
-    if (!staged) {
-      // The click IS the whole answer here — but it is not the whole answer
-      // TEXT: a qualifier already typed beside the options rides with it,
-      // through the same join the staged path uses. Dropping it would spend
-      // the one-shot verdict on a partial answer the user can't resend.
-      //
-      // The staged attachments ride too. `canSubmit` already treats a pasted
-      // screenshot as a valid answer to a lone question, and Submit sends it —
-      // so this path silently discarding it made the ONE case where the image
-      // was lost the same case the card said was answerable, with the card then
-      // settled and no way to resend.
-      setPicked({ [index]: [label] });
+  // The label of a lone question's option pressed as the whole answer, or null
+  // for what the card holds.
+  const answerPress = useHeldSend<string | null>({
+    reading: attachments.reading,
+    error: attachments.error,
+    send: (label) => {
+      if (!pending) {
+        return;
+      }
+      if (label === null) {
+        if (canSubmit) {
+          respond(true, submissionOf(textsStore.get()), attachments.toWire());
+        }
+        return;
+      }
+      // A qualifier typed beside the options and the staged pictures ride with
+      // the click: it spends the one-shot verdict.
+      setPicked({ 0: [label] });
       respond(
         true,
-        `${joinParts([label, (textsStore.get()[index] ?? '').trim()])}${imagesAttachedNote(imagesAt(index).length)}`,
+        `${joinParts([label, (textsStore.get()[0] ?? '').trim()])}${imagesAttachedNote(imagesAt(0).length)}`,
         attachments.toWire(),
       );
+    },
+  });
+  const frozen = responded || answerPress.held;
+  const pickOption = (index: number, label: string): void => {
+    if (!staged) {
+      answerPress.press(label);
       return;
     }
     const wasChosen = (picked[index] ?? [])[0] === label;
@@ -974,7 +986,7 @@ function QuestionCard({
       return;
     }
     if (canSubmit) {
-      respond(true, submissionOf(textsStore.get()), attachments.toWire());
+      answerPress.press(null);
     }
   };
   // Plain text — markdown markers would reach the card verbatim. The answer
@@ -1174,7 +1186,7 @@ function QuestionCard({
                         details={active.details}
                         selected={chosen}
                         arity={optionArity}
-                        disabled={responded}
+                        disabled={frozen}
                         label={
                           questions.length > 1
                             ? `Options: ${tabLabel(active, activeIndex)}`
@@ -1219,7 +1231,7 @@ function QuestionCard({
                       type="password"
                       autoComplete="off"
                       maxLength={typedBudget}
-                      disabled={responded}
+                      disabled={frozen}
                       onPaste={onAnswerPaste}
                       aria-label={answerFieldLabel}
                       aria-describedby={secretHintId}
@@ -1237,7 +1249,7 @@ function QuestionCard({
                       rows={1}
                       maxRows={ANSWER_MAX_LINES}
                       maxLength={typedBudget}
-                      disabled={responded}
+                      disabled={frozen}
                       // One line draws at the single-line field's height.
                       className="min-h-0 px-[10px] py-[6px] leading-[20px] [overflow-wrap:anywhere] max-sm:py-[5px] max-sm:leading-[24px]"
                       onPaste={onAnswerPaste}
@@ -1329,14 +1341,14 @@ function QuestionCard({
                       <Button
                         type="button"
                         disabled={!canSubmit}
+                        busy={answerPress.held}
+                        title={
+                          answerPress.held
+                            ? 'Sends once the pasted picture is read'
+                            : undefined
+                        }
                         className={gallery ? GALLERY_ACTION_CLASS : undefined}
-                        onClick={() =>
-                          respond(
-                            true,
-                            submissionOf(textsStore.get()),
-                            attachments.toWire(),
-                          )
-                        }>
+                        onClick={() => answerPress.press(null)}>
                         {staged ? 'Submit answers' : 'Send answer'}
                       </Button>
                     )}

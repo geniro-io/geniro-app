@@ -12,16 +12,18 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
 import { Row, RowText } from '../components/ui/row';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { readableDaemonError } from '../daemon-api';
+import { isRemoteRuntime } from '../remote/remote-session';
+import { callDraftOf, createCallDraft } from './call-draft';
 import { isComposerSendKey } from './composer-keys';
+import { useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { SendButton } from './send-button';
 import { useAttachments } from './use-attachments';
-import type {
-  CallMessageQueues,
-  CallQueueState,
-  CallTarget,
-} from './use-call-message-queues';
+import type { CallMessageQueues, CallTarget } from './use-call-message-queues';
+import { appendPaths, useFileAttach } from './use-file-attach';
+import { useHeldSend } from './use-held-send';
 
 /** What a CLI does with a message handed to it mid-turn, from the daemon. */
 export type CallFollowUp = Pick<
@@ -47,6 +49,8 @@ export interface CallMessageChannel {
   queues: CallMessageQueues;
   /** Null while the daemon has not answered for this agent. */
   followUpOf: (agent: string | null) => CallFollowUp | null;
+  /** Stores a picked file on the Mac for a phone and answers with its path there. */
+  upload: (file: File) => Promise<string>;
 }
 
 /**
@@ -76,8 +80,8 @@ function refusalOf(
  * says so, and says BEFORE the press when the callee's CLI interrupts its
  * current step.
  *
- * A draft outlives the call: the callee routinely finishes while the user is
- * still typing, and unmounting then would throw the draft away.
+ * A draft outlives the call and the row: the callee routinely finishes while
+ * the user is still typing, and folding the row or leaving the thread keeps it.
  */
 export function CallMessagePanel({
   blockId,
@@ -103,8 +107,27 @@ export function CallMessagePanel({
   figures?: React.ReactNode;
 }): React.JSX.Element {
   const channel = useContext(CallMessageChannelContext);
-  const [text, setText] = useState('');
-  const attachments = useAttachments();
+  const runId = channel?.runId ?? null;
+  const [ownDraft] = useState(createCallDraft);
+  const draft = runId === null ? ownDraft : callDraftOf(runId, blockId);
+  const { text } = draft;
+  const empty = useComposerTextFact(text, (now) => now === '');
+  const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
+  const attachments = useAttachments(undefined, undefined, draft.images);
+  const fileAttach = useFileAttach({
+    remote: isRemoteRuntime(),
+    stageImages: attachments.addFiles,
+    resolvePath: (file) => window.geniro.filePath(file),
+    upload: (file) =>
+      channel === null
+        ? Promise.reject(new Error('this view cannot upload files'))
+        : channel.upload(file),
+    currentOwner: () => blockId,
+    deliver: (owner, paths) =>
+      (runId === null ? ownDraft : callDraftOf(runId, owner)).text.set((now) =>
+        appendPaths(now, paths),
+      ),
+  });
   const field = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(false);
   useEffect(() => {
@@ -116,13 +139,12 @@ export function CallMessagePanel({
   const rewriteDraft = useLatestCallback(
     (change: (typed: string) => string): boolean => {
       if (mounted.current) {
-        setText(change(text));
+        text.set(change);
       }
       return mounted.current;
     },
     [],
   );
-  const runId = channel?.runId ?? null;
   const target = useMemo(
     (): CallTarget | null =>
       runId === null
@@ -143,20 +165,19 @@ export function CallMessagePanel({
   const returned = queue?.returned ?? null;
 
   // A message the daemon refused for good comes back into the empty field,
-  // here or the next time the row opens, rather than vanishing. It is dropped
-  // once the field that took it is emptied, by sending or by hand.
-  const took = useRef<CallQueueState['returned']>(null);
+  // here or the next time the row opens, rather than vanishing.
+  // Emptying the field afterwards, by sending or by hand, drops it.
   useEffect(() => {
-    if (returned === null || text !== '') {
+    if (returned === null || draft.text.get() !== '') {
       return;
     }
-    if (took.current !== returned) {
-      took.current = returned;
-      setText(returned.text);
+    if (draft.took !== returned) {
+      draft.took = returned;
+      draft.text.set(returned.text);
     } else if (channel !== null && target !== null) {
       channel.queues.clearReturned(target);
     }
-  }, [returned, text, channel, target]);
+  }, [returned, empty, draft, channel, target]);
 
   // What is waiting goes out as soon as the call can take it and nothing is
   // holding the queue. A queue a failed send STOPPED is left for the user —
@@ -174,10 +195,33 @@ export function CallMessagePanel({
     }
   }, [channel, target, running, waiting, stopped, queue?.paused]);
 
+  const refusal =
+    channel === null ? null : refusalOf(channel, callee, calleeAgent);
+  const takesMessages = running && refusal === null;
+  const sending = useHeldSend<void>({
+    reading: attachments.reading,
+    error: attachments.error,
+    send: () => {
+      if (
+        channel === null ||
+        target === null ||
+        !takesMessages ||
+        fileAttach.uploading ||
+        (!hasText && attachments.attachments.length === 0)
+      ) {
+        return;
+      }
+      channel.queues.enqueue(target, text.get().trim(), attachments.toWire());
+      text.set('');
+      attachments.clear();
+    },
+  });
+
   if (channel === null || target === null || queue === null) {
     return <>{figures}</>;
   }
-  const hasDraft = text !== '' || attachments.attachments.length > 0;
+  const attaching = attachments.reading || fileAttach.uploading;
+  const hasDraft = !empty || attachments.attachments.length > 0 || attaching;
   if (
     !running &&
     !hasDraft &&
@@ -190,10 +234,9 @@ export function CallMessagePanel({
   }
 
   const followUp = channel.followUpOf(calleeAgent);
-  const refusal = refusalOf(channel, callee, calleeAgent);
-  const takesMessages = running && refusal === null;
   const canSend =
-    takesMessages && (text.trim() !== '' || attachments.attachments.length > 0);
+    takesMessages &&
+    (hasText || attachments.attachments.length > 0 || attaching);
   const hint = !running
     ? `${callee}’s call has ended — nothing more reaches it here`
     : `${
@@ -203,19 +246,7 @@ export function CallMessagePanel({
       }${caller === null ? '' : ` — its answer still goes to ${caller}`}`;
 
   const advancing = running && !stopped;
-
-  const discard = (): void => {
-    setText('');
-    attachments.clear();
-  };
-
-  const submit = (): void => {
-    if (!canSend) {
-      return;
-    }
-    channel.queues.enqueue(target, text.trim(), attachments.toWire());
-    discard();
-  };
+  const attachError = attachments.error ?? fileAttach.error;
 
   return (
     <div data-slot="call-message-panel" className="flex flex-col gap-[8px]">
@@ -243,14 +274,16 @@ export function CallMessagePanel({
       {returned === null ? null : (
         <ErrorText className="text-[12px]">{`Not sent — ${returned.reason}`}</ErrorText>
       )}
-      {attachments.error === null ? null : (
-        <ErrorText className="text-[12px]">{attachments.error}</ErrorText>
+      {attachError === null ? null : (
+        <ErrorText className="text-[12px]">
+          {readableDaemonError(attachError)}
+        </ErrorText>
       )}
       <MessageComposer
         look="thread"
         attachments={attachments.attachments}
         onRemoveAttachment={attachments.remove}
-        onAttachFiles={(files) => void attachments.addFiles(files)}
+        onAttachFiles={fileAttach.attach}
         onPasteImages={attachments.addFromClipboard}
         queued={
           waiting > 0 || inFlight !== null ? (
@@ -280,6 +313,7 @@ export function CallMessagePanel({
             />
           ) : undefined
         }
+        text={text}
         dictation={{
           key: `call:${target.runId}:${callId}`,
           rewrite: rewriteDraft,
@@ -290,26 +324,29 @@ export function CallMessagePanel({
           title: refusal ?? hint,
           'aria-label': `Message ${callee}`,
           placeholder: `Message ${callee}…`,
-          value: text,
           disabled: running && refusal !== null,
-          onChange: (event) => setText(event.target.value),
+          readOnly: sending.held,
           onKeyDown: (event) => {
             if (event.key === 'Escape') {
               event.preventDefault();
-              discard();
+              event.currentTarget.blur();
             } else if (isComposerSendKey(event)) {
               event.preventDefault();
-              submit();
+              sending.press();
             }
           },
         }}
         actions={
           <SendButton
             label={`Send to ${callee}`}
-            title={refusal ?? hint}
+            title={
+              attaching
+                ? 'Waiting for the attachments to finish'
+                : (refusal ?? hint)
+            }
             disabled={!canSend}
-            busy={false}
-            onClick={submit}
+            busy={attaching}
+            onClick={sending.press}
           />
         }>
         {null}

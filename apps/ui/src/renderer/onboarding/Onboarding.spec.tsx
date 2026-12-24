@@ -187,6 +187,13 @@ async function typeInto(input: HTMLInputElement, value: string): Promise<void> {
   });
 }
 
+/** Leaves a field, which ends the edit of its path. */
+async function leave(input: HTMLInputElement): Promise<void> {
+  await act(async () => {
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  });
+}
+
 /** The binary-path input of one agent card — null while the card is collapsed
  *  (CollapsibleCard unmounts its body), so presence doubles as "expanded". */
 function pathInput(kind: CliKind): HTMLInputElement | null {
@@ -261,11 +268,12 @@ describe('Onboarding', () => {
     expect(pathInput('claude')?.value).toBe('/typed/claude');
   });
 
-  it('completes onboarding with the collected binary paths alone', async () => {
+  it('saves the path the user typed and never one it only detected', async () => {
     await mount();
     await click(buttonByText('claude'));
     const input = pathInput('claude')!;
     await typeInto(input, '/typed/claude');
+    await leave(input);
 
     await click(buttonByText('Continue'));
     await click(buttonByText('Skip for now'));
@@ -276,11 +284,12 @@ describe('Onboarding', () => {
     expect(geniro.completeOnboarding).toHaveBeenCalledTimes(1);
     expect(geniro.completeOnboarding).toHaveBeenCalledWith({
       lastChatTarget: 'claude',
-      cliPaths: {
-        claude: '/typed/claude',
-        'cursor-agent': '/detected/cursor-agent',
-      },
     });
+    expect(
+      geniro.updateSettings.mock.calls
+        .map(([patch]) => (patch as { cliPaths?: unknown }).cliPaths)
+        .filter((paths) => paths !== undefined),
+    ).toEqual([{ claude: '/typed/claude' }]);
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
@@ -376,20 +385,15 @@ describe('Onboarding', () => {
     expect(buttonByText('Open chat').disabled).toBe(false);
   });
 
-  it('saves step changes without resending unchanged CLI paths and restarting the daemon', async () => {
+  it('saves step changes without a CLI path, which would restart the daemon and the sign-in in it', async () => {
     vi.useFakeTimers();
     await mount([], false);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
     });
-    expect(geniro.updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cliPaths: {
-          claude: '/detected/claude',
-          'cursor-agent': '/detected/cursor-agent',
-        },
-      }),
-    );
+    for (const [patch] of geniro.updateSettings.mock.calls) {
+      expect(patch).not.toHaveProperty('cliPaths');
+    }
     geniro.updateSettings.mockClear();
     await click(buttonByText('Continue'));
     await act(async () => {
@@ -399,6 +403,27 @@ describe('Onboarding', () => {
     expect(geniro.updateSettings).toHaveBeenCalledWith({
       onboardingProgress: expect.objectContaining({ step: 'tour' }),
     });
+  });
+
+  it('lets the setup finish after a path was refused', async () => {
+    await mount();
+    await click(buttonByText('claude'));
+    geniro.updateSettings.mockRejectedValueOnce(
+      new Error('/typed/cla is not a program Geniro can run.'),
+    );
+    await typeInto(pathInput('claude')!, '/typed/cla');
+    await leave(pathInput('claude')!);
+    expect(container.textContent).toContain(
+      '/typed/cla is not a program Geniro can run.',
+    );
+
+    await click(buttonByText('Continue'));
+    await click(buttonByText('Skip for now'));
+    await click(buttonByText('Continue'));
+    await click(buttonByText('Start a chat'));
+    await click(buttonByText('Open chat'));
+
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   describe('run again from Settings', () => {
@@ -466,21 +491,19 @@ describe('Onboarding', () => {
       await click(buttonByText('Continue'));
       await click(buttonByText('Start a chat'));
       await click(buttonByText('Open chat'));
-      expect(geniro.completeOnboarding).toHaveBeenCalledWith(
-        expect.objectContaining({ cliPaths: {} }),
-      );
+      expect(geniro.completeOnboarding).toHaveBeenCalledWith({
+        lastChatTarget: 'claude',
+      });
+      expect(geniro.updateSettings).not.toHaveBeenCalled();
     });
 
     it('saves only the agent path the user pins during a re-run', async () => {
       await mount([], true, true);
       await click(buttonByText('claude'));
       expect(pathInput('claude')?.value).toBe('/detected/claude');
-      vi.useFakeTimers();
 
       await typeInto(pathInput('claude')!, '/custom/claude');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(400);
-      });
+      await leave(pathInput('claude')!);
 
       expect(geniro.updateSettings).toHaveBeenCalledTimes(1);
       expect(geniro.updateSettings).toHaveBeenCalledWith({

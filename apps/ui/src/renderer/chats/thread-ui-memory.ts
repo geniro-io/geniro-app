@@ -8,6 +8,8 @@ import {
 } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
+import { forgetArtifactAnswers } from './artifact-answers-outbox';
+import { forgetCallDrafts } from './call-draft';
 import { forgetStoredComposerDrafts } from './composer-draft-store';
 import { forgetQuestionDrafts } from './question-draft';
 import { forgetReviewMemory } from './review-memory';
@@ -180,6 +182,8 @@ export function forgetThread(runId: string): void {
   forgetQuestionDrafts(runId);
   forgetReviewMemory(runId);
   forgetStoredComposerDrafts(runId);
+  forgetCallDrafts(runId);
+  forgetArtifactAnswers(runId);
   localStorage.removeItem(storageKey(runId));
   parsed.delete(runId);
   localStorage.setItem(

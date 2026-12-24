@@ -471,34 +471,80 @@ describe('a repository the agent made inside its worktree', () => {
   );
 
   it(
-    'is KEPT when it is a clone in an ignored folder with unsaved files or a commit nobody pushed',
+    'is KEPT when it is a clean clone, whose tags and origin branches may be the last copy',
     async () => {
       const inner = join(await worktreeOf(), 'cache', 'tool');
       git(repo, 'clone', '-q', repo, inner);
-      writeFileSync(join(inner, 'draft.txt'), 'unsaved\n');
 
       await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
 
-      git(inner, 'config', 'user.email', 'spec@example.com');
-      git(inner, 'config', 'user.name', 'Spec');
-      git(inner, 'add', '.');
-      git(inner, 'commit', '-q', '-m', 'not pushed');
-      git(inner, 'tag', 'v2');
-      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+      expect(existsSync(inner)).toBe(true);
     },
     TIMEOUT_MS,
   );
 
   it(
-    'does not hold the worktree back when an ignored folder has only what an install leaves',
+    'is KEPT when it is a bare repository the card’s own does not track',
+    async () => {
+      const inner = join(await worktreeOf(), 'cache', 'mirror.git');
+      git(repo, 'clone', '-q', '--mirror', repo, inner);
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+
+      expect(existsSync(join(inner, 'HEAD'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each([
+    [
+      'a commit under a tag alone',
+      (dep: string): void => {
+        git(dep, 'commit', '-q', '--allow-empty', '-m', 'patched');
+        git(dep, 'tag', 'patched');
+        git(dep, 'checkout', '-q', 'v1');
+      },
+    ],
+    [
+      'an unsaved file',
+      (dep: string): void => {
+        writeFileSync(join(dep, 'patch.txt'), 'unsaved\n');
+      },
+    ],
+  ])(
+    'is KEPT when it is a dependency the agent worked in, with %s',
+    async (_what, work) => {
+      const path = await worktreeOf();
+      const dep = join(path, 'cache', '.build', 'checkouts', 'dep');
+      git(repo, 'tag', 'v1');
+      git(repo, 'clone', '-q', repo, dep);
+      git(dep, 'config', 'user.email', 'spec@example.com');
+      git(dep, 'config', 'user.name', 'Spec');
+      git(dep, 'checkout', '-q', 'v1');
+      work(dep);
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+
+      expect(existsSync(dep)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'does not hold the worktree back when its commits are safe elsewhere',
     async () => {
       const path = await worktreeOf();
       const cache = join(path, 'cache');
       // A release tag on a commit no branch holds, as a dependency is pinned.
       const release = ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'v1'];
       git(repo, 'tag', 'v1', git(repo, ...release).trim());
-      git(repo, 'clone', '-q', repo, join(cache, 'cloned'));
-      git(join(cache, 'cloned'), 'checkout', '-q', 'v1');
+      // What SwiftPM leaves: a mirror, and a checkout of the pinned tag.
+      const build = join(cache, 'app', '.build');
+      const mirror = join(build, 'repositories', 'dep-1');
+      const checkout = join(build, 'checkouts', 'dep');
+      git(repo, 'clone', '-q', '--mirror', repo, mirror);
+      git(repo, 'clone', '-q', mirror, checkout);
+      git(checkout, 'checkout', '-q', 'v1');
       mkdirSync(join(cache, 'published'));
       writeFileSync(
         join(cache, 'published', '.git'),

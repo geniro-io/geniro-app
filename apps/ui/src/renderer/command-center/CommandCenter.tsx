@@ -101,6 +101,7 @@ import {
 } from '../components/use-kept-while-same';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjects } from '../projects/use-projects';
@@ -459,6 +460,13 @@ export function CommandCenter({
       setAnswering(null);
     }
   }, [answeredAll, answeringHidden]);
+  // Answered from, the popup closes by itself and leaves its entry to be passed.
+  const closeAnswering = usePhoneBackEntry(
+    'command-center-answer',
+    narrow && answering !== null && !answeringHidden,
+    () => setAnswering(null),
+    { passWhenClosed: true },
+  );
   const boardRunIds =
     board.cards === null
       ? null
@@ -1570,7 +1578,7 @@ export function CommandCenter({
                         requests={answeringRequests}
                         error={openRequests.error}
                         onAnswer={openRequests.answer}
-                        onClose={() => setAnswering(null)}
+                        onClose={closeAnswering}
                       />
                     ) : null}
                   </div>

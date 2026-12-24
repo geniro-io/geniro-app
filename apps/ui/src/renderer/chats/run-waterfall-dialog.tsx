@@ -331,12 +331,12 @@ export function RunWaterfallDialog({
   };
 
   const headerControls = (
-    <div className="flex min-w-0 flex-1 items-center gap-[12px]">
+    <div className="flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-wrap max-sm:gap-y-[6px]">
       <span className="shrink-0">Where the run went</span>
       {subtitle === undefined ? null : (
         <span
           data-slot="waterfall-subtitle"
-          className="min-w-0 truncate text-[12.5px] font-normal text-hint">
+          className="min-w-0 truncate text-[12.5px] font-normal text-hint max-sm:flex-1 max-sm:basis-0">
           {subtitle}
         </span>
       )}

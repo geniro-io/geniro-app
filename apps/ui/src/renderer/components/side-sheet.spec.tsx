@@ -7,6 +7,7 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import { shareCoveredConnection } from './alert-strip';
 import { SideSheet } from './side-sheet';
 import { pushEscapeLayer } from './ui/escape-layers';
+import { VISIBLE_VIEWPORT_BOX } from './use-visible-viewport';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -203,7 +204,7 @@ describe('SideSheet', () => {
     );
   });
 
-  it('lets a phone page reach the bottom edge while the keyboard is up', () => {
+  it('keeps the tab bar’s room on a phone page at the tap on a field, giving it up only as the window shrinks', () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -234,12 +235,12 @@ describe('SideSheet', () => {
 
       expect(sheet.classList).toContain('max-sm:bottom-0');
       expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
-      expect(sheet.classList).toContain(
-        'max-sm:top-[var(--visible-viewport-top,0px)]',
-      );
-      expect(sheet.classList).toContain(
-        'max-sm:h-[var(--visible-viewport-height,100%)]',
-      );
+      for (const each of VISIBLE_VIEWPORT_BOX.split(' ')) {
+        expect(sheet.classList).toContain(each);
+      }
+      expect(
+        (sheet as HTMLElement).style.getPropertyValue('--keyboard-taken'),
+      ).toBe('0px');
       expect(sheet.hasAttribute('data-visible-viewport')).toBe(true);
     } finally {
       vi.unstubAllGlobals();

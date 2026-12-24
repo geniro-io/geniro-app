@@ -1348,8 +1348,8 @@ type AgentEventBody =
   | {
       type: 'session';
       sessionId: string;
-      /** The plugins this process loaded; null or absent when nobody can tell. */
-      plugins?: readonly LoadedPlugin[] | null;
+      /** What this process was started with to run hooks from; null or absent when nobody can tell. */
+      loadedHooks?: LoadedHooks | null;
       /**
        * The folder this CLI tells the agent to keep its temporary files in,
        * one per session: `<root>/<project>/<session id>/<name>`, as the CLI
@@ -2174,16 +2174,31 @@ export interface LoadedPlugin {
   hooks: Record<string, unknown> | null;
 }
 
+/** What one of a CLI's settings files says about hooks. */
+export interface HookSettingsFile {
+  path: string;
+  managed: boolean;
+  settings: Record<string, unknown>;
+}
+
+/** What a CLI process was started with to run hooks from. */
+export interface LoadedHooks {
+  settings: readonly HookSettingsFile[];
+  /** Null when nobody can tell which plugins it loaded. */
+  plugins: readonly LoadedPlugin[] | null;
+}
+
 /** Where a turn runs, for reading what its CLI's own settings say about it. */
 export interface ScriptPolicyPlace {
   cwd: string;
   configDir: string | null;
   /**
-   * The plugins the turn's CLI process loaded (`AgentSession.loadedPlugins`),
-   * whose hooks it goes on running whatever its files say since. Null or
-   * absent when nobody can tell: a call their hooks could refuse is refused.
+   * What the turn's CLI process was started with to run hooks from
+   * (`AgentSession.loadedHooks`): the files as they are now can add a hook to
+   * it, never take one away. Null or absent when nobody can tell: a call a hook
+   * could refuse is refused.
    */
-  plugins?: readonly LoadedPlugin[] | null;
+  loadedHooks?: LoadedHooks | null;
 }
 
 /** A script's call that the CLI's own hooks are run for, as before its own tool for the same action. */
@@ -4078,8 +4093,8 @@ export interface AgentSession {
    * The CLI's own pid — see `CliSession.pid`. Null once the process has ended.
    */
   readonly pid: number | null;
-  /** The plugins this process loaded, as its latest `session` event held them; null or absent when nobody can tell. */
-  readonly loadedPlugins?: readonly LoadedPlugin[] | null;
+  /** What this process was started with to run hooks from, as its latest `session` event held it; null or absent when nobody can tell. */
+  readonly loadedHooks?: LoadedHooks | null;
   /**
    * The scratchpad of the session this process is in now, as its latest
    * `session` event named it; null or absent when it named none.

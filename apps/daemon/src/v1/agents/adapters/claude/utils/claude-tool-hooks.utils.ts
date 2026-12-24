@@ -1,5 +1,5 @@
 import { asRecord } from '../../../utils/json-util';
-import type { ScriptHook } from '../../adapter.types';
+import type { HookSettingsFile, ScriptHook } from '../../adapter.types';
 import {
   CLAUDE_ALLOW_MANAGED_HOOKS_ONLY_SETTING_KEY,
   CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
@@ -8,7 +8,6 @@ import {
   CLAUDE_PLUGIN_ROOT_ENV,
   CLAUDE_PRE_TOOL_USE_EVENT,
 } from '../claude.const';
-import type { ClaudeSettingsFile } from './claude-permission-rules.utils';
 
 /** A plugin whose hooks run, with its parsed `hooks/hooks.json`. */
 export interface ClaudePluginHooks {
@@ -22,7 +21,7 @@ export type ClaudeHookingPolicy = 'none' | 'managed' | 'all';
 const ANY_MATCHER = '*';
 
 export function hookingPolicyOf(
-  files: ClaudeSettingsFile[],
+  files: readonly HookSettingsFile[],
 ): ClaudeHookingPolicy {
   if (
     files.some(
@@ -45,7 +44,7 @@ export function hookingPolicyOf(
 
 /** The PreToolUse hooks Claude Code runs before its tool `toolName`, in the order it runs them. */
 export function toolHooksOf(
-  files: ClaudeSettingsFile[],
+  files: readonly HookSettingsFile[],
   plugins: ClaudePluginHooks[],
   toolName: string,
 ): ScriptHook[] {

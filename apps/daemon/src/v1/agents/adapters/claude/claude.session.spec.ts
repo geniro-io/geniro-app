@@ -83,15 +83,15 @@ describe('a run-scoped claude session', () => {
         `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins })}\n`,
       );
     session.startTurn(CHAT, () => {});
-    expect(session.loadedPlugins).toBeNull();
+    expect(session.loadedHooks).toBeNull();
 
     init([{ name: 'guard', source: 'guard@market', path: '/p/guard' }]);
-    expect(session.loadedPlugins).toEqual([
+    expect(session.loadedHooks?.plugins).toEqual([
       { key: 'guard@market', installPath: '/p/guard', hooks: null },
     ]);
 
     init();
-    expect(session.loadedPlugins).toEqual([
+    expect(session.loadedHooks?.plugins).toEqual([
       { key: 'guard@market', installPath: '/p/guard', hooks: null },
     ]);
   });
@@ -894,7 +894,7 @@ describe("a claude session's scratchpad", () => {
       })}\n`,
     );
     expect(session.scratchpad ?? null).toBeNull();
-    expect(session.loadedPlugins).toEqual([
+    expect(session.loadedHooks?.plugins).toEqual([
       { key: 'guard@market', installPath: '/p/guard', hooks: null },
     ]);
   });

@@ -16172,18 +16172,21 @@ describe('ChatService — approval modes (parity M1)', () => {
     },
   );
 
-  it("holds a code-mode script to the plugins the chat's own CLI process loaded, and to none it has not named", async () => {
+  it("holds a code-mode script to the hooks the chat's own CLI process started with, and to none it does not know", async () => {
     const codeModeSinks = new CodeModeBroker();
     const { service, sessions } = setup({ codeModeSinks });
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
     await service.sendMessage(run.id, 'hi');
     await drain();
     const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
-    const own = [{ key: 'guard@market', installPath: '/p/guard', hooks: null }];
+    const own = {
+      settings: [],
+      plugins: [{ key: 'guard@market', installPath: '/p/guard', hooks: null }],
+    };
     const peek = vi.spyOn(sessions, 'peek').mockImplementation(
       (key) =>
         ({
-          loadedPlugins: key === run.id ? own : [],
+          loadedHooks: key === run.id ? own : null,
         }) as unknown as ReturnType<AgentSessionRegistry['peek']>,
     );
     const lent = sink.policy(SINGLE_AGENT_NODE).place;
@@ -16191,8 +16194,8 @@ describe('ChatService — approval modes (parity M1)', () => {
     const lentWithNoProcess = sink.policy(SINGLE_AGENT_NODE).place;
     peek.mockRestore();
 
-    expect(lent?.plugins).toEqual(own);
-    expect(lentWithNoProcess?.plugins).toBeNull();
+    expect(lent?.loadedHooks).toEqual(own);
+    expect(lentWithNoProcess?.loadedHooks).toBeNull();
   });
 
   it("lends a code-mode script the scratchpad of the chat's own CLI session only", async () => {

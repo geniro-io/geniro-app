@@ -2,10 +2,17 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
 import { asRecord, asString } from '../../../utils/json-util';
-import type { LoadedPlugin } from '../../adapter.types';
+import type {
+  HookSettingsFile,
+  LoadedHooks,
+  LoadedPlugin,
+} from '../../adapter.types';
 import {
+  CLAUDE_ALLOW_MANAGED_HOOKS_ONLY_SETTING_KEY,
   CLAUDE_BUILTIN_PLUGIN_SUFFIX,
+  CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
   CLAUDE_ENABLED_PLUGINS_KEY,
+  CLAUDE_HOOKS_SETTING_KEY,
   CLAUDE_INSTALLED_PLUGINS_FILE,
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_PLUGIN_HOOKS_FILE,
@@ -14,28 +21,42 @@ import { pluginSettingsFiles } from './claude-answering-plugins.utils';
 
 type PluginPlace = Pick<LoadedPlugin, 'key' | 'installPath'>;
 
-/**
- * The plugins one claude process loaded, each with its hooks as they stood
- * then. MEASURED on 2.1.354 (2026-12-24): claude keeps running both after a
- * settings file switches the plugin off or its hooks file is emptied. What
- * `init` names wins; until it names a list Geniro can read, every plugin a
- * settings file switched on before the process started counts. Null when that
- * could not be read either.
- */
-export class ClaudeLoadedPlugins {
-  private loaded: readonly LoadedPlugin[] | null = null;
+const HOOK_SETTING_KEYS = [
+  CLAUDE_HOOKS_SETTING_KEY,
+  CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
+  CLAUDE_ALLOW_MANAGED_HOOKS_ONLY_SETTING_KEY,
+];
 
-  constructor(cwd: string, profileDir: string) {
-    this.loaded = this.withHooks(switchedOnPlugins(cwd, profileDir));
+/**
+ * What one claude process was started with to run hooks from: its settings
+ * files and its plugins, each with its hooks as they stood then. MEASURED on
+ * 2.1.354 (2026-12-24): claude keeps running a plugin's hooks after a file
+ * switches the plugin off or empties its hooks, and for some seconds those of
+ * a settings file that dropped them or set `disableAllHooks`.
+ *
+ * The plugins `init` names win; until it names a list Geniro can read, every
+ * plugin a settings file switched on before the process started counts.
+ */
+export class ClaudeLoadedHooks {
+  private readonly settings: readonly HookSettingsFile[] | null;
+  private plugins: readonly LoadedPlugin[] | null = null;
+
+  constructor(
+    files: readonly Omit<HookSettingsFile, 'settings'>[],
+    cwd: string,
+    profileDir: string,
+  ) {
+    this.settings = readHookSettings(files);
+    this.plugins = this.withHooks(switchedOnPlugins(cwd, profileDir));
   }
 
-  /** The plugins as of an `init` line. */
-  asOf(init: unknown): readonly LoadedPlugin[] | null {
+  /** The hooks as of an `init` line, null when the settings could not be read. */
+  asOf(init: unknown): LoadedHooks | null {
     const named = readLoadedPlugins(asRecord(init) ?? {});
     if (named !== null) {
-      this.loaded = this.withHooks(named);
+      this.plugins = this.withHooks(named);
     }
-    return this.loaded;
+    return this.settings && { settings: this.settings, plugins: this.plugins };
   }
 
   private withHooks(places: PluginPlace[] | null): LoadedPlugin[] | null {
@@ -43,7 +64,7 @@ export class ClaudeLoadedPlugins {
       return (
         places?.map(
           (place) =>
-            this.loaded?.find(
+            this.plugins?.find(
               (plugin) => plugin.installPath === place.installPath,
             ) ?? {
               ...place,
@@ -56,6 +77,30 @@ export class ClaudeLoadedPlugins {
     } catch {
       return null;
     }
+  }
+}
+
+/** Each settings file's own words about hooks, and nothing else it holds; null when one cannot be read. */
+function readHookSettings(
+  files: readonly Omit<HookSettingsFile, 'settings'>[],
+): HookSettingsFile[] | null {
+  try {
+    return files.flatMap(({ path, managed }) => {
+      const settings = readRecord(path);
+      return settings === null
+        ? []
+        : [
+            {
+              path,
+              managed,
+              settings: Object.fromEntries(
+                HOOK_SETTING_KEYS.map((key) => [key, settings[key]]),
+              ),
+            },
+          ];
+    });
+  } catch {
+    return null;
   }
 }
 

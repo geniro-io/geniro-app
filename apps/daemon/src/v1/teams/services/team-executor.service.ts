@@ -5198,7 +5198,7 @@ export class TeamExecutorService
                   : {
                       cwd: folder,
                       configDir: node.configDir ?? null,
-                      plugins: sessionOf(node, caller)?.loadedPlugins ?? null,
+                      loadedHooks: sessionOf(node, caller)?.loadedHooks ?? null,
                     },
             };
           },

@@ -108,7 +108,7 @@ import type {
   HandoffResult,
   InstalledApprovalSupport,
   LiveStreamSupport,
-  LoadedPlugin,
+  LoadedHooks,
   NativeMemoryReading,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
@@ -3237,7 +3237,7 @@ export abstract class AgentAdapter {
     let session: CliSession;
     let driver: TurnDriver;
     let sessionContext: SessionContextDelivery | null = null;
-    let loadedPlugins: readonly LoadedPlugin[] | null = null;
+    let loadedHooks: LoadedHooks | null = null;
     let scratchpad: string | null = null;
     let rememberRecovery = (events: AgentEvent[]): AgentEvent[] => events;
     try {
@@ -3260,7 +3260,7 @@ export abstract class AgentAdapter {
           sessionContext?.observe(event);
           if (event.type === 'session') {
             recoverySessionId = event.sessionId;
-            loadedPlugins = event.plugins ?? null;
+            loadedHooks = event.loadedHooks ?? null;
             scratchpad = event.scratchpad ?? null;
           }
           if (event.type === 'subagent_info' && event.recovery === null) {
@@ -3654,8 +3654,8 @@ export abstract class AgentAdapter {
       get pid() {
         return session.pid;
       },
-      get loadedPlugins() {
-        return loadedPlugins;
+      get loadedHooks() {
+        return loadedHooks;
       },
       get scratchpad() {
         return scratchpad;

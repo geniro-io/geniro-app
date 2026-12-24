@@ -19120,14 +19120,14 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(policy.place).toEqual({
       cwd: ctx.codeModeSinks.sinkFor(run.id, 'a')!.folder('a'),
       configDir: null,
-      plugins: null,
+      loadedHooks: null,
     });
     expect(policy.place?.cwd).toEqual(expect.any(String));
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
   });
 
-  it("holds each conversation's scripts to the plugins its own CLI process loaded, a member's calls apart from its own turns", async () => {
+  it("holds each conversation's scripts to the hooks its own CLI process started with, a member's calls apart from its own turns", async () => {
     const ctx = setup();
     const run = await ctx.service.startRun({
       slug: 'ask',
@@ -19137,10 +19137,16 @@ describe('TeamExecutorService — code-mode sinks', () => {
     });
     await drain();
 
-    const own = [{ key: 'own@market', installPath: '/p/own', hooks: null }];
-    const called = [
-      { key: 'called@market', installPath: '/p/called', hooks: null },
-    ];
+    const own = {
+      settings: [],
+      plugins: [{ key: 'own@market', installPath: '/p/own', hooks: null }],
+    };
+    const called = {
+      settings: [],
+      plugins: [
+        { key: 'called@market', installPath: '/p/called', hooks: null },
+      ],
+    };
     const loaded: Record<string, typeof own> = {
       [nodeSessionKey(run.id, 'a')]: own,
       [callSessionKey(run.id, 'call-7')]: called,
@@ -19149,13 +19155,13 @@ describe('TeamExecutorService — code-mode sinks', () => {
       .spyOn(ctx.sessions, 'peek')
       .mockImplementation(
         (key) =>
-          ({ loadedPlugins: loaded[key] ?? null }) as unknown as ReturnType<
+          ({ loadedHooks: loaded[key] ?? null }) as unknown as ReturnType<
             AgentSessionRegistry['peek']
           >,
       );
     const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
     const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
-      (caller) => sink.policy(caller).place?.plugins,
+      (caller) => sink.policy(caller).place?.loadedHooks,
     );
     peek.mockRestore();
 

@@ -8546,8 +8546,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                       : {
                           cwd,
                           configDir: configDir ?? null,
-                          plugins:
-                            this.sessions.peek(runId)?.loadedPlugins ?? null,
+                          loadedHooks:
+                            this.sessions.peek(runId)?.loadedHooks ?? null,
                         },
                 }),
               ),

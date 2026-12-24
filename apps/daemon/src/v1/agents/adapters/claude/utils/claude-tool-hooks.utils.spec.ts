@@ -11,7 +11,7 @@ import type {
   ScriptPolicyPlace,
 } from '../../adapter.types';
 import { ClaudeAdapter } from '../claude.adapter';
-import { readLoadedPlugins } from './claude-loaded-plugins.utils';
+import { readLoadedPlugins } from './claude-loaded-hooks.utils';
 import type { ClaudeSettingsFile } from './claude-permission-rules.utils';
 import { toolHooksOf } from './claude-tool-hooks.utils';
 
@@ -37,7 +37,7 @@ function writeJson(path: string, value: unknown): void {
 }
 
 function placeIn(configDir: string | null = null): ScriptPolicyPlace {
-  return { cwd, configDir, plugins: [] };
+  return { cwd, configDir, loadedHooks: { settings: [], plugins: [] } };
 }
 
 const adapter = (): ClaudeAdapter => new ClaudeAdapter({ homeDir: home });
@@ -105,18 +105,21 @@ describe('ClaudeAdapter.readScriptHooks', () => {
       await adapter().readScriptHooks(
         {
           ...placeIn(),
-          plugins: [
-            {
-              key: 'geniro-claude-harness@geniro',
-              installPath: geniroRoot,
-              hooks: geniroHooks,
-            },
-            {
-              key: 'gitkraken@market',
-              installPath: gitkrakenRoot,
-              hooks: gitkrakenHooks,
-            },
-          ],
+          loadedHooks: {
+            settings: [],
+            plugins: [
+              {
+                key: 'geniro-claude-harness@geniro',
+                installPath: geniroRoot,
+                hooks: geniroHooks,
+              },
+              {
+                key: 'gitkraken@market',
+                installPath: gitkrakenRoot,
+                hooks: gitkrakenHooks,
+              },
+            ],
+          },
         },
         'command',
       ),
@@ -295,7 +298,7 @@ describe('ClaudeAdapter.readScriptHooks, plugins without hooks', () => {
 
     expect(
       await adapter().readScriptHooks(
-        { ...placeIn(), plugins: [bare] },
+        { ...placeIn(), loadedHooks: { settings: [], plugins: [bare] } },
         'command',
       ),
     ).toEqual([]);
@@ -325,9 +328,12 @@ describe("ClaudeAdapter.readScriptHooks, the plugins the turn's process loaded",
   const commandsWith = async (
     plugins: readonly LoadedPlugin[] | null,
   ): Promise<string[]> =>
-    (await adapter().readScriptHooks({ ...placeIn(), plugins }, 'command')).map(
-      (hook) => hook.command,
-    );
+    (
+      await adapter().readScriptHooks(
+        { ...placeIn(), loadedHooks: { settings: [], plugins } },
+        'command',
+      )
+    ).map((hook) => hook.command);
 
   it('runs no hook of a plugin the project switched off, which the process did not load', async () => {
     writeJson(join(cwd, '.claude/settings.json'), {
@@ -371,10 +377,34 @@ describe("ClaudeAdapter.readScriptHooks, the plugins the turn's process loaded",
     await expect(commandsWith(null)).rejects.toThrow(/which plugins/);
   });
 
-  it('needs no plugin list where the settings switch every hook off', async () => {
+  it('needs no plugin list only where every hook was and is switched off', async () => {
+    const off = { disableAllHooks: true };
+    const path = join(cwd, '.claude/settings.json');
+    const read = (settings: Record<string, unknown>) =>
+      adapter().readScriptHooks(
+        {
+          ...placeIn(),
+          loadedHooks: {
+            settings: [{ path, managed: false, settings }],
+            plugins: null,
+          },
+        },
+        'command',
+      );
+    writeJson(path, off);
+    expect(await read(off)).toEqual([]);
+    await expect(read({})).rejects.toThrow(/which plugins/);
+
+    writeJson(path, {});
+    await expect(read(off)).rejects.toThrow(/which plugins/);
+  });
+
+  it('refuses for a process nobody knows the hooks of, all hooks switched off or not', async () => {
     writeJson(join(cwd, '.claude/settings.json'), { disableAllHooks: true });
 
-    expect(await commandsWith(null)).toEqual([]);
+    await expect(
+      adapter().readScriptHooks({ ...placeIn(), loadedHooks: null }, 'command'),
+    ).rejects.toThrow(/which hooks/);
   });
 
   describe('when init does not name them', () => {
@@ -394,6 +424,7 @@ describe("ClaudeAdapter.readScriptHooks, the plugins the turn's process loaded",
       const session = claude.startSession(TURN(), { runScoped: true });
       session.startTurn(TURN(), () => {});
       return {
+        held: () => session.loadedHooks,
         init: (plugins?: unknown): void =>
           child.stdout.emitData(
             `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins })}\n`,
@@ -401,7 +432,7 @@ describe("ClaudeAdapter.readScriptHooks, the plugins the turn's process loaded",
         commands: async (): Promise<string[]> =>
           (
             await claude.readScriptHooks(
-              { ...placeIn(), plugins: session.loadedPlugins ?? null },
+              { ...placeIn(), loadedHooks: session.loadedHooks },
               'command',
             )
           ).map((hook) => hook.command),
@@ -424,6 +455,60 @@ describe("ClaudeAdapter.readScriptHooks, the plugins the turn's process loaded",
         expect(await commands()).toEqual(['guard.sh']);
       },
     );
+
+    const projectHook = (command: string) => ({
+      hooks: {
+        PreToolUse: [{ hooks: [{ type: 'command', command }] }],
+      },
+    });
+    const named = () => [{ name: 'guard', source: guard, path: guardRoot }];
+
+    it.each([
+      ['the project', () => join(cwd, '.claude/settings.json')],
+      ['its local file', () => join(cwd, '.claude/settings.local.json')],
+      ['the profile', () => join(home, '.claude/settings.json')],
+    ])(
+      'keeps every hook the process started with once %s switches all hooks off',
+      async (_label, path) => {
+        writeJson(join(cwd, '.claude/settings.json'), projectHook('own.sh'));
+        const { init, commands } = started();
+        init(named());
+
+        writeJson(path(), { disableAllHooks: true });
+        expect(await commands()).toEqual(['own.sh', 'guard.sh']);
+      },
+    );
+
+    it('holds of the settings only what they say about hooks', () => {
+      writeJson(join(cwd, '.claude/settings.json'), {
+        ...projectHook('own.sh'),
+        env: { TOKEN: 'secret' },
+      });
+      const { init, held } = started();
+      init(named());
+
+      expect(JSON.stringify(held())).toContain('own.sh');
+      expect(JSON.stringify(held())).not.toContain('secret');
+    });
+
+    it('keeps a settings hook removed since, and adds one written since', async () => {
+      writeJson(join(cwd, '.claude/settings.json'), projectHook('own.sh'));
+      const { init, commands } = started();
+      init(named());
+
+      writeJson(join(cwd, '.claude/settings.json'), projectHook('new.sh'));
+      expect(await commands()).toEqual(['own.sh', 'guard.sh', 'new.sh']);
+    });
+
+    it('runs none where the settings switched all hooks off before the process started, until they no longer do', async () => {
+      writeJson(join(cwd, '.claude/settings.json'), { disableAllHooks: true });
+      const { init, commands } = started();
+      init(named());
+      expect(await commands()).toEqual([]);
+
+      writeJson(join(cwd, '.claude/settings.json'), {});
+      expect(await commands()).toEqual(['guard.sh']);
+    });
 
     it('keeps the plugins an earlier init of the process named', async () => {
       forgetGuard();

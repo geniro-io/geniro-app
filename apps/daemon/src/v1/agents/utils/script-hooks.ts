@@ -44,7 +44,7 @@ export interface ScriptHookCall {
  * Run the hooks a CLI runs before its own tool (Claude Code's PreToolUse
  * protocol: the call as JSON on stdin; exit 2 blocks with stderr as the
  * reason; JSON on stdout may deny, ask, or stop) before a script's call for
- * the same action — `sh.run`, `fs.edit`, `fs.write`. Fails closed: a hook
+ * the same action — `sh.run`, `fs.edit`, `fs.write`, `fs.read`. Fails closed: a hook
  * that cannot start, times out, exits with another code, prints JSON it
  * cannot read, or rewrites the call refuses it. An allow from a hook takes
  * away no card Geniro would raise.

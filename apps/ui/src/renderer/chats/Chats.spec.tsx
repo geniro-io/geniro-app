@@ -21601,6 +21601,26 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       expect(box(after).value).toBe('a task for a new chat');
     });
 
+    it('says when a draft could not be saved', async () => {
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const setItem = Storage.prototype.setItem;
+      const full = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(function (this: Storage, key, value) {
+          if (key.startsWith('geniro.composerDrafts')) {
+            throw new DOMException('full', 'QuotaExceededError');
+          }
+          setItem.call(this, key, value);
+        });
+
+      await write(container, 'more than the browser will keep');
+      full.mockRestore();
+
+      expect(container.textContent).toContain('a reload would lose it');
+    });
+
     it('forgets the draft once the daemon confirms the send', async () => {
       const container = await openIdleThread();
       api.sendChatMessage.mockResolvedValue(msg(2, 'user', 'ship it'));

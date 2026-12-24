@@ -1,8 +1,4 @@
-import {
-  readRunRecords,
-  withRunRecord,
-  writeRunRecords,
-} from '../command-center/run-records';
+import { readRunRecords, writeRunRecords } from '../command-center/run-records';
 import {
   forgetDraftImages,
   readDraftImages,
@@ -33,6 +29,8 @@ export interface ComposerDraftStore {
   drafts: Map<string, ParkedDraft>;
   restored: Map<string, RestoredUnsent>;
   sendAttempts: SendAttempts;
+  /** Whether the box's draft could not be written, so a reload would lose it. */
+  unsaved: (box: string) => boolean;
   /** A deleted thread's box takes nothing more. */
   forget: (runId: string) => void;
 }
@@ -41,7 +39,6 @@ const DRAFTS_KEY = 'geniro.composerDrafts';
 const RESTORED_KEY = 'geniro.composerRestored';
 const ATTEMPTS_KEY = 'geniro.composerAttempts';
 const IMAGES_PREFIX = 'composer:';
-const BOXES_KEPT = 30;
 
 interface StoredDraft {
   text: string;
@@ -83,29 +80,31 @@ const scoped = (key: string, scope: string | null): string =>
 const imagesKeyOf = (scope: string | null, box: string): string =>
   `${IMAGES_PREFIX}${scope ?? ''}:${box}`;
 
+/** False when the browser would not keep it. */
 function writeBox<T>(
   key: string,
   box: string,
   isRecord: (value: unknown) => value is T,
   value: T | null,
-): void {
+): boolean {
   const records = readRunRecords(key, isRecord);
+  const { [box]: _gone, ...rest } = records;
   if (value !== null) {
-    writeRunRecords(key, withRunRecord(records, box, value, BOXES_KEPT));
-    return;
+    return writeRunRecords(key, { ...rest, [box]: value });
   }
-  if (box in records) {
-    const { [box]: _gone, ...rest } = records;
-    if (Object.keys(rest).length === 0) {
-      localStorage.removeItem(key);
-    } else {
-      writeRunRecords(key, rest);
-    }
+  if (!(box in records)) {
+    return true;
   }
+  if (Object.keys(rest).length === 0) {
+    localStorage.removeItem(key);
+    return true;
+  }
+  return writeRunRecords(key, rest);
 }
 
 class StoredDrafts extends Map<string, ParkedDraft> {
   readonly dead = new Set<string>();
+  readonly unsaved = new Set<string>();
   private readonly pictures = new Map<string, readonly StagedAttachment[]>();
 
   constructor(private readonly scope: string | null) {
@@ -132,15 +131,21 @@ class StoredDrafts extends Map<string, ParkedDraft> {
       return this;
     }
     super.set(box, draft);
-    writeBox(scoped(DRAFTS_KEY, this.scope), box, isStoredDraft, {
+    const kept = writeBox(scoped(DRAFTS_KEY, this.scope), box, isStoredDraft, {
       text: draft.text,
       imageCount: draft.images.length,
     });
+    if (kept) {
+      this.unsaved.delete(box);
+    } else {
+      this.unsaved.add(box);
+    }
     this.keepPictures(box, draft.images);
     return this;
   }
 
   override delete(box: string): boolean {
+    this.unsaved.delete(box);
     writeBox(scoped(DRAFTS_KEY, this.scope), box, isStoredDraft, null);
     this.keepPictures(box, []);
     return super.delete(box);
@@ -209,6 +214,7 @@ export function createComposerDraftStore(
     drafts,
     restored,
     sendAttempts,
+    unsaved: (box) => drafts.unsaved.has(box),
     forget: (runId) => {
       drafts.dead.add(runId);
       drafts.delete(runId);

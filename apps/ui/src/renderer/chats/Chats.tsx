@@ -1184,6 +1184,9 @@ async function chatGitStamp(cwd: string): Promise<{
 /** Draft key for the landing composer, which has no run id of its own. */
 const NEW_CHAT_DRAFT = '__new__';
 
+const DRAFT_UNSAVED =
+  'This draft could not be saved on this device — a reload would lose it.';
+
 const lostPicturesNotice = (count: number): string =>
   count === 1
     ? 'A picture was too large to keep through the reload. Attach it again.'
@@ -1581,11 +1584,15 @@ export function Chats({
   attachmentsRef.current = attachments.attachments;
   /** The box on screen is stored as it is written, so a reload brings it back. */
   const storeDraft = useLatestCallback((): void => {
-    draftsRef.current.set(composerOwnerRef.current, {
+    const owner = composerOwnerRef.current;
+    draftsRef.current.set(owner, {
       text: composerText.get(),
       images: attachmentsRef.current,
     });
-  }, [composerText]);
+    if (composerStore.unsaved(owner)) {
+      setError(DRAFT_UNSAVED);
+    }
+  }, [composerText, composerStore]);
   useEffect(
     () => composerText.subscribe(storeDraft),
     [composerText, storeDraft],

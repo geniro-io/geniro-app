@@ -116,6 +116,7 @@ describe('useTranscriptJump into a call', () => {
   beforeEach(() => {
     vi.stubGlobal('requestAnimationFrame', () => 0);
     scroller = document.createElement('div');
+    scroller.scrollTo = () => undefined;
     end = document.createElement('div');
     row(scroller, 'transcriptSeq', 100);
     row(scroller, 'transcriptSeq', 200);
@@ -331,6 +332,53 @@ describe('useTranscriptJump into a call', () => {
     expect(hook.result.current.mark).toBeNull();
   });
 
+  it('drops a window still being read for every newer move of the reader', () => {
+    const dropAround = vi.fn();
+    const hook = renderJump({
+      items: [{ seq: 100 }, { seq: 200 }],
+      endRef: { current: end },
+      followingRef: { current: true },
+      setAboveTail: () => undefined,
+      loadAround: async () => true,
+      dropAround,
+      returnToTail: async () => true,
+    });
+    mounted.push(hook);
+
+    act(() => hook.result.current.jumpToSeq(200));
+    expect(dropAround).toHaveBeenCalledTimes(1);
+    act(() => hook.result.current.jumpToLatest());
+    expect(dropAround).toHaveBeenCalledTimes(2);
+    act(() => hook.result.current.backToTail());
+    expect(dropAround).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves the reader at a later jump when Latest answers after it', async () => {
+    let answer: (ok: boolean) => void = () => undefined;
+    const followingRef = { current: true };
+    const hook = renderJump({
+      items: [{ seq: 100 }, { seq: 200 }],
+      endRef: { current: end },
+      followingRef,
+      setAboveTail: () => undefined,
+      loadAround: async () => true,
+      returnToTail: () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    mounted.push(hook);
+
+    act(() => hook.result.current.backToTail());
+    act(() => hook.result.current.jumpToSeq(100));
+    followingRef.current = false;
+    await act(async () => {
+      answer(true);
+    });
+
+    expect(followingRef.current).toBe(false);
+  });
+
   it('never lands a jump the reader has already replaced with another', async () => {
     drawCard();
     let answer: (callId: string | null) => void = () => undefined;
@@ -368,6 +416,7 @@ describe('useTranscriptJump into a fold', () => {
     vi.stubGlobal('requestAnimationFrame', () => 0);
     memory.write.mockReset();
     scroller = document.createElement('div');
+    scroller.scrollTo = () => undefined;
     end = document.createElement('div');
     scroller.append(end);
     document.body.append(scroller);

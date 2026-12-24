@@ -31,6 +31,7 @@ import {
   ItemWireSchema,
   LocalFileWireSchema,
   LocalImageWireSchema,
+  MAX_ANALYSED_RUNS,
   MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_RUN_NOTES_LENGTH,
@@ -273,9 +274,6 @@ export class AnalyzeThreadDto extends createZodDto(analyzeThreadSchema) {}
 
 /** How many of a team's runs, or of a user's threads, one analysis reads when its start names no limit. */
 export const DEFAULT_ANALYSED_RUNS = 100;
-
-/** The most runs, or threads, one analysis may be asked to read. */
-export const MAX_ANALYSED_RUNS = 200;
 
 /** How many runs or threads one analysis reads: 1 to MAX_ANALYSED_RUNS. */
 export const AnalysedRunsLimitSchema = z

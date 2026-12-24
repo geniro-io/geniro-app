@@ -2984,6 +2984,7 @@ export const HOST_BROWSER_SCROLL_TOOL = 'browser_scroll';
 export const HOST_BROWSER_SCREENSHOT_TOOL = 'browser_screenshot';
 export const HOST_BROWSER_CONSOLE_TOOL = 'browser_console';
 export const HOST_BROWSER_EVALUATE_TOOL = 'browser_evaluate';
+export const HOST_BROWSER_WAIT_FOR_TOOL = 'browser_wait_for';
 export const HOST_BROWSER_TABS_TOOL = 'browser_tabs';
 export const HOST_BROWSER_LABEL_TAB_TOOL = 'browser_label_tab';
 export const HOST_BROWSER_CLOSE_TOOL = 'browser_close';
@@ -3003,6 +3004,7 @@ export const HOST_BROWSER_TOOLS = [
   HOST_BROWSER_SCREENSHOT_TOOL,
   HOST_BROWSER_CONSOLE_TOOL,
   HOST_BROWSER_EVALUATE_TOOL,
+  HOST_BROWSER_WAIT_FOR_TOOL,
   HOST_BROWSER_TABS_TOOL,
   HOST_BROWSER_LABEL_TAB_TOOL,
   HOST_BROWSER_CLOSE_TOOL,
@@ -4570,6 +4572,21 @@ export interface SendMessageImage {
   /** base64-encoded bytes. */
   data: string;
 }
+
+/** What a send carries besides its words and pictures. */
+export interface SendExtras {
+  /**
+   * The `deliveryId`s of the "not sent" messages this one sends again, kept on
+   * its row: each is sent again once, whoever asks.
+   * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
+   */
+  resends?: readonly string[];
+  /** Called right before the message is recorded or handed to the agent; throws to call it off. */
+  beforeHandOff?: () => void;
+}
+
+/** The refusal of a send its sender took back before the agent had it. */
+export const SEND_WITHDRAWN = 'SEND_WITHDRAWN';
 
 export const FollowUpBackgroundWorkSchema = z
   .enum(['ask', 'cancel'])

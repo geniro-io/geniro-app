@@ -1945,6 +1945,26 @@ describe('TranscriptItem — a message a Stop dropped', () => {
     expect(resend).toHaveBeenCalledWith(userRow);
   });
 
+  it.each([
+    ['queued', 'Not sent at first — waiting in the queue'],
+    ['sent', 'Not sent at first — sent again below'],
+  ] as const)('offers no Resend once it is %s again', (state, says) => {
+    render(
+      <NotSentMessagesContext.Provider
+        value={{
+          unsent: new Map([['d-1', null]]),
+          resend: vi.fn(),
+          again: new Map([['d-1', state]]),
+        }}>
+        <TranscriptItem item={userRow} />
+      </NotSentMessagesContext.Provider>,
+    );
+
+    const notice = container.querySelector('[data-slot="not-sent-notice"]');
+    expect(notice?.textContent).toBe(says);
+    expect(notice?.querySelector('button')).toBeNull();
+  });
+
   it('says what the CLI said when it refused the message', () => {
     render(
       <NotSentMessagesContext.Provider

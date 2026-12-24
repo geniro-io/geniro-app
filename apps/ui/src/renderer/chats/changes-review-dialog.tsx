@@ -76,6 +76,11 @@ import {
   ReviewThreadContext,
   writeReviewMemory,
 } from './review-memory';
+import {
+  type ReadingPlace,
+  readingPlaceOf,
+  returnToReadingPlace,
+} from './review-reading-place';
 import { TreeLine, TreeMarkSlot } from './review-tree-row';
 import { useThreadFlags } from './thread-ui-memory';
 import {
@@ -450,6 +455,11 @@ function ReviewScreen({
   );
   /** The file to scroll back to once it is listed. */
   const [resume] = useState(() => (focusComment === null ? current : null));
+  const [resumePlace] = useState(() =>
+    focusComment === null ? readReviewMemory(threadId).place : null,
+  );
+  /** The line kept in view while what loads above it settles. */
+  const [heldPlace, setHeldPlace] = useState<ReadingPlace | null>(null);
   const resumed = useRef(false);
   const [finishing, setFinishing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -652,22 +662,84 @@ function ReviewScreen({
   }, [current, threadId]);
 
   useEffect(() => {
+    const pane = scroller.current;
+    if (!open || pane === null) {
+      return;
+    }
+    let frame: number | null = null;
+    const keep = (): void => {
+      frame = null;
+      const place = readingPlaceOf(pane);
+      writeReviewMemory(threadId, (was) => ({ ...was, place }));
+    };
+    const onScroll = (): void => {
+      frame ??= requestAnimationFrame(keep);
+    };
+    pane.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      pane.removeEventListener('scroll', onScroll);
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [open, threadId]);
+
+  useEffect(() => {
+    const pane = scroller.current;
+    // A phone that never paged has no current file, only the line it stood at.
+    const wanted = resume ?? resumePlace?.key ?? null;
     if (
       !open ||
-      narrow ||
       resumed.current ||
-      resume === null ||
-      !files.some((file) => file.key === resume)
+      wanted === null ||
+      pane === null ||
+      !files.some((file) => file.key === wanted)
     ) {
       return;
     }
     resumed.current = true;
-    // The top of the pane shows the first file and what stands above it.
-    if (files[0]?.key !== resume) {
-      pinned.current = resume;
-      setScrollTo(resume);
+    if (
+      resumePlace?.key === wanted &&
+      returnToReadingPlace(pane, resumePlace)
+    ) {
+      pinned.current = narrow ? null : wanted;
+      setHeldPlace(resumePlace);
+      return;
     }
-  }, [open, narrow, resume, files]);
+    // The top of the pane shows the first file and what stands above it.
+    if (!narrow && files[0]?.key !== wanted) {
+      pinned.current = wanted;
+      setScrollTo(wanted);
+    }
+  }, [open, narrow, resume, resumePlace, files]);
+
+  useEffect(() => {
+    const pane = scroller.current;
+    const content = pane?.lastElementChild;
+    if (
+      heldPlace === null ||
+      pane === null ||
+      !content ||
+      typeof ResizeObserver === 'undefined'
+    ) {
+      return;
+    }
+    // Commits and a host's files load after the rows and push them down where the browser does not anchor the scroll.
+    const observer = new ResizeObserver(() =>
+      returnToReadingPlace(pane, heldPlace),
+    );
+    observer.observe(content);
+    const release = (): void => setHeldPlace(null);
+    for (const intent of USER_SCROLL_INTENTS) {
+      pane.addEventListener(intent, release, { passive: true });
+    }
+    return () => {
+      observer.disconnect();
+      for (const intent of USER_SCROLL_INTENTS) {
+        pane.removeEventListener(intent, release);
+      }
+    };
+  }, [heldPlace]);
 
   useEffect(() => {
     if (scrollTo === null) {
@@ -766,6 +838,7 @@ function ReviewScreen({
   };
 
   const jumpTo = (file: ReviewFile): void => {
+    setHeldPlace(null);
     pinned.current = file.key;
     setCurrent(file.key);
     setSheetOpen(false);
@@ -779,6 +852,7 @@ function ReviewScreen({
   };
 
   const jumpToGroup = (key: string): void => {
+    setHeldPlace(null);
     setSheetOpen(false);
     setScrollTo(key);
   };

@@ -5,6 +5,7 @@ import {
   withRunRecord,
   writeRunRecords,
 } from '../command-center/run-records';
+import type { ReadingPlace } from './review-reading-place';
 
 /** A comment field opened on a file; `quote` is what the picked lines said. */
 export type ReviewTarget =
@@ -21,6 +22,7 @@ export type ReviewTarget =
 export interface ReviewMemory {
   /** The key of the file being read. */
   current: string | null;
+  place: ReadingPlace | null;
   /** The comment field open on each file. */
   targets: Record<string, ReviewTarget>;
   /** The comments whose edit field is open. */
@@ -40,6 +42,7 @@ const THREADS_KEPT = 30;
 
 const EMPTY: ReviewMemory = {
   current: null,
+  place: null,
   targets: {},
   editing: {},
   texts: {},

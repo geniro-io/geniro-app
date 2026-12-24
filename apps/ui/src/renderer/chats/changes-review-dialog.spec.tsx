@@ -2159,6 +2159,154 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     expect(text()).toContain('Outdated');
   });
 
+  describe('the place inside a long file', () => {
+    const scrolls = new WeakMap<Element, number>();
+    // How far whatever loaded above the files has pushed them down.
+    let pushed = 0;
+    const feed = (): HTMLElement =>
+      document.querySelector<HTMLElement>('[data-slot="review-feed"]')!;
+    const rect = (top: number, height: number): DOMRect => ({
+      top,
+      bottom: top + height,
+      height,
+      left: 0,
+      right: 0,
+      width: 0,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    });
+
+    beforeEach(() => {
+      pushed = 0;
+      vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+        queueMicrotask(() => run(0));
+        return 1;
+      });
+      vi.stubGlobal('cancelAnimationFrame', () => undefined);
+      Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+        configurable: true,
+        get(this: Element) {
+          return scrolls.get(this) ?? 0;
+        },
+        set(this: Element, value: number) {
+          scrolls.set(this, value);
+        },
+      });
+      // Every line of code is 20px tall, the first 100px down the feed.
+      vi.spyOn(
+        HTMLElement.prototype,
+        'getBoundingClientRect',
+      ).mockImplementation(function (this: HTMLElement) {
+        const rows = [...document.querySelectorAll('[data-review-line]')];
+        const lineTop = (at: number): number =>
+          100 + pushed + at * 20 - feed().scrollTop;
+        const at = rows.indexOf(this);
+        if (at !== -1) {
+          return rect(lineTop(at), 20);
+        }
+        // A file's card starts just above its first line.
+        const first = this.matches('[data-review-key]')
+          ? this.querySelector('[data-review-line]')
+          : null;
+        return first === null
+          ? rect(100, 400)
+          : rect(lineTop(rows.indexOf(first)) - 10, 400);
+      });
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as { scrollTop?: number }).scrollTop;
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const scrollTo = async (top: number): Promise<void> => {
+      await act(async () => {
+        feed().scrollTop = top;
+        feed().dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+    };
+
+    it.each([
+      ['a wide screen', false],
+      ['a phone', true],
+    ])('returns %s to the line being read', async (_client, narrow) => {
+      stubViewport(narrow);
+      await mount(screen());
+      await scrollTo(50);
+
+      await reopen(screen());
+
+      expect(feed().scrollTop).toBe(50);
+    });
+
+    it('follows that line when lines are added above it', async () => {
+      await mount(screen());
+      await scrollTo(50);
+
+      await reopen(
+        withDiff(' const a = 1;', '+const before = 0;\n const a = 1;'),
+      );
+
+      expect(feed().scrollTop).toBe(70);
+    });
+
+    it('keeps the line in view while what loads above it grows, until the reader scrolls', async () => {
+      const watched: { run: () => void; target: Element }[] = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private readonly run: () => void) {}
+          observe(target: Element): void {
+            watched.push({ run: this.run, target });
+          }
+          unobserve(): void {}
+          disconnect(): void {
+            for (let at = watched.length - 1; at >= 0; at -= 1) {
+              if (watched[at]!.run === this.run) {
+                watched.splice(at, 1);
+              }
+            }
+          }
+        },
+      );
+      await mount(screen());
+      await scrollTo(50);
+      await reopen(screen());
+      const grow = async (): Promise<void> => {
+        await act(async () => {
+          for (const one of watched) {
+            if (feed().lastElementChild === one.target) {
+              one.run();
+            }
+          }
+        });
+      };
+
+      pushed = 30;
+      await grow();
+      expect(feed().scrollTop).toBe(80);
+
+      await act(async () => {
+        feed().dispatchEvent(new Event('touchstart'));
+      });
+      pushed = 60;
+      await grow();
+      expect(feed().scrollTop).toBe(80);
+    });
+
+    it('stays at the top of the file once that line is gone', async () => {
+      stubViewport(true);
+      await mount(screen());
+      await scrollTo(50);
+
+      await reopen(withDiff('+const b = 3;', '+const b = 30;'));
+
+      expect(feed().scrollTop).toBe(0);
+    });
+  });
+
   it('keeps the files on screen while the folder is read again', async () => {
     await mount(screen({ loading: true }));
 

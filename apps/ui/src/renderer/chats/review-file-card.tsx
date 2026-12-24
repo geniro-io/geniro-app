@@ -1007,6 +1007,13 @@ function FileBody({
             return (
               <Fragment key={row.key}>
                 <div
+                  data-review-line={
+                    newSide && row.newLine !== null
+                      ? lineKey('new', row.newLine)
+                      : row.kind === 'removed' && row.oldLine !== null
+                        ? lineKey('old', row.oldLine)
+                        : undefined
+                  }
                   className={cn(
                     ROW_GRID,
                     ROW_TINT[row.kind],
@@ -1038,7 +1045,9 @@ function FileBody({
                     {SIGN[row.kind]}
                     {addButton(row, touched === row.key)}
                   </span>
-                  <span className="min-w-0 pr-4 break-words whitespace-pre-wrap">
+                  <span
+                    data-slot="review-line-code"
+                    className="min-w-0 pr-4 break-words whitespace-pre-wrap">
                     {row.code}
                   </span>
                 </div>

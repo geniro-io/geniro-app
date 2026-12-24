@@ -101,8 +101,7 @@ export const AllKinds: Story = {};
 export const ReadFailed: Story = {
   args: {
     loaded: true,
-    error:
-      'Finished threads and decisions waiting for you could not be read.',
+    error: 'Finished threads and decisions waiting for you could not be read.',
     onRetry: () => undefined,
   },
 };

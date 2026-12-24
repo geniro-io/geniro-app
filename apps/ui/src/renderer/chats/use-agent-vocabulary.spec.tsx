@@ -124,6 +124,28 @@ describe('useAgentVocabulary', () => {
     expect(fetchFor).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the list when a refresh fails, and takes the next refresh', async () => {
+    vi.useFakeTimers();
+    const fetchFor = vi
+      .fn()
+      .mockResolvedValueOnce(['opus'])
+      .mockRejectedValueOnce(new Error('daemon unreachable'))
+      .mockRejectedValueOnce(new Error('daemon unreachable'))
+      .mockResolvedValue(['opus', 'opus-next']);
+    const probe = mount('claude', fetchFor, 30_000);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(59_000);
+    });
+    expect(probe.latest()).toEqual({ items: ['opus'], loading: false });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(probe.latest()).toEqual({
+      items: ['opus', 'opus-next'],
+      loading: false,
+    });
+  });
+
   it('drops the previous kind’s list while the new kind is still being fetched', async () => {
     const cursor = deferred<string[]>();
     const fetchFor = (kind: CliKind): Promise<string[]> =>

@@ -37,7 +37,7 @@ paths:
 
 ## Pictures in an answer
 
-- `AnswerImagesService` resolves the card first and sends the pictures as the next message only once `PendingApproval.handedOver` settles, so every question's responder returns that promise. Pictures never retire another question (`sparesQuestion`, `sendAnswerImages`), and never start a thread the user stopped: they stay in it as a message marked not sent (`RunNoticeWriter.notSent`).
+- `AnswerImagesService` resolves the card first and sends the pictures as the next message only once `PendingApproval.handedOver` settles, so every question's responder returns that promise. Pictures never retire another question (`sparesQuestion`, `sendAnswerImages`), and never start a thread the user stopped: they stay in it as a message marked not sent (`RunNoticeWriter.notSent`). So do pictures still held when the daemon stops on purpose: `beforeApplicationShutdown`, ahead of the turns' reap, writes them within `QUIT_WAIT_MS`. A send still under way is taken back after `QUIT_WITHDRAW_MS`, unless the agent or the thread already has the pictures: every path that hands them over calls `beforeHandOff` first, with nothing awaited between the two. They are held in memory only, so a crash loses them (user decision).
 
 ## Pages on a question
 
@@ -48,5 +48,6 @@ paths:
 ## Team runs
 
 - The sink is registered per `callerKey(member, conversation)` and dropped with the turn; a member's own conversation then gets the deferred one.
+- What a member's CLI asks by itself between turns (its own question tool, a permission its mode does not grant) is a card too, in the member's own conversation (`onHeldApproval`): the verdict goes to the live process. The turn that ended before it and a call the same member answers never close it (`OpenCard.betweenTurns`); the next turn of that conversation takes it over, and the process closing retires it. A callee's is held, since its caller already has the answer.
 - A member's own conversation gets a card in its flow. A deferred one lives in `Run.pendingMemberQuestions` (one per member), rehydrated at boot, retired by a user message or archive, never by the queue's own send (`waitForAnswer`), which is refused `RUN_AWAITS_ANSWER` while any question of the run waits, one a running turn asks or one being put up included; its verdict leaves the column first, then wakes that member's own conversation.
 - A callee's question parks on its caller (`CallBroker.parkQuestion`). A deferred one holds the call after the callee's turn and continues it with the answer, or with word that none came; it never fails the call. Its pages travel with it on the `call_question` row and the envelope (user decision).

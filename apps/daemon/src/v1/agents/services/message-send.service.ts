@@ -19,8 +19,10 @@ export class MessageSendService {
     clientMessageId: string | undefined,
     deliver: () => Promise<ItemWire>,
     pressTrace?: PressTrace,
+    /** {@link SendExtras.resends}: a message already sent again is answered with that row. */
+    resends: readonly string[] = [],
   ): Promise<ItemWire> {
-    if (clientMessageId === undefined) {
+    if (clientMessageId === undefined && resends.length === 0) {
       return deliver();
     }
     // Reserve synchronously: concurrent retries must not both see no row and
@@ -33,19 +35,30 @@ export class MessageSendService {
     this.pending.set(runId, current);
     await previous;
     try {
+      const resent =
+        resends.length === 0
+          ? null
+          : await this.items.userMessageResending(runId, resends);
+      if (resent !== null) {
+        const wire = itemToWire(resent);
+        if (textOf(wire) !== text) {
+          throw new ConflictException(
+            'ALREADY_RESENT',
+            'this message was already sent again, so it is not sent a second time',
+          );
+        }
+        return wire;
+      }
+      if (clientMessageId === undefined) {
+        return await deliver();
+      }
       const item = await this.items.userMessageByClientId(
         runId,
         clientMessageId,
       );
       if (item !== null) {
         const wire = itemToWire(item);
-        const payload = wire.payload;
-        if (
-          typeof payload !== 'object' ||
-          payload === null ||
-          !('text' in payload) ||
-          payload.text !== text
-        ) {
+        if (textOf(wire) !== text) {
           throw new ConflictException(
             'CLIENT_MESSAGE_ID_CONFLICT',
             'this message id was already used for different text',
@@ -93,4 +106,10 @@ export class MessageSendService {
     this.starting.set(runId, starting);
     return starting;
   }
+}
+
+function textOf({ payload }: ItemWire): unknown {
+  return typeof payload === 'object' && payload !== null && 'text' in payload
+    ? payload.text
+    : undefined;
 }

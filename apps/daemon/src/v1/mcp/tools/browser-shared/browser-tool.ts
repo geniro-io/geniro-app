@@ -43,15 +43,22 @@ export abstract class BrowserTool extends BaseMcpTool {
     context: McpCallContext,
   ): Promise<McpToolResult> {
     const read = this.readOp(args);
-    if (!read.ok) {
-      return this.invalidArgs(read.error);
-    }
+    return read.ok
+      ? this.drive(read.query, context)
+      : this.invalidArgs(read.error);
+  }
+
+  /** Send one operation through the broker and word how it ended. */
+  protected async drive(
+    op: BrowserOp,
+    context: McpCallContext,
+  ): Promise<McpToolResult> {
     const { runId, memberId, gone } = context;
     const outcome = await context.whileCancellable((cancel) =>
       this.broker.run(
         runId,
         memberId,
-        read.query,
+        op,
         gone === undefined ? cancel : AbortSignal.any([cancel, gone]),
         rowOriginOf(context),
       ),
@@ -63,6 +70,9 @@ export abstract class BrowserTool extends BaseMcpTool {
     return {
       ...this.text(stopped.text, stopped.isError),
       ...(stopped.failure === undefined ? {} : { failure: stopped.failure }),
+      ...(outcome.status === 'failed' && outcome.stopped === true
+        ? { endedByStop: true as const }
+        : {}),
     };
   }
 

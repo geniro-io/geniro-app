@@ -25,6 +25,7 @@ function answerOutcome(result: McpToolResult): 'ok' | 'refused' | 'failed' {
 export function wireResult({
   failure: _failure,
   answerFollows: _answerFollows,
+  endedByStop: _endedByStop,
   failedInCall: _failedInCall,
   noteThenJson: _noteThenJson,
   expected: _expected,

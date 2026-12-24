@@ -132,6 +132,23 @@ const ARMS_PER_READ = 400;
  */
 const OWN_FLOW_WINDOWS_PER_READ = 50;
 
+/**
+ * How many workers share a first read whose rows lie scattered over the file:
+ * each waits on the disk far more than it computes, so several at once answer
+ * sooner. Once read the rows are in the file cache, where more workers only
+ * cost CPU ({@link ItemDao.firstReadsAmong}).
+ */
+const COLD_READERS = 8;
+
+/** The same for {@link ItemDao.ownFlowRows}, whose many payloads cost CPU to hand back. */
+const COLD_OWN_FLOW_READERS = 4;
+
+/** How many windows not read before are worth a worker. */
+const COLD_WINDOWS_WORTH_A_WORKER = 8;
+
+/** How many runs one {@link ItemDao.newestBumpAtPerRun} statement reads, few enough that the workers get even shares. */
+const BUMP_RUNS_PER_READ = 16;
+
 /** The filter for rows on the asked side of a page. */
 function seqFilter(range: SeqRange | undefined): {
   $or?: FilterQuery<Item>[];
@@ -395,6 +412,8 @@ type InCallIndexRow = Pick<
 
 @Injectable()
 export class ItemDao extends BaseDao<Item> {
+  private readonly readBefore = new Set<string>();
+
   /** Runs seen stamped under the current rule — a stamp never reverts within a build. */
   private readonly stampedRuns = new Set<string>();
 
@@ -909,6 +928,8 @@ export class ItemDao extends BaseDao<Item> {
    * read by id in the same statement. The arms are not one `OR` over the run
    * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
    * `kind` index, and that shape took 7 s on a cold cache of a 5.9 GB profile.
+   * Windows not read since the start go off the event loop: their rows lie
+   * scattered over the file, so that read waits on the disk.
    * The exclusions are text matches, so each arm opens the payloads of its
    * window's rows only, where a window over every listed run's rows would open
    * the payload of EVERY one of them.
@@ -917,9 +938,8 @@ export class ItemDao extends BaseDao<Item> {
     windows: readonly OwnFlowWindow[],
     txEm?: EntityManager,
   ): Promise<OwnFlowRow[]> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
     const armOf = (window: OwnFlowWindow) => {
       let rows = db
         .selectFrom('items')
@@ -950,13 +970,10 @@ export class ItemDao extends BaseDao<Item> {
         )
         .select('arm.id');
     };
-    const slice = eventLoopSlicer();
-    const found: OwnFlowRow[] = [];
-    for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
-      await slice();
+    const readOf = (batch: readonly OwnFlowWindow[]) => {
       const [first, ...rest] = batch.map(armOf);
       const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
-      const rows = await db
+      return db
         .selectFrom('items')
         .select((eb) => [
           'run_id',
@@ -973,8 +990,12 @@ export class ItemDao extends BaseDao<Item> {
             .end()
             .as('payload'),
         ])
-        .where('id', 'in', ids)
-        .execute();
+        .where('id', 'in', ids);
+    };
+    const found: OwnFlowRow[] = [];
+    const keep = (
+      rows: Awaited<ReturnType<ReturnType<typeof readOf>['execute']>>,
+    ) => {
       for (const row of rows) {
         found.push({
           runId: row.run_id,
@@ -986,6 +1007,25 @@ export class ItemDao extends BaseDao<Item> {
           createdAt: Number(row.created_at),
         });
       }
+    };
+    const cold = this.firstReadsAmong(
+      windows.map(({ runId, kind, role }) => `${runId} ${kind} ${role ?? ''}`),
+    );
+    if (cold < COLD_WINDOWS_WORTH_A_WORKER) {
+      const slice = eventLoopSlicer();
+      for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
+        await slice();
+        keep(await readOf(batch).execute());
+      }
+    } else {
+      const reads = await mapInSlices(
+        idBatches(windows, OWN_FLOW_WINDOWS_PER_READ),
+        (batch) => {
+          const query = readOf(batch).compile();
+          return { compile: () => query };
+        },
+      );
+      (await readAllOffThread(em, reads, COLD_OWN_FLOW_READERS)).forEach(keep);
     }
     return found.sort((a, b) => a.seq - b.seq);
   }
@@ -1093,11 +1133,26 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * How many of these reads this daemon makes for the first time, and notes
+   * them made. It only ever decides how a read is run, never what it answers.
+   */
+  private firstReadsAmong(reads: readonly string[]): number {
+    const before = this.readBefore.size;
+    for (const read of reads) {
+      this.readBefore.add(read);
+    }
+    return this.readBefore.size - before;
+  }
+
+  /**
    * When each run's thread was last moved up its list (`bumpsThread`): one
    * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
    * {@link newestMessagePerRun} reads. A run nothing bumped is absent. A list's
    * is read off the event loop: an arm walks back through payloads to the user's
    * last message, seconds of disk over a long list. One run's is not worth a worker.
+   *
+   * The walk cannot stop at the newest turn end: a clock moves back and a row
+   * can be back-dated, so an earlier message may carry the later time.
    */
   private async newestBumpAtPerRun(
     runIds: readonly string[],
@@ -1140,10 +1195,7 @@ export class ItemDao extends BaseDao<Item> {
       ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
     ];
     const runs = [...new Set(runIds)];
-    const perRead = Math.floor(
-      ARMS_PER_READ /
-        (1 + BUMP_TURN_END_KINDS.length + BUMP_QUESTION_KINDS.length),
-    );
+    const cold = this.firstReadsAmong(runs.map((runId) => `${runId} bump`));
     const readOf = (batch: readonly string[]) => {
       const [first, ...rest] = batch.flatMap(armsOf);
       return db
@@ -1161,10 +1213,11 @@ export class ItemDao extends BaseDao<Item> {
         ? [await readOf(runs).execute()]
         : await readAllOffThread(
             em,
-            await mapInSlices(idBatches(runs, perRead), (batch) => {
+            await mapInSlices(idBatches(runs, BUMP_RUNS_PER_READ), (batch) => {
               const compiled = readOf(batch).compile();
               return { compile: () => compiled };
             }),
+            Math.min(COLD_READERS, Math.ceil(cold / BUMP_RUNS_PER_READ)),
           );
     const bumps = new Map<string, number>();
     for (const row of answers.flat()) {
@@ -1486,6 +1539,11 @@ export class ItemDao extends BaseDao<Item> {
    * conversation's text through memory to read a handful of integers. The kind
    * filter rides `Item`'s own `kind` index — added FOR this query, since every
    * other read here is scoped by `runId` and rides the composite index instead.
+   *
+   * That index holds no time, so a read bounded by `since` still opens every
+   * turn end of the history: a few workers share it, each a range of rowids.
+   * Nothing about a run or its other rows may narrow it: a row's own time is
+   * the only thing that says when a turn was paid.
    */
   async allUsageRows(
     since?: Date,
@@ -1496,19 +1554,51 @@ export class ItemDao extends BaseDao<Item> {
       'runId' | 'memberId' | 'seq' | 'kind' | 'payload' | 'createdAt'
     >[]
   > {
+    if (since !== undefined) {
+      return this.usageRowsSince(since, txEm);
+    }
     return this.getRepo(txEm).find(
-      {
-        kind: { $in: [...USAGE_ITEM_KINDS] },
-        // `since` bounds the sweep to turns the ledger cannot already hold.
-        // Without it every launch read the user's whole history to learn it had
-        // nothing to do, so start-up cost grew forever.
-        ...(since === undefined ? {} : { createdAt: { $gte: since } }),
-      },
+      { kind: { $in: [...USAGE_ITEM_KINDS] } },
       {
         fields: ['runId', 'memberId', 'seq', 'kind', 'payload', 'createdAt'],
         disableIdentityMap: true,
       },
     );
+  }
+
+  private async usageRowsSince(
+    since: Date,
+    txEm?: EntityManager,
+  ): ReturnType<ItemDao['allUsageRows']> {
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
+    const last = await db
+      .selectFrom('items')
+      .select((eb) => eb.fn.max('rowid').as('rowid'))
+      .executeTakeFirst();
+    const width = Math.ceil(Number(last?.rowid ?? 0) / COLD_READERS);
+    const shares = Array.from({ length: COLD_READERS }, (_, share) => {
+      const rows = db
+        .selectFrom('items')
+        .select(['run_id', 'member_id', 'seq', 'kind', 'payload', 'created_at'])
+        .where('kind', 'in', [...USAGE_ITEM_KINDS])
+        .where('created_at', '>=', since.getTime())
+        .where('deleted_at', 'is', null)
+        .where('rowid', '>', share * width);
+      return share === COLD_READERS - 1
+        ? rows
+        : rows.where('rowid', '<=', (share + 1) * width);
+    });
+    return (await readAllOffThread(em, shares, COLD_READERS))
+      .flat()
+      .map((row) => ({
+        runId: row.run_id,
+        memberId: row.member_id,
+        seq: row.seq,
+        kind: row.kind,
+        payload: row.payload,
+        createdAt: new Date(row.created_at),
+      }));
   }
 
   /**

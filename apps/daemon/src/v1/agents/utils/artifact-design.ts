@@ -13,7 +13,7 @@ DESIGN PROCESS — before writing HTML, privately identify the subject, audience
 
 COMPOSITION — open with the content that best explains the subject: a g-header with the status, then what matters most — a decision, a comparison, a dependency map, a table of results. Make one element dominant and keep supporting detail quieter (a g-details for the long tail). Choose the components from the content rather than adding a header, a row of figures and identical cards to every answer. Richness comes from useful detail and working interaction, not extra decoration or invented facts. Use realistic content; label illustrative data and keep every requested dimension available.
 
-CRAFT — build hierarchy from the h1–h4 headings, weight and the muted colour the house style gives. Write short paragraphs; the page keeps them to a readable measure. Use g-badge for a status, g-callout only for what must not be missed, and a g-card only where a group is a unit of its own. Avoid unnecessary all-caps labels, emoji section markers and invented decoration.
+CRAFT — build hierarchy from the h1–h4 headings, weight and the muted colour the house style gives. Write short paragraphs: they run as wide as the blocks around them. Use g-badge for a status, g-callout only for what must not be missed, and a g-card only where a group is a unit of its own. Avoid unnecessary all-caps labels, emoji section markers and invented decoration.
 
 INTERACTION — make the first render useful. Add controls only when they help the reader explore, compare or act, and make every visible control work. Label every g-choice, g-field and g-button in plain language. Essential information must be available without hover, and state must have a text or shape cue as well as colour.
 

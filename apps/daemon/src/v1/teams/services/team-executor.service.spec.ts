@@ -27810,6 +27810,70 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     await drain();
   });
 
+  it('continues a cursor lead with results and two limit resets that came while it was busy, interrupting no turn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { service, claude, cursor, callBroker, runDao, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'cursor',
+      team: CURSOR_LEAD,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    for (const title of ['first', 'second']) {
+      await callBroker.callAgent(run.id, 'a', {
+        title,
+        agent: 'b',
+        message: title,
+        mode: 'async',
+      });
+      await drain();
+    }
+    for (const [index, minutes] of [5, 8].entries()) {
+      const at = new Date(Date.now() + minutes * 60_000);
+      const hours = at.getUTCHours();
+      const callee = turnsOf(claude, 'role-b')[index]!;
+      callee.emit({ type: 'session', sessionId: `sess-${index}` });
+      callee.emit({
+        type: 'error',
+        message: `You've hit your session limit · resets ${((hours + 11) % 12) + 1}:${String(at.getUTCMinutes()).padStart(2, '0')}${hours < 12 ? 'am' : 'pm'} (UTC)`,
+      });
+      callee.finish();
+      await drain();
+    }
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    await drain();
+
+    const turns = () => turnsOf(cursor, 'role-a');
+    for (let index = 0; index < turns().length && index < 8; index += 1) {
+      completeTurn(turns()[index]!, 'ok');
+      await drain();
+    }
+
+    expect(turns().flatMap((turn) => turn.sendUserMessage.mock.calls)).toEqual(
+      [],
+    );
+    const woken = turns()
+      .slice(1)
+      .map((turn) => turn.input.prompt)
+      .join('\n');
+    expect(woken).toContain('b has finished call-1');
+    expect(woken).toMatch(/has reset[\s\S]*b in call-1/);
+    expect(woken).toMatch(/has reset[\s\S]*b in call-2/);
+    expect(woken.indexOf('b has finished call-1')).toBeLessThan(
+      woken.indexOf('has reset'),
+    );
+    expect(
+      systemRows(itemDao, run.id).filter((row) =>
+        JSON.stringify(row.wake ?? []).includes('"call-1"'),
+      ),
+    ).toHaveLength(1);
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
   describe('a /compact the user sends the lead', () => {
     /** The lead's first turn done, with a member of its own still to report. */
     async function ledBy(team: Team, opts: Parameters<typeof setup>[1] = {}) {

@@ -13695,19 +13695,8 @@ export class TeamExecutorService
                   results.busy();
                   return;
                 }
-                const deliveryId = randomUUID();
-                if (
-                  conversationHandle(caller)?.sendUserMessage({
-                    text: prompt,
-                    images: [],
-                    deliveryId,
-                  })
-                ) {
-                  promptDeliveries.set(deliveryId, {
-                    caller,
-                    redeliver: rewake,
-                  });
-                } else {
+                // Never into a turn it would interrupt: two turns in a row.
+                if (!tellConversation(caller, prompt, rewake)) {
                   redeliverWhenEnded(caller, rewake);
                 }
               },

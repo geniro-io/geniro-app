@@ -83,8 +83,9 @@ describe('/v1/speech', () => {
       expect(await progress()).toEqual({ step: 'checking', seconds: 0.75 });
     });
   /**
-   * Tells the child holding a `wait` recording its next step. Its answer comes
-   * after what the step sent, so the service has read that by then.
+   * Tells the child holding a `wait` recording its next step. It answers a
+   * `step-back` after the progress, so the service has read that by then, and a
+   * `release` before the recording, on which the service may stop it.
    */
   const tell = (op: 'step-back' | 'release') =>
     app.get(SpeechProcessService).request({ op } as never, 60_000);
@@ -170,8 +171,7 @@ describe('/v1/speech', () => {
     expect(await busy()).toBe(MODEL_DIR);
     expect(stopped).not.toHaveBeenCalled();
 
-    // The child is stopped on the recording's answer, maybe before it gives this one.
-    await tell('release').catch(() => undefined);
+    await tell('release');
     const answer = (await first).json<{ text: string }>();
     expect(JSON.parse(answer.text)).toMatchObject({ modelDir: MODEL_DIR });
     expect(await busy()).toBeNull();
@@ -193,18 +193,19 @@ describe('/v1/speech', () => {
     expect(await progress()).toBeNull();
   });
 
+  const partial = (word: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/speech/partials',
+      payload: {
+        pcm: ONE_SECOND.toString('base64'),
+        language: 'auto',
+        words: [word],
+      },
+    });
+
   it('hears a recording that goes on, and lets the finished one take its place', async () => {
     await ready();
-    const partial = (word: string) =>
-      app.inject({
-        method: 'POST',
-        url: '/v1/speech/partials',
-        payload: {
-          pcm: ONE_SECOND.toString('base64'),
-          language: 'auto',
-          words: [word],
-        },
-      });
     expect((await partial('one')).json()).toEqual({
       settled: 'one',
       settledSamples: 8,
@@ -222,6 +223,33 @@ describe('/v1/speech', () => {
     });
     expect((await transcribe(['last'])).statusCode).toBe(200);
     expect((await slow).json()).toMatchObject({ code: 'SPEECH_CANCELLED' });
+  });
+
+  it('hears a finished recording with the new model when the old child leaves a cancel unanswered', async () => {
+    await ready();
+    const asked = vi.spyOn(app.get(SpeechProcessService), 'request');
+    const deaf = partial('deaf');
+    await vi.waitFor(() => {
+      expect(asked).toHaveBeenCalled();
+    });
+    await configure({ enabled: true, modelDir: '/models/new' });
+
+    const last = transcribe(['wait']);
+    const cancelled = await vi.waitFor(() => {
+      const at = asked.mock.calls.findIndex(([{ op }]) => op === 'cancel');
+      expect(at).toBeGreaterThan(-1);
+      return at;
+    });
+    await expect(asked.mock.results[cancelled]!.value).rejects.toThrow(
+      'exited with code 0',
+    );
+    expect(app.get(SpeechProcessService).alive).toBe(true);
+    await held();
+    await tell('release');
+
+    const answer = (await last).json<{ text: string }>();
+    expect(JSON.parse(answer.text)).toMatchObject({ modelDir: '/models/new' });
+    expect((await deaf).json()).toMatchObject({ code: 'SPEECH_CANCELLED' });
   });
 
   it('runs one recording at a time; a client that goes away frees the next at once', async () => {

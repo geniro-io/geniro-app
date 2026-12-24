@@ -145,6 +145,29 @@ describe('NewConfigProfileDialog', () => {
     ).toBe(false);
   });
 
+  it('holds its close while the configuration is being created', async () => {
+    await render(
+      async () => ({
+        path: '/home/.claude.json',
+        servers: {},
+        unavailableReason: null,
+      }),
+      () => new Promise<void>(() => {}),
+    );
+    type(
+      document.querySelector<HTMLInputElement>('#new-config-profile-name')!,
+      'Client',
+    );
+
+    await click(button('Create and sign in'));
+
+    expect(
+      document
+        .querySelector('[role="dialog"] button[aria-label="Close"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
   it('keeps the dialog open with the reason when creating fails', async () => {
     await render(
       () =>

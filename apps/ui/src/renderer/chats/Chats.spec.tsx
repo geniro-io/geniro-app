@@ -31393,3 +31393,40 @@ describe('Chats — the Needs your decision strip', () => {
     ).toBeNull();
   });
 });
+
+describe('Chats — a Command center card’s thread', () => {
+  const HELD: ChatRun = {
+    ...run1,
+    id: 'h1',
+    title: 'Fix the login redirect',
+    status: 'completed',
+  };
+  const T1 = '2026-10-06T10:00:00.000Z';
+  const card = (run: ChatRun = HELD): HostedThread => ({
+    open: async () => run,
+    queueScope: 'command-center-thread:h1',
+    hideHeader: true,
+    compact: true,
+    emptyText: 'Nothing has been said in this thread yet.',
+    composerLabel: 'Message this thread',
+    composerPlaceholder: 'Write to this thread…',
+  });
+  it('reports the look at a finished thread read in the card', async () => {
+    const { client } = makeClient();
+    await mount(client, undefined, {
+      hosted: card({ ...HELD, attentionAt: T1, seenAt: null }),
+    });
+
+    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'h1' });
+  });
+
+  it('reports no look from a card nobody can see', async () => {
+    const { client } = makeClient();
+    await mount(client, undefined, {
+      hosted: card({ ...HELD, attentionAt: T1, seenAt: null }),
+      active: false,
+    });
+
+    expect(api.markRunSeen).not.toHaveBeenCalled();
+  });
+});

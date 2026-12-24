@@ -12484,7 +12484,8 @@ export function Chats({
   //
   const windowWatched = useWindowWatched();
   const unseen = useUnseenRuns({
-    runs: notifiedRuns,
+    // A hosted conversation announces nothing, yet a look at it is a look.
+    runs: isHosted ? runs : notifiedRuns,
     activeRunId,
     watching: active && windowWatched && showsRequestedThread,
     markSeen: markRunSeen,

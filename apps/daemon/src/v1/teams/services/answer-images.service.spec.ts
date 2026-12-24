@@ -10,6 +10,7 @@ import {
 } from '../../agents/chat.types';
 import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
@@ -59,6 +60,23 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     id: 'stored.png',
     mediaType,
   }));
+  const undelivered = new Map<string, string | null>();
+  const outboxOf = () =>
+    new AnswerOutbox(
+      fakeEntityManager(),
+      {
+        setUndeliveredAnswers: async (id: string, value: string | null) => {
+          undelivered.set(id, value);
+        },
+        listRunsWithUndeliveredAnswers: async () =>
+          [...undelivered]
+            .filter(([, value]) => value !== null)
+            .map(([id, undeliveredAnswers]) => ({ id, undeliveredAnswers })),
+      } as unknown as RunDao,
+      { notSent } as unknown as RunNoticeWriter,
+      { save } as unknown as AttachmentStoreService,
+    );
+  const outbox = outboxOf();
   const service = new AnswerImagesService(
     fakeEntityManager(),
     {
@@ -70,6 +88,7 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     bus,
     { notSent } as unknown as RunNoticeWriter,
     { save } as unknown as AttachmentStoreService,
+    outbox,
   );
   const ask = (requestId = 'q-1', runId = 'run-1') => {
     let handOver = (): void => undefined;
@@ -104,6 +123,8 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     sendTeam,
     notSent,
     save,
+    outbox,
+    relaunch: () => outboxOf().reportLeftOver(),
     answer: (text = 'CSV', images = IMAGES) =>
       service.answer('run-1', 'q-1', text, images, 'remote'),
   };
@@ -261,6 +282,46 @@ describe('AnswerImagesService', () => {
       expect(h.notSent).toHaveBeenCalledTimes(1);
     },
   );
+
+  describe('while the agent has not had the answer either', () => {
+    const NOTED = 'Amber\n(1 image attached — see the next message)';
+    const ONE = ['run-1', STORED, undefined, 'Amber\n(1 image attached)'];
+
+    async function waiting() {
+      const h = harness();
+      const card = h.ask();
+      h.answer(NOTED);
+      await h.outbox.accept('run-1', 'q-1', NOTED);
+      await drain();
+      return { ...h, card };
+    }
+
+    it('shows both as one message not sent after a Stop', async () => {
+      const h = await waiting();
+
+      h.settle('cancelled');
+      await h.outbox.notSent('run-1', ['q-1']);
+      h.card.handOver();
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(h.notSent.mock.calls).toEqual([ONE]);
+      expect(h.sendChat).not.toHaveBeenCalled();
+    });
+
+    it('shows both as one message not sent at the next launch after a quit', async () => {
+      const h = await waiting();
+
+      const quit = h.service.beforeApplicationShutdown();
+      await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS);
+      await quit;
+      expect(h.notSent).not.toHaveBeenCalled();
+
+      await h.relaunch();
+      await h.relaunch();
+      expect(h.notSent.mock.calls).toEqual([ONE]);
+      expect(h.sendChat).not.toHaveBeenCalled();
+    });
+  });
 
   it('leaves pictures the thread refuses in it too, with the reason', async () => {
     const h = harness();

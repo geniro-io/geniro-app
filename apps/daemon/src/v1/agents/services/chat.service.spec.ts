@@ -1802,6 +1802,7 @@ function setup(
         NO_CALL_INDEX,
         seqs,
       ),
+      attachments,
     ),
   );
   // Nest calls this for us in production; a hand-built service gets it here so

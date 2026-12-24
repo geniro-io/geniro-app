@@ -1,6 +1,11 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import {
+  type AttachmentWire,
+  AttachmentWireSchema,
+  type SendMessageImage,
+} from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import {
   asArray,
@@ -8,32 +13,47 @@ import {
   asString,
   parseJsonColumn,
 } from '../utils/json-util';
+import { AttachmentStoreService } from './attachment-store.service';
 import { ProfileIdentityService } from './profile-identity.service';
 import { RunNoticeWriter } from './run-notice.writer';
+
+interface WaitingAnswer {
+  /** The words for the agent. */
+  text: string;
+  /** Its pictures, once stored for the next launch. */
+  images: AttachmentWire[];
+}
+
+/** TWIN: `imagesAttachedNote` in `apps/ui/src/renderer/chats/approval-card.tsx`. */
+const PICTURES_NOTE = /( images? attached) — see the next message\)/g;
 
 /**
  * The user's answers to question and plan cards that no agent has been handed
  * yet. The card already reads as answered, so each one either reaches the
- * agent (`handedOver`) or is shown in the thread as not sent, with Resend.
+ * agent (`handedOver`) or is shown in the thread as not sent, with Resend, its
+ * pictures in the same message.
  * Kept on the run (`Run.undeliveredAnswers`), so one still waiting when the
  * daemon stops is shown so at the next launch.
  */
 @Injectable()
 export class AnswerOutbox {
   private readonly logger = new Logger(AnswerOutbox.name);
-  /** Each run's waiting answers: the card's id and the words for the agent. */
-  private readonly waiting = new Map<string, Map<string, string>>();
+  /** Each run's waiting answers, by card id. */
+  private readonly waiting = new Map<string, Map<string, WaitingAnswer>>();
+  /** Pictures of answers whose words no agent has yet, by run and card; in memory only. */
+  private readonly pictures = new Map<string, SendMessageImage[]>();
 
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly notices: RunNoticeWriter,
+    private readonly attachments: AttachmentStoreService,
     @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   async accept(runId: string, cardId: string, text: string): Promise<void> {
-    const answers = this.waiting.get(runId) ?? new Map<string, string>();
-    answers.set(cardId, text);
+    const answers = this.waiting.get(runId) ?? new Map<string, WaitingAnswer>();
+    answers.set(cardId, { text, images: [] });
     this.waiting.set(runId, answers);
     await this.save(runId);
   }
@@ -44,17 +64,48 @@ export class AnswerOutbox {
     }
   }
 
+  /** Hold an answer's pictures until its words are with the agent, or shown as not sent. */
+  holdPictures(
+    runId: string,
+    cardId: string,
+    images: SendMessageImage[],
+  ): void {
+    this.pictures.set(pictureKey(runId, cardId), images);
+  }
+
+  /** The pictures still to be sent; null once they are shown with their answer. */
+  takePictures(runId: string, cardId: string): SendMessageImage[] | null {
+    const key = pictureKey(runId, cardId);
+    const images = this.pictures.get(key) ?? null;
+    this.pictures.delete(key);
+    return images;
+  }
+
+  /** Quitting: store the pictures with an answer still waiting; false when none is. */
+  async keepPictures(runId: string, cardId: string): Promise<boolean> {
+    const answer = this.waiting.get(runId)?.get(cardId);
+    if (answer === undefined) {
+      return false;
+    }
+    answer.images = this.storedPictures(runId, cardId);
+    await this.save(runId);
+    return true;
+  }
+
   /** Give up on these answers: each is shown as the user's message, marked not sent. */
   async notSent(
     runId: string,
     cardIds: readonly string[],
     reason?: string,
   ): Promise<void> {
-    const texts = this.take(runId, cardIds);
-    for (const text of texts) {
-      await this.notices.notSent(runId, [], reason, text);
+    const given = this.take(runId, cardIds).map(({ cardId, answer }) => ({
+      text: answer.text,
+      images: [...answer.images, ...this.storedPictures(runId, cardId)],
+    }));
+    for (const answer of given) {
+      await this.show(runId, answer, reason);
     }
-    if (texts.length > 0) {
+    if (given.length > 0) {
       await this.save(runId);
     }
   }
@@ -67,8 +118,8 @@ export class AnswerOutbox {
       );
       const runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
       for (const run of runs) {
-        for (const text of answerTexts(run.undeliveredAnswers)) {
-          await this.notices.notSent(run.id, [], undefined, text);
+        for (const answer of answersIn(run.undeliveredAnswers)) {
+          await this.show(run.id, answer);
         }
         await this.runDao.setUndeliveredAnswers(run.id, null, this.em.fork());
       }
@@ -79,14 +130,36 @@ export class AnswerOutbox {
     }
   }
 
-  private take(runId: string, cardIds: readonly string[]): string[] {
+  private show(
+    runId: string,
+    { text, images }: WaitingAnswer,
+    reason?: string,
+  ): Promise<void> {
+    return this.notices.notSent(
+      runId,
+      images,
+      reason,
+      images.length === 0 ? text : text.replace(PICTURES_NOTE, '$1)'),
+    );
+  }
+
+  private storedPictures(runId: string, cardId: string): AttachmentWire[] {
+    return (this.takePictures(runId, cardId) ?? []).map((image) =>
+      this.attachments.save(runId, image.mediaType, image.data),
+    );
+  }
+
+  private take(
+    runId: string,
+    cardIds: readonly string[],
+  ): { cardId: string; answer: WaitingAnswer }[] {
     const answers = this.waiting.get(runId);
-    const taken: string[] = [];
+    const taken: { cardId: string; answer: WaitingAnswer }[] = [];
     for (const cardId of cardIds) {
-      const text = answers?.get(cardId);
-      if (text !== undefined) {
+      const answer = answers?.get(cardId);
+      if (answer !== undefined) {
         answers?.delete(cardId);
-        taken.push(text);
+        taken.push({ cardId, answer });
       }
     }
     if (answers?.size === 0) {
@@ -97,7 +170,11 @@ export class AnswerOutbox {
 
   private async save(runId: string): Promise<void> {
     const answers = [...(this.waiting.get(runId) ?? [])].map(
-      ([cardId, text]) => ({ cardId, text }),
+      ([cardId, { text, images }]) => ({
+        cardId,
+        text,
+        ...(images.length > 0 ? { images } : {}),
+      }),
     );
     try {
       await this.runDao.setUndeliveredAnswers(
@@ -113,9 +190,18 @@ export class AnswerOutbox {
   }
 }
 
-function answerTexts(column: string | null): string[] {
+function pictureKey(runId: string, cardId: string): string {
+  return `${runId}::${cardId}`;
+}
+
+function answersIn(column: string | null): WaitingAnswer[] {
   return asArray(parseJsonColumn(column)).flatMap((entry) => {
-    const text = asString(asRecord(entry)?.['text']);
-    return text === null ? [] : [text];
+    const fields = asRecord(entry);
+    const text = asString(fields?.['text']);
+    if (text === null) {
+      return [];
+    }
+    const images = AttachmentWireSchema.array().safeParse(fields?.['images']);
+    return [{ text, images: images.success ? images.data : [] }];
   });
 }

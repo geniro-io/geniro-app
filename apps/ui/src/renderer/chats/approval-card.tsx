@@ -607,6 +607,9 @@ function OptionPreviews({
  *
  * Shared by every path that sends an answer with pictures, so none can
  * describe the delivery differently from the others.
+ *
+ * TWIN: the daemon rewords it (`PICTURES_NOTE`, `answer-outbox.service.ts`) when
+ * the answer and its pictures become one message.
  */
 export function imagesAttachedNote(count: number): string {
   return count === 0

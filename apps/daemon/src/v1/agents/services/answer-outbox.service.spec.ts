@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDao } from '../dao/run.dao';
 import { AnswerOutbox } from './answer-outbox.service';
+import type { AttachmentStoreService } from './attachment-store.service';
 import type { ProfileIdentityService } from './profile-identity.service';
 import type { RunNoticeWriter } from './run-notice.writer';
 
@@ -17,6 +18,12 @@ describe('AnswerOutbox', () => {
   let runDao: RunDao;
   const notSent = vi.fn(async () => undefined);
   const notices = { notSent } as unknown as RunNoticeWriter;
+  const attachments = {
+    save: (_runId: string, mediaType: string, data: string) => ({
+      id: `${data}.png`,
+      mediaType,
+    }),
+  } as unknown as AttachmentStoreService;
 
   beforeEach(() => {
     notSent.mockClear();
@@ -33,7 +40,13 @@ describe('AnswerOutbox', () => {
   });
 
   const outbox = (profiles?: Pick<ProfileIdentityService, 'ownedOf'>) =>
-    new AnswerOutbox(em, runDao, notices, profiles as ProfileIdentityService);
+    new AnswerOutbox(
+      em,
+      runDao,
+      notices,
+      attachments,
+      profiles as ProfileIdentityService,
+    );
 
   it('keeps an accepted answer until it is handed over, and shows nothing for it', async () => {
     const answers = outbox();
@@ -60,6 +73,43 @@ describe('AnswerOutbox', () => {
       ['run-1', [], 'the folder is gone', 'Amber'],
     ]);
     expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
+  });
+
+  it('shows an answer with its own pictures, and hands them out no more', async () => {
+    const answers = outbox();
+    answers.holdPictures('run-1', 'card-1', [
+      { mediaType: 'image/png', data: 'dock' },
+    ]);
+    await answers.accept(
+      'run-1',
+      'card-1',
+      'What broke?: the dock\n(1 image attached — see the next message)\nSince?: today',
+    );
+    await answers.accept('run-1', 'card-2', 'Indigo');
+
+    await answers.notSent('run-1', ['card-1', 'card-2']);
+
+    expect(notSent.mock.calls).toEqual([
+      [
+        'run-1',
+        [{ id: 'dock.png', mediaType: 'image/png' }],
+        undefined,
+        'What broke?: the dock\n(1 image attached)\nSince?: today',
+      ],
+      ['run-1', [], undefined, 'Indigo'],
+    ]);
+    expect(answers.takePictures('run-1', 'card-1')).toBeNull();
+  });
+
+  it('leaves the pictures of an answer the agent has to be sent', async () => {
+    const answers = outbox();
+    const images = [{ mediaType: 'image/png' as const, data: 'dock' }];
+    answers.holdPictures('run-1', 'card-1', images);
+    await answers.accept('run-1', 'card-1', 'Amber');
+    await answers.handedOver('run-1', ['card-1']);
+
+    expect(await answers.keepPictures('run-1', 'card-1')).toBe(false);
+    expect(answers.takePictures('run-1', 'card-1')).toEqual(images);
   });
 
   it('shows at the next launch what the last one left, once, and only in this profile’s runs', async () => {

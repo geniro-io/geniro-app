@@ -131,6 +131,33 @@ describe('ScheduleSettleService (in-memory sqlite)', () => {
     expect(await streakOf()).toBe(0);
   });
 
+  it('settles at boot the fire of a run a stop cut off, and leaves one the daemon continues', async () => {
+    const cutOff = await startedRun();
+    await db.seedItem(cutOff.runId, 1, 'error', {
+      message: 'interrupted',
+      interrupted: true,
+      interruptCause: 'quit',
+    });
+    const fire = await db.seedFire(scheduleId, {
+      state: 'started',
+      runId: 'continued',
+    });
+    await db.seedRun('continued', {
+      status: 'running',
+      scheduleId,
+      scheduleFireId: fire.id,
+    });
+
+    await h.settle.settleEndedFires();
+
+    expect(await stateOf(cutOff.fireId)).toMatchObject({
+      state: 'failed',
+      reason: 'cut off when Geniro stopped',
+    });
+    expect(await stateOf(fire.id)).toMatchObject({ state: 'started' });
+    expect(await streakOf()).toBe(0);
+  });
+
   it('counts a failure that only looks like the usage limit in an older error', async () => {
     const { runId } = await startedRun();
     await db.seedItem(runId, 1, 'error', {

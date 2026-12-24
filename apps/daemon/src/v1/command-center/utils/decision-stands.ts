@@ -1,3 +1,4 @@
+import type { UserFlag } from '../../agents/chat.types';
 import type { CommandCenterCard } from '../command-center.types';
 import { finishStands } from './board-column';
 import { lastAskedAt } from './finish-key';
@@ -6,6 +7,21 @@ import { lastAskedAt } from './finish-key';
 export interface FinishDismissal {
   finishKey: string | null;
   dismissedAt: Date;
+}
+
+/**
+ * Whether a thread's own record asks the user for anything: a standing flag,
+ * or a recorded outcome that names what is needed. Without it no reading of
+ * its transcript makes a decision stand.
+ */
+export function asksForDecision(asked: {
+  flag: Pick<UserFlag, 'message'> | null | undefined;
+  outcome: { needsYou?: string | null } | null | undefined;
+}): boolean {
+  return (
+    (asked.flag?.message.trim() ?? '') !== '' ||
+    (asked.outcome?.needsYou?.trim() ?? '') !== ''
+  );
 }
 
 /**
@@ -26,6 +42,7 @@ export function decisionStands(
   dismissal: FinishDismissal | null,
 ): boolean {
   if (
+    !asksForDecision(card.run) ||
     card.run.status === 'failed' ||
     !finishStands(card.run, card.column) ||
     card.finishKey === null
@@ -38,8 +55,7 @@ export function decisionStands(
   if ((card.run.flag?.message.trim() ?? '') !== '') {
     return true;
   }
-  const outdated = card.outcomeOutdated || card.reply !== null;
-  return !outdated && (card.run.outcome?.needsYou?.trim() ?? '') !== '';
+  return !card.outcomeOutdated && card.reply === null;
 }
 
 function finishDismissed(

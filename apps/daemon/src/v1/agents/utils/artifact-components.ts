@@ -79,10 +79,10 @@ const tint = (colour: string): string =>
  * breaks on the root still yields the fallback.
  *
  * Geniro owns the side gutter here — 16px below 640px of page width, 24px from
- * it — and a text measure of about 68ch. Each component lays itself out by the
- * width of the box around it (container queries against the page, a section, a
- * card, a tab, a board column or an option), so a card in a narrow column reads
- * like a phone.
+ * it — and the one column, at most 1040px, that text fills as the boxes do. Each
+ * component lays itself out by the width of the box around it (container queries
+ * against the page, a section, a card, a tab, a board column or an option), so a
+ * card in a narrow column reads like a phone.
  */
 export const ARTIFACT_COMPONENT_STYLE = `
 :where(body) { container: g-page / inline-size; max-width: 1040px; padding: 16px; overflow-wrap: break-word; }
@@ -90,7 +90,6 @@ export const ARTIFACT_COMPONENT_STYLE = `
 :where(body) > :where(*) { margin-block: 0; }
 :where(body) > :where(* + *) { margin-top: 20px; }
 :where(body) > :where(* + g-section) { margin-top: 32px; }
-:where(body, g-section, g-tab, g-card, [data-g="body"]) > :where(p, ul, ol, blockquote) { max-width: 68ch; }
 :where(g-header) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; padding-bottom: 14px; border-bottom: 1px solid ${border}; font-size: 13px; color: ${muted}; overflow-wrap: anywhere; }
 :where(g-header) > :where(h1, h2, p) { flex: 1 0 100%; min-width: 0; margin: 0; }
 :where(g-header) > :where(h1, h2) { color: ${fg}; text-wrap: balance; overflow-wrap: break-word; }

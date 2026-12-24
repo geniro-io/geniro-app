@@ -56,7 +56,7 @@ paths:
 ## The autopilot
 
 - A card's run holds a slot while it is live, and after its turn ended while a card of it waits on the user, work it left still runs, or its thread waits on the user's decision (`decisionStands`, twin of the renderer's `boardAttentionOf`). A card in `in_review`, `done` or `failed` holds none.
-- The queue is read on every tick, so read each run through `RunDao.queueFactsOf`, never a whole run row.
+- The queue is read on every tick, so read each run through `RunDao.queueFactsOf`, never a whole run row, and a board card only of a thread whose own row asks the user for something (`CommandCenterSlotHolds`): a card per finished thread took 12 s after a start on a 10 GB history.
 - `refuseUnattended`: a chat not in `auto` may not put a card in an armed intake, change any card on an armed board (except the working run moving its own out of intake), set `approval: 'auto'`, or change a card's run configuration. The armed-intake rule is one util (`tasks/utils/armed-intake.ts`).
 - A working run, in any approval mode, may move its own card to every column except a waiting one its project's armed autopilot starts from (`restartsFinishedCard`), where it would re-run itself. A paused autopilot (failure breaker, usage limit) still counts as armed.
 - A cancelled card is marked `Task.stoppedAt` and never auto-restarted; only a Run press clears it. A worktree that could not be prepared is held for a while BEFORE the cap, then retried. Every `blocked` entry carries a `kind` (where the answer lies).

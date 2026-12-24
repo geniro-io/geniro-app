@@ -702,6 +702,7 @@ describe('while the recording goes on', () => {
       await settle();
     }
     expect(deps.hear).toHaveBeenCalledTimes(4);
+    expect(dictation.state.get().active?.textAtEnd).toBeUndefined();
   });
 
   it.each([

@@ -142,7 +142,11 @@ const NO_HANDLERS: MessageQueueHandlers = {
   onFailed: () => {},
 };
 
-const EMPTY_RESTORE: RestoredQueueState = { queues: {}, paused: new Set() };
+const EMPTY_RESTORE: RestoredQueueState = {
+  queues: {},
+  paused: new Set(),
+  interrupted: new Map(),
+};
 
 export interface SteerOutcome {
   state: 'sending' | 'held';
@@ -214,7 +218,7 @@ export function useMessageQueue({
    * `drain` reads it from callers that hold a stale closure.
    */
   const [pausedQueues, setPausedQueues] = useState<ReadonlySet<string>>(
-    () => restored.paused,
+    () => new Set([...restored.paused, ...restored.interrupted.keys()]),
   );
   const pausedRef = useRef<ReadonlySet<string>>(pausedQueues);
   useEffect(() => {

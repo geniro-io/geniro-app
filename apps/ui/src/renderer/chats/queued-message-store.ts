@@ -19,14 +19,15 @@ export interface QueuedMessage {
 /** What a reload hands back: the queues, and which of them must not drain. */
 export interface RestoredQueueState {
   queues: Record<string, QueuedMessage[]>;
-  /**
-   * Runs whose queue comes back PAUSED — the ones the user paused, and any
-   * whose head was mid-send when the page went away. That message may or may
-   * not have reached the daemon (the reply is what was lost), so re-sending it
-   * unasked risks the agent being told twice; held, the user can see it in the
-   * strip beside the transcript that says whether it landed, and release it.
-   */
+  /** The queues the user paused. */
   paused: ReadonlySet<string>;
+  /**
+   * The message of each queue that was mid-send, or had failed, when the page
+   * went away, by queue key. It may or may not have reached the daemon (the
+   * reply is what was lost), so re-sending it unasked risks the agent being told
+   * twice; its queue is held until the user releases it.
+   */
+  interrupted: ReadonlyMap<string, string>;
 }
 
 /** Everything a write needs to say about the composer's queues. */
@@ -70,7 +71,11 @@ function storageKeyOf(scope: string | null): string {
 export function readStoredQueueState(
   scope: string | null = null,
 ): RestoredQueueState {
-  const empty: RestoredQueueState = { queues: {}, paused: new Set() };
+  const empty: RestoredQueueState = {
+    queues: {},
+    paused: new Set(),
+    interrupted: new Map(),
+  };
   let raw: string | null;
   try {
     raw = localStorage.getItem(storageKeyOf(scope));
@@ -114,14 +119,15 @@ export function readStoredQueueState(
       }
     }
   }
+  const interrupted = new Map<string, string>();
   if (typeof stored.sending === 'object' && stored.sending !== null) {
     for (const [runId, id] of Object.entries(stored.sending)) {
       if (queues[runId]?.some((message) => message.id === id)) {
-        paused.add(runId);
+        interrupted.set(runId, id as string);
       }
     }
   }
-  return { queues, paused };
+  return { queues, paused, interrupted };
 }
 
 /**

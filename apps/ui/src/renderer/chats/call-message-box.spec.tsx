@@ -149,6 +149,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  localStorage.clear();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -336,16 +337,12 @@ describe('messaging a call’s callee directly', () => {
       blockId: 'block-1',
     };
 
-    act(() => queues.enqueue(call, 'again', [], 'd-1'));
+    act(() => queues.enqueue(call, 'again', [], ['d-1']));
     await act(() => queues.drain(call));
 
-    expect(send).toHaveBeenCalledWith(
-      call,
-      'again',
-      [],
-      expect.any(String),
+    expect(send).toHaveBeenCalledWith(call, 'again', [], expect.any(String), [
       'd-1',
-    );
+    ]);
   });
 
   it('queues a second message behind one still being delivered, and sends it after', async () => {
@@ -833,5 +830,164 @@ describe('Stop call on a working call', () => {
       await Promise.resolve();
     });
     expect(settleStall).toHaveBeenCalledWith(TARGET, 'stop');
+  });
+});
+
+/** The page going away and coming back: the screen is unmounted, its storage stays. */
+function reload(element: React.JSX.Element): void {
+  act(() => root.unmount());
+  root = createRoot(container);
+  render(element);
+  openBox();
+}
+
+const queuedRows = (): string[] =>
+  [...container.querySelectorAll('[data-slot="queued-message"]')].map(
+    (row) => row.textContent ?? '',
+  );
+
+describe('a message to a callee over a reload', () => {
+  it('keeps one whose send failed, offers Retry under the same id, and does not send it by itself', async () => {
+    const block = blockOf();
+    const first = vi.fn<CallMessageSend>(() =>
+      Promise.reject(new FetchError(new TypeError('Failed to fetch'), 'lost')),
+    );
+    render(<Harness block={block} send={first} />);
+    openBox();
+    await pressEnter(type('QA-CALL-RETRY'));
+    await flush();
+    expect(queuedRows()).toHaveLength(1);
+
+    const second = vi.fn<CallMessageSend>(() => Promise.resolve());
+    reload(<Harness block={block} send={second} />);
+    await flush();
+
+    expect(queuedRows().join()).toContain('QA-CALL-RETRY');
+    expect(second).not.toHaveBeenCalled();
+    await act(async () => retryButton().click());
+    await flush();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(second.mock.calls[0]![3]).toBe(first.mock.calls[0]![3]);
+    expect(queuedRows()).toHaveLength(0);
+
+    reload(<Harness block={block} send={second} />);
+    expect(queuedRows()).toHaveLength(0);
+  });
+
+  it('keeps one still on its way, without sending it again by itself', async () => {
+    const block = blockOf();
+    render(
+      <Harness
+        block={block}
+        send={vi.fn<CallMessageSend>(() => new Promise<void>(() => {}))}
+      />,
+    );
+    openBox();
+    await pressEnter(type('on its way'));
+    await flush();
+
+    const second = vi.fn<CallMessageSend>(() => Promise.resolve());
+    reload(<Harness block={block} send={second} />);
+    await flush();
+
+    expect(queuedRows().join()).toContain('on its way');
+    expect(retryButton()).not.toBeNull();
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('sends only the released one of a paused queue whose send was interrupted', async () => {
+    const block = blockOf();
+    render(
+      <Harness
+        block={block}
+        send={vi.fn<CallMessageSend>(() => new Promise<void>(() => {}))}
+      />,
+    );
+    openBox();
+    await pressEnter(type('first'));
+    await pressEnter(type('second'));
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="queue-pause"]')!
+        .click(),
+    );
+    await flush();
+
+    const second = vi.fn<CallMessageSend>(() => Promise.resolve());
+    reload(<Harness block={block} send={second} />);
+    await act(async () => retryButton().click());
+    await flush();
+
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(second.mock.calls[0]![1]).toBe('first');
+    expect(queuedRows()).toHaveLength(1);
+    expect(queuedRows()[0]).toContain('second');
+  });
+
+  it('keeps one whose call ended while the page was away, without sending it', async () => {
+    const block = blockOf();
+    render(
+      <Harness
+        block={block}
+        send={vi.fn<CallMessageSend>(() => new Promise<void>(() => {}))}
+      />,
+    );
+    openBox();
+    await pressEnter(type('before it ended'));
+    await flush();
+
+    const second = vi.fn<CallMessageSend>(() => Promise.resolve());
+    reload(<Harness block={{ ...block, status: 'completed' }} send={second} />);
+    await flush();
+
+    expect(queuedRows().join()).toContain('before it ended');
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('drops the queue of a thread that was deleted', async () => {
+    let queues!: ReturnType<typeof useCallMessageQueues>;
+    const Probe = (): null => {
+      queues = useCallMessageQueues(() => new Promise<void>(() => {}));
+      return null;
+    };
+    render(<Probe />);
+    const call = {
+      runId: 'run-1',
+      memberId: 'poet',
+      callId: 'call-1',
+      blockId: 'block-1',
+    };
+    act(() => queues.enqueue(call, 'gone with its thread', []));
+    act(() => queues.forgetRun('run-1'));
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(<Probe />);
+
+    expect(queues.queueOf(call).messages).toEqual([]);
+  });
+
+  it('keeps the messages waiting behind it, in order', async () => {
+    const block = blockOf();
+    render(
+      <Harness
+        block={block}
+        send={vi.fn<CallMessageSend>(() => new Promise<void>(() => {}))}
+      />,
+    );
+    openBox();
+    await pressEnter(type('first'));
+    await pressEnter(type('second'));
+    await flush();
+
+    reload(
+      <Harness
+        block={block}
+        send={vi.fn<CallMessageSend>(() => Promise.resolve())}
+      />,
+    );
+
+    expect(queuedRows()).toHaveLength(2);
+    expect(queuedRows()[0]).toContain('first');
+    expect(queuedRows()[1]).toContain('second');
   });
 });

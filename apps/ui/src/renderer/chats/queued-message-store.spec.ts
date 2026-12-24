@@ -79,7 +79,9 @@ describe('queued-message-store', () => {
       sending: { 'run-1': 'q1' },
     });
 
-    expect([...readStoredQueueState().paused]).toEqual(['run-1']);
+    const restored = readStoredQueueState();
+    expect([...restored.interrupted]).toEqual([['run-1', 'q1']]);
+    expect([...restored.paused]).toEqual([]);
   });
 
   it('keeps the WORDS when the images overrun the quota', () => {

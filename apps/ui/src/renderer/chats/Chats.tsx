@@ -2174,6 +2174,34 @@ export function Chats({
     pinned: hosted === null ? null : { open: hosted.open },
   });
 
+  const sendCallMessage = useLatestCallback(
+    async (
+      target: CallTarget,
+      text: string,
+      images: SendMessageDtoImagesInner[],
+      clientMessageId: string,
+      resends?: string[],
+    ): Promise<void> => {
+      const userItem = await teamApi.sendTeamCallMessage({
+        runId: target.runId,
+        memberId: target.memberId,
+        callId: target.callId,
+        sendMessageDto: {
+          text,
+          clientMessageId,
+          ...(images.length > 0 ? { images } : {}),
+          ...(resends === undefined ? {} : { resends }),
+        },
+      });
+      addItem(userItem, true);
+    },
+    [teamApi, addItem],
+  );
+  const callQueues = useCallMessageQueues(
+    sendCallMessage,
+    hosted?.queueScope ?? null,
+  );
+
   // A message still on its way has started nothing: until the daemon confirms
   // it, or says itself that the run works, the thread reads as it stood.
   const streaming =
@@ -5805,6 +5833,7 @@ export function Chats({
       // the daemon's own per-run maps follow, announced there on the bus.
       forgetContextReading(deleting.id);
       forgetThread(deleting.id);
+      callQueues.forgetRun(deleting.id);
       forgetReadMark(deleting.id);
       setDeleting(null);
       // The open transcript belongs to a run that no longer exists: leave its
@@ -5823,6 +5852,7 @@ export function Chats({
     dropRun,
     closeOpenThread,
     forgetContextReading,
+    callQueues,
   ]);
 
   /**
@@ -5846,6 +5876,7 @@ export function Chats({
     (runId: string): void => {
       forgetContextReading(runId);
       forgetThread(runId);
+      callQueues.forgetRun(runId);
       forgetReadMark(runId);
       dropRun(runId, closeOpenThread);
       // A deleted thread's analysis went with it (the daemon's cascade), so
@@ -5856,7 +5887,7 @@ export function Chats({
           : open,
       );
     },
-    [dropRun, closeOpenThread, forgetContextReading],
+    [dropRun, closeOpenThread, forgetContextReading, callQueues],
   );
   useEffect(
     () => client.onRunDeleted(forgetDeletedRun),
@@ -7579,30 +7610,6 @@ export function Chats({
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
       ? activeRun.id
       : null;
-  const sendCallMessage = useLatestCallback(
-    async (
-      target: CallTarget,
-      text: string,
-      images: SendMessageDtoImagesInner[],
-      clientMessageId: string,
-      resends?: string,
-    ): Promise<void> => {
-      const userItem = await teamApi.sendTeamCallMessage({
-        runId: target.runId,
-        memberId: target.memberId,
-        callId: target.callId,
-        sendMessageDto: {
-          text,
-          clientMessageId,
-          ...(images.length > 0 ? { images } : {}),
-          ...(resends === undefined ? {} : { resends: [resends] }),
-        },
-      });
-      addItem(userItem, true);
-    },
-    [teamApi, addItem],
-  );
-  const callQueues = useCallMessageQueues(sendCallMessage);
   const settleStalledCall = useLatestCallback(
     async (call: StalledCallTarget, choice: 'resume' | 'stop') => {
       await (choice === 'resume'
@@ -7664,7 +7671,12 @@ export function Chats({
           }
           const deliveryId = userDeliveryId(item) ?? undefined;
           if (call !== 'run') {
-            callQueues.enqueue(call, text, images, deliveryId);
+            callQueues.enqueue(
+              call,
+              text,
+              images,
+              deliveryId === undefined ? undefined : [deliveryId],
+            );
             void callQueues.drain(call);
             return;
           }

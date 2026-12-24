@@ -33,10 +33,10 @@ import { sendFailureOf } from './send-failure';
 import {
   dismissUnsentReply,
   failUnsentReply,
+  forgetUnsentReply,
   keepUnsentPictures,
   onUnsentReplies,
   pressUnsentReply,
-  settleUnsentReply,
   unsentReasons,
   unsentReplyOf,
 } from './unsent-replies';
@@ -396,7 +396,7 @@ export function ThreadReplyComposer({
         clientMessageId,
         ...(images.length === 0 ? {} : { images }),
       });
-      settleUnsentReply(runId);
+      forgetUnsentReply(runId);
       stagedReplyOf(runId).set((staged) =>
         staged.filter((picture) => !keys.includes(picture.key)),
       );

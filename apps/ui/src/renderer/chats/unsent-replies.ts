@@ -199,7 +199,11 @@ export function failUnsentReply(runId: string, reason: string): void {
   change(runId, { reason, out: false });
 }
 
-export function settleUnsentReply(runId: string): void {
+/** The reply went out, or its thread is gone. */
+export function forgetUnsentReply(runId: string): void {
+  if (replies[runId] === undefined) {
+    return;
+  }
   const { [runId]: _sent, ...rest } = replies;
   save(rest);
 }

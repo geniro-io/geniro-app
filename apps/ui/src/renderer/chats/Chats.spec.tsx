@@ -91,6 +91,11 @@ import {
   writeThreadFlag,
 } from './thread-ui-memory';
 import type * as turnBlockModule from './turn-block';
+import {
+  failUnsentReply,
+  pressUnsentReply,
+  unsentReplyOf,
+} from './unsent-replies';
 import { HISTORY_PAGE } from './use-chat-run';
 import { QUEUED_BUSY_RECHECK_FOR_MS } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
@@ -19306,6 +19311,19 @@ describe('Chats sidebar list', () => {
     expect(api.deleteChat).not.toHaveBeenCalled();
   });
 
+  it('forgets what a card kept of an unsent reply once its thread is deleted', async () => {
+    pressUnsentReply('r1', 'Ship it', []);
+    failUnsentReply('r1', 'the thread was stopped');
+    const { client, emitRunDeleted } = makeClient();
+    await mountArchived(client);
+
+    await act(async () => {
+      emitRunDeleted('r1');
+    });
+
+    expect(unsentReplyOf('r1')).toBeNull();
+  });
+
   /** The sidebar row whose text includes `title`, if any. */
   function sidebarRow(
     container: HTMLElement,
@@ -31748,7 +31766,10 @@ describe('Chats — a Command center card’s thread', () => {
       hosted: card({ ...HELD, attentionAt: T1, seenAt: null }),
     });
 
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'h1' });
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'h1',
+      attentionAt: T1,
+    });
   });
 
   it('reports no look from a card nobody can see', async () => {

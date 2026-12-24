@@ -636,6 +636,7 @@ import {
   withDurableChatTurn,
   withDurableOpenTurns,
 } from './turn-duration';
+import { forgetUnsentReply } from './unsent-replies';
 import { useAgentContextWindows } from './use-agent-context-windows';
 import { useAgentEfforts } from './use-agent-efforts';
 import { type AgentMcpScope, mcpScopeKey, useAgentMcp } from './use-agent-mcp';
@@ -5831,6 +5832,7 @@ export function Chats({
       forgetContextReading(deleting.id);
       forgetThread(deleting.id);
       forgetReadMark(deleting.id);
+      forgetUnsentReply(deleting.id);
       setDeleting(null);
       // The open transcript belongs to a run that no longer exists: leave its
       // room and fall back to the composer, rather than leaving a dead
@@ -5872,6 +5874,7 @@ export function Chats({
       forgetContextReading(runId);
       forgetThread(runId);
       forgetReadMark(runId);
+      forgetUnsentReply(runId);
       dropRun(runId, closeOpenThread);
       // A deleted thread's analysis went with it (the daemon's cascade), so
       // its setup dialog has no subject left.

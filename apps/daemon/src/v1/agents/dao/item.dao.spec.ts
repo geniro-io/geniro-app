@@ -1090,7 +1090,7 @@ describe('ItemDao (in-memory sqlite)', () => {
         dao.latestMessageTextPerRun(runIds),
       );
 
-      expect(sent).toBe(4);
+      expect(sent).toBe(Math.ceil(runIds.length / 50));
     });
 
     it('takes the newer of two messages on the newest seq by createdAt, then by id', async () => {
@@ -1462,7 +1462,9 @@ describe('ItemDao (in-memory sqlite)', () => {
           ]),
         ),
       );
-      expect(await statementsOf(() => dao.ownFlowRows(windows))).toBe(4);
+      expect(await statementsOf(() => dao.ownFlowRows(windows))).toBe(
+        Math.ceil(windows.length / 50),
+      );
     });
 
     it('sends no statement for no window', async () => {
@@ -2991,7 +2993,9 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
 
     it('answers the busiest groups first, up to the limit', async () => {
+      vi.mocked(readOffThread).mockClear();
       const groups = await dao.toolUsage('run-a', 1);
+      expect(readOffThread).toHaveBeenCalledOnce();
       expect(groups).toEqual([
         {
           memberId: 'eng',
@@ -3967,6 +3971,56 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(times.get('run-chunk')?.get(204)).toEqual(
         new Date('2026-08-10T12:00:00.000Z'),
       );
+    });
+  });
+
+  describe('a read of a whole run', () => {
+    /** A run whose rows lie on both sides of several read windows. */
+    async function longRun(): Promise<number[]> {
+      const seqs = [0, 1_999, 2_000, 2_000, 2_001, 4_000, 6_500];
+      for (const [index, seq] of seqs.entries()) {
+        await insert('run-a', seq, 'message', 'x'.repeat(index + 1));
+      }
+      await insert('run-b', 3_000);
+      return seqs;
+    }
+
+    it('answers every row once and in seq order, rows sharing a seq included', async () => {
+      const seqs = await longRun();
+
+      const all = await dao.getByRun('run-a');
+      const later = await dao.getByRun('run-a', 1_999);
+
+      expect(all.map((row) => row.seq)).toEqual(seqs);
+      expect(new Set(all.map((row) => row.id)).size).toBe(seqs.length);
+      expect(later.map((row) => row.seq)).toEqual(seqs.slice(2));
+      expect(await dao.getByRun('run-a', 6_500)).toEqual([]);
+      expect(await dao.getByRun('no-such-run')).toEqual([]);
+    });
+
+    it('sums the payloads of every window', async () => {
+      await longRun();
+
+      expect(await dao.payloadCharsBetween('run-a', -1, 6_500)).toBe(28);
+      expect(await dao.payloadCharsBetween('run-a', 0, 4_000)).toBe(20);
+    });
+
+    it('lets a waiting request run between its windows', async () => {
+      await longRun();
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+      let answered = false;
+      setImmediate(() => {
+        answered = true;
+      });
+      const pages = dao.pagesByRun('run-a');
+
+      await pages.next();
+      const before = answered;
+      await pages.next();
+      vi.restoreAllMocks();
+
+      expect([before, answered]).toEqual([false, true]);
     });
   });
 

@@ -6209,7 +6209,9 @@ export const HOST_STOP_MONITOR_TOOL = 'stop_monitor';
 export const HOST_LIST_MONITORS_TOOL = 'list_monitors';
 
 /** Monitor limits. Out-of-range arguments are refused, never clamped. */
-export const MONITOR_RUN_MAX = 8;
+/** One conversation's running monitors, and the whole thread's over all of them. */
+export const MONITOR_CONVERSATION_MAX = 8;
+export const MONITOR_RUN_MAX = 24;
 export const MONITOR_DESCRIPTION_MAX = 60;
 export const MONITOR_COMMAND_MAX = 4000;
 export const MONITOR_TIMEOUT_MIN_MS = 1000;

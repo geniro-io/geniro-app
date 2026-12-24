@@ -9,6 +9,7 @@ import type {
 import { ATTENTION_GROUP_LOOK } from '../command-center/attention-kinds';
 import { MemoryForm } from '../components/memory-form';
 import { MemoryRow } from '../components/memory-row';
+import { shownMemoryTitle } from '../components/memory-row-text';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
@@ -189,7 +190,13 @@ function useResolvedOutcomes(
   return outcomes;
 }
 
+/** A memory or lesson is named by a memory title, which a list cuts; a document's stays whole. */
+function listedTitle(kind: Kind, title: string): string {
+  return kind === 'knowledge' ? title : shownMemoryTitle(title);
+}
+
 function resolvedText(
+  kind: Kind,
   outcomes: ReadonlyMap<string, Resolution>,
   item: Item,
 ): string {
@@ -197,7 +204,7 @@ function resolvedText(
   const outcome = read?.outcome ?? null;
   const words =
     outcome === null ? NO_LONGER_WAITING : (DECIDED_WORDS[outcome] ?? outcome);
-  return `${read?.title ?? item.title} — ${words}`;
+  return `${listedTitle(kind, read?.title ?? item.title)} — ${words}`;
 }
 
 function ResolvedLine({ text }: { text: string }): React.JSX.Element {
@@ -211,11 +218,13 @@ function ResolvedLine({ text }: { text: string }): React.JSX.Element {
 }
 
 function ResolvedList({
+  kind,
   items,
   outcomes,
   noun,
   nounOne,
 }: {
+  kind: Kind;
   items: readonly Item[];
   outcomes: ReadonlyMap<string, Resolution>;
   noun: string;
@@ -231,7 +240,7 @@ function ResolvedList({
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {shown.map((item) => (
             <li key={item.id} className="min-w-0">
-              <ResolvedLine text={resolvedText(outcomes, item)} />
+              <ResolvedLine text={resolvedText(kind, outcomes, item)} />
             </li>
           ))}
         </ul>
@@ -596,6 +605,7 @@ function Summary({
       />
       {resolved.length === 0 ? null : (
         <ResolvedList
+          kind={kind}
           items={resolved}
           outcomes={outcomes}
           noun={words.many}
@@ -625,7 +635,7 @@ function TitlesOnly({
         className="m-0 flex list-none flex-col gap-1 p-0">
         {items.map((item) => (
           <li key={item.id} className="min-w-0 text-sm break-words">
-            {item.title}
+            {listedTitle(row.kind, item.title)}
           </li>
         ))}
       </ul>
@@ -677,7 +687,7 @@ export function WaitingItemsCard({
   if (row.items.length === 1 && only !== undefined) {
     return waiting.length === 0 ? (
       <Frame kind={row.kind} heading={words.one} decided>
-        <ResolvedLine text={resolvedText(outcomes, only)} />
+        <ResolvedLine text={resolvedText(row.kind, outcomes, only)} />
       </Frame>
     ) : (
       <Frame kind={row.kind} heading={words.one}>
@@ -692,6 +702,7 @@ export function WaitingItemsCard({
         heading={`${resolved.length} ${resolved.length === 1 ? words.one : words.many}`}
         decided>
         <ResolvedList
+          kind={row.kind}
           items={resolved}
           outcomes={outcomes}
           noun={words.many}

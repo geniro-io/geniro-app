@@ -139,7 +139,7 @@ describe('propose_lessons answers every fixable field at once', () => {
     const result = await lessonsTool(file).call(
       'propose_lessons',
       {
-        lessons: [{ ...LESSON, signalKind: 'bogus', title: 'a'.repeat(134) }],
+        lessons: [{ ...LESSON, signalKind: 'bogus', title: 'a'.repeat(174) }],
       },
       CONTEXT,
     );
@@ -148,7 +148,7 @@ describe('propose_lessons answers every fixable field at once', () => {
     expect(result.isError).toBe(true);
     expect(text).toContain('signalKind');
     expect(text).toContain(
-      'lessons[0]: title is 134 characters, 14 over the 120 limit',
+      'lessons[0]: title is 174 characters, 14 over the 160 limit',
     );
     expect(file).not.toHaveBeenCalled();
   });
@@ -341,7 +341,7 @@ describe('read_analyzed_thread', () => {
         automatic: false,
       }),
     );
-    const digest = foldSystemDigest({
+    const digest = await foldSystemDigest({
       period: {
         from: '2026-11-01T00:00:00.000Z',
         to: '2026-11-08T00:00:00.000Z',

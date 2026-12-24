@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { resolve, sep } from 'node:path';
-import { setImmediate } from 'node:timers/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
@@ -25,6 +24,7 @@ import { importedText, importedTextHash } from '../../memory/utils/memory-text';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
 import type { NativeMemoryNote } from '../adapters/adapter.types';
+import { yieldToEventLoop } from '../utils/event-loop-slices';
 import { readTriageAnswer, triagePrompt } from '../utils/memory-triage';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { OneShotAskService } from './one-shot-ask.service';
@@ -69,7 +69,7 @@ export class MemoryImportService {
     const rows: MemoryImportRow[] = [];
     for (const [n, note] of notes.entries()) {
       if (n > 0 && n % PREVIEW_WINDOW === 0) {
-        await setImmediate();
+        await yieldToEventLoop();
       }
       const claimed =
         note.projectKey === null

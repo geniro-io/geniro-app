@@ -1,5 +1,5 @@
 import type { MikroORM } from '@mikro-orm/sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import {
@@ -7,10 +7,17 @@ import {
   CHAT_TEXT_VERSION,
   retiredTriggerDrops,
 } from '../../../db/chat-text-index.ddl';
+import type * as OffThreadRead from '../../../db/off-thread-read';
+import { readOffThread } from '../../../db/off-thread-read';
 import { Item } from '../../runs/entity/item.entity';
 import { chatSearchDb, said } from '../__tests__/chat-search-db';
 import { GlobalChatSearchQuerySchema } from '../chat.types';
 import { chatTextMatchQuery } from '../utils/chat-text-query';
+
+vi.mock('../../../db/off-thread-read', async (importOriginal) => {
+  const original = await importOriginal<typeof OffThreadRead>();
+  return { ...original, readOffThread: vi.fn(original.readOffThread) };
+});
 
 const RUN_A = '00000000-0000-4000-8000-00000000000a';
 const RUN_B = '00000000-0000-4000-8000-00000000000b';
@@ -465,5 +472,33 @@ describe('ChatSearchIndexDao (in-memory sqlite)', () => {
       plan.filter((detail) => / VIRTUAL TABLE INDEX 0:M/.test(detail)),
     ).toEqual(['SCAN hit VIRTUAL TABLE INDEX 0:M2']);
     expect(plan).toContain('SCAN chat_text VIRTUAL TABLE INDEX 0:=');
+  });
+
+  it('finds the runs in reach off the event loop, walking a run without indexed words on a covering index alone', async () => {
+    await db.run(RUN_A);
+    await db.run(RUN_B);
+    await db.item('indexed', { runId: RUN_A, payload: said('words') });
+    await db.ensureIndex();
+    await db.item('wordless', { runId: RUN_B, payload: '{}' });
+    vi.mocked(readOffThread).mockClear();
+    const { sent, stop } = await recordSentStatements(orm);
+
+    const found = await db.dao().reachableRunIds({ includeArchived: false });
+    stop();
+
+    expect(found).toEqual([RUN_A]);
+    expect(readOffThread).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(1);
+    const plan = await orm.em
+      .getConnection()
+      .execute<{ detail: string }[]>(
+        `explain query plan ${sent[0]!.sql}`,
+        sent[0]!.params,
+      );
+    expect(plan.map((step) => step.detail)).toContainEqual(
+      expect.stringMatching(
+        /^SEARCH i USING COVERING INDEX \S+ \(run_id=\? AND kind=\?\)/,
+      ),
+    );
   });
 });

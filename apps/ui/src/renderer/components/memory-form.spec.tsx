@@ -160,6 +160,28 @@ describe('MemoryForm', () => {
     expect(submit(render({ ...VALID, body: '\n ' }).el).disabled).toBe(true);
   });
 
+  it('takes a title of 160 characters and not of 161', () => {
+    expect(
+      submit(render({ ...VALID, title: 'a'.repeat(160) }).el).disabled,
+    ).toBe(false);
+    expect(
+      submit(render({ ...VALID, title: 'a'.repeat(161) }).el).disabled,
+    ).toBe(true);
+  });
+
+  it('counts a title in characters after trimming, not in UTF-16 units', () => {
+    const title = `${'a'.repeat(143)}${'🧪'.repeat(10)}`; // 153 characters, 163 units
+    const { el } = render({ ...VALID, title });
+    type(bodyField(el), 'Only the note was edited.');
+    expect(submit(el).disabled).toBe(false);
+    type(titleField(el), `  ${'a'.repeat(159)}🧪  `);
+    expect(submit(el).disabled).toBe(false);
+    type(titleField(el), `${'a'.repeat(160)}🧪`);
+    expect(submit(el).disabled).toBe(true);
+    expect(el.textContent).toContain('161 / 160 characters');
+    expect(titleField(el).getAttribute('maxlength')).toBeNull();
+  });
+
   it('counts the note in UTF-8 bytes and disables submit past the byte limit', () => {
     const { el } = render({ ...VALID, body: 'é' });
     expect(

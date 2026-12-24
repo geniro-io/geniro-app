@@ -72,7 +72,7 @@ export interface RunProcessesOptions {
  * kept under `<runId>::…` keys and come back as one tree per node or call.
  *
  * A `monitor` command is the daemon's own child, found by its registry rather
- * than its tag (a tagged `/bin/sh` is invisible to `ps -E`), and claimed with
+ * than its tag (a tagged system shell is invisible to `ps -E`), and claimed with
  * its whole process group, so it is one row and never also listed as detached.
  */
 @Injectable()

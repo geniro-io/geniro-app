@@ -21,7 +21,13 @@ import { ClampedText } from './clamped-text';
 import { ErrorBanner } from './error-banner';
 import { LiveExpandableTextarea } from './expandable-textarea';
 import { LiveInput } from './live-text-fields';
-import { useLiveValueFact, useOwnLiveValue } from './live-value';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from './live-value';
+import { MEMORY_TITLE_MAX_CHARS, MemoryTitleCount } from './memory-form';
+import { shownMemoryTitle, titleCharCount } from './memory-row-text';
 import { Disclosure } from './recommendations-figures';
 import { SplitButton } from './split-button';
 import { TranscriptCard, TranscriptCardBody } from './transcript-card';
@@ -186,8 +192,6 @@ const EVERY_PLACE: LessonPlaces = {
   projectId: null,
   members: [],
 };
-
-const TITLE_MAX_CHARS = 120;
 
 /** A compact row's title keeps at least this much width; narrower, the actions wrap under it. */
 const LESSON_TITLE_CLASS =
@@ -779,7 +783,9 @@ function DroppedGroup({
             const reason = outcomes[lesson.id]?.reason ?? null;
             return (
               <li key={lesson.id} className="flex flex-col gap-0.5 text-xs">
-                <span className="text-muted-foreground">{lesson.title}</span>
+                <span className="text-muted-foreground">
+                  {shownMemoryTitle(lesson.title)}
+                </span>
                 {reason === null ? null : (
                   <span className="text-muted-foreground">{reason}</span>
                 )}
@@ -789,6 +795,38 @@ function DroppedGroup({
         </ul>
       </Disclosure>
     </div>
+  );
+}
+
+const titleFits = (title: string): boolean =>
+  titleCharCount(title) <= MEMORY_TITLE_MAX_CHARS;
+
+/** A lesson's title editor, its count shown once the title is past the limit. */
+function LessonTitleInput({
+  text,
+  disabled,
+  onChange,
+}: {
+  text: LiveValue<string>;
+  disabled: boolean;
+  onChange: () => void;
+}): React.JSX.Element {
+  const fits = useLiveValueFact(text, titleFits);
+  return (
+    <>
+      <LiveInput
+        aria-label="Lesson title"
+        aria-invalid={!fits}
+        text={text}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      {fits ? null : (
+        <p className="m-0 text-xs text-muted-foreground">
+          <MemoryTitleCount text={text} />. Shorten the title to save.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -828,10 +866,11 @@ export function DecidedRow({
   const [error, setError] = useState<string | null>(null);
   const vouch = useVouch(setError);
   const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
+  const titleWithin = useLiveValueFact(titleText, titleFits);
   const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
 
   const busy = request !== null;
-  const draftValid = titleFilled && ruleFilled;
+  const draftValid = titleFilled && titleWithin && ruleFilled;
   const ownEntry =
     outcome.target.kind === 'memory' &&
     outcome.memoryHandle !== lesson.dedup.handle;
@@ -1016,10 +1055,8 @@ export function DecidedRow({
       )}
       {editing ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <LiveInput
-            aria-label="Lesson title"
+          <LessonTitleInput
             text={titleText}
-            maxLength={TITLE_MAX_CHARS}
             disabled={busy}
             onChange={() => vouch.drop()}
           />
@@ -1039,13 +1076,13 @@ export function DecidedRow({
               ? 'm-0 text-sm font-medium text-muted-foreground'
               : 'm-0 text-sm font-medium'
           }>
-          {outcome.title}
+          {shownMemoryTitle(outcome.title)}
         </p>
       )}
       {detailed && !editing ? (
         <>
           {(outcome.rule ?? lesson.rule).trim() ===
-          outcome.title.trim() ? null : (
+          shownMemoryTitle(outcome.title).trim() ? null : (
             <p
               className={
                 muted
@@ -1392,6 +1429,7 @@ export function LessonRow({
     setFailure(message === null ? null : { message, offered });
   const vouch = useVouch(setError);
   const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
+  const titleWithin = useLiveValueFact(titleText, titleFits);
   const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
 
   const choices = choicesFor(lesson, places, documents, instructionsRoom);
@@ -1427,7 +1465,9 @@ export function LessonRow({
   const busy = request !== null;
   const rejectDisabled = onReject === undefined || busy;
   const rejectHeld = request !== 'reject' && (onReject === undefined || busy);
-  const draftValid = titleFilled && ruleFilled;
+  const draftValid = titleFilled && titleWithin && ruleFilled;
+  /** No action that writes the edited text may send it. */
+  const draftBlocked = editing && !draftValid;
   const draftEdits = (): { title?: string; rule?: string } =>
     editing
       ? { title: titleText.get().trim(), rule: ruleText.get().trim() }
@@ -1548,7 +1588,7 @@ export function LessonRow({
     (busy ||
       primaryHandler === undefined ||
       (action === 'save' && selected === undefined) ||
-      (editing && !draftValid));
+      draftBlocked);
   const menuDisabled =
     busy || (onSave === undefined && !refines && moveUp === null);
 
@@ -1606,7 +1646,7 @@ export function LessonRow({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || draftBlocked}
               title="The lesson stays waiting here until you save or reject it."
               onClick={() => {
                 vouch.drop();
@@ -1628,7 +1668,7 @@ export function LessonRow({
         label: `Save to ${option.label}`,
         subLabel: option.subLabel,
         action: true,
-        disabled: onSave === undefined,
+        disabled: onSave === undefined || draftBlocked,
       }));
     const items: MenuItem[] = [
       ...(action !== 'update' && updateLabel !== null
@@ -1637,7 +1677,7 @@ export function LessonRow({
               value: UPDATE_CHOICE,
               label: updateLabel,
               action: true,
-              disabled: onUpdateRule === undefined,
+              disabled: onUpdateRule === undefined || draftBlocked,
             },
           ]
         : []),
@@ -1677,10 +1717,8 @@ export function LessonRow({
           <div className="min-w-0 flex-1">
             {editing ? (
               <div className="flex min-w-0 flex-col gap-2">
-                <LiveInput
-                  aria-label="Lesson title"
+                <LessonTitleInput
                   text={titleText}
-                  maxLength={TITLE_MAX_CHARS}
                   disabled={busy}
                   onChange={() => vouch.drop()}
                 />
@@ -1922,10 +1960,8 @@ export function LessonRow({
       </div>
       {editing ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <LiveInput
-            aria-label="Lesson title"
+          <LessonTitleInput
             text={titleText}
-            maxLength={TITLE_MAX_CHARS}
             disabled={busy}
             onChange={() => vouch.drop()}
           />
@@ -1940,8 +1976,11 @@ export function LessonRow({
         </div>
       ) : (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="m-0 text-sm font-medium break-words">{lesson.title}</p>
-          {lesson.rule.trim() === lesson.title.trim() ? null : (
+          <p className="m-0 text-sm font-medium break-words">
+            {shownMemoryTitle(lesson.title)}
+          </p>
+          {lesson.rule.trim() ===
+          shownMemoryTitle(lesson.title).trim() ? null : (
             <p className="m-0 text-sm break-words">{lesson.rule}</p>
           )}
         </div>

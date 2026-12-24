@@ -5,8 +5,9 @@ import {
   inputKeysOf,
   RETRY_KEY_CHARS,
   RETRY_KEYS_LISTED,
+  retryFinder,
   retryKeyChange,
-  retrySpanOf,
+  type TurnEnding,
 } from './failure-retry';
 
 function span(patch: Partial<ToolSpan>): ToolSpan {
@@ -25,7 +26,15 @@ function span(patch: Partial<ToolSpan>): ToolSpan {
   };
 }
 
-describe('retrySpanOf', () => {
+function retrySpanOf(
+  failed: ToolSpan,
+  spans: readonly ToolSpan[],
+  endings: readonly TurnEnding[],
+): ToolSpan | null {
+  return retryFinder(spans, endings)(failed);
+}
+
+describe('retryFinder', () => {
   const failed = span({ seq: 10 });
 
   it('takes the first later call of the tool by the member in the same call', () => {
@@ -73,6 +82,27 @@ describe('retrySpanOf', () => {
       retrySpanOf(own, [own, span({ seq: 12, memberId: null, inCall: '' })], [])
         ?.seq,
     ).toBe(12);
+  });
+
+  it('reads each call a few times however many of them failed', () => {
+    let reads = 0;
+    const calls = 2_000;
+    const spans = Array.from({ length: calls }, (_, at) => {
+      const own = span({ inCall: null, name: `Tool${at % 5}` });
+      Object.defineProperty(own, 'seq', {
+        get: () => {
+          reads += 1;
+          return at;
+        },
+      });
+      return own;
+    });
+
+    const retryOf = retryFinder(spans, []);
+    const retried = spans.filter((failed) => retryOf(failed) !== null);
+
+    expect(retried).toHaveLength(calls - 5);
+    expect(reads).toBeLessThan(calls * 50);
   });
 });
 

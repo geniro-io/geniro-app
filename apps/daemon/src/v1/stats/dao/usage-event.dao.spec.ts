@@ -613,4 +613,105 @@ describe('UsageEventDao (in-memory sqlite)', () => {
       durationMs: null,
     });
   });
+
+  describe('a period of more rows than one read holds', () => {
+    const from = new Date('2026-08-01T00:00:00.000Z');
+    const to = new Date('2026-09-01T00:00:00.000Z');
+    const minute = (at: number) => new Date(from.getTime() + at * 60_000);
+
+    /** One row a minute, but for 40 that share the minute the first read ends in. */
+    async function busyPeriod(): Promise<void> {
+      const em = orm.em.fork();
+      await em.insertMany(
+        UsageEvent,
+        Array.from({ length: 4_100 }, (_, seq) =>
+          em.create(UsageEvent, {
+            runId: 'run-a',
+            seq,
+            occurredAt: minute(seq >= 1_980 && seq < 2_020 ? 1_980 : seq),
+            agentKind: 'claude',
+            costUsd: 0.01,
+            createdAt: from,
+            updatedAt: from,
+          }),
+        ),
+      );
+    }
+
+    /** What `work` answers, started on the event loop's next turn. */
+    const nextTurn = <T>(work: () => Promise<T>): Promise<T> =>
+      new Promise((resolve, reject) => {
+        setImmediate(() => {
+          work().then(resolve, reject);
+        });
+      });
+
+    it('answers every row once, oldest first', async () => {
+      await busyPeriod();
+
+      const events = await dao.inRange(from, to);
+
+      expect(events).toHaveLength(4_100);
+      expect(new Set(events.map((event) => event.seq)).size).toBe(4_100);
+      const times = events.map((event) => event.occurredAt.getTime());
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+      expect(await dao.inRange(minute(4_099), to)).toHaveLength(1);
+      expect(await dao.inRange(from, minute(1_980))).toHaveLength(1_980);
+    });
+
+    it('answers the rows held when the read began, not the ones recorded meanwhile', async () => {
+      await busyPeriod();
+      const recorder = new UsageEventDao(orm.em.fork());
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+      const recorded = nextTurn(() =>
+        Promise.all(
+          [1_980, 4_050].map((at) =>
+            recorder.recordOnce(
+              input({ runId: 'run-b', seq: at, occurredAt: minute(at) }),
+            ),
+          ),
+        ),
+      );
+
+      const events = await dao.inRange(from, to);
+      vi.restoreAllMocks();
+
+      expect(await recorded).toEqual([true, true]);
+      expect(events).toHaveLength(4_100);
+      expect(await dao.inRange(from, to)).toHaveLength(4_102);
+    });
+
+    it.each([
+      ['on a day already read', 0],
+      ['on a day not read yet', 4_000],
+    ])(
+      'counts once a polled row %s, dated again while the period is read',
+      async (_, day) => {
+        await busyPeriod();
+        const poll = orm.em.fork();
+        await new UsageEventDao(poll).recordOnce(
+          input({ seq: POLLED_SPEND_SEQ, occurredAt: minute(day), costUsd: 9 }),
+        );
+        let clock = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+        const redated = nextTurn(() =>
+          poll.nativeUpdate(
+            UsageEvent,
+            { seq: POLLED_SPEND_SEQ },
+            { occurredAt: day === 0 ? minute(4_050) : to },
+          ),
+        );
+
+        const events = await dao.inRange(from, to);
+        vi.restoreAllMocks();
+
+        expect(await redated).toBe(1);
+        expect(
+          events.filter((event) => event.seq === POLLED_SPEND_SEQ),
+        ).toHaveLength(1);
+        expect(events).toHaveLength(4_101);
+      },
+    );
+  });
 });

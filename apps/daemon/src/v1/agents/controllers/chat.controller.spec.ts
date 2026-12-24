@@ -1,5 +1,8 @@
+import { Readable } from 'node:stream';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { BadRequestException, NotFoundException } from '@packages/common';
+import { fastify } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StopDetachedProcessesSchema } from '../chat.types';
@@ -527,5 +530,42 @@ describe('POST /v1/chats/:runId/messages', () => {
         pressTrace: { ...pressTrace, pressedAt: 'yesterday' },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('GET /v1/chats/:runId/export', () => {
+  function appOver(chatExport: { export: () => Promise<Readable> }) {
+    const controller = Object.create(
+      ChatController.prototype,
+    ) as ChatController;
+    Object.assign(controller, { chatExport });
+    const app = fastify();
+    app.get('/export', async (_request, reply) => {
+      await controller.exportChat(RUN, reply);
+      return reply;
+    });
+    return app;
+  }
+
+  it('sends the document as JSON', async () => {
+    const answer = await appOver({
+      export: async () => Readable.from(['{"items":[', ']}']),
+    }).inject('/export');
+
+    expect(answer.headers['content-type']).toBe(
+      'application/json; charset=utf-8',
+    );
+    expect(answer.json()).toEqual({ items: [] });
+  });
+
+  it('refuses a chat that is gone before it sends anything', async () => {
+    const answer = await appOver({
+      export: async () => {
+        throw new NotFoundException('RUN_NOT_FOUND', 'gone');
+      },
+    }).inject('/export');
+
+    expect(answer.statusCode).not.toBe(200);
+    expect(answer.body).toContain('gone');
   });
 });

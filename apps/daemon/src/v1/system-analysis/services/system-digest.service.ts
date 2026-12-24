@@ -200,7 +200,7 @@ export class SystemDigestService {
     maxThreads: number,
   ): Promise<FoldedDigest> {
     const { period } = gathering;
-    const digest = foldSystemDigest({
+    const digest = await foldSystemDigest({
       period: {
         from: period.from.toISOString(),
         to: period.to.toISOString(),

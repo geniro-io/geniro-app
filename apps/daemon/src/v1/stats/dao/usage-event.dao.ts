@@ -20,7 +20,7 @@ const PROMPT_CACHE_WARMUP_INSERT_ATTEMPTS = 5;
 /** Runs per {@link UsageEventDao.rowsByRuns} statement: a long team run holds hundreds of rows. */
 const RUNS_PER_READ = 25;
 
-/** One ledger row as {@link UsageEventDao.rowsByRuns} reads it: all but its own identity and its team's name. */
+/** One ledger row as a bulk read answers it: all but its own identity and its team's name. */
 export type UsageRunRow = Omit<
   UsageEvent,
   'id' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'teamName'
@@ -222,45 +222,47 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     runIds: readonly string[],
     txEm?: EntityManager,
   ): Promise<UsageRunRow[]> {
-    const db = (txEm ?? this.em.fork()).getKysely<UsageEventDatabase>({
-      convertValues: false,
-    });
     const slice = eventLoopSlicer();
     const rows: UsageRunRow[] = [];
     for (const batch of idBatches(runIds, RUNS_PER_READ)) {
-      for (const row of await db
-        .selectFrom('usage_events')
-        .select([
-          'run_id as runId',
-          'member_id as memberId',
-          'seq',
-          'occurred_at as occurredAt',
-          'agent_kind as agentKind',
-          'model',
-          'cwd',
-          'purpose',
-          'cost_usd as costUsd',
-          'estimated_cost_usd as estimatedCostUsd',
-          'input_tokens as inputTokens',
-          'output_tokens as outputTokens',
-          'cache_read_tokens as cacheReadTokens',
-          'cache_creation_tokens as cacheCreationTokens',
-          'thinking_tokens as thinkingTokens',
-          'duration_ms as durationMs',
-          'held_ms as heldMs',
-          'api_ms as apiMs',
-          'ttft_ms as ttftMs',
-          'time_to_request_ms as timeToRequestMs',
-          'num_turns as numTurns',
-        ])
+      for (const row of await this.ledgerRows(txEm)
         .where('run_id', 'in', batch)
-        .where('deleted_at', 'is', null)
         .execute()) {
         rows.push({ ...row, occurredAt: new Date(row.occurredAt) });
       }
       await slice();
     }
     return rows;
+  }
+
+  private ledgerRows(txEm?: EntityManager) {
+    return (txEm ?? this.em.fork())
+      .getKysely<UsageEventDatabase>({ convertValues: false })
+      .selectFrom('usage_events')
+      .select([
+        'run_id as runId',
+        'member_id as memberId',
+        'seq',
+        'occurred_at as occurredAt',
+        'agent_kind as agentKind',
+        'model',
+        'cwd',
+        'purpose',
+        'cost_usd as costUsd',
+        'estimated_cost_usd as estimatedCostUsd',
+        'input_tokens as inputTokens',
+        'output_tokens as outputTokens',
+        'cache_read_tokens as cacheReadTokens',
+        'cache_creation_tokens as cacheCreationTokens',
+        'thinking_tokens as thinkingTokens',
+        'duration_ms as durationMs',
+        'held_ms as heldMs',
+        'api_ms as apiMs',
+        'ttft_ms as ttftMs',
+        'time_to_request_ms as timeToRequestMs',
+        'num_turns as numTurns',
+      ])
+      .where('deleted_at', 'is', null);
   }
 
   /** The polled-spend rows of `runIds`, by run, read in ONE query. */
@@ -370,8 +372,9 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
 
   /**
    * Every turn recorded in a period, oldest first — the one query the whole
-   * stats page is built on. Bounded by the range rather than paged: a row is a
-   * handful of integers, and the aggregation needs all of them to bucket.
+   * stats page is built on. Every row of the range comes back, since the
+   * aggregation needs all of them to bucket, in one statement of plain rows: a
+   * row written or dated again between two pages would be mixed into the answer.
    *
    * The range is half-open (`from` inclusive, `to` exclusive) so consecutive
    * periods tile without a turn landing in both.
@@ -395,11 +398,16 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     from: Date,
     to: Date,
     txEm?: EntityManager,
-  ): Promise<UsageEvent[]> {
-    return this.getRepo(txEm).find(
-      { occurredAt: { $gte: from, $lt: to } },
-      { orderBy: { occurredAt: 'asc' }, disableIdentityMap: true },
-    );
+  ): Promise<UsageRunRow[]> {
+    const rows = await this.ledgerRows(txEm)
+      .where('occurred_at', '>=', from.getTime())
+      .where('occurred_at', '<', to.getTime())
+      .orderBy('occurred_at')
+      .execute();
+    return rows.map((row) => ({
+      ...row,
+      occurredAt: new Date(row.occurredAt),
+    }));
   }
 
   /**

@@ -3,7 +3,15 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
@@ -89,6 +97,54 @@ describe('readLessonSignals (in-memory sqlite)', () => {
       em,
     );
   }
+
+  it('reads a stretch longer than a page as one, letting a waiting request run between pages', async () => {
+    const em = orm.em.fork();
+    await em.insertMany(
+      Item,
+      Array.from({ length: 1_100 }, (_, seq) =>
+        em.create(Item, {
+          runId: 'run-1',
+          seq,
+          kind: seq === 600 ? 'turn_complete' : 'tool_result',
+          payload: JSON.stringify(
+            seq === 10
+              ? { name: 'Bash', isError: true, result: 'exit 1' }
+              : { name: seq === 1_050 ? 'Bash' : 'Read', result: '' },
+          ),
+          createdAt: at(0),
+          updatedAt: at(0),
+        }),
+      ),
+    );
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+    let answered = false;
+    const items = new ItemDao(em);
+    const page = items.analysisPage.bind(items);
+    const answeredBefore: boolean[] = [];
+    vi.spyOn(items, 'analysisPage').mockImplementation((...args) => {
+      answeredBefore.push(answered);
+      return page(...args);
+    });
+    setImmediate(() => {
+      answered = true;
+    });
+
+    const signals = await readLessonSignals(
+      { itemDao: items, goalDao: new GoalDao(em) },
+      'run-1',
+      -1,
+      1_099,
+      em,
+    );
+    vi.restoreAllMocks();
+
+    expect(signals).toEqual([
+      { kind: 'error_then_success', seq: 10, excerpt: 'Bash: exit 1' },
+    ]);
+    expect(answeredBefore).toEqual([false, true, true]);
+  });
 
   it('places a goal on the newest row of any kind written by its close, a sub-agent row included', async () => {
     await rows(

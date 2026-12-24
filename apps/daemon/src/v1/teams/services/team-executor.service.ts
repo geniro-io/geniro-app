@@ -5171,6 +5171,17 @@ export class TeamExecutorService
       dispose();
     }
     const serverName = HOST_MCP_SERVER_NAME;
+    const sessionOf = (
+      node: TeamMember,
+      caller: string,
+    ): AgentSession | null => {
+      const conversationId = callerConversationOf(caller);
+      return this.sessions.peek(
+        conversationId === null
+          ? nodeSessionKey(runId, node.id)
+          : callSessionKey(runId, conversationId),
+      );
+    };
     this.codeModeDisposers.set(
       runId,
       hostToolNodes.map((node) =>
@@ -5185,7 +5196,7 @@ export class TeamExecutorService
             (this.mcpGrants?.allows(runId, toolName) ?? false)
               ? true
               : null,
-          policy: () => {
+          policy: (caller) => {
             const folder = cwdOf();
             return {
               mode: approvalOf(node),
@@ -5194,7 +5205,11 @@ export class TeamExecutorService
               place:
                 folder === null
                   ? null
-                  : { cwd: folder, configDir: node.configDir ?? null },
+                  : {
+                      cwd: folder,
+                      configDir: node.configDir ?? null,
+                      loadedHooks: sessionOf(node, caller)?.loadedHooks ?? null,
+                    },
             };
           },
           persist: async (caller, kind, role, payload) => {
@@ -5245,16 +5260,7 @@ export class TeamExecutorService
           betweenTurns: (caller) => !turnLive(caller),
           turnOf,
           folder: cwdOf,
-          scratchpad: (caller) => {
-            const conversationId = callerConversationOf(caller);
-            return (
-              this.sessions.peek(
-                conversationId === null
-                  ? nodeSessionKey(runId, node.id)
-                  : callSessionKey(runId, conversationId),
-              )?.scratchpad ?? null
-            );
-          },
+          scratchpad: (caller) => sessionOf(node, caller)?.scratchpad ?? null,
         }),
       ),
     );

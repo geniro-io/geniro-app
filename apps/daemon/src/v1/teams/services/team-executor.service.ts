@@ -5145,6 +5145,7 @@ export class TeamExecutorService
     cwdOf: () => string | null,
     approvalOf: (node: TeamMember) => ChatApprovalMode,
     turnLive: (caller: string) => boolean,
+    turnOf: (caller: string) => object | null,
     persistItem: (
       memberId: string | null,
       kind: ItemKind,
@@ -5160,6 +5161,17 @@ export class TeamExecutorService
       dispose();
     }
     const serverName = HOST_MCP_SERVER_NAME;
+    const sessionOf = (
+      node: TeamMember,
+      caller: string,
+    ): AgentSession | null => {
+      const conversationId = callerConversationOf(caller);
+      return this.sessions.peek(
+        conversationId === null
+          ? nodeSessionKey(runId, node.id)
+          : callSessionKey(runId, conversationId),
+      );
+    };
     this.codeModeDisposers.set(
       runId,
       hostToolNodes.map((node) =>
@@ -5176,7 +5188,6 @@ export class TeamExecutorService
               : null,
           policy: (caller) => {
             const folder = cwdOf();
-            const conversationId = callerConversationOf(caller);
             return {
               mode: approvalOf(node),
               readOnly: false,
@@ -5187,12 +5198,7 @@ export class TeamExecutorService
                   : {
                       cwd: folder,
                       configDir: node.configDir ?? null,
-                      plugins:
-                        this.sessions.peek(
-                          conversationId === null
-                            ? nodeSessionKey(runId, node.id)
-                            : callSessionKey(runId, conversationId),
-                        )?.loadedPlugins ?? null,
+                      plugins: sessionOf(node, caller)?.loadedPlugins ?? null,
                     },
             };
           },
@@ -5242,7 +5248,9 @@ export class TeamExecutorService
           lateResultJoinsTurn: () =>
             joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
           betweenTurns: (caller) => !turnLive(caller),
+          turnOf,
           folder: cwdOf,
+          scratchpad: (caller) => sessionOf(node, caller)?.scratchpad ?? null,
         }),
       ),
     );
@@ -6901,6 +6909,11 @@ export class TeamExecutorService
      * context.
      */
     const liveConversations = new Map<string, number>();
+    /**
+     * The turn each conversation's CLI runs now, gone the moment it ends there:
+     * one is live above for longer, its automatic compaction included.
+     */
+    const conversationTurns = new Map<string, AgentTurnHandle>();
     const cardsBeingKept = new Set<string>();
     const parkedLeadTurns = new Map<string, ParkedLeadTurn>();
     const retainConversation = (caller: string): void => {
@@ -10354,9 +10367,13 @@ export class TeamExecutorService
         calls.add(callContext.callId);
         callsBySessionKey.set(sessionKey, calls);
       }
+      conversationTurns.set(caller, handle);
       let turnEnded = false;
       const endTurn = (): void => {
         turnEnded = true;
+        if (conversationTurns.get(caller) === handle) {
+          conversationTurns.delete(caller);
+        }
       };
       void handle.done.then(endTurn, endTurn);
       this.sessionClosers.set(sessionKey, (cause) => {
@@ -13027,6 +13044,7 @@ export class TeamExecutorService
         () => cwd,
         (node) => resolveApproval(node).mode,
         (caller) => liveConversations.has(caller),
+        (caller) => conversationTurns.get(caller) ?? null,
         persistItem,
       );
       this.registerFlagSinks(runId, hostToolNodes);

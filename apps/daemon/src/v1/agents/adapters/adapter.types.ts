@@ -1353,6 +1353,13 @@ type AgentEventBody =
        * the CLI named none of them in a form Geniro can read.
        */
       plugins?: readonly LoadedPlugin[];
+      /**
+       * The folder this CLI tells the agent to keep its temporary files in,
+       * one per session: `<root>/<project>/<session id>/<name>`, as the CLI
+       * itself named it, for the session geniro started the process on. Absent:
+       * it keeps none, named none, or what it named could not be confirmed.
+       */
+      scratchpad?: string;
     }
   | {
       /**
@@ -4075,6 +4082,11 @@ export interface AgentSession {
   readonly pid: number | null;
   /** The plugins this process loaded, as its latest `session` event named them; null or absent when it named none. */
   readonly loadedPlugins?: readonly LoadedPlugin[] | null;
+  /**
+   * The scratchpad of the session this process is in now, as its latest
+   * `session` event named it; null or absent when it named none.
+   */
+  readonly scratchpad?: string | null;
   /**
    * Alive and idle, and yet not free: the CLI is standing still on a verdict
    * only the user can give, raised (or held) between turns.

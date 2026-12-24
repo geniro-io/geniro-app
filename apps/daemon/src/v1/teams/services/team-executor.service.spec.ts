@@ -19162,6 +19162,68 @@ describe('TeamExecutorService — code-mode sinks', () => {
     await drain();
   });
 
+  it("lends each conversation the scratchpad of its own CLI session, a member's calls apart from its own turns", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const scratchpads: Record<string, string> = {
+      [nodeSessionKey(run.id, 'a')]: '/tmp/claude-501/-p/own/scratchpad',
+      [callSessionKey(run.id, 'call-7')]: '/tmp/claude-501/-p/call/scratchpad',
+    };
+    const peek = vi.spyOn(ctx.sessions, 'peek').mockImplementation(
+      (key) =>
+        ({
+          scratchpad: scratchpads[key] ?? null,
+        }) as ReturnType<AgentSessionRegistry['peek']>,
+    );
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
+      (caller) => sink.scratchpad(caller),
+    );
+    peek.mockRestore();
+
+    expect(lent).toEqual([
+      '/tmp/claude-501/-p/own/scratchpad',
+      '/tmp/claude-501/-p/call/scratchpad',
+      null,
+    ]);
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("tells a member's turn from its next one, and from none", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const first = sink.turnOf('a');
+    expect(first).not.toBeNull();
+    expect(sink.turnOf('a')).toBe(first);
+
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+    expect(sink.turnOf('a')).toBeNull();
+
+    await ctx.service.sendMessage(run.id, 'again');
+    await drain();
+    const next = ctx.codeModeSinks.sinkFor(run.id, 'a')!.turnOf('a');
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(first);
+    completeTurn(ctx.claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it("an 'auto' member's sink runs delete_task without a card", async () => {
     const ctx = setup();
     const run = await ctx.service.startRun({
@@ -26772,6 +26834,31 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     ).toBe(true);
     expect(nodeDao.row(run.id, 'a')?.status).toBe('completed');
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  it("tells a member's script its turn is over while the compaction after it runs", async () => {
+    const { service, claude, codeModeSinks } = setup();
+    const run = await service.startRun({
+      slug: 'chain',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sink = codeModeSinks.sinkFor(run.id, 'a')!;
+    const worked = sink.turnOf('a');
+    expect(worked).not.toBeNull();
+
+    fillAndComplete(turnsOf(claude, 'role-a')[0]!, 170_000, 'A done');
+    await drain();
+    const compaction = turnsOf(claude, 'role-a')[1]!;
+    expect(compaction.input.prompt).toBe('/compact');
+    expect(sink.turnOf('a')).not.toBe(worked);
+    expect(sink.betweenTurns('a')).toBe(false);
+
+    fillAndComplete(compaction, 20_000, 'compacted.');
+    await drain();
+    expect(sink.turnOf('a')).toBeNull();
   });
 
   it('keeps a root that is COMPACTING counted as working, even if the compaction turn is held', async () => {

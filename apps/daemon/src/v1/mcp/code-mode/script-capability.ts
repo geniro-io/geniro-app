@@ -112,6 +112,12 @@ export interface ScriptCallScope {
   memberId?: string | null;
   /** The folders the script may read, real paths, the run's own first. */
   roots(): Promise<readonly string[]>;
+  /**
+   * The scratchpad of the CLI session the script's agent is in now, a real
+   * path, or null while there is none; reached by `fs` alone, beside
+   * {@link roots}.
+   */
+  scratchpad(): Promise<string | null>;
   /** Trips when the script is stopped or the agent's request went away. */
   signal: AbortSignal;
   /** Count bytes handed to the script; throws once the script's budget is spent. */

@@ -238,9 +238,15 @@ export interface SinkOptions {
   lateResultJoinsTurn?: boolean;
   /** Whether the caller's CLI works by itself with no turn running; false when not given. */
   betweenTurns?: boolean;
+  /** The turn the caller's CLI runs now; one lasting turn when not given. */
+  turn?: () => object | null;
+  /** The id of the execute call a script belongs to; {@link EXECUTE_CALL} when not given, null for a sub-agent's. */
+  executeCall?: string | null;
   toolOutputLimitChars?: number;
   toolCallDeadlineMs?: number;
   folder?: string | null;
+  /** The scratchpad the caller's CLI named for its session; none when not given. */
+  scratchpad?: () => string | null;
   /** The run's approval mode for calls beside `geniro`; `ask` when not given. */
   mode?: ChatApprovalMode;
   readOnly?: boolean;
@@ -286,7 +292,8 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     Promise.resolve(),
   );
   const openExecuteCall = vi.fn(
-    (_caller: string, _code: string): string | null => EXECUTE_CALL,
+    (_caller: string, _code: string): string | null =>
+      options.executeCall === undefined ? EXECUTE_CALL : options.executeCall,
   );
   let seq = 0;
   const sink: CodeModeSink = {
@@ -303,7 +310,9 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     deliverLater,
     lateResultJoinsTurn: () => options.lateResultJoinsTurn ?? false,
     betweenTurns: () => options.betweenTurns ?? false,
+    turnOf: () => (options.turn === undefined ? sink : options.turn()),
     folder: () => options.folder ?? null,
+    scratchpad: () => options.scratchpad?.() ?? null,
     policy: () => ({
       mode: options.mode ?? 'ask',
       readOnly: options.readOnly ?? false,

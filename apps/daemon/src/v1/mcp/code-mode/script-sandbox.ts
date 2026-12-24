@@ -14,6 +14,10 @@ export interface ScriptLimits {
   readBytes: number;
   /** Bytes the `fs` functions write for one script, every file's new content together. */
   writeBytes: number;
+  /** The longest one `sleep` may pause the script. */
+  sleepMs: number;
+  /** Every `sleep` of one script together. */
+  sleepTotalMs: number;
 }
 
 export const SCRIPT_LIMITS: ScriptLimits = {
@@ -22,6 +26,8 @@ export const SCRIPT_LIMITS: ScriptLimits = {
   maxCalls: 200,
   readBytes: 8 * 1024 * 1024,
   writeBytes: 16 * 1024 * 1024,
+  sleepMs: 10_000,
+  sleepTotalMs: 30_000,
 };
 
 /** Why a script stopped without a result — what `execute` reports as `error.kind`. */
@@ -89,12 +95,23 @@ export interface ScriptRun {
   onDescribe: (namespace: string, name: string) => void;
   /** Stops the script; it then ends `cancelled`. */
   signal: AbortSignal;
+  /**
+   * When (`Date.now()`) the script's answer must be out for its agent to be
+   * sure to read it: a `sleep` that would end later is refused. Null: never.
+   */
+  answerBy: number | null;
+  /**
+   * Asked as each `sleep` ends, before the script goes on: a text ends the
+   * script there, `cancelled` with it.
+   */
+  onWake: () => string | null;
 }
 
 type WorkerMessage =
   | { t: 'call'; id: number; ns: string; name: string; args: unknown[] }
   | { t: 'log'; level: string; text: string }
   | { t: 'describe'; ns: string; name: string }
+  | { t: 'woke'; id: number }
   | { t: 'done'; value: unknown }
   | { t: 'fail'; error: ScriptError };
 
@@ -102,11 +119,11 @@ const STUCK_AT = '{at}';
 
 /**
  * Why a script ended `unsettled`, with the line it waits at when known. The
- * realm has no timers or events, so with no call out an unsettled promise
- * never settles.
+ * realm has no events and no timer but `sleep`, so with no call out and no
+ * pause running an unsettled promise never settles.
  */
 export function stuckScriptMessage(at = ''): string {
-  return `SCRIPT_UNSETTLED: the script waits on a promise nothing can settle${at}: none of its calls is still running and the sandbox has no timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out`;
+  return `SCRIPT_UNSETTLED: the script waits on a promise nothing can settle${at}: none of its calls or pauses is still running and the sandbox has no other timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out`;
 }
 
 /**
@@ -183,9 +200,11 @@ const DESCRIBED_ANSWER_SOURCE = `(() => {
  * loads QuickJS, then waits for ONE script. Each script gets a fresh worker,
  * so nothing a script leaves behind — an unsettled promise, a leaked handle, a
  * runtime an interrupt left mid-collection — can reach the next one. The
- * script's realm holds only its namespaces (`geniro`, and `fs` when offered)
- * and `console`, every function of them served by the host: QuickJS has no
- * fetch, require, process, timers or modules of its own, and none are added.
+ * script's realm holds only its namespaces (`geniro`, and `fs` when offered),
+ * `console` and `sleep`, every function of them served by the host: QuickJS
+ * has no fetch, require, process, timers or modules of its own, and none are
+ * added. A pause is a timer of the script's own worker, so it holds back no
+ * other script and ends with this one.
  */
 const SCRIPT_WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
@@ -202,7 +221,7 @@ parentPort.on('message', (message) => {
   }
 });
 
-function start(QuickJS, { code, source, open, namespaces, limits }) {
+function start(QuickJS, { code, source, open, namespaces, limits, answerBy }) {
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(limits.memoryBytes);
   runtime.setMaxStackSize(1024 * 1024);
@@ -210,6 +229,7 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
   let sliceStart = 0;
   let running = false;
   let calls = 0;
+  let slept = 0;
   let finished = false;
   runtime.setInterruptHandler(() => running && used + (Date.now() - sliceStart) > limits.runMs);
   const vm = runtime.newContext();
@@ -255,6 +275,10 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     const shown = chars.length > 120 ? chars.slice(0, 120).join('') + '…' : trimmed;
     return ' — line ' + number + ': ' + shown;
   };
+  const pauseRule = 'a pause is at most ' + limits.sleepMs / 1000 + ' s a call and ' + limits.sleepTotalMs / 1000 + ' s a script' +
+    (namespaces.some(({ name, functions }) => name === 'geniro' && functions.includes('monitor'))
+      ? '; for a longer wait use geniro.monitor'
+      : '');
   const failWith = (raw, compiling) => {
     const error = raw && typeof raw === 'object' ? raw : { message: String(raw) };
     const stack = String(error.stack || '');
@@ -275,6 +299,8 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
       }
     } else if (['tool', 'denied', 'calls'].includes(error.kind)) {
       kind = error.kind;
+    } else if (error.name === 'ReferenceError' && /^'?(setTimeout|setInterval)'? is not defined$/.test(message)) {
+      text = message + ': the sandbox has no timers; pause with await sleep(ms) — ' + pauseRule;
     }
     const quoted = (kind === 'runtime' || kind === 'syntax') && line !== undefined;
     const full = quoted ? text + lineNote(line) : text;
@@ -346,6 +372,44 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
   }
   vm.setProp(vm.global, 'console', consoleObject);
   consoleObject.dispose();
+
+  // A timer takes 1 ms at least, so a loop of empty pauses reaches the limit too.
+  const pauseCost = (ms) => Math.max(ms, 1);
+  const pauseRefusal = (ms) => {
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) {
+      return 'sleep takes milliseconds, a number from 0 to ' + limits.sleepMs;
+    }
+    if (ms > limits.sleepMs) {
+      return 'sleep(' + ms + '): ' + pauseRule;
+    }
+    if (slept + pauseCost(ms) > limits.sleepTotalMs) {
+      return 'sleep(' + ms + '): this script has paused ' + slept / 1000 + ' s; ' + pauseRule;
+    }
+    const left = answerBy === null ? Infinity : Math.max(0, answerBy - Date.now());
+    if (ms > left) {
+      return 'sleep(' + ms + ') is longer than the ' + Math.floor(left / 100) / 10 + ' s left for this script to answer in time; return what you have and go on in another script';
+    }
+    return null;
+  };
+  const sleep = vm.newFunction('sleep', (msHandle) => {
+    const deferred = vm.newPromise();
+    deferred.settled.then(pump);
+    const ms = msHandle === undefined ? undefined : dump(msHandle);
+    const refusal = pauseRefusal(ms);
+    if (refusal !== null) {
+      const error = errorHandle(refusal, {});
+      deferred.reject(error);
+      error.dispose();
+      return deferred.handle;
+    }
+    slept += pauseCost(ms);
+    const id = ++nextId;
+    pending.set(id, deferred);
+    setTimeout(() => post({ t: 'woke', id }), ms);
+    return deferred.handle;
+  });
+  vm.setProp(vm.global, 'sleep', sleep);
+  sleep.dispose();
 
   for (const { name: ns, functions, describes, absentNote, setup } of namespaces) {
     const target = vm.newObject();
@@ -555,6 +619,21 @@ export class ScriptSandbox implements OnModuleDestroy {
           case 'describe':
             request.onDescribe(message.ns, message.name);
             return;
+          case 'woke': {
+            if (settled) {
+              return;
+            }
+            const refusal = request.onWake();
+            if (refusal === null) {
+              worker.postMessage({ t: 'result', id: message.id, ok: true });
+            } else {
+              end({
+                ok: false,
+                error: { kind: 'cancelled', message: refusal },
+              });
+            }
+            return;
+          }
           case 'done':
             end({ ok: true, value: message.value });
             return;
@@ -609,6 +688,7 @@ export class ScriptSandbox implements OnModuleDestroy {
         open: SCRIPT_OPEN,
         namespaces: request.namespaces,
         limits: request.limits,
+        answerBy: request.answerBy,
       });
     });
   }

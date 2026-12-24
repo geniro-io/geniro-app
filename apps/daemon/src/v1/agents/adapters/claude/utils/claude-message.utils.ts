@@ -48,6 +48,7 @@ import {
 import { readCommandsChanged } from './claude-commands.utils';
 import { claudePermissionOptions } from './claude-permission-options.utils';
 import { claudeCardQuestions } from './claude-question.utils';
+import { readScratchpadPath } from './claude-scratchpad.utils';
 import { readClaudeStartRefusal } from './claude-start-refusal.utils';
 import {
   claudeTaskEventFromToolResult,
@@ -860,10 +861,12 @@ function mapClaudeLine(
         const events: AgentEvent[] = [];
         const sessionId = asString(root.session_id);
         if (sessionId) {
+          const scratchpad = readScratchpadPath(root, sessionId);
           const plugins = readLoadedPlugins(root);
           events.push({
             type: 'session',
             sessionId,
+            ...(scratchpad === null ? {} : { scratchpad }),
             ...(plugins === null ? {} : { plugins }),
           });
           // The CLI has restored its running total by now, so the transcript

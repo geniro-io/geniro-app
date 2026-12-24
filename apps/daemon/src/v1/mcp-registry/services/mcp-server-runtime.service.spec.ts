@@ -1037,9 +1037,16 @@ describe('McpServerRuntime.check — the Check press', () => {
 });
 
 describe('McpServerRuntime.check — a check the press took over', () => {
-  /** A server whose every answer takes 400 ms, and the Add-style check that begins on it before any press. */
+  /** A server whose every answer takes 400 ms, and an Add-style check begun on it before any press, unanswered until `answerAdd`. */
   async function slowAdd(h: Harness) {
-    const offers: LoopbackMcpOffers = { tools: ['echo', 'add'], delayMs: 400 };
+    let answerAdd = (): void => undefined;
+    const offers: LoopbackMcpOffers = {
+      tools: ['echo', 'add'],
+      delayMs: 400,
+      hold: new Promise<void>((resolve) => {
+        answerAdd = resolve;
+      }),
+    };
     const live = await serve(offers);
     await putServer(h.store, null, 'slow', {
       kind: 'remote',
@@ -1052,7 +1059,8 @@ describe('McpServerRuntime.check — a check the press took over', () => {
     }
     const add = h.runtime.check(null, 'slow');
     await vi.waitFor(() => expect(live.connects()).toBe(1));
-    return { add, pool, offers };
+    offers.hold = undefined;
+    return { add, answerAdd, live, pool, offers };
   }
 
   async function knownTools(h: Harness): Promise<unknown> {
@@ -1064,13 +1072,14 @@ describe('McpServerRuntime.check — a check the press took over', () => {
 
   it("leaves the press's failure as it is when the Add's check answers after it", async () => {
     const h = harness();
-    const { add, pool } = await slowAdd(h);
+    const { add, answerAdd, pool } = await slowAdd(h);
     pool.connectTimeoutMs = 150;
 
     await h.runtime.check(null, 'slow', undefined, { press: true });
     const failed = await stateOf(h, null, 'slow');
     expect(failed).toMatchObject({ status: 'failed' });
 
+    answerAdd();
     await add;
 
     expect(await stateOf(h, null, 'slow')).toEqual(failed);
@@ -1079,7 +1088,7 @@ describe('McpServerRuntime.check — a check the press took over', () => {
 
   it("shows nothing of the Add's check that answers before the press has, and then the press's own outcome", async () => {
     const h = harness();
-    const { add, pool, offers } = await slowAdd(h);
+    const { add, answerAdd, live, pool, offers } = await slowAdd(h);
     pool.connectTimeoutMs = 60_000;
     let answerPress = (): void => undefined;
     const until = new Promise<void>((resolve) => {
@@ -1088,6 +1097,8 @@ describe('McpServerRuntime.check — a check the press took over', () => {
     offers.holds = { connect: 2, until };
 
     const press = h.runtime.check(null, 'slow', undefined, { press: true });
+    await vi.waitFor(() => expect(live.connects()).toBe(2));
+    answerAdd();
     await add;
 
     expect(await stateOf(h, null, 'slow')).toMatchObject({

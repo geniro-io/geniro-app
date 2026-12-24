@@ -41,13 +41,21 @@ export interface LoopbackMcpOffers {
   drops?: 'tools/list' | 'tools/call';
   /** Every answer closes its connection, so the next request opens one of its own. */
   noKeepAlive?: boolean;
-  /** Requests of `method` (`tools/call` by default), to `tool` alone when named, are refused with this HTTP status; everything else is answered. */
+  /** Requests of `method` (`tools/call` by default), to `tool` alone when named, are refused with this HTTP status; everything else is answered. `times`: only that many of them. */
   refusesCalls?: {
-    status: 401 | 403;
+    status: 401 | 403 | 429;
     wwwAuthenticate?: string;
-    method?: 'tools/call' | 'tools/list';
+    retryAfter?: string;
+    method?: 'tools/call' | 'tools/list' | 'tasks/get';
     tool?: string;
+    times?: number;
   };
+  /** At most this many tool calls in any window this long; one past it is answered 429. */
+  callLimit?: { calls: number; windowMs: number };
+  /** Tools listed as `readOnlyHint`. */
+  readOnlyTools?: readonly string[];
+  /** How long the server says its tool list may be kept. */
+  toolsTtlMs?: number;
 }
 
 export interface LoopbackMcpTasks {
@@ -75,6 +83,8 @@ export interface LoopbackMcpServer {
   taskRequests(): string[];
   /** The `Mcp-Param-Project` header of every `tools/call`, in order; null where none came. */
   projectHeaders(): (string | null)[];
+  /** The `tools/call` requests received so far, refused ones included. */
+  toolCalls(): number;
   close(): Promise<void>;
 }
 
@@ -91,6 +101,9 @@ export async function startLoopbackMcpServer(
   let toolLists = 0;
   let unavailable = offers.unavailable ?? 0;
   const projectHeaders: (string | null)[] = [];
+  const accepted: number[] = [];
+  let toolCalls = 0;
+  let refusals = offers.refusesCalls?.times ?? Infinity;
   const tasks = new LoopbackTasks(offers.tasks);
   const factory = () => offeredServer(offers, tasks);
   const serve =
@@ -123,6 +136,7 @@ export async function startLoopbackMcpServer(
           toolLists += 1;
         }
         if (methodOf(body) === 'tools/call') {
+          toolCalls += 1;
           const header = request.headers['mcp-param-project'];
           projectHeaders.push(typeof header === 'string' ? header : null);
         }
@@ -147,18 +161,32 @@ export async function startLoopbackMcpServer(
         const refusal = offers.refusesCalls;
         if (
           refusal !== undefined &&
+          refusals > 0 &&
           methodOf(body) === (refusal.method ?? 'tools/call') &&
           (refusal.tool === undefined || refusal.tool === toolOf(body))
         ) {
-          const { status, wwwAuthenticate } = refusal;
-          response.writeHead(
-            status,
-            wwwAuthenticate === undefined
+          refusals -= 1;
+          const { status, wwwAuthenticate, retryAfter } = refusal;
+          response.writeHead(status, {
+            ...(wwwAuthenticate === undefined
               ? {}
-              : { 'www-authenticate': wwwAuthenticate },
-          );
+              : { 'www-authenticate': wwwAuthenticate }),
+            ...(retryAfter === undefined ? {} : { 'retry-after': retryAfter }),
+          });
           response.end('{"error":"refused"}');
           return;
+        }
+        const limit = offers.callLimit;
+        if (limit !== undefined && methodOf(body) === 'tools/call') {
+          const now = Date.now();
+          while (accepted.length > 0 && now - accepted[0]! >= limit.windowMs) {
+            accepted.shift();
+          }
+          if (accepted.length >= limit.calls) {
+            response.writeHead(429).end('Burst rate limit exceeded.');
+            return;
+          }
+          accepted.push(now);
         }
         const answer = await serve(webRequest(request, body), {
           parsedBody: body,
@@ -184,6 +212,7 @@ export async function startLoopbackMcpServer(
     toolLists: () => toolLists,
     taskRequests: () => tasks.requests(),
     projectHeaders: () => [...projectHeaders],
+    toolCalls: () => toolCalls,
     close: () =>
       new Promise<void>((resolve) => {
         tasks.stop();
@@ -238,6 +267,7 @@ export async function startLoopbackSseMcpServer(
     toolLists: () => 0,
     taskRequests: () => [],
     projectHeaders: () => [],
+    toolCalls: () => 0,
     close: () =>
       new Promise<void>((resolve) => {
         http.closeAllConnections();
@@ -454,7 +484,12 @@ function offeredServer(
 ): McpServer {
   const mcp = new McpServer(
     { name: 'loopback', version: '1.0.0' },
-    tasks.on ? { extensions: [tasksExtension(tasks)] } : {},
+    {
+      ...(tasks.on ? { extensions: [tasksExtension(tasks)] } : {}),
+      ...(offers.toolsTtlMs === undefined
+        ? {}
+        : { cacheHints: { 'tools/list': { ttlMs: offers.toolsTtlMs } } }),
+    },
   );
   const answer = (name: string, envelope: unknown) => {
     const capabilities = envelope as
@@ -475,6 +510,9 @@ function offeredServer(
   for (const name of offers.tools ?? []) {
     const config = {
       description: `${name} tool`,
+      ...(offers.readOnlyTools?.includes(name) === true
+        ? { annotations: { readOnlyHint: true } }
+        : {}),
       ...(offers.countOutput === true
         ? { outputSchema: z.object({ count: z.number() }) }
         : {}),

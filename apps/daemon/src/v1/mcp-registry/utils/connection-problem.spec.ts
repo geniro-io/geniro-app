@@ -18,6 +18,7 @@ import {
   isWordedProblem,
   neverSent,
   NotSentError,
+  RateLimitedError,
   systemErrorOf,
 } from './connection-problem';
 
@@ -309,6 +310,28 @@ describe('answeredError', () => {
       data: { name: 'x' },
     });
   });
+
+  it.each([
+    [
+      'a Streamable HTTP 429',
+      postFailed(429, 'Retry-After: 2\nslow down'),
+      'Too many requests (HTTP 429): Retry-After: 2\nslow down',
+    ],
+    ['a 429 with no body', postFailed(429), 'Too many requests (HTTP 429)'],
+    [
+      'the older SSE transport’s 429',
+      new Error('Error POSTing to endpoint (HTTP 429): slow down'),
+      'Too many requests (HTTP 429): slow down',
+    ],
+  ])(
+    'reads %s as the server refusing one request',
+    (_label, error, message) => {
+      const answer = answeredError(error);
+
+      expect(answer).toBeInstanceOf(RateLimitedError);
+      expect(answer?.message).toBe(message);
+    },
+  );
 
   it.each([
     ['a 401, which asks for a sign-in', postFailed(401, jsonRpcError)],

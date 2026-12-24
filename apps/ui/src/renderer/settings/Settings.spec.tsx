@@ -1817,6 +1817,67 @@ describe('Settings — sign in to a new configuration', () => {
     expect(document.body.textContent).toContain('Move MCP servers');
   });
 
+  it('offers no sign-in under a CLI that is not installed, while an installed one keeps it', async () => {
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      hostPreamble: '',
+      approvals: [],
+      configDirs: [
+        { agent: 'claude', unavailableReason: null },
+        { agent: 'cursor-agent', unavailableReason: null },
+      ],
+    } as unknown as Awaited<
+      ReturnType<typeof capabilitiesApi.getCapabilities>
+    >);
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      configProfiles: [
+        {
+          id: 'work',
+          agent: 'cursor-agent',
+          name: 'Work',
+          dir: '/Users/test/.cursor-work',
+          color: 'blue',
+        },
+      ],
+    });
+    geniro.detectClis.mockResolvedValue([
+      det('claude'),
+      det('cursor-agent', { found: false, path: null, version: null }),
+    ]);
+    await mount('agents');
+    for (const toggle of [...container.querySelectorAll('button')].filter(
+      (button) => /^(claude|cursor-agent)/.test(button.textContent ?? ''),
+    )) {
+      await act(async () => {
+        toggle.click();
+      });
+    }
+
+    const rows = [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="agent-row-group"]',
+      ),
+    ];
+    const labels = (name: string): string[] =>
+      [
+        ...rows
+          .find(
+            (row) =>
+              row.querySelector('[data-slot="agent-name"]')?.textContent ===
+              name,
+          )!
+          .querySelectorAll('button'),
+      ].map((button) => button.textContent ?? '');
+
+    expect(labels('claude')).toContain('Sign in to a new configuration');
+    const missing = labels('cursor-agent');
+    expect(missing.filter((label) => label.includes('Sign in'))).toEqual([]);
+    expect(missing).toContain('Add configuration');
+    expect(
+      container.querySelector('input[aria-label^="Name for"]'),
+    ).not.toBeNull();
+  });
+
   it('makes the folder, copies the ticked MCP server into it, lists it and signs in there', async () => {
     capabilitiesApi.getCapabilities.mockResolvedValue({
       hostPreamble: '',

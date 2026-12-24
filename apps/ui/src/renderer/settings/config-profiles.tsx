@@ -61,12 +61,13 @@ import { isRemoteRuntime } from '../remote/remote-session';
  */
 export function ConfigProfileList({
   agent,
+  installed,
   profiles,
   onChange,
   onPickDirectory,
-  onSignIn,
-  onSignOut,
-  onCreateNew,
+  onSignIn: signIn,
+  onSignOut: signOut,
+  onCreateNew: createNew,
   signingIn = null,
   busy = false,
   logins = {},
@@ -81,6 +82,8 @@ export function ConfigProfileList({
    * its files into the claude profile).
    */
   agent: CliKind;
+  /** Whether this Mac has the CLI: without it no row offers to sign in or out. */
+  installed: boolean;
   /** Already narrowed to {@link agent}'s own — the caller filters the whole list. */
   /** The short form onboarding draws: the rows alone, its own row carrying Add profile ({@link addConfigProfile}). */
   compact?: boolean;
@@ -161,6 +164,9 @@ export function ConfigProfileList({
   /** Which account each signed-in configuration holds, keyed by directory (`CliDetection.profileAccounts`). */
   accounts?: Readonly<Record<string, CliAccount | null>>;
 }): React.JSX.Element {
+  const onSignIn = installed ? signIn : undefined;
+  const onSignOut = installed ? signOut : undefined;
+  const onCreateNew = installed ? createNew : undefined;
   const replace = (id: string, patch: Partial<ConfigProfile>): void => {
     onChange(
       profiles.map((profile) =>

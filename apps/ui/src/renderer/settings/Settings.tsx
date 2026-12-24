@@ -1652,6 +1652,10 @@ export function Settings({
                             ) : (
                               <ConfigProfileList
                                 agent={kind}
+                                installed={
+                                  clis?.find((cli) => cli.kind === kind)
+                                    ?.found === true
+                                }
                                 profiles={configProfiles.filter(
                                   (profile) => profile.agent === kind,
                                 )}

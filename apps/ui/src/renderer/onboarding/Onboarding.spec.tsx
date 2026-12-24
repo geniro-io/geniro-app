@@ -723,6 +723,50 @@ describe('Onboarding', () => {
     });
   });
 
+  it('offers Sign in on a profile row only while its CLI is installed', async () => {
+    capabilities.profilesFor = ['claude', 'cursor-agent'];
+    geniro.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      configProfiles: ['claude', 'cursor-agent'].map((agent, index) => ({
+        id: `p${index}`,
+        agent: agent as CliKind,
+        name: `Work ${index}`,
+        dir: `/Users/me/.${agent}-work`,
+        color: 'blue',
+      })),
+      onboardingProgress: {
+        step: 'profiles',
+        agent: 'claude',
+        route: 'chat',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    });
+    geniro.detectClis.mockResolvedValue([
+      det('claude'),
+      det('cursor-agent', { found: false, path: null, version: null }),
+    ]);
+    window.geniro = createPreloadStub({
+      ...geniro,
+      getDaemonHandle: () =>
+        Promise.resolve({
+          host: '127.0.0.1',
+          port: 1,
+          token: 'test-token',
+          version: '1.0.0',
+          startedAt: new Date(0).toISOString(),
+        }),
+    });
+    await mount([], false);
+
+    const signIns = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        'button[aria-label^="Sign in to"]',
+      ),
+    ].map((button) => button.getAttribute('aria-label'));
+    expect(signIns).toEqual(['Sign in to Work 0']);
+  });
+
   describe('installing a missing CLI', () => {
     const missingClaude = [
       det('claude', { found: false, path: null, version: null }),

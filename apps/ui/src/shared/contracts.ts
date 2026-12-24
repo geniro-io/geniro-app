@@ -1671,7 +1671,11 @@ export interface CliAccount {
   plan: string | null;
 }
 
-/** A CLI's own words on why it reads as not installed, in place of the plain label. */
+/**
+ * Said in place of "Not installed" of an installed CLI whose command another
+ * program now answers to, so its row offers a reinstall. Backticks in `text`
+ * mark code.
+ */
 export interface CliNotice {
   label: string;
   text: string;

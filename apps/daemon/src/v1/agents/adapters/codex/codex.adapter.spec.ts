@@ -813,17 +813,25 @@ describe('listings', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('does not cache an empty model list, so the next listing asks codex again', async () => {
+  it('does not cache an empty model list, so a listing after the wait asks codex again', async () => {
     // An empty answer is a failure to ask, not "this account has no models".
     const { groupSpawnFn, calls } = oneshotSpawn([
       answered({ data: [] }),
       answered(MODELS),
     ]);
     const adapter = adapterWith({ groupSpawnFn });
-    await expect(adapter.listModels({ configDir: null })).resolves.toEqual([]);
-    await expect(adapter.listModels({ configDir: null })).resolves.toEqual([
-      { id: 'gpt-5.5', label: 'GPT-5.5', source: 'cli' },
-    ]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await expect(adapter.listModels({ configDir: null })).resolves.toEqual(
+        [],
+      );
+      vi.setSystemTime(Date.now() + 30_000);
+      await expect(adapter.listModels({ configDir: null })).resolves.toEqual([
+        { id: 'gpt-5.5', label: 'GPT-5.5', source: 'cli' },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(calls).toHaveLength(2);
   });
 

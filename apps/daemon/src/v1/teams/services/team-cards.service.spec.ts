@@ -953,6 +953,28 @@ describe('TeamCardsService — a member’s own question', () => {
     );
   });
 
+  it('wakes the member with a "/compact" answer as the user’s words', async () => {
+    const answerOutbox = {
+      accept: vi.fn(async () => {}),
+      handedOver: vi.fn(async () => {}),
+      notSent: vi.fn(async () => {}),
+    };
+    const { service, rowsOf, approvals, wakeLead } = harness(
+      undefined,
+      undefined,
+      answerOutbox,
+    );
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const id = rowsOf('approval_request')[0]!.payload.id as string;
+    approvals.resolve(RUN, id, true, '/compact');
+    await settle(wakeLead);
+
+    expect(answerOutbox.accept).toHaveBeenCalledWith(RUN, id, '/compact');
+    expect((wakeLead.mock.calls as unknown as unknown[][])[0]).toContain(
+      'The user responded: /compact',
+    );
+  });
+
   it('says the answer is handed over once the member’s wake has started', async () => {
     const { service, rowsOf, approvals, wakeLead } = harness();
     await service.askMember(RUN, 'worker', QUESTIONS, null);

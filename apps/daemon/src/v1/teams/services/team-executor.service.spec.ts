@@ -461,6 +461,22 @@ class FakeItemDao {
     );
   }
 
+  async isLiteralAnswer(
+    runId: string,
+    deliveryIds: readonly string[],
+    text: string,
+  ): Promise<boolean> {
+    return this.items.some((item) => {
+      const payload = JSON.parse(item.payload) as Record<string, unknown>;
+      return (
+        item.runId === runId &&
+        payload.literal === true &&
+        payload.text === text &&
+        deliveryIds.includes(String(payload.deliveryId))
+      );
+    });
+  }
+
   async userMessageResending(
     runId: string,
     deliveryIds: readonly string[],
@@ -9451,6 +9467,51 @@ describe('TeamExecutorService — agent calls', () => {
     expect(repeat.id).toBe(sent.id);
     expect(sent.payload).toMatchObject({ resends: ['dropped-idle'] });
     expect(claude.starts).toHaveLength(2);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('sends a "/compact" answer marked not sent again as the user’s words', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await itemDao.create({
+      runId: run.id,
+      seq: 90,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({
+        text: '/compact',
+        literal: true,
+        deliveryId: 'dropped-answer',
+      }),
+    });
+
+    const sent = await service.sendMessage(
+      run.id,
+      '/compact',
+      [],
+      'mac-1',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      ['dropped-answer'],
+    );
+    await drain();
+
+    expect(claude.starts[1]!.input.prompt).toContain(
+      'The user responded: /compact',
+    );
+    expect(sent.payload).toMatchObject({ text: '/compact', literal: true });
     completeTurn(claude.starts[1]!, 'done');
     await drain();
   });

@@ -265,6 +265,7 @@ import {
   asString,
   parseJsonColumn,
 } from '../../agents/utils/json-util';
+import { literalMark, type SentWords } from '../../agents/utils/literal-answer';
 import {
   endsReasoningStretch,
   isLiveWordsEvent,
@@ -1007,18 +1008,20 @@ function callNotRunning(): ConflictException {
 
 /** A user message row's payload — pictures only when there are any. */
 function messagePayload(
-  text: string,
+  words: SentWords,
   stored: readonly AttachmentWire[],
   review?: ReviewPayload,
   resends?: readonly string[],
 ): {
   text: string;
+  literal?: true;
   images?: AttachmentWire[];
   review?: ReviewPayload;
   resends?: readonly string[];
 } {
   return {
-    text,
+    text: words.storedText ?? words.text,
+    ...literalMark(words),
     ...(stored.length > 0 ? { images: [...stored] } : {}),
     ...(review === undefined ? {} : { review }),
     ...(resends === undefined ? {} : { resends }),
@@ -3284,6 +3287,10 @@ export class TeamExecutorService
     this.commandEndWakes?.userSpoke(runId);
     const held =
       readRestartContinuation(run.restartContinuation ?? null)?.held === true;
+    const said =
+      resends === undefined
+        ? { text, storedText }
+        : await this.messageSends.wordsOf(runId, { text, storedText }, resends);
     return this.messageSends.send(
       runId,
       storedText ?? text,
@@ -3301,9 +3308,8 @@ export class TeamExecutorService
         void this.memberQuestionCards?.retireForUserMessage(runId);
         if (held) {
           const continued = await this.heldContinuation(runId, {
-            text,
+            ...said,
             images,
-            storedText,
             review: review?.payload,
             resends,
           });
@@ -3314,10 +3320,10 @@ export class TeamExecutorService
         return this.deliverOrWalk(
           em,
           run,
-          text,
+          said.text,
           images,
           backgroundWork,
-          storedText,
+          said.storedText,
           review,
           { resends },
         );
@@ -3872,7 +3878,7 @@ export class TeamExecutorService
       resend.images,
       null,
       { leadTurn: true, trustedFolder: folder },
-      undefined,
+      resend.storedText,
       undefined,
       { resends: resend.resends },
     );
@@ -4209,7 +4215,7 @@ export class TeamExecutorService
       seedRow === null ? 'user' : null,
       seedRow ??
         messagePayload(
-          storedText ?? text,
+          { text, storedText },
           storedImages,
           review,
           extras?.resends,
@@ -13357,7 +13363,7 @@ export class TeamExecutorService
       try {
         item = await persistUserMessage(null, {
           ...messagePayload(
-            storedText ?? text,
+            { text, storedText },
             stored,
             review?.payload,
             extras?.resends,
@@ -13436,7 +13442,7 @@ export class TeamExecutorService
         }
         noteCallMessage(callId, storedText ?? text);
         return persistUserMessage(node.id, {
-          ...messagePayload(storedText ?? text, [], undefined, resends),
+          ...messagePayload({ text, storedText }, [], undefined, resends),
           nodeId: node.id,
           callId,
         });
@@ -13470,7 +13476,7 @@ export class TeamExecutorService
       // the conversation this call speaks in.
       releaseWaitsFor(callee, conversationId);
       return persistUserMessage(callee.id, {
-        ...messagePayload(storedText ?? text, stored, undefined, resends),
+        ...messagePayload({ text, storedText }, stored, undefined, resends),
         nodeId: callee.id,
         callId,
         deliveryId,
@@ -14065,7 +14071,7 @@ export class TeamExecutorService
           null,
           'message',
           'user',
-          messagePayload(seedPrompt, run.seedAttachments),
+          messagePayload({ text: seedPrompt }, run.seedAttachments),
         );
       });
     }

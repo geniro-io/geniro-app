@@ -507,6 +507,30 @@ export class ItemDao extends BaseDao<Item> {
       : this.getRepo(em).findOne({ id: row.id, runId });
   }
 
+  /** Whether one of these "not sent" messages is a card's answer of these very words (`literalMark`). */
+  async isLiteralAnswer(
+    runId: string,
+    deliveryIds: readonly string[],
+    text: string,
+  ): Promise<boolean> {
+    const row = await this.em
+      .fork()
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('id')
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField(eb, '$.literal'), 'is not', null)
+      .where((eb) => payloadField<string>(eb, '$.deliveryId'), 'in', [
+        ...deliveryIds,
+      ])
+      .where((eb) => payloadField<string>(eb, '$.text'), '=', text)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
   /**
    * Ordered transcript for a run. `afterSeq` is the replay cursor: pass the
    * highest seq the client has already rendered to fetch only newer items

@@ -243,6 +243,7 @@ import { threadCardFields } from '../utils/host-thread-message';
 import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { interruptedSpendPayload } from '../utils/interrupted-spend';
 import { itemToWire } from '../utils/item-wire';
+import { literalAnswer, literalMark } from '../utils/literal-answer';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
   gatewayNotesRow,
@@ -2437,9 +2438,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     const [answersCard] = reply.answers;
+    const { text, storedText } = literalAnswer(reply.text);
     this.leavingReplies.set(reply, runId);
     try {
-      await this.sendMessage(runId, reply.text, [], {
+      await this.sendMessage(runId, text, [], {
+        storedText,
         ...(answersCard === undefined ? { ownTurn: true } : {}),
         ...(answersCard === undefined || reply.joined === true
           ? {}
@@ -7102,6 +7105,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.sessions.close(runId, 'its turn was retried');
       await this.sendMessage(runId, resend.text, resend.images, {
         ...trust,
+        storedText: resend.storedText,
         resends: resend.resends,
       });
       return { retried: true };
@@ -7224,11 +7228,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (options.hostRow === undefined) {
       this.commandEndWakes?.userSpoke(runId);
     }
+    const { storedText, resends } = options;
+    const said =
+      resends === undefined
+        ? { text, storedText }
+        : await this.messageSends.wordsOf(runId, { text, storedText }, resends);
     return this.messageSends.send(
       runId,
-      options.storedText ?? text,
+      storedText ?? text,
       options.clientMessageId,
-      () => this.sendMessageOnce(em, run, text, images, options),
+      () =>
+        this.sendMessageOnce(em, run, said.text, images, {
+          ...options,
+          storedText: said.storedText,
+        }),
       options.pressTrace,
       options.resends,
     );
@@ -7747,6 +7760,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 'user',
                 {
                   text: options.storedText ?? text,
+                  ...literalMark({ text, storedText: options.storedText }),
                   ...(attachments.length > 0 ? { images: attachments } : {}),
                   ...(options.apply === undefined
                     ? {}
@@ -10648,6 +10662,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const seq = await this.seqs.reserve(runId);
     return this.persist(em, runId, seq, 'message', 'user', {
       text: storedText ?? text,
+      ...literalMark({ text, storedText }),
       ...(attachments.length > 0 ? { images: attachments } : {}),
       ...(resends === undefined ? {} : { resends }),
       deliveryId,

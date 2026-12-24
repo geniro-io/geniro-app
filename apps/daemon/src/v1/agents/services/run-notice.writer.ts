@@ -9,6 +9,7 @@ import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
+import { literalAnswer, literalMark } from '../utils/literal-answer';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
@@ -91,6 +92,7 @@ export class RunNoticeWriter {
     if (
       await this.write(runId, 'message', 'user', {
         text,
+        ...literalMark(literalAnswer(text)),
         ...(images.length > 0 ? { images } : {}),
         deliveryId,
       })

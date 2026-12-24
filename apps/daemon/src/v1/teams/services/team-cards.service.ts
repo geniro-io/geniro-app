@@ -65,6 +65,7 @@ import {
   resourceCardKey,
   resourceVerdict,
 } from '../../agents/utils/host-resource-card';
+import { literalAnswer } from '../../agents/utils/literal-answer';
 import {
   type PendingQuestionSnapshot,
   QUESTION_ALREADY_STANDING,
@@ -859,7 +860,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     return this.wakeLead(
       runId,
       requestId,
-      message,
+      literalAnswer(message).text,
       'Told the agent your answer to its question',
       memberId,
       () => {

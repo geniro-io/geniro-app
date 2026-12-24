@@ -692,6 +692,22 @@ class FakeItemDao {
     );
   }
 
+  async isLiteralAnswer(
+    runId: string,
+    deliveryIds: readonly string[],
+    text: string,
+  ): Promise<boolean> {
+    return this.items.some((item) => {
+      const payload = JSON.parse(item.payload) as Record<string, unknown>;
+      return (
+        item.runId === runId &&
+        payload.literal === true &&
+        payload.text === text &&
+        deliveryIds.includes(String(payload.deliveryId))
+      );
+    });
+  }
+
   async userMessageResending(
     runId: string,
     deliveryIds: readonly string[],
@@ -5411,6 +5427,57 @@ describe('ChatService', () => {
           ]);
           expect(marks(itemDao)).toEqual([]);
           expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+        });
+
+        it.each(['/compact', '/clear', ' /review the diff'])(
+          'gives the agent %j as the user’s words, never as a command',
+          async (answer) => {
+            const { service, cursor, itemDao, run } =
+              await answeredWhileBusy(answer);
+            const words = `The user responded: ${answer.trim()}`;
+
+            await settle(cursor);
+            await drain();
+
+            expect(promptOf(cursor)).toContain(words);
+            expect(promptOf(cursor)).not.toContain('Summarise');
+            expect(sentMessages(itemDao)[0]!.text).toBe(answer.trim());
+
+            cursor.emit({ type: 'session', sessionId: 'sess-1' });
+            cursor.emit({ type: 'error', message: 'the network went away' });
+            cursor.finish();
+            await drain();
+            await service.retry(run.id);
+            await drain();
+            expect(cursor.start).toHaveBeenCalledTimes(3);
+            expect(promptOf(cursor)).toContain(words);
+            await settle(cursor);
+          },
+        );
+
+        it('sends "/compact" again as the user’s words, though a typed one compacts', async () => {
+          const { service, cursor, itemDao, run } =
+            await answeredWhileBusy('/compact');
+          await service.cancel(run.id);
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+          await drain();
+          const [unsent] = sentMessages(itemDao);
+          expect(unsent!.text).toBe('/compact');
+
+          await service.sendMessage(run.id, '/compact', [], {
+            resends: [unsent!.deliveryId!],
+          });
+          await drain();
+          expect(promptOf(cursor)).toContain('The user responded: /compact');
+          expect(sentMessages(itemDao).at(-1)!.text).toBe('/compact');
+          await settle(cursor);
+
+          await service.sendMessage(run.id, '/compact');
+          await drain();
+          expect(promptOf(cursor)).not.toContain('The user responded');
+          await settle(cursor);
         });
 
         it('goes ahead of a queued message the ended turn releases', async () => {

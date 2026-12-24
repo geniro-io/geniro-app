@@ -283,6 +283,7 @@ import {
 import { persistItemAndEmit, runToWire } from '../utils/persist-item';
 import { isProjectChat } from '../utils/project-chat';
 import { showsPromptTaken } from '../utils/prompt-taken';
+import { reopenableSession } from '../utils/reopenable-session';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
@@ -7655,7 +7656,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         SINGLE_AGENT_NODE,
         em,
       );
-      const resumeSessionId = node?.agentSessionId ?? null;
+      const storedSessionId = node?.agentSessionId ?? null;
+      const resumeSessionId =
+        storedSessionId === null || this.sessions.peek(runId) !== null
+          ? storedSessionId
+          : await reopenableSession(
+              { itemDao: this.itemDao, adapter },
+              { runId, memberId: null },
+              {
+                sessionId: storedSessionId,
+                configDir: configDir ?? null,
+                cwd,
+              },
+              em,
+            );
       const saveSessionId = createSessionIdSaver(
         this.nodeStateDao,
         runId,

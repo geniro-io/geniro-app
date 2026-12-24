@@ -60,6 +60,8 @@ import type {
   CarrySessionInput,
   DelegateFigures,
   InstalledApprovalSupport,
+  SessionResumability,
+  SessionResumableInput,
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
@@ -813,6 +815,20 @@ class FakeItemDao {
         row.seq > seq,
     );
   }
+  async agentWorkedAfter(
+    runId: string,
+    memberId: string | null,
+    seq: number,
+  ): Promise<boolean> {
+    return this.items.some(
+      (row) =>
+        row.runId === runId &&
+        row.memberId === memberId &&
+        row.seq > seq &&
+        (['reasoning', 'tool_call', 'turn_complete'].includes(row.kind) ||
+          (row.kind === 'message' && row.role === 'assistant')),
+    );
+  }
   async latestUserMessage(
     runId: string,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
@@ -1034,7 +1050,13 @@ function fakeAdapter(
       respond: (allow: boolean, input?: unknown) => boolean,
     ) => boolean;
   }[];
+  /** Sessions this CLI never saved: `sessionResumable` answers `unsaved`. */
+  unsavedSessions: Set<string>;
+  /** Sessions that saved earlier prompts but not the asked one. */
+  promptlessSessions: Set<string>;
 } {
+  const unsavedSessions = new Set<string>();
+  const promptlessSessions = new Set<string>();
   let onEvent: ((event: AgentEvent) => void) | null = null;
   const resolveCalls: { model: string | null; configDir: string | null }[] = [];
   /** When set, the pre-spawn probe blocks on it — see liveStreamSupport. */
@@ -1253,7 +1275,18 @@ function fakeAdapter(
       // the confusion the key exists to prevent.
       vocabularyProfile: (configDir: string | null) =>
         real.vocabularyProfile(configDir),
+      sessionResumable: async ({
+        sessionId,
+        prompts,
+      }: SessionResumableInput): Promise<SessionResumability> =>
+        unsavedSessions.has(sessionId)
+          ? 'unsaved'
+          : prompts.length > 0 && promptlessSessions.has(sessionId)
+            ? 'prompt-missing'
+            : 'resumable',
     } as unknown as ClaudeAdapter,
+    unsavedSessions,
+    promptlessSessions,
     start,
     emit: (event) => onEvent?.(event),
     finish: () => resolveDone?.(),
@@ -8185,6 +8218,71 @@ describe('ChatService', () => {
         /RUN_BUSY|idle/,
       );
       await turn(claude, 'hi');
+    });
+  });
+
+  describe('a session its CLI never saved', () => {
+    const stoppedAtOnce = async () => {
+      const made = setup();
+      const run = await made.service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await made.service.sendMessage(run.id, 'a typo');
+      made.cursor.emit({ type: 'session', sessionId: 'sess-1' });
+      await drain();
+      await made.service.cancel(run.id);
+      made.cursor.emit({ type: 'turn_cancelled' });
+      made.cursor.finish();
+      await drain();
+      expect(made.nodeDao.saved).toEqual(['sess-1']);
+      return { ...made, run };
+    };
+    const lastStart = (cursor: { start: { mock: { calls: unknown[][] } } }) =>
+      cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput;
+
+    it('starts a new one for the next message, and resumes that from then on', async () => {
+      const { service, cursor, nodeDao, sessions, run } = await stoppedAtOnce();
+      cursor.unsavedSessions.add('sess-1');
+
+      await service.sendMessage(run.id, 'corrected');
+      expect(lastStart(cursor)).toMatchObject({
+        prompt: 'corrected',
+        resumeSessionId: null,
+      });
+      cursor.emit({ type: 'session', sessionId: 'sess-2' });
+      await finishTurn(cursor);
+      expect(nodeDao.saved).toEqual(['sess-1', 'sess-2']);
+
+      sessions.close(run.id, 'idle');
+      await service.sendMessage(run.id, 'and more');
+      expect(lastStart(cursor).resumeSessionId).toBe('sess-2');
+      await finishTurn(cursor);
+    });
+
+    it('is resumed as before when the CLI did save it', async () => {
+      const { service, cursor, run } = await stoppedAtOnce();
+
+      await service.sendMessage(run.id, 'corrected');
+      expect(lastStart(cursor).resumeSessionId).toBe('sess-1');
+      await finishTurn(cursor);
+    });
+
+    it('is never replaced once its agent has answered, though the CLI lost it', async () => {
+      const { service, cursor, sessions } = setup();
+      const run = await service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await service.sendMessage(run.id, 'hi');
+      cursor.emit({ type: 'session', sessionId: 'sess-1' });
+      await finishTurn(cursor);
+      cursor.unsavedSessions.add('sess-1');
+      sessions.close(run.id, 'idle');
+
+      await service.sendMessage(run.id, 'go on');
+      expect(lastStart(cursor).resumeSessionId).toBe('sess-1');
+      await finishTurn(cursor);
     });
   });
 

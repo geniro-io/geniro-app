@@ -2592,6 +2592,30 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * Whether the agent of a member's own conversation, or the chat's (null),
+   * said or did anything after `seq`, or ended a turn there.
+   */
+  async agentWorkedAfter(
+    runId: string,
+    memberId: string | null,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        memberId,
+        inCall: '',
+        kind: { $in: ['message', 'reasoning', 'tool_call', 'turn_complete'] },
+        seq: { $gt: seq },
+        $or: [{ kind: { $ne: 'message' } }, { role: 'assistant' }],
+      },
+      { limit: 1, fields: ['seq'], disableIdentityMap: true },
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * The newest `limit` rows of EACH of `kinds` in one run, in seq order — of a
    * kind given with `field` / `values`, only rows whose payload field holds one
    * of the values, so rows of the kind that are not wanted never use the limit.

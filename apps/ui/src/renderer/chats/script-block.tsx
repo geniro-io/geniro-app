@@ -55,7 +55,6 @@ import {
 } from './script-payload';
 import { TaskOpenContext, ThreadOpenContext } from './thread-title';
 import { ToolBodyView } from './tool-body-view';
-import { toolPairStatus } from './tool-group';
 import {
   type ToolPairElement,
   toolPairElementOf,
@@ -68,6 +67,7 @@ import {
   isCardEntry,
   type ScriptCallLink,
   type ToolPair,
+  toolPairStatus,
   type TranscriptEntry,
 } from './transcript-groups';
 import { TranscriptItem } from './transcript-item';

@@ -31,6 +31,7 @@ import {
   toolGroupOperations,
   toolGroupSummary,
   type ToolPair,
+  toolPairStatus,
 } from './transcript-groups';
 import { payloadString } from './transcript-item';
 import type { TranscriptNodeMeta } from './transcript-payload';
@@ -48,29 +49,6 @@ import { JumpMarkContext } from './use-transcript-jump';
  * sub-agent detail panel — behaves exactly as before.
  */
 export const CollapseToolStepsContext = createContext(false);
-
-/**
- * Where one tool invocation stands.
- *
- * `settled` is "nothing more can arrive for this row" — its own turn ended, or
- * the whole run stopped. It is what separates a call still in flight from one
- * whose result never came, and both are unpaired on the wire, so the row cannot
- * tell them apart on its own.
- */
-export function toolPairStatus(pair: ToolPair, settled: boolean): BlockStatus {
-  if (pair.result === null) {
-    return settled ? 'stopped' : 'running';
-  }
-  const payload = pair.result.payload as {
-    isError?: unknown;
-    outcome?: unknown;
-  } | null;
-  // TWIN PARSER: `outcome` of the daemon's `tool_result` event.
-  if (payload?.outcome === 'stopped') {
-    return 'stopped';
-  }
-  return payload?.isError === true ? 'error' : 'done';
-}
 
 /**
  * One expandable tool invocation inside a group — geniro web's `ToolBlock`
@@ -134,7 +112,7 @@ function toolRowResultOf(
   if (status === 'error') {
     return { kind: 'failed' };
   }
-  if (change?.kind !== 'diff') {
+  if (status === 'stopped' || change?.kind !== 'diff') {
     return null;
   }
   return { kind: 'changed', ...lineChanges(change.oldText, change.newText) };

@@ -3953,6 +3953,8 @@ describe('toolGroupSummary', () => {
       }),
       call('Write', 't4', { file_path: '/b.ts', content: 'hello' }),
       call('Read', 't5', { file_path: '/c.ts' }),
+      result('t3'),
+      result('t4'),
     ])[0] as ToolGroupEntry;
 
     // Every call now has a named bucket, so the bare total goes away entirely —
@@ -3971,6 +3973,7 @@ describe('toolGroupSummary', () => {
         new_string: 'y',
       }),
       call('Read', 't3', { file_path: '/c.ts' }),
+      result('t2'),
     ])[0] as ToolGroupEntry;
 
     // The sentence reads "Read 1 file · ran 1 command · edited 1 file", and the
@@ -3998,6 +4001,8 @@ describe('toolGroupSummary', () => {
         new_string: 'y',
       }),
       call('Write', 't5', { file_path: '/b.ts', content: 'hi' }),
+      result('t4'),
+      result('t5'),
     ])[0] as ToolGroupEntry;
 
     expect(toolGroupSummary(group.pairs)).toBe(
@@ -4029,6 +4034,7 @@ describe('toolGroupSummary', () => {
         acpCall('Edit File', 't2', 'edit'),
         acpCall('grep', 't3', 'search'),
         acpCall('`echo hi`', 't4', 'execute', { command: 'echo hi' }),
+        result('t2'),
       ])[0] as ToolGroupEntry;
 
       expect(toolGroupSummary(group.pairs)).toBe(
@@ -4086,6 +4092,34 @@ describe('toolGroupSummary', () => {
       ])[0] as ToolGroupEntry;
 
       expect(toolGroupSummary(group.pairs)).toBe('Used 1 tool');
+    });
+  });
+
+  describe('a file change, said only once its call succeeded', () => {
+    const write = call('Write', 'w1', {
+      file_path: '/ws/qa-note.txt',
+      content: 'Synthetic note only.',
+    });
+    const answered = (payload: Record<string, unknown>): ChatItem =>
+      item('tool_result', { id: 'w1', name: null, result: 'ok', ...payload });
+    const summaryOf = (...rows: ChatItem[]): [string, string[]] => {
+      const group = groupTranscript(rows)[0] as ToolGroupEntry;
+      return [toolGroupSummary(group.pairs), toolGroupOperations(group.pairs)];
+    };
+
+    it.each([
+      ['still waits for its answer', []],
+      ['was refused', [answered({ isError: true })]],
+      ['was stopped', [answered({ outcome: 'stopped' })]],
+    ])('claims nothing for a write that %s', (_case, answer) => {
+      expect(summaryOf(write, ...answer)).toEqual(['Used 1 tool', []]);
+    });
+
+    it('says the file was created once the write succeeded', () => {
+      expect(summaryOf(write, answered({}))).toEqual([
+        'Created 1 file',
+        ['create'],
+      ]);
     });
   });
 
@@ -4162,6 +4196,9 @@ describe('toolGroupSummary', () => {
         old_string: 'c',
         new_string: 'd',
       }),
+      result('t1'),
+      result('t2'),
+      result('t3'),
     ])[0] as ToolGroupEntry;
 
     expect(toolGroupSummary(group.pairs)).toBe('Edited 1 file');

@@ -5837,7 +5837,6 @@ export function Chats({
     () => client.onRunDeleted(forgetDeletedRun),
     [client, forgetDeletedRun],
   );
-  // What a reconnect found it missed, as the live announce would have said it.
   onRunMissedRef.current = (runId, outcome): void => {
     if (outcome === 'deleted') {
       forgetDeletedRun(runId);

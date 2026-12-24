@@ -435,14 +435,11 @@ function queueMayDrainAfterReplay(
   );
 }
 
-/** What became of a thread the window holds while the socket was down. */
 export type MissedRun = 'deleted' | 'filed-away';
 
-/** A run asked for by its id: taken in, gone, or left to a listing. */
 type ReadOne =
   { kind: 'placed'; row: ChatRun } | { kind: 'absent' } | { kind: 'unsure' };
 
-/** How many threads a reconnect asks about at once. */
 const MISSED_READS = 4;
 
 /** What the run lifecycle needs from the surfaces it does not own. */
@@ -2213,12 +2210,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     [readOne, tellSeen],
   );
 
-  /**
-   * A reconnect's listing is silent about a thread deleted, archived or filtered
-   * out unheard. Each one the window still counts as on the desk, and the open
-   * one, is asked for by its id; a read that fails is asked again with the next
-   * listing.
-   */
+  /** A listing is silent about a thread deleted, archived or filtered out unheard. */
   const checkMissed = useLatestCallback(
     async (
       missedSince: number,
@@ -2560,7 +2552,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       });
   }, [chatApi, teamApi, seedRowFacts]);
 
-  /** Take one run the window does not show in by itself — see {@link readOne}. */
   const takeInRun = useLatestCallback(
     async (runId: string): Promise<ChatRun | undefined> => {
       if (pinnedRef.current !== null) {

@@ -211,6 +211,37 @@ async function git(cwd: string, args: string[]): Promise<void> {
   });
 }
 
+/** What the last caller queued on each worktree directory is still doing. */
+const worktreeTurns = new Map<string, Promise<unknown>>();
+
+/**
+ * Run `action` once the callers before it are done with the worktree at `path`.
+ *
+ * Every open client asks for the same finished card's collection, and a Run
+ * press can meet one half way. A second caller that looks while the first is
+ * deleting reads the missing files as changes and commits their deletion onto
+ * the task's branch, or hands an agent a folder about to go. What decides the
+ * action (the registry row, the daemon's word) is therefore read inside it.
+ */
+async function inWorktreeTurn<T>(
+  path: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  const turn = (worktreeTurns.get(path) ?? Promise.resolve()).then(action);
+  const over = turn.then(
+    () => undefined,
+    () => undefined,
+  );
+  worktreeTurns.set(path, over);
+  try {
+    return await turn;
+  } finally {
+    if (worktreeTurns.get(path) === over) {
+      worktreeTurns.delete(path);
+    }
+  }
+}
+
 /**
  * Take one worktree down, and stop recording it.
  *
@@ -269,45 +300,83 @@ async function isDirty(path: string): Promise<boolean | null> {
   try {
     const { stdout } = await execFileAsync(
       'git',
-      [...config, 'status', '--porcelain', IGNORE_SUBMODULE_WORKTREES],
+      [
+        ...config,
+        'status',
+        '--porcelain',
+        // Named, because the user's `status.showUntrackedFiles=no` would
+        // otherwise hide the only copy of every new file.
+        '--untracked-files=normal',
+        IGNORE_SUBMODULE_WORKTREES,
+      ],
       { cwd: path, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
     );
     if (stdout.trim() !== '') {
       return true;
     }
-    // The status above no longer looks INSIDE a checked-out submodule (that
-    // look runs the submodule's own config), so a clean answer says nothing
-    // about work in one. And removing this worktree deletes the submodule's
-    // repository with it — it lives under this worktree's own git directory —
-    // commits included. So a worktree holding one is unconfirmable, which
-    // every caller reads as "keep it".
-    return (await holdsCheckedOutSubmodule(path)) ? null : false;
+    // The status above does not look INSIDE another repository (that look runs
+    // its own config), so a clean answer says nothing about work in one. A
+    // worktree holding one is unconfirmable, which every caller reads as
+    // "keep it".
+    return (await holdsAnotherRepository(path)) === false ? false : null;
   } catch {
     return null;
   }
 }
 
+/** Room for the index of a very large repository, one line per file. */
+const LISTING_MAX_BUFFER = 256 * 1024 * 1024;
+
 /**
- * Whether any submodule has been checked out in this worktree — its git
- * directory exists under `<git-dir>/modules`, which is per worktree (a linked
- * one's is `<common>/worktrees/<id>/modules`). One that was never initialised
- * leaves an empty directory and no git directory, and is not counted: a
- * repository merely HAVING submodules must not make its worktrees uncollectable.
+ * Whether this worktree holds a repository of its own inside it: a checked-out
+ * submodule, or one the agent cloned or started there. Removing the worktree
+ * deletes that repository with its commits, and no commit here saves them: git
+ * records only a link to it. Null when git cannot say.
  *
- * True on any failure, for the caller's reason: an answer nobody could get is
- * not "nothing here".
+ * Three places, since none covers the others: a submodule's git directory under
+ * `<git-dir>/modules` (per worktree), a link in the index whose folder has a
+ * `.git`, and an untracked repository, which `ls-files` lists as a folder. A
+ * submodule never initialised has none of them and is not counted: merely
+ * HAVING submodules must not make a repository's worktrees uncollectable. One
+ * in a folder `.gitignore` excludes is not counted either, like everything
+ * else ignored.
  */
-async function holdsCheckedOutSubmodule(path: string): Promise<boolean> {
+async function holdsAnotherRepository(path: string): Promise<boolean | null> {
+  const read = async (args: string[]): Promise<string> => {
+    const { stdout } = await execFileAsync('git', [...SAFE_CONFIG, ...args], {
+      cwd: path,
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: LISTING_MAX_BUFFER,
+    });
+    return stdout;
+  };
   try {
-    const { stdout } = await execFileAsync(
-      'git',
-      [...SAFE_CONFIG, 'rev-parse', '--git-path', 'modules'],
-      { cwd: path, timeout: GIT_TIMEOUT_MS },
+    const modules = resolve(
+      path,
+      (await read(['rev-parse', '--git-path', 'modules'])).trim(),
     );
-    const modules = resolve(path, stdout.trim());
-    return existsSync(modules) && readdirSync(modules).length > 0;
+    if (existsSync(modules) && readdirSync(modules).length > 0) {
+      return true;
+    }
+    const tracked = (await read(['ls-files', '--stage', '-z'])).split('\0');
+    if (
+      tracked.some(
+        (entry) =>
+          entry.startsWith('160000 ') &&
+          existsSync(join(path, entry.slice(entry.indexOf('\t') + 1), '.git')),
+      )
+    ) {
+      return true;
+    }
+    const untracked = await read([
+      'ls-files',
+      '--others',
+      '--exclude-standard',
+      '-z',
+    ]);
+    return untracked.split('\0').some((entry) => entry.endsWith('/'));
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -416,23 +485,20 @@ async function branchExists(folder: string, branch: string): Promise<boolean> {
 }
 
 /**
- * Whether git lists `path` as a worktree of `folder` with `branch` checked out
- * — this task's OWN worktree, as opposed to something else sitting in its slot.
+ * The branch checked out at `path`, when git lists it as a worktree of
+ * `folder`.
  *
- * False on any failure, which sends the caller down the path that refuses a
- * directory it cannot account for rather than the one that continues in it.
+ * Null for a detached HEAD, a path git does not list, and any failure: each
+ * sends the caller down the path that refuses a directory it cannot account
+ * for rather than the one that continues in it.
  */
-async function holdsBranch(
+async function branchCheckedOutAt(
   folder: string,
   path: string,
-  branch: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const entries = await readWorktreeEntries(gitStdoutIn(folder));
-  return (
-    entries?.some(
-      (entry) => entry.path === path && entry.branch === `refs/heads/${branch}`,
-    ) ?? false
-  );
+  const ref = entries?.find((entry) => entry.path === path)?.branch;
+  return ref?.replace(/^refs\/heads\//, '') ?? null;
 }
 
 /** A git runner for {@link readWorktreeEntries}, null on any failure. */
@@ -492,7 +558,9 @@ async function releaseBranchFromMissingWorktree(
  *
  * Three states a press routinely finds, and none may destroy work:
  *
- * THIS TASK'S OWN WORKTREE, still standing — the ordinary state since a
+ * THIS TASK'S OWN WORKTREE, still standing, on the task's branch or, when the
+ * registry says it was made for this task, on whatever branch its agent moved
+ * to (`branch` then names that one) — the ordinary state since a
  * worktree lives until its card's work is finished (`settleWorktreeForTask`):
  * a card Stop sent back to To do, one whose run failed, one pressed again from
  * review. It is CONTINUED as it stands, uncommitted work included, because that
@@ -527,6 +595,15 @@ export async function prepareWorktree(
   },
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
+  return inWorktreeTurn(taskWorktreePath(input.taskId), () =>
+    prepareTaskWorktree(input, options),
+  );
+}
+
+async function prepareTaskWorktree(
+  input: { taskId: string; folder: string },
+  options: PrepareWorktreeOptions,
+): Promise<PreparedWorktree> {
   const real = realDirectoryOf(input.folder);
   if (real === null) {
     throw new Error(
@@ -537,12 +614,16 @@ export async function prepareWorktree(
     return { path: input.folder, branch: null, reused: false };
   }
   const branch = taskBranchName(input.taskId);
-  const path = join(worktreesRoot(), input.taskId);
+  const path = taskWorktreePath(input.taskId);
   mkdirSync(worktreesRoot(), { recursive: true });
   const existing = readRegistry().find((row) => row.path === path);
 
   if (existsSync(path)) {
-    if (await holdsBranch(input.folder, path, branch)) {
+    const standing = await branchCheckedOutAt(input.folder, path);
+    if (
+      standing === branch ||
+      (standing !== null && existing?.taskId === input.taskId)
+    ) {
       remember({
         taskId: input.taskId,
         path,
@@ -553,7 +634,7 @@ export async function prepareWorktree(
             ? existing.createdAt
             : new Date().toISOString(),
       });
-      return { path, branch, reused: true };
+      return { path, branch: standing, reused: true };
     }
     if (readdirSync(path).length === 0) {
       rmSync(path, { recursive: true, force: true });
@@ -617,6 +698,10 @@ export async function prepareWorktree(
   return { path, branch, reused: false };
 }
 
+function taskWorktreePath(taskId: string): string {
+  return join(worktreesRoot(), taskId);
+}
+
 /**
  * Where a scheduled fire's worktree stands.
  *
@@ -663,7 +748,7 @@ export async function prepareFireWorktree(
   if (existsSync(path)) {
     if (
       existing !== undefined &&
-      (await holdsBranch(input.folder, path, existing.branch))
+      (await branchCheckedOutAt(input.folder, path)) === existing.branch
     ) {
       return { path, branch: existing.branch, reused: true };
     }
@@ -871,8 +956,10 @@ export async function reapFinishedWorktrees(
  * reach a path this app recorded creating.
  */
 export async function pruneWorktreeForTask(taskId: string): Promise<boolean> {
-  const record = readRegistry().find((row) => row.taskId === taskId);
-  return record === undefined ? false : pruneRecord(record);
+  return inWorktreeTurn(taskWorktreePath(taskId), async () => {
+    const record = readRegistry().find((row) => row.taskId === taskId);
+    return record === undefined ? false : pruneRecord(record);
+  });
 }
 
 /**
@@ -880,8 +967,10 @@ export async function pruneWorktreeForTask(taskId: string): Promise<boolean> {
  * failed-start path, which refuses a dirty tree or one off its branch.
  */
 export async function pruneFireWorktree(fireId: string): Promise<boolean> {
-  const record = readFireRegistry().find((row) => row.fireId === fireId);
-  return record === undefined ? false : pruneRecord(record);
+  return inWorktreeTurn(fireWorktreePath(fireId), async () => {
+    const record = readFireRegistry().find((row) => row.fireId === fireId);
+    return record === undefined ? false : pruneRecord(record);
+  });
 }
 
 async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
@@ -974,6 +1063,15 @@ export async function settleWorktreeForTask(taskId: string): Promise<{
   removed: boolean;
   committed: boolean;
 }> {
+  return inWorktreeTurn(taskWorktreePath(taskId), () =>
+    settleTaskRecord(taskId),
+  );
+}
+
+async function settleTaskRecord(taskId: string): Promise<{
+  removed: boolean;
+  committed: boolean;
+}> {
   const record = readRegistry().find((row) => row.taskId === taskId);
   return record === undefined
     ? { removed: false, committed: false }
@@ -985,6 +1083,15 @@ export async function settleWorktreeForTask(taskId: string): Promise<{
  * commit-then-remove, the same keep rules, the branch left behind.
  */
 export async function settleFireWorktree(fireId: string): Promise<{
+  removed: boolean;
+  committed: boolean;
+}> {
+  return inWorktreeTurn(fireWorktreePath(fireId), () =>
+    settleFireRecord(fireId),
+  );
+}
+
+async function settleFireRecord(fireId: string): Promise<{
   removed: boolean;
   committed: boolean;
 }> {
@@ -1021,6 +1128,11 @@ async function settleRecord(record: WorktreeRecord): Promise<{
   if ((await readHeadState(record.path, record.branch)) !== 'task-branch') {
     return { removed: false, committed: false };
   }
+  // The rescue commit would record a repository inside this one as a bare link,
+  // and the removal would delete what the link points at.
+  if (dirty && (await holdsAnotherRepository(record.path)) !== false) {
+    return { removed: false, committed: false };
+  }
   // A CLEAN tree needs no rescue commit: an empty one would put a commit on
   // every task branch saying nothing happened.
   const committed = dirty ? await commitUnfinishedWork(record) : false;
@@ -1041,11 +1153,13 @@ export async function settleFinishedWorktree(
   taskId: string,
   isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
 ): Promise<{ removed: boolean; committed: boolean }> {
-  const finished = await isFinished([taskId]).catch(() => null);
-  if (finished === null || !finished.has(taskId)) {
-    return { removed: false, committed: false };
-  }
-  return settleWorktreeForTask(taskId);
+  return inWorktreeTurn(taskWorktreePath(taskId), async () => {
+    const finished = await isFinished([taskId]).catch(() => null);
+    if (finished === null || !finished.has(taskId)) {
+      return { removed: false, committed: false };
+    }
+    return settleTaskRecord(taskId);
+  });
 }
 
 /**
@@ -1056,11 +1170,13 @@ export async function settleFinishedFireWorktree(
   fireId: string,
   isFinished: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
 ): Promise<{ removed: boolean; committed: boolean }> {
-  const finished = await isFinished([fireId]).catch(() => null);
-  if (finished === null || !finished.has(fireId)) {
-    return { removed: false, committed: false };
-  }
-  return settleFireWorktree(fireId);
+  return inWorktreeTurn(fireWorktreePath(fireId), async () => {
+    const finished = await isFinished([fireId]).catch(() => null);
+    if (finished === null || !finished.has(fireId)) {
+      return { removed: false, committed: false };
+    }
+    return settleFireRecord(fireId);
+  });
 }
 
 /**
@@ -1084,6 +1200,16 @@ export async function removeWorktreeOnRequest(
   isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
 ): Promise<WorktreeRemoval> {
   const path = join(worktreesRoot(), name);
+  return inWorktreeTurn(path, () =>
+    removeStandingWorktree(path, isFinishedTasks, isFinishedFires),
+  );
+}
+
+async function removeStandingWorktree(
+  path: string,
+  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+): Promise<WorktreeRemoval> {
   if (!isInsideWorktreesRoot(path) || !existsSync(path)) {
     return { removed: false, reason: 'it is no longer there' };
   }
@@ -1139,6 +1265,13 @@ export async function removeWorktreeOnRequest(
         head === 'in-progress'
           ? 'a merge or rebase is stopped half way in it'
           : 'its HEAD is not on a branch, so its commits could be lost',
+    };
+  }
+  if ((await holdsAnotherRepository(path)) === true) {
+    return {
+      removed: false,
+      reason:
+        'it holds another git repository, whose commits could be lost — move it out or delete it first',
     };
   }
   const dirty = await isDirty(path);

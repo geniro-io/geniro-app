@@ -101,6 +101,20 @@ describe('pruneWorktreeForTask', () => {
     TIMEOUT_MS,
   );
 
+  it(
+    'KEEPS new files the user’s git is configured not to show',
+    async () => {
+      git(repo, 'config', 'status.showUntrackedFiles', 'no');
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      writeFileSync(join(made.path, 'unsaved.txt'), 'the only copy\n');
+
+      await expect(pruneWorktreeForTask('t1')).resolves.toBe(false);
+
+      expect(existsSync(join(made.path, 'unsaved.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
   it('answers false for a task this app never made a worktree for', async () => {
     await expect(pruneWorktreeForTask('never')).resolves.toBe(false);
   });
@@ -401,6 +415,125 @@ describe('settleWorktreeForTask', () => {
         git(repo, 'log', '-1', '--format=%s', 'somebody-elses').trim(),
       ).toBe('first');
       expect(existsSync(join(made.path, 'work.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('a repository the agent made inside its worktree', () => {
+  /** What `git clone` or `git init` plus a commit leaves in a subfolder. */
+  const nestedIn = (worktree: string): string => {
+    const inner = join(worktree, 'services', 'new-service');
+    cleanRepoAt(inner, 'server.txt');
+    return join(inner, 'server.txt');
+  };
+
+  it(
+    'is KEPT with the worktree of a finished card, not committed as a bare link',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const work = nestedIn(made.path);
+      const before = git(repo, 'rev-parse', 'geniro/task-t1').trim();
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
+        removed: false,
+        committed: false,
+      });
+
+      expect(existsSync(work)).toBe(true);
+      expect(git(repo, 'rev-parse', 'geniro/task-t1').trim()).toBe(before);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is KEPT when the agent committed the link itself and the tree is clean',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const work = nestedIn(made.path);
+      git(made.path, '-c', 'advice.addEmbeddedRepo=false', 'add', '.');
+      git(made.path, 'commit', '-q', '-m', 'add the service');
+      expect(git(made.path, 'status', '--porcelain')).toBe('');
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
+        removed: false,
+        committed: false,
+      });
+
+      expect(existsSync(work)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('two callers at one worktree', () => {
+  /**
+   * Put a `git` ahead of the real one that stops a removal half way: the
+   * worktree's tracked file is gone, the rest still stands.
+   */
+  const slowRemoval = (worktree: string): (() => Promise<void>) => {
+    const bin = join(mocks.userData, 'bin');
+    const halfWay = join(bin, 'half-way');
+    const path = process.env.PATH ?? '';
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'git'),
+      [
+        '#!/bin/sh',
+        'case " $* " in',
+        '  *" worktree remove "*)',
+        `    rm -f "${worktree}/README.md"`,
+        `    : > "${halfWay}"`,
+        '    sleep 1',
+        '    ;;',
+        'esac',
+        `PATH='${path}' exec git "$@"`,
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'git'), 0o755);
+    vi.stubEnv('PATH', `${bin}:${path}`);
+    return () =>
+      vi.waitFor(() => {
+        expect(existsSync(halfWay)).toBe(true);
+      });
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it(
+    'never commit the deletion of a finished card’s files while the first is removing them',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const before = git(repo, 'rev-parse', 'geniro/task-t1').trim();
+      const halfWay = slowRemoval(made.path);
+
+      const mac = settleWorktreeForTask('t1');
+      await halfWay();
+      const phone = settleWorktreeForTask('t1');
+
+      await expect(mac).resolves.toEqual({ removed: true, committed: false });
+      await phone;
+      expect(git(repo, 'rev-parse', 'geniro/task-t1').trim()).toBe(before);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'never hand a run the folder a collection is removing',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const halfWay = slowRemoval(made.path);
+
+      const collected = settleWorktreeForTask('t1');
+      await halfWay();
+      const run = await prepareWorktree({ taskId: 't1', folder: repo });
+      await collected;
+
+      expect(run.reused).toBe(false);
+      expect(existsSync(join(run.path, 'README.md'))).toBe(true);
     },
     TIMEOUT_MS,
   );

@@ -407,6 +407,23 @@ describe('removeWorktreeOnRequest', () => {
   );
 
   it(
+    "keeps a finished card's worktree holding another repository, and says so",
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      cleanRepoAt(join(made.path, 'new-service'), 'server.txt');
+
+      const outcome = await removeWorktreeOnRequest('t1', allFinished);
+
+      expect(outcome.removed).toBe(false);
+      expect(outcome.reason).toMatch(/another git repository/);
+      expect(existsSync(join(made.path, 'new-service', 'server.txt'))).toBe(
+        true,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'keeps a worktree on a detached HEAD, whose commits could be lost',
     async () => {
       const path = strayAt('stray', 'feat/stray');

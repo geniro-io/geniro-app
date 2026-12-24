@@ -769,6 +769,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * are already durable. An answer is in {@link answerOutbox} as well.
    */
   private readonly heldReplies = new Map<string, CardReply[]>();
+  /** Replies on their way into a turn, each with its run: a queued message waits behind them. */
+  private readonly leavingReplies = new Map<CardReply, string>();
   /** Work an owned card's verdict waits to do until the chat's turn ends ({@link whenTurnEnds}). */
   private readonly heldActions = new Map<string, (() => Promise<void>)[]>();
   /** Told each time a chat's turn has ended — how held host turns are released. */
@@ -2244,6 +2246,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     );
   }
 
+  private hasReplyToSend(runId: string): boolean {
+    return (
+      this.heldReplies.has(runId) ||
+      [...this.leavingReplies.values()].includes(runId)
+    );
+  }
+
   private holdReply(runId: string, reply: CardReply): void {
     this.heldReplies.set(runId, [
       ...(this.heldReplies.get(runId) ?? []),
@@ -2427,6 +2436,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     const [answersCard] = reply.answers;
+    this.leavingReplies.set(reply, runId);
     try {
       await this.sendMessage(runId, reply.text, [], {
         ...(answersCard === undefined ? { ownTurn: true } : {}),
@@ -2450,6 +2460,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       this.giveUpReplies(runId, [reply], reason);
       return;
+    } finally {
+      this.leavingReplies.delete(reply);
     }
     await this.answerOutbox?.handedOver(runId, reply.answers);
     reply.settled?.();
@@ -7317,6 +7329,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // Synchronous, so it cannot open a window ahead of the claim below.
     if (this.compactingRuns.has(runId)) {
       throw runBusy('the agent is compacting its conversation');
+    }
+    if (options.waitForAnswer === true && this.hasReplyToSend(runId)) {
+      throw runBusy('your answer goes to the agent first');
     }
     // Reserve the run synchronously BEFORE any further await — this closes the
     // check-then-act window where two concurrent messages would both pass the

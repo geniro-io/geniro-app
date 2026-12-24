@@ -5413,6 +5413,37 @@ describe('ChatService', () => {
           expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
         });
 
+        it('goes ahead of a queued message the ended turn releases', async () => {
+          const { service, statuses, cursor, run } = await answeredWhileBusy();
+          const queued = () =>
+            service.sendMessage(run.id, 'ship it', [], { waitForAnswer: true });
+          const refusals: unknown[] = [];
+          const announced = vi
+            .spyOn(statuses, 'push')
+            .mockImplementation((event) => {
+              if (event.runId === run.id && event.status === 'completed') {
+                announced.mockRestore();
+                void queued().catch((err: unknown) => refusals.push(err));
+              }
+              return 0;
+            });
+
+          await settle(cursor);
+          await drain();
+
+          expect(refusals).toEqual([
+            expect.objectContaining({ errorCode: 'RUN_BUSY' }),
+          ]);
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(promptOf(cursor)).toContain('Postgres');
+          await settle(cursor);
+          await drain();
+          await queued();
+          expect(cursor.start).toHaveBeenCalledTimes(3);
+          expect(promptOf(cursor)).toContain('ship it');
+          await settle(cursor);
+        });
+
         it('starts no turn after a Stop, and stays in the thread as not sent', async () => {
           const { service, cursor, itemDao, runDao, run } =
             await answeredWhileBusy();

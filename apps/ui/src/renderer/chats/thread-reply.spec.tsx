@@ -428,6 +428,26 @@ describe('Reply on a finished thread card', () => {
       expect(sender.send).toHaveBeenCalledTimes(1);
     });
 
+    it('shows why on a card opened after the send was refused, with Retry', async () => {
+      const pending = deferred();
+      const sender = fakeSender(() => pending.promise);
+      act(() => root.render(card(sender)));
+      openReply();
+      type('A');
+      key({ key: 'Enter' });
+
+      unmountCard();
+      pending.reject(new Error('the thread was stopped'));
+      await flush();
+      act(() => root.render(card(sender)));
+
+      expect(slot('thread-event-reply-error')?.textContent).toContain(
+        'the thread was stopped',
+      );
+      expect(slot('thread-event-reply-retry')).not.toBeNull();
+      expect(sendButton().disabled).toBe(false);
+    });
+
     it('lets the same thread send again once the pending send has failed', async () => {
       const pending = deferred();
       const sender = fakeSender(() => pending.promise);

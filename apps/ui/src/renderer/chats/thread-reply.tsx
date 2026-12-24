@@ -100,6 +100,8 @@ const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
 /** Held with them, so a reopened card's retry is the same message. */
 const sendAttempts = createSendAttempts();
+/** Why a thread's last Reply did not go out, shown by whichever of its boxes is on screen. */
+const failedSends = new Map<string, string>();
 
 function setPendingSend(runId: string, pending: boolean): void {
   if (pending) {
@@ -122,6 +124,13 @@ function subscribePendingSends(listener: () => void): () => void {
 function usePendingSend(runId: string): boolean {
   return useSyncExternalStore(subscribePendingSends, () =>
     pendingSends.has(runId),
+  );
+}
+
+function useFailedSend(runId: string): string | null {
+  return useSyncExternalStore(
+    subscribePendingSends,
+    () => failedSends.get(runId) ?? null,
   );
 }
 
@@ -285,7 +294,7 @@ export function ThreadReplyComposer({
     };
   }, []);
   const sending = usePendingSend(runId);
-  const [error, setError] = useState<string | null>(null);
+  const failure = useFailedSend(runId);
   const attachments = useAttachments();
   const fileAttach = useFileAttach({
     remote: isRemoteRuntime(),
@@ -327,8 +336,8 @@ export function ThreadReplyComposer({
     const sent = text.get();
     const images = attachments.toWire();
     const keys = attachments.attachments.map((staged) => staged.key);
+    failedSends.delete(runId);
     setPendingSend(runId, true);
-    setError(null);
     try {
       await sender.send(runId, {
         text: sent,
@@ -349,9 +358,7 @@ export function ThreadReplyComposer({
         onSent();
       }
     } catch (err) {
-      if (mounted.current) {
-        setError(sendFailureOf(err).message);
-      }
+      failedSends.set(runId, sendFailureOf(err).message);
     } finally {
       setPendingSend(runId, false);
     }
@@ -359,6 +366,7 @@ export function ThreadReplyComposer({
   if (sender === null) {
     return null;
   }
+  const error = hasContent ? failure : null;
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
     <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">
@@ -413,7 +421,7 @@ export function ThreadReplyComposer({
       {shownError === null ? null : (
         <ErrorText data-slot={`${slot}-reply-error`} className="text-xs">
           {readableDaemonError(shownError)}
-          {shownError === error && hasContent ? (
+          {shownError === error ? (
             <Button
               type="button"
               variant="link"

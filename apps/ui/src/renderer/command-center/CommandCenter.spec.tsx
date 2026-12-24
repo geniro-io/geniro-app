@@ -334,7 +334,13 @@ function drawPage(options: PageOptions = {}): void {
         <NoticeHost />
         <CommandCenter
           handle={{} as DaemonHandle}
-          client={options.client ?? ({} as DaemonClient)}
+          client={
+            options.client ??
+            ({
+              onRunStatus: () => () => undefined,
+              onReconnect: () => () => undefined,
+            } as unknown as DaemonClient)
+          }
           active={options.active ?? true}
           phoneHomeSignal={options.phoneHomeSignal}
           onOpenThread={onOpenThread}
@@ -1090,6 +1096,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        onReconnect: () => () => undefined,
       } as unknown as DaemonClient;
       await renderPage({ client });
 

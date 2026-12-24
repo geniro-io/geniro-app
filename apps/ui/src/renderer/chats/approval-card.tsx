@@ -607,14 +607,20 @@ function OptionPreviews({
  *
  * Shared by every path that sends an answer with pictures, so none can
  * describe the delivery differently from the others.
- *
- * TWIN: the daemon rewords it (`PICTURES_NOTE`, `answer-outbox.service.ts`) when
- * the answer and its pictures become one message.
  */
 export function imagesAttachedNote(count: number): string {
+  return imagesNote(count, ' — see the next message');
+}
+
+/** The same line in an answer kept as one message with its pictures, neither sent. */
+export function imagesInsideNote(count: number): string {
+  return imagesNote(count, '');
+}
+
+function imagesNote(count: number, where: string): string {
   return count === 0
     ? ''
-    : `\n(${count === 1 ? '1 image' : `${count} images`} attached — see the next message)`;
+    : `\n(${count === 1 ? '1 image' : `${count} images`} attached${where})`;
 }
 
 function QuestionCard({
@@ -663,12 +669,16 @@ function QuestionCard({
    * it for bytes to go. The caller hands both to the daemon in one request; it
    * delivers the pictures as their own user message once the agent has the
    * answer, and the answer text says one is coming so the model knows to expect
-   * it. The promise settles once the daemon took them.
+   * it. `unsentAnswer` is the same answer as one message with them reads, for
+   * the thread to keep when neither was sent. The promise settles once the
+   * daemon took them.
    */
   onRespond: (
     allow: boolean,
     answer?: string,
     images?: SendMessageDtoImagesInner[],
+    optionId?: string,
+    unsentAnswer?: string,
   ) => void | Promise<void>;
 }): React.JSX.Element {
   const refusal = useContext(AnswerRefusalContext);
@@ -779,12 +789,28 @@ function QuestionCard({
   // a picture. The old code had to special-case a lone question for that, on
   // the stated grounds that "one image cannot say which tab it belongs to" —
   // which stopped being true the moment images carried an owner.
-  const answerIn = (texts: Record<number, string>, index: number): string =>
-    `${typedAt(texts, index)}${imagesAttachedNote(imagesAt(index).length)}`;
-  const submissionOf = (texts: Record<number, string>): string =>
+  const answerIn = (
+    texts: Record<number, string>,
+    index: number,
+    note = imagesAttachedNote,
+  ): string => `${typedAt(texts, index)}${note(imagesAt(index).length)}`;
+  const submissionOf = (
+    texts: Record<number, string>,
+    note = imagesAttachedNote,
+  ): string =>
     questions.length > 1
-      ? combinedAnswer(questions, (index) => answerIn(texts, index))
-      : answerIn(texts, 0);
+      ? combinedAnswer(questions, (index) => answerIn(texts, index, note))
+      : answerIn(texts, 0, note);
+  const sendAnswer = (
+    answerWith: (note: typeof imagesAttachedNote) => string,
+  ): void =>
+    respond(
+      true,
+      answerWith(imagesAttachedNote),
+      attachments.toWire(),
+      undefined,
+      answerWith(imagesInsideNote),
+    );
   const answerAt = (index: number): string => answerIn(textsStore.get(), index);
   // The per-tab budget: the daemon drops an oversized verdict on the floor
   // (notifications.gateway `readVerdict`), so the tabs share the one wire
@@ -899,11 +925,8 @@ function QuestionCard({
       // was lost the same case the card said was answerable, with the card then
       // settled and no way to resend.
       setPicked({ [index]: [label] });
-      respond(
-        true,
-        `${joinParts([label, (textsStore.get()[index] ?? '').trim()])}${imagesAttachedNote(imagesAt(index).length)}`,
-        attachments.toWire(),
-      );
+      const words = joinParts([label, (textsStore.get()[index] ?? '').trim()]);
+      sendAnswer((note) => `${words}${note(imagesAt(index).length)}`);
       return;
     }
     const wasChosen = (picked[index] ?? [])[0] === label;
@@ -976,7 +999,7 @@ function QuestionCard({
       return;
     }
     if (canSubmit) {
-      respond(true, submissionOf(textsStore.get()), attachments.toWire());
+      sendAnswer((note) => submissionOf(textsStore.get(), note));
     }
   };
   // Plain text — markdown markers would reach the card verbatim. The answer
@@ -1333,10 +1356,8 @@ function QuestionCard({
                         disabled={!canSubmit}
                         className={gallery ? GALLERY_ACTION_CLASS : undefined}
                         onClick={() =>
-                          respond(
-                            true,
-                            submissionOf(textsStore.get()),
-                            attachments.toWire(),
+                          sendAnswer((note) =>
+                            submissionOf(textsStore.get(), note),
                           )
                         }>
                         {staged ? 'Submit answers' : 'Send answer'}
@@ -2168,6 +2189,7 @@ function ApprovalCardBody({
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
+    unsentAnswer?: string,
   ) => void | Promise<void>;
 }): React.JSX.Element {
   const questions = readQuestions(card);

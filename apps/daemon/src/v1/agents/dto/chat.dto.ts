@@ -468,6 +468,14 @@ export class SendMessageDto extends createZodDto(sendMessageSchema) {}
 export const answerWithImagesSchema = z.object({
   answer: z.string().min(1).max(MAX_ANSWER_LENGTH),
   images: messageImagesSchema.min(1),
+  unsentAnswer: z
+    .string()
+    .min(1)
+    .max(MAX_ANSWER_LENGTH)
+    .optional()
+    .describe(
+      'The same answer as one message with its pictures reads: what the thread keeps when it was not sent',
+    ),
 });
 export class AnswerWithImagesDto extends createZodDto(answerWithImagesSchema) {}
 

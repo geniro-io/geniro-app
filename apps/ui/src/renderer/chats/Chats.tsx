@@ -186,6 +186,7 @@ import { appendDraft } from './append-draft';
 import {
   ApprovalCard,
   imagesAttachedNote,
+  imagesInsideNote,
   questionsOfRelay,
 } from './approval-card';
 import { ArchivedBar } from './archived-bar';
@@ -6712,6 +6713,7 @@ export function Chats({
       answer?: string,
       images?: SendMessageDtoImagesInner[],
       optionId?: string,
+      unsentAnswer?: string,
     ): void | Promise<void> => {
       const relay = threadQuestionRelayOfRow(item.payload);
       const cardCount = images?.length ?? 0;
@@ -6727,14 +6729,19 @@ export function Chats({
               Math.max(0, MAX_ATTACHMENTS - cardCount),
             )
           : [];
-      let sentAnswer = answer;
-      if (answer !== undefined && borrowed.length > 0) {
-        const cardNote = imagesAttachedNote(cardCount);
-        sentAnswer =
-          cardNote !== '' && answer.endsWith(cardNote)
-            ? `${answer.slice(0, -cardNote.length)}${imagesAttachedNote(cardCount + borrowed.length)}`
-            : `${answer}${imagesAttachedNote(borrowed.length)}`;
-      }
+      const withBorrowed = (
+        words: string,
+        note: (count: number) => string,
+      ): string => {
+        const cardNote = note(cardCount);
+        return cardNote !== '' && words.endsWith(cardNote)
+          ? `${words.slice(0, -cardNote.length)}${note(cardCount + borrowed.length)}`
+          : `${words}${note(borrowed.length)}`;
+      };
+      const sentAnswer =
+        answer === undefined || borrowed.length === 0
+          ? answer
+          : withBorrowed(answer, imagesAttachedNote);
       const requestId = payloadString(item.payload, 'id');
       if (requestId === null) {
         return;
@@ -6757,6 +6764,10 @@ export function Chats({
             runId: item.runId,
             requestId,
             answer: sentAnswer,
+            unsentAnswer:
+              borrowed.length === 0
+                ? unsentAnswer
+                : withBorrowed(unsentAnswer ?? answer ?? '', imagesInsideNote),
             images: pictures,
             card: item,
           })
@@ -7186,9 +7197,7 @@ export function Chats({
                 : null
             }
             onSendAsMessage={closedAnswerSenderOf(item)}
-            onRespond={(allow, answer, images, optionId) =>
-              respondApproval(item, allow, answer, images, optionId)
-            }
+            onRespond={(...verdict) => respondApproval(item, ...verdict)}
           />
         </ExpiryCauseContext.Provider>
       );

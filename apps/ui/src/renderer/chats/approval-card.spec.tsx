@@ -1284,6 +1284,27 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     expect(images).toEqual([{ mediaType: 'image/png', data: PNG_BASE64 }]);
   });
 
+  it('words the answer for one message with its picture too, leaving the user’s own quote of the note alone', async () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(oneQuestion)}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    const quote = 'Keep: (1 image attached — see the next message)';
+    typeInto(answerFieldOf(el), quote);
+    await pasteImage(el);
+
+    click(buttonNamed(el, 'Send answer'));
+
+    const [, answer, , , unsentAnswer] = onRespond.mock.calls[0]!;
+    expect(answer).toBe(`${quote}\n(1 image attached — see the next message)`);
+    expect(unsentAnswer).toBe(`${quote}\n(1 image attached)`);
+  });
+
   it('reserves the image note out of the typing budget', async () => {
     // The note ("1 image attached — see the next message") is appended to
     // the answer on BOTH submit paths, and the answer-on-click path has no
@@ -1422,8 +1443,11 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
 
     click(buttonNamed(el, 'Submit answers'));
 
-    const [, answer] = onRespond.mock.calls[0]!;
+    const [, answer, , , unsentAnswer] = onRespond.mock.calls[0]!;
     const lines = String(answer).split('\n');
+    expect(String(unsentAnswer).split('\n')).toEqual(
+      lines.with(2, '(1 image attached)'),
+    );
     expect(lines[0]).toBe('How was it launched?: from the Dock');
     expect(lines[1]).toBe('What did you click?: ');
     expect(lines[2]).toContain('1 image attached');

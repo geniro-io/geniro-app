@@ -58,6 +58,13 @@ export const QUIT_WITHDRAW_MS = 500;
 /** How many answers are remembered, so a repeat whose reply was lost is not refused. */
 const ANSWERS_REMEMBERED = 200;
 
+export interface AnswerWithImages {
+  text: string;
+  images: SendMessageImage[];
+  /** The answer as one message with its pictures reads, for when neither was sent. */
+  unsentText?: string;
+}
+
 /**
  * Answers a question with pictures: one request carries both, the answer closes
  * the question first, and the pictures follow as the thread's next message once
@@ -99,13 +106,12 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   answer(
     runId: string,
     requestId: string,
-    answer: string,
-    images: SendMessageImage[],
+    { text, images, unsentText }: AnswerWithImages,
     via: ActionVia,
   ): void {
     const key = `${runId}::${requestId}`;
     const digest = createHash('sha256')
-      .update(JSON.stringify([answer, images]))
+      .update(JSON.stringify([text, images]))
       .digest('hex');
     if (this.accepted.get(key) === digest) {
       return;
@@ -114,8 +120,8 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     if (asked === null) {
       throw questionClosed();
     }
-    this.outbox.holdPictures(asked.runId, asked.requestId, images);
-    this.approvals.resolve(runId, requestId, true, answer, undefined, via);
+    this.outbox.holdPictures(asked.runId, asked.requestId, images, unsentText);
+    this.approvals.resolve(runId, requestId, true, text, undefined, via);
     if (asked.handedOver === undefined) {
       this.outbox.takePictures(asked.runId, asked.requestId);
       throw questionClosed();

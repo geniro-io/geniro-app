@@ -125,8 +125,8 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     save,
     outbox,
     relaunch: () => outboxOf().reportLeftOver(),
-    answer: (text = 'CSV', images = IMAGES) =>
-      service.answer('run-1', 'q-1', text, images, 'remote'),
+    answer: (text = 'CSV', images = IMAGES, unsentText?: string) =>
+      service.answer('run-1', 'q-1', { text, images, unsentText }, 'remote'),
   };
 }
 
@@ -284,13 +284,15 @@ describe('AnswerImagesService', () => {
   );
 
   describe('while the agent has not had the answer either', () => {
-    const NOTED = 'Amber\n(1 image attached — see the next message)';
-    const ONE = ['run-1', STORED, undefined, 'Amber\n(1 image attached)'];
+    const QUOTE = 'Keep the copy: (1 image attached — see the next message)';
+    const NOTED = `${QUOTE}\n(1 image attached — see the next message)`;
+    const TOGETHER = `${QUOTE}\n(1 image attached)`;
+    const ONE = ['run-1', STORED, undefined, TOGETHER];
 
     async function waiting() {
       const h = harness();
       const card = h.ask();
-      h.answer(NOTED);
+      h.answer(NOTED, IMAGES, TOGETHER);
       await h.outbox.accept('run-1', 'q-1', NOTED);
       await drain();
       return { ...h, card };
@@ -306,6 +308,19 @@ describe('AnswerImagesService', () => {
 
       expect(h.notSent.mock.calls).toEqual([ONE]);
       expect(h.sendChat).not.toHaveBeenCalled();
+    });
+
+    it('leaves the answer as it was sent when a client gave no other wording', async () => {
+      const h = harness();
+      h.ask();
+      h.answer(NOTED);
+      await h.outbox.accept('run-1', 'q-1', NOTED);
+
+      await h.outbox.notSent('run-1', ['q-1']);
+
+      expect(h.notSent.mock.calls).toEqual([
+        ['run-1', STORED, undefined, NOTED],
+      ]);
     });
 
     it('shows both as one message not sent at the next launch after a quit', async () => {

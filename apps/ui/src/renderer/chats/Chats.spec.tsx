@@ -24026,6 +24026,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       requestId: 'q-1',
       answerWithImagesDto: {
         answer: '\n(1 image attached — see the next message)',
+        unsentAnswer: '\n(1 image attached)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
@@ -24282,6 +24283,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       requestId: 'thread_question#1',
       answerWithImagesDto: {
         answer: 'Right\n(1 image attached — see the next message)',
+        unsentAnswer: 'Right\n(1 image attached)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
@@ -24474,6 +24476,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       requestId: 'thread_question#1',
       answerWithImagesDto: {
         answer: '\n(1 image attached — see the next message)',
+        unsentAnswer: '\n(1 image attached)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });

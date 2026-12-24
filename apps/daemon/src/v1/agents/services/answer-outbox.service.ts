@@ -24,8 +24,11 @@ interface WaitingAnswer {
   images: AttachmentWire[];
 }
 
-/** TWIN: `imagesAttachedNote` in `apps/ui/src/renderer/chats/approval-card.tsx`. */
-const PICTURES_NOTE = /( images? attached) — see the next message\)/g;
+interface HeldPictures {
+  images: SendMessageImage[];
+  /** The answer as the user's one message with them reads; absent, as it was sent. */
+  text?: string;
+}
 
 /**
  * The user's answers to question and plan cards that no agent has been handed
@@ -41,7 +44,7 @@ export class AnswerOutbox {
   /** Each run's waiting answers, by card id. */
   private readonly waiting = new Map<string, Map<string, WaitingAnswer>>();
   /** Pictures of answers whose words no agent has yet, by run and card; in memory only. */
-  private readonly pictures = new Map<string, SendMessageImage[]>();
+  private readonly pictures = new Map<string, HeldPictures>();
 
   constructor(
     private readonly em: EntityManager,
@@ -69,16 +72,14 @@ export class AnswerOutbox {
     runId: string,
     cardId: string,
     images: SendMessageImage[],
+    text?: string,
   ): void {
-    this.pictures.set(pictureKey(runId, cardId), images);
+    this.pictures.set(pictureKey(runId, cardId), { images, text });
   }
 
   /** The pictures still to be sent; null once they are shown with their answer. */
   takePictures(runId: string, cardId: string): SendMessageImage[] | null {
-    const key = pictureKey(runId, cardId);
-    const images = this.pictures.get(key) ?? null;
-    this.pictures.delete(key);
-    return images;
+    return this.takeHeld(runId, cardId)?.images ?? null;
   }
 
   /** Quitting: store the pictures with an answer still waiting; false when none is. */
@@ -87,7 +88,7 @@ export class AnswerOutbox {
     if (answer === undefined) {
       return false;
     }
-    answer.images = this.storedPictures(runId, cardId);
+    Object.assign(answer, this.withPictures(runId, cardId, answer));
     await this.save(runId);
     return true;
   }
@@ -98,10 +99,9 @@ export class AnswerOutbox {
     cardIds: readonly string[],
     reason?: string,
   ): Promise<void> {
-    const given = this.take(runId, cardIds).map(({ cardId, answer }) => ({
-      text: answer.text,
-      images: [...answer.images, ...this.storedPictures(runId, cardId)],
-    }));
+    const given = this.take(runId, cardIds).map(({ cardId, answer }) =>
+      this.withPictures(runId, cardId, answer),
+    );
     for (const answer of given) {
       await this.show(runId, answer, reason);
     }
@@ -135,18 +135,30 @@ export class AnswerOutbox {
     { text, images }: WaitingAnswer,
     reason?: string,
   ): Promise<void> {
-    return this.notices.notSent(
-      runId,
-      images,
-      reason,
-      images.length === 0 ? text : text.replace(PICTURES_NOTE, '$1)'),
-    );
+    return this.notices.notSent(runId, images, reason, text);
   }
 
-  private storedPictures(runId: string, cardId: string): AttachmentWire[] {
-    return (this.takePictures(runId, cardId) ?? []).map((image) =>
-      this.attachments.save(runId, image.mediaType, image.data),
-    );
+  private takeHeld(runId: string, cardId: string): HeldPictures | null {
+    const key = pictureKey(runId, cardId);
+    const held = this.pictures.get(key) ?? null;
+    this.pictures.delete(key);
+    return held;
+  }
+
+  private withPictures(
+    runId: string,
+    cardId: string,
+    answer: WaitingAnswer,
+  ): WaitingAnswer {
+    const held = this.takeHeld(runId, cardId);
+    return held === null
+      ? answer
+      : {
+          text: held.text ?? answer.text,
+          images: held.images.map((image) =>
+            this.attachments.save(runId, image.mediaType, image.data),
+          ),
+        };
   }
 
   private take(

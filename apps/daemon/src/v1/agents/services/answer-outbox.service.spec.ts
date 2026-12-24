@@ -77,13 +77,17 @@ describe('AnswerOutbox', () => {
 
   it('shows an answer with its own pictures, and hands them out no more', async () => {
     const answers = outbox();
-    answers.holdPictures('run-1', 'card-1', [
-      { mediaType: 'image/png', data: 'dock' },
-    ]);
+    const QUOTE = 'keep “(1 image attached — see the next message)”';
+    answers.holdPictures(
+      'run-1',
+      'card-1',
+      [{ mediaType: 'image/png', data: 'dock' }],
+      `What broke?: ${QUOTE}\n(1 image attached)\nCopy?: ${QUOTE}`,
+    );
     await answers.accept(
       'run-1',
       'card-1',
-      'What broke?: the dock\n(1 image attached — see the next message)\nSince?: today',
+      `What broke?: ${QUOTE}\n(1 image attached — see the next message)\nCopy?: ${QUOTE}`,
     );
     await answers.accept('run-1', 'card-2', 'Indigo');
 
@@ -94,7 +98,7 @@ describe('AnswerOutbox', () => {
         'run-1',
         [{ id: 'dock.png', mediaType: 'image/png' }],
         undefined,
-        'What broke?: the dock\n(1 image attached)\nSince?: today',
+        `What broke?: ${QUOTE}\n(1 image attached)\nCopy?: ${QUOTE}`,
       ],
       ['run-1', [], undefined, 'Indigo'],
     ]);
@@ -104,7 +108,7 @@ describe('AnswerOutbox', () => {
   it('leaves the pictures of an answer the agent has to be sent', async () => {
     const answers = outbox();
     const images = [{ mediaType: 'image/png' as const, data: 'dock' }];
-    answers.holdPictures('run-1', 'card-1', images);
+    answers.holdPictures('run-1', 'card-1', images, 'Amber');
     await answers.accept('run-1', 'card-1', 'Amber');
     await answers.handedOver('run-1', ['card-1']);
 

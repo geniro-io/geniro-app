@@ -2094,6 +2094,12 @@ export interface AnswerWithImagesDto {
      * @memberof AnswerWithImagesDto
      */
     images: Array<SendMessageDtoImagesInner>;
+    /**
+     * The same answer as one message with its pictures reads: what the thread keeps when it was not sent
+     * @type {string}
+     * @memberof AnswerWithImagesDto
+     */
+    unsentAnswer?: string;
 }
 /**
  * 

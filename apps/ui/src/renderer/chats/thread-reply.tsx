@@ -310,6 +310,13 @@ export function ThreadReplyComposer({
       stopReading();
     };
   }, [text, runId]);
+  const rewriteDraft = useLatestCallback(
+    (change: (text: string) => string): boolean => {
+      writeReplyDraft(runId, change(readReplyDraft(runId)));
+      return true;
+    },
+    [],
+  );
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const busy = attachments.reading || fileAttach.uploading;
   const hasContent = hasText || attachments.attachments.length > 0;
@@ -362,6 +369,7 @@ export function ThreadReplyComposer({
         onAttachFiles={fileAttach.attach}
         onPasteImages={attachments.addFromClipboard}
         text={text}
+        dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
         textareaProps={{
           rows: 2,
           autoFocus: true,

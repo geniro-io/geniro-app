@@ -15,6 +15,7 @@ import { SEARCH_SETTINGS } from './search';
 import { SHARING_SETTINGS } from './sharing';
 import { STORAGE_SETTINGS } from './storage';
 import { SYSTEM_ANALYSIS_SETTINGS } from './system-analysis';
+import { VOICE_SETTINGS } from './voice';
 
 const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   AGENTS_SETTINGS,
@@ -29,6 +30,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   REMOTE_ACCESS_SETTINGS,
   SHARING_SETTINGS,
   GENERAL_SETTINGS,
+  VOICE_SETTINGS,
   SYSTEM_ANALYSIS_SETTINGS,
   STORAGE_SETTINGS,
   CHANGELOG_SETTINGS,

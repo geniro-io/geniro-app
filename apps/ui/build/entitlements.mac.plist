@@ -7,13 +7,18 @@
        hardened runtime. allow-dyld-environment-variables is deliberately NOT
        granted — nothing here needs the runtime to honor DYLD_*, and granting it
        alongside disable-library-validation would re-open DYLD injection the
-       hardened runtime exists to block. -->
+       hardened runtime exists to block. audio-input is the microphone, for
+       dictation: without it macOS refuses under the hardened runtime and asks
+       nobody. The commands agents run count as this app, so a grant covers them
+       too, which the app says before macOS asks. -->
   <dict>
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
     <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
     <true/>
   </dict>
 </plist>

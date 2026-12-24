@@ -41,10 +41,24 @@ function pieces({ start, end }: SampleRange): SampleRange[] {
   return found;
 }
 
+/** The detector cuts speech that goes on where its own limit falls: a cut without a pause is none. */
+function unbroken(segments: readonly SampleRange[]): SampleRange[] {
+  const whole: SampleRange[] = [];
+  for (const { start, end } of segments) {
+    const last = whole.at(-1);
+    if (last?.end === start) {
+      last.end = end;
+    } else {
+      whole.push({ start, end });
+    }
+  }
+  return whole;
+}
+
 function grouped(segments: readonly SampleRange[]): SampleRange[][] {
   const chunks: SampleRange[][] = [];
   let current: SampleRange[] = [];
-  for (const next of segments.flatMap(pieces)) {
+  for (const next of unbroken(segments).flatMap(pieces)) {
     const pause = next.start - (current.at(-1)?.end ?? next.start);
     if (
       pause >= LONG_PAUSE ||
@@ -66,7 +80,7 @@ function grouped(segments: readonly SampleRange[]): SampleRange[][] {
   return current.length === 0 ? chunks : [...chunks, current];
 }
 
-/** Widens every range by {@link EDGE}, into silence only, and joins what the detector cut without a pause. */
+/** Widens every range by {@link EDGE}, into silence only. */
 function widened(
   chunks: readonly SampleRange[][],
   totalSamples: number,
@@ -74,20 +88,14 @@ function widened(
   let spoken = 0;
   return chunks.map((chunk, at) => {
     let taken = spoken;
-    const ranges: SampleRange[] = [];
-    chunk.forEach((range, i) => {
+    return chunk.map((range, i) => {
       const next = chunk[i + 1] ?? chunks[at + 1]?.[0];
       const start = Math.max(taken, range.start - EDGE);
       const end = Math.min(next?.start ?? totalSamples, range.end + EDGE);
-      if (i > 0 && range.start === spoken) {
-        ranges.at(-1)!.end = end;
-      } else {
-        ranges.push({ start, end });
-      }
       taken = end;
       spoken = range.end;
+      return { start, end };
     });
-    return ranges;
   });
 }
 

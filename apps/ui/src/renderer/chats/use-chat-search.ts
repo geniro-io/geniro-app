@@ -36,6 +36,8 @@ export interface DaemonSearchState<THit> {
   error: string | null;
   /** The query is too short to have been asked — no result, and no failure. */
   tooShort: boolean;
+  /** Ask the same query again, after an ask that failed. */
+  retry: () => void;
   /** Forget the query and its answer, for a surface that closes and reopens. */
   reset: () => void;
 }
@@ -86,6 +88,11 @@ export function useDaemonSearch<THit>(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useLatestCallback(
+    (): void => setAttempt((count) => count + 1),
+    [],
+  );
 
   const reset = useLatestCallback((): void => {
     // The generation moves so an answer already in flight cannot land into the
@@ -142,7 +149,7 @@ export function useDaemonSearch<THit>(
         });
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [ask, failure, term]);
+  }, [ask, failure, term, attempt]);
 
   return {
     query,
@@ -152,6 +159,7 @@ export function useDaemonSearch<THit>(
     loading,
     error,
     tooShort,
+    retry,
     reset,
   };
 }

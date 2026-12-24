@@ -71,6 +71,7 @@ import {
   type ListPageQuery,
   newestFirst,
   olderPageQuery,
+  PAGED_ORDER,
   pageRows,
   probeLimit,
   reconcileListing,
@@ -810,6 +811,8 @@ export interface ChatRunState {
    * current scope still holds it, take the row off where it does not.
    */
   placeRun: (run: ChatRun, closeOpen: () => void) => void;
+  /** Change rows this window holds, listed or kept off the list, in place. */
+  patchRuns: (patch: (run: ChatRun) => ChatRun) => void;
   /**
    * Run an Archive or Unarchive press: the run to place — its answer, or a
    * fresh read of it once anything else was seen since; null for nothing.
@@ -1865,18 +1868,24 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * Take the snapshot facts of listed rows in — the counts and holds a window
    * opened late, or one that just reconnected, has no announce for.
    *
-   * `replace` for a whole listing, which states them for every run on show;
-   * otherwise only `rows` are added to what is held (a page further down, one
-   * adopted row), and no other run's facts are touched.
+   * `rows` alone are stated. A whole listing passes `kept`, the runs it is
+   * silent about that are still followed: any other run's facts are let go.
+   * Without it (a page further down, one adopted row) no other run's facts are
+   * touched.
    */
   const seedRowFacts = useLatestCallback(
-    (rows: readonly ChatRun[], replace: boolean): void => {
+    (rows: readonly ChatRun[], kept?: readonly ChatRun[]): void => {
+      const stated = new Set(rows.map((run) => run.id));
+      const keptIds =
+        kept === undefined ? null : new Set(kept.map((run) => run.id));
+      const survives = (runId: string): boolean =>
+        !stated.has(runId) && (keptIds === null || keptIds.has(runId));
       const ids = (pick: (run: ChatRun) => boolean): string[] =>
         rows.filter(pick).map((run) => run.id);
       const into = (
         prev: ReadonlySet<string>,
         add: readonly string[],
-      ): Set<string> => new Set(replace ? add : [...prev, ...add]);
+      ): Set<string> => new Set([...[...prev].filter(survives), ...add]);
       // Seeded from the SNAPSHOT, not only from the live announce. The hold
       // starts with one broadcast and then lasts as long as the delegates do,
       // so a window opened after it — or one that just reconnected — would
@@ -1886,7 +1895,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // A hold this window already knew keeps its START: restamping every
       // hold to now on each reconnect's refetch would begin the parked
       // stretch subtracted from the worked time again each time.
-      const holds = new Map(replace ? [] : holdingRef.current);
+      const holds = new Map(
+        [...holdingRef.current].filter(([runId]) => survives(runId)),
+      );
       for (const id of ids((r) => r.holdingFor > 0)) {
         holds.set(id, holdingRef.current.get(id) ?? Date.now());
       }
@@ -1902,9 +1913,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ids((r) => r.awaitingCalls > 0),
         ),
       );
-      if (replace) {
-        runningOnDaemonRef.current = new Set();
-      }
+      runningOnDaemonRef.current = new Set(
+        [...runningOnDaemonRef.current].filter(survives),
+      );
       for (const row of rows) {
         noteRunning(row.id, row.status === 'running');
       }
@@ -2046,9 +2057,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const loadingOlderRunsRef = useRef(false);
   const refreshRunsRef = useRef<() => void>(() => undefined);
   /**
-   * The listing generation current when each row was taken in by itself — a
-   * listing asked for before that is silent about the row, never a witness
-   * that it is gone.
+   * The listing generation current when each row was taken in by itself, or last
+   * heard to be active — a listing asked for before that is silent about the
+   * row, never a witness that it is gone.
    */
   const takenInRef = useRef(new Map<string, number>());
 
@@ -2077,7 +2088,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         runsRef.current = [row];
         setRuns([row]);
         setOffScopeRuns(NO_OFF_SCOPE_RUNS);
-        seedRowFacts([row], true);
+        seedRowFacts([row], []);
         setError(clearFailureFrom('runs'));
         if (activeRunIdRef.current !== row.id) {
           void activateRun(row.id);
@@ -2135,6 +2146,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             held: pages.held.filter((run) => run.id !== runId),
           };
         }
+        const [fresh = row] = keepFresherRows(
+          [row],
+          [runRowOf(runId)].filter((held) => held !== undefined),
+          listedSince(askedAfter),
+        );
         const replace = (rows: readonly ChatRun[]): ChatRun[] => [
           ...keepFresherRows([row], rows, listedSince(askedAfter)),
           ...rows.filter((run) => run.id !== runId),
@@ -2150,14 +2166,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           setRuns(without);
           setOffScopeRuns(replace);
         }
-        seedRowFacts([row], false);
+        seedRowFacts([fresh]);
         setError(clearFailureFrom('runs'));
         return { kind: 'placed', row };
       } finally {
         ask.close();
       }
     },
-    [chatApi, teamApi, seedRowFacts],
+    [chatApi, teamApi, seedRowFacts, runRowOf],
   );
 
   /**
@@ -2318,6 +2334,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ? { ...windowQuery(window), ...WITH_SYSTEM }
           : {
               scope,
+              ...PAGED_ORDER,
               limit: probeLimit(chatWanted),
               ...windowQuery(window),
               ...WITH_SYSTEM,
@@ -2331,7 +2348,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       teamApi.listTeamRuns(
         runWanted === null
           ? { ...windowQuery(window) }
-          : { scope, limit: probeLimit(runWanted), ...windowQuery(window) },
+          : {
+              scope,
+              ...PAGED_ORDER,
+              limit: probeLimit(runWanted),
+              ...windowQuery(window),
+            },
       ),
     ])
       .then(([chats, teamRuns]) => {
@@ -2410,7 +2432,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // still owes the user its banner and its unread mark. Only a run this
         // window saw deleted is let go.
         setOffScopeRuns(kept.length === 0 ? NO_OFF_SCOPE_RUNS : kept);
-        seedRowFacts(seeded, true);
+        seedRowFacts(seeded, kept);
         setError(clearFailureFrom('runs'));
         const missedSince = missedSinceRef.current;
         if (missedSince !== null && askedAfter >= missedSince) {
@@ -2524,7 +2546,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               ? NO_OFF_SCOPE_RUNS
               : left;
         });
-        seedRowFacts(reached, false);
+        seedRowFacts(reached);
         setError(clearFailureFrom('runs'));
       })
       .catch((err: unknown) => {
@@ -2654,42 +2676,69 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     [takeInRun],
   );
 
+  /** `patch` applied to a row wherever this window holds it: on the list, or off it. */
+  const patchRuns = useLatestCallback(
+    (patch: (run: ChatRun) => ChatRun): void => {
+      setRuns((prev) => prev.map(patch));
+      setOffScopeRuns((prev) => {
+        const next = prev.map(patch);
+        return next.some((run, at) => run !== prev[at]) ? next : prev;
+      });
+    },
+    [],
+  );
+
   /**
-   * Re-file a run whose archived state just changed.
+   * Re-file a run this window holds, on the list or off it.
    *
    * Under `all` the row STAYS and only its actions change, which is the whole
    * point of that scope — dropping it there was the disjoint-listing
    * assumption reaching one scope too far, and it would make a thread vanish
    * from a list that is meant to hide nothing. Under `active` and `archived` a
    * flipped run has left the listing, so the row goes; when it is the thread on
-   * screen the window is handed back rather than left on a row nothing lists.
+   * screen and was on the side shown, the window is handed back rather than left
+   * on a row nothing lists.
+   *
+   * Only the archive takes a row away here: a refile is no activity, so the date
+   * window is left to the listing.
    */
   const placeRun = useLatestCallback(
     (run: ChatRun, closeOpen: () => void, keepLiveCounts = false): void => {
       noteRefile(run);
-      if (inScope(run, chatScopeRef.current, activityWindowRef.current)) {
+      const scope = chatScopeRef.current;
+      const refiled = (row: ChatRun): ChatRun => {
+        const stages = laterStages(row.stages, run.stages);
+        const bumpedAt = laterMoment(row.bumpedAt, run.bumpedAt);
+        return keepLiveCounts
+          ? {
+              ...run,
+              rootsWorking: row.rootsWorking,
+              awaitingCalls: row.awaitingCalls,
+              callsWaiting: row.callsWaiting,
+              stages,
+              bumpedAt,
+            }
+          : stages === run.stages && bumpedAt === run.bumpedAt
+            ? run
+            : { ...run, stages, bumpedAt };
+      };
+      const before = runRowOf(run.id);
+      const listed = runsRef.current.some((row) => row.id === run.id);
+      const shown = inScope(run, scope, null);
+      if (shown && (listed || before === undefined)) {
         // Read off the row being replaced inside the updater, never off
         // `runsRef`: an announce that moved the counts may not have rendered yet.
         setRuns((prev) =>
-          prev.map((row) => {
-            if (row.id !== run.id) {
-              return row;
-            }
-            const stages = laterStages(row.stages, run.stages);
-            const bumpedAt = laterMoment(row.bumpedAt, run.bumpedAt);
-            return keepLiveCounts
-              ? {
-                  ...run,
-                  rootsWorking: row.rootsWorking,
-                  awaitingCalls: row.awaitingCalls,
-                  callsWaiting: row.callsWaiting,
-                  stages,
-                  bumpedAt,
-                }
-              : stages === run.stages && bumpedAt === run.bumpedAt
-                ? run
-                : { ...run, stages, bumpedAt };
-          }),
+          prev.map((row) => (row.id === run.id ? refiled(row) : row)),
+        );
+        return;
+      }
+      const placed = before === undefined ? run : refiled(before);
+      if (shown && inScope(run, scope, activityWindowRef.current)) {
+        takenInRef.current.set(run.id, refreshGenerationRef.current);
+        setOffScopeRuns((prev) => prev.filter((row) => row.id !== run.id));
+        setRuns((prev) =>
+          newestFirst([...prev.filter((row) => row.id !== run.id), placed]),
         );
         return;
       }
@@ -2697,14 +2746,18 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // following a thread the user has only filed away.
       setOffScopeRuns((prev) => [
         ...prev.filter((row) => row.id !== run.id),
-        run,
+        placed,
       ]);
-      if (activeRunIdRef.current === run.id) {
+      if (
+        !shown &&
+        activeRunIdRef.current === run.id &&
+        (before === undefined || inScope(before, scope, null))
+      ) {
         closeOpen();
       }
       setRuns((prev) => prev.filter((row) => row.id !== run.id));
     },
-    [],
+    [runRowOf],
   );
 
   /**
@@ -2712,10 +2765,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * regrouped, recoloured, pinned — as the daemon's `runs_changed` broadcast
    * states them.
    *
-   * A row this list HOLDS takes the same path the pressing client's own reply
-   * does ({@link placeRun}), so an archive on the phone takes the row off the
-   * desktop's desk and closes the thread there if it was open. A row it does
-   * NOT hold but should — a thread unarchived elsewhere while the desk is on
+   * A row this window HOLDS, on the list or off it, takes the same path the
+   * pressing client's own reply does ({@link placeRun}), so an archive on the
+   * phone takes the row off the desktop's desk and closes the thread there if it
+   * was open. A row it does NOT hold but should — a thread unarchived elsewhere while the desk is on
    * show — is asked for by itself ({@link takeInRun}) rather than prepended
    * from the broadcast, whose projection lacks a team run's live counts.
    */
@@ -2744,7 +2797,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         };
       }
       for (const run of changed) {
-        if (runsRef.current.some((row) => row.id === run.id)) {
+        if (runRowOf(run.id) !== undefined) {
           // A refile is projected by the CHAT service, which has no call
           // runtime, so its `rootsWorking` / `awaitingCalls` are always 0 and
           // its `callsWaiting` always null.
@@ -2764,7 +2817,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
       }
     },
-    [placeRun, takeInRun],
+    [placeRun, takeInRun, runRowOf],
   );
 
   /**
@@ -3835,12 +3888,41 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             ? {}
             : { seenAt: laterInstant(run.seenAt, event.seenAt) }),
         });
-        setRuns((prev) =>
-          prev.some((run) => run.id === event.runId)
-            ? prev.map((run) => (run.id === event.runId ? patchRow(run) : run))
-            : prev,
-        );
-        setOffScopeRuns((prev) => patchKeptRow(prev, event.runId, patchRow));
+        const active =
+          event.at !== undefined ||
+          event.activityAt !== undefined ||
+          event.bumpedAt !== undefined;
+        if (active && runRowOf(event.runId) !== undefined) {
+          takenInRef.current.set(event.runId, refreshGenerationRef.current);
+        }
+        const kept = active
+          ? offScopeRef.current.find((run) => run.id === event.runId)
+          : undefined;
+        const woken = kept === undefined ? undefined : patchRow(kept);
+        if (
+          woken !== undefined &&
+          inScope(woken, chatScopeRef.current, activityWindowRef.current)
+        ) {
+          setOffScopeRuns((prev) =>
+            prev.filter((run) => run.id !== event.runId),
+          );
+          setRuns((prev) =>
+            prev.some((run) => run.id === event.runId)
+              ? prev.map((run) =>
+                  run.id === event.runId ? patchRow(run) : run,
+                )
+              : newestFirst([...prev, woken]),
+          );
+        } else {
+          setRuns((prev) =>
+            prev.some((run) => run.id === event.runId)
+              ? prev.map((run) =>
+                  run.id === event.runId ? patchRow(run) : run,
+                )
+              : prev,
+          );
+          setOffScopeRuns((prev) => patchKeptRow(prev, event.runId, patchRow));
+        }
       }
       // A turn STARTING on the thread on screen raises its working state. It
       // was raised only by this window's sends and by activation, so a turn
@@ -4650,6 +4732,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     showActivityWindow,
     addRun,
     placeRun,
+    patchRuns,
     currentAnswer,
     dropRun,
     refileChangedRuns,

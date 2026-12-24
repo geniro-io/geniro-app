@@ -116,7 +116,7 @@ export function SearchField({
 }
 
 /**
- * The bordered box the hits scroll in, and the four things it can be showing.
+ * The bordered box the hits scroll in, and the five things it can be showing.
  *
  * `unavailableReason` REPLACES the list — nothing could be searched, so there is
  * no list to qualify — while `partialReason` sits UNDER it, because it is true
@@ -130,6 +130,7 @@ export function SearchResultList({
   loadingLabel,
   unavailableReason,
   partialReason,
+  failed = null,
   isEmpty,
   empty,
   children,
@@ -141,6 +142,8 @@ export function SearchResultList({
   unavailableReason?: string | null;
   /** The rows are real but not all of them — sits under the rows. */
   partialReason?: string | null;
+  /** The search did not answer: what went wrong and a way to ask again, in place of the empty state. */
+  failed?: React.ReactNode;
   isEmpty: boolean;
   /** What to show when the search ran and matched nothing. */
   empty: React.ReactNode;
@@ -162,7 +165,7 @@ export function SearchResultList({
         ) : unavailableReason ? (
           <EmptyState>{unavailableReason}</EmptyState>
         ) : isEmpty ? (
-          empty
+          (failed ?? empty)
         ) : (
           children
         )}

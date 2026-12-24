@@ -12,9 +12,21 @@ import { join } from 'node:path';
 
 import { defineConfig, MikroORM } from '@mikro-orm/sqlite';
 import { io, type Socket } from 'socket.io-client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { BOOT_TIMEOUT_MS, bootDaemon } from './__tests__/boot-daemon';
+import {
+  HEARTBEAT_MS,
+  withHeartbeatLimit,
+  withinHeartbeats,
+} from '../../../vitest.test-limit';
+import {
+  afterAllDaemon,
+  beforeAllDaemon,
+  bootDaemon,
+  STOP_TIMEOUT_MS,
+  stopDaemon,
+  stopDaemons,
+} from './__tests__/boot-daemon';
 import { GENIRO_ORM_RUNTIME } from './db/sqlite.driver';
 import { BOOT_STEPS, BOOTING_LINE_PREFIX } from './utils/boot-progress';
 import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from './utils/handshake';
@@ -34,10 +46,8 @@ import { MIGRATIONS } from './v1/migrations/utils/migration-registry';
  * pair that refuses to render the OpenAPI document) would ship green.
  */
 
+/** How long a socket step may take, counted in this worker's heartbeats. */
 const SOCKET_TIMEOUT_MS = 5_000;
-
-/** How long the app waits after its SIGTERM before it sends SIGKILL. */
-const APP_KILL_GRACE_MS = 7_000;
 
 let child: ChildProcess;
 let userData: string;
@@ -56,37 +66,31 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   });
 }
 
-/** Bounds a socket wait below the test's own timeout, so a hang names its step. */
-function within<T>(promise: Promise<T>, step: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`no ${step} within ${SOCKET_TIMEOUT_MS}ms`)),
-      SOCKET_TIMEOUT_MS,
-    );
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
-  });
+/** Bounds a socket wait, so a hang names its step. */
+async function within<T>(promise: Promise<T>, step: string): Promise<T> {
+  let value: T | undefined;
+  await withinHeartbeats(
+    async () => {
+      value = await promise;
+    },
+    SOCKET_TIMEOUT_MS,
+    HEARTBEAT_MS,
+    (error) => {
+      error.message = `no ${step}: ${error.message}`;
+    },
+  );
+  return value as T;
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   userData = mkdtempSync(join(tmpdir(), 'geniro-boot-spec-'));
   // What the UI leaves before it stops a daemon; this boot must consume it.
   writeFileSync(join(userData, DAEMON_STOP_CAUSE_NAME), 'quit');
   ({ child, info, output } = await bootDaemon(userData, {}, { apiDocs: true }));
-}, BOOT_TIMEOUT_MS + 5_000);
+});
 
-afterAll(() => {
-  if (child.exitCode === null && child.signalCode === null) {
-    child.kill('SIGKILL');
-  }
+afterAllDaemon(async () => {
+  await stopDaemons();
   rmSync(userData, { recursive: true, force: true });
 });
 
@@ -249,7 +253,7 @@ describe('the daemon boots and serves', () => {
 
   it(
     'runs a gateway message handler for an authenticated socket',
-    async () => {
+    withHeartbeatLimit(3 * SOCKET_TIMEOUT_MS, async () => {
       const socket: Socket = io(base(), {
         path: '/ws',
         auth: { token: info.token },
@@ -278,13 +282,13 @@ describe('the daemon boots and serves', () => {
       } finally {
         socket.close();
       }
-    },
-    SOCKET_TIMEOUT_MS * 3,
+    }),
+    Infinity,
   );
 
   it(
     'refuses a socket that presents the wrong token',
-    async () => {
+    withHeartbeatLimit(3 * SOCKET_TIMEOUT_MS, async () => {
       const socket: Socket = io(base(), {
         path: '/ws',
         auth: { token: 'wrong' },
@@ -302,51 +306,53 @@ describe('the daemon boots and serves', () => {
       } finally {
         socket.close();
       }
-    },
-    SOCKET_TIMEOUT_MS * 2,
+    }),
+    Infinity,
   );
 
-  it('shuts down on SIGTERM within the app’s kill grace while a request is still open, and clears its pidfile and lock', async () => {
-    // A request the daemon is still serving, the way an agent's MCP call
-    // waiting on a team callee or a parked card is: its headers are in, its
-    // body never ends.
-    const open: NetSocket = connect(info.port, info.host);
-    await within(
-      new Promise<void>((resolve, reject) => {
-        open.once('connect', () => resolve());
-        open.once('error', reject);
-      }),
-      'connect',
-    );
-    open.on('error', () => undefined);
-    open.write(
-      [
-        'POST /health/check HTTP/1.1',
-        `Host: ${info.host}:${info.port}`,
-        'Content-Type: application/json',
-        'Content-Length: 100',
-        '',
-        '{"held":',
-      ].join('\r\n'),
-    );
-    // A second connection's round trip, so the held request has arrived.
-    expect((await request(`${base()}/health/check`)).status).toBe(200);
+  it(
+    'shuts down on SIGTERM while a request is still open, and clears its pidfile and lock',
+    withHeartbeatLimit(STOP_TIMEOUT_MS + 2 * SOCKET_TIMEOUT_MS, async () => {
+      // A request the daemon is still serving, the way an agent's MCP call
+      // waiting on a team callee or a parked card is: its headers are in, its
+      // body never ends.
+      const open: NetSocket = connect(info.port, info.host);
+      await within(
+        new Promise<void>((resolve, reject) => {
+          open.once('connect', () => resolve());
+          open.once('error', reject);
+        }),
+        'connect',
+      );
+      open.on('error', () => undefined);
+      open.write(
+        [
+          'POST /health/check HTTP/1.1',
+          `Host: ${info.host}:${info.port}`,
+          'Content-Type: application/json',
+          'Content-Length: 100',
+          '',
+          '{"held":',
+        ].join('\r\n'),
+      );
+      try {
+        // A second connection's round trip, so the held request has arrived.
+        const probe = await within(
+          request(`${base()}/health/check`),
+          'health probe',
+        );
+        expect(probe.status).toBe(200);
 
-    const exited = new Promise<'exited'>((resolve) => {
-      child.once('exit', () => resolve('exited'));
-    });
-    let grace: NodeJS.Timeout | undefined;
-    const killed = new Promise<'still running'>((resolve) => {
-      grace = setTimeout(() => resolve('still running'), APP_KILL_GRACE_MS);
-    });
-    child.kill('SIGTERM');
-    try {
-      expect(await Promise.race([exited, killed])).toBe('exited');
-    } finally {
-      clearTimeout(grace);
-      open.destroy();
-    }
-    expect(existsSync(join(userData, 'daemon.json'))).toBe(false);
-    expect(existsSync(join(userData, 'daemon.lock'))).toBe(false);
-  }, 15_000);
+        // The held request never ends, so a daemon that waited on it would
+        // never exit, and the stop fails.
+        await stopDaemon(child);
+      } finally {
+        open.destroy();
+      }
+      expect(child.signalCode).toBe('SIGTERM');
+      expect(existsSync(join(userData, 'daemon.json'))).toBe(false);
+      expect(existsSync(join(userData, 'daemon.lock'))).toBe(false);
+    }),
+    Infinity,
+  );
 });

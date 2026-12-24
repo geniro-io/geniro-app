@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
   stopDaemon,
 } from './__tests__/boot-daemon';
@@ -123,14 +124,14 @@ const codeOf = (reply: Reply): unknown =>
 
 const nameOf = (route: Route): string => `${route.method} ${route.path}`;
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-shares-spec-')));
   const userData = join(root, 'user-data');
   mkdirSync(userData);
   ({ child, info } = await bootDaemon(userData));
-}, BOOT_TIMEOUT_MS + 30_000);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }

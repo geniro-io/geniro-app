@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cpuMs } from '../../../../../__tests__/cpu-time';
 import {
   CURSOR_PLUGIN_TEXT_MAX_CHARS,
   CURSOR_VARIABLE_PATTERN_SOURCE,
@@ -73,11 +74,12 @@ describe('scanVariables', () => {
     }
   });
 
-  it('stays linear on the run of `${` the pattern backtracks on', () => {
+  it('stays linear on the run of `${` the pattern backtracks on', async () => {
     const text = '${a:b'.repeat(200_000);
-    const started = Date.now();
-    expect(scanVariables(text)).toEqual([]);
-    expect(Date.now() - started).toBeLessThan(500);
+    const spent = await cpuMs(() => {
+      expect(scanVariables(text)).toEqual([]);
+    });
+    expect(spent).toBeLessThan(500);
   });
 });
 
@@ -281,13 +283,14 @@ describe('buildPluginServerEntry — every field, and what it will not carry', (
     });
   });
 
-  it('refuses a value too long to scan, at once', () => {
-    const started = Date.now();
-    expect(buildPluginServerEntry({ url: '${'.repeat(40_000) }, {})).toEqual({
-      ok: false,
-      reason: 'this server’s config holds a value too long to read',
+  it('refuses a value too long to scan, at once', async () => {
+    const spent = await cpuMs(() => {
+      expect(buildPluginServerEntry({ url: '${'.repeat(40_000) }, {})).toEqual({
+        ok: false,
+        reason: 'this server’s config holds a value too long to read',
+      });
     });
-    expect(Date.now() - started).toBeLessThan(100);
+    expect(spent).toBeLessThan(100);
   });
 });
 
@@ -324,15 +327,16 @@ describe('templateMatches', () => {
     expect(templateMatches('https://${A}${B}/x', 'https://a/x')).toBe(false);
   });
 
-  it('answers a template of many adjacent variables at once', () => {
+  it('answers a template of many adjacent variables at once', async () => {
     // A regex built from the template backtracks for seconds on this; the
     // scan must answer at once.
     const template = `https://${'${V}'.repeat(16)}/v1/mcp`;
-    const started = Date.now();
-    expect(templateMatches(template, `https://${'a'.repeat(40)}/v1/mcpX`)).toBe(
-      false,
-    );
-    expect(Date.now() - started).toBeLessThan(100);
+    const spent = await cpuMs(() => {
+      expect(
+        templateMatches(template, `https://${'a'.repeat(40)}/v1/mcpX`),
+      ).toBe(false);
+    });
+    expect(spent).toBeLessThan(100);
   });
 
   it('keeps a middle literal to its own segment', () => {

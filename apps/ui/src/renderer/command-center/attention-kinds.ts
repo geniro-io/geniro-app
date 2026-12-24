@@ -5,6 +5,7 @@ import {
   Inbox,
   type LucideIcon,
   MessageCircleQuestion,
+  MessageCircleX,
   Settings,
   ShieldQuestion,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ export const ATTENTION_GROUP_LOOK: Record<
 > = {
   questions: { icon: MessageCircleQuestion, hue: 'caramel' },
   approvals: { icon: ShieldQuestion, hue: 'caramel' },
+  unsent: { icon: MessageCircleX, hue: 'crimson' },
   decisions: { icon: Flag, hue: 'caramel' },
   failed: { icon: CircleX, hue: 'crimson' },
   finished: { icon: CircleCheck, hue: 'green' },

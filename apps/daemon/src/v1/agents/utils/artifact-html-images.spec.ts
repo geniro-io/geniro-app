@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cpuMs } from '../../../__tests__/cpu-time';
 import {
   ARTIFACT_IMAGE_FILE,
   imageTagsAreWhole,
@@ -198,16 +199,17 @@ describe('mapImageSources, as a browser reads a tag', () => {
     );
   });
 
-  it('reads a page of many unclosed tags in linear time, not in time that grows with its square', () => {
+  it('reads a page of many unclosed tags in linear time, not in time that grows with its square', async () => {
     // A page of 512KB of unclosed openers once cost about a minute of CPU on the
     // daemon's one thread. The bound is generous: a linear pass takes milliseconds.
     const html = '<img alt="x" '.repeat(45_000);
-    const started = performance.now();
-    const out = mapImageSources(html, () => 'images/a.png');
-    const elapsed = performance.now() - started;
+    let out = '';
+    const spent = await cpuMs(() => {
+      out = mapImageSources(html, () => 'images/a.png');
+    });
 
     expect(out).toBe(html);
-    expect(elapsed).toBeLessThan(2000);
+    expect(spent).toBeLessThan(2000);
   });
 });
 
@@ -255,14 +257,15 @@ describe('imageTagsAreWhole', () => {
     ).toBe(false);
   });
 
-  it('checks a page of many closed tags in linear time', () => {
+  it('checks a page of many closed tags in linear time', async () => {
     const html = '<img alt="x" src="/tmp/a.png">'.repeat(20_000);
-    const started = performance.now();
-    const whole = imageTagsAreWhole(html);
-    const elapsed = performance.now() - started;
+    let whole = false;
+    const spent = await cpuMs(() => {
+      whole = imageTagsAreWhole(html);
+    });
 
     expect(whole).toBe(true);
-    expect(elapsed).toBeLessThan(2000);
+    expect(spent).toBeLessThan(2000);
   });
 });
 
@@ -388,19 +391,20 @@ describe('an <img inside a script, a style or a comment', () => {
     expect(media).toEqual(['media/b.mp4']);
   });
 
-  it('reads a page of many unclosed openers in linear time', () => {
-    const started = performance.now();
-    for (const html of [
-      '<script '.repeat(60_000),
-      `${'<script '.repeat(60_000)}>`,
-      '<!--'.repeat(120_000),
-      `${'<style '.repeat(60_000)}>`,
-    ]) {
-      mapImageSources(html, () => 'images/a.png');
-      imageTagsAreWhole(html);
-    }
+  it('reads a page of many unclosed openers in linear time', async () => {
+    const spent = await cpuMs(() => {
+      for (const html of [
+        '<script '.repeat(60_000),
+        `${'<script '.repeat(60_000)}>`,
+        '<!--'.repeat(120_000),
+        `${'<style '.repeat(60_000)}>`,
+      ]) {
+        mapImageSources(html, () => 'images/a.png');
+        imageTagsAreWhole(html);
+      }
+    });
 
-    expect(performance.now() - started).toBeLessThan(2000);
+    expect(spent).toBeLessThan(2000);
   });
 });
 
@@ -520,20 +524,21 @@ describe('an <img the browser draws', () => {
     expect(seen).toEqual(['/tmp/deep.png']);
   });
 
-  it('is refused, with a reason, in a page nested a hundred thousand unclosed divs deep, in time that does not grow with the square of the depth', () => {
+  it('is refused, with a reason, in a page nested a hundred thousand unclosed divs deep, in time that does not grow with the square of the depth', async () => {
     const html = '<div>'.repeat(100_000);
-    const started = performance.now();
 
-    for (const read of [
-      () => mapImageSources(html, (src) => src),
-      () => imageTagsAreWhole(html),
-      () => mapMediaSources(html, (src) => src),
-      () => mediaTagsAreWhole(html),
-    ]) {
-      expect(read).toThrow(/nests tags more than 512 levels deep/);
-    }
+    const spent = await cpuMs(() => {
+      for (const read of [
+        () => mapImageSources(html, (src) => src),
+        () => imageTagsAreWhole(html),
+        () => mapMediaSources(html, (src) => src),
+        () => mediaTagsAreWhole(html),
+      ]) {
+        expect(read).toThrow(/nests tags more than 512 levels deep/);
+      }
+    });
 
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(spent).toBeLessThan(1000);
   });
 
   it('is refused in a page nested a hundred thousand elements deep of any kind', () => {
@@ -560,12 +565,16 @@ describe('an <img the browser draws', () => {
 });
 
 describe('mapStoredImageSources on a page of many unclosed openers', () => {
-  it('reads it in linear time', () => {
-    const started = performance.now();
-    mapStoredImageSources('<img alt="x" '.repeat(45_000), () => 'images/a.png');
-    mapStoredMediaSources(`${'<video '.repeat(60_000)}`, () => 'media/a.mp4');
+  it('reads it in linear time', async () => {
+    const spent = await cpuMs(() => {
+      mapStoredImageSources(
+        '<img alt="x" '.repeat(45_000),
+        () => 'images/a.png',
+      );
+      mapStoredMediaSources(`${'<video '.repeat(60_000)}`, () => 'media/a.mp4');
+    });
 
-    expect(performance.now() - started).toBeLessThan(2000);
+    expect(spent).toBeLessThan(2000);
   });
 });
 

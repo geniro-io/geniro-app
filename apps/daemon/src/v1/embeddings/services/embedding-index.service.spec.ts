@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { type Observable, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import {
   type ChatSourceProvider,
@@ -564,44 +565,48 @@ describe('EmbeddingIndexService', () => {
       expect((await index.status()).counts.chats.paused).toBeNull();
     });
 
-    it('tells readers a stored chat message moved the totals only while chats wait for power', async () => {
-      chats.add(1, 'r1');
-      index.registerChats(chats);
-      const reasons: string[] = [];
-      index.changes().subscribe((event) => reasons.push(event.reason));
+    it(
+      'tells readers a stored chat message moved the totals only while chats wait for power',
+      withHeartbeatLimit(15_000, async () => {
+        chats.add(1, 'r1');
+        index.registerChats(chats);
+        const reasons: string[] = [];
+        index.changes().subscribe((event) => reasons.push(event.reason));
 
-      await index.setConfig(ON);
-      await waitReady();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      reasons.length = 0;
-      index.chatAdded();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      expect(reasons).toEqual([]);
+        await index.setConfig(ON);
+        await waitReady();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        reasons.length = 0;
+        index.chatAdded();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        expect(reasons).toEqual([]);
 
-      await index.setConfig({ ...ON, onBattery: true });
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      reasons.length = 0;
-      chats.add(2, 'r1');
-      index.chatAdded();
-      await vi.waitFor(() => expect(reasons).toEqual(['progress']));
-      expect(
-        (await statusAfter(EMBEDDING_TOTALS_FRESH_MS)).counts.chats,
-      ).toMatchObject({ indexed: 1, total: 2, paused: 'battery' });
+        await index.setConfig({ ...ON, onBattery: true });
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        reasons.length = 0;
+        chats.add(2, 'r1');
+        index.chatAdded();
+        await vi.waitFor(() => expect(reasons).toEqual(['progress']));
+        expect(
+          (await statusAfter(EMBEDDING_TOTALS_FRESH_MS)).counts.chats,
+        ).toMatchObject({ indexed: 1, total: 2, paused: 'battery' });
 
-      await index.setConfig({ ...ON, enabled: false, onBattery: true });
-      reasons.length = 0;
-      index.chatAdded();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      expect(reasons).toEqual([]);
-    }, 15_000);
+        await index.setConfig({ ...ON, enabled: false, onBattery: true });
+        reasons.length = 0;
+        index.chatAdded();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        expect(reasons).toEqual([]);
+      }),
+      Infinity,
+    );
 
     it('counts the totals once per freshness window, however many messages are stored meanwhile', async () => {
       chats.add(1, 'r1');

@@ -120,9 +120,7 @@ describe('MonitorGraphDelivery', () => {
       description: 'someone else',
       timeoutMs: 60_000,
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 500);
-    });
+    await vi.waitFor(() => expect(fake.held()).toBe(true));
     fake.answer('woken');
     fake.endTurn();
     const prompt = fake.wakeConversation.mock.calls.at(-1)?.[2];

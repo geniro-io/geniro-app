@@ -11,7 +11,7 @@ paths:
 
 `browser_*` drives the chat's tabs in Electron main (`BrowserBroker` over `v1/browser`, a leaf module); limits: `network-constraints.md`, item 8.
 
-- `BrowserBridgeService` sends a request to the most recent DESKTOP socket still connected, by socket id only, never a room; a paired device's is refused. It fails at once with no desktop socket, on a timeout well inside cursor's 60 s tool deadline, on abort, on that socket's disconnect and on teardown.
+- `BrowserBridgeService` sends a request to the most recent DESKTOP socket still connected, by socket id only, never a room; a paired device's is refused. It fails at once with no desktop socket, on a timeout well inside cursor's 60 s tool deadline, on abort, on that socket's disconnect and on teardown. A request that waits on a page (`artifactPreview`) and ends without an answer is cancelled with `browser_cancel` by id, so main stops the work and saves nothing; the user's Stop ends it through `stopWaits(runId)`, and main also drops it when the window that asked reloads, closes or crashes.
 - Every `browser_*` call is auto-approved (`isHostBrowserCall`): the question is the tool's own new-host card. Outside `auto`, opening a host the chat has not approved raises a DEFERRED `approval_request` and answers at once; the verdict records the host, runs the operation and wakes the agent. A navigation an operation causes may only reach the hosts the request carries (`allowedHosts`).
 - When `browser_navigate` may answer success, and what `force: true` does: `apps/ui/src/main/AGENTS.md` → _Browser tabs_.
 - A name or colour the user set on a tab is never overwritten by an agent. Team members share their run's tabs and jar.

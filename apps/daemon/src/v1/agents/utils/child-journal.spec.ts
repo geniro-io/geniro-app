@@ -25,6 +25,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   resetChildJournal();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -65,11 +66,12 @@ describe('ChildJournal', () => {
   });
 
   it('falls back to this process’s uptime when the kernel cannot be read', () => {
-    const startedAt = Date.now() - process.uptime() * 1000;
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    vi.spyOn(process, 'uptime').mockReturnValue(100);
 
     new ChildJournal(path, undefined, Date.now, () => new Map()).record(1, 'a');
 
-    expect(Math.abs(readRaw().ownerStartedAt - startedAt)).toBeLessThan(50);
+    expect(readRaw().ownerStartedAt).toBe(900_000);
   });
 
   it('drops a group that exited', () => {

@@ -2048,6 +2048,48 @@ describe('Chats — searching one conversation', () => {
     expect(rows[0]!.textContent).toContain('sizing the bloom filter');
   });
 
+  const searchField = (): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>(
+      'input[aria-label="Search this conversation"]',
+    )!;
+  const pressEscape = (): Promise<void> =>
+    act(async () => {
+      searchField().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+  it('gives the keyboard back to the field it was in once Escape closes the search', async () => {
+    api.listRunItems.mockResolvedValue([msg(900, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const composer = container.querySelector<HTMLTextAreaElement>('textarea')!;
+    composer.focus();
+
+    await search(container, 'bloom');
+    expect(document.activeElement).toBe(searchField());
+    await pressEscape();
+
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it('gives the keyboard to More actions when the menu row that opened the search has gone', async () => {
+    api.listRunItems.mockResolvedValue([msg(900, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    (document.activeElement as HTMLElement).blur();
+
+    await pickHeaderAction(container, 'Search this conversation');
+    expect(document.activeElement).toBe(searchField());
+    await pressEscape();
+
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-slot="chat-header-menu"]'),
+    );
+  });
+
   it('fetches the window around a hit the loaded page does not hold', async () => {
     // THE milestone's own criterion. Before the fetch-around-seq path a hit
     // older than the newest 1,000 items was an inert row: clicking it scrolled
@@ -27221,6 +27263,39 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
     await pressBack(container);
     expect(listHidden(container)).toBe(false);
+  });
+
+  it('gives the keyboard to More actions once a search opened from the actions sheet closes', async () => {
+    stubNarrowMatchMedia(true);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const more = container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-header-menu"]',
+    )!;
+    more.focus();
+    await clickEl(more);
+    const row = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="bottom-sheet"] button',
+      ),
+    ].find((button) =>
+      button.textContent?.startsWith('Search this conversation'),
+    )!;
+    row.focus();
+    await clickEl(row);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull(),
+    );
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('button[aria-label="Close search"]')!
+        .click();
+    });
+
+    expect(document.activeElement).toBe(more);
   });
 
   it('the phone actions sheet’s Changes row opens the review screen', async () => {

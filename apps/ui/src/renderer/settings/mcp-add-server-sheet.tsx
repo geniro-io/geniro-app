@@ -644,7 +644,8 @@ export function McpAddServerSheet({
     return (
       <Dialog
         open
-        onClose={guardedClose}
+        onClose={onClose}
+        closeHeld={busy}
         title={heading}
         initialFocus={nameRef}
         className="max-w-[560px]">

@@ -11,6 +11,7 @@ import type { RuntimeInfo } from '../../../auth/runtime';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ChatGrants } from '../../agents/services/chat-grants';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import type * as ReadRoots from '../../agents/utils/read-roots';
 import {
   type LoopbackMcpOffers,
   type LoopbackMcpServer,
@@ -41,7 +42,7 @@ import { ScriptSandbox } from './script-sandbox';
 /** While set, the folders a script may read are not known yet. */
 const folders = vi.hoisted(() => ({ held: undefined as unknown }));
 vi.mock('../../agents/utils/read-roots', async (original) => {
-  const real = await original<typeof import('../../agents/utils/read-roots')>();
+  const real = await original<typeof ReadRoots>();
   return {
     ...real,
     scriptReadRoots: async (

@@ -9871,6 +9871,16 @@ export function Chats({
     },
     [notice, activateRun],
   );
+  const saveOwnNotes = useLatestCallback(
+    async (runId: string, text: string, base: string): Promise<RunNotesDto> => {
+      const answer = await handleSetRunNotes(runId, text, base);
+      if (answer.saved) {
+        notice.dismiss(`notes-unsaved:${runId}`);
+      }
+      return answer;
+    },
+    [handleSetRunNotes, notice],
+  );
   const openTeamNote = useLatestCallback(
     (seq: number | null): void => openNotes(seq),
     [openNotes],
@@ -15575,7 +15585,7 @@ export function Chats({
                               runId: activeRun.id,
                               value: activeRun.notes,
                               onSave: (text, base) =>
-                                handleSetRunNotes(activeRun.id, text, base),
+                                saveOwnNotes(activeRun.id, text, base),
                               onLeftUnsaved: () =>
                                 sayNotesUnsaved(activeRun.id),
                             },

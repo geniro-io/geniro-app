@@ -50,6 +50,7 @@ import {
   dismissBoardFinish,
 } from '../command-center/command-center-shared';
 import { BOARD_CHANGES_GATHER_MS } from '../command-center/use-command-center-board';
+import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
@@ -17686,6 +17687,62 @@ describe('Chats sidebar list', () => {
         document.querySelector('[data-slot="thread-notes-theirs"]')
           ?.textContent,
       ).toBe('from the phone');
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('says notes left behind are not saved, and stops saying so once they are', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.setRunNotes.mockRejectedValue(new Error('daemon gone'));
+      const { client } = makeClient();
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      roots.push(root);
+      await act(async () => {
+        root.render(
+          <NoticeHostProvider>
+            <Chats client={client} handle={handle} />
+            <NoticeHost />
+          </NoticeHostProvider>,
+        );
+      });
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'written offline');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      await clickEl(
+        container.querySelector('button[aria-label="Close thread inspector"]')!,
+      );
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
+        notes: setRunNotesDto.notes,
+      }));
+      const back = await openThreadNotes(container);
+      expect(back.value).toBe('written offline');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      // The notice fades out.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
     } finally {
       forgetHeldNotes('r1');
       vi.useRealTimers();

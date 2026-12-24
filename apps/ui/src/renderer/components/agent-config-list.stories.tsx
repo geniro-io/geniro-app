@@ -80,7 +80,11 @@ const SIGNED_OUT_CLIS: CliDetection[] = [
 function AgentConfigListDemo(
   props: Omit<
     AgentConfigListProps,
-    'open' | 'onToggle' | 'binaryPaths' | 'onBinaryPathChange'
+    | 'open'
+    | 'onToggle'
+    | 'binaryPaths'
+    | 'onBinaryPathChange'
+    | 'onBinaryPathCommit'
   >,
 ): React.JSX.Element {
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({
@@ -99,6 +103,7 @@ function AgentConfigListDemo(
         onBinaryPathChange={(kind, value) =>
           binaryPaths.set((prev) => ({ ...prev, [kind]: value }))
         }
+        onBinaryPathCommit={() => undefined}
       />
     </div>
   );

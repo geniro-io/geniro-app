@@ -1,5 +1,5 @@
 import type { AgentKind } from '../../runs/runs.types';
-import { executableOnPath } from './executable-on-path';
+import { executableOnPath, isExecutableOnPath } from './executable-on-path';
 import { asRecord } from './json-util';
 
 /**
@@ -34,7 +34,9 @@ export function absentAgentBinary(kind: AgentKind): string {
 /**
  * The binary to spawn for an agent kind: the override path, else the bare name
  * the kind is spelled with (every shipped CLI's binary IS its kind). A file the
- * kind's adapter calls foreign is passed over, as an override and on PATH.
+ * kind's adapter calls foreign is passed over, as an override and on PATH, and
+ * so is an override that no longer runs while PATH has the CLI, as main's
+ * `resolveBinary` does.
  *
  * Read per call rather than once, so a test stubbing the env and a daemon whose
  * env is rewritten both see the value that is actually set. A malformed value
@@ -43,16 +45,16 @@ export function absentAgentBinary(kind: AgentKind): string {
  */
 export function resolveAgentBinary(kind: AgentKind): string {
   const override = cliPathOverrides()[kind]?.trim();
-  const isForeign = foreignChecks.get(kind);
-  if (!isForeign) {
-    return override ? override : kind;
-  }
-  if (override && !isForeign(override)) {
+  const isForeign = foreignChecks.get(kind) ?? (() => false);
+  if (override && isExecutableOnPath(override) && !isForeign(override)) {
     return override;
   }
   const first = executableOnPath(kind);
-  if (!override && (first === null || !isForeign(first))) {
-    return kind;
+  if (first === null && override) {
+    return isForeign(override) ? absentAgentBinary(kind) : override;
+  }
+  if (first === null || !isForeign(first)) {
+    return override && first !== null ? first : kind;
   }
   return (
     executableOnPath(

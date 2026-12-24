@@ -5144,7 +5144,7 @@ export class TeamExecutorService
     hostToolNodes: readonly TeamMember[],
     cwdOf: () => string | null,
     approvalOf: (node: TeamMember) => ChatApprovalMode,
-    turnLive: (caller: string) => boolean,
+    turnOf: (caller: string) => object | null,
     persistItem: (
       memberId: string | null,
       kind: ItemKind,
@@ -5231,7 +5231,8 @@ export class TeamExecutorService
           },
           lateResultJoinsTurn: () =>
             joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
-          betweenTurns: (caller) => !turnLive(caller),
+          betweenTurns: (caller) => turnOf(caller) === null,
+          turnOf,
           folder: cwdOf,
           scratchpad: (caller) => {
             const conversationId = callerConversationOf(caller);
@@ -6901,12 +6902,17 @@ export class TeamExecutorService
      * context.
      */
     const liveConversations = new Map<string, number>();
+    /** Which turn each of them runs now, a new object for each. */
+    const conversationTurns = new Map<string, object>();
     const cardsBeingKept = new Set<string>();
     const parkedLeadTurns = new Map<string, ParkedLeadTurn>();
     const retainConversation = (caller: string): void => {
       this.cacheKeepAlive?.stop(runId, caller);
       parkedLeadTurns.delete(caller);
       liveConversations.set(caller, (liveConversations.get(caller) ?? 0) + 1);
+      if (!conversationTurns.has(caller)) {
+        conversationTurns.set(caller, {});
+      }
       if (callerConversationOf(caller) === null) {
         this.commandEndWakes?.turnStarted(memberWakeOwner(runId, caller));
       }
@@ -6920,9 +6926,11 @@ export class TeamExecutorService
       const next = (liveConversations.get(caller) ?? 1) - 1;
       if (next > 0) {
         liveConversations.set(caller, next);
+        conversationTurns.set(caller, {});
         return;
       }
       liveConversations.delete(caller);
+      conversationTurns.delete(caller);
       if (callerConversationOf(caller) === null) {
         this.commandEndWakes?.turnEnded(memberWakeOwner(runId, caller));
       }
@@ -13026,7 +13034,7 @@ export class TeamExecutorService
         hostToolNodes,
         () => cwd,
         (node) => resolveApproval(node).mode,
-        (caller) => liveConversations.has(caller),
+        (caller) => conversationTurns.get(caller) ?? null,
         persistItem,
       );
       this.registerFlagSinks(runId, hostToolNodes);

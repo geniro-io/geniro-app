@@ -31,8 +31,8 @@ function deploying(options: SinkOptions = {}) {
       };
     }),
   ]);
-  lendSink(codeMode, options);
-  return { server, looks };
+  const { deliverLater } = lendSink(codeMode, options);
+  return { server, looks, deliverLater };
 }
 
 describe('execute — a script that pauses', () => {
@@ -80,10 +80,85 @@ describe('execute — a script that pauses', () => {
 
     expect(answer.error).toMatchObject({
       kind: 'runtime',
-      message: expect.stringContaining("would outlast this agent's tool call"),
+      message: expect.stringContaining(
+        'left for this script to answer in time',
+      ),
     });
     expect(
       answer.started?.calls.map(({ call, state }) => [call, state]),
     ).toEqual([['geniro.update_task({"id":"t1"})', 'done']]);
+  });
+
+  describe('whose turn ended by itself while it slept', () => {
+    const LOOK_AGAIN =
+      'await geniro.deploy_state({}); await sleep(300); await geniro.deploy_state({}); return "went on";';
+
+    it.each([
+      ['with no turn after it', null],
+      ['with the next turn already running', { turn: 2 }],
+    ])('runs nothing after the pause, %s', async (_when, next) => {
+      let turn: object | null = { turn: 1 };
+      const { server, looks } = deploying({ turn: () => turn });
+
+      const answering = executeCall(server, LOOK_AGAIN);
+      await expect.poll(() => looks.length).toBe(1);
+      turn = next;
+
+      const answer = executeAnswerOf(await answering);
+      expect(answer.error).toMatchObject({
+        kind: 'cancelled',
+        message: expect.stringContaining('turn ended while it slept'),
+      });
+      expect(answer.started?.calls).toHaveLength(1);
+      expect(looks).toHaveLength(1);
+    });
+
+    it('still delivers the result of a call it had out', async () => {
+      let turn: object | null = { turn: 1 };
+      let finish: (() => void) | null = null;
+      const modes = new GeniroToolsModeService();
+      modes.set('code');
+      const slow = new FakeTool('slow_save', 'Saves slowly.', () => ({
+        content: [{ type: 'text', text: 'saved late' }],
+        isError: false,
+      }));
+      const save = slow.call.bind(slow);
+      slow.call = async (...args) => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return save(...args);
+      };
+      const { server, codeMode } = buildExecuteServer(sandbox, modes, [slow]);
+      const { deliverLater } = lendSink(codeMode, { turn: () => turn });
+
+      const answering = executeCall(
+        server,
+        'await Promise.all([geniro.slow_save({}), sleep(300)]);',
+      );
+      await expect.poll(() => finish).not.toBeNull();
+      turn = null;
+      expect(executeAnswerOf(await answering).error?.kind).toBe('waiting');
+      (finish as (() => void) | null)?.();
+
+      await expect
+        .poll(() => deliverLater.mock.calls[0]?.[1])
+        .toContain('saved late');
+    });
+
+    it.each([
+      ['a sub-agent, which works on after the turn', { executeCall: null }],
+      ['work the CLI does with no turn running', { turn: () => null }],
+    ])('goes on when it was started by %s', async (_who, options) => {
+      let turn: object | null = { turn: 1 };
+      const { server, looks } = deploying({ turn: () => turn, ...options });
+
+      const answering = executeCall(server, LOOK_AGAIN);
+      await expect.poll(() => looks.length).toBe(1);
+      turn = null;
+
+      expect(executeAnswerOf(await answering).result).toBe('went on');
+      expect(looks).toHaveLength(2);
+    });
   });
 });

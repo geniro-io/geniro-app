@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
@@ -182,6 +182,22 @@ describe("fs — the CLI session's own scratchpad", () => {
     expect(
       (await run(refusalOf(`fs.read(${q(join(own, 'secret.md'))})`))).result,
     ).toContain('outside the folders this chat may read');
+  });
+
+  it("opens nothing where a file, or another user's folder, stands at its path", async () => {
+    const { folder, own } = await sessions();
+    const list = refusalOf(`fs.list(${q(own)})`);
+    const { run } = agent({ folder, scratchpad: () => own });
+    const getuid = vi.spyOn(process, 'getuid').mockReturnValue(4_294_967);
+    const another = (await run(list)).result;
+    getuid.mockRestore();
+    await rm(own, { recursive: true });
+    await writeFile(own, 'a file');
+
+    expect(another).toContain('outside the folders this chat may read');
+    expect((await run(refusalOf(`fs.read(${q(own)})`))).result).toContain(
+      'outside the folders this chat may read',
+    );
   });
 
   it('writes nothing when a folder in it became a link out while the card waited', async () => {

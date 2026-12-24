@@ -61,6 +61,8 @@ export interface CodeModeSink {
   lateResultJoinsTurn(caller: string): boolean;
   /** Whether this caller's CLI is working by itself, with no turn of ours running. */
   betweenTurns(caller: string): boolean;
+  /** This caller's running turn, the same object for as long as that turn runs and another for the next; null while none does. */
+  turnOf(caller: string): object | null;
   /** The folder the caller's turn works in — what a script's `fs` calls read from — or null when it has none. */
   folder(caller: string): string | null;
   /**

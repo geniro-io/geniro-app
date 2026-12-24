@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, relative, sep } from 'node:path';
 
 import {
@@ -8,14 +8,19 @@ import {
 import { askedPath, isWithin } from './readable-path';
 
 /**
- * The scratchpad a CLI named, while a real folder stands at exactly that path:
- * null once it is gone, or a link stands in its place or above it, which would
- * make wherever that leads the session's own.
+ * The scratchpad a CLI named, while a real folder of this user stands at
+ * exactly that path: null once it is gone, or a link stands in its place or
+ * above it, which would make wherever that leads the session's own.
  */
 export async function standingScratchpad(
   named: string | null,
 ): Promise<string | null> {
-  return named !== null && (await realpath(named).catch(() => null)) === named
+  if (named === null) {
+    return null;
+  }
+  const real = await realpath(named).catch(() => null);
+  const found = real === named ? await stat(real).catch(() => null) : null;
+  return found?.isDirectory() === true && found.uid === process.getuid?.()
     ? named
     : null;
 }

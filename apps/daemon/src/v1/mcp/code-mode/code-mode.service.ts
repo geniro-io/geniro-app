@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 
 import { Injectable, Logger, Optional } from '@nestjs/common';
@@ -127,12 +127,16 @@ export interface StartedCall {
  */
 interface TrackedCall {
   call: string;
+  /** {@link digestOf} the whole call, which `call` shows cut. */
+  whole: string;
   /** Set as the call goes out: from then on, ending without an answer may still have taken effect. */
   sent: boolean;
   /** How it ended; null while it runs. A call settled before it went out never does. */
   settled: {
     state: StartedCall['state'];
     answer: string;
+    /** {@link digestOf} the whole answer, which `answer` shows cut. */
+    whole: string;
     /** The note its answer opened with, and the start of what followed it. */
     note?: { text: string; rest: string };
   } | null;
@@ -175,6 +179,10 @@ export interface ExecuteAnswer {
   /** On a script that failed, what each call it started came to; absent otherwise or when it started none. */
   started?: StartedCalls;
 }
+
+/** Said with a script ended as its pause did, its turn being over. */
+const TURN_ENDED_NOTE =
+  "the script's turn ended while it slept, so nothing after that pause ran; run what is still needed in a new script";
 
 const STARTED_CALLS_NOTE =
   'These calls started before the script failed. A done call took effect: do not make it again. Fix and repeat only the failed or refused ones, and check whether an unknown one took effect before making it again.';
@@ -304,6 +312,11 @@ function capabilityCallLabel(label: string, args: readonly unknown[]): string {
   return `${label}(${cut})`;
 }
 
+/** Tells two texts apart that are equal once cut to be shown. */
+function digestOf(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
 /** One call that ran, with the start of its result, as the agent is reminded of it. */
 function ranLine(call: string, result: string): string {
   return `- ${call} → ${answerStart(result)}`;
@@ -397,7 +410,11 @@ function noteEffect(
 function abandonUnsent(script: ScriptCall): void {
   for (const tracked of script.started.values()) {
     if (!tracked.sent && tracked.settled === null) {
-      tracked.settled = { state: 'failed', answer: NOT_SENT };
+      tracked.settled = {
+        state: 'failed',
+        answer: NOT_SENT,
+        whole: digestOf(NOT_SENT),
+      };
     }
   }
 }
@@ -418,7 +435,7 @@ function startedEntries(calls: readonly TrackedCall[]): StartedCall[] {
   const notes = new Set<string>();
   for (const tracked of calls) {
     const entry = startedCall(tracked);
-    const key = JSON.stringify(entry);
+    const key = [tracked.whole, entry.state, tracked.settled?.whole].join(' ');
     const known = entries.get(key);
     if (known !== undefined) {
       known.times = (known.times ?? 1) + 1;
@@ -581,6 +598,7 @@ export class CodeModeService {
     // Half the answer at most, so the result and the error still fit beside them.
     const log = new ScriptLog(Math.floor(limit / 2));
     const parentCallId = sink.openExecuteCall(context.caller, code);
+    const turn = sink.turnOf(context.caller);
     const innerStop = new AbortController();
     let roots: Promise<string[]> | null = null;
     let rules: Promise<ScriptPermissionRules | null> | null = null;
@@ -692,6 +710,10 @@ export class CodeModeService {
       cancelled.addEventListener('abort', stopAll);
       context.gone?.addEventListener('abort', stopAll);
       let handBack: ReturnType<typeof setTimeout> | null = null;
+      const answerBy =
+        deadlineMs === null
+          ? null
+          : Date.now() + toolCallHandBackMs(deadlineMs);
       if (deadlineMs !== null) {
         handBack = setTimeout(() => {
           script.deadlinePassed = true;
@@ -716,8 +738,23 @@ export class CodeModeService {
             );
           },
           signal: stop.signal,
-          answerWithinMs:
-            deadlineMs === null ? null : toolCallHandBackMs(deadlineMs),
+          answerBy,
+          onWake: () => {
+            if (
+              turn === null ||
+              sink.turnOf(context.caller) === turn ||
+              // Not a call of the turn itself: a sub-agent works on after it.
+              (parentCallId === null &&
+                sink.openExecuteCall(context.caller, code) === null)
+            ) {
+              return null;
+            }
+            // What is still out was handed on: its result reaches the agent.
+            if (script.pending.size > 0) {
+              this.handBackNow(script);
+            }
+            return TURN_ENDED_NOTE;
+          },
         });
         if (script.handedBack) {
           return this.handBack(script);
@@ -850,7 +887,12 @@ export class CodeModeService {
       script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
     const label = callLabel(name, shown);
-    const tracked: TrackedCall = { call: label, sent: false, settled: null };
+    const tracked: TrackedCall = {
+      call: label,
+      whole: digestOf(JSON.stringify([name, args])),
+      sent: false,
+      settled: null,
+    };
     script.started.set(index, tracked);
     await script.sink.persist(caller, 'tool_call', null, {
       id: rowId,
@@ -896,6 +938,7 @@ export class CodeModeService {
       tracked.settled = {
         state,
         answer: answerStart(text),
+        whole: digestOf(text),
         ...(note === null
           ? {}
           : {
@@ -997,7 +1040,12 @@ export class CodeModeService {
     const call = capabilityCallLabel(label, args);
     const tracked: TrackedCall | null =
       prepared.action !== undefined && prepared.action.class !== 'read'
-        ? { call, sent: false, settled: null }
+        ? {
+            call,
+            whole: digestOf(JSON.stringify([label, args])),
+            sent: false,
+            settled: null,
+          }
         : null;
     const acts = tracked !== null;
     if (tracked !== null) {
@@ -1037,7 +1085,11 @@ export class CodeModeService {
       const { answer, text, state } = await outcome;
       noteEffect(script.effects, prepared, call, answer, state !== 'refused');
       if (tracked !== null) {
-        tracked.settled = { state, answer: answerStart(text) };
+        tracked.settled = {
+          state,
+          answer: answerStart(text),
+          whole: digestOf(text),
+        };
       }
       await script.sink
         .persist(caller, 'tool_result', null, {

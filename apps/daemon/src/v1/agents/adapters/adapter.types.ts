@@ -1351,7 +1351,8 @@ type AgentEventBody =
       /**
        * The folder this CLI tells the agent to keep its temporary files in,
        * one per session: `<root>/<project>/<session id>/<name>`, as the CLI
-       * itself named it. Absent: it keeps none, or named none.
+       * itself named it, for the session geniro started the process on. Absent:
+       * it keeps none, named none, or what it named could not be confirmed.
        */
       scratchpad?: string;
     }

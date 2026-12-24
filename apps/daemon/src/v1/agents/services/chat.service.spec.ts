@@ -4540,8 +4540,12 @@ describe('ChatService', () => {
         await service.sendMessage(run.id, 'start the build');
         const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
         expect(sink.betweenTurns(SINGLE_AGENT_NODE)).toBe(false);
+        const turn = sink.turnOf(SINGLE_AGENT_NODE);
+        expect(turn).not.toBeNull();
+        expect(sink.turnOf(SINGLE_AGENT_NODE)).toBe(turn);
         await settle(claude);
         await drain();
+        expect(sink.turnOf(SINGLE_AGENT_NODE)).toBeNull();
         const goesOn = claude.sessions[0]!.onBetweenTurnEvent!;
         goesOn({ type: 'text', text: 'The build ended.' });
         await drain();

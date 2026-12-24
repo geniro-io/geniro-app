@@ -96,16 +96,22 @@ export interface ScriptRun {
   /** Stops the script; it then ends `cancelled`. */
   signal: AbortSignal;
   /**
-   * How soon after its start the script's answer must be out for its agent to
-   * read it: a `sleep` that would end later is refused. Null: no such limit.
+   * When (`Date.now()`) the script's answer must be out for its agent to be
+   * sure to read it: a `sleep` that would end later is refused. Null: never.
    */
-  answerWithinMs: number | null;
+  answerBy: number | null;
+  /**
+   * Asked as each `sleep` ends, before the script goes on: a text ends the
+   * script there, `cancelled` with it.
+   */
+  onWake: () => string | null;
 }
 
 type WorkerMessage =
   | { t: 'call'; id: number; ns: string; name: string; args: unknown[] }
   | { t: 'log'; level: string; text: string }
   | { t: 'describe'; ns: string; name: string }
+  | { t: 'woke'; id: number }
   | { t: 'done'; value: unknown }
   | { t: 'fail'; error: ScriptError };
 
@@ -215,8 +221,7 @@ parentPort.on('message', (message) => {
   }
 });
 
-function start(QuickJS, { code, source, open, namespaces, limits, answerWithinMs }) {
-  const startedAt = Date.now();
+function start(QuickJS, { code, source, open, namespaces, limits, answerBy }) {
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(limits.memoryBytes);
   runtime.setMaxStackSize(1024 * 1024);
@@ -224,7 +229,6 @@ function start(QuickJS, { code, source, open, namespaces, limits, answerWithinMs
   let sliceStart = 0;
   let running = false;
   let calls = 0;
-  let pauses = 0;
   let slept = 0;
   let finished = false;
   runtime.setInterruptHandler(() => running && used + (Date.now() - sliceStart) > limits.runMs);
@@ -305,7 +309,7 @@ function start(QuickJS, { code, source, open, namespaces, limits, answerWithinMs
   };
   let waitingLine = () => undefined;
   const failIfStuck = () => {
-    if (finished || pending.size > 0 || pauses > 0) {
+    if (finished || pending.size > 0) {
       return;
     }
     const line = waitingLine();
@@ -369,6 +373,8 @@ function start(QuickJS, { code, source, open, namespaces, limits, answerWithinMs
   vm.setProp(vm.global, 'console', consoleObject);
   consoleObject.dispose();
 
+  // A timer takes 1 ms at least, so a loop of empty pauses reaches the limit too.
+  const pauseCost = (ms) => Math.max(ms, 1);
   const pauseRefusal = (ms) => {
     if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) {
       return 'sleep takes milliseconds, a number from 0 to ' + limits.sleepMs;
@@ -376,11 +382,12 @@ function start(QuickJS, { code, source, open, namespaces, limits, answerWithinMs
     if (ms > limits.sleepMs) {
       return 'sleep(' + ms + '): ' + pauseRule;
     }
-    if (slept + ms > limits.sleepTotalMs) {
+    if (slept + pauseCost(ms) > limits.sleepTotalMs) {
       return 'sleep(' + ms + '): this script has paused ' + slept / 1000 + ' s; ' + pauseRule;
     }
-    if (answerWithinMs !== null && Date.now() - startedAt + ms > answerWithinMs) {
-      return 'sleep(' + ms + ") would outlast this agent's tool call; return what you have and go on in another script";
+    const left = answerBy === null ? Infinity : Math.max(0, answerBy - Date.now());
+    if (ms > left) {
+      return 'sleep(' + ms + ') is longer than the ' + Math.floor(left / 100) / 10 + ' s left for this script to answer in time; return what you have and go on in another script';
     }
     return null;
   };
@@ -395,15 +402,10 @@ function start(QuickJS, { code, source, open, namespaces, limits, answerWithinMs
       error.dispose();
       return deferred.handle;
     }
-    // A timer takes 1 ms at least, so a loop of empty pauses reaches the limit too.
-    slept += Math.max(ms, 1);
-    pauses += 1;
-    setTimeout(() => {
-      pauses -= 1;
-      if (!finished) {
-        deferred.resolve(vm.undefined);
-      }
-    }, ms);
+    slept += pauseCost(ms);
+    const id = ++nextId;
+    pending.set(id, deferred);
+    setTimeout(() => post({ t: 'woke', id }), ms);
     return deferred.handle;
   });
   vm.setProp(vm.global, 'sleep', sleep);
@@ -617,6 +619,18 @@ export class ScriptSandbox implements OnModuleDestroy {
           case 'describe':
             request.onDescribe(message.ns, message.name);
             return;
+          case 'woke': {
+            const refusal = request.onWake();
+            if (refusal !== null) {
+              end({
+                ok: false,
+                error: { kind: 'cancelled', message: refusal },
+              });
+            } else if (!settled) {
+              worker.postMessage({ t: 'result', id: message.id, ok: true });
+            }
+            return;
+          }
           case 'done':
             end({ ok: true, value: message.value });
             return;
@@ -671,7 +685,7 @@ export class ScriptSandbox implements OnModuleDestroy {
         open: SCRIPT_OPEN,
         namespaces: request.namespaces,
         limits: request.limits,
-        answerWithinMs: request.answerWithinMs,
+        answerBy: request.answerBy,
       });
     });
   }

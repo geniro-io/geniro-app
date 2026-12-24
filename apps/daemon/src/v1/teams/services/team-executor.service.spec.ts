@@ -19161,6 +19161,33 @@ describe('TeamExecutorService — code-mode sinks', () => {
     await drain();
   });
 
+  it("tells a member's turn from its next one, and from none", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const first = sink.turnOf('a');
+    expect(first).not.toBeNull();
+    expect(sink.turnOf('a')).toBe(first);
+
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+    expect(sink.turnOf('a')).toBeNull();
+
+    await ctx.service.sendMessage(run.id, 'again');
+    await drain();
+    const next = ctx.codeModeSinks.sinkFor(run.id, 'a')!.turnOf('a');
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(first);
+    completeTurn(ctx.claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it("an 'auto' member's sink runs delete_task without a card", async () => {
     const ctx = setup();
     const run = await ctx.service.startRun({

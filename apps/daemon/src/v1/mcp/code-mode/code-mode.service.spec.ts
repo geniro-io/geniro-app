@@ -93,6 +93,7 @@ function setup(
     },
     lateResultJoinsTurn: () => false,
     betweenTurns: () => false,
+    turnOf: () => null,
     folder: () => null,
     scratchpad: () => null,
     policy: () => ({

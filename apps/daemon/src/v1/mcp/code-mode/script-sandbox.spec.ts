@@ -23,7 +23,7 @@ const GENIRO: ScriptNamespace = {
 function run(
   code: string,
   overrides: Partial<
-    Pick<ScriptRun, 'namespaces' | 'signal' | 'answerWithinMs'> & {
+    Pick<ScriptRun, 'namespaces' | 'signal' | 'answerBy' | 'onWake'> & {
       limits: Partial<ScriptLimits>;
       onCall: (name: string, input: unknown) => Promise<ScriptCallAnswer>;
     }
@@ -46,7 +46,8 @@ function run(
     onLog: (level, text) => logs.push(`${level}: ${text}`),
     onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
     signal: overrides.signal ?? new AbortController().signal,
-    answerWithinMs: overrides.answerWithinMs ?? null,
+    answerBy: overrides.answerBy ?? null,
+    onWake: overrides.onWake ?? (() => null),
   });
   return { outcome, logs, calls, described };
 }
@@ -586,7 +587,8 @@ describe('ScriptSandbox', () => {
       onLog: () => {},
       onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
       signal: new AbortController().signal,
-      answerWithinMs: null,
+      answerBy: null,
+      onWake: () => null,
     });
     expect(outcome).toEqual({
       ok: true,
@@ -639,7 +641,8 @@ describe('ScriptSandbox', () => {
       onLog: () => {},
       onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
       signal: new AbortController().signal,
-      answerWithinMs: null,
+      answerBy: null,
+      onWake: () => null,
     });
     expect(outcome).toEqual({
       ok: true,
@@ -795,18 +798,45 @@ describe('ScriptSandbox', () => {
       },
     );
 
-    it('refuses a pause that would outlast the call the script answers', async () => {
+    it('refuses a pause past the time left to answer in, naming that time', async () => {
       const { outcome } = run("await sleep(5_000); return 'too late';", {
-        answerWithinMs: 1_000,
+        answerBy: Date.now() + 1_000,
       });
       expect(await outcome).toMatchObject({
         ok: false,
         error: {
-          message: expect.stringContaining(
-            "would outlast this agent's tool call",
+          message: expect.stringMatching(
+            /^sleep\(5000\) is longer than the (0\.\d|1) s left for this script to answer in time/,
           ),
         },
       });
+    });
+
+    it('charges an empty pause what it checks, so none passes a spent limit', async () => {
+      const { outcome } = run(
+        'await Promise.all([sleep(50), sleep(50)]); await sleep(0); return 1;',
+        { limits: { sleepTotalMs: 100 } },
+      );
+      expect(await outcome).toMatchObject({
+        ok: false,
+        error: {
+          message: expect.stringContaining('this script has paused 0.1 s'),
+        },
+      });
+    });
+
+    it('ends the script with the text its waking is refused with, running nothing more', async () => {
+      const { outcome, calls } = run(
+        'await sleep(20); await geniro.echo({});',
+        {
+          onWake: () => 'its turn is over',
+        },
+      );
+      expect(await outcome).toEqual({
+        ok: false,
+        error: { kind: 'cancelled', message: 'its turn is over' },
+      });
+      expect(calls).toEqual([]);
     });
 
     it('ends with the script that never awaited it', async () => {

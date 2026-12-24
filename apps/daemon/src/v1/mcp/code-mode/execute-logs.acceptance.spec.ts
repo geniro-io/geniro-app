@@ -81,6 +81,33 @@ describe('execute — repeated log lines', () => {
     ]);
   });
 
+  it("keeps a tool's note and an equal line of the script apart", async () => {
+    const answer = await answerOf(`
+      await geniro.read_saved({ page: 1 });
+      console.log(${JSON.stringify(`geniro.read_saved: ${NOTE}`)});
+      await geniro.read_saved({ page: 2 });
+    `);
+
+    expect(answer.logs).toEqual([
+      `geniro.read_saved: ${NOTE} (×2)`,
+      `geniro.read_saved: ${NOTE}`,
+    ]);
+  });
+
+  it('keeps two calls that differ only past the cut of their text as two', async () => {
+    const answer = await answerOf(`
+      const long = 'x'.repeat(400);
+      for (const end of ['north', 'south', 'south']) {
+        await geniro.save_entry({ id: long + end });
+      }
+      throw new Error('boom');
+    `);
+
+    expect(answer.started?.calls.map(({ times }) => times ?? 1)).toEqual([
+      1, 2,
+    ]);
+  });
+
   it('leaves room for later lines: a repeat takes none of the limit', async () => {
     const answer = await answerOf(
       "for (let i = 0; i < 500; i += 1) { console.log('still waiting'); } console.log('ready');",

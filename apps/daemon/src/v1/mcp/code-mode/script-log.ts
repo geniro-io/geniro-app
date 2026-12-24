@@ -14,6 +14,8 @@ function counted({ text, times }: LogLine): string {
 export class ScriptLog {
   private readonly shown: LogLine[] = [];
   private readonly notes = new Map<string, LogLine>();
+  /** The script's own line right before, which an equal one is counted in. */
+  private last: LogLine | null = null;
   private length = 0;
 
   constructor(private readonly budget: number) {}
@@ -25,12 +27,11 @@ export class ScriptLog {
    */
   write(level: string, text: string): void {
     const line = level === 'log' ? text : `${level}: ${text}`;
-    const last = this.shown.at(-1);
-    if (last?.text === line) {
-      last.times += 1;
+    if (this.last?.text === line) {
+      this.last.times += 1;
       return;
     }
-    this.add(line);
+    this.last = this.add(line);
   }
 
   /** The note a tool opened its answer with, shown where it first came and counted from then on. */
@@ -41,6 +42,7 @@ export class ScriptLog {
       return;
     }
     const line = this.add(text);
+    this.last = null;
     if (line !== null) {
       this.notes.set(text, line);
     }

@@ -1,5 +1,3 @@
-import { basename, dirname, isAbsolute, resolve } from 'node:path';
-
 import { errorDetail } from '../../../utils/error-detail';
 import {
   asArray,
@@ -50,6 +48,7 @@ import {
 import { readCommandsChanged } from './claude-commands.utils';
 import { claudePermissionOptions } from './claude-permission-options.utils';
 import { claudeCardQuestions } from './claude-question.utils';
+import { readScratchpadPath } from './claude-scratchpad.utils';
 import { readClaudeStartRefusal } from './claude-start-refusal.utils';
 import {
   claudeTaskEventFromToolResult,
@@ -490,25 +489,6 @@ function readWorkflowAgents(
     });
   }
   return agents;
-}
-
-/**
- * The scratchpad `init` names for its session (`scratchpad_path`, seen on
- * 2.1.354), or null when it names none — a build without the field, the
- * scratchpad switched off — or a folder that is not this session's.
- */
-function readScratchpadPath(
-  root: Record<string, unknown>,
-  sessionId: string,
-): string | null {
-  const path = asString(root.scratchpad_path);
-  return path !== null &&
-    isAbsolute(path) &&
-    resolve(path) === path &&
-    basename(path) === 'scratchpad' &&
-    basename(dirname(path)) === sessionId
-    ? path
-    : null;
 }
 
 /**

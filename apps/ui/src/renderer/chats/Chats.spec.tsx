@@ -32013,6 +32013,72 @@ describe('Chats — a Command center card’s thread', () => {
       expect(sentTexts()).toEqual([]);
     });
 
+    describe('in a thread the list page does not hold', () => {
+      let offline: boolean;
+      beforeEach(() => {
+        offline = false;
+        api.listChats.mockImplementation(
+          async (request?: { runId?: string }) => {
+            if (offline) {
+              throw new Error('offline');
+            }
+            return request?.runId === 'h1' ? [stored] : [run1];
+          },
+        );
+      });
+
+      it('sends once what was queued when the turn ended while disconnected', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await close();
+
+        await dropAndReturn(h, 'completed');
+        await dropAndReturn(h, 'completed');
+
+        expect(sentTexts()).toEqual(['then run the tests']);
+        expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+      });
+
+      it('sends at the turn’s end when the thread still works after the reconnect', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await close();
+
+        await dropAndReturn(h, 'running');
+        expect(sentTexts()).toEqual([]);
+        await dropAndReturn(h, 'completed');
+
+        expect(sentTexts()).toEqual(['then run the tests']);
+      });
+
+      it('sends what the card left while the connection was already down', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await act(async () => {
+          h.fireDisconnect();
+        });
+        offline = true;
+        await close();
+        offline = false;
+        stored = { ...stored, status: 'completed' };
+        await act(async () => {
+          h.fireReconnect();
+        });
+
+        expect(sentTexts()).toEqual(['then run the tests']);
+      });
+
+      it('holds it when the thread was stopped meanwhile', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await close();
+
+        await dropAndReturn(h, 'cancelled');
+
+        expect(sentTexts()).toEqual([]);
+      });
+    });
+
     it('leaves a queue stored for an idle thread unsent through a reconnect', async () => {
       localStorage.setItem(
         CARD_STORE,

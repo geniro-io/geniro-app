@@ -89,6 +89,13 @@ export function useQueueHandover({
     [client, chatApi, teamApi],
   );
 
+  /**
+   * Queued threads owed a send at a turn's end that a lost connection may hide:
+   * those a closing surface handed over, listed or not, and those the list
+   * showed working at a drop.
+   */
+  const owedAtTurnEnd = useRef(new Set<string>());
+
   useEffect(() => {
     if (!keeps) {
       return;
@@ -97,6 +104,7 @@ export function useQueueHandover({
       adopt: (runId, handed, send) => {
         adopt(runId, handed);
         if (send) {
+          owedAtTurnEnd.current.add(runId);
           void sendIfFree(runId);
         }
       },
@@ -104,12 +112,10 @@ export function useQueueHandover({
     });
   }, [client, keeps, adopt, release, sendIfFree]);
 
-  /** Queued threads working when the connection was lost: their turn's end may never be announced. */
-  const runningAtDrop = useRef(new Set<string>());
   const noteRunning = useLatestCallback((): void => {
     for (const runId of Object.keys(queues)) {
       if (isRunning(runId)) {
-        runningAtDrop.current.add(runId);
+        owedAtTurnEnd.current.add(runId);
       }
     }
   }, []);
@@ -120,12 +126,13 @@ export function useQueueHandover({
     if (error !== undefined) {
       return;
     }
-    for (const runId of runningAtDrop.current) {
-      if (!isOpen(runId)) {
+    for (const runId of owedAtTurnEnd.current) {
+      if (headOf(runId) === null) {
+        owedAtTurnEnd.current.delete(runId);
+      } else if (!isOpen(runId)) {
         void sendIfFree(runId);
       }
     }
-    runningAtDrop.current.clear();
   }, []);
   useEffect(() => {
     if (!keeps) {

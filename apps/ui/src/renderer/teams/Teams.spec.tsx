@@ -1285,7 +1285,10 @@ describe('Teams — edits made while the chat agent works', () => {
 
     expect(memberNames()).toEqual(['Lead', 'Member 2']);
     expect(savedRequests()).toHaveLength(1);
-    expect(lastSaved().members.map((m) => m.id)).toEqual(['lead', 'member-1']);
+    expect(lastSaved().members.map((m) => m.name)).toEqual([
+      'Lead',
+      'Member 2',
+    ]);
   });
 
   it('blocks the Versions restore while the builder chat works', async () => {
@@ -1459,10 +1462,10 @@ describe('Teams — leaving the builder', () => {
     await wait(0);
 
     expect(savedRequests()).toHaveLength(2);
-    expect(lastSaved().members.map((m) => m.id)).toEqual([
-      'lead',
-      'member-1',
-      'member-2',
+    expect(lastSaved().members.map((m) => m.name)).toEqual([
+      'Lead',
+      'Member 2',
+      'Member 3',
     ]);
     expect(inBuilder()).toBe(false);
   });
@@ -1583,7 +1586,7 @@ describe('Teams — the members', () => {
     expect(name.value).toBe('Member 3');
     expect(document.activeElement).toBe(name);
     expect(lastSaved().members.at(-1)).toEqual({
-      id: 'member-1',
+      id: expect.any(String),
       name: 'Member 3',
       agent: 'claude',
       approval: 'auto',
@@ -1882,6 +1885,9 @@ describe('Teams — stages and the lead', () => {
   });
 });
 
+const newBlockField = (part: 'title' | 'text'): HTMLTextAreaElement | null =>
+  container.querySelector(`[id^="block-block-"][id$="-${part}"]`);
+
 describe('Teams — instruction blocks', () => {
   beforeEach(() => {
     getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
@@ -1898,12 +1904,12 @@ describe('Teams — instruction blocks', () => {
     await openSection('instructions');
 
     await press('Add instruction');
-    await type(container.querySelector('#block-block-1-title'), 'Checklist');
-    await type(container.querySelector('#block-block-1-text'), 'Run tests.');
+    await type(newBlockField('title'), 'Checklist');
+    await type(newBlockField('text'), 'Run tests.');
     await wait(900);
     expect(lastSaved().instructionBlocks).toEqual([
       {
-        id: 'block-1',
+        id: expect.any(String),
         title: 'Checklist',
         text: 'Run tests.',
         audience: 'everyone',
@@ -1927,10 +1933,7 @@ describe('Teams — instruction blocks', () => {
     await openBuilder();
     await openSection('instructions');
     await press('Add instruction');
-    await type(
-      container.querySelector('#block-block-1-title'),
-      'Release\nchecklist',
-    );
+    await type(newBlockField('title'), 'Release\nchecklist');
     await wait(900);
 
     expect(lastSaved().instructionBlocks[0]!.title).toBe('Release checklist');
@@ -1941,7 +1944,7 @@ describe('Teams — instruction blocks', () => {
     await openSection('instructions');
     await press('Add instruction');
     await wait(900);
-    await type(container.querySelector('#block-block-1-title'), 'Checklist');
+    await type(newBlockField('title'), 'Checklist');
 
     await backToTeams();
     await wait(0);
@@ -2991,6 +2994,40 @@ describe('Teams — deleting a team that keeps memories', () => {
       knowledge: 'global',
     });
   });
+
+  it('waits for the count, and keeps the memories it could not count', async () => {
+    const count = deferred<never>();
+    listMemories.mockImplementation(() => count.promise);
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    expect(confirmInDialog('Delete').disabled).toBe(true);
+
+    await act(async () => count.reject(new Error('daemon failed (500)')));
+    expect(confirmInDialog('Delete').disabled).toBe(false);
+    expect(document.body.textContent).toContain('could not be counted');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      memories: 'keep',
+      knowledge: 'global',
+    });
+  });
+
+  it('counts again when the dialog opens again, never deleting on the first count', async () => {
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Cancel');
+
+    const recount = deferred<never>();
+    listMemories.mockImplementation(() => recount.promise);
+    await press('Team actions');
+    await press('Delete team');
+
+    expect(confirmInDialog('Delete').disabled).toBe(true);
+  });
 });
 
 describe('Teams — the knowledge question of a delete', () => {
@@ -3186,9 +3223,14 @@ describe('first team from onboarding', () => {
         team: {
           name: 'My first team',
           members: [
-            { id: 'member-1', name: 'Lead', agent: 'codex', approval: 'auto' },
+            {
+              id: expect.any(String),
+              name: 'Lead',
+              agent: 'codex',
+              approval: 'auto',
+            },
           ],
-          triggers: [{ kind: 'first-message', member: 'member-1' }],
+          triggers: [{ kind: 'first-message', member: expect.any(String) }],
           instructionBlocks: [],
         },
       },
@@ -3404,7 +3446,10 @@ describe('Teams — a save over a file changed outside the builder', () => {
 
     await wait(900);
     expect(savedRequests()).toHaveLength(2);
-    expect(lastSaved().members.map((m) => m.id)).toEqual(['lead', 'member-1']);
+    expect(lastSaved().members.map((m) => m.name)).toEqual([
+      'Lead',
+      'Member 2',
+    ]);
     expect(saveStateOf()).toBe('saved');
   });
 

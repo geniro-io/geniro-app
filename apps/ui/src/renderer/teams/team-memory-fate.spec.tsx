@@ -4,7 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonApis } from '../daemon-api';
-import { type TeamMemoryFate, TeamMemoryFatePick } from './team-memory-fate';
+import {
+  type TeamMemoryFate,
+  TeamMemoryFatePick,
+  useTeamMemoriesHeld,
+} from './team-memory-fate';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -43,19 +47,23 @@ function apisListing(
   };
 }
 
+function Asked({
+  apis,
+  onChange,
+}: {
+  apis: DaemonApis;
+  onChange: (fate: TeamMemoryFate) => void;
+}): React.JSX.Element {
+  const held = useTeamMemoriesHeld(apis, 'dev');
+  return <TeamMemoryFatePick held={held} value="forget" onChange={onChange} />;
+}
+
 async function draw(
   apis: DaemonApis,
   onChange: (fate: TeamMemoryFate) => void = () => undefined,
 ): Promise<void> {
   await act(async () => {
-    root.render(
-      <TeamMemoryFatePick
-        apis={apis}
-        slug="dev"
-        value="forget"
-        onChange={onChange}
-      />,
-    );
+    root.render(<Asked apis={apis} onChange={onChange} />);
   });
 }
 

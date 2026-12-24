@@ -12,7 +12,6 @@ import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
-import type { Team } from '../../teams/teams.types';
 import {
   backUpTeam,
   readTeamSource,
@@ -25,6 +24,7 @@ import {
   canonicalGraphYaml,
   teamOfCanonical,
   teamVersionOf,
+  withVersionedPartOf,
 } from '../../teams/utils/team-version';
 import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import { TeamVersionDao } from '../dao/team-version.dao';
@@ -108,8 +108,9 @@ export class TeamVersionsService {
 
   /**
    * Write a recorded version back as the team: its mode, members, trigger, instruction
-   * blocks, stages and active-turn cap. The team keeps its own name and description, which
-   * are no part of a version; a version recorded while teams were node graphs is restored
+   * blocks, stages and active-turn cap. What is no part of a version (the team's name,
+   * description, lessons setting and commit marking, a member's avatar and commit address)
+   * stays as the file has it; a version recorded while teams were node graphs is restored
    * converted (`teamFromWorkflow`). The file as it stood is backed up first (`.backups/`, as an applied change
    * does), and the write quotes the hash it was read at, so a save landing in between is
    * refused rather than overwritten. A version is restorable only while its team is
@@ -175,7 +176,7 @@ export class TeamVersionsService {
     }
     const saved = await this.store.save(
       slug,
-      restoredTeam(graph, replaced),
+      withVersionedPartOf(replaced, graph),
       current.hash,
     );
     await this.changeLog.record({
@@ -238,30 +239,4 @@ export class TeamVersionsService {
       return null;
     }
   }
-}
-
-/** A restored member keeps the face it has now; a version records none. */
-function facedAs(member: Team['members'][number], current: Team) {
-  const { avatar: _recorded, ...rest } = member;
-  const avatar = current.members.find(
-    (other) => other.id === member.id,
-  )?.avatar;
-  return avatar === undefined ? rest : { ...rest, avatar };
-}
-
-/** `graph`'s members, trigger, blocks, cap and stages under `current`'s name and description. */
-function restoredTeam(graph: Team, current: Team): Team {
-  return {
-    name: current.name,
-    ...(current.description === undefined
-      ? {}
-      : { description: current.description }),
-    ...(graph.maxActiveTurns === undefined
-      ? {}
-      : { maxActiveTurns: graph.maxActiveTurns }),
-    members: graph.members.map((member) => facedAs(member, current)),
-    triggers: graph.triggers,
-    instructionBlocks: graph.instructionBlocks,
-    ...(graph.stages === undefined ? {} : { stages: graph.stages }),
-  };
 }

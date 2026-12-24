@@ -147,7 +147,13 @@ import {
 } from './team-doc';
 import { TeamFreshSessionBases } from './team-fresh-session-bases';
 import { TeamStatsTab } from './team-insights';
-import { type TeamMemoryFate, TeamMemoryFatePick } from './team-memory-fate';
+import {
+  type TeamMemoriesHeld,
+  type TeamMemoryFate,
+  teamMemoryFateFor,
+  TeamMemoryFatePick,
+  useTeamMemoriesHeld,
+} from './team-memory-fate';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
 import { TeamOpening, TeamPage, type TeamSection } from './team-page';
@@ -413,6 +419,14 @@ export function Teams({
   const builderKnowledgeHeld = useKnowledgeHeld(
     apis,
     removeOpen && activeSlug ? teamPlace(activeSlug) : null,
+  );
+  const libraryMemoriesHeld = useTeamMemoriesHeld(
+    apis,
+    pendingDelete?.slug ?? null,
+  );
+  const builderMemoriesHeld = useTeamMemoriesHeld(
+    apis,
+    removeOpen ? activeSlug : null,
   );
   // The team's builder chat, drawn on the Chats screen and followed here:
   // while its agent is mid-turn autosave is suspended, since the agent writes
@@ -1023,7 +1037,7 @@ export function Teams({
 
   /** Delete one team from the library; true on success. The ONE delete path. */
   const deleteTeam = useLatestCallback(
-    async (slug: string): Promise<boolean> => {
+    async (slug: string, memoriesHeld: TeamMemoriesHeld): Promise<boolean> => {
       if (!api) {
         return false;
       }
@@ -1031,7 +1045,7 @@ export function Teams({
       try {
         const { knowledgeRenamed } = await api.deleteTeam({
           slug,
-          memories: memoryFate,
+          memories: teamMemoryFateFor(memoriesHeld, memoryFate),
           knowledge: knowledgeFate,
         });
         await refreshList();
@@ -1051,13 +1065,13 @@ export function Teams({
     }
     setDeleting(true);
     try {
-      if (await deleteTeam(pendingDelete.slug)) {
+      if (await deleteTeam(pendingDelete.slug, libraryMemoriesHeld)) {
         setPendingDelete(null);
       }
     } finally {
       setDeleting(false);
     }
-  }, [pendingDelete, deleteTeam]);
+  }, [pendingDelete, deleteTeam, libraryMemoriesHeld]);
 
   /** The builder's own delete; answers whether it happened. */
   const remove = useLatestCallback(async (): Promise<boolean> => {
@@ -1067,7 +1081,7 @@ export function Teams({
     setDeleting(true);
     const generation = openGeneration.current;
     try {
-      if (await deleteTeam(activeSlug)) {
+      if (await deleteTeam(activeSlug, builderMemoriesHeld)) {
         if (openGeneration.current !== generation) {
           return true;
         }
@@ -1078,7 +1092,7 @@ export function Teams({
     } finally {
       setDeleting(false);
     }
-  }, [activeSlug, deleteTeam, backToLibrary]);
+  }, [activeSlug, deleteTeam, backToLibrary, builderMemoriesHeld]);
 
   // An analysis belongs to the team it was opened on.
   useEffect(() => {
@@ -1684,7 +1698,9 @@ export function Teams({
           open={pendingDelete !== null}
           busy={deleting}
           error={pendingDelete ? error : null}
-          confirmDisabled={!libraryKnowledgeHeld.settled}
+          confirmDisabled={
+            !libraryKnowledgeHeld.settled || !libraryMemoriesHeld.settled
+          }
           title="Delete team"
           confirmLabel="Delete"
           busyLabel="Deleting…"
@@ -1700,8 +1716,7 @@ export function Teams({
           </p>
           <TeamDeleteProjects api={api} slug={pendingDelete?.slug ?? null} />
           <TeamMemoryFatePick
-            apis={apis}
-            slug={pendingDelete?.slug ?? null}
+            held={libraryMemoriesHeld}
             value={memoryFate}
             onChange={setMemoryFate}
           />
@@ -2630,7 +2645,9 @@ export function Teams({
         open={removeOpen}
         busy={deleting}
         error={removeOpen ? error : null}
-        confirmDisabled={!builderKnowledgeHeld.settled}
+        confirmDisabled={
+          !builderKnowledgeHeld.settled || !builderMemoriesHeld.settled
+        }
         title="Delete team"
         confirmLabel="Delete"
         busyLabel="Deleting…"
@@ -2650,8 +2667,7 @@ export function Teams({
         </p>
         <TeamDeleteProjects api={api} slug={removeOpen ? activeSlug : null} />
         <TeamMemoryFatePick
-          apis={apis}
-          slug={removeOpen ? activeSlug : null}
+          held={builderMemoriesHeld}
           value={memoryFate}
           onChange={setMemoryFate}
         />

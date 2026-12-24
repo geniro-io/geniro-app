@@ -38,12 +38,12 @@ import { memberLabels, ResponsiblePick } from './member-pick';
 import { StageJourney, stageNumbersOf } from './stage-journey';
 import {
   MAX_TEAM_STAGES,
-  stageIdFor,
   type StageIssue,
   stageTitle,
   validateStageFields,
   validateStages,
 } from './stage-validate';
+import { nextStageId } from './team-doc';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
 type MemberRef = Pick<TeamMember, 'id' | 'name'> &
@@ -1158,7 +1158,7 @@ function withStageAdded(draft: readonly TeamStage[]): {
   id: string;
 } {
   const title = `Stage ${draft.length + 1}`;
-  const id = stageIdFor(title, new Set(draft.map((stage) => stage.id)));
+  const id = nextStageId(draft);
   const last = draft[draft.length - 1];
   const follows = last !== undefined && (last.next?.length ?? 0) === 0;
   return {

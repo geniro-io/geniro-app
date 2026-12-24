@@ -31,26 +31,24 @@ const FATES: readonly {
 /** The most entries one read counts before the dialog says "or more". */
 const COUNT_LIMIT = 200;
 
-/**
- * What deleting a team does with the memories filed under it, asked in the
- * delete dialog. Draws nothing while the team has none, or before its count
- * arrives, since there is then nothing to decide.
- */
-export function TeamMemoryFatePick({
-  apis,
-  slug,
-  value,
-  onChange,
-}: {
-  apis: DaemonApis | null;
-  slug: string | null;
-  value: TeamMemoryFate;
-  onChange: (fate: TeamMemoryFate) => void;
-}): React.JSX.Element | null {
+/** What a team keeps in the shared memory, counted when its delete dialog opens. */
+export interface TeamMemoriesHeld {
+  /** How many, as the dialog words it; null when the count failed, or for a closed dialog. */
+  total: string | null;
+  /** False until the count has answered: the delete waits for it. */
+  settled: boolean;
+}
+
+/** The memories filed under `slug`, counted anew each time it is named. */
+export function useTeamMemoriesHeld(
+  apis: DaemonApis | null,
+  slug: string | null,
+): TeamMemoriesHeld {
   const memoriesApi = apis?.memories ?? null;
-  const [count, setCount] = useState<{ slug: string; total: string } | null>(
-    null,
-  );
+  const [read, setRead] = useState<{
+    slug: string;
+    total: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (memoriesApi === null || slug === null) {
@@ -59,32 +57,68 @@ export function TeamMemoryFatePick({
     let live = true;
     void memoriesApi
       .listMemories({ scope: 'team', teamSlug: slug, limit: COUNT_LIMIT })
-      .then((list) => {
+      .then(
+        (list) =>
+          list.next === null
+            ? String(list.memories.length)
+            : `${list.memories.length} or more`,
+        () => null,
+      )
+      .then((total) => {
         if (live) {
-          setCount({
-            slug,
-            total:
-              list.next === null
-                ? String(list.memories.length)
-                : `${list.memories.length} or more`,
-          });
+          setRead({ slug, total });
         }
-      })
-      .catch(() => undefined);
+      });
     return () => {
       live = false;
+      setRead(null);
     };
   }, [memoriesApi, slug]);
 
-  if (count === null || count.slug !== slug || count.total === '0') {
+  return read !== null && read.slug === slug
+    ? { total: read.total, settled: true }
+    : { total: null, settled: memoriesApi === null };
+}
+
+/** The fate a delete sends: notes the user was not asked about are kept. */
+export function teamMemoryFateFor(
+  held: TeamMemoriesHeld,
+  picked: TeamMemoryFate,
+): TeamMemoryFate {
+  return held.total === null ? 'keep' : picked;
+}
+
+/**
+ * What deleting a team does with the memories filed under it, asked in the
+ * delete dialog. Draws nothing while the team has none; a count that failed
+ * says they are kept.
+ */
+export function TeamMemoryFatePick({
+  held,
+  value,
+  onChange,
+}: {
+  held: TeamMemoriesHeld;
+  value: TeamMemoryFate;
+  onChange: (fate: TeamMemoryFate) => void;
+}): React.JSX.Element | null {
+  if (!held.settled || held.total === '0') {
     return null;
+  }
+  if (held.total === null) {
+    return (
+      <p>
+        Its memories could not be counted. Any it has are kept for this team
+        name.
+      </p>
+    );
   }
   return (
     <div data-slot="team-memory-fate" className="flex flex-col gap-2">
       <p>
-        This team keeps {count.total} memor
-        {count.total === '1' ? 'y' : 'ies'}. What happens to{' '}
-        {count.total === '1' ? 'it' : 'them'}?
+        This team keeps {held.total} memor
+        {held.total === '1' ? 'y' : 'ies'}. What happens to{' '}
+        {held.total === '1' ? 'it' : 'them'}?
       </p>
       <FateOptions
         label="Team memories"

@@ -380,8 +380,10 @@ const NOTICE_SENTENCES: Record<DictationNotice, string> = {
   'no-speech': 'No speech heard. Check the microphone and try again.',
   failed:
     'Couldn’t finish the text. The recording is kept; discarding it leaves the message as it is.',
-  lost: 'The microphone disconnected. Everything you said before that is in the message.',
-  full: `A recording ends after ${DICTATION_MAX_SECONDS / 60} minutes. Everything you said is in the message.`,
+  lost: 'The microphone disconnected. What you said before that is in the message.',
+  full: `A recording ends after ${DICTATION_MAX_SECONDS / 60} minutes. What you said is in the message.`,
+  missed:
+    'Some of what you said couldn’t be turned into text. Read the message before you send it.',
 };
 
 /** Why nothing, or not everything, was written, and the way on from it. */
@@ -414,6 +416,7 @@ export function DictationAlert({
     ],
     lost: [again('Dictate again')],
     full: [again('Dictate again')],
+    missed: [],
   };
   return (
     <ErrorBanner

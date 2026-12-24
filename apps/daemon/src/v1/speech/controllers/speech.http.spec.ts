@@ -97,6 +97,7 @@ describe('/v1/speech', () => {
       outcome: 'no-speech',
       text: '',
       language: null,
+      missed: false,
     });
   });
 
@@ -181,6 +182,7 @@ describe('/v1/speech', () => {
       settled: 'one',
       settledSamples: 8,
       tail: '',
+      missed: true,
     });
 
     const asked = vi.spyOn(app.get(SpeechProcessService), 'request');

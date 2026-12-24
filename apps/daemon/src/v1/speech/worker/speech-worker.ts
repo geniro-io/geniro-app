@@ -15,7 +15,7 @@ class SpeechWorker {
   async handle(request: SpeechWorkerRequest): Promise<unknown> {
     switch (request.op) {
       case 'load':
-        await this.transcriber(request.modelDir);
+        (await this.transcriber(request.modelDir)).newRecording();
         return null;
       case 'cancel':
         this.current?.abort();

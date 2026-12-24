@@ -1,21 +1,20 @@
-import {
-  type SampleRange,
-  SPEECH_LANGUAGES,
-  SPEECH_SAMPLE_RATE,
-} from '../speech.types';
+import { type SampleRange, SPEECH_SAMPLE_RATE } from '../speech.types';
 
 /** Kept around every stretch of speech, so no word is clipped. */
 const EDGE = SPEECH_SAMPLE_RATE / 4;
 /** Whisper hears 30 s at a time, and speech that goes on is heard again and again: a chunk stays well inside. */
 const MAX_CHUNK = 18 * SPEECH_SAMPLE_RATE;
-/** Less than this gives Whisper too little to go on. */
+/** Less than this gives Whisper too little to go on, and its sentences come out in pieces. */
 const MIN_CHUNK = 6 * SPEECH_SAMPLE_RATE;
 /** A pause this long ends a chunk that holds enough. */
 const PAUSE = 0.7 * SPEECH_SAMPLE_RATE;
 /** A pause this long ends any chunk: what follows is often another thought. */
 const LONG_PAUSE = 1.5 * SPEECH_SAMPLE_RATE;
+/** Enough to hear by itself: up to any pause, and up to a clear one. */
+const MIN_PHRASE = 3 * SPEECH_SAMPLE_RATE;
+const FEW_WORDS = 1.2 * SPEECH_SAMPLE_RATE;
 
-const lengthOf = (ranges: readonly SampleRange[]): number =>
+export const lengthOf = (ranges: readonly SampleRange[]): number =>
   ranges.reduce((sum, range) => sum + range.end - range.start, 0);
 
 /** The index to cut before: the longest pause that leaves at least {@link MIN_CHUNK}, else the end. */
@@ -127,50 +126,48 @@ export function liveSpeech(
   };
 }
 
-/** The phrases of a chunk, parted by its pauses. */
+/** A chunk parted at its pauses into as few words as can still be heard alone. */
 export function phrasesOf(chunk: readonly SampleRange[]): SampleRange[][] {
   const phrases: SampleRange[][] = [];
-  chunk.forEach((range, i) => {
-    const before = chunk[i - 1];
-    if (before !== undefined && range.start - before.end < PAUSE - 2 * EDGE) {
-      phrases.at(-1)!.push(range);
-    } else {
+  for (const range of chunk) {
+    const phrase = phrases.at(-1);
+    if (
+      phrase === undefined ||
+      lengthOf(phrase) >=
+        (range.start > phrase.at(-1)!.end ? FEW_WORDS : MIN_PHRASE)
+    ) {
       phrases.push([range]);
+    } else {
+      phrase.push(range);
     }
-  });
+  }
   return phrases;
 }
 
-/** Whether a phrase, its edges included, is long enough to tell a language by. */
-export const tellsLanguage = (phrase: readonly SampleRange[]): boolean =>
-  lengthOf(phrase) >= 1.2 * SPEECH_SAMPLE_RATE;
+/** What two lists of ranges share. */
+export function common(
+  some: readonly SampleRange[],
+  others: readonly SampleRange[],
+): SampleRange[] {
+  return some.flatMap((one) =>
+    others.flatMap((other) => {
+      const start = Math.max(one.start, other.start);
+      const end = Math.min(one.end, other.end);
+      return start < end ? [{ start, end }] : [];
+    }),
+  );
+}
 
-/**
- * Groups phrases said one after another in one language. A phrase whose
- * language is not told, or is one dictation does not offer, goes with the one
- * before it.
- */
-export function byLanguage<Phrase extends { language: string | null }>(
-  phrases: readonly Phrase[],
-): Phrase[][] {
-  const runs: { phrases: Phrase[]; language: string | null }[] = [];
-  for (const phrase of phrases) {
-    const { language } = phrase;
-    const told = SPEECH_LANGUAGES.some((offered) => offered === language)
-      ? language
-      : null;
-    const last = runs.at(-1);
-    if (
-      last !== undefined &&
-      (told === null || last.language === null || last.language === told)
-    ) {
-      last.phrases.push(phrase);
-      last.language ??= told;
-    } else {
-      runs.push({ phrases: [phrase], language: told });
+/** Where in the recording the `sample`-th sample of a chunk is. */
+export function placeIn(chunk: readonly SampleRange[], sample: number): number {
+  let left = sample;
+  for (const { start, end } of chunk) {
+    if (left <= end - start) {
+      return start + left;
     }
+    left -= end - start;
   }
-  return runs.map((run) => run.phrases);
+  return chunk.at(-1)!.end;
 }
 
 /** One chunk's samples, end to end. */

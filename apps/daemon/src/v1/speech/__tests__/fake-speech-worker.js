@@ -31,7 +31,7 @@ process.on('message', ({ id, op, ...request }) => {
     process.exit(3);
   }
   if (first === 'silence') {
-    reply(id, { outcome: 'no-speech', text: '', language: null });
+    reply(id, { outcome: 'no-speech', text: '', language: null, missed: false });
     return;
   }
   if (first === 'fail') {
@@ -39,7 +39,7 @@ process.on('message', ({ id, op, ...request }) => {
     return;
   }
   if (op === 'partial') {
-    reply(id, { settled: request.words.join(' '), settledSamples: 8, tail: '' });
+    reply(id, { settled: request.words.join(' '), settledSamples: 8, tail: '', missed: true });
     return;
   }
   const answer = {
@@ -51,6 +51,7 @@ process.on('message', ({ id, op, ...request }) => {
       modelDir: request.modelDir,
     }),
     language: 'ru',
+    missed: false,
   };
   setTimeout(() => reply(id, answer), first === 'wait' ? 300 : 0);
 });

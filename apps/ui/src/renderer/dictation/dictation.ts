@@ -21,7 +21,7 @@ export const LEVEL_BARS = 33;
 /** Speech is heard while it goes on at most this often, and never for more than half of the time. */
 export const HEAR_EVERY_MS = 600;
 const HEAR_FROM_SECONDS = 1;
-/** A Mac that takes this long twice in a row is too slow: the text comes when the recording ends. */
+/** A Mac that takes this long twice in a row for the open words alone is too slow: the text comes when the recording ends. */
 export const HEAR_TOO_SLOW_MS = 3_000;
 
 /** This long after the last text landed in the field, a press to send is taken for one more press to finish. */
@@ -46,7 +46,7 @@ export interface DictationField {
 export type DictationPhase = 'asking' | 'recording' | 'transcribing';
 
 export type DictationNotice =
-  RecorderFailure | 'no-speech' | 'failed' | 'lost' | 'full';
+  RecorderFailure | 'no-speech' | 'failed' | 'lost' | 'full' | 'missed';
 
 export interface DictationState {
   active: { key: string; phase: DictationPhase } | null;
@@ -62,18 +62,18 @@ export interface DictationMeter {
 
 export interface DictationDeps {
   startRecorder: StartRecorder;
-  /** The words, or null when nobody spoke. */
+  /** The words, empty when nobody spoke; `missed` when some speech got none. */
   transcribe: (
     pcm: Int16Array,
     settings: VoiceInputSettings,
     cancelled: AbortSignal,
-  ) => Promise<string | null>;
+  ) => Promise<{ text: string; missed: boolean }>;
   /** The words so far, and how many samples the next hearing leaves out. */
   hear: (
     pcm: Int16Array,
     settings: VoiceInputSettings,
     cancelled: AbortSignal,
-  ) => Promise<HeardLive & { settledSamples: number }>;
+  ) => Promise<HeardLive & { settledSamples: number; missed: boolean }>;
   prepare: () => Promise<void>;
   askAccess: () => Promise<MicrophoneAccess>;
   settings: () => VoiceInputSettings;
@@ -104,6 +104,8 @@ interface Heard {
   from: number;
   /** The speech before it, each stretch heard whole. */
   settled: string[];
+  /** Some of that speech got no words. */
+  missed: boolean;
   words: LiveWords;
 }
 
@@ -246,7 +248,7 @@ export class Dictation {
       controller: new AbortController(),
       recorder: null,
       hearing: null,
-      heard: { from: 0, settled: [], words: new LiveWords() },
+      heard: { from: 0, settled: [], missed: false, words: new LiveWords() },
       written: null,
       retried: false,
     };
@@ -358,7 +360,7 @@ export class Dictation {
   /** The message was sent: a notice about it goes, a kept recording stays. */
   forget(key: string): void {
     const notice = this.state.get().notices[key];
-    if (notice === 'lost' || notice === 'full') {
+    if (notice === 'lost' || notice === 'full' || notice === 'missed') {
       this.dismiss(key);
     }
   }
@@ -381,11 +383,11 @@ export class Dictation {
     after: KeptRecording['after'],
   ): Promise<void> {
     const { place } = run;
-    let last: string | null;
+    let last = { text: '', missed: false };
     try {
       last =
         pcm.length === 0
-          ? null
+          ? last
           : await this.deps.transcribe(
               pcm,
               this.deps.settings(),
@@ -406,14 +408,15 @@ export class Dictation {
       return;
     }
     this.kept.delete(place.key);
-    const spoken = [...run.heard.settled, last ?? ''].join(' ').trim();
+    const spoken = [...run.heard.settled, last.text].join(' ').trim();
     if (spoken === '') {
       this.takeBack(run);
       this.end(run, after === 'lost' ? 'no-microphone' : 'no-speech');
       return;
     }
     const written = this.writeLast(run, spoken);
-    this.end(run, written ? after : null);
+    const missed = run.heard.missed || last.missed ? 'missed' : null;
+    this.end(run, written ? (missed ?? after) : null);
     if (!written) {
       this.deps.onHomeless(spoken);
     }
@@ -460,9 +463,14 @@ export class Dictation {
       const now = performance.now();
       run.heard.from += heard.settledSamples;
       run.heard.settled.push(heard.settled);
+      run.heard.missed ||= heard.missed;
       run.heard.words.hear(heard);
       hearing.next = Math.max(startedAt + HEAR_EVERY_MS, 2 * now - startedAt);
-      hearing.slow = now - startedAt > HEAR_TOO_SLOW_MS ? hearing.slow + 1 : 0;
+      if (now - startedAt <= HEAR_TOO_SLOW_MS) {
+        hearing.slow = 0;
+      } else if (heard.settled === '') {
+        hearing.slow += 1;
+      }
       if (hearing.slow > 1) {
         run.hearing = null;
       }

@@ -199,11 +199,17 @@ describe('transcribeRecording', () => {
   });
 
   it('sends the sound, the language and the words, and gives up when cancelled', async () => {
-    speech.transcribeSpeech.mockResolvedValue({ outcome: 'text', text: 'да' });
+    speech.transcribeSpeech.mockResolvedValue({
+      outcome: 'text',
+      text: 'да',
+      language: 'ru',
+      missed: true,
+    });
     const cancelled = new AbortController();
-    expect(await transcribeRecording(pcm, settings, cancelled.signal)).toBe(
-      'да',
-    );
+    expect(await transcribeRecording(pcm, settings, cancelled.signal)).toEqual({
+      text: 'да',
+      missed: true,
+    });
     const [body, init] = speech.transcribeSpeech.mock.calls[0]!;
     expect(body).toEqual({
       transcribeSpeechDto: {
@@ -215,15 +221,5 @@ describe('transcribeRecording', () => {
     expect(init.signal.aborted).toBe(false);
     cancelled.abort();
     expect(init.signal.aborted).toBe(true);
-  });
-
-  it.each([
-    { outcome: 'no-speech', text: '' },
-    { outcome: 'text', text: '' },
-  ])('reads %j as nobody speaking', async (answer) => {
-    speech.transcribeSpeech.mockResolvedValue(answer);
-    expect(
-      await transcribeRecording(pcm, settings, new AbortController().signal),
-    ).toBeNull();
   });
 });

@@ -38,12 +38,12 @@ export async function prepareSpeech(): Promise<void> {
   await (await apis()).speech.prepareSpeech();
 }
 
-/** The words in a recording, or null when nobody spoke in it. */
+/** The words in a recording: empty when nobody spoke in it. */
 export async function transcribeRecording(
   pcm: Int16Array,
   { language, words }: Pick<VoiceInputSettings, 'language' | 'words'>,
   cancelled: AbortSignal,
-): Promise<string | null> {
+): Promise<{ text: string; missed: boolean }> {
   const seconds = pcm.length / DICTATION_SAMPLE_RATE;
   const answer = await (
     await apis()
@@ -56,7 +56,7 @@ export async function transcribeRecording(
       ]),
     },
   );
-  return answer.outcome === 'text' && answer.text !== '' ? answer.text : null;
+  return { text: answer.text, missed: answer.missed };
 }
 
 /** The words so far of a recording that goes on; it is not worth waiting for as long. */

@@ -23751,6 +23751,12 @@ export interface SpeechPartialDto {
     settled: string;
     /**
      * 
+     * @type {boolean}
+     * @memberof SpeechPartialDto
+     */
+    missed: boolean;
+    /**
+     * 
      * @type {number}
      * @memberof SpeechPartialDto
      */
@@ -23823,6 +23829,12 @@ export interface SpeechTranscriptionDto {
      * @memberof SpeechTranscriptionDto
      */
     language: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechTranscriptionDto
+     */
+    missed: boolean;
 }
 
 

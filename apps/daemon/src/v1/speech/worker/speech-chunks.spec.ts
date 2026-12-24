@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { type SampleRange, SPEECH_SAMPLE_RATE } from '../speech.types';
 import {
-  byLanguage,
   chunkSamples,
+  common,
   liveSpeech,
   phrasesOf,
+  placeIn,
   speechChunks,
-  tellsLanguage,
 } from './speech-chunks';
 
 const at = (...seconds: [number, number][]): SampleRange[] =>
@@ -79,36 +79,28 @@ describe('speechChunks', () => {
   });
 });
 
-describe('the language of a chunk', () => {
-  it('is asked phrase by phrase, a phrase ending at a pause', () => {
-    const [chunk] = speechChunks(
-      at([0, 1], [1.2, 2.5], [3.5, 3.8], [4.8, 6]),
-      7 * SPEECH_SAMPLE_RATE,
-    );
-    const phrases = phrasesOf(chunk!);
-    expect(phrases.map((phrase) => phrase.length)).toEqual([2, 1, 1]);
-    expect(phrases.map(tellsLanguage)).toEqual([true, false, true]);
-  });
+it('phrasesOf parts a chunk at its pauses, each part long enough to hear alone', () => {
+  const [chunk] = speechChunks(
+    at([0, 1], [1.2, 2], [2.8, 3], [3.2, 6], [6.2, 7]),
+    8 * SPEECH_SAMPLE_RATE,
+  );
+  const phrases = phrasesOf(chunk!);
+  expect(phrases.map((phrase) => phrase.length)).toEqual([2, 2, 1]);
+  expect(phrases.flat()).toEqual(chunk);
+});
 
-  it.each([
-    [['ru', 'ru', 'ru'], [3]],
-    [
-      ['ru', 'en', 'en', 'ru'],
-      [1, 2, 1],
-    ],
-    [
-      ['ru', null, 'en'],
-      [2, 1],
-    ],
-    [[null, 'en', 'pt', 'en'], [4]],
-    [[null, null], [2]],
-  ])('%j is heard in runs of %j', (languages, runs) => {
-    expect(
-      byLanguage(languages.map((language) => ({ language }))).map(
-        ({ length }) => length,
-      ),
-    ).toEqual(runs);
-  });
+it('places a sample of a chunk back in the recording, and shares ranges', () => {
+  const chunk = [
+    { start: 10, end: 20 },
+    { start: 50, end: 60 },
+  ];
+  expect([0, 10, 11, 20, 99].map((sample) => placeIn(chunk, sample))).toEqual([
+    10, 20, 51, 60, 60,
+  ]);
+  expect(common(chunk, [{ start: 15, end: 55 }])).toEqual([
+    { start: 15, end: 20 },
+    { start: 50, end: 55 },
+  ]);
 });
 
 it("chunkSamples joins a chunk's stretches", () => {

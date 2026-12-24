@@ -72,6 +72,8 @@ export const SpeechTranscriptionSchema = z.object({
   text: z.string(),
   /** The language the model heard; null when it was told one. */
   language: z.string().nullable(),
+  /** Some speech got no words, even heard again by itself. */
+  missed: z.boolean(),
 });
 export type SpeechTranscription = z.infer<typeof SpeechTranscriptionSchema>;
 
@@ -79,6 +81,8 @@ export type SpeechTranscription = z.infer<typeof SpeechTranscriptionSchema>;
 export const SpeechPartialSchema = z.object({
   /** Speech a pause has ended: its words are final for the partials. */
   settled: z.string(),
+  /** Some of the speech that is over got no words, even heard again by itself. */
+  missed: z.boolean(),
   /** How much of the sent sound the next partial leaves out. */
   settledSamples: z.number().int().nonnegative(),
   /** Speech that may still go on, so its words may still change. */

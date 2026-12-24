@@ -62,15 +62,19 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
-const heard = (
-  settled: string,
-  tail: string,
-  settledSamples = 0,
-): { settled: string; tail: string; settledSamples: number } => ({
+type Heard = Awaited<ReturnType<DictationDeps['hear']>>;
+
+const heard = (settled: string, tail: string, settledSamples = 0): Heard => ({
   settled,
   tail,
   settledSamples,
+  missed: false,
 });
+
+const said = (
+  text: string,
+  missed = false,
+): Awaited<ReturnType<DictationDeps['transcribe']>> => ({ text, missed });
 
 let microphone: FakeMicrophone;
 let deps: {
@@ -121,7 +125,7 @@ beforeEach(() => {
   microphone = new FakeMicrophone();
   deps = {
     startRecorder: microphone.start,
-    transcribe: vi.fn(async () => SPOKEN),
+    transcribe: vi.fn(async () => said(SPOKEN)),
     hear: vi.fn(async () => heard('', '')),
     prepare: vi.fn(async () => undefined),
     askAccess: vi.fn(async () => 'granted' as const),
@@ -209,7 +213,7 @@ describe('a dictation', () => {
   it('cancels without writing, stops the microphone and aborts the transcription', async () => {
     const field = fieldFor('a', 'draft');
     dictation.register(field);
-    const answer = deferred<string>();
+    const answer = deferred<ReturnType<typeof said>>();
     deps.transcribe.mockReturnValue(answer.promise);
 
     await dictation.start(field.place);
@@ -223,7 +227,7 @@ describe('a dictation', () => {
     const cancelled = deps.transcribe.mock.calls[0]![2];
     dictation.cancel();
     expect(cancelled.aborted).toBe(true);
-    answer.resolve(SPOKEN);
+    answer.resolve(said(SPOKEN));
     await settle();
     expect(field.area.value).toBe('draft');
     expect(field.rewrite).not.toHaveBeenCalled();
@@ -324,7 +328,9 @@ describe('what goes wrong', () => {
     dictation.finish();
     await settle();
 
-    deps.transcribe.mockReturnValueOnce(deferred<string>().promise);
+    deps.transcribe.mockReturnValueOnce(
+      deferred<ReturnType<typeof said>>().promise,
+    );
     dictation.retry('a');
     dictation.cancel();
     expect(dictation.state.get()).toMatchObject({
@@ -382,12 +388,34 @@ describe('what goes wrong', () => {
   it('writes nothing for silence', async () => {
     const field = fieldFor('a', 'draft');
     dictation.register(field);
-    deps.transcribe.mockResolvedValue(null);
+    deps.transcribe.mockResolvedValue(said(''));
     await dictation.start(field.place);
     dictation.finish();
     await settle();
     expect(field.area.value).toBe('draft');
     expect(dictation.state.get().notices).toEqual({ a: 'no-speech' });
+  });
+
+  it('says that some speech got no words, whichever hearing found it, until the message is sent', async () => {
+    const field = fieldFor('a');
+    dictation.register(field);
+    deps.transcribe.mockResolvedValue(said(SPOKEN, true));
+    await dictation.start(field.place);
+    microphone.events!.onFull();
+    await settle();
+    expect(field.area.value).toBe(SPOKEN);
+    expect(dictation.state.get().notices).toEqual({ a: 'missed' });
+    dictation.forget('a');
+    expect(dictation.state.get().notices).toEqual({});
+
+    deps.transcribe.mockResolvedValue(said(SPOKEN));
+    deps.hear.mockResolvedValue({ ...heard('one', ''), missed: true });
+    await dictation.start(field.place);
+    microphone.events!.onLevel(0.5, 2);
+    await settle();
+    dictation.finish();
+    await settle();
+    expect(dictation.state.get().notices).toEqual({ a: 'missed' });
   });
 
   it('writes what was said before the microphone went away, and says it did', async () => {
@@ -405,7 +433,7 @@ describe('what goes wrong', () => {
   it('reads a microphone that went away before a word as no microphone', async () => {
     const field = fieldFor('a');
     dictation.register(field);
-    deps.transcribe.mockResolvedValue(null);
+    deps.transcribe.mockResolvedValue(said(''));
     await dictation.start(field.place);
     microphone.events!.onLost();
     await settle();
@@ -504,9 +532,7 @@ describe('while the recording goes on', () => {
     field.area.setSelectionRange(caret, to);
     await dictation.start(field.place);
   };
-  const says = async (
-    ...answers: ReturnType<typeof heard>[]
-  ): Promise<void> => {
+  const says = async (...answers: Heard[]): Promise<void> => {
     for (const answer of answers) {
       deps.hear.mockResolvedValueOnce(answer);
       now += 10_000;
@@ -542,7 +568,7 @@ describe('while the recording goes on', () => {
     await says(heard('Первое. ', 'втор', 100), heard('', 'второе'));
     expect(deps.hear.mock.calls.map(([pcm]) => pcm[0])).toEqual([0, 100]);
     microphone.pcm = new Int16Array(120);
-    deps.transcribe.mockResolvedValue('второе.');
+    deps.transcribe.mockResolvedValue(said('второе.'));
     dictation.finish();
     await settle();
     expect(deps.transcribe.mock.calls[0]![0]).toHaveLength(20);
@@ -582,7 +608,7 @@ describe('while the recording goes on', () => {
   it('leaves the selected text alone when nobody spoke', async () => {
     await start('one OLD two', 4, 7);
     await says(heard('', 'uh'), heard('', ''));
-    deps.transcribe.mockResolvedValue(null);
+    deps.transcribe.mockResolvedValue(said(''));
     dictation.finish();
     await settle();
     expect(field.area.value).toBe('one OLD two');
@@ -613,7 +639,7 @@ describe('while the recording goes on', () => {
     types(7, 'commit', 13);
     await says(heard('', 'сделай кометы и push'));
     expect(field.area.value).toBe('сделай commit и push');
-    deps.transcribe.mockResolvedValue('Сделай кометы и пуш.');
+    deps.transcribe.mockResolvedValue(said('Сделай кометы и пуш.'));
     dictation.finish();
     await settle();
     expect(field.area.value).toBe('сделай commit и пуш.');
@@ -648,7 +674,7 @@ describe('while the recording goes on', () => {
 
   it('hears one stretch at a time and skips what a busy Mac cannot keep up with', async () => {
     await start();
-    const slow = deferred<ReturnType<typeof heard>>();
+    const slow = deferred<Heard>();
     deps.hear.mockReturnValueOnce(slow.promise);
     microphone.events!.onLevel(0.5, 2);
     now = 2_000;
@@ -661,6 +687,20 @@ describe('while the recording goes on', () => {
     now = 4_000 + HEAR_EVERY_MS;
     microphone.events!.onLevel(0.5, 5);
     expect(deps.hear).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on hearing when it was the settled speech that took long', async () => {
+    await start();
+    deps.hear.mockImplementation(async () => {
+      now += HEAR_TOO_SLOW_MS + 1;
+      return heard('one', '');
+    });
+    for (let i = 0; i < 4; i += 1) {
+      now += 20_000;
+      microphone.events!.onLevel(0.5, 2);
+      await settle();
+    }
+    expect(deps.hear).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -703,7 +743,7 @@ describe('while the recording goes on', () => {
     dictation.finish();
     await settle();
     expect(field.area.value).toBe('draft one too');
-    deps.transcribe.mockResolvedValue('two.');
+    deps.transcribe.mockResolvedValue(said('two.'));
     dictation.retry('a');
     await settle();
     expect(field.area.value).toBe('draft one two.');
@@ -716,7 +756,7 @@ describe('while the recording goes on', () => {
     await says(heard('one', 'too', 1));
     field.draft.text = field.area.value;
     leave();
-    deps.transcribe.mockResolvedValue('two.');
+    deps.transcribe.mockResolvedValue(said('two.'));
     microphone.events!.onLevel(0.5, 3);
     await settle();
     expect(field.draft.text).toBe('draft one two.');

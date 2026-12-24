@@ -1344,6 +1344,13 @@ type AgentEventBody =
        * a failure still carrying it is never handed to another pool member.
        */
       startRefused?: StartRefusal;
+      /**
+       * The `FollowUpMessage.deliveryId`s written into the failed turn that
+       * its CLI had not taken by then, stamped by `spawn-cli` while the
+       * process lives on: it may still take them by itself, so they are
+       * reported `follow_up_dropped` only once it ends without doing so.
+       */
+      untakenFollowUps?: string[];
     }
   | {
       type: 'session';

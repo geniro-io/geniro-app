@@ -12,14 +12,12 @@ import {
 } from '@nestjs/common';
 import {
   BadRequestException,
-  BaseException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
 
 import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
-import { numberField } from '../../../utils/error-detail';
 import {
   continuesUnattended,
   type InterruptCause,
@@ -176,7 +174,6 @@ import {
   failedTurn,
   retryStale,
   withheldMark,
-  withheldPress,
 } from '../utils/failed-turn';
 import { firstTurnWindow } from '../utils/first-turn-window';
 import { refusedFolderAt } from '../utils/folder-trust';
@@ -6919,64 +6916,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     };
   }
 
-  /**
-   * A message that hid what was typed into a card cannot be sent again: the
-   * card takes the value once more, unless it already has.
-   */
-  private async assertNothingWithheld(
-    runId: string,
-    failed: FailedTurn,
-    em: EntityManager,
-  ): Promise<void> {
-    let press: WithheldPress | null = null;
-    for (const found of failed.asked.map(withheldPress)) {
-      // A row without the mark is judged by its card, which may show that the
-      // user typed the mask themselves.
-      if (
-        found !== null &&
-        !(
-          'context' in found &&
-          (await this.surfaces?.typedTheMask(runId, found))
-        )
-      ) {
-        press = found;
-        break;
-      }
-    }
-    if (press === null) {
-      return;
-    }
-    if (
-      await this.itemDao.hasWithheldAfter(runId, failed.errorSeq, press, em)
-    ) {
-      throw retryStale('retried');
-    }
-    const card = await this.surfaces?.rearm(
-      runId,
-      press.surfaceId,
-      press.componentId,
-      async (payload) =>
-        (
-          await this.persist(
-            this.em.fork(),
-            runId,
-            await this.seqs.reserve(runId),
-            'show_ui',
-            null,
-            payload,
-          )
-        ).seq,
-    );
-    throw new BaseException('RETRY_NEEDS_SECRET', 409, {
-      description: `Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ${
-        card === null
-          ? 'the card is gone, so ask the agent to show it again'
-          : 'type it into the card again and press its button'
-      }`,
-      fields: card ? [numberField('cardSeq', card.firstSeq)] : [],
-    });
-  }
-
   private holdHostPrompt(runId: string, seq: number, prompt: string): void {
     this.hostPrompts.set(`${runId}:${seq}`, prompt);
     if (this.hostPrompts.size > HELD_HOST_PROMPTS) {
@@ -7041,7 +6980,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // turn did.
     const failed = await failedTurn(this.itemDao, runId, seq, em);
     if (failed !== null) {
-      await this.assertNothingWithheld(runId, failed, em);
+      await this.messageSends.assertNothingWithheld(
+        runId,
+        failed.asked,
+        failed.errorSeq,
+        () => retryStale('retried'),
+      );
     }
     const retryOf = failed === null ? {} : { retryOf: failed.errorSeq };
     const resend = failed === null ? null : this.retriedMessage(runId, failed);
@@ -7719,11 +7663,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.answersCard === undefined
                     ? {}
                     : { answersCard: options.answersCard }),
-                  ...withheldMark(
-                    options.storedText ?? text,
-                    options.withheld,
-                    options.resends,
-                  ),
+                  ...withheldMark(options.storedText ?? text, options.withheld),
                   ...retryOf,
                   ...(options.resends === undefined
                     ? {}
@@ -10587,7 +10527,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     return this.persist(em, runId, seq, 'message', 'user', {
       text: storedText ?? text,
       ...(attachments.length > 0 ? { images: attachments } : {}),
-      ...withheldMark(storedText ?? text, withheld, resends),
+      ...withheldMark(storedText ?? text, withheld),
       ...(resends === undefined ? {} : { resends }),
       deliveryId,
       // NOT stamped with how it was sent. A `midTurn: true` flag used to ride

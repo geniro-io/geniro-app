@@ -26,7 +26,7 @@ In `utils/spawn-cli.ts` unless noted.
 
 ## Follow-ups and Stop
 
-- A follow-up written into a turn holds it until the CLI echoes it (`unconsumedFollowUps`). One the process dies with is reported `follow_up_dropped`; one sent while the turn's own prompt is held is written right behind it, never ahead. A turn asked to stop refuses every further follow-up, or the message is steered into the stopping turn and lost.
+- A follow-up written into a turn holds it until the CLI echoes it (`unconsumedFollowUps`). One the process dies with is reported `follow_up_dropped`. One untaken when the turn FAILS in a process that lives on is named on the error row (`untakenMessages`), which Retry leaves out, and reported dropped only if the process ends without taking it (`outlivedFollowUps`). One sent while the turn's own prompt is held is written right behind it, never ahead. A turn asked to stop refuses every further follow-up, or the message is steered into the stopping turn and lost.
 - A message that would cancel background sub-agents (`subagentsAFollowUpCancels`, cursor) is never delivered unasked: `ask` answers `FOLLOW_UP_CANCELS_SUBAGENTS` and writes nothing, `cancel` is the user's confirmation.
 - Any ending but a completed one keeps the unfinished message: the live tail is filed (`persistPartialTail`, `partial: true`) ahead of the ending's row.
 - Closing a session under a stopped turn waits for that turn's own end, at most `TurnDriver.closeGraceMs`: claude's `result` line carries what the turn spent since the last poll. A stretch stopped between turns asks the cost first (`askFinalSpend`), within the same bound.
@@ -53,7 +53,7 @@ In `utils/spawn-cli.ts` unless noted.
 
 ## Retry
 
-- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`. A row's `withheld` says what it hid (`null`: a mask the user wrote); a row without the key, a resent copy included, is judged by its card envelope holding the mask, and goes only when the card shows every mask in a field that hides nothing. A row whose card value is not kept is never resent: the one-shot button is re-armed with a `show_ui` `update` row, so every open client rereads the card, and the press is refused `RETRY_NEEDS_SECRET` naming the card's row (`cardSeq`) for the window to show and focus.
+- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`. A row's `withheld` says what it hid (`null`: a mask the user wrote). Only that key proves a mask was typed: a row without it whose card envelope holds the mask counts as hidden, whatever the card shows now. A row whose card value is not kept is never sent again, by Retry, Resend or a trusted folder (`MessageSendService.assertNothingWithheld`): the one-shot button is re-armed with a `show_ui` `update` row, so every open client rereads the card, and the press is refused `RETRY_NEEDS_SECRET` naming the card's row (`cardSeq`) for the window to show and focus.
 
 ## Delegates (sub-agents)
 

@@ -205,7 +205,7 @@ import { ResourceCardService } from './resource-card.service';
 import { RunContextRegistry } from './run-context.registry';
 import type { RunGroupsService } from './run-groups.service';
 import { RunHoldRegistry } from './run-hold.registry';
-import type { RunNoticeWriter } from './run-notice.writer';
+import { RunNoticeWriter } from './run-notice.writer';
 import { RunOutcomeBroker } from './run-outcome.broker';
 import type { RunProcessReaper } from './run-process-reaper.service';
 import { RunTeardownService } from './run-teardown.service';
@@ -699,6 +699,19 @@ class FakeItemDao {
             (JSON.parse(item.payload) as { resends?: string[] }).resends ?? []
           ).some((id) => deliveryIds.includes(id)),
       ) ?? null
+    );
+  }
+
+  async userMessagesDelivered(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item[]> {
+    return this.items.filter(
+      (item) =>
+        item.runId === runId &&
+        item.kind === 'message' &&
+        item.role === 'user' &&
+        deliveryIds.includes(JSON.parse(item.payload).deliveryId),
     );
   }
 
@@ -1469,7 +1482,7 @@ function setup(
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** The cards a retry re-arms, when a case drives it. */
-    surfaces?: Partial<Pick<SurfaceService, 'rearm' | 'typedTheMask'>>;
+    surfaces?: Pick<SurfaceService, 'rearm'>;
     /** What the chat answered and whether its turn was news, when a case drives it. */
     threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
   } = {},
@@ -1665,7 +1678,18 @@ function setup(
     em,
     runDao as unknown as RunDao,
     itemDao as unknown as ItemDao,
-    new MessageSendService(itemDao as unknown as ItemDao),
+    new MessageSendService(
+      itemDao as unknown as ItemDao,
+      opts.surfaces as SurfaceService | undefined,
+      new RunNoticeWriter(
+        em,
+        runDao as unknown as RunDao,
+        itemDao as unknown as ItemDao,
+        bus,
+        NO_CALL_INDEX,
+        seqs,
+      ),
+    ),
     nodeDao as unknown as NodeStateDao,
     // Inert: the capture pass reads its own transcript and writes its own
     // column, and no case in this spec is about a pull request. It stays a
@@ -8705,6 +8729,26 @@ describe('ChatService', () => {
       expect(prompts().at(-1)).toBe('message A\n\nand also the tests');
     });
 
+    it('leaves out what the CLI had not taken when the turn failed, though its process lives', async () => {
+      const { service, run, claude, prompts, itemDao } = await chat();
+      await service.sendMessage(run.id, 'message A');
+      await service.sendMessage(run.id, 'taken B');
+      const untaken = await service.sendMessage(run.id, 'never taken C');
+      const { deliveryId } = untaken.payload as { deliveryId: string };
+      claude.emit({
+        type: 'error',
+        message: 'error_during_execution',
+        untakenFollowUps: [deliveryId],
+      });
+      claude.finish();
+      await drain();
+      const failed = itemDao.items.findLast((row) => row.kind === 'error')!.seq;
+
+      await service.retry(run.id, failed);
+
+      expect(prompts().at(-1)).toBe('message A\n\ntaken B');
+    });
+
     it('with no row named, takes the newest failed turn and none that worked', async () => {
       const { service, run, done, fail, prompts } = await chat();
       await service.sendMessage(run.id, 'message A');
@@ -8760,9 +8804,8 @@ describe('ChatService', () => {
 
     it('asks for the value again on a press stored without the mark', async () => {
       const rearm = vi.fn(async () => ({ firstSeq: 6 }));
-      const typedTheMask = vi.fn(async () => false);
       const { service, run, fail, prompts, itemDao } = await chat({
-        surfaces: { rearm, typedTheMask },
+        surfaces: { rearm },
       });
       await service.sendMessage(run.id, UNMARKED_PRESS);
       unmark(itemDao);
@@ -8780,12 +8823,6 @@ describe('ChatService', () => {
         fields: [{ name: 'cardSeq', message: '6' }],
       });
       expect(prompts()).toEqual([UNMARKED_PRESS]);
-      expect(typedTheMask).toHaveBeenCalledWith(run.id, {
-        surfaceId: 'qa-form',
-        componentId: 'secret-submit',
-        said: expect.stringContaining('secret-submit'),
-        context: { value: '••••' },
-      });
       expect(rearm).toHaveBeenCalledWith(
         run.id,
         'qa-form',
@@ -8794,37 +8831,18 @@ describe('ChatService', () => {
       );
     });
 
-    it('keeps a resent copy of a hidden press protected', async () => {
-      const { service, run, fail, prompts } = await chat({
-        surfaces: {
-          rearm: vi.fn(async () => ({ firstSeq: 6 })),
-          typedTheMask: vi.fn(async () => false),
-        },
-      });
-      await service.sendMessage(run.id, UNMARKED_PRESS, [], {
-        resends: ['dropped-1'],
+    it('refuses a Resend holding a mask no stored row vouches for', async () => {
+      const { service, run, prompts } = await chat({
+        surfaces: { rearm: vi.fn(async () => ({ firstSeq: 6 })) },
       });
 
-      await expect(service.retry(run.id, await fail())).rejects.toThrow(
-        'hidden field',
-      );
+      await expect(
+        service.sendMessage(run.id, UNMARKED_PRESS, [], {
+          resends: ['gone-1'],
+        }),
+      ).rejects.toThrow('hidden field');
 
-      expect(prompts()).toEqual([UNMARKED_PRESS]);
-    });
-
-    it('sends an older row again when its card shows the mask was typed', async () => {
-      const rearm = vi.fn(async () => ({ firstSeq: 6 }));
-      const { service, run, fail, prompts, itemDao } = await chat({
-        surfaces: { rearm, typedTheMask: vi.fn(async () => true) },
-      });
-      await service.sendMessage(run.id, UNMARKED_PRESS);
-      unmark(itemDao);
-      const failed = await fail();
-
-      await service.retry(run.id, failed);
-
-      expect(prompts()).toEqual([UNMARKED_PRESS, UNMARKED_PRESS]);
-      expect(rearm).not.toHaveBeenCalled();
+      expect(prompts()).toEqual([]);
     });
 
     it.each([
@@ -8835,7 +8853,7 @@ describe('ChatService', () => {
     ])('sends %s again as it was', async (_what, text) => {
       const rearm = vi.fn(async () => ({ firstSeq: 6 }));
       const { service, run, fail, prompts } = await chat({
-        surfaces: { rearm, typedTheMask: vi.fn(async () => false) },
+        surfaces: { rearm },
       });
       await service.sendMessage(run.id, text);
       const failed = await fail();
@@ -8882,6 +8900,106 @@ describe('ChatService', () => {
           .filter((each) => each.item.kind === 'show_ui')
           .map((each) => [each.item.seq > failed, each.item.payload]),
       ).toEqual([[true, row]]);
+    });
+
+    describe('Resend of a card press that was not sent', () => {
+      const HIDDEN = {
+        storedText: UNMARKED_PRESS,
+        withheld: { surfaceId: 'qa-form', componentId: 'secret-submit' },
+      };
+      /** A press handed to a running turn that never took it. */
+      const droppedPress = async (stored: object = HIDDEN) => {
+        const rearm = vi.fn(async () => ({ firstSeq: 6 }));
+        const made = await chat({ surfaces: { rearm } });
+        await made.service.sendMessage(made.run.id, 'message A');
+        const row = await made.service.sendMessage(
+          made.run.id,
+          UNMARKED_PRESS.replace('••••', 'hunter2'),
+          [],
+          stored,
+        );
+        const { deliveryId } = row.payload as { deliveryId: string };
+        const resend = (clientMessageId: string, text = UNMARKED_PRESS) =>
+          made.service.sendMessage(made.run.id, text, [], {
+            clientMessageId,
+            resends: [deliveryId],
+          });
+        return { ...made, rearm, resend };
+      };
+
+      it('asks for the value again and sends nothing, idle or while the agent works', async () => {
+        const { resend, done, prompts, claude, rearm, run } =
+          await droppedPress();
+        const working = claude.handles[0]!.sendUserMessage;
+        expect(working).toHaveBeenCalledTimes(1);
+
+        await expect(resend('phone-1')).rejects.toMatchObject({
+          errorCode: 'RETRY_NEEDS_SECRET',
+        });
+        await done();
+        await expect(resend('mac-1')).rejects.toMatchObject({
+          errorCode: 'RETRY_NEEDS_SECRET',
+        });
+
+        expect(working).toHaveBeenCalledTimes(1);
+        expect(prompts()).toEqual(['message A']);
+        expect(rearm).toHaveBeenCalledWith(
+          run.id,
+          'qa-form',
+          'secret-submit',
+          expect.any(Function),
+        );
+      });
+
+      it('asks again on a row a build without the mark stored', async () => {
+        const { resend, itemDao, done, prompts } = await droppedPress();
+        const row = itemDao.items.findLast((each) => each.role === 'user')!;
+        const { withheld: _withheld, ...unmarked } = JSON.parse(row.payload);
+        row.payload = JSON.stringify(unmarked);
+        await done();
+
+        await expect(resend('phone-1')).rejects.toMatchObject({
+          errorCode: 'RETRY_NEEDS_SECRET',
+        });
+        expect(prompts()).toEqual(['message A']);
+      });
+
+      it('sends a mask the user typed themselves, and its copy can be tried again', async () => {
+        const { resend, done, fail, prompts, service, run, rearm } =
+          await droppedPress({ storedText: UNMARKED_PRESS });
+        await done();
+
+        await resend('phone-1');
+        await service.retry(run.id, await fail());
+
+        expect(prompts()).toEqual([
+          'message A',
+          UNMARKED_PRESS,
+          UNMARKED_PRESS,
+        ]);
+        expect(rearm).not.toHaveBeenCalled();
+      });
+
+      it('sends other words written in place of the hidden press', async () => {
+        const { resend, done, prompts } = await droppedPress();
+        await done();
+
+        await resend('phone-1', 'skip the login');
+
+        expect(prompts()).toEqual(['message A', 'skip the login']);
+      });
+
+      it('says it was already sent once the value was typed again', async () => {
+        const { resend, done, service, run, rearm } = await droppedPress();
+        await done();
+        await service.sendMessage(run.id, 'with the value', [], HIDDEN);
+        await done();
+
+        await expect(resend('phone-1')).rejects.toMatchObject({
+          errorCode: 'ALREADY_RESENT',
+        });
+        expect(rearm).not.toHaveBeenCalled();
+      });
     });
 
     it('leaves the card alone once the hidden value was entered again', async () => {

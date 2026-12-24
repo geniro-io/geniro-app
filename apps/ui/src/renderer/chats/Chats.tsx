@@ -358,6 +358,7 @@ import { NewMessagesMark } from './new-messages-divider';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
+  hidesCardValue,
   notSentDeliveryIds,
   type ResendState,
   resentDeliveryIds,
@@ -7614,8 +7615,51 @@ export function Chats({
     (item: ChatItem) => unsentMessageContent(item, loadAttachment),
     [loadAttachment],
   );
+  /** The card a refusal asks to be filled in again may be far above the press. */
+  const showAskingCard = useLatestCallback(
+    (err: unknown): void => {
+      const card = daemonErrorNumber(err, 'cardSeq');
+      if (card !== null) {
+        jumpToSeq(card, { focus: true });
+      }
+    },
+    [jumpToSeq],
+  );
+  /** Asked at once, past the queue: the daemon refuses it and re-arms the card. */
+  const askForHiddenValue = useLatestCallback(
+    async (item: ChatItem): Promise<void> => {
+      const { runId } = item;
+      const deliveryId = userDeliveryId(item);
+      if (deliveryId === null) {
+        return;
+      }
+      const request = {
+        runId,
+        sendMessageDto: {
+          text: payloadString(item.payload, 'text') ?? '',
+          clientMessageId: randomId(),
+          resends: [deliveryId],
+        },
+      };
+      try {
+        await ((runRowOf(runId)?.teamId ?? null) === null
+          ? chatApi.sendChatMessage(request)
+          : teamApi.sendTeamRunMessage(request));
+      } catch (err) {
+        if (activeRunIdRef.current === runId) {
+          showAskingCard(err);
+          setError(stripFailureOf(err, { action: 'send the message again' }));
+        }
+      }
+    },
+    [chatApi, teamApi, showAskingCard],
+  );
   const resendNotSent = useLatestCallback(
     (item: ChatItem): void => {
+      if (hidesCardValue(item)) {
+        void askForHiddenValue(item);
+        return;
+      }
       const runId = item.runId;
       void unsentContent(item)
         .then(({ text, images }) => {
@@ -7646,7 +7690,7 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, sendThroughQueue],
+    [unsentContent, callQueues, sendThroughQueue, askForHiddenValue],
   );
   const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
   const notSent = useMemo(
@@ -7705,17 +7749,18 @@ export function Chats({
       }
       resolved.push(entry.rowId);
       const { runId } = entry;
-      void Promise.all(dropped.map(unsentContent))
+      const restorable = dropped.filter((row) => !hidesCardValue(row));
+      void Promise.all(restorable.map(unsentContent))
         .then((contents) => {
           restoreUnsent(
             runId,
             contents.map((content) => content.text).join('\n\n'),
             contents.flatMap((content, index) =>
               content.images.map((image) =>
-                stagedFrom(image, runId, userDeliveryId(dropped[index]!)),
+                stagedFrom(image, runId, userDeliveryId(restorable[index]!)),
               ),
             ),
-            dropped.flatMap((row) => userDeliveryId(row) ?? []),
+            restorable.flatMap((row) => userDeliveryId(row) ?? []),
           );
         })
         .catch((err: unknown) => {
@@ -12257,16 +12302,18 @@ export function Chats({
           if (raised) {
             refuseHostedTurn();
           }
-          // The card asking for the value may be far above the failed turn.
-          const card = daemonErrorNumber(err, 'cardSeq');
-          if (card !== null) {
-            jumpToSeq(card, { focus: true });
-          }
+          showAskingCard(err);
           setError(stripFailureOf(err, { action: 'retry the turn' }));
         }
       })();
     };
-  }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn, jumpToSeq]);
+  }, [
+    activeRun?.id,
+    chatApi,
+    startHostedTurn,
+    refuseHostedTurn,
+    showAskingCard,
+  ]);
   const triedKey = useMemo(
     () => JSON.stringify(triedRows(transcriptRows)),
     [transcriptRows],

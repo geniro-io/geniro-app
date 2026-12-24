@@ -2685,6 +2685,25 @@ export class ItemDao extends BaseDao<Item> {
     return row ?? null;
   }
 
+  /** The user messages these `deliveryId`s were given to, oldest first. */
+  async userMessagesDelivered(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Pick<Item, 'seq' | 'payload'>[]> {
+    return this.em
+      .fork()
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select(['seq', 'payload'])
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField(eb, '$.deliveryId'), 'in', [...deliveryIds])
+      .orderBy('seq', 'asc')
+      .execute();
+  }
+
   /** Whether a later row says it ran the failed row at `seq` again. */
   async hasRetryOf(
     runId: string,

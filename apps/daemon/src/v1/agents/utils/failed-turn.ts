@@ -26,34 +26,23 @@ export function retryStale(why: 'finished' | 'retried'): ConflictException {
   );
 }
 
-/** A press read back from a row that says nothing of what it hid. */
-export interface UnmarkedPress extends WithheldPress {
-  /** The words ahead of the envelope. */
-  said: string;
-  /** What the button sent, null when the envelope no longer reads. */
-  context: Record<string, unknown> | null;
-}
-
 /**
  * The `withheld` key of a user row. Its presence says the row knows: null is a
- * mask the user wrote themselves. A resent copy cannot know what its original
- * hid.
+ * mask the user wrote themselves.
  */
 export function withheldMark(
   storedText: string,
   press: WithheldPress | undefined,
-  resends: readonly string[] | undefined,
 ): { withheld?: WithheldPress | null } {
-  return press === undefined &&
-    (resends !== undefined || !storedText.includes(UI_OBSCURED_MASK))
+  return press === undefined && !storedText.includes(UI_OBSCURED_MASK)
     ? {}
     : { withheld: press ?? null };
 }
 
 /** The card press whose hidden value this user row does not keep. */
 export function withheldPress(
-  row: FailedTurnRow,
-): WithheldPress | UnmarkedPress | null {
+  row: Pick<FailedTurnRow, 'payload'>,
+): WithheldPress | null {
   const payload = payloadOf(row);
   return 'withheld' in payload
     ? pressNamedBy(payload.withheld, 'componentId')
@@ -73,11 +62,12 @@ function pressNamedBy(
 }
 
 /**
- * A row without the mark whose card envelope holds the mask: only the card can
- * say whether the user typed it. An envelope that no longer reads names no
- * card, so the mask is never sent. TWIN PARSER: `SurfaceService.pressText`.
+ * A row without the mark whose card envelope holds the mask: nothing proves the
+ * user typed it — the card may have changed since — so it counts as hidden. An
+ * envelope that no longer reads names no card, and the mask is still never
+ * sent. TWIN PARSER: `SurfaceService.pressText`.
  */
-function unmarkedPress(text: string): UnmarkedPress | null {
+function unmarkedPress(text: string): WithheldPress | null {
   if (!text.includes(UI_OBSCURED_MASK) || !text.includes('\n<card-action-')) {
     return null;
   }
@@ -85,14 +75,12 @@ function unmarkedPress(text: string): UnmarkedPress | null {
     text,
   );
   const action = asRecord(asRecord(parseJsonColumn(envelope?.[1]))?.action);
-  return {
-    ...(pressNamedBy(action, 'sourceComponentId') ?? {
+  return (
+    pressNamedBy(action, 'sourceComponentId') ?? {
       surfaceId: '',
       componentId: '',
-    }),
-    said: text.slice(0, envelope?.index),
-    context: asRecord(action?.context),
-  };
+    }
+  );
 }
 
 function ownFlow(row: { inCall?: string | null; memberId?: string | null }) {
@@ -148,9 +136,10 @@ export async function failedTurn(
     )
   ).filter(ownFlow);
   const dropped = new Set(
-    rows.flatMap((each) =>
-      asArray(payloadOf(each).unsentMessages).map((id) => asString(id)),
-    ),
+    [
+      ...rows.map((each) => payloadOf(each).unsentMessages),
+      end && payloadOf(end).untakenMessages,
+    ].flatMap((ids) => asArray(ids).map((id) => asString(id))),
   );
   const users = rows.filter((each) => {
     const payload = payloadOf(each);
@@ -165,7 +154,8 @@ export async function failedTurn(
       (users.includes(each) && asString(payloadOf(each).deliveryId) === null) ||
       (each.kind === 'system' && payloadOf(each).woke === true),
   );
-  // A message delivered into the turn joined it; one the CLI dropped never did.
+  // A message delivered into the turn joined it; one the CLI dropped, or had yet
+  // to take when the turn failed, never did.
   const joined = users.filter((each) => {
     const id = asString(payloadOf(each).deliveryId);
     return id !== null && each.seq > (opener?.seq ?? -1) && !dropped.has(id);

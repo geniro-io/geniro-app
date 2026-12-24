@@ -13808,6 +13808,69 @@ describe('Chats queued messages', () => {
     expect(sentTexts()).toEqual(['do X instead', 'next one']);
   });
 
+  describe('a card press that hid what was typed', () => {
+    const MASKED =
+      'Log in\n<card-action-1>\n{"action":{"context":{"pass":"••••"}}}\n</card-action-1>';
+    const openWithDroppedPress = async () => {
+      const made = makeClient();
+      const container = await mount(made.client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        made.emitRunStatus({ runId: 'r1', status: 'running' });
+        made.emitItem({
+          ...msg(5, 'assistant', ''),
+          kind: 'show_ui',
+          payload: {
+            surfaceId: 'login',
+            version: 1,
+            op: 'create',
+            title: 'Sign in',
+          },
+        });
+        made.emitItem({
+          ...sentIntoTurn(6),
+          payload: {
+            text: MASKED,
+            deliveryId: 'd-1',
+            withheld: { surfaceId: 'login', componentId: 'go' },
+          },
+        });
+        made.emitItem(notSentMarker(7));
+      });
+      await settled();
+      return container;
+    };
+
+    it('stays out of the composer once it is dropped', async () => {
+      expect(composer(await openWithDroppedPress())).toBe('');
+    });
+
+    it('asks for the value at once on Resend, queueing nothing while the agent works', async () => {
+      const detail = 'type it into the card again and press its button';
+      api.sendChatMessage.mockRejectedValueOnce(
+        new Error(
+          `daemon POST /v1/chats/r1/messages failed (409): {"code":"RETRY_NEEDS_SECRET","message":"${detail}","fields":[{"name":"cardSeq","path":"cardSeq","message":"5"}]}`,
+        ),
+      );
+      const container = await openWithDroppedPress();
+
+      await act(async () => resendButton(container)!.click());
+      await settled();
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(api.sendChatMessage).toHaveBeenCalledWith({
+        runId: 'r1',
+        sendMessageDto: expect.objectContaining({ resends: ['d-1'] }),
+      });
+      expect(container.textContent).toContain(detail);
+      expect(resendButton(container)).toBeDefined();
+      expect(container.querySelector('[aria-label="Send now"]')).toBeNull();
+      expect(document.activeElement).toBe(
+        container.querySelector('[data-slot="surface-card"]'),
+      );
+    });
+  });
+
   it('queues a Resend behind the turn the agent is working on, and sends it when that turn ends', async () => {
     api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do X instead'));
     const { client, emitItem } = makeClient();

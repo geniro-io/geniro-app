@@ -3846,6 +3846,15 @@ export class TeamExecutorService
         'this run is still working — trust the folder once it has stopped',
       );
     }
+    const asked = await this.itemDao.latestUserMessage(runId, em);
+    if (asked !== null) {
+      await this.messageSends.assertNothingWithheld(
+        runId,
+        [asked],
+        asked.seq,
+        folderTrustStale,
+      );
+    }
     const resend = await messageToResend(
       { itemDao: this.itemDao, attachments: this.attachments },
       runId,
@@ -10032,6 +10041,10 @@ export class TeamExecutorService
       /** When a live event of this stretch last asked for the member's badge. */
       let offTurnBadgeAskedAt = 0;
       const onOffTurnEvent = (event: AgentEvent): void => {
+        if (event.type === 'follow_up_dropped') {
+          // Its ids name deliveries of a turn that is over, not rows.
+          return;
+        }
         if (event.type === 'approval_withdrawn') {
           enqueue(() => withdrawCard(event.id));
           return;

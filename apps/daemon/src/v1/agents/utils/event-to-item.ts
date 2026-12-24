@@ -544,6 +544,10 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
           // turn: the row ended nothing. TWIN PARSER: `settled-status.ts`'s
           // `endsRunTurn` already reads this key off every terminal kind.
           ...(event.insideTurn === true ? { insideTurn: true } : {}),
+          // Read back by `failedTurn`: a Retry leaves these messages out.
+          ...(event.untakenFollowUps
+            ? { untakenMessages: event.untakenFollowUps }
+            : {}),
         },
       };
   }

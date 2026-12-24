@@ -40,7 +40,6 @@ import {
   type A2uiMessage,
   readA2uiMessages,
 } from '../utils/a2ui/a2ui-validate';
-import type { UnmarkedPress } from '../utils/failed-turn';
 import { randomFenceTag } from '../utils/fence-tag';
 import { failedInside } from './host-sink.broker';
 import {
@@ -96,26 +95,19 @@ function messagesOf(raw: unknown): unknown {
   }
 }
 
-function boundPath(binding: unknown): string | null {
-  return isRecord(binding) && typeof binding['@path'] === 'string'
-    ? binding['@path']
-    : null;
-}
-
-/** Where the TextFields that hide their value, or show it, keep it: absolute pointers, and relative paths a List template resolves per item. */
-function textFieldPaths(
-  components: readonly A2uiComponent[],
-  obscured: boolean,
-): string[] {
+/** The obscured TextFields' bindings: absolute pointers, and relative paths a List template resolves per item. */
+function obscuredBindings(components: readonly A2uiComponent[]): string[] {
   return components.flatMap((component) => {
     if (
       component.component !== 'TextField' ||
-      (component.variant === 'obscured') !== obscured
+      component.variant !== 'obscured'
     ) {
       return [];
     }
-    const path = boundPath(component.value);
-    return path === null ? [] : [path];
+    const value = component.value;
+    return isRecord(value) && typeof value['@path'] === 'string'
+      ? [value['@path']]
+      : [];
   });
 }
 
@@ -137,29 +129,24 @@ function isObscured(pointer: string, bindings: readonly string[]): boolean {
   });
 }
 
-/** The values a button declares it sends, each a literal or a `@path` binding. */
-function declaredContext(button: A2uiComponent): Record<string, unknown> {
-  const action = button.action;
-  return isRecord(action) &&
-    isRecord(action.event) &&
-    isRecord(action.event.context)
-    ? action.event.context
-    : {};
-}
-
 /** The values a button's context binds to an obscured field, as the renderer resolved them. */
 function obscuredContext(
   button: A2uiComponent,
   context: Record<string, unknown>,
   bindings: readonly string[],
 ): string[] {
-  return Object.entries(declaredContext(button)).flatMap(([key, binding]) => {
+  const action = button.action;
+  const declared =
+    isRecord(action) && isRecord(action.event) && isRecord(action.event.context)
+      ? action.event.context
+      : {};
+  return Object.entries(declared).flatMap(([key, binding]) => {
     const value = context[key];
-    const path = boundPath(binding);
-    return path !== null &&
+    return isRecord(binding) &&
+      typeof binding['@path'] === 'string' &&
       typeof value === 'string' &&
       value.length > 0 &&
-      isObscured(path, bindings)
+      isObscured(binding['@path'], bindings)
       ? [value]
       : [];
   });
@@ -541,7 +528,7 @@ export class SurfaceService {
           'this button can be pressed once',
         );
       }
-      const bindings = textFieldPaths(snapshot.components, true);
+      const bindings = obscuredBindings(snapshot.components);
       const secrets = [
         ...Object.entries(body.changes)
           .filter(
@@ -587,41 +574,6 @@ export class SurfaceService {
   }
 
   /**
-   * Whether every mask in a press stored without its mark is one the user typed
-   * into a field that shows it. What the card cannot show counts as hidden.
-   */
-  async typedTheMask(runId: string, press: UnmarkedPress): Promise<boolean> {
-    const surface = await this.surfaces.find(runId, press.surfaceId);
-    if (
-      surface === null ||
-      press.context === null ||
-      press.said.includes(UI_OBSCURED_MASK)
-    ) {
-      return false;
-    }
-    const { components } = parsed<SurfaceSnapshot>(surface.snapshot, {
-      components: [],
-      dataModel: {},
-    });
-    const button = components.find(
-      (component) => component.id === press.componentId,
-    );
-    if (button === undefined) {
-      return false;
-    }
-    const declared = declaredContext(button);
-    const hidden = textFieldPaths(components, true);
-    const shown = new Set(textFieldPaths(components, false));
-    return Object.entries(press.context).every(([key, value]) => {
-      if (!JSON.stringify(value).includes(UI_OBSCURED_MASK)) {
-        return true;
-      }
-      const path = boundPath(declared[key]);
-      return path !== null && shown.has(path) && !isObscured(path, hidden);
-    });
-  }
-
-  /**
    * Make a one-shot button pressable again, so the hidden value of a press
    * whose turn failed can be typed once more. Answers where the card was drawn,
    * or null when it is gone.
@@ -630,7 +582,7 @@ export class SurfaceService {
     runId: string,
     surfaceId: string,
     componentId: string,
-    sink: SurfaceRowSink,
+    announce: (payload: SurfaceRowPayload) => Promise<unknown>,
   ): Promise<{ firstSeq: number } | null> {
     return this.serialize(runId, async () => {
       const em = this.em.fork();
@@ -647,7 +599,7 @@ export class SurfaceService {
         // learns of one from the card's row.
         surface.version += 1;
         await this.surfaces.save(surface, em);
-        await sink({
+        await announce({
           surfaceId,
           version: surface.version,
           op: 'update',
@@ -711,7 +663,7 @@ export class SurfaceService {
       components: [],
       dataModel: {},
     });
-    const bindings = textFieldPaths(snapshot.components, true);
+    const bindings = obscuredBindings(snapshot.components);
     const drafts = parsed<Record<string, unknown>>(surface.drafts, {});
     for (const [pointer, value] of Object.entries(changes)) {
       if (!pointer.startsWith('/')) {

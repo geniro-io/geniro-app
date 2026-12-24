@@ -133,10 +133,13 @@ const ARMS_PER_READ = 400;
 const OWN_FLOW_WINDOWS_PER_READ = 50;
 
 /**
- * How many workers share those statements when they read several runs: each
+ * How many workers share a read whose rows lie scattered over the file: each
  * waits on the disk far more than it computes, so a few at once answer sooner.
  */
-const OWN_FLOW_WORKERS = 3;
+const COLD_READERS = 4;
+
+/** How many runs one {@link ItemDao.newestBumpAtPerRun} statement reads, few enough that the workers get even shares. */
+const BUMP_RUNS_PER_READ = 16;
 
 /** The filter for rows on the asked side of a page. */
 function seqFilter(range: SeqRange | undefined): {
@@ -985,12 +988,7 @@ export class ItemDao extends BaseDao<Item> {
           return { compile: () => query };
         },
       );
-      const answers = await Promise.all(
-        idBatches(reads, Math.ceil(reads.length / OWN_FLOW_WORKERS)).map(
-          (share) => readAllOffThread(em, share),
-        ),
-      );
-      answers.flat().forEach(keep);
+      (await readAllOffThread(em, reads, COLD_READERS)).forEach(keep);
     }
     return found.sort((a, b) => a.seq - b.seq);
   }
@@ -1100,11 +1098,12 @@ export class ItemDao extends BaseDao<Item> {
   /**
    * When each run's thread was last moved up its list (`bumpsThread`): one
    * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
-   * {@link newestMessagePerRun} reads. A run nothing bumped is absent. The
-   * user's message is looked for only after the run's newest turn end or card:
-   * an earlier one cannot be the newest bump, and the walk back to it opens
-   * every message between, scattered over the file. A list's is read off the
-   * event loop; one run's is not worth a worker.
+   * {@link newestMessagePerRun} reads. A run nothing bumped is absent. A list's
+   * is read off the event loop: an arm walks back through payloads to the user's
+   * last message, seconds of disk over a long list. One run's is not worth a worker.
+   *
+   * The walk cannot stop at the newest turn end: a clock moves back and a row
+   * can be back-dated, so an earlier message may carry the later time.
    */
   private async newestBumpAtPerRun(
     runIds: readonly string[],
@@ -1115,7 +1114,7 @@ export class ItemDao extends BaseDao<Item> {
     const rowsOf = (runId: string, kind: ItemKind) =>
       db
         .selectFrom('items')
-        .select(['id', 'seq'])
+        .select('id')
         .where('run_id', '=', runId)
         .where('kind', '=', kind)
         .where('deleted_at', 'is', null);
@@ -1129,50 +1128,24 @@ export class ItemDao extends BaseDao<Item> {
             .limit(1)
             .as('arm'),
         )
-        .select(['arm.id', 'arm.seq']);
-    const armsOf = (runId: string) => {
-      const [firstEnd, ...otherEnds] = [
-        ...BUMP_TURN_END_KINDS.map((kind) =>
-          newest(
-            rowsOf(runId, kind)
-              .where('payload', 'not like', '%"parentToolUseId":%')
-              .where('payload', 'not like', '%"callId":%')
-              .where('payload', 'not like', '%"continues":true%'),
-          ),
-        ),
-        ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
-      ];
-      const ends = otherEnds.reduce(
-        (union, arm) => union.unionAll(arm),
-        firstEnd!,
-      );
-      return [
+        .select('arm.id');
+    const armsOf = (runId: string) => [
+      newest(
+        rowsOf(runId, 'message')
+          .where('role', '=', 'user')
+          .where('payload', 'not like', '%"parentToolUseId":%'),
+      ),
+      ...BUMP_TURN_END_KINDS.map((kind) =>
         newest(
-          rowsOf(runId, 'message')
-            .where('role', '=', 'user')
+          rowsOf(runId, kind)
             .where('payload', 'not like', '%"parentToolUseId":%')
-            .where((eb) =>
-              eb(
-                'seq',
-                '>=',
-                eb.fn.coalesce(
-                  eb
-                    .selectFrom(ends.as('end'))
-                    .select((end) => end.fn.max('end.seq').as('seq')),
-                  eb.val(-1),
-                ),
-              ),
-            ),
+            .where('payload', 'not like', '%"callId":%')
+            .where('payload', 'not like', '%"continues":true%'),
         ),
-        firstEnd!,
-        ...otherEnds,
-      ];
-    };
+      ),
+      ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
+    ];
     const runs = [...new Set(runIds)];
-    const perRead = Math.floor(
-      ARMS_PER_READ /
-        (1 + BUMP_TURN_END_KINDS.length + BUMP_QUESTION_KINDS.length),
-    );
     const readOf = (batch: readonly string[]) => {
       const [first, ...rest] = batch.flatMap(armsOf);
       return db
@@ -1181,13 +1154,7 @@ export class ItemDao extends BaseDao<Item> {
         .where(
           'id',
           'in',
-          db
-            .selectFrom(
-              rest
-                .reduce((union, arm) => union.unionAll(arm), first!)
-                .as('bump'),
-            )
-            .select('bump.id'),
+          rest.reduce((union, arm) => union.unionAll(arm), first!),
         );
     };
     // Compiled in slices: a long list's statements take longer to write than a slice.
@@ -1196,10 +1163,11 @@ export class ItemDao extends BaseDao<Item> {
         ? [await readOf(runs).execute()]
         : await readAllOffThread(
             em,
-            await mapInSlices(idBatches(runs, perRead), (batch) => {
+            await mapInSlices(idBatches(runs, BUMP_RUNS_PER_READ), (batch) => {
               const compiled = readOf(batch).compile();
               return { compile: () => compiled };
             }),
+            COLD_READERS,
           );
     const bumps = new Map<string, number>();
     for (const row of answers.flat()) {
@@ -1522,9 +1490,10 @@ export class ItemDao extends BaseDao<Item> {
    * filter rides `Item`'s own `kind` index — added FOR this query, since every
    * other read here is scoped by `runId` and rides the composite index instead.
    *
-   * With `since` it reads only the runs whose newest row is that recent: the
-   * `kind` index holds no time, so the bound alone still opened every turn end
-   * of the whole history, scattered over the file.
+   * That index holds no time, so a read bounded by `since` still opens every
+   * turn end of the history: a few workers share it, each a range of rowids.
+   * Nothing about a run or its other rows may narrow it: a row's own time is
+   * the only thing that says when a turn was paid.
    */
   async allUsageRows(
     since?: Date,
@@ -1551,36 +1520,35 @@ export class ItemDao extends BaseDao<Item> {
     since: Date,
     txEm?: EntityManager,
   ): ReturnType<ItemDao['allUsageRows']> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
-    const recent = await db
-      .selectFrom('runs as r')
-      .select('r.id')
-      .where((eb) => newestItemAt(eb), '>=', since.getTime())
-      .execute();
-    const found: Awaited<ReturnType<ItemDao['allUsageRows']>> = [];
-    for (const batch of idBatches(recent.map((run) => run.id))) {
-      const rows = await db
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
+    const last = await db
+      .selectFrom('items')
+      .select((eb) => eb.fn.max('rowid').as('rowid'))
+      .executeTakeFirst();
+    const width = Math.ceil(Number(last?.rowid ?? 0) / COLD_READERS);
+    const shares = Array.from({ length: COLD_READERS }, (_, share) => {
+      const rows = db
         .selectFrom('items')
         .select(['run_id', 'member_id', 'seq', 'kind', 'payload', 'created_at'])
-        .where('run_id', 'in', batch)
         .where('kind', 'in', [...USAGE_ITEM_KINDS])
         .where('created_at', '>=', since.getTime())
         .where('deleted_at', 'is', null)
-        .execute();
-      found.push(
-        ...rows.map((row) => ({
-          runId: row.run_id,
-          memberId: row.member_id,
-          seq: row.seq,
-          kind: row.kind,
-          payload: row.payload,
-          createdAt: new Date(row.created_at),
-        })),
-      );
-    }
-    return found;
+        .where('rowid', '>', share * width);
+      return share === COLD_READERS - 1
+        ? rows
+        : rows.where('rowid', '<=', (share + 1) * width);
+    });
+    return (await readAllOffThread(em, shares, COLD_READERS))
+      .flat()
+      .map((row) => ({
+        runId: row.run_id,
+        memberId: row.member_id,
+        seq: row.seq,
+        kind: row.kind,
+        payload: row.payload,
+        createdAt: new Date(row.created_at),
+      }));
   }
 
   /**

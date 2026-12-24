@@ -18,7 +18,6 @@ import {
 } from 'vitest';
 
 import { spyOnLogger } from '../../../__tests__/spy-on-logger';
-import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
@@ -27,6 +26,7 @@ import type { HeldWorkService } from '../../agents/services/held-work.service';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
+import type { ItemKind } from '../../runs/runs.types';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
@@ -436,37 +436,54 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
     expect(await usageDao.getAll({})).toHaveLength(2);
   });
 
-  it('sweeps a later launch by recent threads, never through every turn end of the history', async () => {
-    const day = 24 * 60 * 60 * 1_000;
+  it('recovers a paid turn whatever the time of the rows written after it, and only once', async () => {
+    const hour = 60 * 60 * 1_000;
     const now = Date.now();
-    const turnAt = (runId: string, seq: number, at: number) =>
+    const rowAt = (runId: string, seq: number, kind: ItemKind, at: number) =>
       itemDao.create({
         runId,
         seq,
-        kind: 'turn_complete',
+        kind,
         payload: JSON.stringify(USAGE),
         createdAt: new Date(at),
       });
-    await runDao.create({ id: 'run-old', agentKind: 'claude' });
-    await runDao.create({ id: 'run-live', agentKind: 'claude' });
-    await turnAt('run-old', 1, now - 9 * day);
-    await turnAt('run-live', 1, now - 9 * day);
-    await turnAt('run-live', 2, now);
-    const since = new Date(now - day);
+    await runDao.create({ id: 'run-seen', agentKind: 'claude' });
+    await rowAt('run-seen', 1, 'turn_complete', now);
+    await service.backfill();
+    await runDao.create({ id: 'run-back', agentKind: 'claude' });
+    await rowAt('run-back', 1, 'turn_complete', now - 40 * hour);
+    await rowAt('run-back', 2, 'turn_complete', now - hour);
+    await rowAt('run-back', 3, 'message', now - 30 * hour);
 
-    const { sent, stop } = await recordSentStatements(orm);
-    const rows = await itemDao.allUsageRows(since);
-    stop();
+    expect((await service.backfill()).recovered).toBe(1);
+    expect((await service.backfill()).recovered).toBe(0);
 
-    expect(rows.map((row) => [row.runId, row.seq, row.createdAt])).toEqual([
-      ['run-live', 2, new Date(now)],
-    ]);
-    for (const { sql, params } of sent) {
-      const plan = await orm.em
-        .getConnection()
-        .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
-      expect(plan.map((step) => step.detail).join(' | ')).not.toContain(
-        'items_kind_index',
+    expect(
+      (await usageDao.getAll({ runId: 'run-back' })).map((row) => [
+        row.seq,
+        row.costUsd,
+      ]),
+    ).toEqual([[2, USAGE.usage.costUsd]]);
+  });
+
+  it('answers every recent turn end once, however the workers share the history', async () => {
+    const now = Date.now();
+    await runDao.create({ id: 'run-a', agentKind: 'claude' });
+    for (let seq = 1; seq <= 11; seq += 1) {
+      await itemDao.create({
+        runId: 'run-a',
+        seq,
+        kind: 'turn_complete',
+        payload: JSON.stringify(USAGE),
+        createdAt: new Date(now - (seq % 3 === 0 ? 100_000 : 0)),
+      });
+
+      const rows = await itemDao.allUsageRows(new Date(now - 50_000));
+
+      expect(rows.map((row) => row.seq).sort((x, y) => x - y)).toEqual(
+        Array.from({ length: seq }, (_, at) => at + 1).filter(
+          (at) => at % 3 !== 0,
+        ),
       );
     }
   });

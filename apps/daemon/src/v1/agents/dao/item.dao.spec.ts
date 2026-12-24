@@ -1309,7 +1309,7 @@ describe('ItemDao (in-memory sqlite)', () => {
       ]);
       expect(readAllOffThread).toHaveBeenCalled();
 
-      expect(both.map((r) => [r.runId, r.seq])).toEqual([
+      expect(both.map((r) => [r.runId, r.seq]).sort()).toEqual([
         ['run-a', 2],
         ['run-b', 2],
       ]);
@@ -1682,40 +1682,41 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(latest.get('run-b')).toEqual(new Date(3_000));
     });
 
-    it('looks for the user’s message only after the newest turn end, so a list opens no older messages', async () => {
-      await runs('run-a', 'run-b');
-      const at = (runId: string, seq: number, kind: ItemKind, role?: string) =>
-        dao.create({
-          runId,
-          seq,
-          kind,
-          role: role ?? null,
-          payload: JSON.stringify({ text: 'x' }),
-          createdAt: new Date(seq * 1_000),
-        });
-      await at('run-a', 1, 'message', 'user');
-      await at('run-a', 2, 'message', 'assistant');
-      await at('run-a', 3, 'turn_complete');
-      await at('run-b', 1, 'turn_complete');
-      await at('run-b', 2, 'message', 'user');
-      await at('run-b', 3, 'message', 'assistant');
+    it('takes the latest time among the newest rows of each kind when the clock went back between them', async () => {
+      const wrote = async (
+        runId: string,
+        rows: readonly [kind: ItemKind, role: string | null, at: number][],
+      ): Promise<void> => {
+        await runs(runId);
+        for (const [seq, [kind, role, at]] of rows.entries()) {
+          await dao.create({
+            runId,
+            seq: seq + 1,
+            kind,
+            role,
+            payload: JSON.stringify({ text: 'x' }),
+            createdAt: new Date(at),
+          });
+        }
+      };
+      await wrote('run-back', [
+        ['message', 'user', 50_000],
+        ['turn_complete', null, 30_000],
+        ['message', 'assistant', 31_000],
+      ]);
+      await wrote('run-forth', [
+        ['message', 'user', 20_000],
+        ['turn_complete', null, 40_000],
+      ]);
+      const expected = { 'run-back': 50_000, 'run-forth': 40_000 };
 
-      const { sent, stop } = await recordSentStatements(orm);
-      const previews = await dao.runPreviews(['run-a', 'run-b']);
-      stop();
+      const list = await dao.runPreviews(Object.keys(expected));
 
-      expect(previews.get('run-a')?.bumpedAt).toEqual(new Date(3_000));
-      expect(previews.get('run-b')?.bumpedAt).toEqual(new Date(2_000));
-      const bumps = sent.find(({ sql }) => sql.includes('"bump"'))!;
-      const plan = await orm.em
-        .getConnection()
-        .execute<{ detail: string }[]>(
-          `explain query plan ${bumps.sql}`,
-          bumps.params,
-        );
-      expect(plan.map((step) => step.detail)).toContain(
-        'SEARCH items USING INDEX items_run_id_kind_seq_index (run_id=? AND kind=? AND seq>?)',
-      );
+      for (const [runId, at] of Object.entries(expected)) {
+        expect(list.get(runId)?.bumpedAt, runId).toEqual(new Date(at));
+        const one = await dao.runPreviews([runId]);
+        expect(one.get(runId)?.bumpedAt, runId).toEqual(new Date(at));
+      }
     });
 
     it('bumps a run for what the user writes, a turn ending or a question, and never for agent output', async () => {

@@ -62,7 +62,7 @@ import {
 import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
 import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
-import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { eventLoopSlicer, yieldToEventLoop } from '../utils/event-loop-slices';
 import { failedCallReadings } from '../utils/failed-call-errors';
 import {
   errorCodeOf,
@@ -75,8 +75,8 @@ import {
   type FailureRetry,
   inputKeysOf,
   RETRY_KEY_CHARS,
+  retryFinder,
   retryKeyChange,
-  retrySpanOf,
 } from '../utils/failure-retry';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
@@ -2358,15 +2358,15 @@ export class ThreadReaderService {
         });
       }
     }
-    const groups = await this.withRetries(
-      groupFailures(calls, FAILED_SPAN_TEXT_CHARS),
-      spansOf,
-    );
+    await yieldTurn();
+    const grouped = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
+    await yieldTurn();
+    const groups = await this.withRetries(grouped, spansOf);
     return { calls, groups, gone };
   }
 
   /**
-   * `groups` with each example's `retry` (`retrySpanOf`), its two inputs
+   * `groups` with each example's `retry` (`retryFinder`), its two inputs
    * read through `rowsAtSeqs`; a script's wrapper group carries none, its
    * tool's own group does, and a run whose reads the call's time ran out
    * before leaves its examples without one.
@@ -2423,11 +2423,12 @@ export class ThreadReaderService {
     const endings = (
       await this.itemDao.turnEndingsAfter(runId, Math.min(...seqs), em)
     ).filter((ending) => ending.seq <= run.snapshotSeq);
+    await yieldToEventLoop();
+    const retryOf = retryFinder(run.spans, endings);
+    const spanAt = new Map(run.spans.map((span) => [span.seq, span]));
     const pairs = seqs.flatMap((seq) => {
-      const failed = run.spans.find((span) => span.seq === seq);
-      return failed === undefined
-        ? []
-        : [{ failed, retry: retrySpanOf(failed, run.spans, endings) }];
+      const failed = spanAt.get(seq);
+      return failed === undefined ? [] : [{ failed, retry: retryOf(failed) }];
     });
     const inputs = new Map(
       (

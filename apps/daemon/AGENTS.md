@@ -18,7 +18,8 @@ The NestJS loopback daemon the Electron UI spawns and supervises: CLI agent exec
 
 - better-sqlite3 is synchronous: every statement, and a chain of them, holds the event loop.
   - A request path never reads a whole run's payloads: it reads a kind through its index (`KIND_ROWS_ORDER`), a promoted column, or `RunKindRowsCache`. Ordered by `seq` alone SQLite walks every row of the run.
-  - A read repeated for each call or conversation of a page is one statement, never one per call. A chain of reads, a large fold and a long map yield (`utils/event-loop-slices.ts`). One no batching can cut: `daemon-module-structure.md` → _Queries_.
+  - A read repeated for each call or conversation of a page is one statement, never one per call. A chain of reads, a large fold and a long map yield (`utils/event-loop-slices.ts`), never through a bare `setImmediate`: a request needs several turns, so one turn between slices keeps it waiting through several of them. One no batching can cut: `daemon-module-structure.md` → _Queries_.
+  - A whole-run read walks `ItemDao.seqWindows`. A fold that searches a run's rows per turn or per call is quadratic on a long thread: group or index the rows once (`utils/lane-rows.ts`, `failure-retry.ts`).
   - A run row carries its team copies, hundreds of KB each: read only the fields needed, or `RunDao.rowsInOrder`.
 - `BoundSqliteConnection` binds values instead of pasting them into SQL, and `GeniroEntityManager` clears its unit of work when a flush fails. Never swap back to the stock driver or manager. `insertMany` is for specs, in chunks.
 - WAL is on: copying `geniro.db` needs `geniro.db-wal` too.

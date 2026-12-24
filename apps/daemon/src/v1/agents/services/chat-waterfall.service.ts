@@ -37,7 +37,16 @@ import {
   workedByAgent,
   workedNetOfCards,
 } from '../utils/card-holds';
+import { yieldToEventLoop } from '../utils/event-loop-slices';
+import { firstIndexWhere } from '../utils/first-index-where';
 import { asBoolean, asNumber, asRecord, asString } from '../utils/json-util';
+import {
+  firstRowWithin,
+  type Lane,
+  laneOf,
+  type LaneRow,
+  lastRowBefore,
+} from '../utils/lane-rows';
 import { splitOf } from '../utils/model-costs';
 import { delegateIdOf } from '../utils/open-delegates';
 import {
@@ -246,6 +255,7 @@ export class ChatWaterfallService {
           ? Promise.resolve([])
           : this.itemDao.poolHandOffRows(runId, em, maxSeq),
       ]);
+    await yieldToEventLoop();
     const delegated = new Set(delegateSeqs);
 
     if (spine.length === 0) {
@@ -513,7 +523,7 @@ function parsed(payload: string): Record<string, unknown> | null {
  */
 function foldTurns(
   rows: readonly PayloadRow[],
-  laneRows: ReadonlyMap<string | null, readonly LaneRow[]>,
+  laneRows: ReadonlyMap<string | null, Lane>,
   pooled: PoolMembers,
 ): { turns: RunWaterfallTurn[]; ends: Map<string, number[]> } {
   const out: RunWaterfallTurn[] = [];
@@ -1002,9 +1012,10 @@ function withToolCounts(
     const startMs = Date.parse(turn.startedAt);
     // Both ends inclusive: a tool call landing on the very instant a turn
     // opened or closed belongs to it.
+    const endMs = startMs + turn.durationMs;
     return (
-      countBefore(times, (at) => at <= startMs + turn.durationMs) -
-      countBefore(times, (at) => at < startMs)
+      firstIndexWhere(times.length, (index) => times[index]! > endMs) -
+      firstIndexWhere(times.length, (index) => times[index]! >= startMs)
     );
   };
   return turns.map((turn) => ({
@@ -1014,31 +1025,13 @@ function withToolCounts(
   }));
 }
 
-/** How many leading entries of sorted `times` satisfy `before` (a prefix test). */
-function countBefore(
-  times: readonly number[],
-  before: (at: number) => boolean,
-): number {
-  let low = 0;
-  let high = times.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (before(times[mid]!)) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
-}
-
 /**
  * When each lane wrote something, in order — the evidence a derived span reads.
  *
  * Built off the SPINE, which carries no payload, so this costs nothing beyond
  * the walk the fold already makes.
  */
-function laneRows(spine: readonly SpineRow[]): Map<string | null, LaneRow[]> {
+function laneRows(spine: readonly SpineRow[]): Map<string | null, Lane> {
   const byLane = new Map<string | null, LaneRow[]>();
   for (const row of spine) {
     const entry = {
@@ -1053,11 +1046,10 @@ function laneRows(spine: readonly SpineRow[]): Map<string | null, LaneRow[]> {
       own.push(entry);
     }
   }
-  return byLane;
+  return new Map(
+    [...byLane].map(([memberId, rows]) => [memberId, laneOf(rows)]),
+  );
 }
-
-/** One row a lane wrote: when, its seq, and the call it is drawn in. */
-type LaneRow = { at: number; seq: number; inCall: string | null };
 
 /**
  * Where a reader is taken for a turn: the first row its lane wrote inside the
@@ -1072,19 +1064,16 @@ type LaneRow = { at: number; seq: number; inCall: string | null };
  * still counts — it is the member's, and the closing row is no closer.
  */
 function firstSeqWithin(
-  rows: readonly LaneRow[] | undefined,
+  lane: Lane | undefined,
   startMs: number,
   endMs: number,
   closingSeq: number,
   callId: string | null,
 ): number {
-  const conversation = callId ?? '';
-  const first = rows?.find(
-    (row) =>
-      row.at >= startMs &&
-      row.at <= endMs &&
-      (row.inCall === null || row.inCall === conversation),
-  );
+  const first =
+    lane === undefined
+      ? null
+      : firstRowWithin(lane, startMs, endMs, callId ?? '');
   return first?.seq ?? closingSeq;
 }
 
@@ -1101,25 +1090,19 @@ function firstSeqWithin(
  * stretch, so nothing is invented.
  */
 function derivedSpan(
-  laneRows: ReadonlyMap<string | null, readonly LaneRow[]>,
+  laneRows: ReadonlyMap<string | null, Lane>,
   row: PayloadRow,
 ): number | null {
-  const rows = laneRows.get(row.memberId);
-  if (rows === undefined) {
+  const lane = laneRows.get(row.memberId);
+  if (lane === undefined) {
     return null;
   }
   const endedMs = row.createdAt.getTime();
-  let previous: number | null = null;
-  for (const { at } of rows) {
-    if (at >= endedMs) {
-      break;
-    }
-    previous = at;
-  }
+  const previous = lastRowBefore(lane, endedMs);
   if (previous === null) {
     return null;
   }
-  const span = endedMs - previous;
+  const span = endedMs - previous.at;
   return span > 0 && span <= MAX_SPAN_MS ? span : null;
 }
 

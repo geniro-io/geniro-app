@@ -5,6 +5,7 @@ import {
   type ScriptTurnGroup,
   type ScriptTurnGroupWire,
 } from '../../agents/chat.types';
+import { firstIndexWhere } from '../../agents/utils/first-index-where';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import type { ScriptOrigin } from '../stats.types';
 
@@ -94,18 +95,7 @@ function firstAbove<T>(
   seq: number,
   seqOf: (row: T) => number,
 ): number {
-  let low = 0;
-  let high = list.length;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    const item = list[mid];
-    if (item !== undefined && seqOf(item) <= seq) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
+  return firstIndexWhere(list.length, (index) => seqOf(list[index]!) > seq);
 }
 
 function isScriptItself(call: TurnCallRow): boolean {

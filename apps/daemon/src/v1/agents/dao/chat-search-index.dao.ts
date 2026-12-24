@@ -37,6 +37,9 @@ export interface ChatEmbeddableRow {
   text: string;
 }
 
+/** The database with `runs` under the name a search reads it by. */
+type ReachDatabase = ChatTextDatabase & { r: ChatTextDatabase['runs'] };
+
 const HIT_COLUMNS = [
   'i.id',
   'i.run_id',
@@ -106,11 +109,27 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
       .execute();
   }
 
-  /** The runs a search with `options` may return messages of. */
+  /**
+   * The runs a search with `options` may return messages of. Asked run by run,
+   * each up to its first indexed row: from the index's side every message of
+   * the history was read, a second of the event loop on a million of them.
+   */
   async reachableRunIds(options: ChatSearchReach): Promise<string[]> {
-    const rows = await this.reachable(options)
+    const rows = await this.database()
+      .selectFrom('runs as r')
       .select('r.id')
-      .distinct()
+      .where((eb) => this.runInReach(eb, options))
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('items as i')
+            .innerJoin('chat_text', 'chat_text.rowid', 'i.rowid')
+            .select('i.id')
+            .whereRef('i.run_id', '=', 'r.id')
+            .where('i.kind', 'in', [...CHAT_TEXT_KINDS])
+            .where('i.deleted_at', 'is', null),
+        ),
+      )
       .execute();
     return rows.map((row) => row.id);
   }
@@ -166,32 +185,31 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
 
   /** Every indexed text row a search with `options` may return. */
   private reachable(options: ChatSearchReach) {
-    let query = this.database()
+    return this.database()
       .selectFrom('chat_text')
       .innerJoin('items as i', 'i.rowid', 'chat_text.rowid')
       .innerJoin('runs as r', 'r.id', 'i.run_id')
       .where('i.deleted_at', 'is', null)
-      .where('r.deleted_at', 'is', null)
-      // A hidden lessons reflection is listed nowhere a hit could open it.
-      .where((eb) => notLessonsReflection(eb, eb.ref('r.analysis_purpose')));
-    if (!options.includeArchived) {
-      query = query.where('r.archived_at', 'is', null);
-    }
-    if (options.runId) {
-      query = query.where('i.run_id', '=', options.runId);
-    }
-    if (options.cwd) {
-      query = query.where('r.cwd', '=', options.cwd);
-    }
+      .where((eb) => this.runInReach(eb, options));
+  }
+
+  /** Whether run `r` is one a search with `options` may return messages of. */
+  private runInReach(
+    eb: ExpressionBuilder<ReachDatabase, 'r'>,
+    options: ChatSearchReach,
+  ) {
     const window = activityWindowOf(options);
-    if (window !== undefined) {
-      query = query.where(
-        'r.id',
-        'in',
-        runIdsActiveIn(this.database(), window),
-      );
-    }
-    return query;
+    return eb.and([
+      eb('r.deleted_at', 'is', null),
+      // A hidden lessons reflection is listed nowhere a hit could open it.
+      notLessonsReflection(eb, eb.ref('r.analysis_purpose')),
+      ...(options.includeArchived ? [] : [eb('r.archived_at', 'is', null)]),
+      ...(options.runId ? [eb('r.id', '=', options.runId)] : []),
+      ...(options.cwd ? [eb('r.cwd', '=', options.cwd)] : []),
+      ...(window === undefined
+        ? []
+        : [eb('r.id', 'in', runIdsActiveIn(this.database(), window))]),
+    ]);
   }
 
   /** User and assistant messages, archived chats included: what search by meaning embeds. */

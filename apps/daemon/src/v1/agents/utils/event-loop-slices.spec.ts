@@ -35,6 +35,26 @@ describe('eventLoopSlicer', () => {
   });
 });
 
+describe('a yield', () => {
+  it('lasts long enough for a request that takes several turns to be answered', async () => {
+    let clock = 0;
+    const slice = eventLoopSlicer(50, () => clock);
+    clock = 50;
+    let answered = false;
+    setImmediate(() => {
+      setImmediate(() => {
+        setImmediate(() => {
+          answered = true;
+        });
+      });
+    });
+
+    await slice();
+
+    expect(answered).toBe(true);
+  });
+});
+
 describe('mapInSlices', () => {
   it('maps every item in order, giving the loop turns while it does', async () => {
     let mapped: number[] = [];

@@ -14,7 +14,7 @@ import type {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
-import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { eventLoopSlicer, yieldToEventLoop } from '../utils/event-loop-slices';
 import { asRecord, asString } from '../utils/json-util';
 import {
   mergePullRequests,
@@ -461,9 +461,7 @@ export class PullRequestCaptureService implements OnModuleInit {
     const rows: Awaited<ReturnType<ItemDao['pullRequestCandidates']>> = [];
     for (let from = scanned; from < maxSeq; from += CANDIDATE_WINDOW_SEQS) {
       if (from > scanned) {
-        await new Promise((resolve) => {
-          setImmediate(resolve);
-        });
+        await yieldToEventLoop();
       }
       rows.push(
         ...(await this.itemDao.pullRequestCandidates(
@@ -634,9 +632,7 @@ export class PullRequestCaptureService implements OnModuleInit {
         from += CANDIDATE_WINDOW_SEQS
       ) {
         if (from > readThrough) {
-          await new Promise((resolve) => {
-            setImmediate(resolve);
-          });
+          await yieldToEventLoop();
         }
         found = (
           await this.itemDao.pullRequestNamingCandidates(

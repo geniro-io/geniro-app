@@ -16,6 +16,7 @@ import type {
   ToolSpan,
   ToolTotal,
 } from '../chat.types';
+import { firstIndexWhere } from './first-index-where';
 
 type Interval = readonly [number, number];
 
@@ -47,16 +48,18 @@ function subtract(
 ): Interval[] {
   const holes = merge(cut);
   const out: Interval[] = [];
+  let passed = 0;
   for (const [start, end] of merge(base)) {
     let cursor = start;
-    for (const [holeStart, holeEnd] of holes) {
-      if (holeEnd <= cursor || holeStart >= end) {
-        continue;
-      }
+    while (passed < holes.length && holes[passed]![1] <= start) {
+      passed += 1;
+    }
+    for (let at = passed; at < holes.length && holes[at]![0] < end; at += 1) {
+      const [holeStart, holeEnd] = holes[at]!;
       if (holeStart > cursor) {
         out.push([cursor, holeStart]);
       }
-      cursor = Math.max(cursor, holeEnd);
+      cursor = holeEnd;
     }
     if (cursor < end) {
       out.push([cursor, end]);
@@ -206,29 +209,42 @@ function criticalPath(
       unattended(cursor, end);
     }
   };
-  let remaining = work.filter(({ interval }) => interval[1] > interval[0]);
+  const byStart = work
+    .filter(({ interval }) => interval[1] > interval[0])
+    .sort((a, b) => a.interval[0] - b.interval[0]);
+  // Of the work begun by each point, the one that ends last; of several that
+  // end together, the one begun first.
+  const lastEnding: typeof byStart = [];
+  for (const candidate of byStart) {
+    const held = lastEnding.at(-1);
+    lastEnding.push(
+      held === undefined || candidate.interval[1] > held.interval[1]
+        ? candidate
+        : held,
+    );
+  }
   let cursor = to;
   while (cursor > from) {
-    let best: { memberId: string | null; interval: Interval } | null = null;
-    let bestEnd = Number.NEGATIVE_INFINITY;
-    for (const candidate of remaining) {
-      const [start, end] = candidate.interval;
-      if (start >= cursor) {
-        continue;
-      }
-      const reach = Math.min(end, cursor);
-      if (
-        reach > bestEnd ||
-        (reach === bestEnd && best !== null && start < best.interval[0])
-      ) {
-        best = candidate;
-        bestEnd = reach;
-      }
-    }
-    if (best === null) {
+    const now = cursor;
+    const begun = firstIndexWhere(
+      byStart.length,
+      (index) => byStart[index]!.interval[0] >= now,
+    );
+    if (begun === 0) {
       gap(from, cursor);
       break;
     }
+    const best =
+      lastEnding[
+        Math.min(
+          begun - 1,
+          firstIndexWhere(
+            begun,
+            (index) => lastEnding[index]!.interval[1] >= now,
+          ),
+        )
+      ]!;
+    const bestEnd = Math.min(best.interval[1], cursor);
     gap(bestEnd, cursor);
     out.push({
       kind: 'work',
@@ -237,7 +253,6 @@ function criticalPath(
       durationMs: bestEnd - best.interval[0],
     });
     cursor = best.interval[0];
-    remaining = remaining.filter(({ interval }) => interval[0] < cursor);
   }
   return out.reverse();
 }

@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import type { RunWaterfallFold, ThreadTimeline } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { budgetedReads } from '../utils/before-deadline';
+import { yieldToEventLoop } from '../utils/event-loop-slices';
 import { foldThreadTimeline, pairToolCalls } from '../utils/thread-timeline';
 import { ChatWaterfallService } from './chat-waterfall.service';
 import { ItemCallIndexService } from './item-call-index.service';
@@ -75,6 +76,7 @@ export class ThreadTimelineService {
       },
       pairToolCalls(rows, to, folded.working),
     );
+    await yieldToEventLoop();
     const reading = { fold: folded, timeline };
     this.cache.set(key, reading);
     if (this.cache.size > CACHE_SIZE) {

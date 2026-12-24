@@ -1,4 +1,5 @@
 import type { ToolSpan } from '../chat.types';
+import { firstIndexWhere } from './first-index-where';
 
 /** At most this many key names in a retry's `dropped` or `added`. */
 export const RETRY_KEYS_LISTED = 20;
@@ -21,42 +22,64 @@ export interface TurnEnding {
   inCall: string | null;
 }
 
+/** Rows of one run by the key they are looked up under, each list in seq order. */
+function bySeqPerKey<Row extends { seq: number }>(
+  rows: readonly Row[],
+  keyOf: (row: Row) => string,
+): Map<string, Row[]> {
+  const grouped = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const list = grouped.get(key);
+    if (list === undefined) {
+      grouped.set(key, [row]);
+    } else {
+      list.push(row);
+    }
+  }
+  for (const list of grouped.values()) {
+    list.sort((a, b) => a.seq - b.seq);
+  }
+  return grouped;
+}
+
+function firstAfter<Row extends { seq: number }>(
+  rows: readonly Row[] | undefined,
+  seq: number,
+): Row | null {
+  return (
+    rows?.[firstIndexWhere(rows.length, (index) => rows[index]!.seq > seq)] ??
+    null
+  );
+}
+
 /**
- * The member's next call of `failed`'s tool in the same conversation (in a
- * team run, the same call; a CLI sub-agent's calls apart from its member's),
- * before that conversation's turn ended; null when there is none. `spans` and
- * `endings` are one run's, read up to its snapshot.
+ * Finds the member's next call of a failed call's tool in the same conversation
+ * (in a team run, the same call; a CLI sub-agent's calls apart from its
+ * member's), before that conversation's turn ended; null when there is none.
+ * `spans` and `endings` are one run's, read up to its snapshot, and grouped
+ * once: a long run fails hundreds of calls among tens of thousands.
  */
-export function retrySpanOf(
-  failed: ToolSpan,
+export function retryFinder(
   spans: readonly ToolSpan[],
   endings: readonly TurnEnding[],
-): ToolSpan | null {
-  const sameConversation = (row: {
-    memberId: string | null;
-    inCall: string | null;
-  }): boolean =>
-    row.memberId === failed.memberId &&
-    (row.inCall ?? '') === (failed.inCall ?? '');
-  const end = endings
-    .filter((ending) => ending.seq > failed.seq && sameConversation(ending))
-    .reduce<number | null>(
-      (first, ending) =>
-        first === null ? ending.seq : Math.min(first, ending.seq),
-      null,
-    );
-  return (
-    spans
-      .filter(
-        (span) =>
-          span.seq > failed.seq &&
-          (end === null || span.seq < end) &&
-          span.name === failed.name &&
-          span.delegate === failed.delegate &&
-          sameConversation(span),
-      )
-      .sort((a, b) => a.seq - b.seq)[0] ?? null
-  );
+): (failed: ToolSpan) => ToolSpan | null {
+  const conversationOf = (row: Pick<TurnEnding, 'memberId' | 'inCall'>) =>
+    JSON.stringify([row.memberId, row.inCall ?? '']);
+  const callsOf = (span: ToolSpan) =>
+    JSON.stringify([
+      span.memberId,
+      span.inCall ?? '',
+      span.name,
+      span.delegate,
+    ]);
+  const calls = bySeqPerKey(spans, callsOf);
+  const ends = bySeqPerKey(endings, conversationOf);
+  return (failed) => {
+    const end = firstAfter(ends.get(conversationOf(failed)), failed.seq);
+    const next = firstAfter(calls.get(callsOf(failed)), failed.seq);
+    return next !== null && (end === null || next.seq < end.seq) ? next : null;
+  };
 }
 
 /** The top-level keys of a `tool_call` row's input, never its values; none when the input is not an object. */

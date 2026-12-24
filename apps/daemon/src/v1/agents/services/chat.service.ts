@@ -4732,6 +4732,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     return items.map(itemToWire);
   }
 
+  /** The whole history {@link getHistory} answers, a page at a time. */
+  async *historyPages(runId: string): AsyncGenerator<ItemWire[]> {
+    for await (const page of this.itemDao.pagesByRun(
+      runId,
+      -1,
+      this.em.fork(),
+    )) {
+      yield page.map(itemToWire);
+    }
+  }
+
   async cancel(runId: string): Promise<{ cancelled: boolean }> {
     const em = this.em.fork();
     // Kind-guarded like sendMessage: this cancel and the team executor's

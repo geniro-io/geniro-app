@@ -10,6 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { json } from 'node:stream/consumers';
 
 import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -17,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
 import {
   ACTION_LABEL_MAX,
+  type ChatExportWire,
   MAX_FILE_VIEW_BYTES,
 } from '../../v1/agents/chat.types';
 import { CallContextDao } from '../../v1/agents/dao/call-context.dao';
@@ -404,7 +406,7 @@ describe('StandScenariosSeeder', () => {
       em,
       new RunDao(em),
       new NodeStateDao(em),
-      { getHistory: async () => [] } as unknown as ChatService,
+      { historyPages: async function* () {} } as unknown as ChatService,
       chatMetricsOf(em),
       new WallTurnDao(em),
       waterfallServiceOf(em),
@@ -3690,7 +3692,9 @@ describe('StandScenariosSeeder', () => {
     });
 
     it('the export of the team run serves the builder 3 turns and $4.20, and call-3 $0.70', async () => {
-      const exported = await chatExportOf(db.em.fork()).export(TEAM);
+      const exported = (await json(
+        await chatExportOf(db.em.fork()).export(TEAM),
+      )) as ChatExportWire;
       const builder = exported.nodes.find(
         (node) => node.memberId === 'builder',
       );

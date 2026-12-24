@@ -242,9 +242,10 @@ describe('ChatSearchIndexDao embeddings reads', () => {
     await dao.embeddableCountBetween(0, 50_000);
     await dao.meaningHitsAmong({ includeArchived: true }, ['user-a', 'user-b']);
     await dao.reachableRunIds({ includeArchived: true, runId: RUN_A });
+    await dao.reachableRunIds({ includeArchived: false });
     stop();
 
-    expect(sent).toHaveLength(5);
+    expect(sent).toHaveLength(6);
     for (const { sql, params } of sent) {
       const plan = await orm.em
         .getConnection()

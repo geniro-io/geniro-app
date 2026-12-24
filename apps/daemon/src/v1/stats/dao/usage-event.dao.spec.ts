@@ -613,4 +613,61 @@ describe('UsageEventDao (in-memory sqlite)', () => {
       durationMs: null,
     });
   });
+
+  describe('a period of more rows than one read holds', () => {
+    const from = new Date('2026-08-01T00:00:00.000Z');
+    const to = new Date('2026-09-01T00:00:00.000Z');
+    const minute = (at: number) => new Date(from.getTime() + at * 60_000);
+
+    /** One row a minute, but for 40 that share the minute the first read ends in. */
+    async function busyPeriod(): Promise<void> {
+      const em = orm.em.fork();
+      await em.insertMany(
+        UsageEvent,
+        Array.from({ length: 4_100 }, (_, seq) =>
+          em.create(UsageEvent, {
+            runId: 'run-a',
+            seq,
+            occurredAt: minute(seq >= 1_980 && seq < 2_020 ? 1_980 : seq),
+            agentKind: 'claude',
+            costUsd: 0.01,
+            createdAt: from,
+            updatedAt: from,
+          }),
+        ),
+      );
+    }
+
+    it('answers every row once, oldest first', async () => {
+      await busyPeriod();
+
+      const events = await dao.inRange(from, to);
+
+      expect(events).toHaveLength(4_100);
+      expect(new Set(events.map((event) => event.seq)).size).toBe(4_100);
+      const times = events.map((event) => event.occurredAt.getTime());
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+      expect(await dao.inRange(minute(4_099), to)).toHaveLength(1);
+      expect(await dao.inRange(from, minute(1_980))).toHaveLength(1_980);
+    });
+
+    it('counts once a polled row dated again while the period is read', async () => {
+      await busyPeriod();
+      const poll = orm.em.fork();
+      vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(60);
+      setImmediate(() => {
+        void poll.nativeUpdate(
+          UsageEvent,
+          { runId: 'run-a', seq: 0 },
+          { occurredAt: minute(9_000) },
+        );
+      });
+
+      const events = await dao.inRange(from, to);
+      vi.restoreAllMocks();
+
+      expect(events.filter((event) => event.seq === 0)).toHaveLength(1);
+      expect(events).toHaveLength(4_100);
+    });
+  });
 });

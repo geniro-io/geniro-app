@@ -11,13 +11,16 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import type { FastifyReply } from 'fastify';
 import { ZodResponse } from 'nestjs-zod';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
@@ -27,7 +30,6 @@ import type {
   ArtifactAnswersWire,
   AttachmentDataWire,
   CallMessagesWire,
-  ChatExportWire,
   ChatHistoryWire,
   ChatMetricsWire,
   ChatSearchResult,
@@ -673,9 +675,13 @@ export class ChatController {
    */
   @Get(':runId/export')
   @ApiOperation({ operationId: 'exportChat' })
-  @ZodResponse({ status: 200, type: ChatExportDto })
-  exportChat(@Param('runId') runId: string): Promise<ChatExportWire> {
-    return this.chatExport.export(runId);
+  @ApiOkResponse({ type: ChatExportDto.Output })
+  async exportChat(
+    @Param('runId') runId: string,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    const document = await this.chatExport.export(runId);
+    void reply.type('application/json; charset=utf-8').send(document);
   }
 
   /**

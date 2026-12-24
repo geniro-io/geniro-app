@@ -1,5 +1,3 @@
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -21,7 +19,7 @@ import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
-import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { eventLoopSlicer, yieldToEventLoop } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
 import { readNodeSessions } from '../utils/node-sessions';
 import { effectiveAccountDir } from '../utils/plan-limits-ledger';

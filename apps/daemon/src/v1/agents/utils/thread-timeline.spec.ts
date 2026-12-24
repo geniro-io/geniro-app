@@ -30,6 +30,61 @@ function tool(
   };
 }
 
+/** The chain a walk over every stretch at each step finds: whichever ended last before the cursor. */
+function lastFinishers(
+  work: readonly (readonly [number, number])[],
+  to: number,
+): [number, number][] {
+  const chain: [number, number][] = [];
+  let cursor = to;
+  for (;;) {
+    const now = cursor;
+    const [best] = work
+      .filter(([start]) => start < now)
+      .sort((a, b) => Math.min(b[1], now) - Math.min(a[1], now) || a[0] - b[0]);
+    if (best === undefined) {
+      return chain.reverse();
+    }
+    chain.push([best[0], Math.min(best[1], now) - best[0]]);
+    cursor = best[0];
+  }
+}
+
+describe('foldThreadTimeline over overlapping members', () => {
+  it('follows the same critical path a walk over every stretch does', () => {
+    const work = Array.from({ length: 240 }, (_, at) => {
+      const start = (at * 7919) % 2_000;
+      return [start, start + 1 + ((at * 104_729) % 90)] as const;
+    });
+
+    const { criticalPath } = foldThreadTimeline(
+      {
+        from: s(0),
+        to: s(2_200),
+        turns: work.map(([start, end], at) => ({
+          memberId: `member-${at}`,
+          startedAt: iso(start),
+          durationMs: (end - start) * 1000,
+          timingSource: 'cli' as const,
+          outcome: 'completed' as const,
+        })),
+        calls: [],
+        waits: [],
+      },
+      [],
+    );
+
+    expect(
+      criticalPath
+        .filter((segment) => segment.kind === 'work')
+        .map((segment) => [
+          (segment.startMs - T0) / 1000,
+          segment.durationMs / 1000,
+        ]),
+    ).toEqual(lastFinishers(work, 2_200));
+  });
+});
+
 describe('pairToolCalls', () => {
   it('times each call to the result carrying its id, whatever order they finish in', () => {
     const spans = pairToolCalls(

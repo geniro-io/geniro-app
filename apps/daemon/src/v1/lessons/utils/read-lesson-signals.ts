@@ -2,12 +2,12 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 
 import type { GoalDao } from '../../agents/dao/goal.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import type { LessonSignal } from '../lessons.types';
 import {
-  foldLessonSignals,
   LESSON_SIGNAL_ITEM_KINDS,
+  LessonSignalFold,
   type LessonSignalGoal,
-  type LessonSignalItem,
   UNMET_GOAL_STATUSES,
 } from './lesson-signals.fold';
 
@@ -27,7 +27,8 @@ export async function readLessonSignals(
   maxSeq: number,
   em: EntityManager,
 ): Promise<LessonSignal[]> {
-  const items: LessonSignalItem[] = [];
+  const slice = eventLoopSlicer();
+  const fold = new LessonSignalFold(afterSeq >= 0);
   let cursor = afterSeq;
   for (;;) {
     const page = await sources.itemDao.analysisPage(
@@ -40,16 +41,16 @@ export async function readLessonSignals(
       },
       em,
     );
-    items.push(...page);
+    fold.add(page);
     if (page.length < SIGNAL_PAGE_SIZE) {
       break;
     }
     cursor = page[page.length - 1]!.seq;
+    await slice();
   }
-  return foldLessonSignals(items, {
-    afterFinishedTurn: afterSeq >= 0,
-    unmetGoals: await placeUnmetGoals(sources, runId, afterSeq, maxSeq, em),
-  });
+  return fold.finish(
+    await placeUnmetGoals(sources, runId, afterSeq, maxSeq, em),
+  );
 }
 
 /**

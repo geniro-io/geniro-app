@@ -1,3 +1,4 @@
+import type { FilterValue } from '@mikro-orm/core';
 import {
   EntityManager,
   UniqueConstraintViolationException,
@@ -19,6 +20,9 @@ const PROMPT_CACHE_WARMUP_INSERT_ATTEMPTS = 5;
 
 /** Runs per {@link UsageEventDao.rowsByRuns} statement: a long team run holds hundreds of rows. */
 const RUNS_PER_READ = 25;
+
+/** Rows per {@link UsageEventDao.inRange} statement. */
+const RANGE_PAGE_ROWS = 2_000;
 
 /** One ledger row as {@link UsageEventDao.rowsByRuns} reads it: all but its own identity and its team's name. */
 export type UsageRunRow = Omit<
@@ -396,10 +400,39 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     to: Date,
     txEm?: EntityManager,
   ): Promise<UsageEvent[]> {
-    return this.getRepo(txEm).find(
-      { occurredAt: { $gte: from, $lt: to } },
-      { orderBy: { occurredAt: 'asc' }, disableIdentityMap: true },
-    );
+    const read = (occurredAt: FilterValue<Date>, limit?: number) =>
+      this.getRepo(txEm).find(
+        { occurredAt },
+        {
+          orderBy: { occurredAt: 'asc' },
+          disableIdentityMap: true,
+          ...(limit === undefined ? {} : { limit }),
+        },
+      );
+    const slice = eventLoopSlicer();
+    // By id: a polled row is dated again at each poll, so one written while the
+    // pages are read could come back under its new time.
+    const events = new Map<string, UsageEvent>();
+    const keep = (rows: readonly UsageEvent[]): void => {
+      for (const row of rows) {
+        if (!events.has(row.id)) {
+          events.set(row.id, row);
+        }
+      }
+    };
+    for (let after = from; ;) {
+      const page = await read({ $gte: after, $lt: to }, RANGE_PAGE_ROWS);
+      const last = page.at(-1)?.occurredAt;
+      if (last === undefined || page.length < RANGE_PAGE_ROWS) {
+        keep(page);
+        return [...events.values()];
+      }
+      // The page may end between rows of one instant, so that instant is read whole.
+      keep(page.filter((event) => event.occurredAt < last));
+      keep(await read({ $eq: last }));
+      after = new Date(last.getTime() + 1);
+      await slice();
+    }
   }
 
   /**

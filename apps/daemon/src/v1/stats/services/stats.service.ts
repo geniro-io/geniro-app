@@ -8,6 +8,7 @@ import type { ChatTotalsWire, ModelPriceWire } from '../../agents/chat.types';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { toModelPriceWire } from '../../agents/utils/model-prices';
 import { isWithinDirectory } from '../../agents/utils/path-within';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
@@ -140,7 +141,9 @@ export class StatsService {
     /** Each run's spend with no turn — polled rows and warm-ups — folded once the turns are. */
     const withoutTurn: UsageEvent[] = [];
 
+    const slice = eventLoopSlicer();
     for (const event of events) {
+      await slice();
       if (isSpendWithoutTurn(event)) {
         withoutTurn.push(event);
         continue;

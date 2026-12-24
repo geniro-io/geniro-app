@@ -1,6 +1,9 @@
+import { Readable } from 'node:stream';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
+import type { z } from 'zod';
 
 import { DAEMON_VERSION } from '../../../utils/daemon-version';
 import type { NodeState } from '../../runs/entity/node-state.entity';
@@ -10,7 +13,7 @@ import {
   type ChatExportCallWire,
   type ChatExportNodeWire,
   type ChatExportRunWire,
-  type ChatExportWire,
+  ChatExportWireSchema,
   type RunWaterfallLane,
 } from '../chat.types';
 import { NodeStateDao } from '../dao/node-state.dao';
@@ -26,6 +29,9 @@ import { ChatMetricsService } from './chat-metrics.service';
 import { ChatWaterfallService } from './chat-waterfall.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 
+const ExportHeadSchema = ChatExportWireSchema.omit({ items: true });
+const ExportItemSchema = ChatExportWireSchema.shape.items.element;
+
 /**
  * One conversation, assembled into a file the user can keep.
  *
@@ -36,7 +42,7 @@ import { RunKindRowsCache } from './run-kind-rows.cache';
  * under — and the one place all of it is reachable at once is here.
  *
  * It COMPOSES and reads nothing itself, which is the rule the module's other
- * services follow: the transcript comes from {@link ChatService.getHistory} and
+ * services follow: the transcript comes from {@link ChatService.historyPages} and
  * the spend from {@link ChatMetricsService.readTotals} and each member's and
  * call's from the waterfall and the conversation fold, so an exported item is
  * byte-for-byte the item the history route serves and an exported total is the
@@ -61,17 +67,39 @@ export class ChatExportService {
     private readonly kindRows: RunKindRowsCache,
   ) {}
 
-  async export(runId: string): Promise<ChatExportWire> {
+  /**
+   * The document as its JSON text (`ChatExportWireSchema`), written page by page:
+   * a long thread's is hundreds of megabytes, which built whole held the event
+   * loop for seconds. A read that fails part-way breaks the stream off.
+   */
+  async export(runId: string): Promise<Readable> {
+    const head = JSON.stringify(ExportHeadSchema.parse(await this.head(runId)));
+    return Readable.from(this.document(runId, head));
+  }
+
+  private async *document(runId: string, head: string): AsyncGenerator<string> {
+    yield `${head.slice(0, -1)},"items":[`;
+    let separator = '';
+    for await (const page of this.chats.historyPages(runId)) {
+      if (page.length > 0) {
+        yield separator +
+          page
+            .map((item) => JSON.stringify(ExportItemSchema.parse(item)))
+            .join(',');
+        separator = ',';
+      }
+    }
+    yield ']}';
+  }
+
+  /** Everything in the document but its transcript. */
+  private async head(runId: string): Promise<z.infer<typeof ExportHeadSchema>> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
       throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
     }
     const nodes = await this.nodeStateDao.listByRun(runId, em);
-    // No `window`, deliberately: this is the WHOLE transcript, not the page a
-    // client has scrolled through. An export missing its middle is worse than
-    // no export, because nothing about the file says a part is absent.
-    const items = await this.chats.getHistory(runId);
     const wallByNode = await this.wallTurns.nodeSums(runId, em);
     const team = run.teamId !== null;
     const lanes: readonly RunWaterfallLane[] = team
@@ -95,7 +123,6 @@ export class ChatExportService {
         ),
       ),
       calls,
-      items,
     };
   }
 

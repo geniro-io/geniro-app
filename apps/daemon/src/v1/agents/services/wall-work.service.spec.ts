@@ -303,6 +303,34 @@ describe('WallWorkService (in-memory sqlite)', () => {
       expect((await turns.chatSums(['run-1'])).get('run-1')).toBe(6_000);
     });
 
+    it('lets a waiting request run while a long chat is read as its turn settles', async () => {
+      const chat = { runId: 'run-1', memberId: null };
+      await write('message', 0, {}, { ...chat, role: 'user', seq: 1_999 });
+      await write(
+        'turn_complete',
+        7_000,
+        { usage: null },
+        { ...chat, seq: 2_002 },
+      );
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+      const read = items.chatWallClockRows.bind(items);
+      let answered = false;
+      const answeredBefore: boolean[] = [];
+      vi.spyOn(items, 'chatWallClockRows').mockImplementation((...args) => {
+        answeredBefore.push(answered);
+        return read(...args);
+      });
+      setImmediate(() => {
+        answered = true;
+      });
+
+      await ledger.catchUpChat('run-1');
+
+      expect(answeredBefore).toEqual([false, true]);
+      expect((await turns.chatSums(['run-1'])).get('run-1')).toBe(7_000);
+    });
+
     it('records nothing for a chat turn its CLI timed', async () => {
       await chatTurn(0, 9_000, { durationMs: 4_000 });
 

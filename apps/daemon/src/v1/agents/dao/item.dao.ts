@@ -1,5 +1,3 @@
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-
 import {
   EntityManager,
   type FilterQuery,
@@ -31,7 +29,11 @@ import type {
   ToolCallTime,
   WireRow,
 } from '../chat.types';
-import { eventLoopSlicer } from '../utils/event-loop-slices';
+import {
+  eventLoopSlicer,
+  mapInSlices,
+  yieldToEventLoop,
+} from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
 import { parseJsonColumn, payloadString } from '../utils/json-util';
 import { messagePreview, messageText } from '../utils/message-preview';
@@ -122,6 +124,13 @@ const PAYLOAD_ID_BATCH = 1000;
  * statement holds, one per run, under SQLite's 500-arm compound limit.
  */
 const ARMS_PER_READ = 400;
+
+/**
+ * How many windows one {@link ItemDao.ownFlowRows} statement reads: each opens
+ * the payloads of its rows, so far fewer than {@link ARMS_PER_READ} hold the
+ * event loop as long.
+ */
+const OWN_FLOW_WINDOWS_PER_READ = 50;
 
 /** The filter for rows on the asked side of a page. */
 function seqFilter(range: SeqRange | undefined): {
@@ -318,6 +327,9 @@ function inSeqOrder<T extends Pick<Item, 'runId' | 'seq'>>(rows: T[]): T[] {
 /** Spine rows read per statement; the event loop turns between windows. */
 const SPINE_WINDOW_ROWS = 5_000;
 
+/** How many seqs of a run one statement of a whole-run read covers. */
+const SEQS_PER_READ = 2_000;
+
 /** Segment-end seeks per stretch before the event loop is given a turn. */
 const SPINE_SEEKS_PER_TURN = 200;
 
@@ -503,12 +515,56 @@ export class ItemDao extends BaseDao<Item> {
       );
       return oldestFirst ? rows : rows.reverse();
     }
-    return this.getRepo(txEm).find(
-      { runId, ...conversation, seq: { $gt: afterSeq } },
+    const rows: Item[] = [];
+    for await (const page of this.pagesByRun(
+      runId,
+      afterSeq,
+      txEm,
+      conversation,
+    )) {
+      rows.push(...page);
+    }
+    return rows;
+  }
+
+  /** The run's rows after `afterSeq` in seq order, a page at a time. */
+  async *pagesByRun(
+    runId: string,
+    afterSeq = -1,
+    txEm?: EntityManager,
+    conversation: FilterQuery<Item> = {},
+  ): AsyncGenerator<Item[]> {
+    for await (const seqs of this.seqWindows(runId, afterSeq, txEm)) {
       // Read-only replay path: skip identity-map tracking so a long transcript
       // doesn't accumulate managed entities in the forked EM.
-      { orderBy: { seq: 'asc' }, disableIdentityMap: true },
-    );
+      yield await this.getRepo(txEm).find(
+        {
+          runId,
+          ...(conversation as object),
+          seq: { $gt: seqs.after, $lte: seqs.through },
+        },
+        { orderBy: { seq: 'asc' }, disableIdentityMap: true },
+      );
+    }
+  }
+
+  /**
+   * The seqs a run holds after `afterSeq` as this starts, in windows of
+   * {@link SEQS_PER_READ}, giving the event loop a turn between slices: what a
+   * read of a whole run goes through.
+   */
+  async *seqWindows(
+    runId: string,
+    afterSeq: number,
+    txEm?: EntityManager,
+    maxSeq?: number,
+  ): AsyncGenerator<{ after: number; through: number }> {
+    const last = maxSeq ?? (await this.maxSeq(runId, txEm));
+    const slice = eventLoopSlicer();
+    for (let after = afterSeq; after < last; after += SEQS_PER_READ) {
+      yield { after, through: Math.min(after + SEQS_PER_READ, last) };
+      await slice();
+    }
   }
 
   /**
@@ -821,7 +877,7 @@ export class ItemDao extends BaseDao<Item> {
    * two seqs where they are given, in seq order. A tool call comes by its name
    * alone, without its payload.
    *
-   * One statement per {@link ARMS_PER_READ} windows. Each window is its own arm:
+   * One statement per {@link OWN_FLOW_WINDOWS_PER_READ} windows. Each window is its own arm:
    * a `LIMIT` walk of its `(run_id, kind, seq)` index, and the payloads are
    * read by id in the same statement. The arms are not one `OR` over the run
    * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
@@ -867,12 +923,11 @@ export class ItemDao extends BaseDao<Item> {
         )
         .select('arm.id');
     };
+    const slice = eventLoopSlicer();
     const found: OwnFlowRow[] = [];
-    for (let at = 0; at < windows.length; at += ARMS_PER_READ) {
-      if (at > 0) {
-        await yieldToEventLoop();
-      }
-      const [first, ...rest] = windows.slice(at, at + ARMS_PER_READ).map(armOf);
+    for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
+      await slice();
+      const [first, ...rest] = batch.map(armOf);
       const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
       const rows = await db
         .selectFrom('items')
@@ -1062,7 +1117,7 @@ export class ItemDao extends BaseDao<Item> {
       ARMS_PER_READ /
         (1 + BUMP_TURN_END_KINDS.length + BUMP_QUESTION_KINDS.length),
     );
-    const reads = idBatches(runs, perRead).map((batch) => {
+    const readOf = (batch: readonly string[]) => {
       const [first, ...rest] = batch.flatMap(armsOf);
       return db
         .selectFrom('items')
@@ -1072,11 +1127,18 @@ export class ItemDao extends BaseDao<Item> {
           'in',
           rest.reduce((union, arm) => union.unionAll(arm), first!),
         );
-    });
+    };
+    // Compiled in slices: a long list's statements take longer to write than a slice.
     const answers =
       runs.length === 1
-        ? [await reads[0]!.execute()]
-        : await readAllOffThread(em, reads);
+        ? [await readOf(runs).execute()]
+        : await readAllOffThread(
+            em,
+            await mapInSlices(idBatches(runs, perRead), (batch) => {
+              const compiled = readOf(batch).compile();
+              return { compile: () => compiled };
+            }),
+          );
     const bumps = new Map<string, number>();
     for (const row of answers.flat()) {
       bumps.set(
@@ -1911,7 +1973,7 @@ export class ItemDao extends BaseDao<Item> {
    * install's busiest run, 14,884 rows and 9.2MB of payload — so folding the
    * histogram here in JS would undo the whole reason the waterfall's payload read
    * leaves tool rows out. `json_extract` does it inside the engine and about
-   * twenty rows come back: 237ms on that same run.
+   * twenty rows come back: 237ms on that same run, so it runs off the event loop.
    *
    * A row whose payload names no tool is dropped by the `not null` — a call
    * geniro could not read is not a tool anybody can be told about.
@@ -1931,7 +1993,8 @@ export class ItemDao extends BaseDao<Item> {
     limit: number,
     txEm?: EntityManager,
   ): Promise<ToolUsageGroup[]> {
-    const rows = await (txEm ?? this.em.fork())
+    const em = txEm ?? this.em.fork();
+    const query = em
       .getKysely<ChatTextDatabase>({ convertValues: false })
       .selectFrom((db) =>
         db
@@ -1961,9 +2024,8 @@ export class ItemDao extends BaseDao<Item> {
       .where('tool_name', 'is not', null)
       .groupBy(['member_id', 'tool_name', 'tool_kind', 'delegate'])
       .orderBy('calls', 'desc')
-      .limit(limit)
-      .execute();
-    return rows.map((row) => ({
+      .limit(limit);
+    return (await readOffThread(em, query)).map((row) => ({
       memberId: row.member_id,
       name: String(row.tool_name),
       toolKind: row.tool_kind === null ? null : String(row.tool_kind),
@@ -4093,18 +4155,27 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<number> {
     const em = txEm ?? this.em.fork();
-    const row = await em
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select((eb) =>
-        eb.fn.sum<number | null>(eb.fn('length', ['payload'])).as('chars'),
-      )
-      .where('run_id', '=', runId)
-      .where('seq', '>', afterSeq)
-      .where('seq', '<=', maxSeq)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-    return Number(row?.chars ?? 0);
+    let chars = 0;
+    for await (const { after, through } of this.seqWindows(
+      runId,
+      afterSeq,
+      em,
+      maxSeq,
+    )) {
+      const row = await em
+        .getKysely<ChatTextDatabase>({ convertValues: false })
+        .selectFrom('items')
+        .select((eb) =>
+          eb.fn.sum<number | null>(eb.fn('length', ['payload'])).as('chars'),
+        )
+        .where('run_id', '=', runId)
+        .where('seq', '>', after)
+        .where('seq', '<=', through)
+        .where('deleted_at', 'is', null)
+        .executeTakeFirst();
+      chars += Number(row?.chars ?? 0);
+    }
+    return chars;
   }
 
   /**

@@ -4761,6 +4761,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.monitors?.stopRun(runId, 'thread-stop');
     this.commandEndWakes?.forgetRun(runId);
     this.notify(this.stopListeners, runId, 'stop');
+    this.browser?.stopWaits(runId);
     const cancelled = this.registry.cancel(runId);
     if (cancelled) {
       // Remembered for the turn's own terminal event, so this Stop still reads

@@ -88,7 +88,8 @@ export type BrowserOp =
   | { kind: 'clearCookies'; tab?: string; domain?: string }
   | {
       kind: 'artifactPreview';
-      pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string>;
+      /** One address per window each theme may be drawn in, in the order they are opened. */
+      pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string[]>;
     };
 
 export type BrowserOpKind = BrowserOp['kind'];
@@ -113,6 +114,9 @@ export const UNREADABLE_CONTRAST = 3;
 
 /** The themes a preview is drawn in. TWIN: `ARTIFACT_PREVIEW_THEMES` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
 export const ARTIFACT_PREVIEW_THEMES = ['light', 'dark'] as const;
+
+/** The windows one theme may be drawn in: the first, and one more when it misses its deadline. TWIN: the same name in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+export const ARTIFACT_PREVIEW_ATTEMPTS = 2;
 
 /** One text the preview found hard to read on the ground behind it. TWIN PARSER: `apps/ui/src/main/browser/browser-agent-wire.ts`. */
 const ContrastFindingSchema = z.strictObject({

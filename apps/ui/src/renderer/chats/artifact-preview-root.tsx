@@ -47,8 +47,8 @@ function markGround(): void {
  * {@link ArtifactFrame} on the transcript's ground, in one theme, as tall as the
  * page. Once the page's height has held still it marks the document with that
  * height and the ground, which Electron main waits on before it reads the frame.
- * Until then it marks each reported height and their count, which main reads off
- * a page that never held still.
+ * Until then it marks the latest reported height and how often it changed, which
+ * main reads off a page that never held still.
  */
 export function ArtifactPreviewRoot({
   src,
@@ -73,10 +73,14 @@ export function ArtifactPreviewRoot({
         message.height > 0
       ) {
         const root = document.documentElement;
-        root.dataset.previewReported = String(Math.ceil(message.height));
-        root.dataset.previewChanges = String(
-          Number(root.dataset.previewChanges ?? 0) + 1,
-        );
+        const reported = String(Math.ceil(message.height));
+        const before = root.dataset.previewReported;
+        if (before !== undefined && before !== reported) {
+          root.dataset.previewChanges = String(
+            Number(root.dataset.previewChanges ?? 0) + 1,
+          );
+        }
+        root.dataset.previewReported = reported;
         setHeight(Math.ceil(message.height));
       }
     };

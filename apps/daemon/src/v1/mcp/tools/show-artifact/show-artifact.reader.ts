@@ -209,8 +209,13 @@ export function artifactPreviewResultText(
     return `The page could not be previewed, and would not publish either (${outcome.reason}).`;
   }
   const { page, shots } = outcome;
+  const partial = shots.some((shot) => shot.unsettled !== undefined);
   const lines = [
-    `Preview of "${page.title}" — NOT published: the user sees nothing and no version was written. It was drawn in the frame the user's chat shows a page in, with the house style and theme colours applied, once per theme; the pictures are attached.`,
+    `Preview of "${page.title}" — NOT published: the user sees nothing and no version was written. ${
+      partial
+        ? "It was opened in the frame the user's chat shows a page in, once per theme; the pictures are attached. The preview did not finish at least one of them in time, so that picture is not a checked result."
+        : "It was drawn in the frame the user's chat shows a page in, with the house style and theme colours applied, once per theme; the pictures are attached."
+    }`,
   ];
   shots.forEach((shot, index) => {
     lines.push(...shotLines(shot, saved[index] ?? null));
@@ -222,8 +227,8 @@ export function artifactPreviewResultText(
   lines.push(
     unreadable
       ? 'Fix every unreadable text before you publish: colour text inside <g-custom> from the theme tokens (var(--geniro-fg), var(--geniro-bg), var(--geniro-surface)), never a fixed light or dark colour, and preview again.'
-      : shots.some((shot) => shot.unsettled !== undefined)
-        ? "A page that did not finish drawing may be missing parts: check the pictures. If what is missing is the page's doing, fix it and preview again; otherwise publish it by calling show_artifact again without preview."
+      : partial
+        ? "A picture taken before the preview finished may be missing parts: check it. If what is missing is the page's doing, fix it and preview again; otherwise publish it by calling show_artifact again without preview."
         : 'To publish it, call show_artifact again with the same page and without preview.',
   );
   return lines.join('\n');
@@ -240,7 +245,7 @@ function shotLines(shot: PreviewShot, path: string | null): string[] {
     unsettled === undefined
       ? []
       : [
-          'The page had not finished drawing (it was still changing or loading) when this picture was taken, so it shows only what had been drawn. It waited for:',
+          'This picture was taken before the preview finished with the page, so parts of it or its theme colours may be missing. What the preview observed:',
           ...unsettled.waitedFor.map((line) => `  - ${line}`),
         ];
   if (unsettled !== undefined && !unsettled.scanned) {
@@ -249,8 +254,9 @@ function shotLines(shot: PreviewShot, path: string | null): string[] {
   const total = shot.findings.length + shot.more;
   const unscored = unscoredLines(shot.unscored);
   if (total === 0) {
+    const scope = unsettled === undefined ? '' : ' in what was drawn';
     return [
-      `${head} No text${unscored.length === 0 ? '' : ' it scored'} reads below ${UNREADABLE_CONTRAST}:1 against the ground behind it.`,
+      `${head} No text${unscored.length === 0 ? '' : ' it scored'}${scope} reads below ${UNREADABLE_CONTRAST}:1 against the ground behind it.`,
       ...unscored,
       ...waited,
     ];

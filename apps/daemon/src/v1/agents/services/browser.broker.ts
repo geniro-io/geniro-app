@@ -93,6 +93,10 @@ export class BrowserBroker extends HostSinkBroker<BrowserSink> {
     return this.has(runId, memberId);
   }
 
+  stopWaits(runId: string): void {
+    this.bridge.stopWaits(runId);
+  }
+
   /** Run one operation and resolve with how it ended. Never throws. */
   async run(
     runId: string,

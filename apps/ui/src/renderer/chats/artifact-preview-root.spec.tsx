@@ -37,7 +37,7 @@ describe('ArtifactPreviewRoot', () => {
     });
   };
 
-  it('marks each height the page reports and their count, which main reads off a page that never holds still', () => {
+  it('marks the latest height the page reports and how often it changed, a repeat not counted', () => {
     act(() => {
       root.render(
         <ArtifactPreviewRoot
@@ -48,10 +48,12 @@ describe('ArtifactPreviewRoot', () => {
     });
 
     report(412.2);
+    report(413);
+    report(640);
     report(640);
 
     expect(document.documentElement.dataset.previewReported).toBe('640');
-    expect(document.documentElement.dataset.previewChanges).toBe('2');
+    expect(document.documentElement.dataset.previewChanges).toBe('1');
     expect(document.documentElement.dataset.previewHeight).toBeUndefined();
   });
 });

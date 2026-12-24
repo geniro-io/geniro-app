@@ -32,8 +32,6 @@ export const ARTIFACT_PREVIEW_PICTURE_WIDTH = 600;
  * cover them all.
  */
 export const ARTIFACT_PREVIEW_DEADLINE_MS = 15_000;
-/** The windows one theme is tried in. TWIN: `ARTIFACT_PREVIEW_READS` in the daemon's `artifact-preview.service.ts`. */
-export const ARTIFACT_PREVIEW_ATTEMPTS = 2;
 /** The most unreadable texts one theme reports; the rest are counted. */
 export const ARTIFACT_PREVIEW_FINDINGS = 40;
 
@@ -51,8 +49,9 @@ const MARKS_SCRIPT =
 
 /**
  * What inside the page had not arrived: pictures, libraries and components drawn
- * with no size, and whether the block the daemon appends to a served page was
- * parsed, which an unclosed tag or comment of the page's swallows.
+ * with no size; whether the document was still loading; whether the block the
+ * daemon appends to a served page is among its elements; and whether the host's
+ * theme had reached it.
  */
 const DIAGNOSIS_SCRIPT = `(() => {
   const libraries = [...document.querySelectorAll('script[src], link[rel~="stylesheet"][href]')]
@@ -63,7 +62,9 @@ const DIAGNOSIS_SCRIPT = `(() => {
     .filter((node) => node.localName.startsWith('g-') && node.getClientRects().length > 0 && (node.offsetWidth === 0 || node.offsetHeight === 0))
     .map((node) => node.localName);
   const wrapped = document.querySelector('style[data-geniro="base"]') !== null;
-  return { images, libraries, components, wrapped };
+  const loading = document.readyState === 'loading';
+  const themed = document.documentElement.style.getPropertyValue('--geniro-bg') !== '';
+  return { images, libraries, components, wrapped, loading, themed };
 })()`;
 
 export class ArtifactPreviewTimeoutError extends Error {}
@@ -120,11 +121,13 @@ export function guardArtifactPreviewWindow(
  * a window that is never shown, and answer each theme's picture with the texts
  * that read below {@link UNREADABLE_CONTRAST}. A page that misses its deadline
  * is drawn once more in a new window, and one that misses again is pictured as
- * far as it got, with what it was waiting for.
+ * far as it got, with what was observed of it. Once `signal` trips, every
+ * window closes at once and no other opens.
  */
 export async function renderArtifactPreview(
   deps: ArtifactPreviewDeps,
   pages: ArtifactPreviewPages,
+  signal: AbortSignal,
 ): Promise<PreviewShot[]> {
   const origin = deps.daemonOrigin();
   if (origin === null) {
@@ -132,55 +135,73 @@ export async function renderArtifactPreview(
   }
   return Promise.all(
     ARTIFACT_PREVIEW_THEMES.map((theme) =>
-      shoot(deps, `${origin}${pages[theme]}`, theme),
+      shoot(
+        deps,
+        pages[theme].map((path) => `${origin}${path}`),
+        theme,
+        signal,
+      ),
     ),
   );
 }
 
+/** One theme's picture, drawn in a window per address until one settles. */
 async function shoot(
   deps: ArtifactPreviewDeps,
-  src: string,
+  addresses: string[],
   theme: ThemeId,
+  signal: AbortSignal,
 ): Promise<PreviewShot> {
-  for (let attempt = 1; ; attempt += 1) {
+  for (const [index, src] of addresses.entries()) {
+    signal.throwIfAborted();
     const win = deps.openWindow(theme);
-    try {
-      guardArtifactPreviewWindow(win, src, deps.daemonOrigin);
-      deps.load(win, artifactPreviewHash({ src, theme }));
-      return await settledShot(win, src, theme);
-    } catch (error) {
-      if (!(error instanceof ArtifactPreviewTimeoutError)) {
-        throw error;
-      }
-      if (attempt >= ARTIFACT_PREVIEW_ATTEMPTS) {
-        return await unsettledShot(win, src, theme);
-      }
-    } finally {
+    const close = (): void => {
       if (!win.isDestroyed()) {
         win.destroy();
       }
+    };
+    signal.addEventListener('abort', close, { once: true });
+    try {
+      guardArtifactPreviewWindow(win, src, deps.daemonOrigin);
+      deps.load(win, artifactPreviewHash({ src, theme }));
+      return await settledShot(win, src, theme, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof ArtifactPreviewTimeoutError)) {
+        throw error;
+      }
+      if (index === addresses.length - 1) {
+        const shot = await unsettledShot(win, src, theme, signal);
+        signal.throwIfAborted();
+        return shot;
+      }
+    } finally {
+      signal.removeEventListener('abort', close);
+      close();
     }
   }
+  throw new Error('the preview was given no address to draw');
 }
 
 async function settledShot(
   win: BrowserWindow,
   src: string,
   theme: ThemeId,
+  signal: AbortSignal,
 ): Promise<PreviewShot> {
-  const deadline = Date.now() + ARTIFACT_PREVIEW_DEADLINE_MS;
+  const limit = { deadline: Date.now() + ARTIFACT_PREVIEW_DEADLINE_MS, signal };
   const contents = win.webContents;
-  const drawn = await untilDrawn(contents, deadline);
+  const drawn = await untilDrawn(contents, limit);
   const shown = Math.min(drawn.height, ARTIFACT_PREVIEW_MAX_HEIGHT);
-  await resize(win, shown, deadline);
+  await resize(win, shown, limit);
   const frame = pageFrame(contents, src);
   if (frame === null) {
     throw new Error("the page's frame is not in the preview window");
   }
-  const scan = await contrastScan(frame, drawn.ground, deadline);
+  const scan = await contrastScan(frame, drawn.ground, limit);
   return {
     theme,
-    png: await capture(contents, deadline),
+    png: await capture(contents, limit),
     height: shown,
     clipped: drawn.height > ARTIFACT_PREVIEW_MAX_HEIGHT,
     findings: scan.findings,
@@ -189,13 +210,17 @@ async function settledShot(
   };
 }
 
-/** The page as it stands after its last window ran out of time, with what it was waiting for. */
+/** The page as it stands after its last window ran out of time, with what was observed of it. */
 async function unsettledShot(
   win: BrowserWindow,
   src: string,
   theme: ThemeId,
+  signal: AbortSignal,
 ): Promise<PreviewShot> {
-  const step = (): number => Date.now() + SALVAGE_STEP_MS;
+  const step = (): Limit => ({
+    deadline: Date.now() + SALVAGE_STEP_MS,
+    signal,
+  });
   const contents = win.webContents;
   const progress = await beforeDeadline(
     contents.executeJavaScript(MARKS_SCRIPT),
@@ -214,9 +239,9 @@ async function unsettledShot(
   const shown = Math.min(height, ARTIFACT_PREVIEW_MAX_HEIGHT);
   await resize(win, shown, step()).catch(() => undefined);
   const ground = progress?.ground ?? null;
-  const themed = typeof progress?.reported === 'number';
+  // A scan of a page the theme never reached would report its default colours.
   const scan =
-    frame === null || inside === null || ground === null || !themed
+    frame === null || inside?.themed !== true || ground === null
       ? null
       : await contrastScan(frame, ground, step()).catch(() => null);
   let png: string;
@@ -224,7 +249,7 @@ async function unsettledShot(
     png = await capture(contents, step());
   } catch {
     throw new ArtifactPreviewTimeoutError(
-      `The page did not finish drawing in time, and what it had drawn could not be pictured either. ${waitedFor.join(' ')}`,
+      `The page did not finish drawing in time, and no picture of it could be taken either. ${waitedFor.join(' ')}`,
     );
   }
   return {
@@ -239,24 +264,30 @@ async function unsettledShot(
   };
 }
 
+/** How long one step of a preview may take, and what gives it up. */
+interface Limit {
+  deadline: number;
+  signal: AbortSignal;
+}
+
 async function resize(
   win: BrowserWindow,
   height: number,
-  deadline: number,
+  limit: Limit,
 ): Promise<void> {
   win.setContentSize(ARTIFACT_PREVIEW_WIDTH, height);
   await beforeDeadline(
     win.webContents.executeJavaScript(
       'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
     ),
-    deadline,
+    limit,
   );
 }
 
 async function contrastScan(
   frame: WebFrameMain,
   ground: Ground,
-  deadline: number,
+  limit: Limit,
 ): Promise<ContrastScan> {
   return readScan(
     await beforeDeadline(
@@ -267,18 +298,15 @@ async function contrastScan(
           ARTIFACT_PREVIEW_FINDINGS,
         ),
       ),
-      deadline,
+      limit,
     ),
   );
 }
 
-async function capture(
-  contents: WebContents,
-  deadline: number,
-): Promise<string> {
+async function capture(contents: WebContents, limit: Limit): Promise<string> {
   const image = await beforeDeadline(
     contents.capturePage(undefined, { stayHidden: true }),
-    deadline,
+    limit,
   );
   const picture =
     image.getSize().width > ARTIFACT_PREVIEW_PICTURE_WIDTH
@@ -306,20 +334,17 @@ interface Progress {
 }
 
 /** The page's settled height and the app's ground behind it, as the preview route marks them. */
-async function untilDrawn(
-  contents: WebContents,
-  deadline: number,
-): Promise<Drawn> {
+async function untilDrawn(contents: WebContents, limit: Limit): Promise<Drawn> {
   for (;;) {
     const marks: unknown = await beforeDeadline(
       contents.executeJavaScript(MARKS_SCRIPT).catch(() => null),
-      deadline,
+      limit,
     );
     const drawn = readDrawn(marks);
     if (drawn !== null) {
       return drawn;
     }
-    if (Date.now() + POLL_MS >= deadline) {
+    if (Date.now() + POLL_MS >= limit.deadline) {
       throw new ArtifactPreviewTimeoutError(
         'The page did not finish drawing in time.',
       );
@@ -374,17 +399,21 @@ interface Diagnosis {
   libraries: string[];
   components: string[];
   wrapped: boolean;
+  loading: boolean;
+  themed: boolean;
 }
 
 /** What the page's frame reported as missing, every field checked: the page could have changed what the script returns. */
 function readDiagnosis(raw: unknown): Diagnosis {
-  const { images, libraries, components, wrapped } = (
+  const { images, libraries, components, wrapped, loading, themed } = (
     typeof raw === 'object' && raw !== null ? raw : {}
   ) as {
     images?: unknown;
     libraries?: unknown;
     components?: unknown;
     wrapped?: unknown;
+    loading?: unknown;
+    themed?: unknown;
   };
   const names = (list: unknown, max: number): string[] =>
     Array.isArray(list)
@@ -397,35 +426,33 @@ function readDiagnosis(raw: unknown): Diagnosis {
     libraries: names(libraries, 120).slice(0, LISTED_LIBRARIES),
     components: names(components, 40).slice(0, LISTED_COMPONENTS),
     wrapped: wrapped !== false,
+    loading: loading === true,
+    themed: themed === true,
   };
 }
 
-/** Why a page never settled, one sentence each, for the agent that wrote it. */
+/**
+ * What was observed of a page that never settled, one sentence each, for the
+ * agent that wrote it. No line names a cause that was not measured.
+ */
 function waitingLines(
   progress: Progress | null,
   framed: boolean,
   inside: Diagnosis | null,
 ): string[] {
-  if (!framed && (progress === null || progress.reported === null)) {
-    return [
-      "The page's frame never loaded in Geniro's preview window, so the page is not what failed. Preview it again.",
-    ];
-  }
   const lines: string[] = [];
+  if (progress === null) {
+    lines.push("Geniro's preview window did not answer.");
+  }
+  const height = progress?.reported ?? null;
   if (!framed) {
-    lines.push("Geniro could not find the page's frame in its preview window.");
+    lines.push('Geniro found no frame for the page in its preview window.');
   } else if (inside === null) {
-    lines.push(
-      "The page's frame did not answer: a script in the page may be looping, or the Mac is too busy.",
-    );
+    lines.push("The page's frame did not answer in time.");
   } else {
     if (inside.libraries.length > 0) {
       lines.push(
         `These libraries had not loaded: ${inside.libraries.join(', ')}.`,
-      );
-    } else if (!inside.wrapped) {
-      lines.push(
-        "Geniro's height script at the end of the page did not run: the page's markup swallowed it, such as with an unclosed tag or comment.",
       );
     }
     if (inside.images > 0) {
@@ -438,21 +465,32 @@ function waitingLines(
         `These components had no size: ${inside.components.join(', ')}.`,
       );
     }
+    if (inside.loading) {
+      lines.push("The page's document had not finished loading.");
+    } else if (!inside.wrapped && height === null) {
+      lines.push(
+        "The block Geniro appends to the end of the page is not among the page's elements: check the page for an unclosed tag or comment.",
+      );
+    }
   }
   if (progress?.drawn) {
     lines.push(
-      'The page had finished drawing, but taking its picture ran out of time, so the Mac was too busy.',
+      "The page's height had held still, but the last window ran out of time before it was finished.",
     );
-  } else if (progress !== null && progress.reported !== null) {
+  } else if (height !== null) {
+    const changes = progress?.changes ?? 0;
+    const counted =
+      changes === 0
+        ? ''
+        : `${changes} ${changes === 1 ? 'change' : 'changes'}, `;
     lines.push(
-      progress.changes > 1
-        ? `The page's height was still changing (${progress.changes} changes, last ${progress.reported} px).`
-        : `The page's height, ${progress.reported} px, had not held still long enough.`,
+      `The page's height had not held still long enough to count as drawn (${counted}last ${height} px).`,
     );
-  }
-  if (lines.length === 0) {
+  } else if (progress !== null) {
     lines.push(
-      "The page never reported its height and nothing in it was still loading, so the page is not what failed: Geniro's window or the Mac was too busy. Preview it again.",
+      lines.length === 0
+        ? 'Geniro received no height from the page and found nothing in it still loading. The cause is unknown.'
+        : 'Geniro received no height from the page.',
     );
   }
   return lines.map((line) => line.slice(0, PREVIEW_WAITED_LINE_MAX));
@@ -543,7 +581,10 @@ function readUnscored(raw: unknown): UnscoredTexts {
   };
 }
 
-function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
+function beforeDeadline<T>(
+  work: Promise<T>,
+  { deadline, signal }: Limit,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
       () =>
@@ -554,13 +595,26 @@ function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
         ),
       Math.max(0, deadline - Date.now()),
     );
+    const giveUp = (): void => {
+      clearTimeout(timer);
+      reject(new Error('the preview was given up'));
+    };
+    if (signal.aborted) {
+      giveUp();
+    } else {
+      signal.addEventListener('abort', giveUp, { once: true });
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', giveUp);
+    };
     work.then(
       (value) => {
-        clearTimeout(timer);
+        done();
         resolve(value);
       },
       (error: unknown) => {
-        clearTimeout(timer);
+        done();
         reject(error instanceof Error ? error : new Error(String(error)));
       },
     );

@@ -51,6 +51,14 @@ export const ARTIFACT_PREVIEW_PATH =
 /** The themes a preview is drawn in. TWIN: `ARTIFACT_PREVIEW_THEMES` in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export const ARTIFACT_PREVIEW_THEMES = ['light', 'dark'] as const;
 
+/** The windows one theme may be drawn in: the first, and one more when it misses its deadline. TWIN: the same name in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export const ARTIFACT_PREVIEW_ATTEMPTS = 2;
+
+/** One address per window a theme may be drawn in, in the order they are opened. */
+const previewAddresses = z
+  .array(z.string().regex(ARTIFACT_PREVIEW_PATH))
+  .length(ARTIFACT_PREVIEW_ATTEMPTS);
+
 /** The contrast under which a preview reports a text as unreadable. TWIN: `UNREADABLE_CONTRAST` in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export const UNREADABLE_CONTRAST = 3;
 
@@ -154,8 +162,8 @@ export const browserOpSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('artifactPreview'),
     pages: z.strictObject({
-      light: z.string().regex(ARTIFACT_PREVIEW_PATH),
-      dark: z.string().regex(ARTIFACT_PREVIEW_PATH),
+      light: previewAddresses,
+      dark: previewAddresses,
     }),
   }),
 ]);
@@ -188,10 +196,10 @@ export interface UnscoredTexts {
   examples: { text: string; why: string }[];
 }
 
-/** Each theme's one-time address of a previewed page. */
+/** Each theme's one-time addresses of a previewed page, one per window. */
 export type ArtifactPreviewPages = Record<
   (typeof ARTIFACT_PREVIEW_THEMES)[number],
-  string
+  string[]
 >;
 
 /** The longest line of `PreviewUnsettled.waitedFor`. TWIN: the same name in `apps/daemon/src/v1/browser/browser.types.ts`. */

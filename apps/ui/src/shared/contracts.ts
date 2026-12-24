@@ -3054,6 +3054,8 @@ export interface GeniroApi {
   ): Promise<void>;
   /** Run one agent operation the daemon relayed (`browser_request`); answers its `browser_reply`. */
   browserAgentRequest(request: unknown): Promise<unknown>;
+  /** End a relayed operation the daemon gave up on (`browser_cancel`). */
+  browserAgentCancel(id: string): Promise<void>;
   onBrowserState(listener: (event: BrowserStateEvent) => void): () => void;
   /**
    * The absolute path of a file the OS handed the renderer — a paste, a drop.
@@ -3260,6 +3262,7 @@ export const IPC = {
   browserStopAgent: 'geniro:browserStopAgent',
   browserLabelTab: 'geniro:browserLabelTab',
   browserAgentRequest: 'geniro:browserAgentRequest',
+  browserAgentCancel: 'geniro:browserAgentCancel',
   onBrowserState: 'geniro:onBrowserState',
 } as const satisfies Record<
   Exclude<keyof GeniroApi, PreloadLocalMethod>,

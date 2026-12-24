@@ -56,6 +56,8 @@ interface Held {
 interface HeldPages {
   light: Held;
   dark: Held;
+  /** Every window's address, both themes. */
+  windows: Held[];
 }
 
 function heldOf(path: string): Held {
@@ -92,9 +94,19 @@ describe('ArtifactPreviewService', () => {
         if (request.op.kind !== 'artifactPreview') {
           throw new Error(`unexpected op ${request.op.kind}`);
         }
+        const windows = {
+          light: request.op.pages.light.map(heldOf),
+          dark: request.op.pages.dark.map(heldOf),
+        };
+        const [light] = windows.light;
+        const [dark] = windows.dark;
+        if (light === undefined || dark === undefined) {
+          throw new Error('a theme was given no address');
+        }
         const held = {
-          light: heldOf(request.op.pages.light),
-          dark: heldOf(request.op.pages.dark),
+          light,
+          dark,
+          windows: [...windows.light, ...windows.dark],
         };
         pages.push(held);
         return Promise.resolve(answer(held));
@@ -136,27 +148,26 @@ describe('ArtifactPreviewService', () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
-  it('gives each theme a key of its own, good for one read per window the theme is drawn in', async () => {
-    let reads: (string | null)[] = [];
+  it('gives each window a theme may be drawn in a key of its own, good for one read', async () => {
+    let first: (string | null)[] = [];
+    let again: (string | null)[] = [];
+    let crossed: string | null = null;
     answer = (held) => {
-      reads = [
-        previews.page(held.light.id, held.light.key),
-        previews.page(held.light.id, held.light.key),
-        previews.page(held.light.id, held.light.key),
-        previews.page(held.dark.id, held.light.key),
-        previews.page(held.dark.id, held.dark.key),
-      ];
+      crossed = previews.page(held.dark.id, held.light.key);
+      first = held.windows.map(({ id, key }) => previews.page(id, key));
+      again = held.windows.map(({ id, key }) => previews.page(id, key));
       return { status: 'done', text: '', shots: [shot('light'), shot('dark')] };
     };
 
     await previews.preview(RUN, 'lead', { title: 'Totals', html: PAGE });
 
-    expect(reads[0]).toContain('<h2>Totals</h2>');
-    expect(reads[1]).toContain('<h2>Totals</h2>');
-    expect(reads[2]).toBeNull();
-    expect(reads[3]).toBeNull();
-    expect(reads[4]).toContain('<h2>Totals</h2>');
-    expect(pages[0]?.light.key).not.toBe(pages[0]?.dark.key);
+    expect(crossed).toBeNull();
+    expect(first).toHaveLength(4);
+    for (const page of first) {
+      expect(page).toContain('<h2>Totals</h2>');
+    }
+    expect(again).toEqual([null, null, null, null]);
+    expect(new Set(pages[0]?.windows.map(({ key }) => key)).size).toBe(4);
   });
 
   it('refuses a wrong key without spending the right one', async () => {
@@ -297,7 +308,7 @@ describe('ArtifactPreviewService', () => {
     const bridge = {
       request: (request: Omit<BrowserRequest, 'id'>) => {
         if (request.op.kind === 'artifactPreview') {
-          held = heldOf(request.op.pages.light);
+          held = heldOf(request.op.pages.light[0] ?? '');
         }
         return new Promise<BrowserOutcome>((resolve) => {
           release = resolve;

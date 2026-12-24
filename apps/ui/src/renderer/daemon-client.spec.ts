@@ -1963,12 +1963,14 @@ describe('parseUsageRecorded — the usage_recorded twin', () => {
 describe('DaemonClient browser relay', () => {
   const browserAgentRequest = vi.fn();
   const browserForgetRun = vi.fn();
+  const browserAgentCancel = vi.fn();
 
   beforeEach(() => {
     browserAgentRequest.mockReset();
     browserForgetRun.mockReset().mockResolvedValue(undefined);
+    browserAgentCancel.mockReset().mockResolvedValue(undefined);
     vi.stubGlobal('window', {
-      geniro: { browserAgentRequest, browserForgetRun },
+      geniro: { browserAgentRequest, browserForgetRun, browserAgentCancel },
     });
   });
 
@@ -2023,6 +2025,40 @@ describe('DaemonClient browser relay', () => {
       ok: false,
       error: "Geniro's window could not run that browser operation",
     });
+  });
+
+  it('hands a browser_cancel to main, and not on a paired device', async () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    mocks.ref.any?.('browser_cancel', { id: 'q1' });
+    mocks.ref.any?.('browser_cancel', {});
+    remote.paired = true;
+    mocks.ref.any?.('browser_cancel', { id: 'q2' });
+    await flushMicrotasks();
+    expect(browserAgentCancel.mock.calls).toEqual([['q1']]);
+  });
+
+  it('gives up what main is still running for it when the daemon connection drops, and nothing already answered', async () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    browserAgentRequest.mockResolvedValueOnce({
+      id: 'done',
+      ok: true,
+      text: '',
+    });
+    mocks.ref.any?.('browser_request', { id: 'done' });
+    browserAgentRequest.mockReturnValueOnce(
+      new Promise(() => {
+        /* never settles */
+      }),
+    );
+    mocks.ref.any?.('browser_request', { id: 'running' });
+    await flushMicrotasks();
+
+    mocks.handlers.disconnect?.('transport close');
+    await flushMicrotasks();
+
+    expect(browserAgentCancel.mock.calls).toEqual([['running']]);
   });
 
   it('does not run a browser_request on a paired device', async () => {

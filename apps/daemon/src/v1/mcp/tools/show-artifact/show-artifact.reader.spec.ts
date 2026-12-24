@@ -333,7 +333,7 @@ describe('artifactPreviewResultText for a page that never finished drawing', () 
     unsettled: {
       waitedFor: [
         'These libraries had not loaded: https://cdn.jsdelivr.net/npm/x.js.',
-        "The page's height was still changing (57 changes, last 640 px).",
+        "The page's height had not held still long enough to count as drawn (57 changes, last 640 px).",
       ],
       scanned,
     },
@@ -348,8 +348,8 @@ describe('artifactPreviewResultText for a page that never finished drawing', () 
       ['/attachments/run-1/shot-1.png'],
     );
 
-  it('says the picture shows a page still changing and names what it waited for', () => {
-    expect(text(true)).toContain('still changing');
+  it('says the picture was taken early and names what was observed', () => {
+    expect(text(true)).toContain('before the preview finished');
     expect(text(true)).toContain('https://cdn.jsdelivr.net/npm/x.js');
     expect(text(true)).toContain('57 changes');
   });
@@ -357,6 +357,14 @@ describe('artifactPreviewResultText for a page that never finished drawing', () 
   it('claims no contrast result for a picture whose texts were never scanned', () => {
     expect(text(false)).not.toContain('No text reads below');
     expect(text(false)).toContain('not checked');
+  });
+
+  it('claims neither applied theme colours nor a whole page for what it did not see finish', () => {
+    for (const scanned of [true, false]) {
+      expect(text(scanned)).not.toContain('theme colours applied');
+      expect(text(scanned)).not.toContain('still changing or loading');
+    }
+    expect(text(true)).toContain('No text in what was drawn reads below');
   });
 });
 

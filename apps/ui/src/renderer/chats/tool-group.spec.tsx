@@ -726,7 +726,6 @@ describe('a tool whose name is a whole title, as an ACP agent sends it', () => {
 });
 
 describe('a tool row with a long path', () => {
-  // Both ends could shrink, so a long path squeezed the name to one letter.
   it('keeps the tool name whole and cuts the path instead', () => {
     const path = `/Users/dev/${'nested-folder/'.repeat(12)}index.ts`;
     render(

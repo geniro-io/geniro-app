@@ -166,6 +166,22 @@ describe('/v1/speech', () => {
     expect(JSON.parse(next.text)).toMatchObject({ modelDir: '/models/new' });
   });
 
+  it('says how much of the recording in hand is read, and nothing once it is done', async () => {
+    await ready();
+    const read = async () =>
+      (await app.inject({ url: '/v1/speech/status' })).json<{
+        readSeconds: number | null;
+      }>().readSeconds;
+
+    expect(await read()).toBeNull();
+    const answer = transcribe(['wait']);
+    await vi.waitFor(async () => {
+      expect(await read()).toBe(0.75);
+    });
+    expect((await answer).statusCode).toBe(200);
+    expect(await read()).toBeNull();
+  });
+
   it('hears a recording that goes on, and lets the finished one take its place', async () => {
     await ready();
     const partial = (word: string) =>
@@ -219,6 +235,7 @@ describe('/v1/speech', () => {
       expect(asked).toHaveBeenCalledWith(
         expect.objectContaining({ op: 'transcribe' }),
         expect.any(Number),
+        expect.any(Function),
       );
     });
     expect((await transcribe([])).json()).toMatchObject({

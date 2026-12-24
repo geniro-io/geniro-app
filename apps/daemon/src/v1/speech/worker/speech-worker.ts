@@ -12,7 +12,10 @@ class SpeechWorker {
   private loadedDir: string | null = null;
   private current: AbortController | null = null;
 
-  async handle(request: SpeechWorkerRequest): Promise<unknown> {
+  async handle(
+    request: SpeechWorkerRequest,
+    onRead: (seconds: number) => void,
+  ): Promise<unknown> {
     switch (request.op) {
       case 'load':
         (await this.transcriber(request.modelDir)).newRecording();
@@ -32,6 +35,7 @@ class SpeechWorker {
             request.language,
             request.words,
             controller.signal,
+            onRead,
           );
         } finally {
           if (this.current === controller) {
@@ -72,7 +76,8 @@ function main(): void {
   const worker = new SpeechWorker();
   process.on('message', (message: SpeechWorkerRequest & { id: number }) => {
     const { id, ...request } = message;
-    worker.handle(request).then(
+    const onRead = (progress: number): void => reply({ id, progress });
+    worker.handle(request, onRead).then(
       (result) => reply({ id, ok: true, result }),
       (err: unknown) =>
         reply({

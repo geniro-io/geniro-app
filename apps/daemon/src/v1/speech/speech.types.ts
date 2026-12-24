@@ -45,6 +45,8 @@ export const SpeechStatusSchema = z.object({
   maxSeconds: z.number().int().positive(),
   /** The model folder a recording is being turned into text with; null when there is none. TWIN PARSER: `statusSchema` in `apps/ui/src/main/speech-config-push.ts`. */
   busyModelDir: z.string().nullable(),
+  /** How much of that recording has its words by now; null when there is none. */
+  readSeconds: z.number().nonnegative().nullable(),
 });
 export type SpeechStatus = z.infer<typeof SpeechStatusSchema>;
 

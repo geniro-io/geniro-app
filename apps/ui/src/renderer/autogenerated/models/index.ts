@@ -23792,6 +23792,12 @@ export interface SpeechStatusDto {
      * @memberof SpeechStatusDto
      */
     busyModelDir: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechStatusDto
+     */
+    readSeconds: number | null;
 }
 
 

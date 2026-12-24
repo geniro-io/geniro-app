@@ -53,6 +53,9 @@ process.on('message', ({ id, op, ...request }) => {
     language: 'ru',
     missed: false,
   };
+  if (first === 'wait') {
+    process.send({ id, progress: 0.75 });
+  }
   setTimeout(() => reply(id, answer), first === 'wait' ? 300 : 0);
 });
 

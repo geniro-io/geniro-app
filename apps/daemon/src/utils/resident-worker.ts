@@ -21,8 +21,9 @@ export interface ResidentWorkerLaunch {
   idleUnloadMs?: number;
 }
 
-/** The child's envelope on the IPC channel: an answer to one request id. */
+/** The child's envelope on the IPC channel: an answer to one request id, or how far its work is. */
 export type ResidentWorkerMessage =
+  | { id: number; progress: number }
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: string };
 
@@ -50,6 +51,7 @@ interface PendingRequest {
   op: string;
   resolve: (result: unknown) => void;
   reject: (err: Error) => void;
+  onProgress: ((progress: number) => void) | undefined;
   timer: NodeJS.Timeout;
 }
 
@@ -133,10 +135,13 @@ export abstract class ResidentWorker<
   async request<Op extends Request['op']>(
     request: Extract<Request, { op: Op }>,
     timeoutMs: number,
+    onProgress?: (progress: number) => void,
   ): Promise<Results[Op]> {
     const running = await this.ensure();
     await running.ready;
-    return this.send(running, request, timeoutMs) as Promise<Results[Op]>;
+    return this.send(running, request, timeoutMs, onProgress) as Promise<
+      Results[Op]
+    >;
   }
 
   /** Stop the child; the next request starts it again. */
@@ -237,6 +242,7 @@ export abstract class ResidentWorker<
     running: Running,
     request: Request,
     timeoutMs: number,
+    onProgress?: (progress: number) => void,
   ): Promise<unknown> {
     this.clearIdle();
     const id = this.nextId++;
@@ -255,6 +261,7 @@ export abstract class ResidentWorker<
         op: request.op,
         resolve,
         reject,
+        onProgress,
         timer,
       });
       try {
@@ -288,6 +295,10 @@ export abstract class ResidentWorker<
     }
     const waiting = this.pending.get(reply.id);
     if (!waiting) {
+      return;
+    }
+    if ('progress' in reply) {
+      waiting.onProgress?.(reply.progress);
       return;
     }
     this.pending.delete(reply.id);

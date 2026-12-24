@@ -44,6 +44,7 @@ interface Current {
   controller: AbortController;
   settled: Promise<void>;
   modelDir: string;
+  readSeconds: number;
 }
 
 /**
@@ -83,6 +84,7 @@ export class SpeechService {
           : 'ready',
       maxSeconds: SPEECH_MAX_SECONDS,
       busyModelDir: this.current?.modelDir ?? null,
+      readSeconds: this.current?.readSeconds ?? null,
     };
   }
 
@@ -174,11 +176,16 @@ export class SpeechService {
       } as Extract<SpeechWorkerRequest, { op: Op }>,
       transcribeTimeoutMs(seconds),
       controller.signal,
+      (readSeconds) => {
+        // The parts before the first change of language are gone through once more.
+        current.readSeconds = Math.max(current.readSeconds, readSeconds);
+      },
     );
     const current: Current = {
       op,
       controller,
       modelDir,
+      readSeconds: 0,
       settled: work.then(
         () => undefined,
         () => undefined,
@@ -220,6 +227,7 @@ export class SpeechService {
     request: Extract<SpeechWorkerRequest, { op: Op }>,
     timeoutMs: number,
     signal: AbortSignal,
+    onRead: (seconds: number) => void,
   ): Promise<SpeechWorkerResults[Op]> {
     const cancel = (): void => {
       if (this.process.alive) {
@@ -231,7 +239,7 @@ export class SpeechService {
     signal.addEventListener('abort', cancel, { once: true });
     try {
       signal.throwIfAborted();
-      return await this.process.request<Op>(request, timeoutMs);
+      return await this.process.request<Op>(request, timeoutMs, onRead);
     } catch (err) {
       if (err instanceof SpeechUnavailableError) {
         this.process.stop();

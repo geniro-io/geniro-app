@@ -1238,11 +1238,34 @@ export function readCommandLine(line: string): CommandReading {
     hidden: false,
     lines: [],
   };
-  readLine(line, reading, 0);
+  readLine(line, reading, 0, new Map());
   return reading;
 }
 
-function readLine(line: string, reading: CommandReading, depth: number): void {
+/** The words of each variable a line sets to several literal ones, which an unquoted `$name` is split into. */
+type HeldWords = Map<string, string>;
+
+/** A command's words with each `$name` of {@link HeldWords} split into what it holds; an assignment is never split. */
+function splitWords(words: readonly string[], held: HeldWords): string[] {
+  return words.flatMap((word) => {
+    if (/^\w+\+?=/.test(word)) {
+      return [word];
+    }
+    const text = word.replace(
+      /\$\{(\w+)\}|\$(\w+)/g,
+      (written, braced?: string, bare?: string) =>
+        held.get(braced ?? bare ?? '') ?? written,
+    );
+    return text === word ? [word] : text.split(/\s+/).filter((w) => w !== '');
+  });
+}
+
+function readLine(
+  line: string,
+  reading: CommandReading,
+  depth: number,
+  held: HeldWords,
+): void {
   if (depth > MAX_NESTING) {
     reading.unnamed = true;
     return;
@@ -1258,11 +1281,21 @@ function readLine(line: string, reading: CommandReading, depth: number): void {
   }
   for (const words of parsed.commands) {
     readWords(words, reading, depth);
+    const split = splitWords(words, held);
+    if (split.length !== words.length && words[0] !== 'eval') {
+      readWords(split, reading, depth);
+    }
+    for (const word of words) {
+      const assigned = /^(\w+)=([^$\x60]*\s[^$\x60]*)$/.exec(word);
+      if (assigned !== null) {
+        held.set(assigned[1]!, assigned[2]!);
+      }
+    }
   }
   for (const match of line.matchAll(/[$<>=]\(([^()]*)\)|\x60([^\x60]*)\x60/g)) {
     const inner = match[1] ?? match[2] ?? '';
     reading.lines.push(inner);
-    readLine(inner, reading, depth + 1);
+    readLine(inner, reading, depth + 1, held);
   }
 }
 
@@ -1276,7 +1309,7 @@ function readNested(
     reading.hidden = true;
   }
   reading.lines.push(line);
-  readLine(line, reading, depth + 1);
+  readLine(line, reading, depth + 1, new Map());
 }
 
 function readWords(

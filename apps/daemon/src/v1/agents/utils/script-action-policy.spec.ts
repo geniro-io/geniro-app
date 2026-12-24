@@ -1134,6 +1134,49 @@ describe('decideScriptAction — a deny rule beside expansions in arguments', ()
   });
 });
 
+describe('decideScriptAction — a command an unquoted variable is split into', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [{ kind: 'command', match: 'prefix', command: 'rm' }],
+    ask: [],
+    allow: [],
+  };
+  const inAuto = (line: string): string =>
+    decide(command(line), { mode: 'auto', rules });
+
+  it('refuses a denied command the words of a variable the line sets hold', () => {
+    for (const line of [
+      'T="5 rm -rf y"; timeout $T ls',
+      'T="5 rm -rf y"; timeout ${T} ls',
+      'export T="5 rm -rf y"; timeout $T ls',
+      'T="5 rm -rf y"; echo "$(timeout $T ls)"',
+      'A=". -exec rm {} +"; find $A',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('puts on a card what such a variable makes git or awk run', () => {
+    for (const line of [
+      'G="-c alias.x=!rm x"; git $G',
+      'E="-f x.awk"; awk $E y',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('runs a line whose variable only names the denied command as text', () => {
+    for (const line of [
+      'M="do not rm x"; git commit -m "$M"',
+      'M="use rm x"; N="$M"; ls',
+      'G="-C /tmp/a"; git $G status',
+      'D="/a b"; find "$D" -name x',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+    expect(inAuto('M="use rm x"; env N="$M" ls')).toBe('card');
+  });
+});
+
 describe('allow rules and grants stay strict about shell syntax', () => {
   const rules: ScriptPermissionRules = {
     deny: [],

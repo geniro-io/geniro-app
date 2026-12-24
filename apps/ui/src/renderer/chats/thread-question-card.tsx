@@ -510,6 +510,10 @@ export function ThreadQuestionCard({
       className={cn(
         'flex w-full min-w-0 flex-col gap-[10px] pb-[12px]',
         !dockedOpen && 'px-[12px] pt-[10px]',
+        // The docked footer brings its own padding, as wide as the card.
+        docked &&
+          !dockedOpen &&
+          '[&_[data-slot=transcript-card-footer]]:-mx-[12px] [&_[data-slot=transcript-card-footer]]:-mb-[12px]',
       )}>
       {dockedOpen ? (
         <>

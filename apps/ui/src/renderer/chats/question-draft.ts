@@ -292,6 +292,37 @@ function draftKeyOf(runId: string, questions: readonly unknown[]): string {
 }
 
 /**
+ * Moves pictures that went out with a refused answer from outside its card onto
+ * the answer the card still holds, under its last question. False when no answer
+ * is held for this request, or one is never sent on (a secret question): the
+ * pictures then stay where they were.
+ */
+export function addToHeldAnswer({
+  runId,
+  requestId,
+  questions,
+  images,
+}: {
+  runId: string;
+  requestId: string;
+  questions: readonly { secret: boolean }[];
+  images: readonly StagedAttachment[];
+}): boolean {
+  const open = questions.some((question) => question.secret)
+    ? undefined
+    : openDrafts.get(draftKeyOf(runId, questions));
+  if (open === undefined || [...open.requestIds].at(-1) !== requestId) {
+    return false;
+  }
+  const owner = questions.length - 1;
+  open.store.set((draft) => ({
+    ...draft,
+    images: [...draft.images, ...images.map((image) => ({ ...image, owner }))],
+  }));
+  return true;
+}
+
+/**
  * The answer a closed question left unsent, or null once it holds none. The same
  * questions asked again take it along, so only the newest request shown for it
  * still has it. A card with a secret question has none: it would be written into

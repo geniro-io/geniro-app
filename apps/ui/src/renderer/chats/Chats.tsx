@@ -187,7 +187,11 @@ import {
 } from './analyze-thread-dialog';
 import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
-import { ApprovalCard, imagesAttachedNote } from './approval-card';
+import {
+  ApprovalCard,
+  imagesAttachedNote,
+  questionsOfRelay,
+} from './approval-card';
 import { ArchivedBar } from './archived-bar';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
@@ -386,6 +390,7 @@ import {
   artifactUrlBuilder,
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
+import { addToHeldAnswer } from './question-draft';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
@@ -1959,7 +1964,10 @@ export function Chats({
    * typed or pasted after the press stays, and so does a text edited meanwhile.
    */
   const clearSent = useLatestCallback(
-    (box: string, { typed, sentKeys }: SentDraft): void => {
+    (
+      box: string,
+      { typed, sentKeys }: Pick<SentDraft, 'typed' | 'sentKeys'>,
+    ): void => {
       const left = (current: string): string =>
         current.startsWith(typed)
           ? current.slice(typed.length).trimStart()
@@ -6663,6 +6671,14 @@ export function Chats({
         ...borrowed.map(({ mediaType, data }) => ({ mediaType, data })),
       ];
       if (allow && sentAnswer !== undefined && pictures.length > 0) {
+        const takeFromComposer = (): void => {
+          if (borrowed.length > 0) {
+            clearSent(item.runId, {
+              typed: '',
+              sentKeys: borrowed.map((image) => image.key),
+            });
+          }
+        };
         return pictureAnswers
           .send({
             runId: item.runId,
@@ -6671,7 +6687,22 @@ export function Chats({
             images: pictures,
             card: item,
           })
-          .then(() => attachments.clear(borrowed.map((image) => image.key)));
+          .then(takeFromComposer, (err: unknown) => {
+            if (
+              relay !== null &&
+              borrowed.length > 0 &&
+              daemonErrorCode(err) === 'QUESTION_CLOSED' &&
+              addToHeldAnswer({
+                runId: relay.threadRunId,
+                requestId: relay.threadRequestId ?? requestId,
+                questions: questionsOfRelay(relay),
+                images: borrowed,
+              })
+            ) {
+              takeFromComposer();
+            }
+            throw err;
+          });
       }
       pictureAnswers.forget(item.runId, requestId);
       const settingsApply =
@@ -6688,7 +6719,7 @@ export function Chats({
         client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
       }
     },
-    [client, attachments, pictureAnswers],
+    [client, clearSent, pictureAnswers],
   );
 
   /**
@@ -6827,6 +6858,10 @@ export function Chats({
         : pictureAnswers.unsent.get(requestKeyOf(item.runId, id));
     },
     [pictureAnswers.unsent],
+  );
+  const refusedAsClosed = useLatestCallback(
+    (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,
+    [unsentAnswerOf],
   );
   /** Open, or closed over an answer the user still holds on its card. */
   const requestWaitsInDock = useLatestCallback(
@@ -9252,6 +9287,7 @@ export function Chats({
       id: row.id,
       kind: 'request',
       payload: row.payload,
+      notSent: refusedAsClosed(row),
       seq: row.seq,
       row,
       entry: null,
@@ -9276,7 +9312,7 @@ export function Chats({
       ];
     });
     return [...requests, ...cards].sort((a, b) => a.seq - b.seq);
-  }, [openRequests, waitingEntries, cardRows]);
+  }, [openRequests, waitingEntries, cardRows, refusedAsClosed]);
   /** The requests the composer and the header speak of; the manager chat answers its own. */
   const awaitingRequests = managerChat
     ? NO_OPEN_REQUESTS
@@ -9372,12 +9408,13 @@ export function Chats({
             id: item.id,
             kind: 'request',
             payload: item.payload,
+            notSent: refusedAsClosed(item),
           })}
         </MessageBubble>
       ) : (
         <div className="w-full">{approvalCardFor(item)}</div>
       ),
-    [approvalCardFor, requestWaitsInDock],
+    [approvalCardFor, requestWaitsInDock, refusedAsClosed],
   );
   // A freshly opened thread lands on its tail in the frame that first draws
   // it on screen — a layout effect, so no frame is painted at the top of the

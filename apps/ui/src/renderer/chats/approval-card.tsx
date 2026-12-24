@@ -2338,6 +2338,15 @@ function ApprovalCardBody({
   );
 }
 
+function askedOfRelay(relay: ThreadQuestionRelay): unknown {
+  return relay.questions ?? recordOf(relay.input)?.questions;
+}
+
+/** The questions a relayed request's card draws; none for a permission. */
+export function questionsOfRelay(relay: ThreadQuestionRelay): ParsedQuestion[] {
+  return readQuestions(askedOfRelay(relay));
+}
+
 function questionMemoryKey(requestId: string | null | undefined) {
   return requestId ? `question:${requestId}` : undefined;
 }
@@ -2368,8 +2377,8 @@ function RelayedRequestCard({
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
   onSendAsMessage: SendClosedAnswer | undefined;
 }): React.JSX.Element {
-  const card = relay.questions ?? recordOf(relay.input)?.questions;
-  const parsed = readQuestions(card);
+  const card = askedOfRelay(relay);
+  const parsed = questionsOfRelay(relay);
   const asksQuestion = parsed.length > 0;
   const [first] = parsed;
   const question: RelayedQuestionLine | null =

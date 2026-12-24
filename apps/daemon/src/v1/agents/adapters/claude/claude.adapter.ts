@@ -58,6 +58,7 @@ import type {
   DeleteSessionTranscriptResult,
   FollowUpMessage,
   InstalledApprovalSupport,
+  LoadedPlugin,
   NativeMemoryReading,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
@@ -238,6 +239,7 @@ import {
   isFastModeCapable,
 } from './utils/claude-fast-mode.utils';
 import { buildImageBlocks } from './utils/claude-images.utils';
+import { ClaudeLoadedHooks } from './utils/claude-loaded-hooks.utils';
 import {
   sweepStaleTurnMcpConfigs,
   writeTurnMcpConfig,
@@ -322,9 +324,7 @@ import {
 } from './utils/claude-title.utils';
 import {
   type ClaudePluginHooks,
-  enabledPluginKeysOf,
   hookingPolicyOf,
-  pluginInstallsOf,
   toolHooksOf,
 } from './utils/claude-tool-hooks.utils';
 import {
@@ -1831,18 +1831,47 @@ export class ClaudeAdapter extends AgentAdapter {
     action: ScriptHookedAction,
   ): Promise<ScriptHook[]> {
     const files = await this.readScriptPolicySettings(place);
-    const plugins =
-      hookingPolicyOf(files) === 'all'
-        ? await this.readScriptPolicyPlugins(enabledPluginKeysOf(files), place)
-        : [];
-    return toolHooksOf(files, plugins, CLAUDE_HOOKED_TOOL_NAMES[action]);
+    const toolName = CLAUDE_HOOKED_TOOL_NAMES[action];
+    const loaded = place.loadedHooks;
+    const pluginsNow = hookingPolicyOf(files) === 'all';
+    if (
+      !loaded ||
+      (loaded.plugins === null &&
+        (pluginsNow || hookingPolicyOf(loaded.settings) === 'all'))
+    ) {
+      throw new Error(
+        'Geniro cannot tell which hooks and which plugins this Claude started with',
+      );
+    }
+    const plugins = loaded.plugins ?? [];
+    const started = toolHooksOf(
+      loaded.settings,
+      plugins.map(({ key, installPath, hooks }) => ({
+        key,
+        installPath,
+        file: hooks,
+      })),
+      toolName,
+    );
+    const now = toolHooksOf(
+      files,
+      pluginsNow ? await this.readPluginHooksNow(plugins) : [],
+      toolName,
+    );
+    return [
+      ...started,
+      ...now.filter(
+        (hook) => !started.some((known) => isDeepStrictEqual(known, hook)),
+      ),
+    ];
   }
 
-  private async readScriptPolicySettings(
-    place: ScriptPolicyPlace,
-  ): Promise<ClaudeSettingsFile[]> {
+  /** Claude's settings files for a turn in `place`, the administrator's first. */
+  private scriptPolicyFiles(
+    place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): Omit<ClaudeSettingsFile, 'settings'>[] {
     const home = this.claudeOptions.homeDir ?? homedir();
-    const candidates: Omit<ClaudeSettingsFile, 'settings'>[] = [
+    return [
       { path: CLAUDE_MANAGED_SETTINGS_FILE, folder: home, managed: true },
       {
         path:
@@ -1858,8 +1887,13 @@ export class ClaudeAdapter extends AgentAdapter {
         managed: false,
       })),
     ];
+  }
+
+  private async readScriptPolicySettings(
+    place: ScriptPolicyPlace,
+  ): Promise<ClaudeSettingsFile[]> {
     const read = await Promise.all(
-      candidates.map(async (candidate) => ({
+      this.scriptPolicyFiles(place).map(async (candidate) => ({
         candidate,
         settings: await this.readScriptPolicyJson(candidate.path),
       })),
@@ -1869,22 +1903,12 @@ export class ClaudeAdapter extends AgentAdapter {
     );
   }
 
-  private async readScriptPolicyPlugins(
-    keys: string[],
-    place: ScriptPolicyPlace,
+  /** Each loaded plugin with what its hooks file holds now. */
+  private readPluginHooksNow(
+    plugins: readonly LoadedPlugin[],
   ): Promise<ClaudePluginHooks[]> {
-    if (keys.length === 0) {
-      return [];
-    }
-    const claudeHome =
-      place.configDir ??
-      join(this.claudeOptions.homeDir ?? homedir(), CLAUDE_DEFAULT_PROFILE_DIR);
-    const installed =
-      (await this.readScriptPolicyJson(
-        join(claudeHome, CLAUDE_INSTALLED_PLUGINS_FILE),
-      )) ?? {};
     return Promise.all(
-      pluginInstallsOf(keys, installed).map(async ({ key, installPath }) => ({
+      plugins.map(async ({ key, installPath }) => ({
         key,
         installPath,
         file: await this.readScriptPolicyJson(
@@ -3253,15 +3277,28 @@ export class ClaudeAdapter extends AgentAdapter {
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
     const mapLine = this.lineMapperFor(input);
+    const configDir = input.configDir ?? null;
+    const loadedHooks = new ClaudeLoadedHooks(
+      this.scriptPolicyFiles({ cwd: input.cwd, configDir }),
+      input.cwd,
+      this.profileDir(configDir),
+    );
     const opened =
       input.resumeSessionId || this.assignedSessionIds.get(input) || null;
     const env = { ...process.env, ...input.env };
     return (obj) =>
       mapLine(obj).map((event) =>
-        event.type === 'session' &&
-        event.scratchpad !== undefined &&
-        !(event.sessionId === opened && inClaudeTempRoot(event.scratchpad, env))
-          ? { type: 'session', sessionId: event.sessionId }
+        event.type === 'session'
+          ? {
+              ...event,
+              loadedHooks: loadedHooks.asOf(obj),
+              scratchpad:
+                event.scratchpad !== undefined &&
+                event.sessionId === opened &&
+                inClaudeTempRoot(event.scratchpad, env)
+                  ? event.scratchpad
+                  : undefined,
+            }
           : event,
       );
   }

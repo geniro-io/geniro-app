@@ -214,7 +214,7 @@ describe('ClaudeAdapter', () => {
 
     expect(events).toEqual([
       { type: 'session_assigned', sessionId: expect.any(String) },
-      { type: 'session', sessionId: 's1' },
+      expect.objectContaining({ type: 'session', sessionId: 's1' }),
       { type: 'text', text: 'hi' },
       {
         type: 'turn_complete',
@@ -612,7 +612,10 @@ describe('ClaudeAdapter', () => {
     child.stdout.emitData(
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
-    expect(events.at(-1)).toEqual({ type: 'session', sessionId: assigned });
+    expect(events.at(-1)).toMatchObject({
+      type: 'session',
+      sessionId: assigned,
+    });
   });
 
   it('assigns no session id to a process that resumes one', () => {
@@ -639,7 +642,9 @@ describe('ClaudeAdapter', () => {
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
     await vi.waitFor(() =>
-      expect(events).toContainEqual({ type: 'session', sessionId: assigned }),
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'session', sessionId: assigned }),
+      ),
     );
 
     expect(events.filter((event) => event.type === 'session_assigned')).toEqual(

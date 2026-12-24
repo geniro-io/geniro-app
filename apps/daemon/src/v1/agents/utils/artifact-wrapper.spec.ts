@@ -8,6 +8,7 @@ import {
   ARTIFACT_HOST_SOURCE,
   ARTIFACT_OWN_TRAVERSAL_MS,
   ARTIFACT_PICTURE_SOURCE,
+  ARTIFACT_THEMED_ATTRIBUTE,
   ARTIFACT_WHEEL_UP_GAP_MS,
   ARTIFACT_WRAPPER_SCRIPT,
 } from './artifact-page';
@@ -477,6 +478,19 @@ describe('the frame wrapper — the ground a page is drawn on', () => {
   afterEach(() => {
     document.head.replaceChildren();
     document.documentElement.removeAttribute('style');
+    document.documentElement.removeAttribute(ARTIFACT_THEMED_ATTRIBUTE);
+  });
+
+  it('marks the root only once it has applied the host’s theme', () => {
+    document.documentElement.style.setProperty('--geniro-bg', '#ffffff');
+    page('body { color: #ededed; }');
+    const marked = (): boolean =>
+      document.documentElement.hasAttribute(ARTIFACT_THEMED_ATTRIBUTE);
+    expect(marked()).toBe(false);
+
+    theme('dark');
+
+    expect(marked()).toBe(true);
   });
 
   it('keeps a page whose text is the theme’s own on the app’s ground and theme', () => {

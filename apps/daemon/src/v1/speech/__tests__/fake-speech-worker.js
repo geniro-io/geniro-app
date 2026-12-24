@@ -1,8 +1,11 @@
 // A stand-in for the speech child: the same IPC envelope, no model. The first
 // word of a request chooses what it does: `slow` answers only once cancelled,
-// `crash` exits, `wait` answers later, `silence` hears nothing, `fail` refuses; anything else
-// answers with what it was sent.
+// `crash` exits, `wait` reports a progress and answers once the `release` op
+// comes, reporting an earlier progress when the `step-back` op does, `silence`
+// hears nothing, `fail` refuses; anything else answers with what it was sent.
 let cancelSlow = null;
+let release = null;
+let stepBack = null;
 
 function reply(id, result) {
   process.send({ id, ok: true, result });
@@ -10,6 +13,17 @@ function reply(id, result) {
 
 process.on('message', ({ id, op, ...request }) => {
   if (op === 'load') {
+    reply(id, null);
+    return;
+  }
+  if (op === 'step-back') {
+    stepBack?.();
+    reply(id, null);
+    return;
+  }
+  if (op === 'release') {
+    release?.();
+    release = null;
     reply(id, null);
     return;
   }
@@ -54,11 +68,14 @@ process.on('message', ({ id, op, ...request }) => {
     missed: false,
   };
   if (first === 'wait') {
-    for (const seconds of [0.75, 0.5]) {
+    const report = (seconds) =>
       process.send({ id, progress: { step: 'checking', seconds } });
-    }
+    report(0.75);
+    stepBack = () => report(0.5);
+    release = () => reply(id, answer);
+    return;
   }
-  setTimeout(() => reply(id, answer), first === 'wait' ? 300 : 0);
+  reply(id, answer);
 });
 
 process.on('disconnect', () => process.exit(0));

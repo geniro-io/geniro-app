@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -121,7 +121,8 @@ describe('startManagedStream — the output of the shell', () => {
     const holder = join(dir, 'holder.pid');
     writeFileSync(
       join(dir, '.zshenv'),
-      `perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", $ARGV[0]); print F $$; close F; sleep 5' ${holder} &\nwhile [[ ! -s ${holder} ]]; do sleep 0.05; done\n`,
+      // The holder leaves once the test's folder is gone.
+      `perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", $ARGV[0]); print F $$; close F; for (1..600) { last unless -e $ARGV[0]; sleep 1 }' ${holder} &\nwhile [[ ! -s ${holder} ]]; do sleep 0.05; done\n`,
     );
     vi.stubEnv('HOME', dir);
     vi.stubEnv('ZDOTDIR', dir);
@@ -136,10 +137,9 @@ describe('startManagedStream — the output of the shell', () => {
         onData: (chunk) => data.push(chunk),
         spawn,
       });
-      const startedAt = Date.now();
       expect(await stream.ended).toMatchObject({ code: 0 });
-      // Sooner than the holder's own exit, so the drain is what ended it.
-      expect(Date.now() - startedAt).toBeLessThan(4_000);
+      // The holder still runs, so the drain is what ended the stream.
+      expect(process.kill(Number(readFileSync(holder, 'utf8')), 0)).toBe(true);
       expect(data.join('')).toBe('done\n');
       const child = spawn.mock.results[0]?.value as ChildProcess;
       const [out, errors] = [7, 8].map((fd) => child.stdio[fd] as Readable);

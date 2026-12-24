@@ -41,13 +41,13 @@ import {
   type TeamVersionIndex,
   type TeamVersionIndexReader,
   ThreadOutcomePayloadSchema,
-  type ToolSpan,
 } from '../chat.types';
 import { AgentFlagDao } from '../dao/agent-flag.dao';
 import { GoalDao } from '../dao/goal.dao';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
+import { MAX_ANALYSED_RUNS } from '../dto/chat.dto';
 import { agentFlagSourceClaim } from '../utils/agent-flags';
 import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
@@ -55,8 +55,8 @@ import { undoneFailuresOf } from '../utils/analysis-tool-first';
 import {
   beforeDeadline,
   budgetedReads,
+  outsideReadBudget,
   pastDeadline,
-  ReadTimeSpent,
   RUN_OUT_OF_TIME,
 } from '../utils/before-deadline';
 import { callWorkedMsByStart } from '../utils/call-worked';
@@ -66,6 +66,7 @@ import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { failedCallReadings } from '../utils/failed-call-errors';
 import {
   errorCodeOf,
+  errorSignature,
   type FailedCall,
   type FailureGroup,
   groupFailures,
@@ -186,11 +187,33 @@ const LOCAL_PROJECTS_NEXT =
 /** A listed project's description is clipped to this. */
 const LOCAL_PROJECT_DESCRIPTION_CHARS = 300;
 
-/** One run's tool spans, as view=failures read them, and where its snapshot ends. */
-interface RunToolSpans {
-  spans: readonly ToolSpan[];
-  snapshotSeq: number;
+/** A failed call as its run's read keeps it: signed, its error cut to what a group shows. */
+interface HeldFailure extends FailedCall {
+  /** The member's next call of the tool in its turn; null when there was none. */
+  retry: { seq: number; failed: boolean } | null;
 }
+
+/** One run's failed calls, read or being read; `failures` once the read is done. */
+interface FailureRead {
+  failures?: HeldFailure[];
+  /** Null when the run turned out to be deleted. */
+  pending: Promise<HeldFailure[] | null>;
+}
+
+/** How many runs' failed calls are held: two analyses of the most runs. */
+const HELD_FAILURE_RUNS = MAX_ANALYSED_RUNS * 2;
+
+/** Above this, a cross-run view's cursor names the listing it was cut from. */
+const LISTING_STRIDE = 1_000_000;
+
+const UNCHECKED_NOTE =
+  'The call’s time ran out before Geniro could check which threads of this listing still exist, so this call read no page. Call again with next.cursor to read it.';
+
+/** What view=failures keeps of its call's time to group and answer what it read. */
+const FAILURES_ASSEMBLY_MS = 4_000;
+
+const FAILURES_PARTIAL =
+  'The call’s time ran out before every thread was read, so these groups count only the threads read. Call view=failures again with next.cursor and the same runId and tool: it reads on and answers the groups over every thread read so far, from the first one, in place of these. Repeat until no threadsNotRead is listed.';
 
 const UNCONFIRMED_NOTE =
   'unconfirmedMs is wall time inside turns that ended failed or cancelled with no duration from their CLI and no tool call or measured turn covering it — a sleep, a lost connection or a wait for the cancel can sit there. Geniro stores no time the Mac slept or woke, so such a stretch is never split at a sleep or a wake: whether the agent worked in any part of it is unknown, never guessed — count it neither as work nor as idle, and keep its calendar times. Critical-path segments of kind "unconfirmed" are such stretches, named by the member whose turn spans them.';
@@ -477,6 +500,12 @@ export class ThreadReaderService {
     { at: number; answer: Answer }
   >();
 
+  /**
+   * Each run's failed calls up to its snapshot, which never change, so the
+   * later calls of an analysis reuse them.
+   */
+  private readonly failureReads = new Map<string, FailureRead>();
+
   constructor(
     private readonly em: EntityManager,
     private runDao: RunDao,
@@ -653,7 +682,7 @@ export class ThreadReaderService {
       );
     }
     if (args.view === 'failures' || args.view === 'userMessages') {
-      return this.acrossRuns(turn, args);
+      return this.acrossRuns(turn, args, startedAt);
     }
     const source = await this.readSourceOf(turn, args.runId);
     if ('error' in source) {
@@ -2114,32 +2143,73 @@ export class ThreadReaderService {
   private async acrossRuns(
     turn: AnalysisReadScope,
     args: ReadAnalyzedThreadArgs,
+    startedAt: number,
   ): Promise<Answer> {
-    const runs = await this.runsToRead(turn, args.runId);
+    const failures = args.view === 'failures';
+    const listKey = failures ? 'groups' : 'messages';
+    const cursor = args.cursor ?? 0;
+    const deadline = this.lifecycleDeadline(startedAt);
+    const unchecked: Answer = {
+      pageKind: 'records',
+      note: UNCHECKED_NOTE,
+      [listKey]: [],
+      next: { cursor },
+    };
+    const runs = await beforeDeadline(
+      () => this.runsToRead(turn, args.runId),
+      deadline,
+    );
+    if (runs === RUN_OUT_OF_TIME) {
+      return unchecked;
+    }
     if ('error' in runs) {
       return runs;
     }
-    const failures = args.view === 'failures';
     const key = JSON.stringify([args.view, runs, args.tool ?? null]);
-    const cursor = args.cursor ?? 0;
-    const kept = cursor > 0 ? this.keptRuns(key) : null;
-    if (cursor > 0 && kept === null) {
+    if (cursor > 0) {
+      const kept = this.keptRuns(key);
+      if (
+        kept !== null &&
+        listingOf(kept, listKey) === Math.floor(cursor / LISTING_STRIDE)
+      ) {
+        const lost = await beforeDeadline(
+          () => this.lostARun(runs, kept),
+          deadline,
+        );
+        if (lost === RUN_OUT_OF_TIME) {
+          return unchecked;
+        }
+        if (!lost) {
+          return listingPage(kept, listKey, cursor % LISTING_STRIDE);
+        }
+      }
       return {
         error: 'RUNS_CHANGED',
         message: `That answer is no longer held — read view=${args.view} again without cursor.`,
       };
     }
-    const answer =
-      kept ??
-      this.keepAnswer(
-        key,
-        maskedAnswer(
-          failures
-            ? await this.failures(runs, args.tool)
-            : await this.userMessages(runs),
-        ),
-      );
-    return recordsPage(answer, failures ? 'groups' : 'messages', cursor);
+    const answer = maskedAnswer(
+      failures
+        ? await this.failures(runs, args.tool, deadline)
+        : await this.userMessages(runs),
+    );
+    // A part is never kept for later pages: the next call reads on.
+    return answer.threadsNotRead === undefined
+      ? listingPage(this.keepAnswer(key, answer), listKey, 0)
+      : { ...recordsPage(answer, listKey, 0), next: { cursor: 0 } };
+  }
+
+  /** Whether a run the kept answer was built from has been deleted since. */
+  private async lostARun(
+    runs: readonly AnalysedRun[],
+    kept: Answer,
+  ): Promise<boolean> {
+    const alive = await this.runDao.existingIds(
+      runs.map(({ runId }) => runId),
+      this.em.fork(),
+    );
+    const gone = new Set(kept.threadsGone as string[] | undefined);
+    return runs.some(({ runId }) => !alive.has(runId) && !gone.has(runId));
   }
 
   /** The runs a cross-run view reads: the one `runId` names, else every analysed run. */
@@ -2171,12 +2241,20 @@ export class ThreadReaderService {
     );
   }
 
-  /** Every failed tool call of `runs`, grouped by tool and error signature. */
+  /**
+   * Every failed tool call of `runs`, grouped by tool and error signature; a
+   * run not read in the call's time is named in `threadsNotRead`.
+   */
   private async failures(
     runs: readonly AnalysedRun[],
     tool: string | undefined,
+    deadline: number,
   ): Promise<Answer> {
-    const { calls, groups, gone } = await this.failureGroups(runs, tool);
+    const { calls, groups, gone, notRead } = await this.failureGroups(
+      runs,
+      tool,
+      deadline,
+    );
     const byTool = new Map<string, { failed: number; groups: number }>();
     for (const group of groups) {
       const entry = byTool.get(group.tool) ?? { failed: 0, groups: 0 };
@@ -2186,7 +2264,10 @@ export class ThreadReaderService {
     }
     return {
       note: FAILURES_NOTE,
-      threadsRead: runs.length - gone.length,
+      ...(notRead.length === 0
+        ? {}
+        : { partial: FAILURES_PARTIAL, threadsNotRead: notRead }),
+      threadsRead: runs.length - gone.length - notRead.length,
       ...(gone.length === 0 ? {} : { threadsGone: gone }),
       ...(tool === undefined ? {} : { tool }),
       failedCalls: calls.length,
@@ -2263,203 +2344,282 @@ export class ThreadReaderService {
       : `the call at seq ${laterSeq} did not send ${missing.join(', ')} either`;
   }
 
+  /**
+   * The failed calls of `runs` and their groups. With a `deadline`, no read
+   * can outlast it: a run whose reads did not end in time is in `notRead`,
+   * what was read before it is kept.
+   */
   private async failureGroups(
     runs: readonly AnalysedRun[],
     tool: string | undefined,
-  ): Promise<{ calls: FailedCall[]; groups: FailureGroup[]; gone: string[] }> {
+    deadline?: number,
+  ): Promise<{
+    calls: HeldFailure[];
+    groups: FailureGroup[];
+    gone: string[];
+    notRead: string[];
+  }> {
     const named = tool?.toLowerCase();
-    const yieldTurn = eventLoopSlicer();
-    const calls: FailedCall[] = [];
+    const calls: HeldFailure[] = [];
     const gone: string[] = [];
-    const spansOf = new Map<string, RunToolSpans>();
+    const notRead: string[] = [];
+    const snapshots = new Map<string, number>();
+    const readUntil =
+      deadline === undefined ? undefined : deadline - FAILURES_ASSEMBLY_MS;
+    const alive = await beforeDeadline(
+      () =>
+        this.runDao.existingIds(
+          runs.map(({ runId }) => runId),
+          this.em.fork(),
+        ),
+      readUntil,
+    );
     for (const analysed of runs) {
-      const em = this.em.fork();
-      const run = await this.runDao.getById(analysed.runId, em);
-      if (run === null) {
+      const failures =
+        alive === RUN_OUT_OF_TIME
+          ? alive
+          : alive.has(analysed.runId)
+            ? await this.failedCallsBy(analysed, readUntil)
+            : null;
+      if (failures === null) {
         gone.push(analysed.runId);
         continue;
       }
-      const reading = await this.timelines.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        analysed.working,
-      );
-      spansOf.set(analysed.runId, {
-        spans: reading?.timeline.tools ?? [],
-        snapshotSeq: analysed.snapshotSeq,
-      });
-      await yieldTurn();
-      const failed = (reading?.timeline.tools ?? []).flatMap((span) => {
-        if (!span.failed || span.resultSeq === null) {
-          return [];
-        }
-        const metric = toolMetricOf(
-          this.adapters,
-          run.id,
-          run.agentKind,
-          span.name,
-          null,
-        );
-        const label =
-          metric.server === null
-            ? metric.tool
-            : `mcp__${metric.server}__${metric.tool}`;
-        return [{ span, label, resultSeq: span.resultSeq }];
-      });
-      const readings = await failedCallReadings(
-        this.itemDao,
-        analysed.runId,
-        failed.map((entry) => entry.resultSeq),
-        analysed.snapshotSeq,
-        em,
-        yieldTurn,
-      );
-      const read = failed.map((entry) => ({
-        ...entry,
-        reading: readings.get(entry.resultSeq) ?? null,
-      }));
-      const madeIn = new Map<
-        string,
-        { callId: string | null; error: string; label: string }[]
-      >();
-      for (const { label, reading } of read) {
-        if (reading !== null && reading.parentCallId !== null) {
-          const made = madeIn.get(reading.parentCallId) ?? [];
-          made.push({ callId: reading.callId, error: reading.error, label });
-          madeIn.set(reading.parentCallId, made);
-        }
+      if (failures === RUN_OUT_OF_TIME) {
+        notRead.push(analysed.runId);
+        continue;
       }
-      for (const { span, label, resultSeq, reading } of read) {
-        if (named !== undefined && !label.toLowerCase().includes(named)) {
-          continue;
+      snapshots.set(analysed.runId, analysed.snapshotSeq);
+      for (const call of failures) {
+        if (named === undefined || call.tool.toLowerCase().includes(named)) {
+          calls.push(call);
         }
-        const failure = reading?.scriptFailure ?? null;
-        const handedOn =
-          failure === null || reading === null || reading.callId === null
-            ? undefined
-            : handedOnCallOf(failure, madeIn.get(reading.callId) ?? []);
-        calls.push({
-          runId: analysed.runId,
-          seq: span.seq,
-          resultSeq,
-          at: iso(span.startMs),
-          tool: label,
-          error: failure?.message ?? reading?.error ?? '',
-          ...(failure === null
-            ? {}
-            : {
-                cause: handsOnCall(failure)
-                  ? {
-                      rootTool: handedOn?.label ?? null,
-                      errorCode: errorCodeOf(failure.message),
-                    }
-                  : { rootTool: label, errorCode: failure.kind },
-              }),
-        });
       }
     }
+    const yieldTurn = eventLoopSlicer();
     await yieldTurn();
     const grouped = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
     await yieldTurn();
-    const groups = await this.withRetries(grouped, spansOf);
-    return { calls, groups, gone };
+    const groups = await this.withRetries(grouped, calls, snapshots, deadline);
+    return { calls, groups, gone, notRead };
   }
 
   /**
-   * `groups` with each example's `retry` (`retryFinder`), its two inputs
-   * read through `rowsAtSeqs`; a script's wrapper group carries none, its
-   * tool's own group does, and a run whose reads the call's time ran out
-   * before leaves its examples without one.
+   * A run's failed calls, read once for the analysis; null when it is gone, or
+   * RUN_OUT_OF_TIME. A read still going at `readUntil` goes on, so the next
+   * call finds it done; none is started past it.
+   */
+  private async failedCallsBy(
+    analysed: AnalysedRun,
+    readUntil: number | undefined,
+  ): Promise<HeldFailure[] | null | typeof RUN_OUT_OF_TIME> {
+    const key = outsideReadBudget(() =>
+      this.timelines.snapshotKey(analysed.runId, analysed.snapshotSeq),
+    );
+    let read = this.failureReads.get(key);
+    if (read === undefined && pastDeadline(readUntil)) {
+      return RUN_OUT_OF_TIME;
+    }
+    read ??= this.startFailureRead(key, analysed);
+    this.failureReads.delete(key);
+    this.failureReads.set(key, read);
+    const { failures, pending } = read;
+    return failures ?? beforeDeadline(() => pending, readUntil);
+  }
+
+  private startFailureRead(key: string, analysed: AnalysedRun): FailureRead {
+    const read: FailureRead = {
+      pending: outsideReadBudget(() => this.readFailedCalls(analysed)),
+    };
+    read.pending.then(
+      (failures) => {
+        if (failures === null) {
+          this.failureReads.delete(key);
+        } else {
+          read.failures = failures;
+        }
+      },
+      () => this.failureReads.delete(key),
+    );
+    for (const stale of [...this.failureReads.keys()].slice(
+      0,
+      Math.max(0, this.failureReads.size + 1 - HELD_FAILURE_RUNS),
+    )) {
+      this.failureReads.delete(stale);
+    }
+    return read;
+  }
+
+  /** Every failed call of one run up to its snapshot, from its tool calls alone. */
+  private async readFailedCalls(
+    analysed: AnalysedRun,
+  ): Promise<HeldFailure[] | null> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(analysed.runId, em);
+    if (run === null) {
+      return null;
+    }
+    const yieldTurn = eventLoopSlicer();
+    const spans = await this.timelines.toolSpans(
+      analysed.runId,
+      analysed.snapshotSeq,
+    );
+    await yieldTurn();
+    const failed = spans.flatMap((span) => {
+      if (!span.failed || span.resultSeq === null) {
+        return [];
+      }
+      const metric = toolMetricOf(
+        this.adapters,
+        run.id,
+        run.agentKind,
+        span.name,
+        null,
+      );
+      const label =
+        metric.server === null
+          ? metric.tool
+          : `mcp__${metric.server}__${metric.tool}`;
+      return [{ span, label, resultSeq: span.resultSeq }];
+    });
+    if (failed.length === 0) {
+      return [];
+    }
+    const readings = await failedCallReadings(
+      this.itemDao,
+      analysed.runId,
+      failed.map((entry) => entry.resultSeq),
+      analysed.snapshotSeq,
+      em,
+      yieldTurn,
+    );
+    const read = failed.map((entry) => ({
+      ...entry,
+      reading: readings.get(entry.resultSeq) ?? null,
+    }));
+    const madeIn = new Map<
+      string,
+      { callId: string | null; error: string; label: string }[]
+    >();
+    for (const { label, reading } of read) {
+      if (reading !== null && reading.parentCallId !== null) {
+        const made = madeIn.get(reading.parentCallId) ?? [];
+        made.push({ callId: reading.callId, error: reading.error, label });
+        madeIn.set(reading.parentCallId, made);
+      }
+    }
+    const endings = (
+      await this.itemDao.turnEndingsAfter(
+        analysed.runId,
+        failed[0]!.span.seq,
+        em,
+      )
+    ).filter((ending) => ending.seq <= analysed.snapshotSeq);
+    await yieldTurn();
+    const retryOf = retryFinder(spans, endings);
+    return read.map(({ span, label, resultSeq, reading }) => {
+      const failure = reading?.scriptFailure ?? null;
+      const handedOn =
+        failure === null || reading === null || reading.callId === null
+          ? undefined
+          : handedOnCallOf(failure, madeIn.get(reading.callId) ?? []);
+      const error = failure?.message ?? reading?.error ?? '';
+      const retry = retryOf(span);
+      return {
+        runId: analysed.runId,
+        seq: span.seq,
+        resultSeq,
+        at: iso(span.startMs),
+        tool: label,
+        signature: errorSignature(error),
+        error: error.slice(0, FAILED_SPAN_TEXT_CHARS + 1),
+        ...(failure === null
+          ? {}
+          : {
+              cause: handsOnCall(failure)
+                ? {
+                    rootTool: handedOn?.label ?? null,
+                    errorCode: errorCodeOf(failure.message),
+                  }
+                : { rootTool: label, errorCode: failure.kind },
+            }),
+        retry: retry === null ? null : { seq: retry.seq, failed: retry.failed },
+      };
+    });
+  }
+
+  /**
+   * `groups` with each example's `retry`, its two inputs read through
+   * `rowsAtSeqs`; a script's wrapper group carries none, its tool's own group
+   * does, and a run whose inputs did not arrive by `deadline` leaves its
+   * examples that retried without one.
    */
   private async withRetries(
     groups: readonly FailureGroup[],
-    spansOf: ReadonlyMap<string, RunToolSpans>,
+    calls: readonly HeldFailure[],
+    snapshots: ReadonlyMap<string, number>,
+    deadline: number | undefined,
   ): Promise<FailureGroup[]> {
     const wrapper = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_EXECUTE_TOOL}`;
     const takesRetry = (group: FailureGroup): boolean =>
       !('rootTool' in group) && group.tool !== wrapper;
-    const failedSeqs = new Map<string, Set<number>>();
+    const refOf = (runId: string, seq: number): string =>
+      `${runId}\u0000${seq}`;
+    // The first of several calls on one seq, which `(runId, seq)` allows.
+    const byRef = new Map(
+      calls.toReversed().map((call) => [refOf(call.runId, call.seq), call]),
+    );
+    const wanted = new Map<string, Set<number>>();
     for (const group of groups.filter(takesRetry)) {
       for (const example of group.examples) {
-        const seqs = failedSeqs.get(example.runId) ?? new Set<number>();
-        seqs.add(example.seq);
-        failedSeqs.set(example.runId, seqs);
-      }
-    }
-    const retries = new Map<string, Map<number, FailureRetry | null>>();
-    for (const [runId, seqs] of failedSeqs) {
-      const run = spansOf.get(runId);
-      if (run === undefined) {
-        continue;
-      }
-      try {
-        retries.set(runId, await this.retriesIn(runId, run, [...seqs]));
-      } catch (error) {
-        if (!(error instanceof ReadTimeSpent)) {
-          throw error;
+        const retry = byRef.get(refOf(example.runId, example.seq))?.retry;
+        if (retry) {
+          const seqs = wanted.get(example.runId) ?? new Set<number>();
+          wanted.set(example.runId, seqs.add(example.seq).add(retry.seq));
         }
       }
     }
+    const inputs = new Map<string, Map<number, string[]>>();
+    const em = this.em.fork();
+    for (const [runId, seqs] of wanted) {
+      const rows = await beforeDeadline(
+        () =>
+          this.itemDao.rowsAtSeqs(runId, [...seqs], snapshots.get(runId)!, em),
+        deadline,
+      );
+      if (rows !== RUN_OUT_OF_TIME) {
+        inputs.set(
+          runId,
+          new Map(rows.map((row) => [row.seq, inputKeysOf(row.payload)])),
+        );
+      }
+    }
+    const retryOf = (
+      runId: string,
+      seq: number,
+    ): FailureRetry | null | undefined => {
+      const retry = byRef.get(refOf(runId, seq))?.retry;
+      if (!retry) {
+        return retry;
+      }
+      const keys = inputs.get(runId);
+      return keys === undefined
+        ? undefined
+        : {
+            ...retry,
+            ...retryKeyChange(keys.get(seq) ?? [], keys.get(retry.seq) ?? []),
+          };
+    };
     return groups.map((group) =>
       takesRetry(group)
         ? {
             ...group,
             examples: group.examples.map((example) => {
-              const retry = retries.get(example.runId)?.get(example.seq);
+              const retry = retryOf(example.runId, example.seq);
               return retry === undefined ? example : { ...example, retry };
             }),
           }
         : group,
-    );
-  }
-
-  /** The retry of each failed call at `seqs` in one run, null where the tool was not called again in its turn. */
-  private async retriesIn(
-    runId: string,
-    run: RunToolSpans,
-    seqs: readonly number[],
-  ): Promise<Map<number, FailureRetry | null>> {
-    const em = this.em.fork();
-    const slice = eventLoopSlicer();
-    const endings = (
-      await this.itemDao.turnEndingsAfter(runId, Math.min(...seqs), em)
-    ).filter((ending) => ending.seq <= run.snapshotSeq);
-    await slice();
-    const retryOf = retryFinder(run.spans, endings);
-    // The first of several calls on one seq, which `(runId, seq)` allows.
-    const spanAt = new Map(
-      run.spans.toReversed().map((span) => [span.seq, span]),
-    );
-    const pairs = seqs.flatMap((seq) => {
-      const failed = spanAt.get(seq);
-      return failed === undefined ? [] : [{ failed, retry: retryOf(failed) }];
-    });
-    const inputs = new Map(
-      (
-        await this.itemDao.rowsAtSeqs(
-          runId,
-          pairs.flatMap(({ failed, retry }) =>
-            retry === null ? [] : [failed.seq, retry.seq],
-          ),
-          run.snapshotSeq,
-          em,
-        )
-      ).map((row) => [row.seq, inputKeysOf(row.payload)]),
-    );
-    return new Map(
-      pairs.map(({ failed, retry }) => [
-        failed.seq,
-        retry === null
-          ? null
-          : {
-              seq: retry.seq,
-              failed: retry.failed,
-              ...retryKeyChange(
-                inputs.get(failed.seq) ?? [],
-                inputs.get(retry.seq) ?? [],
-              ),
-            },
-      ]),
     );
   }
 
@@ -2656,6 +2816,26 @@ function answerVersion(answer: Answer): string {
     .update(JSON.stringify(answer))
     .digest('hex')
     .slice(0, 16);
+}
+
+/** Which listing an answer's records are: a cursor cut from another is refused. */
+function listingOf(answer: Answer, listKey: string): number {
+  const records = JSON.stringify(answer[listKey]);
+  return 1 + createHash('sha256').update(records).digest().readUInt32BE(0);
+}
+
+/** A page of a cross-run answer whose `next.cursor` continues only its listing. */
+function listingPage(answer: Answer, listKey: string, index: number): Answer {
+  const page = recordsPage(answer, listKey, index);
+  const next = page.next as { cursor: number } | null;
+  return next === null
+    ? page
+    : {
+        ...page,
+        next: {
+          cursor: listingOf(answer, listKey) * LISTING_STRIDE + next.cursor,
+        },
+      };
 }
 
 /**

@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { heldTimer } from '../../../__tests__/frozen-clock';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import {
   buildExecuteServer,
   executeAnswerOf,
@@ -16,13 +18,14 @@ const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
 
 /** A deploy that is ready on the third look. */
-function deploying(options: SinkOptions = {}) {
+function deploying(options: SinkOptions = {}, onLook?: () => void) {
   const looks: number[] = [];
   const modes = new GeniroToolsModeService();
   modes.set('code');
   const { server, codeMode } = buildExecuteServer(sandbox, modes, [
     new FakeTool('deploy_state', 'Reads the deploy.', () => {
       looks.push(Date.now());
+      onLook?.();
       return {
         content: [
           { type: 'text', text: JSON.stringify({ ready: looks.length === 3 }) },
@@ -70,6 +73,8 @@ describe('execute — a script that pauses', () => {
 
   it('refuses a pause the agent’s own tool call would not outlast, and says which calls took effect', async () => {
     const { server } = deploying({ toolCallDeadlineMs: 5_000 });
+    // Never fired: a script slow to get here is refused its pause, not handed back.
+    heldTimer(toolCallHandBackMs(5_000));
 
     const answer = executeAnswerOf(
       await executeCall(
@@ -98,13 +103,14 @@ describe('execute — a script that pauses', () => {
       ['with the next turn already running', { turn: 2 }],
     ])('runs nothing after the pause, %s', async (_when, next) => {
       let turn: object | null = { turn: 1 };
-      const { server, looks } = deploying({ turn: () => turn });
+      // Once the first look is answered, before the pause after it can end.
+      const { server, looks } = deploying({ turn: () => turn }, () => {
+        setImmediate(() => {
+          turn = next;
+        });
+      });
 
-      const answering = executeCall(server, LOOK_AGAIN);
-      await expect.poll(() => looks.length).toBe(1);
-      turn = next;
-
-      const answer = executeAnswerOf(await answering);
+      const answer = executeAnswerOf(await executeCall(server, LOOK_AGAIN));
       expect(answer.error).toMatchObject({
         kind: 'cancelled',
         message: expect.stringContaining('turn ended while it slept'),

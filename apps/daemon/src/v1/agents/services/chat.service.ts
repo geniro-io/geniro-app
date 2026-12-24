@@ -4820,6 +4820,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.monitors?.stopRun(runId, 'thread-stop');
     this.commandEndWakes?.forgetRun(runId);
     this.notify(this.stopListeners, runId, 'stop');
+    this.browser?.stopWaits(runId);
     const cancelled = this.registry.cancel(runId);
     if (cancelled) {
       // Remembered for the turn's own terminal event, so this Stop still reads
@@ -8635,7 +8636,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   readOnly: runsReadOnly(run),
                   adapter,
                   place:
-                    cwd === null ? null : { cwd, configDir: configDir ?? null },
+                    cwd === null
+                      ? null
+                      : {
+                          cwd,
+                          configDir: configDir ?? null,
+                          loadedHooks:
+                            this.sessions.peek(runId)?.loadedHooks ?? null,
+                        },
                 }),
               ),
             )

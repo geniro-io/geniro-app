@@ -11705,6 +11705,23 @@ describe('TeamExecutorService — agent calls', () => {
       };
     }
 
+    it('ends the run’s browser waits on the user’s Stop', async () => {
+      const { service, browser } = browserSetup();
+      const stopWaits = vi.spyOn(browser, 'stopWaits').mockReturnValue();
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      await service.cancel(run.id);
+
+      expect(stopWaits).toHaveBeenCalledWith(run.id);
+      await service.deleteRun(run.id);
+    });
+
     it('offers browser_* tools to every member', async () => {
       const { service, browser } = browserSetup();
       const run = await service.startRun({
@@ -19357,8 +19374,52 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(policy.place).toEqual({
       cwd: ctx.codeModeSinks.sinkFor(run.id, 'a')!.folder('a'),
       configDir: null,
+      loadedHooks: null,
     });
     expect(policy.place?.cwd).toEqual(expect.any(String));
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("holds each conversation's scripts to the hooks its own CLI process started with, a member's calls apart from its own turns", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const own = {
+      settings: [],
+      plugins: [{ key: 'own@market', installPath: '/p/own', hooks: null }],
+    };
+    const called = {
+      settings: [],
+      plugins: [
+        { key: 'called@market', installPath: '/p/called', hooks: null },
+      ],
+    };
+    const loaded: Record<string, typeof own> = {
+      [nodeSessionKey(run.id, 'a')]: own,
+      [callSessionKey(run.id, 'call-7')]: called,
+    };
+    const peek = vi
+      .spyOn(ctx.sessions, 'peek')
+      .mockImplementation(
+        (key) =>
+          ({ loadedHooks: loaded[key] ?? null }) as unknown as ReturnType<
+            AgentSessionRegistry['peek']
+          >,
+      );
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
+      (caller) => sink.policy(caller).place?.loadedHooks,
+    );
+    peek.mockRestore();
+
+    expect(lent).toEqual([own, called, null]);
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
   });

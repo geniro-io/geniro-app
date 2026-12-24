@@ -15,7 +15,8 @@ export function AttachmentStrip({
   className,
 }: {
   attachments: StagedAttachment[];
-  onRemove: (key: string) => void;
+  /** Absent, the pictures are only shown. */
+  onRemove?: (key: string) => void;
   className?: string;
 }): React.JSX.Element | null {
   if (attachments.length === 0) {
@@ -38,13 +39,15 @@ export function AttachmentStrip({
             className="block size-full"
             imgClassName="size-full object-cover"
           />
-          <button
-            type="button"
-            aria-label={`Remove ${attachment.name}`}
-            onClick={() => onRemove(attachment.key)}
-            className="absolute right-0.5 top-0.5 rounded-md bg-background/80 p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100">
-            <X className="size-3.5" />
-          </button>
+          {onRemove === undefined ? null : (
+            <button
+              type="button"
+              aria-label={`Remove ${attachment.name}`}
+              onClick={() => onRemove(attachment.key)}
+              className="absolute right-0.5 top-0.5 rounded-md bg-background/80 p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100">
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
       ))}
     </div>

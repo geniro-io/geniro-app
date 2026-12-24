@@ -3582,6 +3582,9 @@ describe('useChatRun', () => {
       fireVerdictAck({ runId: 'r1', requestId: 'q2', status: 'invalid' });
       // Another thread's card is not this transcript's business.
       fireVerdictAck({ runId: 'r2', requestId: 'q3', status: 'expired' });
+      // A second press of an answer the daemon already took: answered, not closed.
+      fireVerdictAck({ runId: 'r1', requestId: 'q4', status: 'applied' });
+      fireVerdictAck({ runId: 'r1', requestId: 'q4', status: 'expired' });
     });
 
     expect([...harness.state().deadRequestKeys]).toEqual(['r1:q1']);

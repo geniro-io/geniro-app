@@ -6904,6 +6904,18 @@ describe('ChatService', () => {
       ]);
     });
 
+    it('ends the run’s browser waits on the user’s Stop', async () => {
+      const { service, claude, browser } = browserSetup();
+      const stopWaits = vi.spyOn(browser, 'stopWaits').mockReturnValue();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+
+      await service.cancel(run.id);
+
+      expect(stopWaits).toHaveBeenCalledWith(run.id);
+      await settle(claude);
+    });
+
     it('stamps the browser_host card a script call raises with its origin', async () => {
       const { service, browser, itemDao } = browserSetup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
@@ -16639,6 +16651,32 @@ describe('ChatService — approval modes (parity M1)', () => {
       ).toEqual([`p-${HOST_READ_TEAMS_TOOL}`]);
     },
   );
+
+  it("holds a code-mode script to the hooks the chat's own CLI process started with, and to none it does not know", async () => {
+    const codeModeSinks = new CodeModeBroker();
+    const { service, sessions } = setup({ codeModeSinks });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+    await drain();
+    const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
+    const own = {
+      settings: [],
+      plugins: [{ key: 'guard@market', installPath: '/p/guard', hooks: null }],
+    };
+    const peek = vi.spyOn(sessions, 'peek').mockImplementation(
+      (key) =>
+        ({
+          loadedHooks: key === run.id ? own : null,
+        }) as unknown as ReturnType<AgentSessionRegistry['peek']>,
+    );
+    const lent = sink.policy(SINGLE_AGENT_NODE).place;
+    peek.mockReturnValue(null);
+    const lentWithNoProcess = sink.policy(SINGLE_AGENT_NODE).place;
+    peek.mockRestore();
+
+    expect(lent?.loadedHooks).toEqual(own);
+    expect(lentWithNoProcess?.loadedHooks).toBeNull();
+  });
 
   it("lends a code-mode script the scratchpad of the chat's own CLI session only", async () => {
     const codeModeSinks = new CodeModeBroker();

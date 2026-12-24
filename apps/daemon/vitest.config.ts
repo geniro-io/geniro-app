@@ -18,6 +18,9 @@ export default defineConfig({
     isolate: false,
     // The setup file's own limit, which counts the worker's heartbeats.
     testTimeout: 0,
+    // A test the limit abandons keeps its slot: at the default 5, the fifth one
+    // stalls the run.
+    maxConcurrency: 10_000,
     maxWorkers: APP_SUITE_WORKERS,
     // Pinned, and not UTC — see `SUITE_TIMEZONE`. The stats module derives a
     // calendar day from LOCAL date parts, and under UTC a UTC-derived

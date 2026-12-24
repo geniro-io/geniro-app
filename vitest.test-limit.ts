@@ -2,13 +2,32 @@ import { inspect } from 'node:util';
 
 import { afterAll, aroundEach, expect, vi } from 'vitest';
 
-const HEARTBEAT_MS = 50;
+export const HEARTBEAT_MS = 50;
 const LIMIT_MS = 5_000;
 /** The longest delay a timer takes. */
 const NEVER_MS = 2 ** 31 - 1;
 
 // Taken before a spec can fake them.
 const { setInterval, clearInterval } = globalThis;
+
+/**
+ * A body the limit gives up on never reaches its own cleanup, so the clock it
+ * faked is put back here: the next test would otherwise wrap the fake one.
+ */
+function restoreRealClock(): void {
+  vi.useRealTimers();
+  for (const timer of [
+    Date.now,
+    globalThis.setTimeout,
+    globalThis.clearTimeout,
+    globalThis.setInterval,
+    globalThis.clearInterval,
+  ]) {
+    if (vi.isMockFunction(timer)) {
+      timer.mockRestore();
+    }
+  }
+}
 
 /** What a wait shares with the test it runs in. */
 export class TestSpan {
@@ -43,6 +62,7 @@ export async function withinHeartbeats(
     watch = setInterval(() => {
       heartbeats += 1;
       if (heartbeats * heartbeatMs >= limitMs) {
+        restoreRealClock();
         const error = new Error(
           `Test timed out: not done after ${heartbeats} heartbeats of its worker, ${limitMs} ms on a free machine. A test that needs longer names its own limit.`,
         );
@@ -56,6 +76,17 @@ export async function withinHeartbeats(
   } finally {
     clearInterval(watch);
   }
+}
+
+/**
+ * A test body whose own limit counts heartbeats, for one that needs longer than
+ * {@link limitTestsByHeartbeat} gives. Pass `Infinity` as the test's timeout.
+ */
+export function withHeartbeatLimit(
+  limitMs: number,
+  run: () => Promise<void>,
+): () => Promise<void> {
+  return () => withinHeartbeats(run, limitMs, HEARTBEAT_MS);
 }
 
 const asError = (thrown: unknown): Error =>

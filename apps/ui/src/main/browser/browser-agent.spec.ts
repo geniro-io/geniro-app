@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import {
   type BrowserAgentHost,
+  cancelBrowserAgentRequest,
   runBrowserAgentRequest,
   SCREENSHOT_TOO_LARGE,
 } from './browser-agent';
@@ -48,7 +49,12 @@ interface Rig {
   userHosts: string[];
   labelTab: ReturnType<typeof vi.fn<() => BrowserTabLabelField[]>>;
   previewArtifact: ReturnType<
-    typeof vi.fn<(pages: ArtifactPreviewPages) => Promise<PreviewShot[]>>
+    typeof vi.fn<
+      (
+        pages: ArtifactPreviewPages,
+        signal: AbortSignal,
+      ) => Promise<PreviewShot[]>
+    >
   >;
 }
 
@@ -92,8 +98,10 @@ function rig(): Rig {
   const labelTab = vi.fn((): BrowserTabLabelField[] => []);
   const userHosts: string[] = [];
   const previewArtifact = vi.fn(
-    (_pages: ArtifactPreviewPages): Promise<PreviewShot[]> =>
-      Promise.resolve([]),
+    (
+      _pages: ArtifactPreviewPages,
+      _signal: AbortSignal,
+    ): Promise<PreviewShot[]> => Promise.resolve([]),
   );
   const host: BrowserAgentHost = {
     previewArtifact,
@@ -1732,9 +1740,11 @@ describe('a browser operation that runs past its time limit', () => {
 });
 
 describe('artifact previews', () => {
+  const address = (id: string, key: string): string =>
+    `/v1/artifacts/preview/${id}f8fad5b-d9cb-469f-a165-70867728950e?key=${key.repeat(64)}`;
   const PAGES = {
-    light: `/v1/artifacts/preview/0f8fad5b-d9cb-469f-a165-70867728950e?key=${'a'.repeat(64)}`,
-    dark: `/v1/artifacts/preview/1f8fad5b-d9cb-469f-a165-70867728950e?key=${'b'.repeat(64)}`,
+    light: [address('0', 'a'), address('2', 'c')],
+    dark: [address('1', 'b'), address('3', 'd')],
   };
 
   it('answers the pictures main drew for the page the daemon holds', async () => {
@@ -1755,7 +1765,10 @@ describe('artifact previews', () => {
       request({ kind: 'artifactPreview', pages: PAGES }),
     );
 
-    expect(previewArtifact).toHaveBeenCalledWith(PAGES);
+    expect(previewArtifact).toHaveBeenCalledWith(
+      PAGES,
+      expect.any(AbortSignal),
+    );
     expect(reply).toEqual({ id: 'q1', ok: true, text: '', shots: [shot] });
   });
 
@@ -1766,13 +1779,73 @@ describe('artifact previews', () => {
       host,
       request({
         kind: 'artifactPreview',
-        pages: { light: PAGES.light, dark: '/v1/chats/r1/file?path=/etc' },
+        pages: {
+          light: PAGES.light,
+          dark: [address('1', 'b'), '/v1/chats/r1/file?path=/etc'],
+        },
       }),
     );
 
     expect(reply).toMatchObject({ ok: false });
     expect(previewArtifact).not.toHaveBeenCalled();
   });
+
+  /** A preview that runs until it is given up, answering its signal to the test. */
+  function heldPreview(previewArtifact: Rig['previewArtifact']) {
+    const held: { signal?: AbortSignal } = {};
+    previewArtifact.mockImplementation(
+      (_pages, signal) =>
+        new Promise<PreviewShot[]>((_resolve, reject) => {
+          held.signal = signal;
+          signal.addEventListener('abort', () => reject(new Error('given up')));
+        }),
+    );
+    return held;
+  }
+
+  it('ends a preview the daemon gives up on', async () => {
+    const { host, previewArtifact } = rig();
+    const held = heldPreview(previewArtifact);
+
+    const reply = runBrowserAgentRequest(
+      host,
+      request({ kind: 'artifactPreview', pages: PAGES }),
+    );
+    cancelBrowserAgentRequest('q1');
+
+    expect(held.signal?.aborted).toBe(true);
+    await expect(reply).resolves.toMatchObject({ ok: false });
+  });
+
+  it.each([
+    ['reloads', 'did-start-navigation', { isMainFrame: true }],
+    ['is closed', 'destroyed', undefined],
+    ['crashes', 'render-process-gone', undefined],
+  ])(
+    'ends a preview when the window that asked for it %s',
+    async (_case, event, details) => {
+      const { host, previewArtifact } = rig();
+      const held = heldPreview(previewArtifact);
+      const sender = new EventEmitter();
+
+      const reply = runBrowserAgentRequest(
+        host,
+        request({ kind: 'artifactPreview', pages: PAGES }),
+        sender as unknown as Electron.WebContents,
+      );
+      sender.emit('did-start-navigation', {
+        isMainFrame: true,
+        isSameDocument: true,
+      });
+      sender.emit('did-start-navigation', { isMainFrame: false });
+      expect(held.signal?.aborted).toBe(false);
+      sender.emit(event, details);
+
+      expect(held.signal?.aborted).toBe(true);
+      await reply;
+      expect(sender.eventNames()).toEqual([]);
+    },
+  );
 
   it('marks a preview that ran out of time as a timeout', async () => {
     const { host, previewArtifact } = rig();

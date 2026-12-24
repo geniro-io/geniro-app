@@ -1,4 +1,4 @@
-import type { Session } from 'electron';
+import type { Session, WebContents } from 'electron';
 
 import type { BrowserTabLabel } from '../../shared/contracts';
 import { ArtifactPreviewTimeoutError } from '../artifact-preview';
@@ -70,8 +70,11 @@ export interface BrowserAgentHost {
   ): BrowserTabLabelField[];
   /** Hosts the user opened in the chat themselves. */
   userHosts(runId: string): readonly string[];
-  /** A page `show_artifact` previews, drawn in the transcript's frame once per theme. */
-  previewArtifact(pages: ArtifactPreviewPages): Promise<PreviewShot[]>;
+  /** A page `show_artifact` previews, drawn in the transcript's frame once per theme until `signal` trips. */
+  previewArtifact(
+    pages: ArtifactPreviewPages,
+    signal: AbortSignal,
+  ): Promise<PreviewShot[]>;
 }
 
 class AgentError extends Error {}
@@ -118,6 +121,38 @@ interface TabState {
 }
 
 const tabStates = new WeakMap<BrowserTab, TabState>();
+
+/** Each running operation that can be given up, by its request, so the daemon can end it. */
+const operations = new Map<string, { abort: () => void }>();
+
+export function cancelBrowserAgentRequest(id: string): void {
+  operations.get(id)?.abort();
+}
+
+/**
+ * Gives a request up when the window that asked for it reloads, closes or
+ * crashes, taking with it the socket the answer would travel on. Returns what
+ * stops watching.
+ */
+function cancelWithSender(sender: WebContents, id: string): () => void {
+  const abort = (): void => cancelBrowserAgentRequest(id);
+  const navigated = (details: {
+    isMainFrame: boolean;
+    isSameDocument: boolean;
+  }): void => {
+    if (details.isMainFrame && !details.isSameDocument) {
+      abort();
+    }
+  };
+  sender.on('did-start-navigation', navigated);
+  sender.on('destroyed', abort);
+  sender.on('render-process-gone', abort);
+  return () => {
+    sender.removeListener('did-start-navigation', navigated);
+    sender.removeListener('destroyed', abort);
+    sender.removeListener('render-process-gone', abort);
+  };
+}
 
 interface Ctx {
   host: BrowserAgentHost;
@@ -1248,15 +1283,23 @@ async function execute(
   op: BrowserOp,
 ): Promise<Done> {
   switch (op.kind) {
-    case 'artifactPreview':
+    case 'artifactPreview': {
+      const given = new AbortController();
+      operations.set(req.id, given);
       try {
-        return { text: '', shots: await host.previewArtifact(op.pages) };
+        return {
+          text: '',
+          shots: await host.previewArtifact(op.pages, given.signal),
+        };
       } catch (error) {
         if (error instanceof ArtifactPreviewTimeoutError) {
           throw new AgentTimeoutError(error.message);
         }
         throw error;
+      } finally {
+        operations.delete(req.id);
       }
+    }
     case 'open':
       return openOp(host, req, op);
     case 'navigate': {
@@ -1460,10 +1503,11 @@ function requestIdOf(raw: unknown): string {
   return '';
 }
 
-/** Runs one operation the daemon relayed and answers the reply it sends back. */
+/** Runs one operation the daemon relayed and answers the reply it sends back to `sender`. */
 export async function runBrowserAgentRequest(
   host: BrowserAgentHost,
   raw: unknown,
+  sender?: WebContents,
 ): Promise<BrowserReply> {
   const parsed = browserRequestSchema.safeParse(raw);
   if (!parsed.success) {
@@ -1478,6 +1522,10 @@ export async function runBrowserAgentRequest(
     };
   }
   const request = parsed.data;
+  const unwatch =
+    sender === undefined || request.op.kind !== 'artifactPreview'
+      ? null
+      : cancelWithSender(sender, request.id);
   try {
     const done = await execute(host, request, request.op);
     return { id: request.id, ok: true, ...done };
@@ -1499,5 +1547,7 @@ export async function runBrowserAgentRequest(
       error: `The browser operation failed: ${error instanceof Error ? error.message : String(error)}`,
       failure: 'internal',
     };
+  } finally {
+    unwatch?.();
   }
 }

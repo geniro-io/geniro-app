@@ -14,6 +14,7 @@ import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_HOVER_CLASS,
 } from '../components/attention-chip';
+import { ThreadUnarchiveContext } from '../components/thread-archive';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
@@ -117,6 +118,7 @@ vi.mock('./manager-dock', () => ({
   }) => {
     probes.dock = props;
     const board = useContext(ThreadBoardContext);
+    const unarchive = useContext(ThreadUnarchiveContext);
     return (
       <div data-slot="stub-manager-dock">
         <button
@@ -124,6 +126,12 @@ vi.mock('./manager-dock', () => ({
           data-slot="stub-chat-retry"
           onClick={() => void board?.retry?.('run-f')}>
           Retry in chat
+        </button>
+        <button
+          type="button"
+          data-slot="stub-chat-unarchive"
+          onClick={unarchive?.('run-f') ?? undefined}>
+          Unarchive in chat
         </button>
         <button
           type="button"
@@ -1244,6 +1252,42 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
         .textContent,
     ).toBe('2');
     expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 2');
+  });
+
+  it('shows a refusal pressed in the chat over the chat that fills a phone, and on the page once it is closed or left', async () => {
+    stubMatchMedia(true);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: vi.fn(() => Promise.reject(new Error('the chat is busy'))),
+        unarchiveChat: vi.fn(() => Promise.reject(new Error('daemon gone'))),
+      },
+    };
+    await renderPage();
+    openChat();
+    const texts = () =>
+      [...container.querySelectorAll('[data-slot="action-notice"]')].map(
+        (notice) => [
+          notice.closest('[data-slot="command-center-chat"]') !== null,
+          notice.querySelector('[data-slot="action-notice-detail"]')!
+            .textContent,
+        ],
+      );
+
+    clickOn(container.querySelector('[data-slot="stub-chat-retry"]'));
+    await settle();
+    expect(texts()).toEqual([[true, 'the chat is busy']]);
+
+    clickOn(container.querySelector('[data-slot="stub-chat-unarchive"]'));
+    await settle();
+    expect(texts()).toEqual([[true, 'daemon gone']]);
+
+    await renderPage({ active: false });
+    expect(texts()).toEqual([[false, 'daemon gone']]);
+
+    await renderPage();
+    clickOn(container.querySelector('[data-slot="command-center-chat-close"]'));
+    expect(texts()).toEqual([[false, 'daemon gone']]);
   });
 
   it('leaves the graph as last drawn while the chat covers it on a phone, and redraws it once the chat closes', async () => {

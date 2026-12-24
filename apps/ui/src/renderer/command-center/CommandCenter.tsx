@@ -67,7 +67,7 @@ import {
   type WorkingThread,
   WorkingThreadsCard,
 } from '../chats/working-threads-card';
-import { useNotice } from '../components/action-notice';
+import { CoveringNoticeHost, useNotice } from '../components/action-notice';
 import {
   archiveWorkOf,
   useArchiveThread,
@@ -810,6 +810,7 @@ export function CommandCenter({
     const onBoard = new Set(boardRunIds?.split(',') ?? []);
     return (runId) => (onBoard.has(runId) ? () => askArchive(runId) : null);
   }, [boardRunIds, askArchive]);
+  const inAppNotice = useNotice();
   const undoArchive = useLatestCallback(
     (
       runId: string,
@@ -822,16 +823,22 @@ export function CommandCenter({
           board.reload();
         })
         .catch((err: unknown) => {
-          if (restore !== null) {
-            setArchived(restore);
+          const reason = describeDaemonError(err);
+          if (restore === null) {
+            inAppNotice.show({
+              id: `unarchive:${runId}`,
+              icon: <CircleAlert className="size-[14px]" />,
+              title: 'Could not unarchive the thread',
+              detail: reason,
+            });
+            return;
           }
-          setUndoError(String(err));
+          setArchived(restore);
+          setUndoError(reason);
         });
     },
-    [],
+    [inAppNotice],
   );
-
-  const inAppNotice = useNotice();
   const offBoardTitle =
     offBoard === null
       ? null
@@ -1552,6 +1559,9 @@ export function CommandCenter({
                           onDiscarded={board.reload}
                         />
                       )}
+                      {narrow && chatOpen && active ? (
+                        <CoveringNoticeHost />
+                      ) : null}
                     </FloatingWindow>
                     {narrow
                       ? null

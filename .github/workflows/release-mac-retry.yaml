@@ -5,7 +5,8 @@ name: Release mac retry
 # Every release run that ends asks about develop's newest beta, whichever run
 # that was, so a retry held back by a busy queue is taken up when it empties.
 # To remove it, delete this file, scripts/release/mac-retry.mjs with its test,
-# and its paragraph in docs/development.md; nothing else refers to them.
+# its paragraph in docs/development.md, and the draft check of a second attempt
+# in release.yaml (Attach artifacts to the release).
 on:
   workflow_run:
     workflows: [Release]

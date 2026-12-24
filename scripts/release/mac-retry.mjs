@@ -10,12 +10,12 @@ import { BETA_TAG, git, runAsScript } from './git.mjs';
 
 export const MAC_JOB = 'Build & attach macOS app';
 export const MAX_ATTEMPTS = 10;
-const NO_MACHINE = /not acquired by Runner/;
+const NO_MACHINE = /not acquired by Runner of type hosted/;
 
 const buildOf = (run) => `${run.id}/${run.run_attempt}`;
 
-/** `beta` is develop's newest beta, or null; `runs` are develop's latest release runs; `waitedFor` is the build a pause was for. */
-export function retryDecision({ beta, runs, waitedFor }) {
+/** `beta` is develop's newest beta, or null; `runs` are develop's latest release runs, `byHand` the latest one a person started; `waitedFor` is the build a pause was for. */
+export function retryDecision({ beta, runs, byHand, waitedFor }) {
   const no = (reason) => ({ retry: false, reason });
   if (!beta?.run) {
     return no('develop has no beta with a release run');
@@ -24,6 +24,9 @@ export function retryDecision({ beta, runs, waitedFor }) {
   if (published) {
     return no('it is published');
   }
+  if (byHand && Date.parse(byHand.created_at) > Date.parse(run.created_at)) {
+    return no(`a person has started release run ${byHand.id} since; what comes next is theirs`);
+  }
   const busy = [run, ...runs].find(({ status }) => status !== 'completed');
   if (busy) {
     return no(`release run ${busy.id} is ${busy.status}; its end asks again`);
@@ -31,8 +34,9 @@ export function retryDecision({ beta, runs, waitedFor }) {
   if (job?.conclusion !== 'cancelled' || job.runner_name) {
     return no(`its macOS job ${job ? `got a machine or never asked for one (${job.conclusion})` : 'was never created'}`);
   }
-  if (!annotations.some(({ message }) => NO_MACHINE.test(message))) {
-    return no('its macOS job was cancelled for another reason than a missing machine');
+  const causes = annotations.filter(({ annotation_level }) => annotation_level === 'failure');
+  if (causes.length === 0 || !causes.every(({ message }) => NO_MACHINE.test(message))) {
+    return no('a missing machine is not the only reason its macOS job was cancelled');
   }
   if (run.run_attempt >= MAX_ATTEMPTS) {
     return no(`GitHub had no Mac in any of its ${run.run_attempt} attempts, the limit; build the draft by hand (docs/development.md, Releasing)`);
@@ -77,16 +81,17 @@ function betaTags() {
 
 function releaseState(repo) {
   const read = (path) => JSON.parse(gh(`repos/${repo}/actions/${path}`));
-  const releaseRuns = (query) => read(`workflows/release.yaml/runs?branch=develop&${query}`).workflow_runs;
+  const releaseRuns = (query) => read(`workflows/release.yaml/runs?${query}`).workflow_runs;
   const [newest] = betaTags();
   let beta = null;
   if (newest) {
-    const [run] = releaseRuns(`event=push&head_sha=${newest.sha}`);
+    const [run] = releaseRuns(`branch=develop&event=push&head_sha=${newest.sha}`);
     const job = run && read(`runs/${run.id}/jobs?per_page=100`).jobs.find(({ name }) => name === MAC_JOB);
     const annotations = job ? JSON.parse(gh(`repos/${repo}/check-runs/${job.id}/annotations`)) : [];
     beta = { tag: newest.tag, run, job, annotations, published: isPublished(repo, newest.tag) };
   }
-  return { beta, runs: releaseRuns('per_page=100') };
+  const [byHand] = releaseRuns('event=workflow_dispatch&per_page=1');
+  return { beta, byHand, runs: releaseRuns('branch=develop&per_page=100') };
 }
 
 runAsScript(import.meta, ([flag, waitedFor]) => {

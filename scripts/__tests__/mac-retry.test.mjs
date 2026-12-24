@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 import { MAC_JOB, MAX_ATTEMPTS, retryDecision } from '../release/mac-retry.mjs';
 
-const RUN = { id: 51124928247, status: 'completed', conclusion: 'failure', run_attempt: 1 };
+const RUN = { id: 51124928247, status: 'completed', conclusion: 'failure', run_attempt: 1, created_at: '2026-12-22T17:36:11Z' };
 const NO_MACHINE = [
-  { message: 'The job was not acquired by Runner of type hosted even after multiple attempts' },
-  { message: 'Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.' },
+  { annotation_level: 'failure', message: 'The job was not acquired by Runner of type hosted even after multiple attempts' },
+  { annotation_level: 'notice', message: 'Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.' },
 ];
 const JOB = { id: 7, name: MAC_JOB, conclusion: 'cancelled', runner_id: 0, runner_name: '' };
 const BETA = { tag: 'v1.450.0-beta.88', run: RUN, job: JOB, annotations: NO_MACHINE, published: false };
@@ -40,6 +40,15 @@ describe('mac-retry decision', () => {
     assert.equal(decide({ published: true }).retry, false);
   });
 
+  it('stays out once a person has started a release run after the beta, whatever became of it', () => {
+    const after = (created_at, conclusion) =>
+      retryDecision({ beta: BETA, runs: [RUN], byHand: { id: 5, status: 'completed', conclusion, created_at } }).retry;
+    for (const conclusion of ['cancelled', 'failure', 'success']) {
+      assert.equal(after('2026-12-22T17:40:00Z', conclusion), false, conclusion);
+    }
+    assert.equal(after('2026-12-22T17:30:00Z', 'cancelled'), true);
+  });
+
   it('leaves a real failure, a finished build, a skipped build and a missing job alone', () => {
     const onMachine = { runner_id: 7, runner_name: 'GitHub Actions 7' };
     for (const job of [
@@ -56,12 +65,16 @@ describe('mac-retry decision', () => {
   it('leaves a build that got no machine for any other reason alone', () => {
     for (const message of [
       'The run was canceled by @someone.',
+      'The job was not acquired by Runner of type self-hosted even after multiple attempts',
       "The configuration 'macos-14-arm64-us-default' is not supported",
       'This job failed because of a scheduled macOS 14 runner image brownout.',
     ]) {
-      assert.equal(decide({ annotations: [{ message }] }).retry, false, message);
+      const cause = { annotation_level: 'failure', message };
+      assert.equal(decide({ annotations: [cause] }).retry, false, message);
+      assert.equal(decide({ annotations: [...NO_MACHINE, cause] }).retry, false, `${message}, beside a missing machine`);
     }
     assert.equal(decide({ annotations: [] }).retry, false);
+    assert.equal(decide({ annotations: NO_MACHINE.slice(1) }).retry, false);
   });
 
   it('gives up at the attempt limit', () => {
@@ -117,7 +130,10 @@ if (process.argv.includes('POST')) {
   }
 } else if (path.includes('/annotations')) console.log(${JSON.stringify(JSON.stringify(NO_MACHINE))});
 else if (path.includes('/jobs?')) console.log(${JSON.stringify(JSON.stringify({ jobs: [JOB] }))});
-else console.log(JSON.stringify({ workflow_runs: github.runs.filter((run) => !query.has('head_sha') || run.head_sha === query.get('head_sha')) }));`,
+else console.log(JSON.stringify({ workflow_runs: github.runs.filter((run) =>
+  (!query.has('head_sha') || run.head_sha === query.get('head_sha')) &&
+  (!query.has('event') || (run.event ?? 'push') === query.get('event')) &&
+  (!query.has('branch') || (run.head_branch ?? 'develop') === query.get('branch'))) }));`,
     })) {
       writeFileSync(
         join(dir, name),
@@ -158,6 +174,14 @@ else console.log(JSON.stringify({ workflow_runs: github.runs.filter((run) => !qu
     assert.equal(posts(), '');
   });
 
+  it('does not start a beta again whose build by hand a person cancelled, from whichever branch', () => {
+    github.runs.unshift({ ...RUN, id: 11, event: 'workflow_dispatch', head_branch: 'main', conclusion: 'cancelled', created_at: '2026-12-22T18:00:00Z' });
+    save();
+    assert.equal(run(), 'retry=false\n');
+    assert.equal(run('--rerun', '10/1'), 'retry=false\n');
+    assert.equal(posts(), '');
+  });
+
   it('fails instead of retrying when GitHub does not say whether the beta is published', () => {
     github.denied = true;
     save();
@@ -166,8 +190,49 @@ else console.log(JSON.stringify({ workflow_runs: github.runs.filter((run) => !qu
   });
 });
 
+const workflow = (name) => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
+
+describe('release.yaml, attaching the files', () => {
+  const step = workflow('release.yaml').split('- name: Attach artifacts to the release\n')[1].split('\n\n')[0];
+  const script = step.split('run: |\n')[1].replaceAll(/^ {10}/gm, '');
+
+  function uploads({ version, attempt, draft }) {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro attach '));
+    try {
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/sh\nif [ "$2" = view ]; then echo ${draft}; else echo "$@" >> "$CALLS"; fi\n`,
+      );
+      chmodSync(join(dir, 'gh'), 0o755);
+      writeFileSync(join(dir, 'calls'), '');
+      try {
+        execFileSync('bash', ['-c', script], {
+          cwd: dir,
+          stdio: 'ignore',
+          env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, CALLS: join(dir, 'calls'), V: version, GITHUB_RUN_ATTEMPT: String(attempt) },
+        });
+      } catch (err) {
+        assert.equal(err.status, 1);
+      }
+      return readFileSync(join(dir, 'calls'), 'utf8').startsWith(`release upload v${version} `);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('leaves the files of a beta that was published before its run was started again', () => {
+    assert.equal(uploads({ version: '1.450.0-beta.88', attempt: 2, draft: false }), false);
+    assert.equal(uploads({ version: '1.450.0-beta.88', attempt: 2, draft: true }), true);
+  });
+
+  it('uploads as before on a first attempt and for a stable', () => {
+    assert.equal(uploads({ version: '1.450.0-beta.88', attempt: 1, draft: false }), true);
+    assert.equal(uploads({ version: '1.450.0', attempt: 1, draft: false }), true);
+    assert.equal(uploads({ version: '1.450.0', attempt: 2, draft: false }), true);
+  });
+});
+
 describe('release-mac-retry.yaml', () => {
-  const workflow = (name) => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
 
   it('names the workflow and the job release.yaml has', () => {
     assert.match(workflow('release.yaml'), /^name: Release$/m);

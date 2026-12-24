@@ -32,6 +32,7 @@ export function useThreadArchived(
   const announces = useRef(new Map<string, number>());
   const clock = useRef(0);
   const known = useRef(new Set<string>());
+  const asked = useRef(new Set<string>());
   const wanted = useRef<ReadonlySet<string>>(new Set());
   wanted.current = new Set(runIds ?? []);
   const active = apis !== null && runIds !== null;
@@ -43,6 +44,7 @@ export function useThreadArchived(
         return;
       }
       const startedAt = ++clock.current;
+      ids.forEach((id) => asked.current.add(id));
       void Promise.all(
         ids.map(async (id): Promise<[string, ArchivedThread | null] | null> => {
           try {
@@ -55,6 +57,7 @@ export function useThreadArchived(
           }
         }),
       ).then((answers) => {
+        ids.forEach((id) => asked.current.delete(id));
         const fresh = answers.filter(
           (answer): answer is [string, ArchivedThread | null] =>
             answer !== null &&
@@ -76,7 +79,11 @@ export function useThreadArchived(
     if (!active) {
       return;
     }
-    read([...wanted.current].filter((id) => !known.current.has(id)));
+    read(
+      [...wanted.current].filter(
+        (id) => !known.current.has(id) && !asked.current.has(id),
+      ),
+    );
   }, [active, key, read]);
 
   useEffect(() => {

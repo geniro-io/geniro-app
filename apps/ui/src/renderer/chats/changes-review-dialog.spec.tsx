@@ -2084,6 +2084,81 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     );
   });
 
+  const withDiff = (from: string, to: string): ScreenInput =>
+    screen({
+      changes: [{ ...FILE_A, diff: TS_BODY.replace(from, to) }, FILE_B],
+    });
+  const rowAbove = (field: HTMLElement): string =>
+    field.closest('[data-slot="review-line-extras"]')?.previousElementSibling
+      ?.textContent ?? '';
+
+  it('moves a comment being written along with its line', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen({
+      ...withDiff(' const a = 1;', ' const a = 1;\n+const before = 0;'),
+      review: review({ add }),
+    });
+
+    expect(editor().value).toBe('Why this?');
+    expect(rowAbove(editor())).toContain('const extra = 4;');
+    await press(must('Add to review'));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startLine: 23,
+        endLine: 23,
+        quote: 'const extra = 4;',
+      }),
+    );
+  });
+
+  it('keeps the moved field when its line is pressed again', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      withDiff(' const a = 1;', ' const a = 1;\n+const before = 0;'),
+    );
+    await press(must('Comment on new line 23'));
+    expect(editor().value).toBe('Why this?');
+    await press(must('Comment on new line 22'));
+    expect(editor().value).toBe('');
+  });
+
+  it('sets a comment apart, with what it quoted, when its line has changed', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(screen({ changes: [FILE_A_EDITED, FILE_B] }));
+
+    expect(editor().value).toBe('Why this?');
+    expect(rowAbove(editor())).toBe('');
+    const field = editor().closest('[data-slot="review-comment-editor"]')!;
+    expect(field.textContent).toContain('Outdated');
+    expect(field.textContent).toContain('const extra = 4;');
+  });
+
+  it('does not guess between two lines that say what a comment quoted', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      withDiff(
+        '+const extra = 4;',
+        '+const extra = 40;\n+const extra = 4;\n+const extra = 4;',
+      ),
+    );
+
+    expect(rowAbove(editor())).toBe('');
+    expect(text()).toContain('Outdated');
+  });
+
   it('keeps the files on screen while the folder is read again', async () => {
     await mount(screen({ loading: true }));
 

@@ -56,6 +56,7 @@ export function reviewFieldKeys(
  */
 export function ReviewCommentEditor({
   heading,
+  outdatedQuote,
   initial = '',
   draftKey,
   autoFocus = true,
@@ -63,6 +64,8 @@ export function ReviewCommentEditor({
   onCancel,
 }: {
   heading: string;
+  /** What the field was opened on, when the diff no longer says where that is. */
+  outdatedQuote?: string;
   initial?: string;
   draftKey?: string;
   autoFocus?: boolean;
@@ -121,7 +124,11 @@ export function ReviewCommentEditor({
         () => void submit(),
         busy ? () => undefined : onCancel,
       )}>
-      <p className="text-xs text-muted-foreground">{heading}</p>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <span>{heading}</span>
+        {outdatedQuote === undefined ? null : <Tag>Outdated</Tag>}
+      </div>
+      {outdatedQuote ? <ReviewQuote quote={outdatedQuote} /> : null}
       <LiveExpandableTextarea
         ariaLabel="Review comment"
         title={heading}

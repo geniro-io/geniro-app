@@ -45,6 +45,7 @@ import {
   pairedWordSpans,
   parseFileDiff,
   quoteMatches,
+  quoteStarts,
   type WordSpan,
 } from './review-diff-model';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
@@ -151,6 +152,18 @@ interface PlacedRow {
 
 function lineKey(side: Side, line: number): string {
   return `${side}:${line}`;
+}
+
+/** The line a comment being written now starts on; null where two lines, or none, could be meant. */
+function draftStart(
+  draft: Extract<ReviewTarget, { kind: 'lines' }>,
+  hunks: readonly DiffHunk[],
+): number | null {
+  const starts = quoteStarts(draft.quote, draft.side, hunks);
+  if (starts.includes(draft.start)) {
+    return draft.start;
+  }
+  return starts.length === 1 ? starts[0]! : null;
 }
 
 function withMarks(
@@ -401,16 +414,31 @@ function FileBody({
   const [readError, setReadError] = useState<string | null>(null);
   const [onDisk, setOnDisk] = useState<ReadonlyMap<string, boolean>>(new Map());
   const asked = useRef(new Set<string>());
-  const unanchored = useMemo(
-    () =>
-      comments.filter(
-        (comment) =>
-          comment.side === 'new' &&
-          comment.startLine !== null &&
-          anchorComment(comment, parsed.hunks).kind === 'outdated',
-      ),
-    [comments, parsed],
-  );
+  const draft = target?.kind === 'lines' ? target : null;
+  const draftId =
+    draft === null
+      ? ''
+      : `draft:${draft.start}:${draft.quote}\0${change.diff ?? ''}`;
+  const unanchored = useMemo(() => {
+    const gone: Pick<
+      ReviewComment,
+      'id' | 'startLine' | 'endLine' | 'quote'
+    >[] = comments.filter(
+      (comment) =>
+        comment.side === 'new' &&
+        comment.startLine !== null &&
+        anchorComment(comment, parsed.hunks).kind === 'outdated',
+    );
+    if (draft?.side === 'new' && draftStart(draft, parsed.hunks) === null) {
+      gone.push({
+        id: draftId,
+        startLine: draft.start,
+        endLine: draft.end,
+        quote: draft.quote,
+      });
+    }
+    return gone;
+  }, [comments, parsed, draft, draftId]);
   useEffect(() => {
     if (readFileLines === undefined) {
       return;
@@ -544,17 +572,6 @@ function FileBody({
     quote: quoteOf(side, start, end),
   });
 
-  const pick = (side: Side, line: number, extend: boolean): void => {
-    if (extend && anchor !== null && anchor.side === side) {
-      setTarget(
-        lines(side, Math.min(anchor.line, line), Math.max(anchor.line, line)),
-      );
-      return;
-    }
-    setAnchor({ side, line });
-    setTarget(lines(side, line, line));
-  };
-
   const rows: { hunkIndex: number; band: boolean; row: PlacedRow }[] = [];
   let budget = showAll ? Number.POSITIVE_INFINITY : DIFF_ROW_LIMIT;
   let hidden = 0;
@@ -668,16 +685,22 @@ function FileBody({
     { comment: ReviewComment; outdated: boolean }[]
   >();
   const loose: { comment: ReviewComment; outdated: boolean }[] = [];
-  for (const comment of comments) {
+  const standsAt = (
+    comment: ReviewComment,
+  ): { side: Side; end: number } | null => {
     const where = anchorComment(comment, anchorHunks);
-    const key =
-      where.kind === 'line'
-        ? lineKey(where.side, where.endLine)
-        : where.kind === 'outdated' &&
-            onDisk.get(comment.id) === true &&
-            comment.startLine !== null
-          ? lineKey('new', comment.endLine ?? comment.startLine)
-          : null;
+    if (where.kind === 'line') {
+      return { side: where.side, end: where.endLine };
+    }
+    return where.kind === 'outdated' &&
+      onDisk.get(comment.id) === true &&
+      comment.startLine !== null
+      ? { side: 'new', end: comment.endLine ?? comment.startLine }
+      : null;
+  };
+  for (const comment of comments) {
+    const at = standsAt(comment);
+    const key = at === null ? null : lineKey(at.side, at.end);
     if (key !== null && shown.has(key)) {
       placed.set(key, [
         ...(placed.get(key) ?? []),
@@ -687,9 +710,38 @@ function FileBody({
     }
     loose.push({
       comment,
-      outdated: where.kind === 'outdated' && onDisk.get(comment.id) !== true,
+      outdated: at === null && comment.side !== 'file',
     });
   }
+
+  // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
+  const start =
+    draft === null
+      ? null
+      : (draftStart(draft, anchorHunks) ??
+        (onDisk.get(draftId) === true ? draft.start : null));
+  const draftAt =
+    draft === null || start === null
+      ? null
+      : { side: draft.side, start, end: start + draft.end - draft.start };
+
+  const pick = (side: Side, line: number, extend: boolean): void => {
+    if (extend && anchor !== null && anchor.side === side) {
+      setTarget(
+        lines(side, Math.min(anchor.line, line), Math.max(anchor.line, line)),
+      );
+      return;
+    }
+    setAnchor({ side, line });
+    // The field already open on this line keeps what was typed in it.
+    if (
+      draftAt?.side !== side ||
+      draftAt.start !== line ||
+      draftAt.end !== line
+    ) {
+      setTarget(lines(side, line, line));
+    }
+  };
 
   const thread = ({
     comment,
@@ -708,35 +760,38 @@ function FileBody({
     />
   );
 
-  const lineEditor = ({
-    side,
-    start,
-    end,
-    quote,
-  }: Extract<ReviewTarget, { kind: 'lines' }>): ReactNode => (
-    <ReviewCommentEditor
-      key={`editor:${side}:${start}:${end}`}
-      heading={reviewLineLabel(side, start, end)}
-      draftKey={`${fileKey}\0${side}:${start}-${end}`}
-      autoFocus={autoFocus}
-      onSubmit={(body) =>
-        add({ side, startLine: start, endLine: end, quote, body })
-      }
-      onCancel={() => {
-        setTarget(null);
-        setAnchor(null);
-      }}
-    />
-  );
+  const lineEditor = (
+    picked: Extract<ReviewTarget, { kind: 'lines' }>,
+  ): ReactNode => {
+    const { side, quote } = picked;
+    const at = draftAt ?? picked;
+    return (
+      <ReviewCommentEditor
+        key={`editor:${side}:${picked.start}:${picked.end}`}
+        heading={reviewLineLabel(side, at.start, at.end)}
+        outdatedQuote={draftAt === null ? quote : undefined}
+        draftKey={`${fileKey}\0${side}:${picked.start}-${picked.end}\0${quote}`}
+        autoFocus={autoFocus}
+        onSubmit={(body) =>
+          add({ side, startLine: at.start, endLine: at.end, quote, body })
+        }
+        onCancel={() => {
+          setTarget(null);
+          setAnchor(null);
+        }}
+      />
+    );
+  };
 
   const editorFor = (side: Side, line: number): ReactNode =>
-    target?.kind === 'lines' && target.side === side && target.end === line
-      ? lineEditor(target)
+    draft !== null && draftAt?.side === side && draftAt.end === line
+      ? lineEditor(draft)
       : null;
   // Its line may not be drawn now: the diff moved, or it was one shown with "more lines".
   const orphan =
-    target?.kind === 'lines' && !shown.has(lineKey(target.side, target.end))
-      ? target
+    draft !== null &&
+    (draftAt === null || !shown.has(lineKey(draftAt.side, draftAt.end)))
+      ? draft
       : null;
 
   const [touched, setTouched] = useState<string | null>(null);
@@ -782,10 +837,7 @@ function FileBody({
       return <span className={cn(NUMBER_CELL, GUTTER_TINT[kind])}>{line}</span>;
     }
     const picked =
-      target?.kind === 'lines' &&
-      target.side === side &&
-      line >= target.start &&
-      line <= target.end;
+      draftAt?.side === side && line >= draftAt.start && line <= draftAt.end;
     return (
       <button
         type="button"

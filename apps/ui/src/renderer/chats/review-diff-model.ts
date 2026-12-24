@@ -244,24 +244,43 @@ export function anchorComment(
   if (comment.side === 'file') {
     return { kind: 'file' };
   }
-  const rows = sideRows(hunks, comment.side);
-  const wanted = comment.quote.split('\n').map(comparable);
-  const matches: number[] = [];
-  for (let index = 0; index < rows.length; index += 1) {
-    if (matchesAt(rows, index, wanted)) {
-      matches.push(index);
-    }
-  }
-  if (matches.length === 0) {
+  const starts = quoteStarts(comment.quote, comment.side, hunks);
+  if (starts.length === 0) {
     return { kind: 'outdated' };
   }
-  const chosen = rows[nearestMatch(rows, matches, comment.startLine)]!.number;
+  const chosen = nearestLine(starts, comment.startLine);
   return {
     kind: 'line',
     side: comment.side,
     startLine: chosen,
-    endLine: chosen + wanted.length - 1,
+    endLine: chosen + comment.quote.split('\n').length - 1,
   };
+}
+
+/** The line numbers at which the lines of `quote` stand on `side`, in file order. */
+export function quoteStarts(
+  quote: string,
+  side: 'new' | 'old',
+  hunks: readonly DiffHunk[],
+): number[] {
+  const rows = sideRows(hunks, side);
+  const wanted = quote.split('\n').map(comparable);
+  return rows.flatMap((row, index) =>
+    matchesAt(rows, index, wanted) ? [row.number] : [],
+  );
+}
+
+/** Of `lines`, never empty, the one nearest `target`. */
+export function nearestLine(
+  lines: readonly number[],
+  target: number | null,
+): number {
+  if (target === null) {
+    return lines[0]!;
+  }
+  return lines.reduce((best, line) =>
+    Math.abs(line - target) < Math.abs(best - target) ? line : best,
+  );
 }
 
 function sideRows(hunks: readonly DiffHunk[], side: 'new' | 'old'): SideRow[] {
@@ -291,24 +310,4 @@ function matchesAt(
       row !== undefined && row.number === first + offset && row.text === text
     );
   });
-}
-
-function nearestMatch(
-  rows: readonly SideRow[],
-  matches: readonly number[],
-  target: number | null,
-): number {
-  if (target === null) {
-    return matches[0]!;
-  }
-  let best = matches[0]!;
-  for (const index of matches) {
-    if (
-      Math.abs(rows[index]!.number - target) <
-      Math.abs(rows[best]!.number - target)
-    ) {
-      best = index;
-    }
-  }
-  return best;
 }

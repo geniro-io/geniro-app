@@ -59,6 +59,31 @@ describe('runListPageOf', () => {
     ).toBe(false);
   });
 
+  it('reads the cursor of a page ordered by activity', () => {
+    const page = runListPageOf(
+      listChatsQuerySchema.parse({
+        order: 'activity',
+        beforeActivityAt: '2026-10-01T10:00:00.000Z',
+        beforeId: 'run-9',
+      }),
+    );
+
+    expect(page).toEqual({
+      byActivity: {
+        before: { at: new Date('2026-10-01T10:00:00.000Z'), id: 'run-9' },
+      },
+    });
+  });
+
+  it.each([
+    { order: 'activity', beforeCreatedAt: '2026-10-01T10:00:00.000Z' },
+    { beforeActivityAt: '2026-10-01T10:00:00.000Z' },
+  ])('refuses a cursor of the other order: %o', (query) => {
+    expect(
+      listChatsQuerySchema.safeParse({ ...query, beforeId: 'run-9' }).success,
+    ).toBe(false);
+  });
+
   it('refuses half a cursor', () => {
     expect(
       listChatsQuerySchema.safeParse({

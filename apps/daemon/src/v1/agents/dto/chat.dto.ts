@@ -610,6 +610,14 @@ export const listChatsQuerySchema = z
      * alone would skip or repeat a run created in the same millisecond.
      */
     beforeCreatedAt: z.iso.datetime().optional(),
+    /**
+     * What the pages are ordered by: `created`, the default and the order a
+     * reader of every run walks, since no run moves in it — or `activity`, the
+     * run's last activity, which is how the chat list draws a page.
+     */
+    order: z.enum(['created', 'activity']).optional(),
+    /** {@link beforeCreatedAt} of an `activity` page: the last row's `lastActivityAt`, else its `updatedAt`. */
+    beforeActivityAt: z.iso.datetime().optional(),
     beforeId: z.string().min(1).max(200).optional(),
     /**
      * Only this run, projected exactly as the listing projects it — how a
@@ -626,8 +634,17 @@ export const listChatsQuerySchema = z
   })
   .refine(
     (query) =>
-      (query.beforeCreatedAt === undefined) === (query.beforeId === undefined),
-    { message: 'beforeCreatedAt and beforeId name one cursor together' },
+      query.order === 'activity'
+        ? query.beforeCreatedAt === undefined &&
+          (query.beforeActivityAt === undefined) ===
+            (query.beforeId === undefined)
+        : query.beforeActivityAt === undefined &&
+          (query.beforeCreatedAt === undefined) ===
+            (query.beforeId === undefined),
+    {
+      message:
+        'beforeId names one cursor together with beforeCreatedAt, or with beforeActivityAt under order=activity',
+    },
   )
   .refine(isOrderedWindow, { message: UNORDERED_WINDOW_MESSAGE });
 export class ListChatsQueryDto extends createZodDto(listChatsQuerySchema) {}

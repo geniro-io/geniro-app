@@ -2272,6 +2272,8 @@ export interface MemberQuestionCards {
     onScreen?: string,
     artifacts?: readonly string[],
     origin?: RowOrigin,
+    /** Whether Stop reached the asking turn; read again before the card goes up. */
+    stopped?: () => boolean,
   ): Promise<HostQuestionOutcome>;
   /** The user wrote to the run instead of answering: close every standing one. */
   retireForUserMessage(runId: string): Promise<void>;

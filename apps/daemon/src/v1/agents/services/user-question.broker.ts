@@ -55,7 +55,14 @@ export type HostQuestionAsker = (
   signal?: AbortSignal,
   artifacts?: readonly string[],
   origin?: RowOrigin,
+  /** Whether Stop reached this asker since; read again before a card goes up. */
+  stopped?: () => boolean,
 ) => Promise<HostQuestionOutcome>;
+
+export const ASKED_AFTER_STOP: HostQuestionOutcome = {
+  status: 'unavailable',
+  reason: 'the user pressed Stop',
+};
 
 @Injectable()
 export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
@@ -136,7 +143,7 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     const asker = this.sinkOf(runId, memberId);
     const memory = asker && this.memories.get(asker);
     if (memory?.stopped) {
-      return { status: 'unavailable', reason: 'the user pressed Stop' };
+      return ASKED_AFTER_STOP;
     }
     const key = repeatKey(title, questions, artifacts);
     const forgot = memory?.forgot;
@@ -154,7 +161,15 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
       memberId,
       'no turn is running that could put this question on screen',
       'ask the user',
-      (sink) => sink(questions, title, signal, artifacts, origin),
+      (sink) =>
+        sink(
+          questions,
+          title,
+          signal,
+          artifacts,
+          origin,
+          () => memory?.stopped === true,
+        ),
     );
     if (
       memory &&

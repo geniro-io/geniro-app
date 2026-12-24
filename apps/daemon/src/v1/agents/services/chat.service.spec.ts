@@ -2761,6 +2761,64 @@ describe('ChatService', () => {
         ).toMatchObject({ awaiting: null });
       });
 
+      it('raises no card when Stop lands while the question’s pages are read', async () => {
+        const { service, claude, run, userQuestions, cards, approvals } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        vi.spyOn(
+          QuestionAttachmentsService.prototype,
+          'cardFields',
+        ).mockImplementationOnce(async () => {
+          entered.resolve();
+          await release.promise;
+          return {};
+        });
+
+        const asked = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await entered.promise;
+        await service.cancel(run.id);
+        await settle(claude);
+        release.resolve();
+        await drain();
+
+        expect(cards()).toBe(1);
+        expect(approvals.awaitingFor(run.id)).toBeNull();
+        expect((await asked).status).toBe('unavailable');
+      });
+
+      it('closes the card at once when Stop lands while it is being written', async () => {
+        const { service, claude, run, userQuestions, approvals, itemDao } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const create = itemDao.create.bind(itemDao);
+        vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+          await service.cancel(run.id);
+          return create(...args);
+        });
+
+        const asked = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+
+        expect(approvals.awaitingFor(run.id)).toBeNull();
+        expect(
+          itemDao.items.filter((i) => i.kind === 'unanswerable'),
+        ).toHaveLength(1);
+        expect((await asked).status).toBe('unavailable');
+        await settle(claude);
+      });
+
       it('raises no card on a team thread that archiving stops', async () => {
         const { service, userQuestions, runDao } = setup();
         const team = await runDao.create({ teamId: 'wf-1', status: 'running' });
@@ -4894,6 +4952,42 @@ describe('ChatService', () => {
         expect(pending).toHaveLength(1);
         expect(pending[0]?.question).toBe(true);
         expect(pending[0]?.deferred).toBe(true);
+      });
+
+      it('writes no card when Stop lands while the question’s pages are read', async () => {
+        const { service, cursor, userQuestions, approvals, itemDao, runDao } =
+          setup();
+        const run = await asking(service);
+        cursor.handles[0]!.cancel.mockImplementation(() => undefined);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        vi.spyOn(
+          QuestionAttachmentsService.prototype,
+          'cardFields',
+        ).mockImplementationOnce(async () => {
+          entered.resolve();
+          await release.promise;
+          return {};
+        });
+
+        const asked = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await entered.promise;
+        await service.cancel(run.id);
+        release.resolve();
+        await drain();
+
+        expect((await asked).status).toBe('unavailable');
+        expect(
+          itemDao.items.filter((i) => i.kind === 'approval_request'),
+        ).toHaveLength(0);
+        expect(approvals.awaitingFor(run.id)).toBeNull();
+        expect(runDao.runs.get(run.id)?.pendingQuestion ?? null).toBeNull();
+        await settle(cursor);
       });
 
       it('leaves the card standing when the turn that raised it ends', async () => {

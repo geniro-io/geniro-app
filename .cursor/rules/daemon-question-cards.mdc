@@ -13,7 +13,7 @@ alwaysApply: false
 
 - A repeat is the tool working as meant (`McpToolResult.expected`): no automatic flag, no line in a failed script's `started` list, and no flag ever copies the quoted answer. The thread draws it as one quiet `Already answered` row (`repeatedQuestionRow`), and the renderer reads no failure into it.
 
-- After a Stop no turn standing then may raise a question card, and none it raised is handed over to outlive it (`UserQuestionBroker.stopAsking` / `stopped`). A CLI's own question tool does not go through this.
+- After a Stop of the thread no turn standing then raises a new question card, one whose pages were still loading included, and a card it still waits on is not handed over to outlive it (`UserQuestionBroker.stopAsking`, and the `stopped` check every raise reads right before it writes). A deferred card (Cursor, Grok) already up stays, stopping one call gates nothing, and a CLI's own question tool does not go through this.
 - Every CLI is offered `ask_user_question`, in chat and member turns alike (user decision): it is the only question tool that carries pages. A CLI's own question tool stays beside it (it is the one `plan` mode can call). cursor's `cursor/ask_question` is not used.
 - Every question to the user goes through a question tool, never into the reply text; no outcome text tells an agent otherwise.
 - An `unanswerable` row written while the turn goes on carries `cause: 'withdrawn'`.

@@ -28576,6 +28576,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const raising = { card: false };
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
+    const deferredStops: ((() => boolean) | undefined)[] = [];
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -28585,9 +28586,11 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         onScreen,
         artifacts = [],
         origin,
+        stopped,
       ) => {
         deferredArtifacts.push([...artifacts]);
         deferredOrigins.push(origin);
+        deferredStops.push(stopped);
         deferred.push({
           memberId,
           title,
@@ -28608,6 +28611,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       raising,
       deferredArtifacts,
       deferredOrigins,
+      deferredStops,
     };
   }
 
@@ -29584,6 +29588,61 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     expect(
       itemDao.items.filter((i) => i.kind === 'approval_request'),
     ).toHaveLength(1);
+  });
+
+  it('raises no card when Stop lands while a member’s question pages are read', async () => {
+    const { service, claude, userQuestions, approvals, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(
+      QuestionAttachmentsService.prototype,
+      'cardFields',
+    ).mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return {};
+    });
+
+    const asked = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await entered.promise;
+    await service.cancel(run.id);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    release.resolve();
+    await drain();
+
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(0);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect((await asked).status).toBe('unavailable');
+  });
+
+  it('tells a standing member card whether Stop reached the turn that asked', async () => {
+    const { service, userQuestions, deferredStops } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([false]);
+
+    await service.cancel(run.id);
+    await drain();
+
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([true]);
   });
 
   it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {

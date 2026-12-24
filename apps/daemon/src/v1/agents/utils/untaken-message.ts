@@ -23,7 +23,8 @@ export interface UntakenMessage {
  * without it does. Where the store gives no answer, an agent that said and did
  * nothing after it gets it again. Null when a turn since has ended, whose outcome
  * the user saw. A message sent into a running turn (`deliveryId`) is left to
- * its own "not sent" mark, and Geniro's own command to the user.
+ * its own "not sent" mark, as is one a stop left shown so beside it, and
+ * Geniro's own command to the user.
  */
 export async function untakenMessage(
   {
@@ -54,10 +55,10 @@ export async function untakenMessage(
       seq,
       text: asString(fields?.text) ?? '',
       images: asArray(fields?.images),
-      joinedATurn: asString(fields?.deliveryId) !== null,
+      deliveryId: asString(fields?.deliveryId),
     };
   });
-  const at = sent.findIndex((message) => !message.joinedATurn);
+  const at = sent.findIndex(({ deliveryId }) => deliveryId === null);
   const opening = sent[at];
   if (
     opening === undefined ||
@@ -66,15 +67,29 @@ export async function untakenMessage(
   ) {
     return null;
   }
-  const endings = await itemDao.rowsOfKinds(
+  const since = await itemDao.rowsOfKinds(
     runId,
-    ['turn_complete', 'turn_cancelled', 'error'],
+    ['turn_complete', 'turn_cancelled', 'error', 'system'],
     { after: opening.seq },
     em,
   );
-  const ended = endings.some((row) => {
+  const dropped = new Set(
+    since.flatMap((row) =>
+      asArray(asRecord(parseJsonColumn(row.payload))?.unsentMessages),
+    ),
+  );
+  const shownNotSent = sent
+    .slice(0, at)
+    .some(
+      ({ deliveryId, text }) =>
+        dropped.has(deliveryId) &&
+        text.trim() !== '' &&
+        paragraphs(opening.text).includes(paragraphs(text)),
+    );
+  const ended = since.some((row) => {
     const fields = asRecord(parseJsonColumn(row.payload));
     return (
+      row.kind !== 'system' &&
       (row.memberId === memberId || row.memberId === null) &&
       asString(fields?.callId) === null &&
       fields?.interrupted !== true &&
@@ -82,7 +97,7 @@ export async function untakenMessage(
       fields?.insideTurn !== true
     );
   });
-  if (ended) {
+  if (ended || shownNotSent) {
     return null;
   }
   const { sessionId } = session;
@@ -114,4 +129,9 @@ export async function untakenMessage(
     images: storedImages({ attachments }, runId, opening.images),
     begun,
   };
+}
+
+/** Several answers go out as one message, a paragraph each: bounds to find one of them whole. */
+function paragraphs(text: string): string {
+  return `\n\n${text.trim()}\n\n`;
 }

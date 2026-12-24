@@ -175,6 +175,60 @@ describe('untakenMessage', () => {
     ).toBeNull();
   });
 
+  describe('beside a message shown as not sent', () => {
+    const answer = said('Use Amber', { answersCard: 'card-1' });
+    const notSent = (text: string, id: string): Row[] => [
+      said(text, { deliveryId: id }),
+      { kind: 'system', payload: { unsentMessages: [id] } },
+    ];
+
+    it('is never that message, which only the user sends again', async () => {
+      const { answer: untaken } = read([
+        said('hello'),
+        answered,
+        { kind: 'turn_complete' },
+        ...notSent('Use Amber', 'd1'),
+        cutOff,
+      ]);
+      expect(await untaken).toBeNull();
+    });
+
+    it.each([
+      ['its own copy', answer, notSent('Use Amber', 'd1')],
+      [
+        'a copy of one of the answers it joined',
+        said('Use Amber\n\nShip on Friday'),
+        notSent('Ship on Friday', 'd1'),
+      ],
+    ])(
+      'is nothing when the stop left %s shown as not sent',
+      async (_which, opening, copy) => {
+        expect(await read([opening, cutOff, ...copy]).answer).toBeNull();
+      },
+    );
+
+    it.each(['and the tests', 'Amber'])(
+      'is still given when the one not sent is another message: %s',
+      async (text) => {
+        const { answer: untaken } = read([
+          answer,
+          cutOff,
+          ...notSent(text, 'd1'),
+        ]);
+        expect((await untaken)?.text).toBe('Use Amber');
+      },
+    );
+
+    it('is still given when the same words joined the turn and were not dropped', async () => {
+      const { answer: untaken } = read([
+        said('go on'),
+        said('go on', { deliveryId: 'd1' }),
+        cutOff,
+      ]);
+      expect((await untaken)?.text).toBe('go on');
+    });
+  });
+
   it.each(['prompt-missing', 'unsaved'] as const)(
     'is given again though the agent began on it when its session reads %s',
     async (resumability) => {

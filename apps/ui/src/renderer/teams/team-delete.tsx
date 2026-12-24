@@ -105,7 +105,8 @@ export function useTeamDelete({
         memories,
         documents,
         projects,
-        memoryFate: 'forget',
+        // Only memories the user was asked about may be forgotten.
+        memoryFate: memories === null || memories === '0' ? 'keep' : 'forget',
         knowledgeFate: 'global',
       });
     },
@@ -155,8 +156,8 @@ export function TeamDeleteDialog({
       onConfirm={onConfirm}>
       {question === null ? null : (
         <div className="flex flex-col gap-2">
-          {/* A refused delete is said in the same box, so the buttons stay put. */}
-          <div className="grid [&>*]:col-start-1 [&>*]:row-start-1">
+          {/* A refusal scrolls inside the opening words' box: no length of it moves the buttons. */}
+          <div className="relative">
             <p className={error === null ? undefined : 'invisible'}>
               Delete{' '}
               <span className="font-medium text-foreground">
@@ -165,7 +166,11 @@ export function TeamDeleteDialog({
               permanently? Its file is removed from the library. Past runs of it
               are kept.
             </p>
-            {error === null ? null : <ErrorText>{error}</ErrorText>}
+            {error === null ? null : (
+              <ErrorText className="scroll-y-visible absolute inset-0 overflow-y-auto">
+                {error}
+              </ErrorText>
+            )}
           </div>
           <TeamDeleteProjects scopes={question.projects} />
           <TeamMemoryFatePick

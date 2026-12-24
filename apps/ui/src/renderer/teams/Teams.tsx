@@ -1024,7 +1024,7 @@ export function Teams({
       try {
         const { knowledgeRenamed } = await api.deleteTeam({
           slug: question.slug,
-          memories: question.memories === null ? 'keep' : question.memoryFate,
+          memories: question.memoryFate,
           knowledge: question.knowledgeFate,
         });
         await refreshList();

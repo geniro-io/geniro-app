@@ -2970,7 +2970,7 @@ describe('Teams — the builder header', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });
@@ -3057,6 +3057,53 @@ describe('Teams — deleting a team that keeps memories', () => {
     expect(inBuilder()).toBe(true);
   });
 
+  it('scrolls a long refusal in the opening words’ box, so Cancel and Delete never move', async () => {
+    deleteTeam.mockRejectedValueOnce(
+      new Error(
+        `daemon DELETE /v1/teams/dev-team failed (503): ${'busy '.repeat(200)}`,
+      ),
+    );
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    const reason = document.body.querySelector(
+      '[role="dialog"] [role="alert"]',
+    )!;
+    expect(reason.classList).toContain('absolute');
+    expect(reason.classList).toContain('overflow-y-auto');
+  });
+
+  it('forgets no memory it did not ask about, saved after the dialog found none', async () => {
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    expect(
+      document.body.querySelector('[data-slot="team-memory-fate"]'),
+    ).toBeNull();
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith(
+      expect.objectContaining({ memories: 'keep' }),
+    );
+  });
+
+  it('forgets the memories it asked about when the first answer stands', async () => {
+    listMemories.mockImplementation(async () => ({
+      memories: [{ id: 'e1' }],
+      next: null,
+    }));
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith(
+      expect.objectContaining({ memories: 'forget' }),
+    );
+  });
+
   it('asks nothing once the menu was closed while it counted', async () => {
     const count = deferred<{ memories: never[]; next: null }>();
     listMemories.mockImplementation(() => count.promise);
@@ -3137,7 +3184,7 @@ describe('Teams — the knowledge question of a delete', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });
@@ -3152,7 +3199,7 @@ describe('Teams — the knowledge question of a delete', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'delete',
     });
   });
@@ -3168,7 +3215,7 @@ describe('Teams — the knowledge question of a delete', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });
@@ -3197,7 +3244,7 @@ describe('Teams — the knowledge question of a delete from the library', () => 
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'delete',
     });
   });
@@ -3215,7 +3262,7 @@ describe('Teams — the knowledge question of a delete from the library', () => 
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });

@@ -27,7 +27,7 @@ paths:
 ## Editing a team
 
 - A new member, block or stage gets a random id, never the first free number: a project's overlay and the statistics are keyed by the id and outlive what was removed.
-- The delete dialog opens only once its memories, documents and projects are read (`useTeamDelete`), so nothing in it moves while it is open; until then the menu stays open on a row reading Checking…, and closing it takes the question back. Memories that could not be counted are kept, and the dialog says so.
+- The delete dialog opens only once its memories, documents and projects are read (`useTeamDelete`), so nothing in it moves while it is open; until then the menu stays open on a row reading Checking…, and closing it takes the question back. Only memories the dialog asked about may be forgotten: with none found, or a count that failed (the dialog says so), the delete sends `keep`. A refusal is laid over the opening words and scrolls there (`absolute`, `overflow-y-auto`), so no length of it moves or cuts the buttons.
 - Document edits are pure functions in `team-doc.ts`. Removing a member drops it from every block audience and stage, and hands the trigger to the first member left; the last member cannot be removed.
 - `team-validate.ts`, `member-validate.ts` and `stage-validate.ts` are twins of the daemon's refusals. While one stands, autosave holds, because one refused field would stop every later save, and the header reads Not saved, never Saved. A warning never holds a save.
 - Fields that reach argv, and a stage's text, refuse NUL only: the same schema reads saved YAML.

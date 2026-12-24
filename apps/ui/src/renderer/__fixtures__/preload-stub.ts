@@ -102,6 +102,7 @@ const ABSENT_SPEECH_MODEL: SpeechModelState = {
   totalBytes: 620_869_152,
   reason: null,
   modelBytes: 0,
+  leftoverBytes: 0,
   update: null,
 };
 

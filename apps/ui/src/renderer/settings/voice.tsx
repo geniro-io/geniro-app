@@ -352,7 +352,7 @@ function DesktopVoice(): React.JSX.Element {
                 size="sm"
                 title="Delete the speech model from this Mac"
                 question="Delete the speech model?"
-                description={`The model is removed from this Mac and frees ${megabytes(model.modelBytes)} MB. Dictation needs it, and offers to download it again.`}
+                description={`The model is removed from this Mac and frees ${megabytes(model.modelBytes + model.leftoverBytes)} MB. Dictation needs it, and offers to download it again.`}
                 confirmLabel="Delete"
                 busyLabel="Deleting…"
                 onConfirm={async () => {

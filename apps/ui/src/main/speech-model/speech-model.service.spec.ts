@@ -332,6 +332,41 @@ describe('SpeechModelService', () => {
       expect(next.getState().update?.phase).toBe('available');
     });
 
+    it('a damaged update counts only the installed model, and keeps the part that is whole for the next try', async () => {
+      download = () => {
+        const dir = join(modelsDir(), PINNED);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'a.gguf'), 'abcdefghij');
+        return Promise.reject(new SearchModelFailure('checksum', 'damaged'));
+      };
+      const service = build();
+      await service.start();
+      const { modelBytes } = service.getState();
+      expect(modelBytes).toBeGreaterThan(0);
+      await service.update();
+      await service.settled();
+
+      expect(service.getState()).toMatchObject({
+        phase: 'ready',
+        modelBytes,
+        leftoverBytes: 10,
+        update: { phase: 'failed', reason: 'checksum' },
+      });
+      expect(service.modelDir()).toBe(oldDir());
+      expect(existsSync(join(modelsDir(), PINNED, 'a.gguf'))).toBe(true);
+
+      download = () => {
+        writeModel();
+        return Promise.resolve();
+      };
+      await service.update();
+      await service.settled();
+      expect(service.getState()).toMatchObject({
+        leftoverBytes: 0,
+        update: null,
+      });
+    });
+
     it('Cancel throws away what arrived and offers the update again', async () => {
       hanging();
       const service = build();

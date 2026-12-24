@@ -125,6 +125,7 @@ describe('the page', () => {
       totalBytes: 700_000_000,
       reason: null,
       modelBytes: 600_000_000,
+      leftoverBytes: 0,
       update: { phase: 'available', receivedBytes: 0, reason: null },
     };
     const updateSpeechModel = vi.fn(() =>
@@ -157,6 +158,31 @@ describe('the page', () => {
     expect(container.textContent).toContain('70 of 700 MB');
     expect(container.textContent).toContain('On this Mac, 600 MB');
     expect(press('Cancel')).toBeDefined();
+  });
+
+  it('names the installed model’s size alone after a damaged update, and frees both with Delete', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      getSpeechModelState: () =>
+        Promise.resolve<SpeechModelState>({
+          phase: 'ready',
+          receivedBytes: 0,
+          totalBytes: 621_000_000,
+          reason: null,
+          modelBytes: 621_000_000,
+          leftoverBytes: 620_000_000,
+          update: { phase: 'failed', receivedBytes: 0, reason: 'checksum' },
+        }),
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    expect(container.textContent).toContain('On this Mac, 621 MB');
+    expect(container.textContent).not.toMatch(/124\d MB/);
+    const remove = [...container.querySelectorAll('button')].find(
+      ({ textContent }) => textContent === 'Delete…',
+    )!;
+    await act(async () => remove.click());
+    expect(document.body.textContent).toContain('frees 1241 MB');
   });
 
   it('on a paired phone points at the keyboard’s microphone and offers no setting', () => {

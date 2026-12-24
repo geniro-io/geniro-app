@@ -80,6 +80,7 @@ export class SpeechModelService {
       totalBytes: totalBytesOf(deps.manifest),
       reason: null,
       modelBytes: 0,
+      leftoverBytes: 0,
       update: null,
     };
   }
@@ -167,6 +168,7 @@ export class SpeechModelService {
       receivedBytes: 0,
       reason: null,
       modelBytes: 0,
+      leftoverBytes: 0,
       update: null,
     });
     return this.state;
@@ -211,9 +213,15 @@ export class SpeechModelService {
   }
 
   private async measure(): Promise<void> {
+    const { folder } = this;
+    if (folder === null) {
+      this.set({ modelBytes: 0, leftoverBytes: 0 });
+      return;
+    }
+    const modelBytes = await dirBytes(folder.dir);
     this.set({
-      modelBytes:
-        this.folder === null ? 0 : await dirBytes(this.deps.modelsDir()),
+      modelBytes,
+      leftoverBytes: (await dirBytes(this.deps.modelsDir())) - modelBytes,
     });
   }
 

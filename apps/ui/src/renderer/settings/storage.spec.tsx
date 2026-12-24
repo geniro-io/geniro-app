@@ -859,6 +859,7 @@ describe('Storage — search by meaning', () => {
     const at = async (
       modelBytes: number,
       receivedBytes: number | null,
+      leftoverBytes = 0,
     ): Promise<number> => {
       act(() =>
         announce({
@@ -867,6 +868,7 @@ describe('Storage — search by meaning', () => {
           totalBytes: 9,
           reason: null,
           modelBytes,
+          leftoverBytes,
           update:
             receivedBytes === null
               ? null
@@ -880,6 +882,7 @@ describe('Storage — search by meaning', () => {
     expect(await at(5, 2)).toBe(first);
     expect(await at(5, 3)).toBe(first);
     expect(await at(9, null)).toBe(first + 1);
+    expect(await at(9, null, 4)).toBe(first + 2);
   });
 
   it('measures again when the search model is deleted or finishes downloading elsewhere', async () => {

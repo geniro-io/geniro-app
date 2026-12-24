@@ -1349,7 +1349,8 @@ export interface SearchModelState {
 /**
  * What the speech model is doing, pushed at every window on every change.
  * `receivedBytes` is set while bytes move, `reason` only in `failed`, and
- * `modelBytes` is what the model takes on disk, 0 when there is none.
+ * `modelBytes` is what the installed model takes on disk, 0 when there is none,
+ * and `leftoverBytes` what an unfinished update keeps beside it for the next try.
  * `totalBytes` is the size of the model this build pins.
  */
 export interface SpeechModelState {
@@ -1358,6 +1359,7 @@ export interface SpeechModelState {
   totalBytes: number;
   reason: SearchModelFailureReason | null;
   modelBytes: number;
+  leftoverBytes: number;
   /** Set while dictation runs on another model than this build pins; `phase` stays `ready` throughout. */
   update: SpeechModelUpdate | null;
 }

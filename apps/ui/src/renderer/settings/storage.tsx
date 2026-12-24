@@ -551,11 +551,12 @@ export function Storage({
   // Every percent of a download is a state; the size on disk changes only when one ends.
   useEffect(() => {
     let previous: number | null = null;
-    return window.geniro.onSpeechModelState(({ modelBytes }) => {
-      if (modelBytes !== previous) {
+    return window.geniro.onSpeechModelState(({ modelBytes, leftoverBytes }) => {
+      const bytes = modelBytes + leftoverBytes;
+      if (bytes !== previous) {
         void measure();
       }
-      previous = modelBytes;
+      previous = bytes;
     });
   }, [measure]);
 

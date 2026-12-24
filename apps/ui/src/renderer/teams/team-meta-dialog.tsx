@@ -12,6 +12,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
+import { cn } from '../components/ui/utils';
 import type { TeamMeta } from './team-doc';
 
 /** Where a newly switched-on limit starts: low enough to mean something. */
@@ -119,10 +120,10 @@ export function TeamMetaDialog({
           label="Agents working at once"
           htmlFor="team-limit-turns"
           hint="How many agent calls of a run may work at the same time, at any depth; the rest wait their turn.">
-          <div className="flex min-h-[34px] items-center justify-between gap-[10px]">
+          <div className="flex min-h-[34px] items-center justify-between gap-x-[10px] gap-y-[4px] max-sm:flex-wrap">
             <label
               htmlFor="team-limit-turns"
-              className="flex min-w-0 items-center gap-2 text-sm">
+              className="flex min-w-0 items-center gap-2 text-sm max-sm:min-h-[34px]">
               <Switch
                 id="team-limit-turns"
                 checked={limited}
@@ -141,15 +142,17 @@ export function TeamMetaDialog({
                 aria-label="Agents working at once"
                 onChange={setMaxActiveTurns}
               />
-            ) : (
-              <span
-                data-slot="max-active-turns-ceiling"
-                className="truncate text-sm text-muted-foreground tabular-nums">
-                {maxActiveTurnsCeiling === null
-                  ? 'this Mac’s ceiling'
-                  : `up to ${maxActiveTurnsCeiling}, this Mac’s ceiling`}
-              </span>
-            )}
+            ) : null}
+            <span
+              data-slot="max-active-turns-ceiling"
+              className={cn(
+                'text-sm text-muted-foreground tabular-nums max-sm:w-full',
+                limited && 'sm:hidden',
+              )}>
+              {maxActiveTurnsCeiling === null
+                ? 'this Mac’s ceiling'
+                : `up to ${maxActiveTurnsCeiling}, this Mac’s ceiling`}
+            </span>
           </div>
         </Field>
         {heldReason === null ? null : (

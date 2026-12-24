@@ -3505,6 +3505,36 @@ describe('Teams — an open team changed on another device', () => {
     expect(file.read().team.members).toHaveLength(3);
   });
 
+  it('on a phone, says the whole of it beside Reload, under the header and in the member’s sheet', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await edit();
+    await wait(900);
+
+    const lines = [
+      ...document.querySelectorAll('[data-slot="changed-elsewhere-notice"]'),
+    ];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.textContent).toBe(
+        'Changed elsewhere — your edits are not savedReload',
+      );
+      expect(line.querySelector('.truncate')).toBeNull();
+    }
+    await act(async () => lines[0]!.querySelector('button')!.click());
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(
+      document.querySelector('[data-slot="changed-elsewhere-notice"]'),
+    ).toBeNull();
+  });
+
   it('keeps refused edits when a builder turn ends', async () => {
     const file = teamFile();
     await openBuilder();

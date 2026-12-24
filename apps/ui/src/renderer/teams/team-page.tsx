@@ -35,6 +35,7 @@ export function TeamPage({
   onBack,
   onCloseSection,
   headerActions,
+  notice,
   banner,
   sheet,
   children,
@@ -48,6 +49,8 @@ export function TeamPage({
   /** From a section to the team. */
   onCloseSection?: () => void;
   headerActions: React.ReactNode;
+  /** A line under the header that stays put while the page scrolls. */
+  notice?: React.ReactNode;
   banner?: React.ReactNode;
   sheet?: React.ReactNode;
   children: React.ReactNode;
@@ -80,6 +83,7 @@ export function TeamPage({
           onBack={inSection ? onCloseSection : onBack}
           phoneSub=""
         />
+        {notice}
         <div
           ref={scroller}
           tabIndex={-1}

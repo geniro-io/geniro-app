@@ -100,6 +100,7 @@ import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
 import { useUnsavedEdits } from '../unsaved-edits';
 import { useSharedCapabilities } from '../use-capabilities';
+import { ChangedElsewhereNotice } from './changed-elsewhere-notice';
 import { HeldProblems } from './held-problems';
 import { InstructionsCard } from './instructions-card';
 import { LiveTeamInstructionSizes } from './live-instruction-sizes';
@@ -273,6 +274,7 @@ function drawnFactsOf(team: Team | null): string {
   }
   return facts;
 }
+const ELSEWHERE_LABEL = 'Changed elsewhere — your edits are not saved';
 const AGENT_CHANGED = 'Reloaded — the agent changed this team';
 const CHANGED_ELSEWHERE = 'Reloaded — this team was changed elsewhere';
 /** How long a one-off outcome (an export path) stays on the page. */
@@ -1938,7 +1940,9 @@ export function Teams({
           disabled={!changeChat.ready}
           onClick={() => void changeChat.open()}>
           <MessagesSquare className="shrink-0" />
-          <span className="max-sm:sr-only">Change with chat</span>
+          <span className="max-sm:sr-only @max-[768px]/page-header:sr-only">
+            Change with chat
+          </span>
           {chatAwaiting !== null ? (
             <span
               data-slot="chat-awaiting-mark"
@@ -1995,6 +1999,11 @@ export function Teams({
     </>
   );
 
+  const reloadTeam = (): void => {
+    if (activeSlug !== null) {
+      void openTeam(activeSlug);
+    }
+  };
   const teamSaveStateProps: React.ComponentProps<typeof TeamSaveState> = {
     status: autosave.status,
     held:
@@ -2006,17 +2015,21 @@ export function Teams({
             ? 'error'
             : null,
     chatWorkingLabel: 'The builder chat is changing this team',
-    elsewhereLabel: 'Changed elsewhere — your edits are not saved',
+    elsewhereLabel: ELSEWHERE_LABEL,
     ...(builderChat.reading === null
       ? {}
       : { onOpenChat: () => onOpenThread?.(builderChat.reading!.id) }),
-    onReload: () => {
-      if (activeSlug !== null) {
-        void openTeam(activeSlug);
-      }
-    },
+    onReload: reloadTeam,
     ...(invalid ? {} : { onRetry: () => void flushTeam() }),
   };
+
+  const stale = teamSaveStateProps.held === 'changed-elsewhere';
+  /** The held state in the words a header under 640px has room for. */
+  const compactSaveState = stale ? (
+    <SaveState state="error" />
+  ) : teamSaveStateProps.held === 'chat-working' ? (
+    <TeamSaveState {...teamSaveStateProps} chatWorkingLabel="Chat is working" />
+  ) : null;
 
   const writeHeldReason = chatWorking
     ? 'The chat’s agent is working on this team.'
@@ -2490,7 +2503,14 @@ export function Teams({
                   selected.id === handlerKnown,
                 )}
                 saveTrouble={
-                  <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+                  narrow && stale ? (
+                    <ChangedElsewhereNotice
+                      label={ELSEWHERE_LABEL}
+                      onReload={reloadTeam}
+                    />
+                  ) : (
+                    <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+                  )
                 }
                 issuesFor={selectedIssues}
                 problems={[
@@ -2604,7 +2624,31 @@ export function Teams({
       {memberFixes.dialogs}
       <TeamPage
         title={team.name}
-        saveState={<TeamSaveState {...teamSaveStateProps} />}
+        saveState={
+          compactSaveState === null ? (
+            <TeamSaveState {...teamSaveStateProps} />
+          ) : (
+            <>
+              <span className="flex min-w-0 @max-[640px]/page-header:hidden">
+                <TeamSaveState {...teamSaveStateProps} />
+              </span>
+              <span className="hidden min-w-0 @max-[640px]/page-header:flex">
+                {compactSaveState}
+              </span>
+            </>
+          )
+        }
+        notice={
+          stale ? (
+            <div className="@container">
+              <ChangedElsewhereNotice
+                label={ELSEWHERE_LABEL}
+                onReload={reloadTeam}
+                className="border-b border-border px-[24px] py-[6px] max-sm:px-[16px] @min-[640px]:hidden"
+              />
+            </div>
+          ) : null
+        }
         onBack={narrow ? leaveForPhone : () => void leaveToLibrary()}
         headerActions={
           section === null ? (

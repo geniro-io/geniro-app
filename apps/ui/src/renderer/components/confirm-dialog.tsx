@@ -80,9 +80,12 @@ export function ConfirmDialog({
   const confirmButton = useRef<HTMLButtonElement>(null);
   const asked = useRef<string | null>(null);
   const answered = useRef(false);
+  /** The question changed under a press; the rest of that multi-click is no answer. */
+  const changedUnderPress = useRef(false);
   useLayoutEffect(() => {
     if (!open) {
       asked.current = null;
+      changedUnderPress.current = false;
       return;
     }
     // Cancel takes no focus while the action is in flight.
@@ -103,6 +106,7 @@ export function ConfirmDialog({
       return;
     }
     if (wasAnswered) {
+      changedUnderPress.current = true;
       swallowFollowingTap(button.getBoundingClientRect());
     }
     if (document.activeElement !== button) {
@@ -167,7 +171,11 @@ export function ConfirmDialog({
                 busy={busy}
                 aria-label={busy ? busyLabel : undefined}
                 disabled={confirmDisabled || alternative?.busy === true}
-                onClick={() => {
+                onClick={(event) => {
+                  if (changedUnderPress.current && event.detail > 1) {
+                    return;
+                  }
+                  changedUnderPress.current = false;
                   answered.current = true;
                   onConfirm();
                 }}>

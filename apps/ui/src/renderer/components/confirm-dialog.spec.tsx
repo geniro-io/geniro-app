@@ -115,6 +115,16 @@ describe('ConfirmDialog', () => {
     const FIRST = 'Delete task';
     const SECOND = 'Stop the agent and delete';
 
+    const pastDoubleTap = (): Promise<void> =>
+      act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, DOUBLE_TAP_MS + 20);
+        });
+      });
+
+    // The second-tap guard stands on the window, over the next case's presses.
+    afterEach(pastDoubleTap);
+
     /** The first question answered, and the second one asked in its place. */
     function changeQuestion(onConfirm: () => void): void {
       render({ confirmLabel: FIRST, onConfirm });
@@ -155,11 +165,14 @@ describe('ConfirmDialog', () => {
       click(button(SECOND));
       expect(onConfirm).not.toHaveBeenCalled();
 
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, DOUBLE_TAP_MS + 20);
-        });
+      await pastDoubleTap();
+      act(() => {
+        button(SECOND).dispatchEvent(
+          new MouseEvent('click', { bubbles: true, detail: 2 }),
+        );
       });
+      expect(onConfirm).not.toHaveBeenCalled();
+
       click(button(SECOND));
       expect(onConfirm).toHaveBeenCalledTimes(1);
     });

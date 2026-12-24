@@ -45,6 +45,16 @@ describe('runStatusRowFields', () => {
     ).toEqual({ holdingFor: 1, holdingUnit: 'subagent' });
   });
 
+  it('never dates a row back with an older time', () => {
+    const row = {
+      updatedAt: '2026-09-27T10:00:05.000Z',
+      lastActivityAt: '2026-09-27T10:00:05.000Z',
+    };
+    expect(
+      runStatusRowFields(announce({ at: '2026-09-27T10:00:00.000Z' }), row),
+    ).toEqual(row);
+  });
+
   it('writes both clocks from the one timestamp', () => {
     expect(
       runStatusRowFields(announce({ at: '2026-10-09T10:00:00.000Z' })),

@@ -25705,6 +25705,21 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(headerOf(container, 'Work')).toBeTruthy();
   });
 
+  it('re-reads the group list after a reconnect', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    groupApi.listRunGroups.mockResolvedValue([]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(headerOf(container, 'Work')).toBeTruthy();
+  });
+
   it('folds a group shut and keeps saying what is inside it', async () => {
     api.listChats.mockResolvedValue([{ ...run1, groupId: 'g1' }]);
     groupApi.listRunGroups.mockResolvedValue([work]);
@@ -26575,7 +26590,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
       await clickRun(container, 'Second chat');
       expect(marked(container, 'Second chat')).toBe(false);
       // The look is REPORTED, which is what clears the mark on the other device.
-      expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+      expect(api.markRunSeen).toHaveBeenCalledWith({
+        runId: 'r2',
+        attentionAt: T1,
+      });
     } finally {
       hasFocus.mockRestore();
     }
@@ -26644,7 +26662,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
       emitRunStatus({ runId: 'r1', status: null, attentionAt: T1 });
     });
     expect(marked(container, 'My chat')).toBe(false);
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r1',
+      attentionAt: T1,
+    });
     hasFocus.mockRestore();
   });
 
@@ -26676,8 +26697,13 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
     await render({ active: true, openRunId: 'r2', onRunOpened: () => {} });
     await render({ active: true, openRunId: null });
 
-    expect(api.markRunSeen).not.toHaveBeenCalledWith({ runId: 'r1' });
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+    expect(api.markRunSeen).not.toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'r1' }),
+    );
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r2',
+      attentionAt: T1,
+    });
     expect(marked(container, 'My chat')).toBe(true);
     hasFocus.mockRestore();
   });
@@ -26701,7 +26727,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r1',
+      attentionAt: T1,
+    });
     expect(marked(container, 'My chat')).toBe(false);
     hasFocus.mockRestore();
   });
@@ -26866,6 +26895,39 @@ describe('Chats — the archive filter does not hide a thread from its notificat
 
     expect(notify).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['deleted', undefined],
+    ['archived', { ...run2, archivedAt: '2026-09-24T10:00:00.000Z' }],
+  ])(
+    'closes the open thread and drops its row when a reconnect finds it %s',
+    async (_what, now) => {
+      const listed = (desk: ChatRun[], read: ChatRun[]): void => {
+        api.listChats.mockImplementation((query?: { runId?: string }) =>
+          Promise.resolve(query?.runId === undefined ? desk : read),
+        );
+      };
+      listed([run1, run2], []);
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Second chat');
+
+      listed([run1], now === undefined ? [] : [now]);
+      await act(async () => {
+        fireDisconnect();
+        fireReconnect();
+      });
+      await flushChats();
+
+      expect(
+        [...container.querySelectorAll('aside li[draggable="true"]')].some(
+          (row) => row.textContent?.includes('Second chat'),
+        ),
+      ).toBe(false);
+      expect(client.leaveRun).toHaveBeenCalledWith('r2');
+      expect(container.textContent).toContain('What are we building?');
+    },
+  );
 
   it('forgets the OPEN thread that was deleted, though the re-listing that closes it is silent about it', async () => {
     // Deleting the open thread closes it by re-listing — and that listing's

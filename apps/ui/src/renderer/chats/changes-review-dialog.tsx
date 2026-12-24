@@ -71,6 +71,11 @@ import {
 } from './review-comment-thread';
 import { anchorComment, parseFileDiff } from './review-diff-model';
 import { ReviewFileCard, STATUS_META } from './review-file-card';
+import {
+  readReviewMemory,
+  ReviewThreadContext,
+  writeReviewMemory,
+} from './review-memory';
 import { TreeLine, TreeMarkSlot } from './review-tree-row';
 import { useThreadFlags } from './thread-ui-memory';
 import {
@@ -91,6 +96,8 @@ type HostName = ReturnType<typeof hostNameOf>;
 const OPEN_ROW_BUDGET = 2_000;
 
 const FOLD_FLAG = 'changes-fold:';
+/** Whether a file's card is open, where the reader chose it. */
+const FILE_OPEN_FLAG = 'changes-file-open:';
 
 interface ReviewFile {
   key: string;
@@ -347,7 +354,17 @@ function baseLine({
  * on lines, ranges and whole files that go to the thread's agent as one review.
  * Read-only toward the tree: nothing here stages, reverts or touches git.
  */
-export function ChangesReviewDialog({
+export function ChangesReviewDialog(
+  props: Parameters<typeof ReviewScreen>[0],
+): React.JSX.Element {
+  return (
+    <ReviewThreadContext.Provider value={props.threadId}>
+      <ReviewScreen {...props} />
+    </ReviewThreadContext.Provider>
+  );
+}
+
+function ReviewScreen({
   open,
   folder,
   startSha,
@@ -359,6 +376,7 @@ export function ChangesReviewDialog({
   error,
   loading,
   review,
+  threadId,
   readFileLines,
   focusComment = null,
   archived = false,
@@ -425,10 +443,14 @@ export function ChangesReviewDialog({
   const fromHost = usePullRequestChanges(hostRefs);
 
   const narrow = useNarrowViewport();
-  const flags = useThreadFlags();
+  const flags = useThreadFlags(threadId);
   const filter = useOwnLiveValue('');
-  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [current, setCurrent] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string | null>(
+    () => readReviewMemory(threadId).current,
+  );
+  /** The file to scroll back to once it is listed. */
+  const [resume] = useState(() => (focusComment === null ? current : null));
+  const resumed = useRef(false);
   const [finishing, setFinishing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
@@ -476,11 +498,7 @@ export function ChangesReviewDialog({
   const setViewed = (file: ReviewFile, viewed: boolean): void => {
     flags.set(file.bodyKey, viewed);
     flags.set(file.anyKey, viewed);
-    setFolds((was) => {
-      const next = new Map(was);
-      next.delete(file.key);
-      return next;
-    });
+    flags.set(`${FILE_OPEN_FLAG}${file.key}`, null);
   };
   const viewedCount = files.filter(viewedOf).length;
 
@@ -628,6 +646,30 @@ export function ChangesReviewDialog({
   }, [open, narrow]);
 
   useEffect(() => {
+    if (current !== null) {
+      writeReviewMemory(threadId, (was) => ({ ...was, current }));
+    }
+  }, [current, threadId]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      narrow ||
+      resumed.current ||
+      resume === null ||
+      !files.some((file) => file.key === resume)
+    ) {
+      return;
+    }
+    resumed.current = true;
+    // The top of the pane shows the first file and what stands above it.
+    if (files[0]?.key !== resume) {
+      pinned.current = resume;
+      setScrollTo(resume);
+    }
+  }, [open, narrow, resume, files]);
+
+  useEffect(() => {
     if (scrollTo === null) {
       return;
     }
@@ -712,12 +754,10 @@ export function ChangesReviewDialog({
         readFileLines={file.host === null ? readFileLines : undefined}
         host={file.host}
         open={
-          folds.get(file.key) ??
+          flags.get(`${FILE_OPEN_FLAG}${file.key}`) ??
           (!viewed && (narrow || startsOpen.has(file.key)))
         }
-        onToggleOpen={(next) =>
-          setFolds((was) => new Map(was).set(file.key, next))
-        }
+        onToggleOpen={(next) => flags.set(`${FILE_OPEN_FLAG}${file.key}`, next)}
         viewed={viewed}
         changedSinceViewed={!viewed && flags.get(file.anyKey) === true}
         onViewedChange={(next) => setViewed(file, next)}
@@ -952,7 +992,7 @@ export function ChangesReviewDialog({
             ) : null}
             <SearchResultList
               className={cn('overflow-clip', framed && 'rounded-none border-0')}
-              loading={!plan.hasPullRequests && loading}
+              loading={!plan.hasPullRequests && loading && files.length === 0}
               loadingLabel="Reading the folder…"
               unavailableReason={
                 plan.hasPullRequests || plan.roots.length > 1 ? null : reason

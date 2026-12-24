@@ -1939,3 +1939,167 @@ describe('ChangesReviewDialog — the commits of each group', () => {
     expect(foldHeads()).toEqual(['Commits (2)']);
   });
 });
+
+describe('ChangesReviewDialog — what a reopened review remembers', () => {
+  const reopen = async (props: ScreenInput): Promise<void> => {
+    await unmount();
+    await mount(props);
+  };
+  const fold = (path: string): HTMLElement => must(`Fold ${path}`);
+
+  it('keeps a folded file folded', async () => {
+    await mount(screen());
+    await press(fold('src/a.ts'));
+    expect(text()).not.toContain('@@ -20,3 +20,4 @@');
+
+    await reopen(screen());
+
+    expect(text()).not.toContain('@@ -20,3 +20,4 @@');
+    expect(text()).toContain('@@ -1,2 +1,2 @@');
+  });
+
+  it('shows the file a phone was reading', async () => {
+    stubViewport(true);
+    await mount(screen());
+    await press(must('Next file'));
+    expect(text()).toContain('@@ -1,2 +1,2 @@');
+
+    await reopen(screen());
+
+    expect(text()).toContain('@@ -1,2 +1,2 @@');
+    expect(text()).not.toContain('@@ -20,3 +20,4 @@');
+  });
+
+  it('scrolls a wide screen back to the file that was picked', async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute('data-review-key') ?? '');
+    };
+    await mount(screen());
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (item) => item.textContent?.includes('b.ts'),
+      )!,
+    );
+    scrolled.length = 0;
+
+    await reopen(screen());
+
+    expect(scrolled.at(-1)).toContain('src/b.ts');
+  });
+
+  it('brings back a comment being written, on the same lines', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Half written comment');
+
+    await reopen(screen());
+
+    expect(editor().value).toBe('Half written comment');
+  });
+
+  it('brings back a comment being written on a whole file', async () => {
+    await mount(screen());
+    await press(must('Comment on src/b.ts'));
+    await typeInto(editor(), 'About the whole file');
+
+    await reopen(screen());
+
+    expect(editor().value).toBe('About the whole file');
+  });
+
+  it('closes the field on Escape and keeps the words for the next opening of those lines', async () => {
+    const onClose = vi.fn();
+    await mount(screen({ onClose }));
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Half written comment');
+
+    await keyDown(editor(), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+
+    await reopen(screen());
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+    await press(must('Comment on new line 21'));
+    expect(editor().value).toBe('Half written comment');
+  });
+
+  it('forgets the words on Cancel', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Never mind');
+
+    await press(must('Cancel'));
+    await reopen(screen());
+    await press(must('Comment on new line 21'));
+
+    expect(editor().value).toBe('');
+  });
+
+  it('keeps nothing of a comment that was added', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Sent off');
+    await press(must('Add to review'));
+    expect(add).toHaveBeenCalledTimes(1);
+
+    await reopen(screen());
+
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+    await press(must('Comment on new line 21'));
+    expect(editor().value).toBe('');
+  });
+
+  it('brings back an edit of a comment being rewritten', async () => {
+    const props = screen({ review: review({ comments: [comment()] }) });
+    await mount(props);
+    await press(must('Edit'));
+    await typeInto(editor(), 'Extract it, and test it.');
+
+    await reopen(props);
+
+    expect(editor().value).toBe('Extract it, and test it.');
+  });
+
+  it('quotes the lines that were picked when the diff moved under the comment', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      screen({ changes: [FILE_A_EDITED, FILE_B], review: review({ add }) }),
+    );
+    await press(must('Add to review'));
+
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ quote: 'const extra = 4;', startLine: 22 }),
+    );
+  });
+
+  it('keeps the files on screen while the folder is read again', async () => {
+    await mount(screen({ loading: true }));
+
+    expect(text()).toContain('@@ -20,3 +20,4 @@');
+    expect(text()).not.toContain('Reading the folder');
+  });
+
+  it('keeps one thread’s review apart from another’s', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Only here');
+
+    await reopen(screen({ threadId: 'run-2' }));
+
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+  });
+});

@@ -47,6 +47,7 @@ import {
   quoteMatches,
   type WordSpan,
 } from './review-diff-model';
+import { type ReviewTarget, useReviewEntries } from './review-memory';
 import type {
   ReviewComment,
   ReviewCommentInput,
@@ -139,9 +140,6 @@ const SIGN: Record<DiffRow['kind'], string> = {
 };
 
 type Side = 'new' | 'old';
-
-type Target =
-  { kind: 'file' } | { kind: 'lines'; side: Side; start: number; end: number };
 
 interface PlacedRow {
   key: string;
@@ -254,7 +252,14 @@ export function ReviewFileCard({
   onViewedChange: (viewed: boolean) => void;
 }): React.JSX.Element {
   const meta = STATUS_META[change.status];
-  const [target, setTarget] = useState<Target | null>(null);
+  const targets = useReviewEntries('targets');
+  const fileKey = `${folder}\0${change.path}`;
+  const [restored] = useState(() => targets.read(fileKey));
+  const [target, setTargetState] = useState<ReviewTarget | null>(restored);
+  const setTarget = (next: ReviewTarget | null): void => {
+    setTargetState(next);
+    targets.write(fileKey, next);
+  };
   const [anchor, setAnchor] = useState<{ side: Side; line: number } | null>(
     null,
   );
@@ -336,7 +341,9 @@ export function ReviewFileCard({
           readFileLines={readFileLines}
           host={host}
           commentable={commentable}
-          target={target}
+          fileKey={fileKey}
+          target={commentable ? target : null}
+          autoFocus={target !== restored}
           setTarget={setTarget}
           anchor={anchor}
           setAnchor={setAnchor}
@@ -355,7 +362,9 @@ function FileBody({
   readFileLines,
   host,
   commentable,
+  fileKey,
   target,
+  autoFocus,
   setTarget,
   anchor,
   setAnchor,
@@ -368,8 +377,10 @@ function FileBody({
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   host: 'GitHub' | 'GitLab' | null;
   commentable: boolean;
-  target: Target | null;
-  setTarget: (target: Target | null) => void;
+  fileKey: string;
+  target: ReviewTarget | null;
+  autoFocus: boolean;
+  setTarget: (target: ReviewTarget | null) => void;
   anchor: { side: Side; line: number } | null;
   setAnchor: (anchor: { side: Side; line: number } | null) => void;
   add: (input: Omit<ReviewCommentInput, 'folder' | 'path'>) => Promise<void>;
@@ -525,18 +536,23 @@ function FileBody({
     return lines.join('\n');
   };
 
+  const lines = (side: Side, start: number, end: number): ReviewTarget => ({
+    kind: 'lines',
+    side,
+    start,
+    end,
+    quote: quoteOf(side, start, end),
+  });
+
   const pick = (side: Side, line: number, extend: boolean): void => {
     if (extend && anchor !== null && anchor.side === side) {
-      setTarget({
-        kind: 'lines',
-        side,
-        start: Math.min(anchor.line, line),
-        end: Math.max(anchor.line, line),
-      });
+      setTarget(
+        lines(side, Math.min(anchor.line, line), Math.max(anchor.line, line)),
+      );
       return;
     }
     setAnchor({ side, line });
-    setTarget({ kind: 'lines', side, start: line, end: line });
+    setTarget(lines(side, line, line));
   };
 
   const rows: { hunkIndex: number; band: boolean; row: PlacedRow }[] = [];
@@ -692,35 +708,36 @@ function FileBody({
     />
   );
 
-  const editorFor = (side: Side, line: number): ReactNode => {
-    if (
-      target?.kind !== 'lines' ||
-      target.side !== side ||
-      target.end !== line
-    ) {
-      return null;
-    }
-    const { start, end } = target;
-    return (
-      <ReviewCommentEditor
-        key={`editor:${side}:${start}:${end}`}
-        heading={reviewLineLabel(side, start, end)}
-        onSubmit={(body) =>
-          add({
-            side,
-            startLine: start,
-            endLine: end,
-            quote: quoteOf(side, start, end),
-            body,
-          })
-        }
-        onCancel={() => {
-          setTarget(null);
-          setAnchor(null);
-        }}
-      />
-    );
-  };
+  const lineEditor = ({
+    side,
+    start,
+    end,
+    quote,
+  }: Extract<ReviewTarget, { kind: 'lines' }>): ReactNode => (
+    <ReviewCommentEditor
+      key={`editor:${side}:${start}:${end}`}
+      heading={reviewLineLabel(side, start, end)}
+      draftKey={`${fileKey}\0${side}:${start}-${end}`}
+      autoFocus={autoFocus}
+      onSubmit={(body) =>
+        add({ side, startLine: start, endLine: end, quote, body })
+      }
+      onCancel={() => {
+        setTarget(null);
+        setAnchor(null);
+      }}
+    />
+  );
+
+  const editorFor = (side: Side, line: number): ReactNode =>
+    target?.kind === 'lines' && target.side === side && target.end === line
+      ? lineEditor(target)
+      : null;
+  // Its line may not be drawn now: the diff moved, or it was one shown with "more lines".
+  const orphan =
+    target?.kind === 'lines' && !shown.has(lineKey(target.side, target.end))
+      ? target
+      : null;
 
   const [touched, setTouched] = useState<string | null>(null);
 
@@ -870,11 +887,15 @@ function FileBody({
       ) : null}
       {fileComments.length > 0 ||
       otherLoose.length > 0 ||
+      orphan !== null ||
       target?.kind === 'file' ? (
         <div className="flex flex-col gap-2 border-b border-border p-3">
           {[...fileComments, ...otherLoose].map(thread)}
+          {orphan === null ? null : lineEditor(orphan)}
           {target?.kind === 'file' ? (
             <ReviewCommentEditor
+              draftKey={`${fileKey}\0file`}
+              autoFocus={autoFocus}
               heading="Whole file"
               onSubmit={(body) =>
                 add({

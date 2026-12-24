@@ -42,7 +42,8 @@ vi.mock('../dictation/recorder', async (importOriginal) => ({
 }));
 vi.mock('../dictation/transcribe', () => ({
   prepareSpeech: () => Promise.resolve(),
-  transcribeRecording: () => Promise.resolve('сделай commit'),
+  transcribeRecording: () =>
+    Promise.resolve({ text: 'сделай commit', missed: false }),
   hearRecording: () =>
     Promise.resolve({ settled: '', settledSamples: 0, tail: '' }),
 }));

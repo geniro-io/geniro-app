@@ -74,7 +74,9 @@ describe('MessageComposer one-line look', () => {
     const send = [...card.querySelectorAll('button')].find(
       (button) => button.textContent === 'Send',
     )!;
-    expect(send.parentElement!.className).toContain('ml-auto');
+    expect(
+      send.closest('[data-slot="composer-actions"]')!.parentElement!.className,
+    ).toContain('ml-auto');
   });
 
   it('takes the card’s first row on a phone for the one-line look’s field', () => {

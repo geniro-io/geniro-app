@@ -325,8 +325,8 @@ export class Dictation {
         this.takeBack(run);
       }
       this.end(run, this.kept.has(run.place.key) ? 'failed' : null);
-      this.landed = null;
     }
+    this.landed = null;
   }
 
   retry(key: string): void {

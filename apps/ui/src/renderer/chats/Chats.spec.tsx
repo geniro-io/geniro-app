@@ -14163,7 +14163,9 @@ describe('Chats queued messages', () => {
     const container = await mount(client);
 
     const send = composerButton(container, 'Send')!;
-    const actions = send.parentElement!;
+    const actions = send.closest(
+      '[data-slot="composer-actions"]',
+    )!.parentElement!;
     const chipBox = actions.previousElementSibling!;
 
     expect(classesOf(chipBox)).not.toContain('flex-wrap');

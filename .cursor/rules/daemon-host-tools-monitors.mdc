@@ -8,6 +8,7 @@ alwaysApply: false
 
 `monitor` / `stop_monitor` / `list_monitors`: `MonitorBroker` over the leaf `MonitorRegistry`, an agent's shell command whose output wakes it.
 
+- Its command line runs under `COMMAND_SHELL` (`utils/command-shell.ts`: zsh, `/bin/sh` without it), the one `sh.run` uses, so `~/.zshenv` and the kill guard's `kill` reach it; a plugin's command keeps `/bin/sh`, as its description promises.
 - Spawned by `startManagedStream` (`utils/managed-stream.ts`) as a detached, journaled group under the ProcessRegistry key `monitor:<runId>:<id>`, never the bare run id, which would read as a busy run. The group is ended the moment the shell exits; KILL only while a member seen at the exit still lives in it with its start time.
 - Output is batched and masked by `MonitorBatcher` before lines are cut. Out-of-range arguments are refused, never clamped (a long `description` is the one exception). Refused too: a `tail -f` piped into a reader that stops early (it hangs until the timeout), and a command the same conversation already runs. Stopping one already ended is a normal result; another conversation's is refused.
 - Offered only where a geniro tool call is put to the user first or the turn is `auto` (`offersMonitorTools`; every pool member must pass). Never auto-approved: no `isHost<Name>Call`. The CLI's remember choices remember the TOOL, so the permission card says remembering approves every later monitor command (user decision).

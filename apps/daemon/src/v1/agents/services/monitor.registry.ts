@@ -63,7 +63,7 @@ function wakesOnUserStop(monitor: RunningMonitor): boolean {
 
 /**
  * The monitors every run has running — the `monitor` tool's commands, owned by
- * the daemon rather than found by process attribution (a tagged `/bin/sh`
+ * the daemon rather than found by process attribution (a tagged system shell
  * root is invisible to `ps -E` on macOS, and the packaged daemon's own
  * runtime is fenced as a system executable).
  *

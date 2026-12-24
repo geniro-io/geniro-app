@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MonitorEvent, MonitorOwner } from '../chat.types';
 import { MONITOR_RUN_MAX } from '../chat.types';
@@ -10,6 +10,10 @@ import {
   configureChildJournal,
   resetChildJournal,
 } from '../utils/child-journal';
+import {
+  installChildKillGuard,
+  KILL_GUARD_USER_ZDOTDIR_ENV,
+} from '../utils/child-kill-guard';
 import { MonitorRegistry } from './monitor.registry';
 import { ProcessRegistry } from './process-registry';
 
@@ -435,6 +439,49 @@ describe('MonitorRegistry', () => {
     // What it printed before the stop goes out with its end.
     expect(end.batch?.lines[0]).toBe('flood');
     expect(end.stoppedBy).toBeNull();
+  });
+
+  /** Run a command to its end and give back every line it printed. */
+  async function printed(command: string): Promise<string[]> {
+    const lines: string[] = [];
+    registry.subscribe((event) => {
+      if (event.type === 'batch' || event.type === 'end') {
+        lines.push(...(event.batch?.lines ?? []));
+      }
+    });
+    const ended = endOf(registry);
+    registry.start({
+      owner,
+      command,
+      description: 'probe',
+      timeoutMs: 10_000,
+    });
+    await ended;
+    return lines;
+  }
+
+  it("runs a command with the variables of the user's ~/.zshenv, as the agent's own shell does", async () => {
+    writeFileSync(
+      join(dir, '.zshenv'),
+      'export MONITOR_ZSHENV_PROBE=synthetic\n',
+    );
+    vi.stubEnv('ZDOTDIR', dir);
+    vi.stubEnv(KILL_GUARD_USER_ZDOTDIR_ENV, undefined);
+    vi.stubEnv('MONITOR_ZSHENV_PROBE', undefined);
+    expect(await printed('echo "probe:${MONITOR_ZSHENV_PROBE:+set}"')).toEqual([
+      'probe:set',
+    ]);
+  });
+
+  it("gives a command's built-in kill the kill guard", async () => {
+    const uninstall = installChildKillGuard(join(dir, 'kill-guard'));
+    try {
+      expect(await printed('type kill')).toEqual([
+        expect.stringContaining('function'),
+      ]);
+    } finally {
+      uninstall();
+    }
   });
 
   it('never mints an id a previous launch already used in the run', () => {

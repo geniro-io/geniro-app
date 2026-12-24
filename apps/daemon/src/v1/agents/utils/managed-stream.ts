@@ -5,6 +5,7 @@ import type { ProcessRegistry } from '../services/process-registry';
 import { buildChildEnv } from './child-env';
 import { childProcessHandle } from './child-handle';
 import { trackDetachedChild } from './child-journal';
+import { COMMAND_SHELL } from './command-shell';
 import {
   createGroupTerminator,
   GROUP_KILL_GRACE_MS,
@@ -12,9 +13,6 @@ import {
 } from './kill-tree';
 import { isGroupAnchored } from './process-descendants';
 import { type PlainProcess, scanPlainTable } from './run-process-scan';
-
-/** The shell a streamed command line runs under. */
-export const MANAGED_STREAM_SHELL = '/bin/sh';
 
 /**
  * How long a shell that has exited may leave its pipes open — a descendant
@@ -36,7 +34,7 @@ type StreamSpawnFn = (
 export interface ManagedStreamOptions {
   /** The whole ProcessRegistry key — never a bare run id, which reads as a busy run. */
   registryKey: string;
-  /** A shell command line, run as `/bin/sh -c <line>`. */
+  /** A shell command line, run as `COMMAND_SHELL -c <line>`. */
   commandLine: string;
   cwd?: string;
   /** Set after `buildChildEnv`'s strip — how the run tag reaches the child. */
@@ -73,7 +71,7 @@ export interface ManagedStream {
  * in the child journal, registered with ProcessRegistry so shutdown reaches
  * it, `buildChildEnv`'s strip, and a deadline that ends the group.
  *
- * Deliberately a SHELL (`/bin/sh -c`), unlike `runManagedCommand`'s argv: the
+ * Deliberately a SHELL ({@link COMMAND_SHELL}), unlike `runManagedCommand`'s argv: the
  * line is an agent's own pipeline (`gh run watch … | grep --line-buffered …`),
  * shown to the user by the CLI's permission prompt before it runs. stdin is
  * closed; stdout and stderr are read together.
@@ -99,7 +97,7 @@ export function startManagedStream(
   });
   let child: ChildProcess;
   try {
-    child = spawnFn(MANAGED_STREAM_SHELL, ['-c', options.commandLine], {
+    child = spawnFn(COMMAND_SHELL, ['-c', options.commandLine], {
       env: buildChildEnv(options.env),
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -134,7 +132,7 @@ export function startManagedStream(
     terminator.disarm();
     resolveEnd({ ...end, timedOut });
   };
-  trackDetachedChild(child, MANAGED_STREAM_SHELL);
+  trackDetachedChild(child, COMMAND_SHELL);
   options.processes.register(
     options.registryKey,
     childProcessHandle(child, { processGroup: true }),

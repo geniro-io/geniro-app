@@ -67,6 +67,7 @@ A line marked (user decision) is not reopened without asking the user.
 - Bands come from `attentionOf` over `threadStateOf` (`ATTENTION_ORDER`): a question is caramel, never blocked; only a failure is crimson. A running thread never moves its card. An order, a pin or a block place the user set by dragging is kept per device until Reset layout.
 - Archiving always asks first and offers Undo, through the one `ThreadArchiveContext`; one archive control per card. Undo puts the thread back in its pin slot (`unarchiveChat`'s `pinnedPosition`) and on its place on the map, which this device keeps while Undo is offered, whatever another archive does meanwhile until its own notice replaces it; every other way out of the archive returns it unpinned.
 - The manager's window stays mounted while closed. Its button counts unresolved Settings notices; there is no header counter.
+- On a phone that window covers the page's `NoticeHost`, so while it is open it draws the notices itself (`CoveringNoticeHost`), at the top, clear of its composer. A new surface that covers the page and raises notices does the same.
 - An answer popover holds the thread's cards through the gallery's own `RequestCard`, never a window.
 
 ## Command center: the graph

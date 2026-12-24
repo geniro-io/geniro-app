@@ -1,5 +1,6 @@
 import {
   Archive,
+  CircleAlert,
   History,
   Info,
   Layers,
@@ -66,7 +67,7 @@ import {
   type WorkingThread,
   WorkingThreadsCard,
 } from '../chats/working-threads-card';
-import { useNotice } from '../components/action-notice';
+import { CoveringNoticeHost, useNotice } from '../components/action-notice';
 import {
   archiveWorkOf,
   useArchiveThread,
@@ -852,9 +853,11 @@ export function CommandCenter({
     const onBoard = new Set(boardRunIds?.split(',') ?? []);
     return (runId) => (onBoard.has(runId) ? () => askArchive(runId) : null);
   }, [boardRunIds, askArchive]);
+  const inAppNotice = useNotice();
   const undoArchive = useLatestCallback(
     (runId: string, restore: ArchivedThread | null = null): void => {
       undoing.current = runId;
+      inAppNotice.dismiss(`unarchive:${runId}`);
       void apis.chats
         .unarchiveChat({
           runId,
@@ -866,16 +869,22 @@ export function CommandCenter({
         })
         .catch((err: unknown) => {
           undoing.current = null;
-          if (restore !== null) {
-            setArchived(restore);
+          const reason = describeDaemonError(err);
+          if (restore === null) {
+            inAppNotice.show({
+              id: `unarchive:${runId}`,
+              icon: <CircleAlert className="size-[14px]" />,
+              title: 'Could not unarchive the thread',
+              detail: reason,
+            });
+            return;
           }
-          setUndoError(String(err));
+          setArchived(restore);
+          setUndoError(reason);
         });
     },
-    [],
+    [inAppNotice],
   );
-
-  const inAppNotice = useNotice();
   const offBoardTitle =
     offBoard === null
       ? null
@@ -1173,15 +1182,20 @@ export function CommandCenter({
   const needsCount = attention.counts.total;
   const needsSplit = attentionSplitText(attention.counts);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const inboxReadFailure = attentionReadFailure({
+    requestsError: openRequests.error,
+    boardCards: board.cards,
+    boardError: board.error,
+    waiting: waitingItems,
+    noticesFailed: managerNotices.read && managerNotices.notices === null,
+  });
   const inboxError =
-    attentionReadFailure({
-      requestsError: openRequests.error,
-      boardCards: board.cards,
-      boardError: board.error,
-      waiting: waitingItems,
-    }) ?? retryError;
+    inboxReadFailure ?? (attention.cards.length > 0 ? retryError : null);
   const retryInbox = useLatestCallback(() => {
     openRequests.retry();
+    if (managerNotices.notices === null) {
+      managerNotices.reload();
+    }
     if (board.cards === null) {
       board.retry();
     }
@@ -1190,18 +1204,34 @@ export function CommandCenter({
       waitingItems.reloadLessons();
       waitingItems.reloadKnowledge();
     }
-  }, [openRequests, board, waitingItems]);
+  }, [openRequests, board, waitingItems, managerNotices]);
   const retryThread = useLatestCallback(
-    async (runId: string): Promise<void> => {
+    async (
+      runId: string,
+      onRefused: (reason: string) => void = setRetryError,
+    ): Promise<void> => {
       setRetryError(null);
+      inAppNotice.dismiss(`thread-retry:${runId}`);
       try {
         await apis.chats.retryChat({ runId });
         board.reload();
       } catch (err) {
-        setRetryError(describeDaemonError(err));
+        onRefused(describeDaemonError(err));
       }
     },
-    [apis, board],
+    [apis, board, inAppNotice],
+  );
+  const retryFromChat = useLatestCallback(
+    (runId: string): Promise<void> =>
+      retryThread(runId, (reason) =>
+        inAppNotice.show({
+          id: `thread-retry:${runId}`,
+          icon: <CircleAlert className="size-[14px]" />,
+          title: 'Could not run the thread again',
+          detail: reason,
+        }),
+      ),
+    [retryThread, inAppNotice],
   );
   const openFromGallery = useLatestCallback((runId: string): void => {
     setGalleryOpen(false);
@@ -1407,9 +1437,9 @@ export function CommandCenter({
       cards: new Map((board.cards ?? []).map((card) => [card.run.id, card])),
       dismissals: doneDismissals,
       dismissalsKnown,
-      retry: retryThread,
+      retry: retryFromChat,
     }),
-    [board.cards, doneDismissals, dismissalsKnown, retryThread],
+    [board.cards, doneDismissals, dismissalsKnown, retryFromChat],
   );
 
   return (
@@ -1586,6 +1616,9 @@ export function CommandCenter({
                           onDiscarded={board.reload}
                         />
                       )}
+                      {narrow && chatOpen && active ? (
+                        <CoveringNoticeHost />
+                      ) : null}
                     </FloatingWindow>
                     {narrow
                       ? null
@@ -1685,7 +1718,11 @@ export function CommandCenter({
                                 cards={attention.cards}
                                 counts={attention.counts}
                                 loaded={attention.loaded}
-                                onRetry={retryInbox}
+                                onRetry={
+                                  inboxReadFailure === null
+                                    ? undefined
+                                    : retryInbox
+                                }
                                 phone={narrow}
                                 error={inboxError}
                                 renderCard={(card) => (

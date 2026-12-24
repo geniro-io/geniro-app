@@ -1,3 +1,4 @@
+import type * as Fs from 'node:fs';
 import {
   mkdirSync,
   mkdtempSync,
@@ -8,9 +9,26 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isGeniroOwnData } from './geniro-own-data';
+
+/** A second name the disk opens the same files under, as macOS has for every folder. */
+const OTHER_NAME = '/other-name-of-the-disk';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof Fs>();
+  return {
+    ...fs,
+    statSync: (path: string, options?: { bigint: true }) =>
+      fs.statSync(
+        path.startsWith(`${OTHER_NAME}/`)
+          ? path.slice(OTHER_NAME.length)
+          : path,
+        options,
+      ),
+  };
+});
 
 let data: string;
 
@@ -98,6 +116,27 @@ describe('isGeniroOwnData', () => {
     } finally {
       rmSync(join(alias, '..'), { recursive: true, force: true });
     }
+  });
+
+  it('knows the data folder under a name its real path does not give away', () => {
+    const other = join(OTHER_NAME, data);
+    const folder = join(data, 'stand-folders', 'thread');
+
+    expect(isGeniroOwnData(join(other, 'daemon.json'), data, [])).toBe(true);
+    expect(isGeniroOwnData(join(other, 'logs', 'a.jsonl'), data, [])).toBe(
+      true,
+    );
+    expect(isGeniroOwnData(join(other, 'daemon.json'), data, [other])).toBe(
+      true,
+    );
+    expect(
+      isGeniroOwnData(join(other, 'worktrees', 'card-1', 'a.txt'), data, []),
+    ).toBe(false);
+    expect(
+      isGeniroOwnData(join(other, 'stand-folders', 'thread', 'a.txt'), data, [
+        folder,
+      ]),
+    ).toBe(false);
   });
 
   it('says nothing of a path outside the data folder', () => {

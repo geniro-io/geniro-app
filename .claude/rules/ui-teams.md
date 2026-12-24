@@ -21,7 +21,7 @@ paths:
 - Only the open team's page asks health with `probe=true`, which starts the user's stdio MCP servers; the library reads the cheap one. Only a red problem stops a run (`TEAM_NOT_READY`).
 - The page lists distinct problems, not member findings (`team-problems.ts`).
 - A member's face is `components/member-avatar.tsx`; pictures are read as `data:` URIs through `AvatarImageLoaderContext`, since the CSP allows no other source. Transcript identity reads the run's snapshot, never the library, and never shows the character.
-- Import and Export open the Mac's own dialogs: greyed on a paired phone (`ui-chats-composer.md`).
+- Import and Export open the Mac's own dialogs: greyed on a paired phone (`ui-chats-composer.md`), and the daemon's two routes, which take a path on the Mac, are behind `DesktopOnlyGuard`.
 - Library and person cards take activation from `NavListItem`, never a `div role="button"` with a nested button. Never pair `line-clamp-*` with a `display` utility.
 
 ## Editing a team

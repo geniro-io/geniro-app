@@ -12,14 +12,16 @@ export const BrowserScrollArgsSchema = z.object({
   tab: browserTabField,
   ref: browserRefField
     .optional()
-    .describe('Scroll this element instead of the page.'),
+    .describe(
+      'Scroll this element, or the nearest one around it that scrolls, instead of the page. Without dy it is only brought into view.',
+    ),
   dy: z
     .number()
     .min(-100000)
     .max(100000)
     .optional()
     .describe(
-      'Pixels to scroll: positive is down, negative is up. Leave it out to scroll one screen down.',
+      'Pixels to scroll: positive is down, negative is up. Without a ref, leave it out to scroll one screen down.',
     ),
 });
 

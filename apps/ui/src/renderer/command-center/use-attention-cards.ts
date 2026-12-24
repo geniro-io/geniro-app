@@ -284,17 +284,23 @@ export function attentionReadFailure({
   boardCards,
   boardError,
   waiting,
+  noticesFailed,
 }: {
   requestsError: string | null;
   boardCards: readonly CommandCenterCard[] | null;
   boardError: string | null;
   waiting: WaitingItemsStore | null;
+  /** The manager's notices were never read, so no finished thread or notice can be shown. */
+  noticesFailed: boolean;
 }): string | null {
   return (
     requestsError ??
     (boardCards === null ? boardError : null) ??
     (waiting?.readFailed === true
       ? 'The items waiting for your review could not be read.'
+      : null) ??
+    (noticesFailed
+      ? 'Finished threads and decisions waiting for you could not be read.'
       : null)
   );
 }

@@ -699,6 +699,53 @@ describe('the editor', () => {
     });
   });
 
+  it('saves a new name of a one-off that already ran, whose time is past', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          enabled: false,
+          nextFireAt: null,
+          repeat: {
+            ...DAILY,
+            kind: ScheduleRepeatKind.Once,
+            date: '2026-01-02',
+          },
+          lastRun: {
+            fireId: 'f1',
+            runId: 'run-1',
+            state: ScheduleFireState.Done,
+            at: '2026-01-02T09:00:00.000Z',
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+    press(rowNamed(el, 'Dependency check').querySelector('button'));
+    await settle();
+    press(
+      [...document.body.querySelectorAll('button')].find((button) =>
+        /Edit/.test(
+          `${button.getAttribute('aria-label') ?? ''}${button.textContent}`,
+        ),
+      )!,
+    );
+    typeInto(
+      document.getElementById('schedule-name') as HTMLInputElement,
+      'Renamed',
+    );
+    press(
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Save',
+      )!,
+    );
+    await settle();
+
+    expect(api.updateSchedule).toHaveBeenCalledWith({
+      scheduleId: 's1',
+      updateScheduleDto: expect.objectContaining({ name: 'Renamed' }),
+    });
+  });
+
   it('shows the daemon’s sentence when it refuses the schedule', async () => {
     api.listSchedules.mockResolvedValue({ schedules: [] });
     api.createSchedule.mockRejectedValue(

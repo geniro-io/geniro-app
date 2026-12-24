@@ -89,3 +89,21 @@ describe('the lesson write bodies', () => {
     },
   );
 });
+
+describe('the title of a lesson write', () => {
+  const schemas = [
+    ['save', SaveLessonSchema, { rule: 'r' }],
+    ['update rule', UpdateLessonRuleSchema, { rule: 'r' }],
+    ['edit', EditLessonSchema, { rule: 'r' }],
+  ] as const;
+
+  it.each(schemas)(
+    'of a %s takes 160 characters with emoji and refuses 161, counted after trimming',
+    (_name, schema, body) => {
+      const parse = (title: string) => schema.safeParse({ ...body, title });
+      expect(parse(`${'a'.repeat(143)}${'🧪'.repeat(10)}`).success).toBe(true);
+      expect(parse(`  ${'a'.repeat(159)}🧪  `).success).toBe(true);
+      expect(parse(`${'a'.repeat(160)}🧪`).success).toBe(false);
+    },
+  );
+});

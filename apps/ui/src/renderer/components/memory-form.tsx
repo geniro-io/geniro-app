@@ -6,6 +6,7 @@ import { LiveExpandableTextarea } from './expandable-textarea';
 import { Field } from './field';
 import { LiveInput } from './live-text-fields';
 import { liveField, type LiveValue, useLiveValueFact } from './live-value';
+import { titleCharCount } from './memory-row-text';
 import {
   MEMORY_TYPE_META,
   MEMORY_TYPES,
@@ -163,7 +164,7 @@ export function MemoryForm({
   const teamSlug = useLiveValueFact(value, (current) => current.teamSlug);
   const titleTooLong = useLiveValueFact(
     value,
-    (current) => current.title.length > MEMORY_TITLE_MAX_CHARS,
+    (current) => titleCharCount(current.title) > MEMORY_TITLE_MAX_CHARS,
   );
   const bodyTooLong = useLiveValueFact(
     value,
@@ -175,7 +176,7 @@ export function MemoryForm({
       !saving &&
       current.title.trim() !== '' &&
       current.body.trim() !== '' &&
-      current.title.length <= MEMORY_TITLE_MAX_CHARS &&
+      titleCharCount(current.title) <= MEMORY_TITLE_MAX_CHARS &&
       memoryBodyBytes(current.body) <= MEMORY_BODY_MAX_BYTES,
   );
   const teamOptions =
@@ -200,7 +201,7 @@ export function MemoryForm({
       <Field
         label="Title"
         htmlFor={`${id}-title`}
-        hint={titleTooLong ? <MemoryTitleCount value={value} /> : undefined}>
+        hint={titleTooLong ? <MemoryTitleCount text={title} /> : undefined}>
         <LiveInput
           id={`${id}-title`}
           text={title}
@@ -288,12 +289,12 @@ export function MemoryForm({
 }
 
 /** The title's length against its limit, drawn alone so that typing redraws only this count. */
-function MemoryTitleCount({
-  value,
+export function MemoryTitleCount({
+  text,
 }: {
-  value: LiveValue<MemoryFormValue>;
+  text: LiveValue<string>;
 }): React.JSX.Element {
-  const length = useLiveValueFact(value, (current) => current.title.length);
+  const length = useLiveValueFact(text, titleCharCount);
   return <>{`${length} / ${MEMORY_TITLE_MAX_CHARS} characters`}</>;
 }
 

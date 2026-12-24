@@ -454,3 +454,37 @@ describe('LessonProposalRow row layout', () => {
     });
   });
 });
+
+describe('LessonProposalRow detailed card of a lesson whose title is its rule', () => {
+  const long = `WHEN ${'x'.repeat(130)} → DO the end of the rule`;
+
+  async function renderDetailed(
+    patch: Partial<LessonProposal>,
+  ): Promise<HTMLElement> {
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <LessonProposalRow
+          proposal={proposal({ id: 'p-1', title: long, rule: long, ...patch })}
+          lessonsApi={asLessonsApi(lessonsApiMock([]))}
+          detailed
+          onChanged={() => undefined}
+        />,
+      );
+    });
+    return container;
+  }
+
+  it.each(['proposed', 'rejected', 'saved'] as const)(
+    'shows the end of the rule while %s, without Edit',
+    async (status) => {
+      const el = await renderDetailed({ status });
+      expect(el.textContent).toContain('the end of the rule');
+    },
+  );
+
+  it('says a short rule that the title already holds only once', async () => {
+    const el = await renderDetailed({ title: 'Short', rule: 'Short' });
+    expect(el.textContent?.match(/Short/g)).toHaveLength(1);
+  });
+});

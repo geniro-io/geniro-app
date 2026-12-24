@@ -11,6 +11,11 @@ export function shownMemoryTitle(title: string): string {
     : `${chars.slice(0, MEMORY_TITLE_SHOWN_CHARS - 1).join('')}…`;
 }
 
+/** A title's length as the daemon counts it: characters, after trimming. */
+export function titleCharCount(title: string): number {
+  return [...title.trim()].length;
+}
+
 /** `Dec 15`, in the reader's time zone: the day a forgotten entry is deleted for good. */
 export function purgeDayOf(purgeAt: string): string {
   return new Date(purgeAt).toLocaleDateString('en-US', {

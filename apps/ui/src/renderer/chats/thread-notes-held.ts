@@ -195,8 +195,7 @@ export function useHeldNotes(runId: string): HeldNotes | null {
 
 export const subscribeHeldNotes = heldNotes.subscribe;
 
-// Fired by the other tabs' writes alone, which touch this one's records only to drop them.
-window.addEventListener('storage', ({ key, newValue }) => {
+function onOtherTabsWrite({ key, newValue }: StorageEvent): void {
   for (const [runId, held] of Object.entries(heldNotes.get())) {
     if (key !== keyOf(runId)) {
       continue;
@@ -207,4 +206,9 @@ window.addEventListener('storage', ({ key, newValue }) => {
       holdNotes(runId, held);
     }
   }
-});
+}
+
+// Fired by the other tabs' writes alone, which touch this one's records only to drop them.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', onOtherTabsWrite);
+}

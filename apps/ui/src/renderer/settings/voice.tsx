@@ -177,7 +177,10 @@ function DownloadProgress({
   );
 }
 
-/** The model this build pins, while dictation still runs on an older one. One line in every state, so the rows below stay where they are. */
+/**
+ * The model this build pins, while dictation still runs on an older one. One
+ * line in every state, so the rows below stay where they are.
+ */
 function ModelUpdateRow({
   update,
   totalBytes,

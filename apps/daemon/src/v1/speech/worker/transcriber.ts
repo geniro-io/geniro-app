@@ -83,7 +83,10 @@ interface Recording {
   signal: AbortSignal;
 }
 
-/** Parts a chunk where its hearings start or stop a sentence, each cut moved to the quietest moment around, or in the middle when they name no border. */
+/**
+ * Parts a chunk where its hearings start or stop a sentence, each cut moved to
+ * the quietest moment around, or in the middle when they name no border.
+ */
 function partsOf(
   samples: Float32Array,
   chunk: readonly SampleRange[],
@@ -365,7 +368,10 @@ export class Transcriber {
     return joined(words);
   }
 
-  /** Hears a chunk. A scrap of speech can pass for a language dictation does not offer ("И ещё" for "E isso?"): it is heard in the one before it. */
+  /**
+   * Hears a chunk. A scrap of speech can pass for a language dictation does not
+   * offer ("И ещё" for "E isso?"): it is heard in the one before it.
+   */
   private async hearOffered(
     recording: Recording,
     chunk: readonly SampleRange[],

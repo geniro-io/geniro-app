@@ -122,8 +122,9 @@ export const isSayable = (
 
 /**
  * Whether the parts of a chunk, each heard alone, hold what the whole left out
- * or translated: a phrase in the other language, and the rest still. Whisper makes things
- * up for scraps of sound ("Thank you."), so more of the same is no proof.
+ * or translated: a phrase in the other language, and the rest still. Whisper
+ * makes things up for scraps of sound ("Thank you."), so more of the same is no
+ * proof.
  */
 export function holdsMore(parts: string, whole: string): boolean {
   const [kept, other] =

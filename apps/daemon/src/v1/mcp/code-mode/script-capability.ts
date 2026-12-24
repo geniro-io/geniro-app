@@ -38,6 +38,8 @@ export interface ScriptCapabilityCaller {
 /** One script's own copy of a namespace. */
 export interface ScriptCapabilityView {
   functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+  /** Lines the namespace adds to the script's `logs` once the script is over. */
+  closingLines?(): readonly string[];
   /**
    * JavaScript run in the script's realm once the namespace exists, before
    * the script: it may nest a dotted function name (`a.b`) into objects or

@@ -193,7 +193,12 @@ export function buildExecuteServer(
   sandbox: ScriptSandbox,
   modes: GeniroToolsModeService,
   extra: readonly BaseMcpTool[] = [],
-  gateway?: { service: McpGatewayService; grants: ChatGrants },
+  gateway?: {
+    service: McpGatewayService;
+    grants: ChatGrants;
+    /** The `mcp` namespace to serve; a new one over `service` when not given. */
+    capability?: McpCapability;
+  },
   flags: ToolFailureFlagsService = NO_TOOL_FLAGS,
   runScripts?: RunScripts,
 ) {
@@ -209,7 +214,9 @@ export function buildExecuteServer(
     bus,
     NAMES_EVERY_PATH,
     new FilesCapability(modes, processes),
-    gateway === undefined ? noMcpServers() : new McpCapability(gateway.service),
+    gateway === undefined
+      ? noMcpServers()
+      : (gateway.capability ?? new McpCapability(gateway.service)),
     new ShellCapability(modes, processes),
     processes,
     gateway?.grants,

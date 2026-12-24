@@ -11,7 +11,10 @@ import {
   type McpGatewayService,
   McpServerUnreachableError,
 } from '../../mcp-registry/services/mcp-gateway.service';
-import { RequestRefusedError } from '../../mcp-registry/utils/connection-problem';
+import {
+  RateLimitedError,
+  RequestRefusedError,
+} from '../../mcp-registry/utils/connection-problem';
 import {
   FakeMcpGateway,
   LONG_TOOL,
@@ -217,6 +220,50 @@ describe('the gateway endpoint of one registry server', () => {
     const reply = await callTool(endpointWith(), 'delete_everything');
 
     expect(reply.error).toMatchObject({ code: -32602 });
+  });
+
+  it('names the closest tools of such a call by the names it lists them under', async () => {
+    const endpoint = endpointWith();
+    const longName = (await listedTools(endpoint))
+      .map((tool) => tool.name)
+      .find((name) => name !== LONG_TOOL && name.startsWith('create_issue_'))!;
+
+    const reply = await callTool(endpoint, 'get_issue');
+
+    const message = (reply.error as { message: string }).message;
+    expect(message).toContain('linear has no tool get_issue. Closest:');
+    expect(message).toContain('- create_issue — Creates an issue.');
+    expect(message).toContain(`- ${longName} — `);
+    expect(message).not.toContain(LONG_TOOL);
+  });
+
+  it('answers a call the server refused with a 429 as a tool error saying why', async () => {
+    const client = {
+      callTool: () =>
+        Promise.reject(new RateLimitedError('Too many requests (HTTP 429)')),
+      listTools: () =>
+        Promise.resolve({
+          tools: [{ name: 'create_issue', inputSchema: { type: 'object' } }],
+        }),
+      getProtocolEra: () => 'legacy',
+      getServerCapabilities: () => ({ tools: {} }),
+    } as unknown as Client;
+    const endpoint = endpointWith([], {
+      copiesOff: () => new Map(),
+      use: async (
+        _runId: string,
+        _memberId: string,
+        _name: string,
+        work: (client: Client) => Promise<unknown>,
+      ) => ({ value: await work(client) }),
+    } as unknown as FakeMcpGateway);
+
+    const reply = await callTool(endpoint, 'create_issue');
+
+    expect(resultOf<{ isError: boolean }>(reply).isError).toBe(true);
+    expect(textOf(reply)).toBe(
+      'linear refused the call: Too many requests (HTTP 429)',
+    );
   });
 
   it('passes the prompts list and a prompt’s fill through', async () => {

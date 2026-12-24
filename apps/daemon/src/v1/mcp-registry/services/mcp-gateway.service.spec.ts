@@ -33,7 +33,10 @@ import {
   writeCwdToolServerScript,
   writeStdioServerScript,
 } from '../__tests__/stdio-mcp-server';
-import { RequestRefusedError } from '../utils/connection-problem';
+import {
+  RateLimitedError,
+  RequestRefusedError,
+} from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import { callRegistryTool } from '../utils/mcp-task-call';
 import { McpClientPool } from './mcp-client-pool.service';
@@ -1312,6 +1315,42 @@ describe('McpGatewayService.tools', () => {
       await expect(call).rejects.toThrow(reason);
     },
   );
+
+  it('keeps a server that answered 429 ready and its connection, and lists what it gave last', async () => {
+    const offers: LoopbackMcpOffers = { tools: ['echo'] };
+    const live = await serve(offers);
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const names = async () =>
+      (
+        await h.gateway.tools(
+          'run-1',
+          'member-1',
+          'linear',
+          async (client) => (await client.listTools()).tools,
+        )
+      )?.value.map((tool) => tool.name);
+    expect(await names()).toEqual(['echo']);
+    const connects = live.connects();
+
+    offers.refusesCalls = { status: 429, method: 'tools/list' };
+    expect(await names()).toEqual(['echo']);
+    offers.refusesCalls = { status: 429 };
+    const call = h.gateway.use('run-1', 'member-1', 'linear', (client) =>
+      callRegistryTool(client, { name: 'echo', arguments: {} }),
+    );
+
+    await expect(call).rejects.toBeInstanceOf(RateLimitedError);
+    await expect(call).rejects.toThrow('Too many requests (HTTP 429)');
+    offers.refusesCalls = undefined;
+    expect(await names()).toEqual(['echo']);
+    expect(live.connects()).toBe(connects);
+  });
 
   it('keeps a server that refused one tool with a 403 ready, with its connection and the calls under way on it', async () => {
     const live = await serve({

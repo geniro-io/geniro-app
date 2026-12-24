@@ -323,7 +323,11 @@ export function mcpTaskPollInterval(requested: number | undefined): number {
   return Math.min(POLL_CEILING_MS, Math.max(POLL_FLOOR_MS, requested));
 }
 
-function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+/** A wait the signal cuts short, rejecting with its reason. */
+export function pause(
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) {
       reject(signal.reason);

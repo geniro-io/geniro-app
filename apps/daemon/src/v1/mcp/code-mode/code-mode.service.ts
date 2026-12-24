@@ -795,6 +795,9 @@ export class CodeModeService {
         context.gone?.removeEventListener('abort', stopAll);
       }
     });
+    for (const view of script.capabilities.values()) {
+      answer.logs.push(...(view.closingLines?.() ?? []));
+    }
     const failedInCall =
       answer.error?.kind === 'tool' &&
       script.failedAnswers.has(answer.error.message);

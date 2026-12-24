@@ -1,13 +1,23 @@
-import type { CallToolResult, Client } from '@modelcontextprotocol/client';
+import type {
+  CallToolResult,
+  Client,
+  Tool,
+} from '@modelcontextprotocol/client';
 import { Injectable } from '@nestjs/common';
 
 import { gatewayServerName } from '../../../agents/utils/mcp-gateway';
 import type { McpSessionReading } from '../../../mcp-registry/mcp-registry.types';
-import { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
+import {
+  McpGatewayService,
+  McpServerUnreachableError,
+} from '../../../mcp-registry/services/mcp-gateway.service';
 import { askOne } from '../../../mcp-registry/utils/connection-problem';
-import { callRegistryTool } from '../../../mcp-registry/utils/mcp-task-call';
+import {
+  callRegistryTool,
+  pause,
+} from '../../../mcp-registry/utils/mcp-task-call';
+import { rateLimitOf } from '../../../mcp-registry/utils/rate-limit';
 import { allTools, listedToolName } from '../../utils/gateway-tool-names';
-import { jsonSchemaToTypeScript } from '../json-schema-to-ts';
 import {
   type PreparedScriptCall,
   quotedList,
@@ -18,8 +28,20 @@ import {
   type ScriptCapabilityFunction,
   type ScriptCapabilityView,
 } from '../script-capability';
+import { ServerCalls } from './server-calls';
+import {
+  argumentsRefused,
+  toolSignature,
+  unknownToolText,
+  withSignature,
+} from './tool-refusal';
 
 const NAMESPACE = 'mcp';
+
+/** The waits before a read-only call is sent again after a rate limit, one per attempt. */
+const RATE_LIMIT_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000];
+/** A server naming a longer wait is not waited for: its refusal is the answer. */
+const RATE_LIMIT_LONGEST_WAIT_MS = 60_000;
 
 /** What a turn is told of the servers whose CLI copy it runs without, so it does not read the switch-off as a ban. */
 function copiesOffSentence(subject: string, plural: boolean): string {
@@ -65,6 +87,23 @@ export function gatewayServerInstructions(
 
 type Work = (client: Client) => Promise<unknown>;
 
+/** A call that failed on the way to the server, keeping what was thrown. */
+class ServerFailure extends ScriptCapabilityError {
+  constructor(
+    message: string,
+    outcome: ScriptCapabilityError['outcome'],
+    readonly raised: unknown,
+  ) {
+    super(message, outcome);
+  }
+}
+
+/** One answer of a tool call, and how it ended if it says it failed. */
+interface Answered {
+  result: CallToolResult;
+  outcome: ScriptCapabilityError['outcome'];
+}
+
 /**
  * Code mode's `mcp` namespace: the registry servers this member's turn was
  * offered (`McpGatewayService`), reached through Geniro's own clients — the
@@ -75,9 +114,15 @@ type Work = (client: Client) => Promise<unknown>;
 export class McpCapability implements ScriptCapability {
   readonly namespace = NAMESPACE;
   readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+  rateLimitWaitsMs = RATE_LIMIT_WAITS_MS;
+  wait = pause;
 
   constructor(private readonly gateway: McpGatewayService) {
-    this.functions = this.shared({ runId: '', memberId: '' }, []);
+    this.functions = this.shared(
+      { runId: '', memberId: '' },
+      [],
+      new ServerCalls(),
+    );
   }
 
   instructions(caller?: ScriptCapabilityCaller): string {
@@ -102,19 +147,25 @@ export class McpCapability implements ScriptCapability {
     if (servers.length === 0) {
       return null;
     }
-    const functions = new Map(this.shared(caller, servers));
+    const calls = new ServerCalls();
+    const functions = new Map(this.shared(caller, servers, calls));
     for (const server of servers) {
-      for (const [name, fn] of this.perServer(caller, server)) {
+      for (const [name, fn] of this.perServer(caller, server, calls)) {
         functions.set(`${server}.${name}`, fn);
       }
     }
-    return { functions, setup: setupScript(servers) };
+    return {
+      functions,
+      setup: setupScript(servers),
+      closingLines: () => calls.logLines(),
+    };
   }
 
   /** `describe` and `call`, for every script. */
   private shared(
     caller: ScriptCapabilityCaller,
     servers: readonly string[],
+    calls: ServerCalls,
   ): Map<string, ScriptCapabilityFunction> {
     return new Map<string, ScriptCapabilityFunction>([
       [
@@ -150,21 +201,22 @@ export class McpCapability implements ScriptCapability {
                 }
                 const found = tools.find((entry) => entry.name === asked);
                 return found === undefined
-                  ? null
-                  : `mcp.${name}.${asked}(input: ${jsonSchemaToTypeScript(found.inputSchema)})\n${found.description ?? ''}`;
+                  ? { refusal: unknownToolText(name, asked, tools) }
+                  : `${toolSignature(name, found)}\n${found.description ?? ''}`;
               },
+              calls,
             );
             return {
               ...described,
               run: async (scope, sent) => {
-                const text = await described.run(scope, sent);
-                if (text === null) {
+                const answer = await described.run(scope, sent);
+                if (typeof answer === 'object') {
                   // Thrown inside the pool's work it would count as the server failing.
                   throw new ScriptCapabilityError(
-                    `${name} has no tool ${asked}`,
+                    (answer as { refusal: string }).refusal,
                   );
                 }
-                return text;
+                return answer;
               },
             };
           },
@@ -185,6 +237,7 @@ export class McpCapability implements ScriptCapability {
               stringArg('server', args[0]),
               stringArg('tool', args[1]),
               args[2],
+              calls,
             ),
         },
       ],
@@ -194,6 +247,7 @@ export class McpCapability implements ScriptCapability {
   private perServer(
     caller: ScriptCapabilityCaller,
     server: string,
+    calls: ServerCalls,
   ): [string, ScriptCapabilityFunction][] {
     const fn = (
       name: string,
@@ -210,8 +264,13 @@ export class McpCapability implements ScriptCapability {
         `mcp.${server}.prompts.list(): Promise<unknown>`,
         `lists ${server}'s prompts`,
         () =>
-          this.read(caller, server, 'prompts.list', {}, (client) =>
-            client.listPrompts(),
+          this.read(
+            caller,
+            server,
+            'prompts.list',
+            {},
+            (client) => client.listPrompts(),
+            calls,
           ),
       ),
       fn(
@@ -230,6 +289,7 @@ export class McpCapability implements ScriptCapability {
               askOne(() =>
                 client.getPrompt({ name, arguments: stringValues(values) }),
               ),
+            calls,
           );
         },
       ),
@@ -238,8 +298,13 @@ export class McpCapability implements ScriptCapability {
         `mcp.${server}.resources.list(): Promise<unknown>`,
         `lists ${server}'s resources`,
         () =>
-          this.read(caller, server, 'resources.list', {}, (client) =>
-            client.listResources(),
+          this.read(
+            caller,
+            server,
+            'resources.list',
+            {},
+            (client) => client.listResources(),
+            calls,
           ),
       ),
       fn(
@@ -254,6 +319,7 @@ export class McpCapability implements ScriptCapability {
             'resources.read',
             { uri },
             (client) => askOne(() => client.readResource({ uri })),
+            calls,
           );
         },
       ),
@@ -262,8 +328,13 @@ export class McpCapability implements ScriptCapability {
         `mcp.${server}.resources.templates(): Promise<unknown>`,
         `lists ${server}'s resource templates`,
         () =>
-          this.read(caller, server, 'resources.templates', {}, (client) =>
-            client.listResourceTemplates(),
+          this.read(
+            caller,
+            server,
+            'resources.templates',
+            {},
+            (client) => client.listResourceTemplates(),
+            calls,
           ),
       ),
     ];
@@ -275,6 +346,7 @@ export class McpCapability implements ScriptCapability {
     server: string,
     tool: string,
     input: unknown,
+    calls: ServerCalls,
   ): PreparedScriptCall {
     const args = recordArg('input', input);
     const listedServer = gatewayServerName(server);
@@ -295,36 +367,186 @@ export class McpCapability implements ScriptCapability {
         ? {}
         : { unavailable: notOffered(servers, server) }),
       sendsLater: true,
-      run: async (scope, sent) => {
-        let mayHaveRun = false;
-        let unsettled = false;
-        let result: CallToolResult;
-        try {
-          result = await this.on(caller, server, scope, async (client) => {
-            const answer = await callRegistryTool(
-              client,
-              { name: tool, arguments: args },
-              {
-                signal: scope.signal,
-                onSend: sent,
-                onUnsettled: () => {
-                  mayHaveRun = true;
-                  unsettled = true;
-                },
-              },
-            );
-            mayHaveRun = true;
-            return answer;
-          });
-        } catch (err) {
-          if (mayHaveRun && err instanceof ScriptCapabilityError) {
-            throw new ScriptCapabilityError(err.message, 'unknown');
+      run: (scope, sent) =>
+        calls.inTurn(server, scope.signal, async () => {
+          const failed = async (err: unknown): Promise<never> => {
+            throw err instanceof ScriptCapabilityError
+              ? await this.explained(err, caller, server, scope, tool, calls)
+              : err;
+          };
+          const { result, outcome } = await this.againOnRateLimit(
+            scope,
+            () => this.send(caller, server, scope, tool, args, sent),
+            (answered) =>
+              answered.result.isError === true ? textOf(answered.result) : null,
+            async () =>
+              (await this.toolsOf(caller, server, scope, calls))?.find(
+                (entry) => entry.name === tool,
+              )?.annotations?.readOnlyHint === true,
+            () => calls.sentAgain(server),
+          ).catch(failed);
+          chargeAnswer(scope, result);
+          try {
+            return toolValue(result, outcome);
+          } catch (err) {
+            return failed(err);
           }
-          throw err;
-        }
-        return toolValue(result, unsettled ? 'unknown' : 'failed');
-      },
+        }),
     };
+  }
+
+  /** One `tools/call`, its answer not yet charged to the script. */
+  private async send(
+    caller: ScriptCapabilityCaller,
+    server: string,
+    scope: ScriptCallScope,
+    tool: string,
+    args: Record<string, unknown>,
+    sent: (() => void) | undefined,
+  ): Promise<Answered> {
+    let mayHaveRun = false;
+    let unsettled = false;
+    let result: CallToolResult;
+    try {
+      result = await this.served(caller, server, scope, async (client) => {
+        const answer = await callRegistryTool(
+          client,
+          { name: tool, arguments: args },
+          {
+            signal: scope.signal,
+            onSend: sent,
+            onUnsettled: () => {
+              mayHaveRun = true;
+              unsettled = true;
+            },
+          },
+        );
+        mayHaveRun = true;
+        return answer;
+      });
+    } catch (err) {
+      if (mayHaveRun && err instanceof ScriptCapabilityError) {
+        throw new ServerFailure(
+          err.message,
+          'unknown',
+          err instanceof ServerFailure ? err.raised : undefined,
+        );
+      }
+      throw err;
+    }
+    return { result, outcome: unsettled ? 'unknown' : 'failed' };
+  }
+
+  /**
+   * Run `send`, and again after a wait while a rate limit refuses it and
+   * `mayRepeat` allows it. `refusalOf` reads a failure the server answered
+   * as a value.
+   */
+  private async againOnRateLimit<T>(
+    scope: ScriptCallScope,
+    send: () => Promise<T>,
+    refusalOf: (value: T) => string | null,
+    mayRepeat: () => Promise<boolean>,
+    onRepeat: () => void = () => undefined,
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      let answer: { value: T } | { error: unknown };
+      let failure: string | null;
+      try {
+        const value = await send();
+        answer = { value };
+        failure = refusalOf(value);
+      } catch (error) {
+        answer = { error };
+        failure = error instanceof Error ? error.message : String(error);
+      }
+      const wait = failure === null ? null : this.waitFor(failure, attempt);
+      const repeats =
+        wait !== null &&
+        (await mayRepeat()) &&
+        (await this.wait(wait, scope.signal).then(
+          () => true,
+          () => false,
+        ));
+      if (!repeats) {
+        if ('error' in answer) {
+          throw answer.error;
+        }
+        return answer.value;
+      }
+      if (attempt === 0) {
+        onRepeat();
+      }
+    }
+  }
+
+  /** How long to wait before sending a refused call again; null when it is not sent again. */
+  private waitFor(failure: string, attempt: number): number | null {
+    const limit = rateLimitOf(failure);
+    if (limit === null || attempt >= this.rateLimitWaitsMs.length) {
+      return null;
+    }
+    const wait = limit.retryAfterMs ?? this.rateLimitWaitsMs[attempt]!;
+    return wait > RATE_LIMIT_LONGEST_WAIT_MS ? null : wait;
+  }
+
+  /** The server's tools as listed for this script, or null when they cannot be. */
+  private toolsOf(
+    caller: ScriptCapabilityCaller,
+    server: string,
+    scope: ScriptCallScope,
+    calls: ServerCalls,
+  ): Promise<Tool[] | null> {
+    return calls.toolsOf(server, () =>
+      this.againOnRateLimit(
+        scope,
+        () => this.served(caller, server, scope, allTools),
+        () => null,
+        () => Promise.resolve(true),
+      ),
+    );
+  }
+
+  /**
+   * A call the server answered with a failure, told with what the agent needs
+   * to make the next one: the tools closest to a name the server does not have,
+   * or — once per tool — the signature of one whose arguments it refused.
+   */
+  private async explained(
+    failure: ScriptCapabilityError,
+    caller: ScriptCapabilityCaller,
+    server: string,
+    scope: ScriptCallScope,
+    tool: string,
+    calls: ServerCalls,
+  ): Promise<ScriptCapabilityError> {
+    const raised =
+      failure instanceof ServerFailure ? failure.raised : undefined;
+    if (
+      raised instanceof McpServerUnreachableError ||
+      rateLimitOf(failure.message) !== null ||
+      scope.signal.aborted
+    ) {
+      return failure;
+    }
+    const tools = await this.toolsOf(caller, server, scope, calls);
+    if (tools === null) {
+      return failure;
+    }
+    const found = tools.find((entry) => entry.name === tool);
+    if (found === undefined) {
+      return new ScriptCapabilityError(
+        `${failure.message}\n\n${unknownToolText(server, tool, tools)}`,
+        failure.outcome,
+      );
+    }
+    return argumentsRefused(failure.message, raised) &&
+      calls.firstRefusal(server, tool)
+      ? new ScriptCapabilityError(
+          withSignature(failure.message, server, found),
+          failure.outcome,
+        )
+      : failure;
   }
 
   /** A read: no card in any mode (D15). */
@@ -334,10 +556,14 @@ export class McpCapability implements ScriptCapability {
     action: string,
     input: Record<string, unknown>,
     work: Work,
+    calls: ServerCalls,
   ): PreparedScriptCall {
     return {
       row: { name: `mcp__${gatewayServerName(server)}__${action}`, input },
-      run: (scope) => this.on(caller, server, scope, work),
+      run: (scope) =>
+        calls.inTurn(server, scope.signal, () =>
+          this.on(caller, server, scope, work),
+        ),
     };
   }
 
@@ -352,7 +578,19 @@ export class McpCapability implements ScriptCapability {
     };
   }
 
+  /** `work` on the server, its answer charged to what the script may be handed. */
   private async on<T>(
+    caller: ScriptCapabilityCaller,
+    server: string,
+    scope: ScriptCallScope,
+    work: (client: Client) => Promise<T>,
+  ): Promise<T> {
+    const value = await this.served(caller, server, scope, work);
+    scope.charge(Buffer.byteLength(JSON.stringify(value) ?? ''));
+    return value;
+  }
+
+  private async served<T>(
     caller: ScriptCapabilityCaller,
     server: string,
     scope: ScriptCallScope,
@@ -370,8 +608,10 @@ export class McpCapability implements ScriptCapability {
       if (err instanceof ScriptCapabilityError) {
         throw err;
       }
-      throw new ScriptCapabilityError(
+      throw new ServerFailure(
         `${server}: ${err instanceof Error ? err.message : String(err)}`,
+        'failed',
+        err,
       );
     }
     if (served === null) {
@@ -380,7 +620,6 @@ export class McpCapability implements ScriptCapability {
     if (served.session !== undefined) {
       scope.mcpSession(server, served.session);
     }
-    scope.charge(Buffer.byteLength(JSON.stringify(served.value) ?? ''));
     return served.value;
   }
 
@@ -397,14 +636,30 @@ function notOffered(servers: readonly string[], name: string): string {
   return `${name} is not one of this agent's Geniro MCP servers: ${servers.join(', ')}`;
 }
 
+/** Charged once the call has answered, so a spent budget leaves how it ended unknown. */
+function chargeAnswer(scope: ScriptCallScope, result: CallToolResult): void {
+  try {
+    scope.charge(Buffer.byteLength(JSON.stringify(result)));
+  } catch (err) {
+    if (err instanceof ScriptCapabilityError) {
+      throw new ScriptCapabilityError(err.message, 'unknown');
+    }
+    throw err;
+  }
+}
+
+function textOf(result: CallToolResult): string {
+  return result.content
+    .map((part) => (part.type === 'text' ? part.text : `[${part.type}]`))
+    .join('\n');
+}
+
 /** What a script gets back from a tool: its structured result, else its text; an error result throws with `outcome`. */
 function toolValue(
   result: CallToolResult,
   outcome: ScriptCapabilityError['outcome'],
 ): unknown {
-  const text = result.content
-    .map((part) => (part.type === 'text' ? part.text : `[${part.type}]`))
-    .join('\n');
+  const text = textOf(result);
   if (result.isError === true) {
     throw new ScriptCapabilityError(text || 'the tool failed', outcome);
   }

@@ -393,7 +393,9 @@ describe('a draft the daemon could not store', () => {
 
     expect(onCreate).not.toHaveBeenCalled();
     expect(area.value).toHaveLength(20_001);
-    expect(document.body.textContent).toContain('1 characters over');
+    expect(document.body.textContent).toContain(
+      'The description is 1 characters over the 20,000 limit.',
+    );
 
     typeDescription('x'.repeat(20_000));
     submit();

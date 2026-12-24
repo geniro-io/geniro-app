@@ -137,6 +137,13 @@ export const updateTaskSchema = z
     title: taskTitleSchema.optional(),
     /** Explicit null clears the description; an omitted key leaves it alone. */
     description: z.string().max(TASK_DESCRIPTION_MAX).nullable().optional(),
+    /**
+     * The description the writer started from (null or empty for none). A card
+     * whose description is another one by now refuses the patch
+     * `409 TASK_DESCRIPTION_CHANGED` with nothing written; omitted, nothing is
+     * checked.
+     */
+    expectedDescription: z.string().nullable().optional(),
     labels: labelsSchema.optional(),
     /** REPLACES the whole list; [] clears it. */
     blockedBy: blockedBySchema.optional(),
@@ -164,7 +171,8 @@ export const updateTaskSchema = z
     createWorktree: z.boolean().nullable().optional(),
   })
   .refine(
-    (dto) => Object.values(dto).some((value) => value !== undefined),
+    ({ expectedDescription: _, ...fields }) =>
+      Object.values(fields).some((value) => value !== undefined),
     'a task patch must change at least one field',
   );
 export class UpdateTaskDto extends createZodDto(updateTaskSchema) {}

@@ -11,7 +11,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { aTask } from './__tests__/fixtures';
 import { TaskDetail } from './task-detail';
-import { descriptionDrafts } from './use-description-editor';
+import { descriptionDrafts, type EditAnswer } from './use-description-editor';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1566,7 +1566,10 @@ describe('TaskDetail — editing the description in place', () => {
     await focusMovesTo(outsideButton());
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledWith({ description: 'New text' });
+    expect(onSave).toHaveBeenCalledWith({
+      description: 'New text',
+      expectedDescription: 'Old text',
+    });
     expect(editor(el)).toBeNull();
   });
 
@@ -1701,7 +1704,10 @@ describe('TaskDetail — editing the description in place', () => {
 
     await focusMovesTo(outsideButton());
 
-    expect(onSave).toHaveBeenCalledWith({ description: 'Drafted here' });
+    expect(onSave).toHaveBeenCalledWith({
+      description: 'Drafted here',
+      expectedDescription: 'Old text',
+    });
   });
 });
 
@@ -1835,7 +1841,9 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
     expect(editor()!.value).toBe('Mine');
 
     await press('Save anyway');
-    expect(onSave.mock.calls).toEqual([[{ description: 'Mine' }]]);
+    expect(onSave.mock.calls).toEqual([
+      [{ description: 'Mine', expectedDescription: 'The agent’s' }],
+    ]);
   });
 
   it('puts the present description in the field on Reload', async () => {
@@ -1855,8 +1863,8 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
   it('opens the editor again on a refused description, and Retry sends it', async () => {
     const onSave = vi
       .fn<SaveHandler>()
-      .mockResolvedValueOnce(false)
-      .mockResolvedValue(true);
+      .mockResolvedValueOnce('refused')
+      .mockResolvedValue('saved');
     show({ description: 'Old text' }, { onSave });
     openEditor();
     typeInto(editor()!, 'Typed on a phone');
@@ -1866,11 +1874,29 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
     await press('Retry');
 
     expect(onSave.mock.calls).toEqual([
-      [{ description: 'Typed on a phone' }],
-      [{ description: 'Typed on a phone' }],
+      [{ description: 'Typed on a phone', expectedDescription: 'Old text' }],
+      [{ description: 'Typed on a phone', expectedDescription: 'Old text' }],
     ]);
     expect(editor()).toBeNull();
     expect(descriptionDrafts.size).toBe(0);
+  });
+
+  it('keeps the typed text when the daemon finds the description replaced while the save was on its way', async () => {
+    const onSave = vi
+      .fn<SaveHandler>()
+      .mockResolvedValueOnce('changed')
+      .mockResolvedValue('saved');
+    show({ description: 'Old text' }, { onSave });
+    openEditor();
+    typeInto(editor()!, 'Mine');
+    await leaveField();
+    show({ description: 'The agent’s' }, { onSave });
+
+    expect(editor()!.value).toBe('Mine');
+    await press('Save anyway');
+    expect(onSave.mock.lastCall).toEqual([
+      { description: 'Mine', expectedDescription: 'The agent’s' },
+    ]);
   });
 
   it('never sends a description over the limit, and keeps it when the card is closed', async () => {
@@ -1891,10 +1917,12 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
 
   it('saves the text of a card closed while a pasted picture is stored, then puts the picture where it was pasted', async () => {
     const saved: string[] = [];
-    const onSave = vi.fn<SaveHandler>(async ({ description }) => {
-      saved.push(description!);
-      return true;
-    });
+    const onSave = vi.fn<SaveHandler>(
+      async ({ description }): Promise<EditAnswer> => {
+        saved.push(description!);
+        return 'saved';
+      },
+    );
     let store: (file: { name: string; path: string }) => void = () => {};
     const tasksApi = {
       readTaskWorkplace: async () => ({ cutsWorktrees: true }),

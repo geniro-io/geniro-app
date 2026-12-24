@@ -54,7 +54,7 @@ interface Texts {
  */
 export const projectTextDrafts = new Map<
   string,
-  { texts: Texts; saved: Texts; revision: number }
+  { texts: Texts; saved: Texts; revision: number; refusal: string | null }
 >();
 
 const EVERY_RUN = '__every_run__';
@@ -153,6 +153,7 @@ export function ProjectInstructionsForm({
   onHeld,
   onSaved,
   onError,
+  onErrorCleared,
   team = null,
   teamUnread,
   addSlot,
@@ -181,6 +182,8 @@ export function ProjectInstructionsForm({
   /** A write landed: the project as the daemon answered it. */
   onSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
+  /** What a refused write said no longer holds: its text is saved or given up. */
+  onErrorCleared: (message: string) => void;
 }): React.JSX.Element {
   const [left] = useState(() => projectTextDrafts.get(project.id) ?? null);
   const store = useOwnLiveValue<Texts>(() => left?.texts ?? textsOf(project));
@@ -189,6 +192,7 @@ export function ProjectInstructionsForm({
   const revisionRef = useRef(left?.revision ?? project.instructionsRevision);
   const driftRef = useRef(false);
   const refusedRef = useRef(left !== null);
+  const refusal = useRef(left?.refusal ?? null);
   const mounted = useRef(true);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -197,7 +201,16 @@ export function ProjectInstructionsForm({
       texts,
       saved: savedRef.current,
       revision: revisionRef.current,
+      refusal: refusal.current,
     });
+  };
+
+  const settleRefusal = (): void => {
+    refusedRef.current = false;
+    if (refusal.current !== null) {
+      onErrorCleared(refusal.current);
+      refusal.current = null;
+    }
   };
 
   const markDrift = (next: boolean): void => {
@@ -235,7 +248,7 @@ export function ProjectInstructionsForm({
           });
           revisionRef.current = saved.instructionsRevision;
           savedRef.current = next;
-          refusedRef.current = false;
+          settleRefusal();
           const kept = projectTextDrafts.get(projectId);
           if (kept !== undefined && sameTexts(kept.texts, next)) {
             projectTextDrafts.delete(projectId);
@@ -243,16 +256,22 @@ export function ProjectInstructionsForm({
           onStatus('saved');
           onSaved?.(saved);
         } catch (err: unknown) {
+          const drifted = isDrift(err);
+          const message = describeDaemonError(err);
+          if (drifted) {
+            settleRefusal();
+          } else {
+            refusal.current = message;
+          }
           refusedRef.current = true;
           if (!mounted.current && !projectTextDrafts.has(projectId)) {
             keep(value);
           }
-          if (isDrift(err)) {
+          if (drifted) {
             markDrift(true);
             onStatus('drift');
             return;
           }
-          const message = describeDaemonError(err);
           onStatus('error', message);
           onError(message);
           throw err;
@@ -321,7 +340,7 @@ export function ProjectInstructionsForm({
   const adopt = useLatestCallback((server: Texts, revision: number): void => {
     revisionRef.current = revision;
     savedRef.current = server;
-    refusedRef.current = false;
+    settleRefusal();
     store.set(server);
     if (persist.dirtyRef.current) {
       persist.schedule(server);

@@ -1019,15 +1019,25 @@ export function Tasks({
           onClose={() => {
             setOpenTaskId(null);
           }}
-          onSave={async (patch) =>
-            (await board.updateTask(openTask.id, patch)) !== null
-          }
+          onSave={async (patch) => {
+            const answer = await board.updateTask(openTask.id, patch);
+            return answer === null
+              ? 'refused'
+              : answer === 'changed'
+                ? 'changed'
+                : 'saved';
+          }}
+          onLetGo={() => {
+            if (board.errorTaskId === openTask.id) {
+              board.dismissError();
+            }
+          }}
           onMove={(to) => {
             void board.moveTask(openTask.id, to);
           }}
           starting={board.startingTaskId === openTask.id}
           banner={
-            errorOnCard && board.error !== null ? (
+            errorOnCard && board.error !== null && !board.errorIsConflict ? (
               <ErrorBanner
                 message={board.error}
                 detail={board.errorDetail}
@@ -1078,7 +1088,7 @@ export function Tasks({
           runTaskId !== null &&
           board.errorTaskId === runTaskId &&
           board.error !== null
-            ? { message: board.error, detail: board.errorDetail }
+            ? board.error
             : null
         }
         onRun={async (prompt, confirmed) => {

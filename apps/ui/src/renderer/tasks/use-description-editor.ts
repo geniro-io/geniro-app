@@ -7,16 +7,16 @@ import { useLatestCallback } from '../components/use-latest-callback';
 export const TASK_TITLE_MAX = 200;
 export const TASK_DESCRIPTION_MAX = 20_000;
 
-/** How far a description is over what the daemon stores, in words; null while it fits. */
-export function descriptionOverLimit(text: string): string | null {
-  const over = text.length - TASK_DESCRIPTION_MAX;
-  return over <= 0
-    ? null
-    : `${over.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`;
+/** How many characters a description is over what the daemon stores; 0 while it fits. */
+export function descriptionOverLimit(text: string): number {
+  return Math.max(0, text.length - TASK_DESCRIPTION_MAX);
 }
 
 /** Why typed text is not on the card: the write was refused, or someone else changed the card meanwhile. */
 export type DescriptionTrouble = 'refused' | 'changed';
+
+/** How a card's edit ended; `changed` when the text it was typed over is no longer the card's. */
+export type EditAnswer = 'saved' | DescriptionTrouble;
 
 interface DescriptionDraft {
   text: string;
@@ -64,13 +64,16 @@ export function useDescriptionEditor({
   taskId,
   saved,
   onSave,
+  onLetGo,
   readSaved,
 }: {
   taskId: string;
   /** The card's description as the board shows it. */
   saved: string;
-  /** Answers false when the write was refused. */
-  onSave: (description: string) => Promise<boolean> | void;
+  /** `expected` is the saved text the typing started from. */
+  onSave: (description: string, expected: string) => Promise<EditAnswer> | void;
+  /** Text that could not be saved was given up: what was said about it is stale. */
+  onLetGo: () => void;
   /** The description as the daemon holds it now. */
   readSaved: () => Promise<string>;
 }): DescriptionEditor {
@@ -100,17 +103,17 @@ export function useDescriptionEditor({
   };
 
   const settle = useLatestCallback(
-    (id: number, draft: DescriptionDraft, accepted: boolean): void => {
+    (id: number, draft: DescriptionDraft, answer: EditAnswer): void => {
       if (id !== lastWrite.current.id) {
         return;
       }
-      if (accepted) {
+      if (answer === 'saved') {
         descriptionDrafts.delete(taskId);
         return;
       }
-      descriptionDrafts.set(taskId, draft);
+      descriptionDrafts.set(taskId, { ...draft, trouble: answer });
       base.current = draft.base;
-      setTrouble('refused');
+      setTrouble(answer);
       if (!editingRef.current) {
         text.set(draft.text);
         setOpen(true);
@@ -127,11 +130,11 @@ export function useDescriptionEditor({
     };
     const id = lastWrite.current.id + 1;
     close();
-    const answer = onSave(typed);
+    const answer = onSave(typed, draft.base);
     lastWrite.current = {
       id,
-      done: Promise.resolve(answer).then((accepted) =>
-        settle(id, draft, accepted !== false),
+      done: Promise.resolve(answer).then((ended) =>
+        settle(id, draft, ended ?? 'saved'),
       ),
     };
   };
@@ -150,6 +153,9 @@ export function useDescriptionEditor({
 
   const cancel = (): void => {
     cancelled.current = true;
+    if (trouble !== null) {
+      onLetGo();
+    }
     text.set(saved);
     close();
   };
@@ -159,6 +165,7 @@ export function useDescriptionEditor({
     base.current = saved;
     text.set(saved);
     setTrouble(null);
+    onLetGo();
   };
 
   const save = (): void => {
@@ -180,7 +187,7 @@ export function useDescriptionEditor({
     }
     if (nothingToSave()) {
       close();
-    } else if (trouble === null && descriptionOverLimit(text.get()) === null) {
+    } else if (trouble === null && descriptionOverLimit(text.get()) === 0) {
       save();
     }
   };
@@ -192,13 +199,13 @@ export function useDescriptionEditor({
     const typed = text.get();
     if (nothingToSave()) {
       close();
-    } else if (saved === base.current && descriptionOverLimit(typed) === null) {
+    } else if (descriptionOverLimit(typed) === 0) {
       write(typed);
     } else {
       descriptionDrafts.set(taskId, {
         text: typed,
         base: base.current,
-        trouble: saved === base.current ? 'refused' : 'changed',
+        trouble: trouble ?? 'refused',
       });
     }
   }, []);

@@ -29959,6 +29959,12 @@ export interface UpdateTaskDto {
     description?: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    expectedDescription?: string | null;
+    /**
+     * 
      * @type {Array<string>}
      * @memberof UpdateTaskDto
      */

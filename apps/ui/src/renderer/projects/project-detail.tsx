@@ -213,7 +213,8 @@ export function ProjectDetail({
   onChanged: () => void;
   /** The page's own write of the project's texts landed, as the daemon answered it. */
   onTextsSaved?: (project: ProjectDto) => void;
-  onError: (message: string) => void;
+  /** Something of `projectId` failed; its page may be gone by then. */
+  onError: (message: string, projectId: string) => void;
   /** A refused write is being sent again or no longer needed: its message is stale. */
   onErrorCleared: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
@@ -255,6 +256,10 @@ export function ProjectDetail({
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;
   const sample = useContext(PracticeSampleContext).projectId === project.id;
+  const failed = useLatestCallback(
+    (message: string): void => onError(message, project.id),
+    [onError, project.id],
+  );
   const save = useTrackedSave({ onResolved: onErrorCleared });
   const drifted = useOwnLiveValue(false);
   const instructionsHeld = useOwnLiveValue(false);
@@ -334,11 +339,11 @@ export function ProjectDetail({
       } catch (err: unknown) {
         const message = describeDaemonError(err);
         if (attempt.refused(message)) {
-          onError(message);
+          failed(message);
         }
       }
     },
-    [apis, project.id, onChanged, onError],
+    [apis, project.id, onChanged, failed],
   );
 
   const rearm = useLatestCallback(async (): Promise<void> => {
@@ -353,10 +358,10 @@ export function ProjectDetail({
     } catch (err: unknown) {
       const message = describeDaemonError(err);
       if (attempt.refused(message)) {
-        onError(message);
+        failed(message);
       }
     }
-  }, [apis, project.id, onChanged, onError]);
+  }, [apis, project.id, onChanged, failed]);
 
   const [blocksToFix, setBlocksToFix] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(startWithDetails);
@@ -688,7 +693,7 @@ export function ProjectDetail({
             projects={projects}
             agentsApi={apis?.agents ?? null}
             sources={sources}
-            onError={onError}
+            onError={failed}
           />
         );
     }
@@ -726,7 +731,8 @@ export function ProjectDetail({
             instructionSizes.measure();
             onTextsSaved?.(saved);
           }}
-          onError={onError}
+          onError={failed}
+          onErrorCleared={onErrorCleared}
         />
         {section === 'instructions' ? (
           <ProjectInstructionSizes
@@ -838,7 +844,7 @@ export function ProjectDetail({
                 label="More project actions"
                 onDetails={() => setDetailsOpen(true)}
                 onDelete={() => onRequestDelete(project)}
-                onError={onError}
+                onError={failed}
               />
             </>
           )

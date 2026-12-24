@@ -865,6 +865,8 @@ describe('typed text the daemon refuses', () => {
     document.getElementById(id) as HTMLInputElement;
   const area = (id: string): HTMLTextAreaElement =>
     document.getElementById(id) as HTMLTextAreaElement;
+  const errorSlot = (): Element | null =>
+    document.querySelector('[role="dialog"] [data-slot="form-error-slot"]');
   const dialogText = (): string =>
     document.querySelector('[role="dialog"]')?.textContent ?? '';
 
@@ -874,7 +876,10 @@ describe('typed text the daemon refuses', () => {
     await pressButton('New task');
     await type(input('new-task-title'), 'Long thought');
     await type(area('new-task-description'), 'A page of text');
+    const slot = errorSlot();
+    expect(slot?.textContent).toBe('');
     await pressButton('Add task');
+    expect(errorSlot()).toBe(slot);
 
     expect(input('new-task-title').value).toBe('Long thought');
     expect(area('new-task-description').value).toBe('A page of text');
@@ -905,7 +910,10 @@ describe('typed text the daemon refuses', () => {
     });
     await type(input('new-project-name'), 'Atlas two');
     await type(input('new-project-folder'), '/w/atlas');
+    const slot = errorSlot();
+    expect(slot?.textContent).toBe('');
     await pressButton('Create project');
+    expect(errorSlot()).toBe(slot);
 
     expect(input('new-project-name').value).toBe('Atlas two');
     expect(input('new-project-folder').value).toBe('/w/atlas');
@@ -926,7 +934,10 @@ describe('typed text the daemon refuses', () => {
     await pressButton('Run task', el);
     await type(area('run-task-prompt'), 'The tests still fail');
     const dialog = document.querySelector('[data-slot="run-task"]')!;
+    const slot = dialog.querySelector('[data-slot="form-error-slot"]');
+    expect(slot?.textContent).toBe('');
     await pressButton('Run task', dialog);
+    expect(dialog.querySelector('[data-slot="form-error-slot"]')).toBe(slot);
 
     expect(area('run-task-prompt').value).toBe('The tests still fail');
     expect(dialog.textContent).toContain('Another thread is working');
@@ -978,6 +989,54 @@ describe('typed text the daemon refuses', () => {
     await pressButton('Retry', el);
     expect(document.getElementById('task-description')).toBeNull();
     expect(el.textContent).not.toContain('connection lost');
+  });
+
+  it('leaves a description another client saved first in place, and offers it beside the one typed here', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ description: 'Old text' })]);
+    let refuse: (reason: Error) => void = () => {};
+    mocks.updateTask.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const el = await board();
+    await act(async () => {
+      cardNode(el).click();
+    });
+    await act(async () => {
+      el.querySelector<HTMLElement>('[data-slot="task-description"]')!.click();
+    });
+    await type(area('task-description'), 'Mine');
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="side-sheet"] [aria-label="Close"]',
+      )!.click();
+    });
+    expect(mocks.updateTask).toHaveBeenLastCalledWith({
+      taskId: 't1',
+      updateTaskDto: { description: 'Mine', expectedDescription: 'Old text' },
+    });
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ description: 'Their text' }),
+    ]);
+    await act(async () => {
+      refuse(
+        new Error(
+          'daemon PATCH /v1/tasks/t1 failed (409): {"code":"TASK_DESCRIPTION_CHANGED","message":"changed"}',
+        ),
+      );
+    });
+    expect(el.textContent).toContain('Your description was not saved');
+
+    await act(async () => {
+      cardNode(el).click();
+    });
+    expect(area('task-description').value).toBe('Mine');
+    expect(el.textContent).not.toContain('Your description was not saved');
+
+    await pressButton('Reload', el);
+    expect(area('task-description').value).toBe('Their text');
+    expect(mocks.updateTask).toHaveBeenCalledTimes(1);
   });
 });
 

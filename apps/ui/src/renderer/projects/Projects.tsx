@@ -107,7 +107,16 @@ export function Projects({
   const [sectionAsk, setSectionAsk] = useState<SectionAsk | null>(() =>
     request === null ? null : { section: request.section ?? null },
   );
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    message: string;
+    /** The project whose page reported it; null for the list's own. */
+    projectId: string | null;
+  } | null>(null);
+  const setActionError = useLatestCallback(
+    (message: string, projectId: string | null = null): void =>
+      setFailure({ message, projectId }),
+    [],
+  );
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,
   );
@@ -220,6 +229,13 @@ export function Projects({
     [back, listed.reload, openId],
   );
 
+  const actionError =
+    failure !== null &&
+    (failure.projectId === null ||
+      openId === null ||
+      failure.projectId === openId)
+      ? failure.message
+      : null;
   const listError =
     listed.error !== null && listed.error !== dismissedListError
       ? listed.error
@@ -237,7 +253,7 @@ export function Projects({
         {actionError === null ? null : (
           <ErrorBanner
             message={actionError}
-            onDismiss={() => setActionError(null)}
+            onDismiss={() => setFailure(null)}
           />
         )}
       </div>
@@ -345,8 +361,8 @@ export function Projects({
                   onTextsSaved={listed.adopt}
                   onError={setActionError}
                   onErrorCleared={(message) =>
-                    setActionError((shown) =>
-                      shown === message ? null : shown,
+                    setFailure((shown) =>
+                      shown?.message === message ? null : shown,
                     )
                   }
                   onOpenBoard={onOpenBoard}

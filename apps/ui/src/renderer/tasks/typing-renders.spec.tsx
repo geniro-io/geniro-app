@@ -97,7 +97,10 @@ describe('typing redraws the field, not the card around it', () => {
         .find((button) => button.textContent?.trim() === 'Save')!
         .click();
     });
-    expect(onSave).toHaveBeenCalledWith({ description: 'Old textabcd' });
+    expect(onSave).toHaveBeenCalledWith({
+      description: 'Old textabcd',
+      expectedDescription: 'Old text',
+    });
   });
 
   it('leaves the property rows of the task panel alone while the title is typed, and saves it on blur', () => {

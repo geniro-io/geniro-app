@@ -694,7 +694,7 @@ describe('useBoard', () => {
       const writes = heldWrites();
       const board = await mount(withUpdate(stubApis(), writes.updateTask));
 
-      let pending: Promise<TaskDto | null> | null = null;
+      let pending: ReturnType<BoardApi['updateTask']> | null = null;
       await act(async () => {
         pending = board.current.updateTask('t1', { labels: ['bug'] });
       });
@@ -714,7 +714,7 @@ describe('useBoard', () => {
       const writes = heldWrites();
       const board = await mount(withUpdate(stubApis(), writes.updateTask));
 
-      let pending: Promise<TaskDto | null> | null = null;
+      let pending: ReturnType<BoardApi['updateTask']> | null = null;
       await act(async () => {
         pending = board.current.updateTask('t1', {
           labels: ['bug'],
@@ -737,7 +737,7 @@ describe('useBoard', () => {
       const writes = heldWrites();
       const board = await mount(withUpdate(stubApis(), writes.updateTask));
 
-      const pending: Promise<TaskDto | null>[] = [];
+      const pending: ReturnType<BoardApi['updateTask']>[] = [];
       await act(async () => {
         pending.push(board.current.updateTask('t1', { labels: ['bug'] }));
       });
@@ -763,7 +763,7 @@ describe('useBoard', () => {
       const writes = heldWrites();
       const board = await mount(withUpdate(stubApis(), writes.updateTask));
 
-      const pending: Promise<TaskDto | null>[] = [];
+      const pending: ReturnType<BoardApi['updateTask']>[] = [];
       await act(async () => {
         pending.push(
           board.current.updateTask('t1', {

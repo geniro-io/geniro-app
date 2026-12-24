@@ -86,6 +86,8 @@ import {
 import { useCutsWorktrees } from './use-cuts-worktrees';
 import {
   descriptionOverLimit,
+  type EditAnswer,
+  TASK_DESCRIPTION_MAX,
   TASK_TITLE_MAX,
   useDescriptionEditor,
 } from './use-description-editor';
@@ -154,6 +156,7 @@ export function TaskDetail({
   task,
   onClose,
   onSave,
+  onLetGo,
   onMove,
   onRun,
   onDelete,
@@ -261,10 +264,14 @@ export function TaskDetail({
     DaemonClient,
     'onRunStatus' | 'onRunsChanged' | 'onRunDeleted'
   > | null;
-  /** Answers false when the edit was refused, so typed text is kept. */
+  /** An unsaved description was given up: an error shown about it is stale. */
+  onLetGo?: () => void;
+  /** Answers how the edit ended, so typed text the daemon did not take is kept. */
   onSave: (patch: {
     title?: string;
     description?: string;
+    /** The description the edit was typed over; another one by now refuses it. */
+    expectedDescription?: string;
     labels?: string[];
     blockedBy?: string[];
     priority?: TaskDto['priority'];
@@ -278,7 +285,7 @@ export function TaskDetail({
     approval?: TaskDto['approval'];
     configDir?: string | null;
     createWorktree?: boolean | null;
-  }) => Promise<boolean> | void;
+  }) => Promise<EditAnswer> | void;
 }): React.JSX.Element {
   const [editingTitle, setEditingTitle] = useState(false);
   const title = useOwnLiveValue(task.title);
@@ -291,7 +298,9 @@ export function TaskDetail({
   } = useDescriptionEditor({
     taskId: task.id,
     saved: task.description ?? '',
-    onSave: (description) => onSave({ description }),
+    onSave: (description, expectedDescription) =>
+      onSave({ description, expectedDescription }),
+    onLetGo: () => onLetGo?.(),
     readSaved: async () => {
       if (tasksApi === null) {
         throw new Error('not connected to the daemon');
@@ -706,15 +715,20 @@ export function TaskDetail({
       <div
         data-keyboard-actions=""
         className="flex flex-wrap items-center justify-end gap-[8px]">
-        {bodyTrouble === null && bodyOverLimit === null ? null : (
+        {bodyTrouble === null && bodyOverLimit === 0 ? null : (
           <span className="mr-auto flex min-w-0">
             <SaveState
               state={
-                bodyTrouble === 'changed' && bodyOverLimit === null
+                bodyTrouble === 'changed' && bodyOverLimit === 0
                   ? 'changed-elsewhere'
                   : 'error'
               }
-              errorReason={bodyOverLimit ?? undefined}
+              elsewhereLabel={phone ? 'Changed' : undefined}
+              errorReason={
+                bodyOverLimit > 0
+                  ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
+                  : undefined
+              }
               onReload={bodyEditor.takeSaved}
             />
           </span>
@@ -729,7 +743,7 @@ export function TaskDetail({
           </Button>
           <Button
             size="sm"
-            disabled={bodyOverLimit !== null}
+            disabled={bodyOverLimit > 0}
             onMouseDown={keepFieldFocus}
             onClick={bodyEditor.save}>
             {bodyTrouble === 'changed'

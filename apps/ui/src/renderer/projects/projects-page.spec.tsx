@@ -770,6 +770,7 @@ describe('Projects page', () => {
       await openBlock('b1');
       type(field('block-b1-text'), 'A long new instruction');
       await afterDebounce();
+      expect(container!.textContent).toContain('daemon down');
 
       await leaveAndReturn();
       projectsApi.updateProject.mockClear();
@@ -798,9 +799,37 @@ describe('Projects page', () => {
         expectedInstructionsRevision: aProject().instructionsRevision,
       });
       expect(saveStateOf(container!)).toBe('saved');
+      expect(container!.textContent).not.toContain('daemon down');
       expect(projectTextDrafts.size).toBe(0);
     },
   );
+
+  it('keeps a refused save’s reason off the page of another project', async () => {
+    vi.useFakeTimers();
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ instructions: 'Old text' }),
+      aProject({ id: 'p2', name: 'Beta', folder: '/w/beta' }),
+    ]);
+    projectsApi.updateProject.mockRejectedValue(new Error('daemon down'));
+    await mountSection('instructions');
+    await openBlock('b1');
+    type(field('block-b1-text'), 'A long new instruction');
+    await afterDebounce();
+
+    await act(async () => {
+      buttonReading('Projects').click();
+    });
+    await settle();
+    expect(container!.textContent).toContain('daemon down');
+    await act(async () => {
+      rows(container!)
+        .find((row) => row.textContent?.includes('Beta'))!
+        .querySelector<HTMLButtonElement>('button')!
+        .click();
+    });
+    await settle();
+    expect(container!.textContent).not.toContain('daemon down');
+  });
 
   it('does not let a list re-read overwrite an instruction being typed in', async () => {
     vi.useFakeTimers();

@@ -1213,6 +1213,58 @@ describe('TasksService — card numbering (in-memory sqlite)', () => {
       expect(cleared.blockedBy).toEqual([]);
     });
 
+    it('refuses a description written over one it did not start from, and keeps the other', async () => {
+      const card = await service.create({
+        projectId,
+        title: 'card',
+        description: 'Start',
+      });
+      await service.update(card.id, {
+        description: 'Theirs',
+        expectedDescription: 'Start',
+      });
+
+      await expect(
+        service.update(card.id, {
+          title: 'renamed',
+          description: 'Mine, sent earlier',
+          expectedDescription: 'Start',
+        }),
+      ).rejects.toMatchObject({ errorCode: 'TASK_DESCRIPTION_CHANGED' });
+      expect(await service.get(card.id)).toMatchObject({
+        title: 'card',
+        description: 'Theirs',
+      });
+    });
+
+    it('lets only one of two descriptions sent at once through', async () => {
+      const card = await service.create({ projectId, title: 'card' });
+
+      const results = await Promise.allSettled(
+        ['A', 'B'].map((description) =>
+          service.update(card.id, { description, expectedDescription: '' }),
+        ),
+      );
+
+      const kept = results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value.description] : [],
+      );
+      expect(kept).toHaveLength(1);
+      expect((await service.get(card.id)).description).toBe(kept[0]);
+    });
+
+    it('takes a description sent again after its first answer was lost', async () => {
+      const card = await service.create({
+        projectId,
+        title: 'card',
+        description: 'Start',
+      });
+      const patch = { description: 'Mine', expectedDescription: 'Start' };
+      await service.update(card.id, patch);
+
+      expect((await service.update(card.id, patch)).description).toBe('Mine');
+    });
+
     it('refuses a card blocking itself, and saves nothing', async () => {
       const card = await service.create({ projectId, title: 'card' });
 

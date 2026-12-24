@@ -238,7 +238,7 @@ describe('ProjectDetail · a write that was refused', () => {
       ),
     );
     await press('Worktree for each task');
-    expect(onError).toHaveBeenLastCalledWith('disk full');
+    expect(onError).toHaveBeenLastCalledWith('disk full', expect.any(String));
     expect(onErrorCleared).not.toHaveBeenCalled();
 
     await press('Worktree for each task');

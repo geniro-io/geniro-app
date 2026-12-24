@@ -2112,6 +2112,21 @@ export class RunDao extends BaseDao<Run> {
     }
   }
 
+  /** Moves how far the user has looked forward to `at`, never back; whether it moved. */
+  async advanceSeenAt(
+    runId: string,
+    at: Date,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const moved = await em.nativeUpdate(
+      Run,
+      { id: runId, $or: [{ seenAt: null }, { seenAt: { $lt: at } }] },
+      { seenAt: at },
+    );
+    return moved > 0;
+  }
+
   /**
    * Moves the run's read position forward to `seq`, never back, in one
    * statement, so two devices reporting at once cannot undo each other.

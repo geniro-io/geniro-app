@@ -29,7 +29,7 @@ describe('who may name a file of the Mac for a team', () => {
     const context = {
       switchToHttp: () => ({ getRequest: () => ({ headers }) }),
     } as unknown as ExecutionContext;
-    return guards.every((Guard) => new Guard().canActivate(context));
+    return guards.every((guard) => new guard().canActivate(context));
   }
 
   const PAIRED = { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };

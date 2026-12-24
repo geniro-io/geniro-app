@@ -18,6 +18,7 @@ import {
 } from './thread-done-context';
 import { ThreadEventCard } from './thread-event-card';
 import {
+  dismissFailedReply,
   readReplyDraft,
   ThreadReplyContext,
   type ThreadReplySender,
@@ -57,6 +58,7 @@ let root: Root;
 
 beforeEach(() => {
   localStorage.clear();
+  dismissFailedReply('r-otter');
   ({ root, container } = openRoot());
 });
 
@@ -83,11 +85,12 @@ function fakeSender(
 function card(
   sender: ThreadReplySender | null,
   archived: ThreadArchived | null = null,
+  runId = 'r-otter',
 ): React.ReactElement {
   return (
     <ThreadArchivedContext.Provider value={archived}>
       <ThreadReplyContext.Provider value={sender}>
-        <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        <ThreadEventCard kind="done" runId={runId} title="Otter" />
       </ThreadReplyContext.Provider>
     </ThreadArchivedContext.Provider>
   );
@@ -593,5 +596,42 @@ describe('Reply on a finished thread card', () => {
         images: [{ mediaType: 'image/png', data: btoa('png') }],
       });
     });
+
+    it.each([
+      ['a picture with text', 'r-lynx', 'Look'],
+      ['a picture alone', 'r-owl', ''],
+    ])(
+      'keeps %s through a refused send and the card closing, and Retry sends the same message',
+      async (_, runId, text) => {
+        stubFilePath('/Users/me/shot.png');
+        const sender = fakeSender(() =>
+          Promise.reject(new Error('the thread was stopped')),
+        );
+        act(() => root.render(card(sender, null, runId)));
+        openReply();
+        type(text);
+        pick(new File(['png'], 'shot.png', { type: 'image/png' }));
+        await vi.waitFor(() =>
+          expect(
+            container
+              .querySelector('[aria-label="Send to Otter"]')
+              ?.getAttribute('aria-disabled'),
+          ).toBe('false'),
+        );
+        await sendNow();
+
+        act(() => root.render(<div />));
+        sender.send.mockResolvedValueOnce(undefined);
+        act(() => root.render(card(sender, null, runId)));
+        await act(async () => {
+          slot('thread-event-reply-retry')!.click();
+        });
+        await flush();
+
+        expect(sender.send).toHaveBeenCalledTimes(2);
+        expect(sender.send.mock.calls[1]).toEqual(sender.send.mock.calls[0]);
+        expect(sender.send.mock.calls[1]![1].images).toHaveLength(1);
+      },
+    );
   });
 });

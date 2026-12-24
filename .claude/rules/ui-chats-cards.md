@@ -102,7 +102,7 @@ paths:
 - A Done or failure row and the Inbox card are drawn from one record, the board's live card (user decision 2026-12-07). A row's fate line is decided only in `chats/thread-row-fate.ts`, from the row's own facts, and a row keeps its own outcome through later acts on its thread. A plain finish waits on the user too. A Done card whose thread works, asks or failed since says that instead of Done and offers no Dismiss or Archive (`reopenedKindOf`).
 - A thread's report is the board's (`CommandCenterCard.report`), never `RunDto.lastMessage`, which may be the user's.
 - A card's ways into its thread are one component (`ThreadCardActions`), never a per-card Open chat or Go to thread button. New popup is a button of its own, never in the ⋯ menu, absent on a phone.
-- Reply is a card's message box with its own per-device draft, never a second chat.
+- Reply is a card's message box with its own per-device draft, never a second chat. Its staged pictures and failed-send reason live by run id outside the component, so a closed card loses neither.
 - Settings notices (`settingsNotice` rows) are drawn from the readings Settings itself uses and disappear once resolved or dismissed on any device. A destination's sign-in is never offered on a paired device.
 - A host row whose whole sentence a loaded card already says is not drawn (`rowsShownOnCards`), matched on the exact sentence and row shape.
 - `answer-block.tsx`'s `markedAnswerIds` is a twin of the daemon's reading.

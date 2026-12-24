@@ -15,6 +15,7 @@ import {
   writeRunRecords,
 } from '../command-center/run-records';
 import { ErrorText } from '../components/error-text';
+import { createLiveValue, type LiveValue } from '../components/live-value';
 import {
   ThreadActionButton,
   type ThreadActionForm,
@@ -30,7 +31,7 @@ import { MessageComposer } from './message-composer';
 import { createSendAttempts } from './send-attempts';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
-import { useAttachments } from './use-attachments';
+import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
 
 /**
@@ -100,8 +101,16 @@ const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
 /** Held with them, so a reopened card's retry is the same message. */
 const sendAttempts = createSendAttempts();
-/** Why a thread's last Reply did not go out, shown by whichever of its boxes is on screen. */
-const failedSends = new Map<string, string>();
+/** Why a thread's last Reply did not go out; a new map on every change, for its subscribers. */
+let failedReplies: ReadonlyMap<string, string> = new Map();
+/** Each thread's staged pictures, held beside its draft, so a box drawn again sends what was staged. */
+const stagedReplies = new Map<string, LiveValue<StagedAttachment[]>>();
+
+function announceSends(): void {
+  for (const listener of [...pendingListeners]) {
+    listener();
+  }
+}
 
 function setPendingSend(runId: string, pending: boolean): void {
   if (pending) {
@@ -109,9 +118,38 @@ function setPendingSend(runId: string, pending: boolean): void {
   } else {
     pendingSends.delete(runId);
   }
-  for (const listener of [...pendingListeners]) {
-    listener();
+  announceSends();
+}
+
+function setFailedReply(runId: string, reason: string | null): void {
+  if ((failedReplies.get(runId) ?? null) === reason) {
+    return;
   }
+  const next = new Map(failedReplies);
+  if (reason === null) {
+    next.delete(runId);
+  } else {
+    next.set(runId, reason);
+  }
+  failedReplies = next;
+  announceSends();
+}
+
+/** Stop saying a thread's Reply did not go out; its text and pictures stay in the box. */
+export function dismissFailedReply(runId: string): void {
+  setFailedReply(runId, null);
+}
+
+/** Every thread whose last Reply did not go out, with why. */
+export function useFailedReplies(): ReadonlyMap<string, string> {
+  return useSyncExternalStore(subscribePendingSends, () => failedReplies);
+}
+
+function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
+  const staged =
+    stagedReplies.get(runId) ?? createLiveValue<StagedAttachment[]>([]);
+  stagedReplies.set(runId, staged);
+  return staged;
 }
 
 function subscribePendingSends(listener: () => void): () => void {
@@ -130,7 +168,7 @@ function usePendingSend(runId: string): boolean {
 function useFailedSend(runId: string): string | null {
   return useSyncExternalStore(
     subscribePendingSends,
-    () => failedSends.get(runId) ?? null,
+    () => failedReplies.get(runId) ?? null,
   );
 }
 
@@ -198,7 +236,7 @@ export function useThreadReplyParts({
 
 /**
  * Whether the card's Reply field is open: it opens by itself on a thread with
- * a draft waiting, so a draft left in a closed gallery is in view again.
+ * a draft waiting or a Reply that did not go out, so both are in view again.
  */
 export function useThreadReply(runId: string): {
   available: boolean;
@@ -206,7 +244,12 @@ export function useThreadReply(runId: string): {
   setOpen: (open: boolean) => void;
 } {
   const sender = useContext(ThreadReplyContext);
-  const [open, setOpen] = useState(() => readReplyDraft(runId) !== '');
+  const [open, setOpen] = useState(
+    () =>
+      readReplyDraft(runId) !== '' ||
+      failedReplies.has(runId) ||
+      (stagedReplies.get(runId)?.get().length ?? 0) > 0,
+  );
   return { available: sender !== null, open: sender !== null && open, setOpen };
 }
 
@@ -295,7 +338,11 @@ export function ThreadReplyComposer({
   }, []);
   const sending = usePendingSend(runId);
   const failure = useFailedSend(runId);
-  const attachments = useAttachments();
+  const attachments = useAttachments(
+    undefined,
+    undefined,
+    stagedReplyOf(runId),
+  );
   const fileAttach = useFileAttach({
     remote: isRemoteRuntime(),
     stageImages: attachments.addFiles,
@@ -336,7 +383,6 @@ export function ThreadReplyComposer({
     const sent = text.get();
     const images = attachments.toWire();
     const keys = attachments.attachments.map((staged) => staged.key);
-    failedSends.delete(runId);
     setPendingSend(runId, true);
     try {
       await sender.send(runId, {
@@ -349,16 +395,20 @@ export function ThreadReplyComposer({
         ...(images.length === 0 ? {} : { images }),
       });
       sendAttempts.settle(runId);
+      setFailedReply(runId, null);
+      stagedReplyOf(runId).set((staged) =>
+        staged.filter((picture) => !keys.includes(picture.key)),
+      );
       // The draft as stored, not this box's copy: a send waiting on a busy thread can outlive the card, and a reopened card holds the draft now.
       if (readReplyDraft(runId) === sent) {
         writeReplyDraft(runId, '');
       }
       if (mounted.current) {
-        attachments.clear(keys);
+        attachments.clearError();
         onSent();
       }
     } catch (err) {
-      failedSends.set(runId, sendFailureOf(err).message);
+      setFailedReply(runId, sendFailureOf(err).message);
     } finally {
       setPendingSend(runId, false);
     }
@@ -366,7 +416,7 @@ export function ThreadReplyComposer({
   if (sender === null) {
     return null;
   }
-  const error = hasContent ? failure : null;
+  const error = hasContent && !sending ? failure : null;
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
     <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">

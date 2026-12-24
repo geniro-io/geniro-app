@@ -10,7 +10,11 @@ import {
   ThreadReportsContext,
 } from '../chats/thread-done-context';
 import { useThreadDonePages } from '../chats/thread-done-pages';
-import { ThreadReplyContext, useThreadReplyParts } from '../chats/thread-reply';
+import {
+  dismissFailedReply,
+  ThreadReplyContext,
+  useThreadReplyParts,
+} from '../chats/thread-reply';
 import { useThreadCardOpeners, useThreadIdentity } from '../chats/thread-title';
 import {
   archiveThreadAction,
@@ -75,9 +79,10 @@ function nonEmpty(text: string | null | undefined): string | null {
 }
 
 /**
- * A finished, needs-decision or failed thread in the Inbox: what happened and
- * what is needed from the user first, its pages as buttons, the full report
- * folded, and an action block — one primary chosen by the card's kind, a
+ * A finished, needs-decision or failed thread in the Inbox, or one whose Reply
+ * did not go out (its title and the Reply alone): what happened and what is
+ * needed from the user first, its pages as buttons, the full report folded, and
+ * an action block — one primary chosen by the card's kind, a
  * labelled row under it, the action that puts the card away set apart. An
  * open reply box takes the primary's place.
  */
@@ -118,7 +123,7 @@ export function InboxThreadCard({
         kind === 'failed' && onRetry !== undefined && card.run.teamId === null,
       'open-chat': openers.onOpen !== null,
       'go-to-thread': openers.onGoTo !== null,
-      dismiss: dismissals !== null && finishKey !== null,
+      dismiss: kind === 'unsent' || (dismissals !== null && finishKey !== null),
     },
     phone,
   );
@@ -175,6 +180,13 @@ export function InboxThreadCard({
               },
             };
       case 'dismiss':
+        if (kind === 'unsent') {
+          return {
+            ...dismissCardAction(title, () => dismissFailedReply(runId)),
+            title:
+              "Remove this card from this Inbox; what you wrote stays in the thread's Reply",
+          };
+        }
         return dismissals === null
           ? null
           : dismissCardAction(title, () => dismissals.dismiss(runId, null));
@@ -236,58 +248,62 @@ export function InboxThreadCard({
             )
           }
         />
-        <InboxCardOutcome
-          summary={
-            answer !== null
-              ? {
-                  text: answer,
-                  folded: true,
-                  answered: true,
-                  later: card.later,
-                }
-              : recorded !== null
-                ? { text: recorded, folded: false }
-                : fallback === null
-                  ? null
-                  : {
-                      text: fallback,
+        {kind === 'unsent' ? null : (
+          <>
+            <InboxCardOutcome
+              summary={
+                answer !== null
+                  ? {
+                      text: answer,
                       folded: true,
-                      updatedAt: outdated ? at : null,
+                      answered: true,
+                      later: card.later,
                     }
-          }
-          needsYou={
-            kind === 'failed'
-              ? null
-              : (decisionTextOf(card.run, outdated) ??
-                (outdated && reply === null
+                  : recorded !== null
+                    ? { text: recorded, folded: false }
+                    : fallback === null
+                      ? null
+                      : {
+                          text: fallback,
+                          folded: true,
+                          updatedAt: outdated ? at : null,
+                        }
+              }
+              needsYou={
+                kind === 'failed'
                   ? null
-                  : (outcome?.needsYou ?? null)))
-          }
-          reply={reply}
-          memoryKey={`attention:${cardKey}:summary`}
-        />
-        {pages === null ? null : (
-          <InboxCardPages
-            runId={runId}
-            pages={pages}
-            mainPage={outcome?.mainPage ?? null}
-          />
-        )}
-        {fullReport === null ? null : (
-          <section className="flex min-w-0 flex-col gap-1">
-            <h4 className="text-[12px] font-medium text-muted-foreground">
-              Full report
-            </h4>
-            <ClampedMarkdown
-              text={fullReport}
-              lines={3}
-              slot="inbox-card-report"
-              more="Show full report"
-              className="text-[13px] leading-6 text-foreground"
-              toggleClassName="text-[12px]"
-              memoryKey={`attention:${cardKey}`}
+                  : (decisionTextOf(card.run, outdated) ??
+                    (outdated && reply === null
+                      ? null
+                      : (outcome?.needsYou ?? null)))
+              }
+              reply={reply}
+              memoryKey={`attention:${cardKey}:summary`}
             />
-          </section>
+            {pages === null ? null : (
+              <InboxCardPages
+                runId={runId}
+                pages={pages}
+                mainPage={outcome?.mainPage ?? null}
+              />
+            )}
+            {fullReport === null ? null : (
+              <section className="flex min-w-0 flex-col gap-1">
+                <h4 className="text-[12px] font-medium text-muted-foreground">
+                  Full report
+                </h4>
+                <ClampedMarkdown
+                  text={fullReport}
+                  lines={3}
+                  slot="inbox-card-report"
+                  more="Show full report"
+                  className="text-[13px] leading-6 text-foreground"
+                  toggleClassName="text-[12px]"
+                  memoryKey={`attention:${cardKey}`}
+                />
+              </section>
+            )}
+          </>
         )}
       </TranscriptCardBody>
       <TranscriptCardFooter

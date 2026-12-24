@@ -120,6 +120,54 @@ describe('attentionSourcesAnswered', () => {
   });
 });
 
+describe('a reply that did not go out', () => {
+  const failed = new Map([['t1', 'The thread was stopped.']]);
+  const stopped = boardCard('t1', { status: 'cancelled' });
+
+  it('keeps the thread in the Inbox as not sent when nothing else holds it there', () => {
+    const cards = attentionCardsOf(
+      sources({ boardCards: [stopped], failedReplies: failed }),
+    );
+
+    expect(cards.map((card) => card.kind)).toEqual(['unsent-reply']);
+    expect(attentionCountsOf(cards).unsent).toBe(1);
+  });
+
+  it('keeps a working thread there while its reply waits to be sent again', () => {
+    expect(
+      kinds(
+        sources({
+          boardCards: [boardCard('t1', { column: 'working' })],
+          failedReplies: failed,
+        }),
+      ),
+    ).toEqual(['unsent-reply']);
+  });
+
+  it('draws no second card for a thread already listed for its turn', () => {
+    expect(
+      kinds(
+        sources({
+          boardCards: [boardCard('t1', { status: 'failed' })],
+          failedReplies: failed,
+        }),
+      ),
+    ).toEqual(['failed']);
+  });
+
+  it('adds the thread beside its own question, whose card has no Reply', () => {
+    expect(
+      kinds(
+        sources({
+          requests: [questionRequest('t1', 'q-1')],
+          boardCards: [stopped],
+          failedReplies: failed,
+        }),
+      ),
+    ).toEqual(['question', 'unsent-reply']);
+  });
+});
+
 describe('attentionReadFailure', () => {
   const answered = {
     requestsError: null,

@@ -75,35 +75,40 @@ describe('AnswerOutbox', () => {
     expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
   });
 
-  it('shows an answer with its own pictures, and hands them out no more', async () => {
-    const answers = outbox();
-    const QUOTE = 'keep “(1 image attached — see the next message)”';
-    answers.holdPictures(
-      'run-1',
-      'card-1',
-      [{ mediaType: 'image/png', data: 'dock' }],
-      `What broke?: ${QUOTE}\n(1 image attached)\nCopy?: ${QUOTE}`,
-    );
-    await answers.accept(
-      'run-1',
-      'card-1',
-      `What broke?: ${QUOTE}\n(1 image attached — see the next message)\nCopy?: ${QUOTE}`,
-    );
-    await answers.accept('run-1', 'card-2', 'Indigo');
-
-    await answers.notSent('run-1', ['card-1', 'card-2']);
-
-    expect(notSent.mock.calls).toEqual([
-      [
+  it.each([
+    'keep:\n(1 image attached)',
+    'keep:\n(1 image attached — see the next message)',
+  ])(
+    'shows an answer with its own pictures as worded, %j kept, and hands them out no more',
+    async (QUOTE) => {
+      const answers = outbox();
+      answers.holdPictures(
         'run-1',
-        [{ id: 'dock.png', mediaType: 'image/png' }],
-        undefined,
+        'card-1',
+        [{ mediaType: 'image/png', data: 'dock' }],
         `What broke?: ${QUOTE}\n(1 image attached)\nCopy?: ${QUOTE}`,
-      ],
-      ['run-1', [], undefined, 'Indigo'],
-    ]);
-    expect(answers.takePictures('run-1', 'card-1')).toBeNull();
-  });
+      );
+      await answers.accept(
+        'run-1',
+        'card-1',
+        `What broke?: ${QUOTE}\n(1 image attached — see the next message)\nCopy?: ${QUOTE}`,
+      );
+      await answers.accept('run-1', 'card-2', 'Indigo');
+
+      await answers.notSent('run-1', ['card-1', 'card-2']);
+
+      expect(notSent.mock.calls).toEqual([
+        [
+          'run-1',
+          [{ id: 'dock.png', mediaType: 'image/png' }],
+          undefined,
+          `What broke?: ${QUOTE}\n(1 image attached)\nCopy?: ${QUOTE}`,
+        ],
+        ['run-1', [], undefined, 'Indigo'],
+      ]);
+      expect(answers.takePictures('run-1', 'card-1')).toBeNull();
+    },
+  );
 
   it('leaves the pictures of an answer the agent has to be sent', async () => {
     const answers = outbox();

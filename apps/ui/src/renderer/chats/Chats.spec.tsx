@@ -24287,8 +24287,16 @@ describe('Chats — a screenshot pasted into a question answer', () => {
   const relayedQuestion = (
     options: { label: string }[],
     threadRunId = 'thread-9',
+  ): ChatItem =>
+    relayedQuestions(
+      [{ question: 'Which looks right?', options }],
+      threadRunId,
+    );
+
+  const relayedQuestions = (
+    questions: { question: string; options: { label: string }[] }[],
+    threadRunId = 'thread-9',
   ): ChatItem => {
-    const questions = [{ question: 'Which looks right?', options }];
     return {
       id: 'r1-relay',
       runId: 'r1',
@@ -24530,6 +24538,146 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         .querySelector('[data-dock-card]:not([hidden])')!
         .getAttribute('data-dock-card'),
     ).toBe('r1-q-q-4');
+  });
+
+  describe('leaves every word the user typed alone when the manager’s composer adds a picture', () => {
+    const SHORT = '(1 image attached)';
+    const LONG = '(1 image attached — see the next message)';
+    const MORE = {
+      sent: '(1 more image attached — see the next message)',
+      unsent: '(1 more image attached)',
+    };
+    const ONE = { sent: LONG, unsent: SHORT };
+    let threads = 0;
+
+    async function settle(ready: () => boolean): Promise<void> {
+      for (let attempt = 0; !ready(); attempt++) {
+        if (attempt >= 100) {
+          throw new Error('the picture never staged');
+        }
+        await act(async () => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        });
+      }
+    }
+
+    async function answerOnRelay(
+      questions: string[],
+      typed: string[],
+      cardPicture: boolean,
+    ): Promise<{ answer: string; unsentAnswer: string; images: unknown[] }> {
+      api.answerWithImages.mockResolvedValue(undefined);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        relayedQuestions(
+          questions.map((question) => ({ question, options: [] })),
+          `thread-quote-${++threads}`,
+        ),
+      ]);
+      const container = await mount(makeClient().client);
+      await clickRun(container, 'My chat');
+      const card = container.querySelector('[data-slot="pinned-request"]')!;
+      if (cardPicture) {
+        await pasteIntoAnswer(container);
+      }
+      const inCard = cardPicture ? 1 : 0;
+      await pickInComposer(container);
+      await settle(() => composerPictures(container) === 1);
+      expect(
+        card.querySelectorAll('[data-slot="staged-attachment"]'),
+      ).toHaveLength(inCard);
+      for (const [index, words] of typed.entries()) {
+        if (questions.length > 1) {
+          await act(async () => {
+            card.querySelectorAll<HTMLElement>('[role="tab"]')[index]!.click();
+          });
+        }
+        const field = card.querySelector('textarea')!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            'value',
+          )!.set!.call(field, words);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+      await act(async () => {
+        [...card.querySelectorAll('button')]
+          .find((b) => /^(Send answer|Submit answers)$/.test(b.textContent))!
+          .click();
+      });
+      expect(api.answerWithImages).toHaveBeenCalledTimes(1);
+      return api.answerWithImages.mock.calls[0]![0].answerWithImagesDto;
+    }
+
+    describe.each([
+      { form: 'short', quote: SHORT },
+      { form: 'long', quote: LONG },
+    ])('a quote of the $form note', ({ quote }) => {
+      it.each([
+        { cardPicture: false, note: ONE },
+        { cardPicture: true, note: MORE },
+      ])(
+        'in a lone question, card picture: $cardPicture',
+        async ({ cardPicture, note }) => {
+          const sent = await answerOnRelay(
+            ['Q1'],
+            [`Keep:\n${quote}`],
+            cardPicture,
+          );
+          const own = (text: string): string =>
+            cardPicture ? `\n${text}` : '';
+          expect(sent.answer).toBe(`Keep:\n${quote}${own(LONG)}\n${note.sent}`);
+          expect(sent.unsentAnswer).toBe(
+            `Keep:\n${quote}${own(SHORT)}\n${note.unsent}`,
+          );
+          expect(sent.images).toHaveLength(cardPicture ? 2 : 1);
+        },
+      );
+
+      it.each([
+        {
+          tab: 'first',
+          typed: [`Keep:\n${quote}`, 'once'],
+          cardPicture: true,
+          note: MORE,
+        },
+        {
+          tab: 'last',
+          typed: ['Amber', `Keep:\n${quote}`],
+          cardPicture: true,
+          note: MORE,
+        },
+        {
+          tab: 'first',
+          typed: [`Keep:\n${quote}`, 'once'],
+          cardPicture: false,
+          note: ONE,
+        },
+        {
+          tab: 'last',
+          typed: ['Amber', `Keep:\n${quote}`],
+          cardPicture: false,
+          note: ONE,
+        },
+      ])(
+        'in the $tab tab, a picture in the first: $cardPicture',
+        async ({ typed, cardPicture, note }) => {
+          const sent = await answerOnRelay(['Q1', 'Q2'], typed, cardPicture);
+          const own = (text: string): string =>
+            cardPicture ? `\n${text}` : '';
+          expect(sent.answer).toBe(
+            `Q1: ${typed[0]}${own(LONG)}\nQ2: ${typed[1]}\n${note.sent}`,
+          );
+          expect(sent.unsentAnswer).toBe(
+            `Q1: ${typed[0]}${own(SHORT)}\nQ2: ${typed[1]}\n${note.unsent}`,
+          );
+          expect(sent.images).toHaveLength(cardPicture ? 2 : 1);
+        },
+      );
+    });
   });
 
   it("sends the image pasted into a relayed thread question as that answer's, not as the manager's message", async () => {

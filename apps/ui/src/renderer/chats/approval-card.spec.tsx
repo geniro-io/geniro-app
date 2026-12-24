@@ -1361,26 +1361,48 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     expect(images).toEqual([{ mediaType: 'image/png', data: PNG_BASE64 }]);
   });
 
-  it('words the answer for one message with its picture too, leaving the user’s own quote of the note alone', async () => {
-    const onRespond = vi.fn();
-    const el = render(
-      <ApprovalCard
-        toolName="AskUserQuestion"
-        {...cardRow(oneQuestion)}
-        verdict={null}
-        onRespond={onRespond}
-      />,
-    );
-    const quote = 'Keep: (1 image attached — see the next message)';
-    typeInto(answerFieldOf(el), quote);
-    await pasteImage(el);
+  it.each(
+    ['(1 image attached)', '(1 image attached — see the next message)'].flatMap(
+      (quote) => [
+        { quote, from: 'typed', typed: quote, press: 'Send answer' },
+        { quote, from: 'typed and an option', typed: quote, press: 'A' },
+        { quote, from: 'an option', typed: '', press: quote },
+      ],
+    ),
+  )(
+    'words the answer for one message with its picture too, leaving “$quote” from $from alone',
+    async ({ quote, typed, press }) => {
+      const onRespond = vi.fn();
+      const el = render(
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow({
+            questions: [
+              {
+                question: 'Which looks right?',
+                options: [{ label: 'A' }, { label: quote }],
+              },
+            ],
+          })}
+          verdict={null}
+          onRespond={onRespond}
+        />,
+      );
+      if (typed !== '') {
+        typeInto(answerFieldOf(el), typed);
+      }
+      await pasteImage(el);
 
-    click(buttonNamed(el, 'Send answer'));
+      click(buttonNamed(el, press));
 
-    const [, answer, , , unsentAnswer] = onRespond.mock.calls[0]!;
-    expect(answer).toBe(`${quote}\n(1 image attached — see the next message)`);
-    expect(unsentAnswer).toBe(`${quote}\n(1 image attached)`);
-  });
+      const words = press === 'A' ? `A, ${quote}` : quote;
+      const [, answer, , , unsentAnswer] = onRespond.mock.calls[0]!;
+      expect(answer).toBe(
+        `${words}\n(1 image attached — see the next message)`,
+      );
+      expect(unsentAnswer).toBe(`${words}\n(1 image attached)`);
+    },
+  );
 
   it('reserves the image note out of the typing budget', async () => {
     // The note ("1 image attached — see the next message") is appended to
@@ -2075,6 +2097,16 @@ describe('pickedLabelsOf', () => {
     expect(
       pickedLabelsOf([asked('Q', ['Red', 'Red, dark'])], 'Red, dark', 0),
     ).toEqual(['Red, dark']);
+  });
+
+  it('reads the picks of an answer that names its pictures in two notes', () => {
+    expect(
+      pickedLabelsOf(
+        [asked('Q', ['Red', 'Blue'])],
+        'Red, Blue\n(1 image attached — see the next message)\n(2 more images attached — see the next message)',
+        0,
+      ),
+    ).toEqual(['Red', 'Blue']);
   });
 
   it("reads one question's own line of a multi-question answer", () => {

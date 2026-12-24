@@ -323,9 +323,9 @@ function keptInEntry(value: string, prefixes: string[]): string {
   );
 }
 
-/** The tail `imagesAttachedNote` appends to an answer that carries pictures. */
+/** The tail `imagesAttachedNote` appends, skipped only to read which labels were picked. */
 const IMAGES_NOTE_PATTERN =
-  /\n\(\d+ images? attached — (?:see|sent as) the next message\)$/;
+  /(?:\n\(\d+ (?:more )?images? attached — (?:see|sent as) the next message\))+$/;
 
 /**
  * The labels one question's answer picked, read back off the answer the card
@@ -607,21 +607,22 @@ function OptionPreviews({
  * it was meant as part of the reply.
  *
  * Shared by every path that sends an answer with pictures, so none can
- * describe the delivery differently from the others.
+ * describe the delivery differently from the others. Only ever appended: a note
+ * already in the answer is never edited, as the user may have typed it. `more`
+ * counts pictures beside those an earlier note names.
  */
-export function imagesAttachedNote(count: number): string {
-  return imagesNote(count, ' — see the next message');
+export function imagesAttachedNote(count: number, more = false): string {
+  return imagesNote(count, more, ' — see the next message');
 }
 
 /** The same line in an answer kept as one message with its pictures, neither sent. */
-export function imagesInsideNote(count: number): string {
-  return imagesNote(count, '');
+export function imagesInsideNote(count: number, more = false): string {
+  return imagesNote(count, more, '');
 }
 
-function imagesNote(count: number, where: string): string {
-  return count === 0
-    ? ''
-    : `\n(${count === 1 ? '1 image' : `${count} images`} attached${where})`;
+function imagesNote(count: number, more: boolean, where: string): string {
+  const pictures = `${more ? 'more ' : ''}${count === 1 ? 'image' : 'images'}`;
+  return count === 0 ? '' : `\n(${count} ${pictures} attached${where})`;
 }
 
 function QuestionCard({

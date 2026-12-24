@@ -283,8 +283,10 @@ describe('AnswerImagesService', () => {
     },
   );
 
-  describe('while the agent has not had the answer either', () => {
-    const QUOTE = 'Keep the copy: (1 image attached — see the next message)';
+  describe.each([
+    'Keep the copy:\n(1 image attached)',
+    'Keep the copy:\n(1 image attached — see the next message)',
+  ])('while the agent has not had the answer %j either', (QUOTE) => {
     const NOTED = `${QUOTE}\n(1 image attached — see the next message)`;
     const TOGETHER = `${QUOTE}\n(1 image attached)`;
     const ONE = ['run-1', STORED, undefined, TOGETHER];

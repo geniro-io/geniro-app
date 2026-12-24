@@ -6735,19 +6735,10 @@ export function Chats({
               Math.max(0, MAX_ATTACHMENTS - cardCount),
             )
           : [];
-      const withBorrowed = (
-        words: string,
-        note: (count: number) => string,
-      ): string => {
-        const cardNote = note(cardCount);
-        return cardNote !== '' && words.endsWith(cardNote)
-          ? `${words.slice(0, -cardNote.length)}${note(cardCount + borrowed.length)}`
-          : `${words}${note(borrowed.length)}`;
-      };
       const sentAnswer =
-        answer === undefined || borrowed.length === 0
-          ? answer
-          : withBorrowed(answer, imagesAttachedNote);
+        answer === undefined
+          ? undefined
+          : `${answer}${imagesAttachedNote(borrowed.length, cardCount > 0)}`;
       const requestId = payloadString(item.payload, 'id');
       if (requestId === null) {
         return;
@@ -6773,7 +6764,7 @@ export function Chats({
             unsentAnswer:
               borrowed.length === 0
                 ? unsentAnswer
-                : withBorrowed(unsentAnswer ?? answer ?? '', imagesInsideNote),
+                : `${unsentAnswer ?? answer}${imagesInsideNote(borrowed.length, cardCount > 0)}`,
             images: pictures,
             card: item,
           })

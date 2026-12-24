@@ -1340,6 +1340,7 @@ export class ClaudeAdapter extends AgentAdapter {
     kind: AgentKind,
     profile: string | null,
     version: string | null,
+    options: { refresh?: boolean } = {},
   ): Promise<ClaudeModelResolutions | null> {
     const failedAt = this.modelResolutionFailedAt.get(profile ?? '');
     if (
@@ -1376,6 +1377,7 @@ export class ClaudeAdapter extends AgentAdapter {
           );
           return fresh;
         },
+        options,
       )
       .catch(() => null);
   }
@@ -1553,15 +1555,20 @@ export class ClaudeAdapter extends AgentAdapter {
   override async listModels({
     configDir,
   }: AgentModelsInput): Promise<AgentModel[]> {
-    // Both sources belong to the run's profile: one binary can serve accounts
-    // with different model access.
-    const resolutions = await this.modelResolutions(configDir);
-    return resolutions !== null
-      ? Object.values(resolutions)
-      : claudeModels(
-          this.getConfig().builtinModels,
-          this.modelCacheDir(configDir),
-        );
+    const resolutions = await this.takeModelResolutions(
+      this.getConfig().kind,
+      this.vocabularyProfile(configDir),
+      await this.resolveBinaryVersion({}),
+      { refresh: true },
+    );
+    return Object.values(resolutions ?? {});
+  }
+
+  override fallbackModels(configDir: string | null): AgentModel[] {
+    return claudeModels(
+      this.getConfig().builtinModels,
+      this.modelCacheDir(configDir),
+    );
   }
 
   /**

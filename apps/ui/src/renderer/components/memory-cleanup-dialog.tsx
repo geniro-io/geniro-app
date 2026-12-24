@@ -12,7 +12,7 @@ import { EmptyState } from './empty-state';
 import { ErrorText } from './error-text';
 import { DataState, LoadingState } from './load-state';
 import { MemoryRow } from './memory-row';
-import { deletedForGood } from './memory-row-text';
+import { deletedForGood, shownMemoryTitle } from './memory-row-text';
 import type { MemorySortVerdict } from './memory-sort-panel';
 import { ShowAllButton, useShowAll } from './show-all';
 import { tabId, tabPanelId, TabStrip } from './tab-strip';
@@ -74,6 +74,13 @@ function entries(n: number): string {
   return count(n, 'entry', 'entries');
 }
 
+/** The batch's one entry by its title, or how many entries it holds. */
+function batchTitle(batch: MemoryForgetBatch): string {
+  return batch.title === null
+    ? entries(batch.count)
+    : shownMemoryTitle(batch.title);
+}
+
 /** A cleanup batch in one line: what it forgot, when, and when it is deleted for good. */
 export function batchLabel(batch: MemoryForgetBatch): string {
   const headline = batchHeadline(batch);
@@ -86,7 +93,7 @@ function batchHeadline(batch: MemoryForgetBatch): string {
   const forgot = `Forgot ${entries(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
   switch (batch.kind) {
     case 'marks':
-      return `Forgotten by agents' marks — ${batch.title ?? entries(batch.count)}`;
+      return `Forgotten by agents' marks — ${batchTitle(batch)}`;
     case 'expired_lesson':
       return `Auto lessons nobody confirmed in 90 days · ${entries(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
     case 'automatic':
@@ -164,9 +171,7 @@ export function passLabel(batches: readonly MemoryForgetBatch[]): string {
 
 /** A cleanup pass's batch titles, in the order the batches are listed; an untitled batch reads as its entry count. */
 export function passTitles(batches: readonly MemoryForgetBatch[]): string {
-  return batches
-    .map((batch) => batch.title ?? entries(batch.count))
-    .join(' · ');
+  return batches.map(batchTitle).join(' · ');
 }
 
 /** A cleanup pass of several batches as the Last cleanup row draws it: its line, then the titles it forgot. */
@@ -349,7 +354,7 @@ function Suggestions({
                 </button>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="min-w-0 truncate text-sm">
-                    {row.entry.title}
+                    {shownMemoryTitle(row.entry.title)}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {reason === '' ? null : (

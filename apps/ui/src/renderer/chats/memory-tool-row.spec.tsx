@@ -102,6 +102,22 @@ function line(): string {
   return (container.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
+describe('memory_save with a long title', () => {
+  it('draws it cut to 120 characters on its line', () => {
+    const title = 'a'.repeat(143);
+    draw(
+      pair(
+        'memory_save',
+        { title, body: 'x' },
+        { text: `Saved m4 (rev 1, this project, project) — ${title}.` },
+      ),
+    );
+
+    expect(line()).toContain(`${'a'.repeat(119)}…`);
+    expect(line()).not.toContain(title);
+  });
+});
+
 describe('memory_search', () => {
   it('counts the hits the result lists and shows the query', () => {
     draw(

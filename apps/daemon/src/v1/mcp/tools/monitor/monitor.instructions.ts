@@ -1,4 +1,5 @@
 import {
+  MONITOR_CONVERSATION_MAX,
   MONITOR_DESCRIPTION_MAX,
   MONITOR_RUN_MAX,
   MONITOR_TIMEOUT_DEFAULT_MS,
@@ -47,9 +48,12 @@ export function monitorInstructions(): string {
     'costs as much as a real turn. For a watcher that prints only when something happens (pull-request feedback, ' +
     'a deploy finishing), write the command to print nothing until then and give it a timeout as long as you are ' +
     'prepared to wait, rather than restarting a short one each time it times out quietly. ' +
-    `A thread runs at most ${MONITOR_RUN_MAX} monitors at once, and a command one of your monitors already runs ` +
+    `You run at most ${MONITOR_CONVERSATION_MAX} monitors at once, and the whole thread, every conversation in it, at most ${MONITOR_RUN_MAX}. A command one of your monitors already runs ` +
     'is refused. A newer monitor does not end an older one: the answer names your others, so stop the one it ' +
-    "replaces. It runs in this conversation's folder, under `/bin/sh`. Stop one early with stop_monitor; " +
+    "replaces. It runs in this conversation's folder under `/bin/zsh` (`/bin/sh` where there is none), which reads your " +
+    '`~/.zshenv` (what that file prints is not delivered); unlike sh, zsh does not split an unquoted `$var` into words ' +
+    "and refuses a glob that matches nothing, so run a POSIX script as `sh -c '…'`. " +
+    'Stop one early with stop_monitor; ' +
     `list_monitors names the ones still running. \`description\` is ` +
     `how the user and you will tell its messages apart, e.g. "CI run 4812"; a longer one is cut to its first ${MONITOR_DESCRIPTION_MAX} characters.`
   );

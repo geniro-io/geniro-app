@@ -44,7 +44,10 @@ export type MemoryActorKind = (typeof MEMORY_ACTOR_KINDS)[number];
 export const MEMORY_HANDLE_PATTERN = /^m?(\d{1,9})$/i;
 
 export const MEMORY_BODY_MAX_BYTES = 8192;
-export const MEMORY_TITLE_MAX_CHARS = 120;
+/** The longest title an entry takes; a saver is asked for the shorter {@link MEMORY_TITLE_SHOWN_CHARS}. */
+export const MEMORY_TITLE_MAX_CHARS = 160;
+/** How much of a title a list shows. TWIN: `apps/ui/src/renderer/components/memory-row-text.ts`. */
+export const MEMORY_TITLE_SHOWN_CHARS = 120;
 export const MEMORY_SEARCH_MAX = 10;
 /** Text matches a search reranks by its marks, use and scope before its limit cuts the list. */
 export const MEMORY_SEARCH_CANDIDATES = 50;

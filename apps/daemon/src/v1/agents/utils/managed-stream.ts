@@ -1,10 +1,12 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
+import type { Readable } from 'node:stream';
 
 import { awakeTimeout } from '../../../utils/sleep-watch';
 import type { ProcessRegistry } from '../services/process-registry';
 import { buildChildEnv } from './child-env';
 import { childProcessHandle } from './child-handle';
 import { trackDetachedChild } from './child-journal';
+import { COMMAND_SHELL } from './command-shell';
 import {
   createGroupTerminator,
   GROUP_KILL_GRACE_MS,
@@ -13,14 +15,15 @@ import {
 import { isGroupAnchored } from './process-descendants';
 import { type PlainProcess, scanPlainTable } from './run-process-scan';
 
-/** The shell a streamed command line runs under. */
-export const MANAGED_STREAM_SHELL = '/bin/sh';
-
 /**
  * How long a shell that has exited may leave its pipes open — a descendant
  * that left the group holds them — before the stream settles on the exit.
  */
 const EXIT_DRAIN_MS = 1000;
+
+/** High enough that a start-up file which opens fd 3 for itself takes neither. */
+const OUT_FD = 7;
+const ERR_FD = 8;
 
 type StreamSpawnFn = (
   command: string,
@@ -28,15 +31,50 @@ type StreamSpawnFn = (
   options: {
     env: NodeJS.ProcessEnv;
     cwd?: string;
-    stdio: ['ignore', 'pipe', 'pipe'];
+    stdio: ('ignore' | 'pipe')[];
     detached: true;
   },
 ) => ChildProcess;
 
+/**
+ * How {@link COMMAND_SHELL} is spawned for a command line, and which of the
+ * child's descriptors carry the command's output.
+ *
+ * zsh reads `.zshenv` before anything, so it starts with stdout and stderr on
+ * /dev/null and the wrapper, which runs after that file, moves the two pipes
+ * into place and then evaluates the line: what start-up files print, now or
+ * later, is no event of the command. The line is evaluated because zsh finds a
+ * syntax error before running any of a `-c` string, the redirect included.
+ * `\builtin` steps past a start-up file's function or alias of the same name.
+ * `/bin/sh` reads no start-up file.
+ */
+function launchOf(commandLine: string): {
+  args: string[];
+  stdio: ('ignore' | 'pipe')[];
+  output: [number, number];
+} {
+  if (!COMMAND_SHELL.endsWith('zsh')) {
+    return {
+      args: ['-c', commandLine],
+      stdio: ['ignore', 'pipe', 'pipe'],
+      output: [1, 2],
+    };
+  }
+  const wrapper = `\\builtin exec 1>&${OUT_FD} 2>&${ERR_FD} ${OUT_FD}>&- ${ERR_FD}>&-; \\builtin eval "\\\\builtin set --; $1"`;
+  const stdio = Array.from({ length: ERR_FD + 1 }, (_, fd) =>
+    fd === OUT_FD || fd === ERR_FD ? ('pipe' as const) : ('ignore' as const),
+  );
+  return {
+    args: ['-c', wrapper, COMMAND_SHELL, commandLine],
+    stdio,
+    output: [OUT_FD, ERR_FD],
+  };
+}
+
 export interface ManagedStreamOptions {
   /** The whole ProcessRegistry key — never a bare run id, which reads as a busy run. */
   registryKey: string;
-  /** A shell command line, run as `/bin/sh -c <line>`. */
+  /** A shell command line, run by `COMMAND_SHELL`. */
   commandLine: string;
   cwd?: string;
   /** Set after `buildChildEnv`'s strip — how the run tag reaches the child. */
@@ -73,10 +111,11 @@ export interface ManagedStream {
  * in the child journal, registered with ProcessRegistry so shutdown reaches
  * it, `buildChildEnv`'s strip, and a deadline that ends the group.
  *
- * Deliberately a SHELL (`/bin/sh -c`), unlike `runManagedCommand`'s argv: the
+ * Deliberately a SHELL ({@link COMMAND_SHELL}), unlike `runManagedCommand`'s argv: the
  * line is an agent's own pipeline (`gh run watch … | grep --line-buffered …`),
  * shown to the user by the CLI's permission prompt before it runs. stdin is
- * closed; stdout and stderr are read together.
+ * closed; stdout and stderr are read together, without what the shell's
+ * start-up files print ({@link launchOf}).
  *
  * The deadline is an `awakeTimeout`, so time the Mac spent asleep is not
  * counted against the command.
@@ -97,12 +136,13 @@ export function startManagedStream(
   const ended = new Promise<ManagedStreamEnd>((resolve) => {
     resolveEnd = resolve;
   });
+  const launch = launchOf(options.commandLine);
   let child: ChildProcess;
   try {
-    child = spawnFn(MANAGED_STREAM_SHELL, ['-c', options.commandLine], {
+    child = spawnFn(COMMAND_SHELL, launch.args, {
       env: buildChildEnv(options.env),
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: launch.stdio,
       detached: true,
     });
   } catch (err) {
@@ -134,7 +174,7 @@ export function startManagedStream(
     terminator.disarm();
     resolveEnd({ ...end, timedOut });
   };
-  trackDetachedChild(child, MANAGED_STREAM_SHELL);
+  trackDetachedChild(child, COMMAND_SHELL);
   options.processes.register(
     options.registryKey,
     childProcessHandle(child, { processGroup: true }),
@@ -144,10 +184,11 @@ export function startManagedStream(
       options.onData(chunk);
     }
   };
-  child.stdout?.setEncoding('utf8');
-  child.stdout?.on('data', forward);
-  child.stderr?.setEncoding('utf8');
-  child.stderr?.on('data', forward);
+  const outputs = launch.output.map((fd) => child.stdio[fd] as Readable | null);
+  for (const output of outputs) {
+    output?.setEncoding('utf8');
+    output?.on('data', forward);
+  }
   child.on('error', (err) => {
     if (!exited) {
       terminator.terminate();
@@ -162,8 +203,9 @@ export function startManagedStream(
     terminator.disarm();
     endGroupAfterExit(child.pid, options.listProcesses ?? scanPlainTable);
     drain = setTimeout(() => {
-      child.stdout?.destroy();
-      child.stderr?.destroy();
+      for (const output of outputs) {
+        output?.destroy();
+      }
       settle({ code, signal });
     }, EXIT_DRAIN_MS);
     drain.unref();

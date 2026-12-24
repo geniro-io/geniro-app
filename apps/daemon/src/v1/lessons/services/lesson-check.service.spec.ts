@@ -525,7 +525,7 @@ describe('LessonCheckService.file', () => {
       const text = JSON.stringify(outcome);
       expect(text).toContain('reason is 301 characters, 1 over the 300 limit');
       expect(text).toContain(
-        'rewrite.title is 121 characters, 1 over the 120 limit',
+        'rewrite.title is 161 characters, 1 over the 160 limit',
       );
       expect(text).toContain(
         'rewrite.rule is 301 characters, 1 over the 300 limit',

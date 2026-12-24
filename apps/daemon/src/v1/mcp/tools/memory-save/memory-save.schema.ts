@@ -1,7 +1,7 @@
 import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
 import {
   MEMORY_BODY_MAX_BYTES,
-  MEMORY_TITLE_MAX_CHARS,
+  MEMORY_TITLE_SHOWN_CHARS,
 } from '../../../memory/memory.types';
 import type { McpToolIndexHint } from '../../mcp.types';
 import { toolInputSchema } from '../tool-args';
@@ -21,6 +21,6 @@ export function memorySaveSchema(): Record<string, unknown> {
 
 export function memorySaveIndexHint(): McpToolIndexHint {
   return {
-    input: `{title: string /* one line, ≤${MEMORY_TITLE_MAX_CHARS} characters; put details in body */, body: string /* ≤${MEMORY_BODY_MAX_BYTES} UTF-8 bytes */}`,
+    input: `{title: string /* one line, ≤${MEMORY_TITLE_SHOWN_CHARS} characters; put details in body */, body: string /* ≤${MEMORY_BODY_MAX_BYTES} UTF-8 bytes */}`,
   };
 }

@@ -188,6 +188,27 @@ function typeInto(input: HTMLInputElement, value: string): void {
   });
 }
 
+describe('WaitingItemsCard — a title longer than 120 characters', () => {
+  const title = 'a'.repeat(143);
+  const shown = `${'a'.repeat(119)}…`;
+
+  it.each(['memory', 'lesson'] as const)(
+    'lists a waiting %s by its title cut to 120 where the card can only name it',
+    (kind) => {
+      draw(null, { kind, items: [{ id: 'm1', title }] });
+
+      expect(container.textContent).toContain(shown);
+      expect(container.textContent).not.toContain(title);
+    },
+  );
+
+  it('leaves a knowledge document’s title whole', () => {
+    draw(null, { kind: 'knowledge', items: [{ id: 'r1', title }] });
+
+    expect(container.textContent).toContain(title);
+  });
+});
+
 describe('WaitingItemsCard', () => {
   it('approves a memory entry through the API, then stays as a reviewed card saying it was approved', async () => {
     const entry = pendingEntry('m1', 'Never edit a sent invoice', '2026-11-01');

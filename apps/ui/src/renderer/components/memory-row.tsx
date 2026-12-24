@@ -6,7 +6,11 @@ import { describeDaemonError } from '../daemon-api';
 import { AttentionBar } from './attention-bar';
 import { ClampedText } from './clamped-text';
 import { ConfirmDialog } from './confirm-dialog';
-import { forgottenNoteOf, trackLineOf } from './memory-row-text';
+import {
+  forgottenNoteOf,
+  shownMemoryTitle,
+  trackLineOf,
+} from './memory-row-text';
 import { MemoryStatusBadge } from './memory-status-badge';
 import { ProvenanceLine } from './provenance-line';
 import { Button } from './ui/button';
@@ -97,6 +101,7 @@ export function MemoryRow({
     }
   }, [focused]);
 
+  const title = shownMemoryTitle(entry.title);
   const isActive = entry.status === 'active';
   const isLive = isActive || entry.status === 'pending';
   const isForgotten = entry.status === 'forgotten';
@@ -216,8 +221,10 @@ export function MemoryRow({
           'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1',
           waiting && 'max-sm:grid-cols-1',
         )}>
-        <span className="min-w-0 text-[13px] font-medium break-words">
-          {entry.title}
+        <span
+          className="min-w-0 text-[13px] font-medium break-words"
+          title={title === entry.title ? undefined : entry.title}>
+          {title}
         </span>
         <div
           className={cn(

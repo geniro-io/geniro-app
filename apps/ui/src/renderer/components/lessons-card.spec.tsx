@@ -164,6 +164,40 @@ describe('LessonsCard — a lesson with no decision yet', () => {
   });
 });
 
+describe('LessonsCard — a lesson with a title longer than 120 characters', () => {
+  const title = `WHEN ${'a'.repeat(138)}`;
+
+  it('shows the whole title on the thread row, and Edit opens it in a field with no HTML length limit', async () => {
+    const el = await render({
+      lessons: [{ ...LESSON_CORRECTION, title }],
+      onSave: async () => undefined,
+    });
+
+    expect(el.textContent).toContain(title);
+
+    await press(buttonNamed(el, 'Edit'));
+    const field = el.querySelector<HTMLInputElement>(
+      'input[aria-label="Lesson title"]',
+    )!;
+    expect(field.value).toBe(title);
+    expect(field.getAttribute('maxlength')).toBeNull();
+  });
+
+  it('shows a saved lesson’s whole title on the thread row too', async () => {
+    const el = await render({
+      lessons: [{ ...LESSON_CORRECTION, title }],
+      outcomes: {
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, {
+          by: 'auto',
+          title,
+        }),
+      },
+    });
+
+    expect(el.textContent).toContain(title);
+  });
+});
+
 describe('LessonsCard — a lesson saved to memory', () => {
   it('undoes the lesson when Undo is pressed', async () => {
     const onUndo = vi.fn(async () => undefined);
@@ -203,6 +237,43 @@ describe('LessonsCard — a lesson saved to memory', () => {
     });
     expect(shownText(el)).toContain('Saved to memory · project');
     expect(shownText(el)).not.toContain('Searchable only');
+  });
+
+  it('saves a rule-only edit of a 153-character title with emoji, and takes 160 characters but not 161', async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const long = `${'a'.repeat(143)}${'🧪'.repeat(10)}`;
+    const el = await render({
+      lessons: [LESSON_CORRECTION],
+      outcomes: {
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, {
+          by: 'auto',
+          title: long,
+        }),
+      },
+      onEdit,
+    });
+
+    await press(buttonNamed(el, 'Edit'));
+    const title = el.querySelector<HTMLInputElement>(
+      'input[aria-label="Lesson title"]',
+    )!;
+    expect(title.getAttribute('maxlength')).toBeNull();
+    typeInto(title, `${'a'.repeat(160)}🧪`);
+    expect(isHeldButton(buttonNamed(el, 'Save'))).toBe(true);
+    expect(el.textContent).toContain('161 / 160 characters');
+    typeInto(title, `${'a'.repeat(159)}🧪`);
+    expect(isHeldButton(buttonNamed(el, 'Save'))).toBe(false);
+    typeInto(title, long);
+    typeInto(
+      el.querySelector<HTMLTextAreaElement>('[data-slot="textarea"]')!,
+      'Run pnpm test.',
+    );
+    await press(buttonNamed(el, 'Save'));
+
+    expect(onEdit).toHaveBeenCalledWith(LESSON_CORRECTION.id, {
+      title: long,
+      rule: 'Run pnpm test.',
+    });
   });
 
   it('names the similar entries an Edit was refused for, and saves again past exactly those', async () => {

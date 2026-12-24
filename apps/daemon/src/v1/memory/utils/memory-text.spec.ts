@@ -13,6 +13,8 @@ import {
   indexHandlesOf,
   indexMatchQuery,
   memoryBriefText,
+  memoryEntryLine,
+  memoryHitLine,
   memoryIndexOf,
   relevantFirst,
 } from './memory-text';
@@ -52,12 +54,42 @@ function entry(handle: number, title: string): MemoryEntry {
 const LINE_OVERHEAD = Buffer.byteLength('\n- m10 [user]  (global)');
 const PREFACE_BYTES = Buffer.byteLength(MEMORY_INDEX_PREFACE);
 
+/** A title of `bytes` bytes no list cuts: emoji hold what 120 letters have no room for. */
+function wideTitle(bytes: number): string {
+  const wide = Math.max(0, Math.ceil((bytes - 120) / 3));
+  return '🙂'.repeat(wide) + 'x'.repeat(bytes - 4 * wide);
+}
+
 /** `count` entries with two-digit handles whose `fit` lines fill the cap with less than a footer's room to spare. */
 function filling(count: number, fit: number): MemoryEntry[] {
   const per = Math.floor((MEMORY_INDEX_MAX_BYTES - PREFACE_BYTES) / fit);
-  const title = 'x'.repeat(per - LINE_OVERHEAD);
+  const title = wideTitle(per - LINE_OVERHEAD);
   return Array.from({ length: count }, (_, n) => entry(10 + n, title));
 }
+
+describe('a title longer than a list shows', () => {
+  const title = `${'a'.repeat(118)}🙂🙂🙂`;
+  const shown = `${'a'.repeat(118)}🙂…`;
+  const hit: MemoryHit = { ...entry(1, title), excerpt: 'why' };
+
+  it('is cut to 120 characters, the ellipsis among them, in the index, a search hit and a call brief', () => {
+    expect([...shown]).toHaveLength(120);
+    expect(memoryIndexOf([entry(1, title)], NOW).text).toContain(
+      `- m1 [user] ${shown} (global)`,
+    );
+    expect(memoryHitLine(hit)).toContain(`— ${shown}: why`);
+    expect(memoryBriefText([hit], 4096)?.text).toContain(`— ${shown}: why`);
+  });
+
+  it('stays whole on the line a read and a save answer with', () => {
+    expect(memoryEntryLine(hit).endsWith(title)).toBe(true);
+  });
+
+  it('is left alone at exactly 120 characters', () => {
+    const fits = 'a'.repeat(120);
+    expect(memoryHitLine({ ...hit, title: fits })).toContain(`— ${fits}: why`);
+  });
+});
 
 describe('memoryIndexOf', () => {
   it('gives up a line to make room for the footer when entries are left out', () => {
@@ -176,7 +208,7 @@ describe('relevantFirst', () => {
   });
 
   it('keeps a matched entry past the relevant share in its normal place', () => {
-    const long = 'x'.repeat(480);
+    const long = '🙂'.repeat(480);
     const plain = [entry(10, 'Plain one'), entry(11, 'Plain two')];
     const matched = Array.from({ length: 6 }, (_, n) =>
       entry(20 + n, `Match ${long}`),
@@ -263,6 +295,17 @@ describe('memoryBriefText', () => {
     registerSecret(secret, 'late');
     const text = memoryBriefText([hit(1, `key ${secret}`, 'x')], 1_536)?.text;
     expect(text).not.toContain(secret);
+  });
+
+  it('masks a secret of a long title before cutting it, so none of it shows', () => {
+    const secret = 'sk-brief-secret-0123456789';
+    registerSecret(secret, 'late');
+    const text = memoryBriefText(
+      [hit(1, `${'a'.repeat(100)} ${secret} and the rest`, 'x')],
+      1_536,
+    )?.text;
+    expect(text).toContain('‹late redacted›');
+    expect(text).not.toContain(secret.slice(0, 8));
   });
 
   it('puts a title on one line, so no entry opens a line of its own', () => {

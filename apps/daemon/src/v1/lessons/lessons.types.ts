@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ChatApprovalMode } from '../agents/chat.types';
 import {
   MEMORY_TITLE_MAX_CHARS,
+  MEMORY_TITLE_SHOWN_CHARS,
   MEMORY_TYPES,
   NotDuplicateOfSchema,
 } from '../memory/memory.types';
@@ -545,9 +546,19 @@ export const LessonAutoAppliedSchema = z.discriminatedUnion('kind', [
 ]);
 export type LessonAutoApplied = z.infer<typeof LessonAutoAppliedSchema>;
 
+/** Counted in characters after trimming, as the store and the editors count it. */
+const LessonTitleSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (title) => [...title].length <= LESSON_TITLE_MAX_CHARS,
+    `the title is over ${LESSON_TITLE_MAX_CHARS} characters`,
+  );
+
 /** The user's edit of a lesson already saved to memory; the entry becomes the user's own. */
 export const EditLessonSchema = z.object({
-  title: z.string().trim().min(1).max(LESSON_TITLE_MAX_CHARS),
+  title: LessonTitleSchema,
   rule: z.string().trim().min(1).max(LESSON_RULE_MAX_CHARS),
   notDuplicateOf: NotDuplicateOfSchema,
 });
@@ -759,7 +770,7 @@ export type LessonHistoryPage = z.infer<typeof LessonHistoryPageSchema>;
 
 /** "Update rule" on a `refines` lesson: the named entry takes the lesson's text, as the user's edit. */
 export const UpdateLessonRuleSchema = z.object({
-  title: z.string().trim().min(1).max(LESSON_TITLE_MAX_CHARS).optional(),
+  title: LessonTitleSchema.optional(),
   rule: z.string().trim().min(1).max(LESSON_RULE_MAX_CHARS).optional(),
   notDuplicateOf: NotDuplicateOfSchema,
 });
@@ -767,7 +778,7 @@ export type UpdateLessonRule = z.infer<typeof UpdateLessonRuleSchema>;
 
 /** The user's Save: the text as edited on the card, and where it goes. */
 export const SaveLessonSchema = z.object({
-  title: z.string().trim().min(1).max(LESSON_TITLE_MAX_CHARS).optional(),
+  title: LessonTitleSchema.optional(),
   rule: z.string().trim().min(1).max(LESSON_RULE_MAX_CHARS).optional(),
   target: LessonTargetSchema.optional(),
   notDuplicateOf: NotDuplicateOfSchema,
@@ -789,7 +800,7 @@ export const ProposeLessonsCallSchema = z.object({
             .string()
             .min(1)
             .describe(
-              `The rule itself, as later agents see it in their memory index: "WHEN <observable condition> → DO / DON'T <action>", at most ${LESSON_TITLE_MAX_CHARS} characters`,
+              `The rule itself, as later agents see it in their memory index: "WHEN <observable condition> → DO / DON'T <action>", at most ${MEMORY_TITLE_SHOWN_CHARS} characters`,
             ),
           rule: z
             .string()
@@ -970,7 +981,7 @@ export const CheckLessonsCallSchema = z.object({
                 .string()
                 .min(1)
                 .describe(
-                  `The reworded rule for the memory index, at most ${LESSON_TITLE_MAX_CHARS} characters`,
+                  `The reworded rule for the memory index, at most ${MEMORY_TITLE_SHOWN_CHARS} characters`,
                 ),
               rule: z
                 .string()

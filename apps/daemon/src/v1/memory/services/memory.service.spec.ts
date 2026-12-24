@@ -149,19 +149,17 @@ describe('MemoryService', () => {
   it.each(['я', '🙂'])(
     'takes a title of exactly the characters the catalog states, %s counting for one whatever its bytes, and refuses one more',
     async (letter) => {
-      const stated = Number(
-        /≤(\d+) characters/.exec(memorySaveIndexHint().input ?? '')?.[1],
-      );
-      expect(stated).toBe(MEMORY_TITLE_MAX_CHARS);
-
       const atLimit = await db.service.save(
         AGENT,
-        { title: letter.repeat(stated), body: 'fits' },
+        { title: letter.repeat(MEMORY_TITLE_MAX_CHARS), body: 'fits' },
         NONE,
       );
       const over = await db.service.save(
         AGENT,
-        { title: letter.repeat(stated + 1), body: 'does not fit' },
+        {
+          title: letter.repeat(MEMORY_TITLE_MAX_CHARS + 1),
+          body: 'does not fit',
+        },
         NONE,
       );
 
@@ -169,10 +167,19 @@ describe('MemoryService', () => {
       expect(over).toMatchObject({
         kind: 'refused',
         code: 'INVALID_ENTRY',
-        reason: `the title is ${stated + 1} characters, 1 over the ${stated} limit`,
+        reason: `the title is ${MEMORY_TITLE_MAX_CHARS + 1} characters, 1 over the ${MEMORY_TITLE_MAX_CHARS} limit`,
       });
     },
   );
+
+  it('asks a saver to keep a title to the length the index shows, which is under the limit', () => {
+    const stated = Number(
+      /≤(\d+) characters/.exec(memorySaveIndexHint().input ?? '')?.[1],
+    );
+
+    expect(stated).toBe(120);
+    expect(MEMORY_TITLE_MAX_CHARS).toBe(160);
+  });
 
   it('refuses a title carrying an invisible character', async () => {
     const outcome = await db.service.save(
@@ -890,6 +897,20 @@ describe('MemoryService', () => {
     function indexLines(index: string | null): string[] {
       return (index ?? '').split('\n');
     }
+
+    it('keeps a 143-character title whole and shows 120 characters of it in the index', async () => {
+      const title = `WHEN ${'a'.repeat(138)}`;
+
+      const entry = created(
+        await db.service.save(USER, { title, body: 'x' }, NONE),
+      );
+      const { memoryIndex } = await db.service.runSnapshot(FACTS);
+
+      expect(entry.title).toBe(title);
+      expect(indexLines(memoryIndex).slice(1)).toEqual([
+        `- m1 [project] ${title.slice(0, 119)}… (global)`,
+      ]);
+    });
 
     it('caps the index at 4 KB on whole lines and ends with the +N more footer', async () => {
       const titles = Array.from(

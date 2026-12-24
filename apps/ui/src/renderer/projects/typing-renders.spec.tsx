@@ -49,6 +49,7 @@ function mount(
         sizes={createLiveValue(UNMEASURED_INSTRUCTION_SIZES)}
         onStatus={vi.fn()}
         onBlocksToFix={vi.fn()}
+        onHeld={vi.fn()}
         onError={vi.fn()}
       />,
     );

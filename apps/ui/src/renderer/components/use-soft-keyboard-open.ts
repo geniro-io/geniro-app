@@ -31,39 +31,48 @@ export function takesTyping(node: Element | null): boolean {
 }
 
 /** More than a browser's own toolbars take, less than any phone keyboard. */
-const KEYBOARD_MIN_PX = 150;
+export const KEYBOARD_MIN_PX = 150;
 /** The longest a keyboard takes to slide in and resize the visible viewport. */
 export const KEYBOARD_RISE_MS = 1000;
 
 const readers = new Set<() => void>();
 let open = false;
+/** Px of its height the window has given the keyboard. */
+let taken = 0;
 let stopWatching: (() => void) | null = null;
 
-function publish(next: boolean): void {
-  if (next !== open) {
-    open = next;
+function publish(nextOpen: boolean, nextTaken: number): void {
+  if (nextOpen !== open || nextTaken !== taken) {
+    open = nextOpen;
+    taken = nextTaken;
     readers.forEach((reader) => reader());
   }
 }
 
-function watchKeyboard(): () => void {
-  const viewport = window.visualViewport;
+/** Judged against the tallest seen at this window width. */
+function lostKeyboardRoom(height: () => number): () => boolean {
   let tallest = { width: 0, height: 0 };
-  // Judged against the tallest seen at this window width, since a browser may
-  // shrink the whole window for its keyboard instead of covering a part of it.
-  const cutByKeyboard = (): boolean => {
-    if (viewport === null || viewport === undefined) {
-      return true;
-    }
+  return () => {
     const width = document.documentElement.clientWidth;
-    const height = viewport.height * viewport.scale;
+    const now = height();
     tallest = {
       width,
-      height:
-        width === tallest.width ? Math.max(tallest.height, height) : height,
+      height: width === tallest.width ? Math.max(tallest.height, now) : now,
     };
-    return tallest.height - height >= KEYBOARD_MIN_PX;
+    return tallest.height - now >= KEYBOARD_MIN_PX;
   };
+}
+
+function watchKeyboard(): () => void {
+  const viewport = window.visualViewport;
+  const cutByKeyboard =
+    viewport === null || viewport === undefined
+      ? (): boolean => true
+      : lostKeyboardRoom(() => viewport.height * viewport.scale);
+  // A browser may shrink the whole window for its keyboard instead of covering
+  // a part of it. `rest` is the window as last seen with no keyboard in it.
+  const root = document.documentElement;
+  let rest = { width: root.clientWidth, height: root.clientHeight };
   let cut = cutByKeyboard();
   let focused = false;
   let rising: ReturnType<typeof setTimeout> | undefined;
@@ -92,10 +101,19 @@ function watchKeyboard(): () => void {
         watch.disconnect();
       }
     }
-    const next = field && (cut || rising !== undefined);
-    closeOwed = !next && press.held();
+    const { clientWidth: width, clientHeight: height } = root;
+    if (!cut) {
+      // A rising keyboard shrinks a typed-in window before it counts as cut.
+      const growOnly = field && width === rest.width;
+      rest = {
+        width,
+        height: growOnly ? Math.max(rest.height, height) : height,
+      };
+    }
+    const up = field && (cut || rising !== undefined);
+    closeOwed = !up && press.held();
     if (!closeOwed) {
-      publish(next);
+      publish(up, up ? Math.max(0, rest.height - height) : 0);
     }
   };
   const read = (): void => settle(takesTyping(document.activeElement));
@@ -135,6 +153,7 @@ function subscribe(reader: () => void): () => void {
       stopWatching?.();
       stopWatching = null;
       open = false;
+      taken = 0;
     }
   };
 }
@@ -151,7 +170,16 @@ const NEVER = (): (() => void) => () => {};
  * sends no focusout for a removed field.
  */
 export function useSoftKeyboardOpen(): boolean {
+  return useKeyboard(() => open, false);
+}
+
+/** The px of its height the window has given the keyboard; 0 under a keyboard laid over it. */
+export function useKeyboardTakenHeight(): number {
+  return useKeyboard(() => taken, 0);
+}
+
+function useKeyboard<T>(read: () => T, off: T): T {
   const touch = useMediaQuery('(pointer: coarse)');
-  const up = useSyncExternalStore(touch ? subscribe : NEVER, () => open);
-  return touch && up;
+  const value = useSyncExternalStore(touch ? subscribe : NEVER, read);
+  return touch ? value : off;
 }

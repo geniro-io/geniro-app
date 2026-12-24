@@ -20,8 +20,7 @@ import {
   refusalFor,
 } from './local-image-loader';
 import { useThreadFlag } from './thread-ui-memory';
-import { toolPairStatus } from './tool-group';
-import type { ToolPair } from './transcript-groups';
+import { type ToolPair, toolPairStatus } from './transcript-groups';
 
 type ScreenshotImage =
   { kind: 'ready'; url: string } | { kind: 'failed'; reason: string };

@@ -203,6 +203,12 @@ interface FailureRead {
 /** How many runs' failed calls are held: two analyses of the most runs. */
 const HELD_FAILURE_RUNS = MAX_ANALYSED_RUNS * 2;
 
+/** Above this, a cross-run view's cursor names the listing it was cut from. */
+const LISTING_STRIDE = 1_000_000;
+
+const UNCHECKED_NOTE =
+  'The call’s time ran out before Geniro could check which threads of this listing still exist, so this call read no page. Call again with next.cursor to read it.';
+
 /** What view=failures keeps of its call's time to group and answer what it read. */
 const FAILURES_ASSEMBLY_MS = 4_000;
 
@@ -2139,36 +2145,57 @@ export class ThreadReaderService {
     args: ReadAnalyzedThreadArgs,
     startedAt: number,
   ): Promise<Answer> {
-    const runs = await this.runsToRead(turn, args.runId);
+    const failures = args.view === 'failures';
+    const listKey = failures ? 'groups' : 'messages';
+    const cursor = args.cursor ?? 0;
+    const deadline = this.lifecycleDeadline(startedAt);
+    const unchecked: Answer = {
+      pageKind: 'records',
+      note: UNCHECKED_NOTE,
+      [listKey]: [],
+      next: { cursor },
+    };
+    const runs = await beforeDeadline(
+      () => this.runsToRead(turn, args.runId),
+      deadline,
+    );
+    if (runs === RUN_OUT_OF_TIME) {
+      return unchecked;
+    }
     if ('error' in runs) {
       return runs;
     }
-    const failures = args.view === 'failures';
     const key = JSON.stringify([args.view, runs, args.tool ?? null]);
-    const cursor = args.cursor ?? 0;
-    const kept = cursor > 0 ? this.keptRuns(key) : null;
-    if (cursor > 0 && (kept === null || (await this.lostARun(runs, kept)))) {
+    if (cursor > 0) {
+      const kept = this.keptRuns(key);
+      if (
+        kept !== null &&
+        listingOf(kept, listKey) === Math.floor(cursor / LISTING_STRIDE)
+      ) {
+        const lost = await beforeDeadline(
+          () => this.lostARun(runs, kept),
+          deadline,
+        );
+        if (lost === RUN_OUT_OF_TIME) {
+          return unchecked;
+        }
+        if (!lost) {
+          return listingPage(kept, listKey, cursor % LISTING_STRIDE);
+        }
+      }
       return {
         error: 'RUNS_CHANGED',
         message: `That answer is no longer held — read view=${args.view} again without cursor.`,
       };
     }
-    const listKey = failures ? 'groups' : 'messages';
-    if (kept !== null) {
-      return recordsPage(kept, listKey, cursor);
-    }
     const answer = maskedAnswer(
       failures
-        ? await this.failures(
-            runs,
-            args.tool,
-            this.lifecycleDeadline(startedAt),
-          )
+        ? await this.failures(runs, args.tool, deadline)
         : await this.userMessages(runs),
     );
     // A part is never kept for later pages: the next call reads on.
     return answer.threadsNotRead === undefined
-      ? recordsPage(this.keepAnswer(key, answer), listKey, cursor)
+      ? listingPage(this.keepAnswer(key, answer), listKey, 0)
       : { ...recordsPage(answer, listKey, 0), next: { cursor: 0 } };
   }
 
@@ -2789,6 +2816,26 @@ function answerVersion(answer: Answer): string {
     .update(JSON.stringify(answer))
     .digest('hex')
     .slice(0, 16);
+}
+
+/** Which listing an answer's records are: a cursor cut from another is refused. */
+function listingOf(answer: Answer, listKey: string): number {
+  const records = JSON.stringify(answer[listKey]);
+  return 1 + createHash('sha256').update(records).digest().readUIntBE(0, 3);
+}
+
+/** A page of a cross-run answer whose `next.cursor` continues only its listing. */
+function listingPage(answer: Answer, listKey: string, index: number): Answer {
+  const page = recordsPage(answer, listKey, index);
+  const next = page.next as { cursor: number } | null;
+  return next === null
+    ? page
+    : {
+        ...page,
+        next: {
+          cursor: listingOf(answer, listKey) * LISTING_STRIDE + next.cursor,
+        },
+      };
 }
 
 /**

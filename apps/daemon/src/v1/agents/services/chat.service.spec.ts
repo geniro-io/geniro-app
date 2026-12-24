@@ -9125,6 +9125,35 @@ describe('ChatService', () => {
       expect(listed?.workedMs).toBe(3_000);
     });
 
+    it('leaves working a chat whose next turn began while the last one was measured', async () => {
+      const { service, claude, wallTurns, runDao, statuses } = setup();
+      const record = wallTurns.record.bind(wallTurns);
+      let measured = (): void => {};
+      wallTurns.record = async (...args) => {
+        await new Promise<void>((resolve) => {
+          measured = resolve;
+        });
+        return record(...args);
+      };
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'one');
+      claude.emit(untimed);
+      claude.finish();
+      await drain();
+      wallTurns.record = record;
+
+      const next = service.sendMessage(run.id, 'two');
+      await drain();
+      measured();
+      await next;
+      await drain();
+
+      expect((await runDao.getById(run.id))?.status).toBe('running');
+      expect(
+        statuses.flatMap((event) => (event.status ? [event.status] : [])),
+      ).toEqual(['running', 'completed', 'running']);
+    });
+
     it('a catch-up that fails is logged and never fails the turn', async () => {
       const { service, claude, wallTurns, runDao } = setup();
       wallTurns.record = async () => {

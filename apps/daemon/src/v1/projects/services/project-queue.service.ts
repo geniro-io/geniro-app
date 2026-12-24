@@ -5,6 +5,7 @@ import { NotFoundException } from '@packages/common';
 import { environment } from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { type QueueRunFacts, RunDao } from '../../agents/dao/run.dao';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
@@ -73,8 +74,10 @@ export class ProjectQueueService {
 
   async readRaw(projectId: string): Promise<ProjectQueueRaw> {
     const em = this.em.fork();
+    const slice = eventLoopSlicer();
     const project = await this.require(projectId, em);
     const tasks = await this.taskDao.listForProject(projectId, em);
+    await slice();
 
     const {
       active,

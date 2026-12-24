@@ -32,7 +32,7 @@ A type used by one file may stay unexported in it; once a second file imports it
 ## The HTTP contract (`v1/*`)
 
 - Wire shapes are zod schemas in each module's types file; TS types are `z.infer` of them. Shared schemas carry `.meta({ id })` so they become named OpenAPI components. A response DTO's root schema must not: `setupSwagger` fails the boot on the dangling `$ref`.
-- Declare responses with `@ZodResponse({ status, type })` (nestjs-zod). No `@nestjs/swagger` CLI plugin (swc cannot run it).
+- Declare responses with `@ZodResponse({ status, type })` (nestjs-zod). `exportChat` alone streams its JSON through `@Res()`, each item parsed by the schema, and declares `@ApiOkResponse({ type: Dto.Output })`: serialised whole, a long thread held the event loop for seconds. No `@nestjs/swagger` CLI plugin (swc cannot run it).
 - Every controller has `@ApiTags`, `@ApiBearerAuth` and `@ApiOperation({ operationId })`; operationIds are globally unique (`setupSwagger` throws on duplicates). `McpController` is `@ApiExcludeController()`.
 - `TeamSchema` stays default-free so request and response collapse to one type; YAML defaults live in `TeamYamlSchema` (`parseTeamYaml` only).
 

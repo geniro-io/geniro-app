@@ -74,7 +74,7 @@ export class WallWorkService {
     runId: string,
     memberId: string,
     txEm?: EntityManager,
-    slice?: () => Promise<void>,
+    slice: () => Promise<void> = eventLoopSlicer(),
   ): Promise<void> {
     const rows = await this.clockRows(runId, txEm, slice, (window) =>
       this.itemDao.nodeWallClockRows(runId, memberId, txEm, window),
@@ -86,7 +86,7 @@ export class WallWorkService {
   async catchUpChat(
     runId: string,
     txEm?: EntityManager,
-    slice?: () => Promise<void>,
+    slice: () => Promise<void> = eventLoopSlicer(),
   ): Promise<void> {
     const rows = await this.clockRows(runId, txEm, slice, (window) =>
       this.itemDao.chatWallClockRows(runId, txEm, window),
@@ -94,22 +94,16 @@ export class WallWorkService {
     await this.wallTurns.record(runId, wallMeasuredTurns(rows, 'chat'), txEm);
   }
 
-  /**
-   * A run's clock rows: whole for a turn settling now, and for the sweep a
-   * window of seqs at a time with a turn of the event loop between.
-   */
+  /** A run's clock rows, a window of seqs at a time with the event loop turning between slices. */
   private async clockRows(
     runId: string,
     txEm: EntityManager | undefined,
-    slice: (() => Promise<void>) | undefined,
-    read: (window?: {
+    slice: () => Promise<void>,
+    read: (window: {
       after: number;
       through: number;
     }) => Promise<WallClockRow[]>,
   ): Promise<WallClockRow[]> {
-    if (slice === undefined) {
-      return read();
-    }
     const through = await this.itemDao.maxSeq(runId, txEm);
     const rows: WallClockRow[] = [];
     for (let after = -1; after < through; after += READ_WINDOW_SEQS) {

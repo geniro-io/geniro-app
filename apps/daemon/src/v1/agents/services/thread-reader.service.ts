@@ -75,8 +75,8 @@ import {
   type FailureRetry,
   inputKeysOf,
   RETRY_KEY_CHARS,
+  retryFinder,
   retryKeyChange,
-  retrySpanOf,
 } from '../utils/failure-retry';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
@@ -2358,15 +2358,15 @@ export class ThreadReaderService {
         });
       }
     }
-    const groups = await this.withRetries(
-      groupFailures(calls, FAILED_SPAN_TEXT_CHARS),
-      spansOf,
-    );
+    await yieldTurn();
+    const grouped = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
+    await yieldTurn();
+    const groups = await this.withRetries(grouped, spansOf);
     return { calls, groups, gone };
   }
 
   /**
-   * `groups` with each example's `retry` (`retrySpanOf`), its two inputs
+   * `groups` with each example's `retry` (`retryFinder`), its two inputs
    * read through `rowsAtSeqs`; a script's wrapper group carries none, its
    * tool's own group does, and a run whose reads the call's time ran out
    * before leaves its examples without one.
@@ -2420,14 +2420,19 @@ export class ThreadReaderService {
     seqs: readonly number[],
   ): Promise<Map<number, FailureRetry | null>> {
     const em = this.em.fork();
+    const slice = eventLoopSlicer();
     const endings = (
       await this.itemDao.turnEndingsAfter(runId, Math.min(...seqs), em)
     ).filter((ending) => ending.seq <= run.snapshotSeq);
+    await slice();
+    const retryOf = retryFinder(run.spans, endings);
+    // The first of several calls on one seq, which `(runId, seq)` allows.
+    const spanAt = new Map(
+      run.spans.toReversed().map((span) => [span.seq, span]),
+    );
     const pairs = seqs.flatMap((seq) => {
-      const failed = run.spans.find((span) => span.seq === seq);
-      return failed === undefined
-        ? []
-        : [{ failed, retry: retrySpanOf(failed, run.spans, endings) }];
+      const failed = spanAt.get(seq);
+      return failed === undefined ? [] : [{ failed, retry: retryOf(failed) }];
     });
     const inputs = new Map(
       (

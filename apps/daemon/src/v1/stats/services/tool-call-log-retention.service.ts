@@ -1,5 +1,3 @@
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-
 import {
   Injectable,
   Logger,
@@ -7,6 +5,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 
+import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
 import {
   JOURNAL_DELETE_WINDOW_MAX,
   UsageCounterDao,

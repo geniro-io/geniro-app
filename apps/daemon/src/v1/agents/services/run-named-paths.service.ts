@@ -1,5 +1,4 @@
 import { realpath } from 'node:fs/promises';
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
@@ -7,6 +6,7 @@ import { NotFoundException } from '@packages/common';
 
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
+import { yieldToEventLoop } from '../utils/event-loop-slices';
 import { isHostExecuteCall } from '../utils/host-execute';
 import { hostMcpServerNamesOf } from '../utils/host-question';
 import { asRecord } from '../utils/json-util';

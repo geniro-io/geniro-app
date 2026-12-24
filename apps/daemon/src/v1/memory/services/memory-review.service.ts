@@ -1,11 +1,12 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setImmediate, setTimeout } from 'node:timers/promises';
+import { setTimeout } from 'node:timers/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
+import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import {
   MemoryDao,
@@ -275,7 +276,7 @@ export class MemoryReviewService {
     const roots = new Map<string, Promise<boolean>>();
     for (const [n, row] of due.entries()) {
       if (n > 0 && n % REFERENCE_WINDOW === 0) {
-        await setImmediate();
+        await yieldToEventLoop();
       }
       const folder = folders.get(row.projectId);
       const gone: string[] = [];

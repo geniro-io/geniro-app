@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   type AgentFlagRunKind,
@@ -170,8 +170,22 @@ describe('withSystemSlots', () => {
 });
 
 describe('foldSystemDigest', () => {
-  it('leaves out a thread with no signal, and counts only threads that have one', () => {
-    const digest = fold({
+  it('lets a waiting request run while it folds a busy period', async () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+    let answered = false;
+    setImmediate(() => {
+      answered = true;
+    });
+
+    await fold({ candidates: [candidate('a'), candidate('b')] });
+    vi.restoreAllMocks();
+
+    expect(answered).toBe(true);
+  });
+
+  it('leaves out a thread with no signal, and counts only threads that have one', async () => {
+    const digest = await fold({
       candidates: [candidate('quiet'), candidate('busy')],
       flags: [flag('busy', 'work')],
     });
@@ -180,8 +194,8 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.threadsWithSignals).toBe(1);
   });
 
-  it('ranks the most troubled thread first', () => {
-    const digest = fold({
+  it('ranks the most troubled thread first', async () => {
+    const digest = await fold({
       candidates: [
         candidate('refused', { analysisRefusals: 1 }),
         candidate('failed', { outcome: 'failed' }),
@@ -197,9 +211,9 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it('orders ties by newest activity, then by run id', () => {
+  it('orders ties by newest activity, then by run id', async () => {
     const older = new Date('2026-11-04T10:00:00.000Z');
-    const digest = fold({
+    const digest = await fold({
       candidates: [
         candidate('a', { lastActivityAt: older }),
         candidate('c'),
@@ -215,12 +229,12 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it("pins as many of the user's threads as maxThreads asks for, and counts every thread of the period", () => {
+  it("pins as many of the user's threads as maxThreads asks for, and counts every thread of the period", async () => {
     const candidates = Array.from({ length: 5 }, (_, index) =>
       candidate(`r${index}`, { analysisRefusals: index + 1 }),
     );
 
-    const digest = fold({ candidates, maxThreads: 3 });
+    const digest = await fold({ candidates, maxThreads: 3 });
 
     expect(digest.threads.map((thread) => thread.runId)).toEqual([
       'r4',
@@ -231,14 +245,14 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.threadsWithSignals).toBe(5);
   });
 
-  it("pins an earlier system analysis among geniro's own threads, with its kind", () => {
+  it("pins an earlier system analysis among geniro's own threads, with its kind", async () => {
     const users = Array.from({ length: USER_THREADS }, (_, index) =>
       candidate(`user${String(index).padStart(2, '0')}`, {
         analysisRefusals: index + 20,
       }),
     );
 
-    const digest = fold({
+    const digest = await fold({
       candidates: [
         ...users,
         candidate('past-system', {
@@ -255,7 +269,7 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.systemThreads).toBe(1);
   });
 
-  it('keeps each group under its own cap: a system thread never takes a user slot, nor a user thread a system one', () => {
+  it('keeps each group under its own cap: a system thread never takes a user slot, nor a user thread a system one', async () => {
     const users = Array.from({ length: USER_THREADS + 1 }, (_, index) =>
       candidate(`user${String(index).padStart(2, '0')}`, {
         analysisRefusals: index + 1,
@@ -270,7 +284,7 @@ describe('foldSystemDigest', () => {
         }),
     );
 
-    const digest = fold({ candidates: [...users, ...lessons] });
+    const digest = await fold({ candidates: [...users, ...lessons] });
 
     const pinned = digest.threads.map((thread) => thread.runId);
     expect(pinned.filter((runId) => runId.startsWith('user'))).toHaveLength(
@@ -286,7 +300,7 @@ describe('foldSystemDigest', () => {
     );
   });
 
-  it('marks a flag of a system thread beyond the cap as not readable', () => {
+  it('marks a flag of a system thread beyond the cap as not readable', async () => {
     const lessons = Array.from(
       { length: SYSTEM_DIGEST_SYSTEM_THREADS + 1 },
       (_, index) =>
@@ -296,7 +310,7 @@ describe('foldSystemDigest', () => {
         }),
     );
 
-    const digest = fold({
+    const digest = await fold({
       candidates: lessons,
       flags: [
         flag('lesson10', 'work', 'F-top'),
@@ -314,8 +328,8 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.flags).toBe(2);
   });
 
-  it('lists a flag of a run it does not read, marked as not readable', () => {
-    const digest = fold({
+  it('lists a flag of a run it does not read, marked as not readable', async () => {
+    const digest = await fold({
       candidates: [candidate('busy'), candidate('quiet')],
       flags: [
         flag('busy', 'work', 'F-busy'),
@@ -331,7 +345,7 @@ describe('foldSystemDigest', () => {
     expect(digest.excludedFlags).toBeUndefined();
   });
 
-  it('carries the source a flag claims for its instructions, for a live thread and a deleted one, and nothing for a flag recorded before it', () => {
+  it('carries the source a flag claims for its instructions, for a live thread and a deleted one, and nothing for a flag recorded before it', async () => {
     const team = {
       ...flag('busy', 'disagreement', 'F-team'),
       category: 'user_instructions' as const,
@@ -342,7 +356,7 @@ describe('foldSystemDigest', () => {
       category: 'user_instructions' as const,
       sourceClaim: { source: 'project' as const, ref: 'Geniro' },
     };
-    const digest = fold({
+    const digest = await fold({
       candidates: [candidate('busy')],
       flags: [team, flag('busy', 'work', 'F-old'), gone],
       goneRunIds: new Set(['deleted']),
@@ -359,12 +373,12 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it('keeps the newest gone flags, at most the limit', () => {
+  it('keeps the newest gone flags, at most the limit', async () => {
     const flags = Array.from({ length: SYSTEM_DIGEST_GONE_FLAGS + 1 }, (_, i) =>
       flag('gone', 'work', `F-g${i}`),
     );
 
-    const digest = fold({ flags, goneRunIds: new Set(['gone']) });
+    const digest = await fold({ flags, goneRunIds: new Set(['gone']) });
 
     expect(digest.goneFlags).toHaveLength(SYSTEM_DIGEST_GONE_FLAGS);
     expect(digest.goneFlags[0]?.handle).toBe('F-g1');
@@ -375,14 +389,14 @@ describe('foldSystemDigest', () => {
     expect(digest.excludedFlagsReason).toContain('deleted threads');
   });
 
-  it('groups failed tool calls by tool and server, most frequent first, at most the per-thread limit', () => {
+  it('groups failed tool calls by tool and server, most frequent first, at most the per-thread limit', async () => {
     const calls = [
       ...Array.from({ length: 3 }, () => failed('read', null)),
       ...Array.from({ length: 2 }, () => failed('bash', 'git')),
       ...['t4', 't3', 't2', 't1', 't0', 't5'].map((tool) => failed(tool, null)),
     ];
 
-    const digest = fold({
+    const digest = await fold({
       candidates: [candidate('busy', { failedTools: calls })],
     });
     const [thread] = digest.threads;
@@ -401,8 +415,8 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('counts the failed tool calls of every thread, ranked or not, split by where the tool came from', () => {
-    const digest = fold({
+  it('counts the failed tool calls of every thread, ranked or not, split by where the tool came from', async () => {
+    const digest = await fold({
       candidates: [
         candidate('a', {
           failedTools: [failed('x', null, 1), failed('x', null, 2)],
@@ -425,7 +439,7 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it("signs each thread's geniro tool failures with digits and ids masked, most frequent first, at most the per-thread limit", () => {
+  it("signs each thread's geniro tool failures with digits and ids masked, most frequent first, at most the per-thread limit", async () => {
     const calls = [
       failed(
         'stop_monitor',
@@ -457,7 +471,7 @@ describe('foldSystemDigest', () => {
       failed('Bash', null, 90, 'Exit code 2'),
     ];
 
-    const digest = fold({
+    const digest = await fold({
       candidates: [candidate('busy', { failedTools: calls })],
     });
     const errors = digest.threads[0]?.geniroToolErrors ?? [];
@@ -480,12 +494,12 @@ describe('foldSystemDigest', () => {
     expect(errors.map((error) => error.tool)).not.toContain('Bash');
   });
 
-  it("signs the period's geniro tool failures over every thread, counting every call past the cap", () => {
+  it("signs the period's geniro tool failures over every thread, counting every call past the cap", async () => {
     const tools = Array.from(
       { length: SYSTEM_DIGEST_TOOL_ERRORS + 2 },
       (_, index) => `tool_${String(index).padStart(2, '0')}`,
     );
-    const digest = fold({
+    const digest = await fold({
       candidates: [
         candidate('quiet', {
           failedTools: [
@@ -527,7 +541,7 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('names an example from a thread the digest reads first, and marks one only an unread thread has', () => {
+  it('names an example from a thread the digest reads first, and marks one only an unread thread has', async () => {
     const ranked = Array.from({ length: USER_THREADS }, (_, index) =>
       candidate(`read-${String(index).padStart(2, '0')}`, {
         analysisRefusals: 1,
@@ -542,7 +556,7 @@ describe('foldSystemDigest', () => {
       ],
     });
 
-    const digest = fold({ candidates: [unread, ...ranked] });
+    const digest = await fold({ candidates: [unread, ...ranked] });
     const byTool = new Map(
       (digest.geniroToolErrors ?? []).map((error) => [error.tool, error]),
     );
@@ -562,8 +576,8 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('signs a geniro tool failure whose error text could not be read apart from the others', () => {
-    const digest = fold({
+  it('signs a geniro tool failure whose error text could not be read apart from the others', async () => {
+    const digest = await fold({
       candidates: [
         candidate('busy', {
           failedTools: [failed('goals', 'geniro', 3, null)],
@@ -578,8 +592,8 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('carries each read thread its identity, snapshot and score', () => {
-    const digest = fold({
+  it('carries each read thread its identity, snapshot and score', async () => {
+    const digest = await fold({
       candidates: [candidate('busy', { teamSlug: 'team', archived: true })],
       flags: [flag('busy', 'work')],
     });
@@ -643,8 +657,8 @@ function executeFailure(
 }
 
 describe('foldSystemDigest incidents', () => {
-  it('counts a refusal a script passed on once as an incident, though its two rows are both failed calls', () => {
-    const digest = fold({
+  it('counts a refusal a script passed on once as an incident, though its two rows are both failed calls', async () => {
+    const digest = await fold({
       candidates: [
         candidate('c0cdd2ef', {
           failedTools: [
@@ -679,8 +693,8 @@ describe('foldSystemDigest incidents', () => {
     });
   });
 
-  it("signs an execute failure by what the script's error says, so one cause is one group and every call is still counted", () => {
-    const digest = fold({
+  it("signs an execute failure by what the script's error says, so one cause is one group and every call is still counted", async () => {
+    const digest = await fold({
       candidates: [
         candidate('busy', {
           failedTools: [
@@ -726,8 +740,8 @@ describe('foldSystemDigest incidents', () => {
     );
   });
 
-  it("does not merge two independent child refusals with the script's own runtime error", () => {
-    const digest = fold({
+  it("does not merge two independent child refusals with the script's own runtime error", async () => {
+    const digest = await fold({
       candidates: [
         candidate('busy', {
           failedTools: [
@@ -769,7 +783,7 @@ describe('foldSystemDigest incidents', () => {
     ]);
   });
 
-  it('names an incident example from a thread the digest reads, and marks one only an unread thread has', () => {
+  it('names an incident example from a thread the digest reads, and marks one only an unread thread has', async () => {
     const ranked = Array.from({ length: USER_THREADS }, (_, index) =>
       candidate(`read-${String(index).padStart(2, '0')}`, {
         analysisRefusals: 1,
@@ -784,7 +798,7 @@ describe('foldSystemDigest incidents', () => {
       ],
     });
 
-    const digest = fold({ candidates: [unread, ...ranked] });
+    const digest = await fold({ candidates: [unread, ...ranked] });
     const rows = digest.geniroIncidents?.rows ?? [];
 
     expect(rows.find((row) => row.rootTool === 'goals')).toMatchObject({
@@ -802,12 +816,12 @@ describe('foldSystemDigest incidents', () => {
     });
   });
 
-  it('lists the first SYSTEM_DIGEST_TOOL_ERRORS incident groups and counts every one', () => {
+  it('lists the first SYSTEM_DIGEST_TOOL_ERRORS incident groups and counts every one', async () => {
     const tools = Array.from(
       { length: SYSTEM_DIGEST_TOOL_ERRORS + 2 },
       (_, index) => `tool_${String(index).padStart(2, '0')}`,
     );
-    const digest = fold({
+    const digest = await fold({
       candidates: [
         candidate('busy', {
           failedTools: tools.map((tool, index) =>
@@ -824,8 +838,8 @@ describe('foldSystemDigest incidents', () => {
     );
   });
 
-  it('reports no incident when no geniro call failed', () => {
-    const digest = fold({
+  it('reports no incident when no geniro call failed', async () => {
+    const digest = await fold({
       candidates: [candidate('busy', { failedTools: [failed('Bash', null)] })],
       flags: [flag('busy', 'work')],
     });
@@ -838,8 +852,8 @@ describe('foldSystemDigest incidents', () => {
     });
   });
 
-  it('keeps the incidents through the schema a frozen digest is read with, and reads a digest frozen without them', () => {
-    const digest = fold({
+  it('keeps the incidents through the schema a frozen digest is read with, and reads a digest frozen without them', async () => {
+    const digest = await fold({
       candidates: [
         candidate('busy', {
           failedTools: [

@@ -915,6 +915,8 @@ export const CLAUDE_CONFIG_LOCK_RETRIES = 10;
  */
 export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
 
+export const CLAUDE_LOCAL_SETTINGS_FILE = '.claude/settings.local.json';
+
 /**
  * The user's own settings files, resolved against a run's cwd. Read ONLY — a
  * name found in one is a server geniro cannot re-enable, because the CLI
@@ -922,7 +924,7 @@ export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
  */
 export const CLAUDE_PROJECT_SETTINGS_FILES = [
   '.claude/settings.json',
-  '.claude/settings.local.json',
+  CLAUDE_LOCAL_SETTINGS_FILE,
 ] as const;
 
 /** The same, in the user's home directory. */

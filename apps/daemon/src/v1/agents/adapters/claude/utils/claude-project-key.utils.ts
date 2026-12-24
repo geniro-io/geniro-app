@@ -1,4 +1,8 @@
-import { repositoryRootOf } from '../../../utils/repository-root';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { realFolderOf, repositoryRootOf } from '../../../utils/repository-root';
+import { CLAUDE_LOCAL_SETTINGS_FILE } from '../claude.const';
 
 /**
  * The key claude files a folder under in its home config's `projects` map.
@@ -42,4 +46,25 @@ import { repositoryRootOf } from '../../../utils/repository-root';
  */
 export function claudeProjectKey(cwd: string): Promise<string> {
   return repositoryRootOf(cwd);
+}
+
+/**
+ * The `settings.local.json` claude reads beside `cwd`'s own: the one at the
+ * root of the repository's MAIN checkout. Null when that root is `cwd` itself,
+ * and when it is a bare repository or the home folder, where claude reads none
+ * (measured on 2.1.354).
+ */
+export async function mainLocalSettingsPath(
+  cwd: string,
+  home: string,
+): Promise<string | null> {
+  const root = await claudeProjectKey(cwd);
+  if (
+    root === (await realFolderOf(cwd)) ||
+    root === (await realFolderOf(home))
+  ) {
+    return null;
+  }
+  const checkout = await stat(join(root, '.git')).catch(() => null);
+  return checkout === null ? null : join(root, CLAUDE_LOCAL_SETTINGS_FILE);
 }

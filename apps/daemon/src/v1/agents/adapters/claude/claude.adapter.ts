@@ -128,6 +128,7 @@ import {
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
   CLAUDE_KEYCHAIN_SERVICE,
+  CLAUDE_LOCAL_SETTINGS_FILE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MANAGED_SETTINGS_FILE,
   CLAUDE_MCP_ADD_ARGS,
@@ -286,7 +287,10 @@ import {
   withPluginRoot,
 } from './utils/claude-plugin-mcp.utils';
 import { readClaudeSessionPullRequests } from './utils/claude-pr-links.utils';
-import { claudeProjectKey } from './utils/claude-project-key.utils';
+import {
+  claudeProjectKey,
+  mainLocalSettingsPath,
+} from './utils/claude-project-key.utils';
 import {
   claudeCardQuestions,
   withResponse,
@@ -1842,6 +1846,7 @@ export class ClaudeAdapter extends AgentAdapter {
     place: ScriptPolicyPlace,
   ): Promise<ClaudeSettingsFile[]> {
     const home = this.claudeOptions.homeDir ?? homedir();
+    const mainLocal = await mainLocalSettingsPath(place.cwd, home);
     const candidates: Omit<ClaudeSettingsFile, 'settings'>[] = [
       { path: CLAUDE_MANAGED_SETTINGS_FILE, folder: home, managed: true },
       {
@@ -1856,7 +1861,20 @@ export class ClaudeAdapter extends AgentAdapter {
         path: join(place.cwd, relative),
         folder: place.cwd,
         managed: false,
+        ...(relative === CLAUDE_LOCAL_SETTINGS_FILE
+          ? { local: 'own' as const }
+          : {}),
       })),
+      ...(mainLocal === null
+        ? []
+        : [
+            {
+              path: mainLocal,
+              folder: place.cwd,
+              managed: false,
+              local: 'main' as const,
+            },
+          ]),
     ];
     const read = await Promise.all(
       candidates.map(async (candidate) => ({

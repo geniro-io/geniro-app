@@ -469,13 +469,16 @@ export function useMessageQueue({
     [],
   );
 
+  /** Runs whose turn end was heard while a message of theirs was being sent. */
+  const endedMidSendRef = useRef<Set<string>>(new Set());
+
   /**
-   * After a repeat the daemon took. One it had already run started no turn, so
-   * no turn end is coming to send the next message: with the run settled it goes
-   * out now. Asked once this drain is over, so a turn end heard meanwhile sends
-   * it instead, and never twice.
+   * After a send whose turn end may be behind it: a repeat of a message the
+   * daemon had already run, or an end heard before the send was answered. No
+   * other end is coming to send the next message, so with the run settled on the
+   * daemon it goes out now. An end heard meanwhile sends it instead, never both.
    */
-  const goOnAfterRepeat = useLatestCallback(
+  const goOnIfSettled = useLatestCallback(
     async (runId: string): Promise<void> => {
       const next = queuesRef.current[runId]?.[0]?.id;
       if (next === undefined) {
@@ -502,11 +505,12 @@ export function useMessageQueue({
       retireRefusals(
         (queuesRef.current[runId] ?? []).map((queued) => queued.id),
       );
-      if (drainingRef.current.has(runId)) {
-        return;
-      }
       const next = (queuesRef.current[runId] ?? [])[0];
       if (next === undefined) {
+        return;
+      }
+      if (drainingRef.current.has(runId) || flightRef.current.has(next.id)) {
+        endedMidSendRef.current.add(runId);
         return;
       }
       // The pause, gated HERE rather than at every place a drain is fired from —
@@ -517,9 +521,11 @@ export function useMessageQueue({
         return;
       }
       drainingRef.current.add(runId);
+      endedMidSendRef.current.delete(runId);
       owedAfterStopRef.current.delete(runId);
       awaitingSignInRef.current.delete(runId);
       let signInReason: string | null = null;
+      let sent = false;
       let repeated = false;
       // The head STAYS in the queue until the send resolves, so it stays visible
       // and removable while in flight. Handed over on success only.
@@ -560,6 +566,7 @@ export function useMessageQueue({
                 ),
               );
               repeated = current.answerLost === true || resends > 0;
+              sent = true;
               taken = true;
             } finally {
               markPosting(current.id, false);
@@ -622,7 +629,9 @@ export function useMessageQueue({
               },
             );
             drainSleepsRef.current.delete(runId);
-            if (takenOver !== null && (await takenOver) !== 'held') {
+            const taken = takenOver === null ? 'held' : await takenOver;
+            if (taken !== 'held') {
+              sent = taken === 'sent';
               return;
             }
             // Not abandoned when the user switches away mid-retry: queueing IS
@@ -644,8 +653,9 @@ export function useMessageQueue({
         if (signInReason !== null) {
           setSteerOutcome(next.id, { state: 'held', reason: signInReason });
         }
-        if (repeated) {
-          void goOnAfterRepeat(runId);
+        const ended = endedMidSendRef.current.delete(runId);
+        if (sent && (repeated || ended)) {
+          void goOnIfSettled(runId);
         }
       }
     },
@@ -657,7 +667,7 @@ export function useMessageQueue({
       markPosting,
       handOver,
       markAnswerLost,
-      goOnAfterRepeat,
+      goOnIfSettled,
     ],
   );
 
@@ -808,11 +818,11 @@ export function useMessageQueue({
       const wasWorking = handlersRef.current.isWorking();
       const stopsAtPress = stopsRef.current.get(runId) ?? 0;
       let end: SteerEnd = 'failed';
+      let repeated = false;
       try {
         markPosting(id, true);
         flightRef.current.set(id, message);
         let taken = false;
-        let repeated = false;
         try {
           const resends = await sendSurvivingLostAnswers((again) =>
             handlersRef.current.send(
@@ -836,9 +846,6 @@ export function useMessageQueue({
         void handOver(runId, message);
         clearSteerOutcome(id);
         end = 'sent';
-        if (repeated) {
-          void goOnAfterRepeat(runId);
-        }
       } catch (err) {
         if (daemonAnswerLost(err)) {
           markAnswerLost(runId, id);
@@ -884,6 +891,12 @@ export function useMessageQueue({
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
       } finally {
         handover.end?.(end);
+        const ended =
+          !drainingRef.current.has(runId) &&
+          endedMidSendRef.current.delete(runId);
+        if (repeated || (ended && end !== 'failed')) {
+          void goOnIfSettled(runId);
+        }
       }
     },
     [
@@ -894,7 +907,7 @@ export function useMessageQueue({
       moveToFront,
       drain,
       markAnswerLost,
-      goOnAfterRepeat,
+      goOnIfSettled,
     ],
   );
 

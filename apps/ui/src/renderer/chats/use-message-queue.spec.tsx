@@ -300,6 +300,67 @@ describe('useMessageQueue drain', () => {
     ]);
   });
 
+  describe('when the turn a message started ends before its send is answered', () => {
+    async function endWhileSending(
+      press: 'drain' | 'steer',
+      status: 'completed' | 'cancelled' | 'running',
+    ) {
+      const queue = mount();
+      let answer = (): void => {};
+      const send = vi.fn(
+        (..._args: Parameters<MessageQueueHandlers['send']>) =>
+          send.mock.calls.length === 1
+            ? new Promise<void>((resolve) => {
+                answer = resolve;
+              })
+            : Promise.resolve(),
+      );
+      queue.current.handlersRef.current = {
+        ...handlersSending(send),
+        statusOnDaemon: () => Promise.resolve(status),
+      };
+      let first = '';
+      act(() => {
+        first = queue.current.enqueue('run-1', { text: 'one', images: [] });
+        queue.current.enqueue('run-1', { text: 'two', images: [] });
+        queue.current.enqueue('run-1', { text: 'three', images: [] });
+      });
+      await act(async () => {
+        const sending =
+          press === 'drain'
+            ? queue.current.drain('run-1')
+            : queue.current.steer(first);
+        const ended = queue.current.drain('run-1');
+        answer();
+        await Promise.all([sending, ended]);
+      });
+      return {
+        sent: send.mock.calls.map((call) => call[1]),
+        left: queue.current.queues['run-1']?.map(({ text }) => text),
+      };
+    }
+
+    it.each(['drain', 'steer'] as const)(
+      'sends the next one, and only that one, after a %s',
+      async (press) => {
+        expect(await endWhileSending(press, 'completed')).toEqual({
+          sent: ['one', 'two'],
+          left: ['three'],
+        });
+      },
+    );
+
+    it.each(['running', 'cancelled'] as const)(
+      'sends nothing more when the daemon says %s',
+      async (status) => {
+        expect(await endWhileSending('drain', status)).toEqual({
+          sent: ['one'],
+          left: ['two', 'three'],
+        });
+      },
+    );
+  });
+
   describe('after a repeat of a message the daemon had already run', () => {
     /** `one` failed unanswered in an earlier drain; the next drain repeats it. */
     async function repeatOne(

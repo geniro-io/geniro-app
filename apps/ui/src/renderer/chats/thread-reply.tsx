@@ -477,7 +477,7 @@ export function ThreadReplyComposer({
               variant="link"
               size="sm"
               data-slot={`${slot}-reply-retry`}
-              className="ml-1 h-4 p-0 text-xs"
+              className="ml-1 h-4 p-0 text-xs max-sm:ml-0 max-sm:flex max-sm:h-[44px] max-sm:min-w-[44px] max-sm:justify-start"
               onClick={() => void submit()}>
               Retry
             </Button>

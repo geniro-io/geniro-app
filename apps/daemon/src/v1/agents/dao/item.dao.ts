@@ -2,6 +2,7 @@ import {
   EntityManager,
   type FilterQuery,
   type FindOptions,
+  raw,
 } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
@@ -1760,16 +1761,13 @@ export class ItemDao extends BaseDao<Item> {
    * that widened with each extra word would be the opposite of what typing more
    * is for.
    *
-   * The `$like` cannot use an index (its leading wildcard defeats any B-tree),
+   * The `LIKE` cannot use an index (its leading wildcard defeats any B-tree),
    * so what carries the cost is the `runId` equality on the leading column of
    * the `(run_id, seq)` index: the scan is one conversation's rows, ordered,
    * with the match as a residual filter — the same bargain
    * {@link pullRequestCandidates} makes.
    *
-   * `%` and `_` inside a term stay live wildcards. That over-matches (a search
-   * for `100%` also finds `100` followed by anything) and never under-matches,
-   * which is the safe direction for a search box; the query is parameterized,
-   * so nothing here is an injection surface.
+   * `%`, `_` and `\` in a term are read as typed, never as wildcards.
    */
   async searchByText(
     runId: string,
@@ -1781,7 +1779,10 @@ export class ItemDao extends BaseDao<Item> {
       {
         runId,
         $and: terms.map((term) => ({
-          searchText: { $like: `%${term}%` },
+          [raw(
+            (alias) => `${alias}.search_text like ? escape '\\'`,
+            [`%${term.replace(/[\\%_]/g, '\\$&')}%`],
+          )]: [],
         })),
       },
       {

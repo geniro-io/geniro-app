@@ -358,6 +358,8 @@ import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
   notSentDeliveryIds,
+  type ResendState,
+  resentDeliveryIds,
   restoreIntoEmpty,
   stagedFrom,
   unsentMessageContent,
@@ -487,6 +489,7 @@ import {
   createSendAttempts,
   holdsCopyOfSent,
   isCopyOfSent,
+  isSentAs,
   newestSeqOf,
   type SentDraft,
   startChatFrom,
@@ -681,7 +684,11 @@ import {
 } from './use-file-attach';
 import { type GitNotice, useGitInfo } from './use-git-info';
 import type { TaskReader } from './use-live-task';
-import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
+import {
+  type QueueSendTerms,
+  type SendAnswer,
+  useMessageQueue,
+} from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
 import {
   type LandingHold,
@@ -1928,9 +1935,24 @@ export function Chats({
    * Never over what was written since: text comes back only into an empty box,
    * images only onto an empty stage.
    */
+  /** Per run: the words a drop put back into its composer, and the messages they were. */
+  const restoredUnsentRef = useRef(
+    new Map<string, { text: string; deliveryIds: string[] }>(),
+  );
   const restoreUnsent = useLatestCallback(
-    (runId: string, text: string, staged: StagedAttachment[]): void => {
+    (
+      runId: string,
+      text: string,
+      staged: StagedAttachment[],
+      deliveryIds: string[],
+    ): void => {
       const restored = { text, staged };
+      if (text.trim() !== '') {
+        restoredUnsentRef.current.set(runId, {
+          text: text.trim(),
+          deliveryIds,
+        });
+      }
       if (composerOwnerRef.current === runId) {
         setInput(
           (current) =>
@@ -5896,8 +5918,9 @@ export function Chats({
       clientMessageId = randomId(),
       queueTerms?: QueueSendTerms,
       pressTrace?: PressTrace,
+      resends?: string[],
       sentBefore = false,
-    ): Promise<void> => {
+    ): Promise<SendAnswer> => {
       await runPageGuard(runId);
       const reply = replyTo(runId, clientMessageId);
       // A drain is retried while the thread is busy, so it hides nothing until taken.
@@ -5931,6 +5954,17 @@ export function Chats({
           ),
         );
       }
+      const takeBackRunning = (): void => {
+        if (mirrored && before !== null) {
+          setRuns((prev) =>
+            prev.map((run) =>
+              run.id === runId && run.status === 'running'
+                ? { ...run, status: before }
+                : run,
+            ),
+          );
+        }
+      };
       const sentAfter = sentAfterRef.current;
       if (runId === activeRunIdRef.current && !sentAfter.has(clientMessageId)) {
         if (sentAfter.size >= SENT_AFTER_KEPT) {
@@ -5945,6 +5979,7 @@ export function Chats({
           ...(images?.length ? { images } : {}),
           ...queueTerms,
           ...(pressTrace === undefined ? {} : { pressTrace }),
+          ...(resends?.length ? { resends } : {}),
         };
         const run = runRowOf(runId);
         // A team run's message goes to the agents its trigger feeds,
@@ -5956,6 +5991,19 @@ export function Chats({
         reply.hide();
         sendTracer.delivered(clientMessageId, userItem.id);
         addItem(userItem, true);
+        if (
+          !resends?.length ||
+          isSentAs(userItem, clientMessageId) ||
+          runsOnDaemon(runId)
+        ) {
+          return undefined;
+        }
+        takeBackRunning();
+        if (runId === activeRunIdRef.current) {
+          turnEndReportedRef.current = true;
+          setStreaming(false);
+        }
+        return 'no-turn';
       } catch (err) {
         if (
           transcriptHolds(
@@ -5967,15 +6015,7 @@ export function Chats({
         } else {
           reply.restore();
         }
-        if (mirrored && before !== null) {
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === runId && run.status === 'running'
-                ? { ...run, status: before }
-                : run,
-            ),
-          );
-        }
+        takeBackRunning();
         throw err;
       }
     },
@@ -6209,6 +6249,7 @@ export function Chats({
         clientMessageId,
         terms,
         pressTrace,
+        resends,
         repeated,
       ) =>
         startTurn(
@@ -6219,6 +6260,7 @@ export function Chats({
           clientMessageId,
           terms,
           pressTrace,
+          resends,
           repeated,
         ),
       statusOnDaemon: (runId) =>
@@ -6275,6 +6317,7 @@ export function Chats({
         text: string;
         images: SendMessageDtoImagesInner[];
         clientMessageId: string;
+        resends?: string[];
       },
       { now = false, pressedAt }: { now?: boolean; pressedAt?: string } = {},
     ): Promise<boolean> => {
@@ -6325,6 +6368,7 @@ export function Chats({
           message.clientMessageId,
           undefined,
           pressTrace,
+          message.resends,
         );
         await whenShown(runId);
         return true;
@@ -6505,13 +6549,30 @@ export function Chats({
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
       const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
+      // What a drop put back here and is sent from here is that message sent
+      // again, so its own Resend must not send it a second time.
+      const restored = restoredUnsentRef.current.get(runId);
+      const resends = [
+        ...new Set([
+          ...(restored !== undefined && restored.text === typed.trim()
+            ? restored.deliveryIds
+            : []),
+          ...attachments.attachments.flatMap((staged) => staged.resends ?? []),
+        ]),
+      ];
       try {
         const taken = await deliverFollowUp(
           runId,
-          { text, images, clientMessageId: attempt.id },
+          {
+            text,
+            images,
+            clientMessageId: attempt.id,
+            ...(resends.length === 0 ? {} : { resends }),
+          },
           { now, pressedAt: attempt.pressedAt },
         );
         if (taken) {
+          restoredUnsentRef.current.delete(runId);
           confirmSend(runId, attempt.id);
         }
       } finally {
@@ -6588,6 +6649,7 @@ export function Chats({
         text: string;
         images: SendMessageDtoImagesInner[];
         clientMessageId: string;
+        resends?: string[];
       },
     ): void => {
       enqueueMessage(runId, message);
@@ -7494,6 +7556,7 @@ export function Chats({
       text: string,
       images: SendMessageDtoImagesInner[],
       clientMessageId: string,
+      resends?: string,
     ): Promise<void> => {
       const userItem = await teamApi.sendTeamCallMessage({
         runId: target.runId,
@@ -7503,6 +7566,7 @@ export function Chats({
           text,
           clientMessageId,
           ...(images.length > 0 ? { images } : {}),
+          ...(resends === undefined ? {} : { resends: [resends] }),
         },
       });
       addItem(userItem, true);
@@ -7569,8 +7633,9 @@ export function Chats({
               'This message was for a call that is no longer on screen — send it from that call.',
             );
           }
+          const deliveryId = userDeliveryId(item) ?? undefined;
           if (call !== 'run') {
-            callQueues.enqueue(call, text, images);
+            callQueues.enqueue(call, text, images, deliveryId);
             void callQueues.drain(call);
             return;
           }
@@ -7578,6 +7643,7 @@ export function Chats({
             text,
             images,
             clientMessageId: randomId(),
+            ...(deliveryId === undefined ? {} : { resends: [deliveryId] }),
           });
         })
         .catch((err: unknown) => {
@@ -7588,9 +7654,19 @@ export function Chats({
     },
     [unsentContent, callQueues, sendThroughQueue],
   );
+  const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
   const notSent = useMemo(
-    () => ({ unsent: notSentIds, resend: resendNotSent }),
-    [notSentIds, resendNotSent],
+    () => ({
+      unsent: notSentIds,
+      resend: resendNotSent,
+      again: new Map<string, ResendState>([
+        ...(queuedHere ?? []).flatMap(({ resends = [] }) =>
+          resends.map((id) => [id, 'queued'] as const),
+        ),
+        ...resentDeliveryIds(transcriptRows).map((id) => [id, 'sent'] as const),
+      ]),
+    }),
+    [notSentIds, resendNotSent, queuedHere, transcriptRows],
   );
   // A drop that happens NOW also puts the words back in the composer — only
   // into an empty one, which `restoreUnsent` already guarantees. A message to a
@@ -7640,9 +7716,12 @@ export function Chats({
           restoreUnsent(
             runId,
             contents.map((content) => content.text).join('\n\n'),
-            contents.flatMap((content) =>
-              content.images.map((image) => stagedFrom(image, runId)),
+            contents.flatMap((content, index) =>
+              content.images.map((image) =>
+                stagedFrom(image, runId, userDeliveryId(dropped[index]!)),
+              ),
             ),
+            dropped.flatMap((row) => userDeliveryId(row) ?? []),
           );
         })
         .catch((err: unknown) => {

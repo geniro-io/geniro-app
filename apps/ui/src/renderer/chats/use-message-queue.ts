@@ -47,8 +47,15 @@ export const QUEUED_BUSY_RECHECK_FOR_MS = 120_000;
  */
 export const LOST_ANSWER_RESENDS = 2;
 
+/**
+ * How the surface's send ended. `no-turn`: the daemon had already taken this
+ * message from another client and nothing runs, so no turn end will fire the
+ * drain for what is still queued.
+ */
+export type SendAnswer = 'no-turn' | void;
+
 /** How a Send now that took the head over from a sleeping drain ended. */
-type SteerEnd = 'sent' | 'held' | 'failed';
+type SteerEnd = 'sent' | 'no-turn' | 'held' | 'failed';
 
 /** A drain asleep between RUN_BUSY rechecks of the head it holds. */
 interface DrainSleep {
@@ -71,17 +78,13 @@ function busyRetryDelay(
   );
 }
 
-/**
- * Send, and send again under the same id while the daemon's answer is lost.
- * Answers how many times it went out again.
- */
-export async function sendSurvivingLostAnswers(
-  send: (resends: number) => Promise<unknown>,
-): Promise<number> {
+/** Send, and send again under the same id while the daemon's answer is lost. */
+export async function sendSurvivingLostAnswers<T>(
+  send: (resends: number) => Promise<T>,
+): Promise<T> {
   for (let resends = 0; ; resends += 1) {
     try {
-      await send(resends);
-      return resends;
+      return await send(resends);
     } catch (err) {
       if (!daemonAnswerLost(err) || resends >= LOST_ANSWER_RESENDS) {
         throw err;
@@ -109,9 +112,10 @@ export interface MessageQueueHandlers {
     clientMessageId: string,
     terms: QueueSendTerms,
     pressTrace: SendMessageDtoPressTrace | undefined,
+    resends: string[] | undefined,
     /** Its answer was lost before, so the daemon may have run it already. */
     repeated: boolean,
-  ) => Promise<unknown>;
+  ) => Promise<SendAnswer>;
   /** The run's status as the daemon says it now, null when it cannot. */
   statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
   /** Answers once the thread shows a message the daemon took. */
@@ -353,6 +357,12 @@ export function useMessageQueue({
   // Minted HERE so no caller can enqueue a message without an id.
   const enqueue = useLatestCallback(
     (runId: string, message: Omit<QueuedMessage, 'id'>): string => {
+      const waiting = (queuesRef.current[runId] ?? []).find((queued) =>
+        queued.resends?.some((id) => message.resends?.includes(id)),
+      );
+      if (waiting !== undefined) {
+        return waiting.id;
+      }
       const entry = { ...message, id: randomId() };
       // The REF is written here too, not left to the effect that mirrors the
       // state — a caller may kick the drain in the same tick, and the drain reads
@@ -530,6 +540,7 @@ export function useMessageQueue({
       // The head STAYS in the queue until the send resolves, so it stays visible
       // and removable while in flight. Handed over on success only.
       let busySince: number | null = null;
+      let drainsOn = false;
       try {
         for (let attempt = 0; ; attempt += 1) {
           if (!mountedRef.current || pausedRef.current.has(runId)) {
@@ -554,20 +565,23 @@ export function useMessageQueue({
             flightRef.current.set(current.id, current);
             let taken = false;
             try {
-              const resends = await sendSurvivingLostAnswers((again) =>
-                handlersRef.current.send(
+              repeated = current.answerLost === true;
+              const answer = await sendSurvivingLostAnswers((again) => {
+                repeated ||= again > 0;
+                return handlersRef.current.send(
                   runId,
                   current.text,
                   current.images,
                   current.clientMessageId ?? current.id,
                   { waitForAnswer: true },
                   current.pressTrace,
-                  current.answerLost === true || again > 0,
-                ),
-              );
-              repeated = current.answerLost === true || resends > 0;
+                  current.resends,
+                  repeated,
+                );
+              });
               sent = true;
               taken = true;
+              drainsOn = answer === 'no-turn';
             } finally {
               markPosting(current.id, false);
               if (!taken) {
@@ -629,9 +643,10 @@ export function useMessageQueue({
               },
             );
             drainSleepsRef.current.delete(runId);
-            const taken = takenOver === null ? 'held' : await takenOver;
-            if (taken !== 'held') {
-              sent = taken === 'sent';
+            const end = await takenOver;
+            if (end !== null && end !== 'held') {
+              sent = end === 'sent';
+              drainsOn = end === 'no-turn';
               return;
             }
             // Not abandoned when the user switches away mid-retry: queueing IS
@@ -654,7 +669,9 @@ export function useMessageQueue({
           setSteerOutcome(next.id, { state: 'held', reason: signInReason });
         }
         const ended = endedMidSendRef.current.delete(runId);
-        if (sent && (repeated || ended)) {
+        if (drainsOn) {
+          void drain(runId);
+        } else if (sent && (repeated || ended)) {
           void goOnIfSettled(runId);
         }
       }
@@ -824,19 +841,22 @@ export function useMessageQueue({
         flightRef.current.set(id, message);
         let taken = false;
         try {
-          const resends = await sendSurvivingLostAnswers((again) =>
-            handlersRef.current.send(
+          repeated = message.answerLost === true;
+          const answer = await sendSurvivingLostAnswers((again) => {
+            repeated ||= again > 0;
+            return handlersRef.current.send(
               runId,
               message.text,
               message.images,
               message.clientMessageId ?? message.id,
               { backgroundWork },
               message.pressTrace,
-              message.answerLost === true || again > 0,
-            ),
-          );
-          repeated = message.answerLost === true || resends > 0;
+              message.resends,
+              repeated,
+            );
+          });
           taken = true;
+          end = answer === 'no-turn' ? answer : 'sent';
         } finally {
           markPosting(id, false);
           if (!taken) {
@@ -845,7 +865,9 @@ export function useMessageQueue({
         }
         void handOver(runId, message);
         clearSteerOutcome(id);
-        end = 'sent';
+        if (end === 'no-turn' && handover.end === undefined) {
+          void drain(runId);
+        }
       } catch (err) {
         if (daemonAnswerLost(err)) {
           markAnswerLost(runId, id);
@@ -894,7 +916,10 @@ export function useMessageQueue({
         const ended =
           !drainingRef.current.has(runId) &&
           endedMidSendRef.current.delete(runId);
-        if (repeated || (ended && end !== 'failed')) {
+        if (
+          (end === 'sent' && (repeated || ended)) ||
+          (end === 'held' && ended)
+        ) {
           void goOnIfSettled(runId);
         }
       }

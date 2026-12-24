@@ -20,7 +20,11 @@ import type {
   McpServerStatus,
   McpSessionReading,
 } from '../mcp-registry.types';
-import { connectionProblem, gotNoAnswer } from '../utils/connection-problem';
+import {
+  connectionProblem,
+  gotNoAnswer,
+  RateLimitedError,
+} from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import {
   LIST_LINGER_MS,
@@ -594,7 +598,10 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       }
       return { value };
     } catch (error) {
-      if (error instanceof McpServerUnreachableError) {
+      if (
+        error instanceof McpServerUnreachableError ||
+        error instanceof RateLimitedError
+      ) {
         return known();
       }
       throw error;

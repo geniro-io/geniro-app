@@ -30,7 +30,12 @@ export async function messageToResend(
   },
   runId: string,
   em: EntityManager,
-): Promise<{ text: string; images: SendMessageImage[] } | null> {
+): Promise<{
+  text: string;
+  images: SendMessageImage[];
+  /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
+  resends?: string[];
+} | null> {
   const row = await itemDao.latestUserMessage(runId, em);
   const payload = asRecord(parseJsonColumn(row?.payload));
   const text = asString(payload?.['text']) ?? '';
@@ -38,7 +43,12 @@ export async function messageToResend(
   if (text.trim() === '' && stored.length === 0) {
     return null;
   }
-  return { text, images: storedImages({ attachments }, runId, stored) };
+  const deliveryId = asString(payload?.['deliveryId']);
+  return {
+    text,
+    images: storedImages({ attachments }, runId, stored),
+    ...(deliveryId === null ? {} : { resends: [deliveryId] }),
+  };
 }
 
 /** A user row's `images` read back as bytes; one whose file has gone is left out. */

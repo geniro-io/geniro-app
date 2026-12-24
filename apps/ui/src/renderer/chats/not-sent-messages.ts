@@ -25,7 +25,11 @@ export interface NotSentMessages {
   unsent: ReadonlyMap<string, string | null>;
   /** Send one of those messages again, or null where this surface cannot. */
   resend: ((item: ChatItem) => void) | null;
+  /** The ones already sent again, from any client, or waiting in this one's queue to be. */
+  again?: ReadonlyMap<string, ResendState>;
 }
+
+export type ResendState = 'queued' | 'sent';
 
 /**
  * A context for `CardBackedRequestsContext`'s reason: the shells between the
@@ -105,6 +109,23 @@ export function notSentDeliveryIds(
   return paired;
 }
 
+/**
+ * The `deliveryId`s of the dropped messages a user message in `items` sent
+ * again. TWIN PARSER: the daemon writes `resends` (`SendExtras.resends`) on
+ * that message's row; rename it there too.
+ */
+export function resentDeliveryIds(items: readonly ChatItem[]): string[] {
+  return items.flatMap(({ kind, role, payload }) => {
+    const resends =
+      kind === 'message' && role === 'user' && payload !== null
+        ? (payload as { resends?: unknown }).resends
+        : undefined;
+    return Array.isArray(resends)
+      ? resends.filter((id): id is string => typeof id === 'string')
+      : [];
+  });
+}
+
 /** A dropped message's words and pictures, read back from its own row. */
 export async function unsentMessageContent(
   item: ChatItem,
@@ -119,10 +140,11 @@ export async function unsentMessageContent(
   return { text: payloadString(item.payload, 'text') ?? '', images };
 }
 
-/** One of those pictures as a composer stages it, for `owner`'s draft. */
+/** A picture of the dropped message `resends`, as a composer stages it for `owner`'s draft. */
 export function stagedFrom(
   image: SendMessageDtoImagesInner,
   owner: string | null,
+  resends: string | null,
 ): StagedAttachment {
   return {
     key: randomId(),
@@ -131,6 +153,7 @@ export function stagedFrom(
     preview: `data:${image.mediaType};base64,${image.data}`,
     name: 'image',
     owner,
+    ...(resends === null ? {} : { resends }),
   };
 }
 

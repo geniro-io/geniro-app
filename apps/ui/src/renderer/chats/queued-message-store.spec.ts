@@ -26,14 +26,20 @@ describe('queued-message-store', () => {
     // The composer is cleared the moment a message is queued, so a queue held
     // in memory alone would lose it outright on any reload before the drain.
     writeStoredQueueState({
-      queues: { 'run-1': [message({ clientMessageId: 'original-send' })] },
+      queues: {
+        'run-1': [
+          message({ clientMessageId: 'original-send', resends: ['d-1'] }),
+        ],
+      },
       paused: NONE,
       sending: {},
     });
 
     const restored = readStoredQueueState();
     expect(restored.queues).toEqual({
-      'run-1': [message({ clientMessageId: 'original-send' })],
+      'run-1': [
+        message({ clientMessageId: 'original-send', resends: ['d-1'] }),
+      ],
     });
     expect([...restored.paused]).toEqual([]);
   });

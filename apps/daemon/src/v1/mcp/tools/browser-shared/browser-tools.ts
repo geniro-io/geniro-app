@@ -18,6 +18,7 @@ import { BrowserSetCookiesTool } from '../browser-set-cookies/browser-set-cookie
 import { BrowserSnapshotTool } from '../browser-snapshot/browser-snapshot.tool';
 import { BrowserTabsTool } from '../browser-tabs/browser-tabs.tool';
 import { BrowserTypeTool } from '../browser-type/browser-type.tool';
+import { BrowserWaitForTool } from '../browser-wait-for/browser-wait-for.tool';
 
 /** The in-app browser's tools, in the order `tools/list` names them. */
 export function createBrowserTools(
@@ -36,6 +37,7 @@ export function createBrowserTools(
     new BrowserScreenshotTool(broker, attachments),
     new BrowserConsoleTool(broker),
     new BrowserEvaluateTool(broker),
+    new BrowserWaitForTool(broker),
     new BrowserTabsTool(broker),
     new BrowserLabelTabTool(broker),
     new BrowserCloseTool(broker),

@@ -812,6 +812,40 @@ describe('QueuedStrip — a message whose pictures a reload lost', () => {
     expect(onSteer).toHaveBeenCalledWith('a');
   });
 
+  it('promises sending for the first whole message only, and warns in readable words', () => {
+    const el = render(
+      <QueuedStrip
+        {...base}
+        messages={[lost('look at this'), message('b', 'next')]}
+        steerUnavailableReason={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={noop}
+      />,
+    );
+
+    const rows = [...el.querySelectorAll('[data-slot="queued-message"]')];
+    expect(rows.map((row) => row.textContent?.includes('sends when'))).toEqual([
+      false,
+      true,
+    ]);
+    expect(
+      rows[0]!.querySelector('[data-slot="queued-refusal"]')!.className,
+    ).toContain('text-warning');
+  });
+
+  it('offers no Resume over a queue in which nothing goes by itself', () => {
+    const el = render(
+      <QueueSummary count={2} paused={false} onTogglePause={null} />,
+    );
+
+    expect(el.querySelector('[data-slot="queue-pause"]')).toBeNull();
+    expect(el.textContent).toContain(
+      '2 messages held until you send or remove them',
+    );
+  });
+
   it('sends nothing for a message that was only a picture', () => {
     const onSteer = vi.fn();
     const el = draw('', onSteer);

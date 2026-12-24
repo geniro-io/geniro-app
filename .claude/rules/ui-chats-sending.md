@@ -31,8 +31,8 @@ paths:
 ## Draining
 
 - A pause ends with the queue it was set on: a run whose queue emptied, however it did, is never paused.
-- A stored queue too large for the device keeps its words and counts the pictures it lost (`lostImages`): such a message comes back held, says so on its row, and is never sent by itself.
-- A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that stopping turn refused, which goes first. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
+- A stored queue too large for the device keeps its words and counts the pictures it lost (`lostImages`): its queue comes back paused, its row says so, and no drain, Resume or turn end ever sends it (`goesByItself`): only its own Send now does, and never empty. The messages behind it pass it.
+- A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that turn refused, before the Stop or after it, which goes first and exactly once. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
 - An answer that comes after the user opened another thread touches nothing of that one: check `activeRunIdRef` before `setStreaming` or `setError`.
 - The live announce drains once, on the transition into held; `queueMayDrainAfterReplay` treats a held run as drainable. The run row and the composer's holding map follow one rule (`heldAfterAnnounce`).
 - The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends, in a chat and a team run alike, for a question asked inside a running turn too; the strip then names the question (`awaitsAnswer`), never the turn. After a refusal Stop follows the status the daemon last said (`runsOnDaemon`), never the row this send marked `running`. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect, at once when that change was heard while the refused send was out. Its Send now stays live.
@@ -41,7 +41,7 @@ paths:
 
 - It checks the mid-turn channel of the agent the message lands in (the run's lead), never `activeRun.agentKind` alone, which is null for team runs.
 - It POSTs `backgroundWork: 'ask'` and no `waitForAnswer`: pressing it is the user moving on from the card. A message that would cancel running sub-agents is refused `FOLLOW_UP_CANCELS_SUBAGENTS`, which opens the confirm; confirming POSTs `'cancel'`.
-- A refused row keeps its own sentence and an inert Send now while the refusal stands; a settled turn's drain retires them. When a `RUN_BUSY` arrives late: after a Stop pressed while the POST was out, or with another run open, it leaves a plain row; with the turn already over and no Stop, the row goes first and is drained at once, since no settle is left to do it. A phone shows no tooltip, so an inert press draws its reason on the row.
+- A refused row keeps its own sentence and an inert Send now while the refusal stands; a settled turn's drain retires them. When a `RUN_BUSY` arrives late: with the turn already over, by a Stop or not, the row goes first and is drained at once, since no settle is left to do it; with another run open and the turn still running, it leaves a plain row. A phone shows no tooltip, so an inert press draws its reason on the row.
 
 ## A send is never lost, doubled or hidden
 

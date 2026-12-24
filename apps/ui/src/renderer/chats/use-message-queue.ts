@@ -17,6 +17,7 @@ import {
 import { randomId } from '../random-id';
 import { settleReleasesQueue } from './follow-up-delivery';
 import {
+  goesByItself,
   type QueuedMessage,
   readStoredQueueState,
   type RestoredQueueState,
@@ -146,6 +147,8 @@ const EMPTY_RESTORE: RestoredQueueState = { queues: {}, paused: new Set() };
 
 export interface SteerOutcome {
   state: 'sending' | 'held';
+  /** Refused as busy: the press stands, and the end of this turn sends it. */
+  waitsForTurn?: true;
   /** The daemon's own sentence for a `held` row; null when it gave none. */
   reason?: string | null;
 }
@@ -388,17 +391,13 @@ export function useMessageQueue({
   /** Runs whose Stop was pressed here and whose turn has not ended since. */
   const stoppingRef = useRef<Set<string>>(new Set());
   /**
-   * Runs sent a message AFTER their Stop was pressed, while the turn was still
-   * ending. The stop it waits for lets it out; one queued before the Stop
-   * still waits for the user.
+   * Runs whose Stop lets one message out once the turn has ended: one written
+   * after the press, or one whose Send now the turn refused, before the press
+   * or after. Any other queued before the Stop still waits for the user.
    */
   const owedAfterStopRef = useRef<Set<string>>(new Set());
-  const stopsRef = useRef<Map<string, number>>(new Map());
-  const stopPressed = useLatestCallback((runId: string): void => {
-    stoppingRef.current.add(runId);
-    owedAfterStopRef.current.delete(runId);
-    stopsRef.current.set(runId, (stopsRef.current.get(runId) ?? 0) + 1);
-  }, []);
+  /** How many turn ends each run was told of, so a refusal older than one is known. */
+  const settlesRef = useRef<Map<string, number>>(new Map());
   const moveToFront = useLatestCallback((runId: string, id: string): void => {
     const lift = (rows: QueuedMessage[]): QueuedMessage[] => {
       const pressed = rows.find((queued) => queued.id === id);
@@ -412,6 +411,21 @@ export function useMessageQueue({
     };
     setQueues((prev) => ({ ...prev, [runId]: lift(prev[runId] ?? []) }));
   }, []);
+  /** A row whose Send now this turn refused still goes out, first, once the Stop ends it. */
+  const stopPressed = useLatestCallback(
+    (runId: string): void => {
+      stoppingRef.current.add(runId);
+      owedAfterStopRef.current.delete(runId);
+      const pressed = (queuesRef.current[runId] ?? []).find(
+        ({ id }) => steerOutcomes.get(id)?.waitsForTurn,
+      );
+      if (pressed !== undefined) {
+        owedAfterStopRef.current.add(runId);
+        moveToFront(runId, pressed.id);
+      }
+    },
+    [steerOutcomes, moveToFront],
+  );
   /**
    * The Stop never got an answer, so what is written from here on is an
    * ordinary queue. A message already owed stays owed: the daemon may have
@@ -428,6 +442,7 @@ export function useMessageQueue({
   const releasedBy = useLatestCallback(
     (runId: string, status: RunDto['status'] | null): boolean => {
       stoppingRef.current.delete(runId);
+      settlesRef.current.set(runId, (settlesRef.current.get(runId) ?? 0) + 1);
       return settleReleasesQueue(status) || owedAfterStop(runId);
     },
     [owedAfterStop],
@@ -474,7 +489,7 @@ export function useMessageQueue({
       if (drainingRef.current.has(runId)) {
         return;
       }
-      const next = (queuesRef.current[runId] ?? [])[0];
+      const next = (queuesRef.current[runId] ?? []).find(goesByItself);
       if (next === undefined) {
         return;
       }
@@ -729,6 +744,24 @@ export function useMessageQueue({
     });
   }, []);
 
+  /** The user sent this row without the pictures it lost: from here on it is an ordinary message. */
+  const sendWithoutLost = useLatestCallback(
+    (runId: string, id: string): void => {
+      const settle = (
+        prev: Record<string, QueuedMessage[]>,
+      ): Record<string, QueuedMessage[]> => ({
+        ...prev,
+        [runId]: (prev[runId] ?? []).map((queued) => {
+          const { lostImages: _lost, ...rest } = queued;
+          return queued.id === id ? rest : queued;
+        }),
+      });
+      queuesRef.current = settle(queuesRef.current);
+      setQueues(settle);
+    },
+    [],
+  );
+
   /**
    * Send one queued message now — into the turn already running, where the CLI
    * has a mid-turn channel, or as the next turn when none is running. A RUN_BUSY
@@ -746,15 +779,25 @@ export function useMessageQueue({
         return;
       }
       const queue = queuesRef.current[runId] ?? [];
-      const message = queue.find((queued) => queued.id === id);
-      if (!message) {
+      const pressed = queue.find((queued) => queued.id === id);
+      if (
+        !pressed ||
+        (pressed.text.trim() === '' && pressed.images.length === 0)
+      ) {
         return;
+      }
+      const { lostImages, ...message } = pressed;
+      if (lostImages !== undefined) {
+        sendWithoutLost(runId, id);
       }
       // The drain may already be sending this exact message — the head stays in
       // the queue while in flight — so a press would POST it twice. Asleep
       // between rechecks, the drain hands the head over instead.
       const handover: { end?: (end: SteerEnd) => void } = {};
-      if (drainingRef.current.has(runId) && queue[0]?.id === id) {
+      if (
+        drainingRef.current.has(runId) &&
+        queue.find(goesByItself)?.id === id
+      ) {
         const sleep = drainSleepsRef.current.get(runId);
         if (sleep?.id !== id || sleep.takenOver !== null) {
           setSteerOutcome(id, { state: 'sending' });
@@ -767,7 +810,7 @@ export function useMessageQueue({
       }
       setSteerOutcome(id, { state: 'sending' });
       const wasWorking = handlersRef.current.isWorking();
-      const stopsAtPress = stopsRef.current.get(runId) ?? 0;
+      const settlesAtPress = settlesRef.current.get(runId) ?? 0;
       let end: SteerEnd = 'failed';
       try {
         markPosting(id, true);
@@ -805,26 +848,34 @@ export function useMessageQueue({
           setCancelAsk({ runId, id, detail: daemonErrorDetail(err) });
         }
         if (isRunBusyError(err)) {
-          const stoppedSincePress =
-            (stopsRef.current.get(runId) ?? 0) !== stopsAtPress;
+          const over = (settlesRef.current.get(runId) ?? 0) !== settlesAtPress;
+          const stopping = !over && stoppingRef.current.has(runId);
+          const elsewhere = handlersRef.current.activeRunId() !== runId;
           if (
-            stoppedSincePress ||
-            handlersRef.current.activeRunId() !== runId
+            over ||
+            (!stopping && !elsewhere && !handlersRef.current.isWorking())
           ) {
             clearSteerOutcome(id);
-            end = stoppedSincePress ? 'failed' : 'held';
+            end = 'held';
+            // Gone already when the end of the turn sent it.
+            const waits = (queuesRef.current[runId] ?? []).some(
+              (queued) => queued.id === id,
+            );
+            if (waits) {
+              moveToFront(runId, id);
+              if (handover.end === undefined) {
+                void drain(runId);
+              }
+            }
             return;
           }
-          if (stoppingRef.current.has(runId)) {
+          if (stopping && handover.end === undefined) {
             owedAfterStopRef.current.add(runId);
             moveToFront(runId, id);
-          } else if (!handlersRef.current.isWorking()) {
+          }
+          if (!stopping && elsewhere) {
             clearSteerOutcome(id);
-            moveToFront(runId, id);
             end = 'held';
-            if (handover.end === undefined) {
-              void drain(runId);
-            }
             return;
           }
         }
@@ -832,6 +883,7 @@ export function useMessageQueue({
           setSteerOutcome(id, {
             state: 'held',
             reason: wouldCancel ? null : daemonErrorDetail(err),
+            ...(wouldCancel ? {} : { waitsForTurn: true }),
           });
           end = 'held';
           return;
@@ -866,7 +918,8 @@ export function useMessageQueue({
 
   /** Whether this run holds messages the drain still owes it — read off the ref. */
   const hasQueued = useLatestCallback(
-    (runId: string): boolean => (queuesRef.current[runId]?.length ?? 0) > 0,
+    (runId: string): boolean =>
+      (queuesRef.current[runId] ?? []).some(goesByItself),
     [],
   );
 

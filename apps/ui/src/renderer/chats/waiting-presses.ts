@@ -115,8 +115,9 @@ async function offer(thread: Thread): Promise<void> {
 /** Sends a press, again after every RUN_BUSY until the thread takes or refuses it. */
 export async function sendPress(press: Press): Promise<void> {
   const thread = threadOf(press.runId);
-  thread.waiting.delete(press);
-  setPressPhase(press, { kind: 'pressing' });
+  if (!thread.waiting.delete(press)) {
+    setPressPhase(press, { kind: 'pressing' });
+  }
   try {
     await press.post(connected.at(-1));
   } catch (err) {

@@ -106,8 +106,12 @@ describe('waiting presses', () => {
     await sendPress(pressOf(post, true));
     emitStatus({ runId: 'r1', status: 'running' });
 
+    const seen: (string | undefined)[] = [];
+    pressPhases('r1', 'g').subscribe(() => seen.push(phaseOf()?.kind));
     await settle(ACTION_RETRY_MS);
     expect(post).toHaveBeenCalledTimes(2);
+    // It reads as waiting all along, not as pressed anew at every try.
+    expect(seen).toEqual(['done']);
   });
 
   it('is offered to the daemon connected now, after a reconnect and after a restart', async () => {

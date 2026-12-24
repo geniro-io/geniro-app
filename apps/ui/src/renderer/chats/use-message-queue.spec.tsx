@@ -262,11 +262,11 @@ describe('useMessageQueue steer', () => {
     await act(() => queue.current.steer(first));
     await act(() => queue.current.steer(second));
 
-    expect(queue.current.steerOutcomes.get(first)).toEqual({
+    expect(queue.current.steerOutcomes.get(first)).toMatchObject({
       state: 'held',
       reason: 'first refusal',
     });
-    expect(queue.current.steerOutcomes.get(second)).toEqual({
+    expect(queue.current.steerOutcomes.get(second)).toMatchObject({
       state: 'held',
       reason: 'second refusal',
     });
@@ -592,6 +592,122 @@ describe('useMessageQueue after a Stop', () => {
   });
 });
 
+describe('useMessageQueue: a Send now and a Stop of the same turn', () => {
+  function setup() {
+    const queue = mount();
+    const sent: string[] = [];
+    let answer: { refuse: () => void } | null = null;
+    let working = true;
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send: (_runId, text) => {
+        if (!working) {
+          sent.push(text);
+          return Promise.resolve();
+        }
+        return new Promise((_resolve, reject) => {
+          answer = { refuse: () => reject(busy('this run is stopping')) };
+        });
+      },
+      whenShown: () => Promise.resolve(),
+      isWorking: () => working,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    let second = '';
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+      second = queue.current.enqueue('run-1', { text: 'two', images: [] });
+    });
+    return {
+      queue,
+      sent,
+      sendNow: () => act(async () => void queue.current.steer(second)),
+      refuse: () => act(async () => answer!.refuse()),
+      stop: () => act(() => queue.current.stopPressed('run-1')),
+      end: () =>
+        act(async () => {
+          working = false;
+          if (queue.current.releasedBy('run-1', 'cancelled')) {
+            await queue.current.drain('run-1');
+          }
+        }),
+    };
+  }
+
+  type Step = 'sendNow' | 'refuse' | 'stop' | 'end';
+  it.each<[string, Step[]]>([
+    ['after the turn has ended', ['sendNow', 'stop', 'end', 'refuse']],
+    ['while the turn is ending', ['sendNow', 'stop', 'refuse', 'end']],
+    ['before the Stop is pressed', ['sendNow', 'refuse', 'stop', 'end']],
+  ])(
+    'sends that message once, and no other, when it is refused %s',
+    async (_when, steps) => {
+      const { queue, sent, ...on } = setup();
+      for (const step of steps) {
+        await on[step]();
+      }
+
+      expect(sent).toEqual(['two']);
+      expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
+        'one',
+      ]);
+      expect(queue.current.steerOutcomes.size).toBe(0);
+      expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+    },
+  );
+});
+
+describe('useMessageQueue: a message that lost its pictures', () => {
+  function restored(...texts: string[]) {
+    const queue = mount();
+    const send = vi.fn<MessageQueueHandlers['send']>(() => Promise.resolve());
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send,
+      whenShown: () => Promise.resolve(),
+      isWorking: () => false,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    const ids: string[] = [];
+    act(() => {
+      for (const text of texts) {
+        ids.push(
+          queue.current.enqueue('run-1', { text, images: [], lostImages: 1 }),
+        );
+      }
+      ids.push(queue.current.enqueue('run-1', { text: 'whole', images: [] }));
+      queue.current.togglePause();
+    });
+    return { queue, ids, sent: () => send.mock.calls.map((call) => call[1]) };
+  }
+
+  it('stays when the queue is resumed, while the rest goes out', async () => {
+    const { queue, sent } = restored('look at this', '');
+
+    await act(async () => queue.current.togglePause());
+    await act(() => queue.current.drain('run-1'));
+
+    expect(sent()).toEqual(['whole']);
+    expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
+      'look at this',
+      '',
+    ]);
+    expect(queue.current.hasQueued('run-1')).toBe(false);
+  });
+
+  it('goes out without them only on its own Send now, and never empty', async () => {
+    const { queue, ids, sent } = restored('look at this', '');
+
+    await act(() => queue.current.steer(ids[1]!));
+    expect(sent()).toEqual([]);
+
+    await act(() => queue.current.steer(ids[0]!));
+    expect(sent()).toEqual(['look at this']);
+  });
+});
+
 describe('useMessageQueue while the agent cannot sign in', () => {
   it('holds the head with the daemon’s reason, and sends it once when a sign-in changes', async () => {
     const queue = mount();
@@ -788,7 +904,7 @@ describe('useMessageQueue — a Send now the daemon refused as busy', () => {
       await pressed;
     });
 
-    expect(queue.current.steerOutcomes.get(id)).toEqual({
+    expect(queue.current.steerOutcomes.get(id)).toMatchObject({
       state: 'held',
       reason: expect.stringContaining('compacting'),
     });
@@ -815,42 +931,6 @@ describe('useMessageQueue — a Send now the daemon refused as busy', () => {
     expect(queue.current.owedAfterStop('run-1')).toBe(true);
     expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(true);
   });
-
-  it.each([
-    ['the stop settles before the refusal comes', 'settle first'],
-    ['the refusal comes before the stop settles', 'refusal first'],
-  ])(
-    'leaves a plain row, with a live Send now, when Stop is pressed while its POST is out and %s',
-    async (_name, order) => {
-      const { queue, posts, queued, press, texts } = harness();
-      const id = queued('one');
-      const pressed = press(id);
-      act(() => queue.current.stopPressed('run-1'));
-      if (order === 'settle first') {
-        expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
-      }
-
-      await act(async () => {
-        posts[0]!.refuse(STILL_FINISHING);
-        await pressed;
-      });
-      if (order === 'refusal first') {
-        expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
-      }
-
-      expect(queue.current.steerOutcomes.has(id)).toBe(false);
-      expect(queue.current.owedAfterStop('run-1')).toBe(false);
-      expect(texts()).toEqual(['one']);
-      expect(queue.current.postingIds.has(id)).toBe(false);
-      expect(posts).toHaveLength(1);
-      const again = press(id);
-      await act(async () => {
-        posts[1]!.accept();
-        await again;
-      });
-      expect(texts()).toEqual([]);
-    },
-  );
 
   it('sends the row itself when the turn is over and no stop was pressed: nothing else will settle', async () => {
     const { queue, posts, state, queued, press, texts } = harness();

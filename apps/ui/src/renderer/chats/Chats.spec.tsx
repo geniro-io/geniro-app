@@ -15492,6 +15492,48 @@ describe('Chats queued messages', () => {
     expect(queueText(container).trim()).toBe('');
   });
 
+  it.each(['before', 'after'] as const)(
+    'sends a message whose Send now was refused %s the Stop ended the turn, once, and clears its row',
+    async (when) => {
+      let refuse!: () => void;
+      api.sendChatMessage
+        .mockImplementationOnce(
+          () =>
+            new Promise<ChatItem>((_resolve, reject) => {
+              refuse = () => reject(busy());
+            }),
+        )
+        .mockResolvedValue(msg(10, 'user', 'go on'));
+      api.cancelChat.mockResolvedValue({ cancelled: true });
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await type(container, 'go on');
+      await clickButton(container, 'Queue');
+      await clickButton(container, 'Send queued message 1 now');
+      await clickButton(container, 'Stop');
+      if (when === 'before') {
+        await act(async () => refuse());
+      }
+      await act(async () => {
+        emitItem(cancelled(5));
+        emitRunStatus({ runId: 'r1', status: 'cancelled' });
+      });
+      if (when === 'after') {
+        await act(async () => refuse());
+      }
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+      const [first, second] = api.sendChatMessage.mock.calls.map(
+        ([request]) =>
+          (request as { sendMessageDto: { clientMessageId: string } })
+            .sendMessageDto.clientMessageId,
+      );
+      expect(second).toBe(first);
+      expect(queueText(container).trim()).toBe('');
+    },
+  );
+
   describe('an answer that comes after another thread was opened', () => {
     const second: ChatRun = {
       ...run1,

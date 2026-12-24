@@ -397,7 +397,7 @@ describe('SurfaceCard', () => {
 
     await vi.waitFor(() =>
       expect(container.textContent).toContain(
-        'Waiting — goes to the agent when its turn ends',
+        'Waiting — sent when the turn ends',
       ),
     );
     expect(api.pressChatSurface).toHaveBeenCalledTimes(1);
@@ -440,6 +440,25 @@ describe('SurfaceCard', () => {
     await vi.waitFor(() =>
       expect(container.textContent).toContain('Sent · this button works once'),
     );
+  });
+
+  it('keeps the label of a button that waits, names it in a line of its own, and takes no second press', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValue(daemonError(409, 'RUN_BUSY'));
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    await act(async () => buttonNamed('Save').click());
+
+    const button = buttonNamed('Save');
+    expect(button.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const note = container.querySelector('[data-slot="a2ui-button-note"]')!;
+    expect(note.textContent).toBe('Save · Waiting — sent when the turn ends');
+    // Beside the button in its row, never in the box that sizes it.
+    expect(note.previousElementSibling?.contains(button)).toBe(true);
+
+    await act(async () => button.click());
+    expect(api.pressChatSurface).toHaveBeenCalledTimes(1);
   });
 
   it('sends both buttons of one card pressed while the turn ran', async () => {

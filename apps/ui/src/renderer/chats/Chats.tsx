@@ -390,6 +390,7 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { addToHeldAnswer } from './question-draft';
+import { goesByItself } from './queued-message-store';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
@@ -10246,7 +10247,10 @@ export function Chats({
     activeRunId === null || activeFacts === null
       ? null
       : followUpButton(
-          followUpDelivery({ ...activeFacts, queued: queued.length > 0 }),
+          followUpDelivery({
+            ...activeFacts,
+            queued: queued.some(goesByItself),
+          }),
           activeParkedReason,
           pausedQueues.has(activeRunId),
         );
@@ -13207,7 +13211,9 @@ export function Chats({
       paused={activeRun ? pausedQueues.has(activeRun.id) : false}
       advancing={streaming}
       awaitsAnswer={queueAwaitsAnswer}
-      onTogglePause={messageQueue.togglePause}
+      onTogglePause={
+        queueRows.some(goesByItself) ? messageQueue.togglePause : null
+      }
     />
   );
   const renderComposerShelf = (): React.JSX.Element => (

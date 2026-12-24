@@ -118,6 +118,10 @@ describe('queued-message-store', () => {
 
     writeStoredQueueState({ ...restored, sending: {} });
     expect(readStoredQueueState()).toEqual(restored);
+
+    // Resumed by the user, its queue comes back flowing.
+    writeStoredQueueState({ ...restored, paused: NONE, sending: {} });
+    expect([...readStoredQueueState().paused]).toEqual([]);
   });
 
   it('reads nothing rather than throwing on a corrupted entry', () => {

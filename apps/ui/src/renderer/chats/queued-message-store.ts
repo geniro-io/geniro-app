@@ -18,12 +18,20 @@ export interface QueuedMessage {
   pressTrace?: SendMessageDtoPressTrace;
 }
 
+/**
+ * Whether the queue may send this message itself. One that lost its pictures
+ * goes out only when the user presses Send on it, whatever becomes of the rest.
+ */
+export function goesByItself(message: { lostImages?: number }): boolean {
+  return message.lostImages === undefined;
+}
+
 /** What a reload hands back: the queues, and which of them must not drain. */
 export interface RestoredQueueState {
   queues: Record<string, QueuedMessage[]>;
   /**
-   * Runs whose queue comes back PAUSED — the ones the user paused, any holding
-   * a message that lost its pictures, and any whose head was mid-send when the
+   * Runs whose queue comes back PAUSED — the ones the user paused, any whose
+   * pictures the device could not keep, and any whose head was mid-send when the
    * page went away. That last message may or may
    * not have reached the daemon (the reply is what was lost), so re-sending it
    * unasked risks the agent being told twice; held, the user can see it in the
@@ -109,11 +117,7 @@ export function readStoredQueueState(
       }
     }
   }
-  const paused = new Set(
-    Object.keys(queues).filter((runId) =>
-      queues[runId]?.some((message) => message.lostImages !== undefined),
-    ),
-  );
+  const paused = new Set<string>();
   if (Array.isArray(stored.paused)) {
     for (const runId of stored.paused) {
       if (typeof runId === 'string' && queues[runId] !== undefined) {
@@ -147,6 +151,9 @@ export function writeStoredQueueState(
     Object.entries(state.queues).filter(([, list]) => list.length > 0),
   );
   const paused = [...state.paused].filter((runId) => runId in queues);
+  const losing = Object.keys(queues).filter((runId) =>
+    queues[runId]?.some((message) => message.images.length > 0),
+  );
   const sending = Object.fromEntries(
     Object.entries(state.sending).filter(([runId]) => runId in queues),
   );
@@ -170,7 +177,11 @@ export function writeStoredQueueState(
       );
       localStorage.setItem(
         key,
-        JSON.stringify({ queues: textOnly, paused, sending }),
+        JSON.stringify({
+          queues: textOnly,
+          paused: [...paused, ...losing],
+          sending,
+        }),
       );
     } catch {
       // Storage is unavailable: the in-memory queue still works.

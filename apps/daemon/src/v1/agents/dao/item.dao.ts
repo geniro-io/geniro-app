@@ -1161,11 +1161,12 @@ export class ItemDao extends BaseDao<Item> {
     runIds: string[],
     txEm?: EntityManager,
   ): Promise<Map<string, RunPreview>> {
-    const [texts, times, bumps] = [
-      await this.latestMessageTextPerRun(runIds, txEm),
-      await this.latestItemAtPerRun(runIds, txEm),
-      await this.newestBumpAtPerRun(runIds, txEm),
-    ];
+    const slice = eventLoopSlicer();
+    const texts = await this.latestMessageTextPerRun(runIds, txEm);
+    await slice();
+    const times = await this.latestItemAtPerRun(runIds, txEm);
+    await slice();
+    const bumps = await this.newestBumpAtPerRun(runIds, txEm);
     return new Map(
       runIds.map((runId) => [
         runId,

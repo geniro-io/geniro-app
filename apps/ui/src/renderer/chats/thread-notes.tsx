@@ -44,15 +44,15 @@ export function ThreadNotes({
   runId,
   notes,
   onSave,
-  onRefusedAfterClose,
+  onLeftUnsaved,
   autoFocus = false,
 }: {
   runId: string;
   notes: string | null | undefined;
   /** Writes the whole text over `base`; rejects when the outcome is unknown. */
   onSave: (text: string, base: string) => Promise<RunNotesDto>;
-  /** The save made on the way out was refused, so its text waits unseen. */
-  onRefusedAfterClose?: () => void;
+  /** The field went away with a refused text the user has not settled. */
+  onLeftUnsaved?: () => void;
   autoFocus?: boolean;
 }): React.JSX.Element {
   const [draft, setDraft] = useState(() => asText(notes));
@@ -60,6 +60,8 @@ export function ThreadNotes({
   const conflict = useNotesConflict(runId);
   const focused = useRef(false);
   const mounted = useRef(true);
+  const leftUnsaved = useRef(onLeftUnsaved);
+  leftUnsaved.current = onLeftUnsaved;
   // Notes came from elsewhere while the field could not take them.
   const missed = useRef(false);
   // The newest text handed to the debounce and not yet confirmed stored.
@@ -95,7 +97,7 @@ export function ThreadNotes({
       });
       unsaved.current = null;
       if (!mounted.current) {
-        onRefusedAfterClose?.();
+        leftUnsaved.current?.();
       }
     } catch (err) {
       unanswered.current.add(text);
@@ -148,8 +150,11 @@ export function ThreadNotes({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (notesConflictOf(runId) !== null) {
+        leftUnsaved.current?.();
+      }
     };
-  }, []);
+  }, [runId]);
 
   const settle = (text: string, theirs: string): void => {
     forgetNotesConflict(runId);

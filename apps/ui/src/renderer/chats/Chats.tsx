@@ -9852,24 +9852,24 @@ export function Chats({
   );
   const notice = useNotice();
   const sayNotesRefused = useLatestCallback(
-    (run: ChatRun): void => {
+    (runId: string): void => {
       notice.show({
-        id: `notes-refused:${run.id}`,
+        id: `notes-refused:${runId}`,
         icon: <NotebookPen />,
-        title: `Your notes on “${runLabel(run, teamNames, identities)}” are not saved`,
-        detail: 'They changed on another device. Your text is kept.',
+        title: 'Your notes are not saved',
+        detail: 'They changed on another device.',
         action: {
           label: 'Open notes',
           onAction: () => {
-            revealInspectorTab(run.id, 'notes');
-            if (activeRunIdRef.current !== run.id) {
-              void activateRun(run.id);
+            revealInspectorTab(runId, 'notes');
+            if (activeRunIdRef.current !== runId) {
+              void activateRun(runId);
             }
           },
         },
       });
     },
-    [notice, teamNames, identities, activateRun],
+    [notice, activateRun],
   );
   const openTeamNote = useLatestCallback(
     (seq: number | null): void => openNotes(seq),
@@ -15576,8 +15576,8 @@ export function Chats({
                               value: activeRun.notes,
                               onSave: (text, base) =>
                                 handleSetRunNotes(activeRun.id, text, base),
-                              onRefusedAfterClose: () =>
-                                sayNotesRefused(activeRun),
+                              onLeftUnsaved: () =>
+                                sayNotesRefused(activeRun.id),
                             },
                             teamNotes,
                             teamNotesSheet,

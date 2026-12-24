@@ -313,13 +313,13 @@ describe('ThreadNotes', () => {
 
     it('keeps text refused on the way out, says so, and offers it when the field is back', async () => {
       const row = daemonNotes('theirs');
-      const onRefusedAfterClose = vi.fn();
+      const onLeftUnsaved = vi.fn();
       const field = render(
         <ThreadNotes
           runId="run-1"
           notes={null}
           onSave={row.save}
-          onRefusedAfterClose={onRefusedAfterClose}
+          onLeftUnsaved={onLeftUnsaved}
         />,
       );
       type(field, 'left behind');
@@ -328,13 +328,37 @@ describe('ThreadNotes', () => {
       });
       root = null;
       expect(row.notes).toBe('theirs');
-      expect(onRefusedAfterClose).toHaveBeenCalledTimes(1);
+      expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
 
       const back = render(
         <ThreadNotes runId="run-1" notes="theirs" onSave={row.save} />,
       );
       expect(back.value).toBe('left behind');
       expect(conflictCard()?.textContent).toContain('theirs');
+    });
+
+    it('says so too when the field goes away before the user picked, and not once they did', async () => {
+      const row = daemonNotes('theirs');
+      const onLeftUnsaved = vi.fn();
+      const fieldOver = (notes: string | null) => (
+        <ThreadNotes
+          runId="run-1"
+          notes={notes}
+          onSave={row.save}
+          onLeftUnsaved={onLeftUnsaved}
+        />
+      );
+      type(render(fieldOver(null)), 'mine');
+      await pause();
+      expect(onLeftUnsaved).not.toHaveBeenCalled();
+      act(() => root!.unmount());
+      expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
+
+      render(fieldOver('theirs'));
+      await press('Save mine');
+      act(() => root!.unmount());
+      root = null;
+      expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
     });
 
     it('takes its own text for its own when the answer to that save was lost', async () => {

@@ -76,6 +76,7 @@ import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { TitleLine } from '../components/ui/title-line';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -302,7 +303,7 @@ function TextChangedElsewhere({
           type="button"
           variant="ghost"
           size="sm"
-          className="-my-[4px]"
+          className={cn('-my-[4px]', PHONE_TOUCH_REACH_CLASS)}
           title="Save what you typed in place of the text saved elsewhere."
           onClick={onKeepMine}>
           Keep mine

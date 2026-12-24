@@ -389,16 +389,37 @@ const PHASE_SAID: Record<DictationPhase, string> = {
   transcribing: 'Transcribing',
 };
 
+const TEXT_AT_END = 'New words appear when you stop';
+
 /** What a screen reader hears of the recording. */
 export function DictationAnnouncer({
   phase,
+  textAtEnd,
 }: {
   phase: DictationPhase | null;
+  textAtEnd: boolean;
 }): React.JSX.Element {
   return (
     <span className="sr-only" aria-live="polite">
       {phase === null ? '' : PHASE_SAID[phase]}
+      {textAtEnd ? <span>. {TEXT_AT_END}</span> : null}
     </span>
+  );
+}
+
+/** Under the field once the words stop coming while the recording goes on. */
+export function DictationAtEndNote({
+  className,
+}: {
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <p
+      aria-hidden="true"
+      data-slot="dictation-at-end"
+      className={cn('m-0 text-xs text-muted-foreground', className)}>
+      {TEXT_AT_END}
+    </p>
   );
 }
 

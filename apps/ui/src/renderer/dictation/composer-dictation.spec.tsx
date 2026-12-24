@@ -13,7 +13,12 @@ import { runtime } from '../__tests__/remote-runtime';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
 import { QueueButton, SendButton } from '../chats/send-button';
-import { type DictationProgress, HOLD_MS, LANDED_MS } from './dictation';
+import {
+  type DictationProgress,
+  HEAR_TOO_SLOW_MS,
+  HOLD_MS,
+  LANDED_MS,
+} from './dictation';
 import { DictationHost } from './dictation-host';
 import type * as recorderModule from './recorder';
 import type { RecorderEvents } from './recorder';
@@ -24,6 +29,7 @@ const fakes = vi.hoisted(() => ({
   events: null as RecorderEvents | null,
   start: vi.fn(),
   transcribe: vi.fn(),
+  hear: vi.fn(),
 }));
 
 vi.mock('../remote/remote-session', async (importOriginal) =>
@@ -38,7 +44,7 @@ vi.mock('./recorder', async (importOriginal) => ({
 vi.mock('./transcribe', () => ({
   prepareSpeech: () => Promise.resolve(),
   transcribeRecording: fakes.transcribe,
-  hearRecording: () => Promise.reject(new Error('not in this spec')),
+  hearRecording: fakes.hear,
 }));
 
 (
@@ -238,6 +244,8 @@ beforeEach(() => {
   );
   fakes.transcribe.mockReset();
   fakes.transcribe.mockResolvedValue({ text: 'сделай commit', missed: false });
+  fakes.hear.mockReset();
+  fakes.hear.mockRejectedValue(new Error('not in this test'));
   document.execCommand = vi.fn(() => false);
   onThisMac('on');
 });
@@ -616,6 +624,77 @@ describe('dictating into a message field', () => {
     act(() => button('Retry')!.click());
     await flush();
     expect(field('a').value).toBe('сделай commit');
+  });
+});
+
+describe('when the words stop coming while you speak', () => {
+  const AT_END = 'New words appear when you stop';
+  const note = (): string | null =>
+    container.querySelector('[data-slot="dictation-at-end"]')?.textContent ??
+    null;
+
+  /** A recogniser that answers `ms` late by the clock the dictation reads. */
+  const slowRecogniser = (ms: number): ((seconds: number) => Promise<void>) => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    fakes.hear.mockImplementation(async () => {
+      now += ms;
+      return { settled: '', tail: 'one', settledSamples: 0, missed: false };
+    });
+    return async (seconds) => {
+      now += 20_000;
+      act(() => fakes.events!.onLevel(0.5, seconds));
+      await flush();
+    };
+  };
+
+  const record = async (): Promise<void> => {
+    await show(<Field key="a" id="a" />);
+    field('a').focus();
+    await press(field('a'), COMMAND_D);
+    await press(field('a'), { key: 'd', code: 'KeyD' }, 'keyup');
+  };
+
+  it('a Mac too slow twice in a row says the words come at the end, and no longer once stopped', async () => {
+    const speaks = slowRecogniser(HEAR_TOO_SLOW_MS + 1);
+    await record();
+
+    await speaks(2);
+    expect(note()).toBeNull();
+    await speaks(3);
+    expect(note()).toBe(AT_END);
+    expect(container.textContent).toContain(AT_END);
+
+    await press(field('a'), { key: 'Enter', code: 'Enter' });
+    expect(note()).toBeNull();
+    expect(field('a').value).toBe('сделай commit');
+  });
+
+  it('a Mac that keeps up says nothing', async () => {
+    const speaks = slowRecogniser(HEAR_TOO_SLOW_MS);
+    await record();
+    await speaks(2);
+    await speaks(3);
+    await speaks(4);
+    expect(note()).toBeNull();
+  });
+
+  it('a hearing that fails says it at once', async () => {
+    const speaks = slowRecogniser(0);
+    fakes.hear.mockRejectedValue(new Error('busy'));
+    await record();
+    await speaks(2);
+    expect(note()).toBe(AT_END);
+  });
+
+  it('a screen reader hears it too', async () => {
+    const speaks = slowRecogniser(0);
+    fakes.hear.mockRejectedValue(new Error('busy'));
+    await record();
+    await speaks(2);
+    expect(
+      container.querySelector('[aria-live="polite"]')?.textContent,
+    ).toContain(AT_END);
   });
 });
 

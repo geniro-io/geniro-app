@@ -1028,7 +1028,7 @@ function ReviewScreen({
             </div>
           )}
           {narrow && files.length > 0 && selected !== null ? (
-            <div className="flex shrink-0 items-center gap-2 px-3 pt-3">
+            <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
               <Button
                 type="button"
                 variant="ghost"
@@ -1067,7 +1067,10 @@ function ReviewScreen({
           <div
             ref={scroller}
             data-slot="review-feed"
-            className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            className={cn(
+              'min-h-0 flex-1 overflow-y-auto p-3 sm:p-4',
+              narrow && files.length > 0 && 'pt-1',
+            )}>
             <SearchResultList
               className={cn('overflow-clip', framed && 'rounded-none border-0')}
               loading={!plan.hasPullRequests && loading && files.length === 0}

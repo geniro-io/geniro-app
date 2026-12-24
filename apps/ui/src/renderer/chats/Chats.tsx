@@ -73,11 +73,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import {
-  panelDragging,
-  PanelResizeHandle,
-  usePanelWidth,
-} from '../components/panel-resize';
+import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { ShowAllButton } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
@@ -187,7 +183,11 @@ import {
 } from './analyze-thread-dialog';
 import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
-import { ApprovalCard, imagesAttachedNote } from './approval-card';
+import {
+  ApprovalCard,
+  imagesAttachedNote,
+  questionsOfRelay,
+} from './approval-card';
 import { ArchivedBar } from './archived-bar';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
@@ -248,6 +248,7 @@ import { chatToMarkdown } from './chat-markdown';
 import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
+import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import {
@@ -362,6 +363,7 @@ import {
   unsentMessageContent,
   userDeliveryId,
 } from './not-sent-messages';
+import { skipOffscreenRows } from './offscreen-rows';
 import { OlderMessagesControl } from './older-messages-control';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
@@ -385,6 +387,7 @@ import {
   artifactUrlBuilder,
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
+import { addToHeldAnswer } from './question-draft';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
@@ -553,6 +556,7 @@ import {
 import { agentNameOf } from './team-note-author';
 import { teamNoteCount } from './team-note-count';
 import { rootAgentOf } from './team-root';
+import { deliverToThread } from './thread-delivery';
 import {
   doneRowFates,
   newestDoneSeqByRun,
@@ -616,7 +620,6 @@ import {
 } from './transcript-item';
 import {
   JUMP_MARK_CLASS,
-  skipOffscreenRows,
   TRANSCRIPT_SCROLL_CLASS,
   TranscriptRow,
 } from './transcript-row';
@@ -726,7 +729,6 @@ import {
   useTranscriptJump,
 } from './use-transcript-jump';
 import { useUnseenRuns, useWindowWatched } from './use-unseen-runs';
-import { useWaitingItems } from './use-waiting-items';
 import { useWaitingMessages } from './use-waiting-messages';
 import { useWhenDrawn } from './use-when-drawn';
 import { useWorktreeOrigin } from './use-worktree-origin';
@@ -1957,7 +1959,10 @@ export function Chats({
    * typed or pasted after the press stays, and so does a text edited meanwhile.
    */
   const clearSent = useLatestCallback(
-    (box: string, { typed, sentKeys }: SentDraft): void => {
+    (
+      box: string,
+      { typed, sentKeys }: Pick<SentDraft, 'typed' | 'sentKeys'>,
+    ): void => {
       const left = (current: string): string =>
         current.startsWith(typed)
           ? current.slice(typed.length).trimStart()
@@ -3959,28 +3964,18 @@ export function Chats({
   }, [items, liveText]);
 
   useEffect(() => {
-    let undo: (() => void) | null = null;
-    const off = panelDragging.subscribe(() => {
-      const scroller = transcriptEndRef.current?.parentElement;
-      if (panelDragging.get() && scroller && undo === null) {
-        undo = skipOffscreenRows(scroller);
-      } else if (!panelDragging.get() && undo !== null) {
-        const hold =
-          scroller && !followingRef.current
-            ? holdReadingPlace(scroller, undefined, () =>
+    const scroller = transcriptEndRef.current?.parentElement;
+    return scroller
+      ? skipOffscreenRows(scroller, () =>
+          // The first scroll away from the tail comes before the follow lets go.
+          followingRef.current && isScrolledToBottom(scroller)
+            ? null
+            : holdReadingPlace(scroller, undefined, () =>
                 touchGuardRef.current.active(Date.now()),
-              )
-            : null;
-        undo();
-        undo = null;
-        hold?.release();
-      }
-    });
-    return () => {
-      off();
-      undo?.();
-    };
-  }, []);
+              ),
+        )
+      : undefined;
+  }, [activeRunId]);
 
   // A live row grows with every delta while the screen redraws only when the
   // stream's shape changes, so the tail is followed off the live plane itself.
@@ -6570,7 +6565,58 @@ export function Chats({
     [teamApi, setError],
   );
 
+  /** Put one message in the run's queue, and start the queue where nothing else will. */
+  const sendThroughQueue = useLatestCallback(
+    (
+      runId: string,
+      message: {
+        text: string;
+        images: SendMessageDtoImagesInner[];
+        clientMessageId: string;
+      },
+    ): void => {
+      enqueueMessage(runId, message);
+      // The kick `sendFollowUp` would make for a message typed now: not
+      // while the agent is working, whose turn end drains the queue anyway.
+      const decision = followUpDelivery({
+        streaming: activeRunIdRef.current === runId && streamingRef.current,
+        queued: true,
+        held: holdingRef.current.has(runId),
+        awaitingCalls: awaitingCallsRef.current.has(runId),
+        rootsIdle: rootsIdleRef.current.has(runId),
+        subagentsOut: delegatesOutRef.current.has(runId),
+        shellsOut: shellsOutRef.current.has(runId),
+      });
+      if (decision.action !== 'queue' || decision.kickDrain) {
+        drainQueueRef.current(runId);
+      }
+    },
+    [enqueueMessage],
+  );
+
   const pictureAnswers = usePictureAnswers<ChatItem>(apis);
+  /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
+  const closedAnswerSenderOf = useLatestCallback(
+    (item: ChatItem): SendClosedAnswer | undefined => {
+      const relay = threadQuestionRelayOfRow(item.payload);
+      if (relay === null) {
+        return activeRun === null || (activeRun.archivedAt ?? null) !== null
+          ? undefined
+          : (message) => sendThroughQueue(item.runId, message);
+      }
+      const { threadRunId } = relay;
+      return async (message) => {
+        const thread = await readRunById(chatApi, teamApi, threadRunId);
+        await deliverToThread(
+          { runId: threadRunId, isTeam: (thread?.teamId ?? null) !== null },
+          sendDtoOf(message),
+          apis,
+          client,
+        );
+      };
+    },
+    [activeRun, sendThroughQueue, chatApi, teamApi, apis, client],
+  );
   const respondApproval = useLatestCallback(
     (
       item: ChatItem,
@@ -6610,6 +6656,14 @@ export function Chats({
         ...borrowed.map(({ mediaType, data }) => ({ mediaType, data })),
       ];
       if (allow && sentAnswer !== undefined && pictures.length > 0) {
+        const takeFromComposer = (): void => {
+          if (borrowed.length > 0) {
+            clearSent(item.runId, {
+              typed: '',
+              sentKeys: borrowed.map((image) => image.key),
+            });
+          }
+        };
         return pictureAnswers
           .send({
             runId: item.runId,
@@ -6618,7 +6672,22 @@ export function Chats({
             images: pictures,
             card: item,
           })
-          .then(() => attachments.clear(borrowed.map((image) => image.key)));
+          .then(takeFromComposer, (err: unknown) => {
+            if (
+              relay !== null &&
+              borrowed.length > 0 &&
+              daemonErrorCode(err) === 'QUESTION_CLOSED' &&
+              addToHeldAnswer({
+                runId: relay.threadRunId,
+                requestId: relay.threadRequestId ?? requestId,
+                questions: questionsOfRelay(relay),
+                images: borrowed,
+              })
+            ) {
+              takeFromComposer();
+            }
+            throw err;
+          });
       }
       pictureAnswers.forget(item.runId, requestId);
       const settingsApply =
@@ -6635,7 +6704,7 @@ export function Chats({
         client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
       }
     },
-    [client, attachments, pictureAnswers],
+    [client, clearSent, pictureAnswers],
   );
 
   /**
@@ -6671,13 +6740,7 @@ export function Chats({
         : null,
     [managerChat, managerNotices, threadFinishKeys],
   );
-  const waitingItems = useWaitingItems(
-    apis,
-    client,
-    managerChat,
-    projects,
-    teams,
-  );
+  const waitingItems = hosted?.waitingItems ?? null;
   const verdicts = useMemo(
     () => collectVerdicts(transcriptRows),
     [transcriptRows],
@@ -6748,13 +6811,20 @@ export function Chats({
         verdicts.has(id) ||
         unanswerableIds.has(id) ||
         deadRequestKeys.has(`${item.runId}:${id}`) ||
+        pictureAnswers.closed.has(requestKeyOf(item.runId, id)) ||
         closedOnDaemon.has(item.id)
       ) {
         return null;
       }
       return id;
     },
-    [verdicts, unanswerableIds, deadRequestKeys, closedOnDaemon],
+    [
+      verdicts,
+      unanswerableIds,
+      deadRequestKeys,
+      pictureAnswers.closed,
+      closedOnDaemon,
+    ],
   );
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
@@ -6767,6 +6837,10 @@ export function Chats({
         : pictureAnswers.unsent.get(requestKeyOf(item.runId, id));
     },
     [pictureAnswers.unsent],
+  );
+  const refusedAsClosed = useLatestCallback(
+    (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,
+    [unsentAnswerOf],
   );
   /** Open, or closed over an answer the user still holds on its card. */
   const requestWaitsInDock = useLatestCallback(
@@ -6962,6 +7036,9 @@ export function Chats({
     (item: ChatItem): React.JSX.Element => {
       const requestId = payloadString(item.payload, 'id');
       const unsent = unsentAnswerOf(item);
+      const toldClosed =
+        requestId !== null &&
+        pictureAnswers.closed.has(requestKeyOf(item.runId, requestId));
       const settled =
         requestId !== null && unsent === undefined
           ? (verdicts.get(requestId) ?? null)
@@ -6971,7 +7048,7 @@ export function Chats({
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
             (requestId !== null &&
-            deadRequestKeys.has(`${item.runId}:${requestId}`)
+            (toldClosed || deadRequestKeys.has(`${item.runId}:${requestId}`))
               ? 'closed'
               : 'turn-ended')
           }>
@@ -7006,13 +7083,21 @@ export function Chats({
             onOpenProject={onOpenProject}
             expired={
               requestId !== null &&
-              unsent === undefined &&
-              (unanswerableIds.has(requestId) ||
-                // A DIFFERENT plane, deliberately kept: the live verdict_ack
-                // round-trip, which is what corrects a card the daemon never got
-                // to annotate.
-                deadRequestKeys.has(`${item.runId}:${requestId}`))
+              (toldClosed ||
+                (unsent === undefined &&
+                  (unanswerableIds.has(requestId) ||
+                    // A DIFFERENT plane, deliberately kept: the live verdict_ack
+                    // round-trip, which is what corrects a card the daemon never got
+                    // to annotate.
+                    deadRequestKeys.has(`${item.runId}:${requestId}`))))
             }
+            asker={
+              typeof item.memberId === 'string' &&
+              item.memberId !== wfNodes.rootId
+                ? requesterOf(item)
+                : null
+            }
+            onSendAsMessage={closedAnswerSenderOf(item)}
             onRespond={(allow, answer, images, optionId) =>
               respondApproval(item, allow, answer, images, optionId)
             }
@@ -7030,6 +7115,8 @@ export function Chats({
       unanswerableIds,
       deadRequestKeys,
       unsentAnswerOf,
+      pictureAnswers.closed,
+      closedAnswerSenderOf,
       respondApproval,
       onOpenTeam,
       onOpenProject,
@@ -7472,22 +7559,11 @@ export function Chats({
             void callQueues.drain(call);
             return;
           }
-          enqueueMessage(runId, { text, images, clientMessageId: randomId() });
-          // The kick `sendFollowUp` would make for a message typed now: not
-          // while the agent is working, whose turn end drains the queue anyway.
-          // Read at this moment, after the pictures loaded, from the refs.
-          const decision = followUpDelivery({
-            streaming: activeRunIdRef.current === runId && streamingRef.current,
-            queued: true,
-            held: holdingRef.current.has(runId),
-            awaitingCalls: awaitingCallsRef.current.has(runId),
-            rootsIdle: rootsIdleRef.current.has(runId),
-            subagentsOut: delegatesOutRef.current.has(runId),
-            shellsOut: shellsOutRef.current.has(runId),
+          sendThroughQueue(runId, {
+            text,
+            images,
+            clientMessageId: randomId(),
           });
-          if (decision.action !== 'queue' || decision.kickDrain) {
-            drainQueueRef.current(runId);
-          }
         })
         .catch((err: unknown) => {
           if (activeRunIdRef.current === runId) {
@@ -7495,7 +7571,7 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, enqueueMessage],
+    [unsentContent, callQueues, sendThroughQueue],
   );
   const notSent = useMemo(
     () => ({ unsent: notSentIds, resend: resendNotSent }),
@@ -9190,6 +9266,7 @@ export function Chats({
       id: row.id,
       kind: 'request',
       payload: row.payload,
+      notSent: refusedAsClosed(row),
       seq: row.seq,
       row,
       entry: null,
@@ -9214,7 +9291,7 @@ export function Chats({
       ];
     });
     return [...requests, ...cards].sort((a, b) => a.seq - b.seq);
-  }, [openRequests, waitingEntries, cardRows]);
+  }, [openRequests, waitingEntries, cardRows, refusedAsClosed]);
   /** The requests the composer and the header speak of; the manager chat answers its own. */
   const awaitingRequests = managerChat
     ? NO_OPEN_REQUESTS
@@ -9310,12 +9387,13 @@ export function Chats({
             id: item.id,
             kind: 'request',
             payload: item.payload,
+            notSent: refusedAsClosed(item),
           })}
         </MessageBubble>
       ) : (
         <div className="w-full">{approvalCardFor(item)}</div>
       ),
-    [approvalCardFor, requestWaitsInDock],
+    [approvalCardFor, requestWaitsInDock, refusedAsClosed],
   );
   // A freshly opened thread lands on its tail in the frame that first draws
   // it on screen — a layout effect, so no frame is painted at the top of the

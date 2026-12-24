@@ -41,6 +41,7 @@ import { ProfileIdentityService } from '../../agents/services/profile-identity.s
 import { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
+import { ASKED_AFTER_STOP } from '../../agents/services/user-question.broker';
 import {
   hostPluginResultText,
   pluginCardInput,
@@ -113,7 +114,11 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
   /** The member question being raised per run and member, claimed before the first await. */
   private readonly asking = new Map<
     string,
-    { key: string; outcome: Promise<HostQuestionOutcome> }
+    {
+      key: string;
+      outcome: Promise<HostQuestionOutcome>;
+      stopped?: () => boolean;
+    }
   >();
   /** Each run's writes of `Run.pendingMemberQuestions`, one at a time. */
   private readonly memberQuestionWrites = new Map<string, Promise<void>>();
@@ -151,7 +156,16 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       this.proposeResource(runId, card, origin),
     );
     this.executor.useMemberQuestionCards({
-      ask: (runId, memberId, questions, title, onScreen, artifacts, origin) =>
+      ask: (
+        runId,
+        memberId,
+        questions,
+        title,
+        onScreen,
+        artifacts,
+        origin,
+        stopped,
+      ) =>
         this.askMember(
           runId,
           memberId,
@@ -160,6 +174,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           onScreen,
           artifacts,
           origin,
+          stopped,
         ),
       retireForUserMessage: (runId) => this.retireMemberQuestions(runId),
       raisingQuestion: (runId) => this.raisingMemberQuestion(runId),
@@ -594,7 +609,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
    * A member's own question on a CLI that will not hold the call open: put the
    * card up and answer at once. One standing per member — the same words
    * adopt it, others are refused — claimed synchronously, so two racing calls
-   * never both draw one.
+   * never both draw one. One Stop has reached is waited out: it raises no card.
    *
    * `onScreen` is a card a holding CLI's turn ended on, already drawn: it is
    * kept under its own id, or retired here when it cannot be kept.
@@ -607,10 +622,27 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     onScreen?: string,
     artifacts: readonly string[] = [],
     origin?: RowOrigin,
+    stopped?: () => boolean,
   ): Promise<HostQuestionOutcome> {
     const key = StandingQuestions.keyFor(title, questions);
     const claim = `${runId}::${memberId}`;
     const inFlight = this.asking.get(claim);
+    if (inFlight?.stopped?.() === true) {
+      return inFlight.outcome
+        .catch(() => undefined)
+        .then(() =>
+          this.askMember(
+            runId,
+            memberId,
+            questions,
+            title,
+            onScreen,
+            artifacts,
+            origin,
+            stopped,
+          ),
+        );
+    }
     if (inFlight !== undefined) {
       return inFlight.key === key && onScreen === undefined
         ? inFlight.outcome
@@ -625,8 +657,9 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       onScreen,
       artifacts,
       origin,
+      stopped,
     );
-    this.asking.set(claim, { key, outcome });
+    this.asking.set(claim, { key, outcome, stopped });
     return outcome.finally(() => {
       if (this.asking.get(claim)?.outcome === outcome) {
         this.asking.delete(claim);
@@ -643,6 +676,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     onScreen: string | undefined,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
+    stopped?: () => boolean,
   ): Promise<HostQuestionOutcome> {
     const standing = (await this.memberQuestions(runId)).find(
       (entry) => entry.memberId === memberId,
@@ -671,26 +705,36 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         );
       }
       if (onScreen === undefined) {
+        const attached = await this.questionAttachments?.cardFields(
+          runId,
+          hostCardQuestions(questions),
+          artifacts,
+        );
+        if (stopped?.() === true) {
+          return ASKED_AFTER_STOP;
+        }
         await this.persist(runId, memberId, 'approval_request', {
           id: card.requestId,
           nodeId: memberId,
           toolName: HOST_QUESTION_TOOL,
           input: hostQuestionCardInput(title, questions),
           questions: hostCardQuestions(questions),
-          ...(await this.questionAttachments?.cardFields(
-            runId,
-            hostCardQuestions(questions),
-            artifacts,
-          )),
+          ...attached,
           ...originFields(origin),
         });
         raised = true;
       }
-      this.trackMemberQuestion(runId, { memberId, card });
-      await this.changeMemberQuestions(runId, (entries) => [
-        ...entries.filter((entry) => entry.memberId !== memberId),
-        { memberId, card },
-      ]);
+      if (stopped?.() !== true) {
+        this.trackMemberQuestion(runId, { memberId, card });
+        await this.changeMemberQuestions(runId, (entries) => [
+          ...entries.filter((entry) => entry.memberId !== memberId),
+          { memberId, card },
+        ]);
+      }
+      if (stopped?.() === true) {
+        await this.closeMemberQuestions(runId, [card.requestId], false);
+        return ASKED_AFTER_STOP;
+      }
       if (await this.isArchived(runId)) {
         throw new ConflictException(
           'RUN_ARCHIVED',

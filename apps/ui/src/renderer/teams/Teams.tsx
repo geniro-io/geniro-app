@@ -515,6 +515,18 @@ export function Teams({
   const [notice, setNotice] = useState<string | null>(null);
   const started = team !== null;
 
+  /** The library read's own failure, which its next successful read takes back. */
+  const listError = useRef<string | null>(null);
+  const listFailed = useLatestCallback((err: unknown): void => {
+    listError.current = describeDaemonError(err);
+    setError(listError.current);
+  }, []);
+  const listRead = useLatestCallback((): void => {
+    const failed = listError.current;
+    listError.current = null;
+    setError((shown) => (shown === failed ? null : shown));
+  }, []);
+
   const refreshList = useLatestCallback(async (): Promise<void> => {
     if (!api) {
       return;
@@ -524,10 +536,11 @@ export function Teams({
       summaries.set((held) =>
         held === null ? listed : keepIfSame(held, listed),
       );
+      listRead();
     } catch (err) {
-      setError(describeDaemonError(err));
+      listFailed(err);
     }
-  }, [api]);
+  }, [api, listRead, listFailed]);
 
   // The screen stays mounted across nav switches, so the library is re-read
   // each time it comes back into view: a file written elsewhere must show.
@@ -962,6 +975,7 @@ export function Teams({
       try {
         const library = await api.listTeams();
         summaries.set(library);
+        listRead();
         if (!current()) {
           return;
         }
@@ -974,11 +988,11 @@ export function Teams({
       } catch (err) {
         if (current()) {
           setOpening(null);
-          setError(describeDaemonError(err));
+          listFailed(err);
         }
       }
     },
-    [api, openTeam, startOpening],
+    [api, openTeam, startOpening, listRead, listFailed],
   );
 
   /** Change-popup submit: persist the new meta; the popup closes once it lands. */

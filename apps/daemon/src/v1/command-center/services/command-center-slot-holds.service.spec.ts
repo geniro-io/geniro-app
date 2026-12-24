@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { RunDao } from '../../agents/dao/run.dao';
 import type { ProjectQueueService } from '../../projects/services/project-queue.service';
 import type { CommandCenterCard } from '../command-center.types';
 import type { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
@@ -44,7 +45,7 @@ describe('CommandCenterSlotHolds', () => {
       }));
       const board = {
         activeThreads,
-        cardsOf: async () => [
+        finishesOf: async () => [
           deciding('a', 'Pick the date'),
           deciding('b', 'Approve the copy'),
           deciding('c', ''),
@@ -73,10 +74,41 @@ describe('CommandCenterSlotHolds', () => {
         of,
       } as unknown as CommandCenterDoneDismissalDao;
 
-      new CommandCenterSlotHolds(queue, board, dismissals).onModuleInit();
-      const held = await reader!(['a', 'b', 'c', 'd']);
+      const outcome = (needsYou: string): string =>
+        JSON.stringify({
+          kind: 'success',
+          summary: null,
+          source: 'recorded',
+          seq: 1,
+          needsYou,
+        });
+      const runDao = {
+        askedFactsOf: vi.fn(async () => [
+          { id: 'a', userFlag: null, threadOutcome: outcome('Pick the date') },
+          { id: 'b', userFlag: null, threadOutcome: outcome('Approve') },
+          {
+            id: 'd',
+            userFlag: JSON.stringify({
+              message: 'Ship?',
+              seq: 3,
+              at: '2026-12-17T18:06:00.000Z',
+              memberId: null,
+            }),
+            threadOutcome: null,
+          },
+          { id: 'e', userFlag: null, threadOutcome: outcome(' ') },
+        ]),
+      } as unknown as RunDao;
 
-      expect(activeThreads).toHaveBeenCalledWith(['a', 'b', 'c', 'd']);
+      new CommandCenterSlotHolds(
+        queue,
+        board,
+        dismissals,
+        runDao,
+      ).onModuleInit();
+      const held = await reader!(['a', 'b', 'c', 'd', 'e', 'f']);
+
+      expect(activeThreads).toHaveBeenCalledWith(['a', 'b', 'd']);
       expect([...held]).toEqual(['a', 'd']);
       expect(list).toHaveBeenCalledExactlyOnceWith(manager, [
         'a',
@@ -87,4 +119,18 @@ describe('CommandCenterSlotHolds', () => {
       expect(of).not.toHaveBeenCalled();
     },
   );
+
+  it('reads no board card when none of the finished threads asks the user for anything', async () => {
+    const activeThreads = vi.fn();
+    const holds = new CommandCenterSlotHolds(
+      {} as ProjectQueueService,
+      { activeThreads } as unknown as CommandCenterService,
+      {} as CommandCenterDoneDismissalDao,
+      { askedFactsOf: async () => [] } as unknown as RunDao,
+    );
+
+    expect(await holds.deciding(['a', 'b'])).toEqual(new Set());
+
+    expect(activeThreads).not.toHaveBeenCalled();
+  });
 });

@@ -17,7 +17,7 @@ import type { AttentionGroup } from './use-attention-cards';
 
 /** What an Inbox card is about, which its status line names. */
 export type InboxStatusKind =
-  'decision' | 'finished' | 'failed' | 'question' | 'approval';
+  'decision' | 'finished' | 'failed' | 'question' | 'approval' | 'unsent';
 
 const STATUS: Record<InboxStatusKind, { word: string; group: AttentionGroup }> =
   {
@@ -26,6 +26,7 @@ const STATUS: Record<InboxStatusKind, { word: string; group: AttentionGroup }> =
     failed: { word: 'Failed', group: 'failed' },
     question: { word: 'Question', group: 'questions' },
     approval: { word: 'Approval', group: 'approvals' },
+    unsent: { word: 'Not sent', group: 'unsent' },
   };
 
 /**

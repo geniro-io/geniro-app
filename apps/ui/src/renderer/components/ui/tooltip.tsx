@@ -74,6 +74,18 @@ function titledBeneath(hit: Element, x: number, y: number): Element | null {
     let best: Element | null = null;
     let bestArea = Number.POSITIVE_INFINITY;
     for (const element of scope.querySelectorAll(TITLED)) {
+      // Ahead of the box: reading one inside a skipped transcript row lays the
+      // whole row out, once per title.
+      if (
+        typeof element.checkVisibility === 'function' &&
+        !element.checkVisibility({
+          contentVisibilityAuto: true,
+          opacityProperty: true,
+          visibilityProperty: true,
+        })
+      ) {
+        continue;
+      }
       const r = element.getBoundingClientRect();
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) {
         continue;
@@ -82,15 +94,6 @@ function titledBeneath(hit: Element, x: number, y: number): Element | null {
         continue;
       }
       if (layer !== null && !layer.contains(element)) {
-        continue;
-      }
-      if (
-        typeof element.checkVisibility === 'function' &&
-        !element.checkVisibility({
-          opacityProperty: true,
-          visibilityProperty: true,
-        })
-      ) {
         continue;
       }
       const area = r.width * r.height;

@@ -6,7 +6,11 @@ import type {
   RowOrigin,
 } from '../chat.types';
 import { StandingQuestions } from '../utils/standing-questions';
-import { HostSinkBroker, type HostSinkOptions } from './host-sink.broker';
+import {
+  HostSinkBroker,
+  type HostSinkOptions,
+  type HostSinkUnavailable,
+} from './host-sink.broker';
 
 /**
  * A Markdown picture, or a bare path the card draws as one.
@@ -26,6 +30,7 @@ interface AskerMemory {
   answered: Map<string, DeliveredAnswer>;
   /** Counts `forgetAnswers`, so an answer still on its way is not taken back. */
   forgot: number;
+  stopped: boolean;
   noteRepeat?: UserQuestionSinkOptions['noteRepeat'];
 }
 
@@ -56,6 +61,15 @@ export type HostQuestionAsker = (
   origin?: RowOrigin,
 ) => Promise<HostQuestionOutcome>;
 
+/** What a question of a stopped turn is answered with, in place of a card. */
+export const ASKED_AFTER_STOP: HostSinkUnavailable = {
+  status: 'unavailable',
+  reason: 'the user pressed Stop',
+};
+
+const NO_TURN_ASKING =
+  'no turn is running that could put this question on screen';
+
 @Injectable()
 export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
   /** Keyed by the turn's own asker, so another turn or member never reads it. */
@@ -70,27 +84,44 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     this.memories.set(sink, {
       answered: new Map(),
       forgot: 0,
+      stopped: false,
       noteRepeat: options.noteRepeat,
     });
     return super.register(runId, memberId, sink, options);
   }
 
+  /** A message of the user's reached this member: what it heard before is over. */
+  forgetAnswers(runId: string, memberId: string): void {
+    this.forget(this.sinkOf(runId, memberId));
+  }
+
   /**
-   * A message of the user's reached this member, or Stop the whole run: what
-   * was heard before is over.
+   * The user pressed Stop: no turn asking now may put a question up, nor a call
+   * of its that is still on its way. The next turn registers an asker of its own.
    */
-  forgetAnswers(runId: string, memberId?: string): void {
-    const askers =
-      memberId === undefined
-        ? this.sinksOfRun(runId)
-        : [this.sinkOf(runId, memberId)];
-    for (const asker of askers) {
-      const memory = asker && this.memories.get(asker);
+  stopAsking(runId: string): void {
+    for (const asker of this.sinksOfRun(runId)) {
+      const memory = this.forget(asker);
       if (memory) {
-        memory.answered.clear();
-        memory.forgot += 1;
+        memory.stopped = true;
       }
     }
+  }
+
+  /** Whether Stop reached this asker: read again after every wait before its card goes up. */
+  stopped(asker: HostQuestionAsker): boolean {
+    return this.memories.get(asker)?.stopped === true;
+  }
+
+  private forget(
+    asker: HostQuestionAsker | undefined,
+  ): AskerMemory | undefined {
+    const memory = asker && this.memories.get(asker);
+    if (memory) {
+      memory.answered.clear();
+      memory.forgot += 1;
+    }
+    return memory;
   }
 
   /** The turn this member asks from, read before a call waits on anything. */
@@ -127,6 +158,13 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     calledIn?: HostQuestionAsker | null,
   ): Promise<HostQuestionOutcome> {
     const asker = this.sinkOf(runId, memberId);
+    const askedBy = calledIn === undefined ? asker : calledIn;
+    if (askedBy === null) {
+      return { status: 'unavailable', reason: NO_TURN_ASKING };
+    }
+    if (askedBy !== undefined && this.stopped(askedBy)) {
+      return ASKED_AFTER_STOP;
+    }
     // A call that outlived its turn must not fill the next turn's memory.
     const memory =
       asker && (calledIn === undefined || calledIn === asker)
@@ -146,7 +184,7 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     const outcome = await this.deliver(
       runId,
       memberId,
-      'no turn is running that could put this question on screen',
+      NO_TURN_ASKING,
       'ask the user',
       (sink) => sink(questions, title, signal, artifacts, origin),
     );

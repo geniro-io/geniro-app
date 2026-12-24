@@ -27,6 +27,7 @@ import {
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
 import { teamSlugOf } from '../chats/composer-values';
+import { effortWords } from '../chats/effort-words';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { useModelDisplayName } from '../chats/use-model-display-name';
 import { Button } from '../components/ui/button';
@@ -248,10 +249,7 @@ export function ProjectRunConfig({
                 {[
                   label,
                   modelName ?? 'Default model',
-                  project.effort === null
-                    ? null
-                    : project.effort.charAt(0).toUpperCase() +
-                      project.effort.slice(1),
+                  project.effort === null ? null : effortWords(project.effort),
                 ]
                   .filter((part) => part !== null)
                   .join(' · ')}

@@ -58,6 +58,7 @@ import {
   type PanelSection,
 } from './composer-panel';
 import { folderName, shortenPath } from './directory-select';
+import { effortWords } from './effort-words';
 import {
   LOADING_MODELS_TEXT,
   modelDescription,
@@ -303,7 +304,6 @@ export function modelSettingsRows(
     models,
     model,
     parameters,
-    efforts,
     effort,
     approvalCapability,
     approval,
@@ -323,6 +323,10 @@ export function modelSettingsRows(
     onCustomModel,
     customModel = false,
   } = p;
+  const efforts = p.efforts.map((entry) => ({
+    ...entry,
+    label: effortWords(entry.label),
+  }));
   const inheritedLabel = (
     options: readonly { id: string; label: string }[],
     id: string | null | undefined,
@@ -370,6 +374,8 @@ export function modelSettingsRows(
         : encode(prefix, parameterId, value);
     const known = options.some((option) => option.id === chosen);
     const refused = chosen !== null && !known && valuesAreModelSpecific;
+    const named = (value: string): string =>
+      prefix === EFFORT ? effortWords(value) : value;
     const items: MenuItem[] = options.map((option) => ({
       value: key(option.id),
       label: option.label,
@@ -382,7 +388,7 @@ export function modelSettingsRows(
     if (chosen !== null && !known) {
       items.push({
         value: key(chosen),
-        label: chosen,
+        label: named(chosen),
         hint: refused ? 'unavailable' : undefined,
         disabled: valuesAreModelSpecific,
         checked: !refused,
@@ -399,7 +405,7 @@ export function modelSettingsRows(
       hint:
         chosen === null || refused
           ? effectiveLabel
-          : optionLabel(options, chosen),
+          : named(optionLabel(options, chosen)),
       // The default row gets a GROUP of its own, which is what draws the
       // hairline above it — the three single-axis chips each separate it that
       // way, and pushed into the values array it reads as one more value here
@@ -669,7 +675,9 @@ export function modelSettingsRows(
       efforts,
       effort,
       inherited?.label ?? 'default effort',
-      inheritedLabel(efforts, inherited?.effort, 'default'),
+      inherited?.effort
+        ? effortWords(optionLabel(efforts, inherited.effort))
+        : 'default',
       // The one axis with a CLI-wide union to fall back on: with no model
       // chosen the daemon answers with it AND still honours a stored level
       // outside it, since the union is not a superset by construction (cursor
@@ -1065,7 +1073,7 @@ export function ModelSettingsSelect(
   const wholeText = [
     agentShortName(identities, agentKind),
     modelText,
-    effort === null ? null : optionLabel(efforts, effort),
+    effort === null ? null : effortWords(optionLabel(efforts, effort)),
     chipProfile?.name ?? null,
   ]
     .filter((part) => part !== null)

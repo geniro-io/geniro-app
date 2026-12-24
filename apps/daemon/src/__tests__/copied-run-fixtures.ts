@@ -13,12 +13,11 @@ import { join } from 'node:path';
 
 import { defineConfig, MikroORM } from '@mikro-orm/sqlite';
 import type { Kysely } from 'kysely';
-import { afterEach } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../db/sqlite.driver';
 import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from '../utils/handshake';
 import { restartContinuationColumn } from '../v1/agents/utils/run-restart-continuation';
-import { seedProfile, STOP_TIMEOUT_MS, stopDaemons } from './boot-daemon';
+import { afterEachDaemon, seedProfile, stopDaemons } from './boot-daemon';
 
 /** The default fixtures' running chat: this profile's own. */
 export const OWN_CHAT = 'seed-fixture-shelf-fan-out';
@@ -130,7 +129,7 @@ export async function copiedRunProfile(): Promise<Profile> {
   const copiedFolder = join(userData, 'copied-run-folder');
   mkdirSync(work);
   mkdirSync(copiedFolder);
-  seedProfile(userData, [], work);
+  await seedProfile(userData, [], work);
   await withDb(userData, (db) =>
     db
       .updateTable('runs')
@@ -189,7 +188,7 @@ export async function wholeDatabaseCopy(
   const work = join(source, 'work');
   mkdirSync(work);
   mkdirSync(copiedFolder);
-  seedProfile(source, [], work);
+  await seedProfile(source, [], work);
   await withDb(source, async (db) => {
     await db
       .updateTable('runs')
@@ -262,10 +261,10 @@ export const continuedRows = async (userData: string) =>
 export const dirs: string[] = [];
 
 export function cleanUpAfterEach(): void {
-  afterEach(async () => {
+  afterEachDaemon(async () => {
     await stopDaemons();
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, STOP_TIMEOUT_MS + 10_000);
+  });
 }

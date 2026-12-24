@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import { fakeSpawn } from '../__tests__/fake-child';
@@ -2803,7 +2803,14 @@ describe('AgentAdapter pty wrapper', () => {
       args: 'claude mcp login linear',
     };
 
+    beforeEach(() => {
+      // The reap arms a later SIGKILL: on the real clock it fires into the next
+      // test, which reuses these pids.
+      vi.useFakeTimers();
+    });
+
     afterEach(() => {
+      vi.useRealTimers();
       vi.restoreAllMocks();
     });
 
@@ -2819,9 +2826,7 @@ describe('AgentAdapter pty wrapper', () => {
     /** Wait for the async half of the reap to have signalled, or not. */
     async function settled(): Promise<void> {
       for (let i = 0; i < 5; i += 1) {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
+        await vi.advanceTimersByTimeAsync(0);
       }
     }
 

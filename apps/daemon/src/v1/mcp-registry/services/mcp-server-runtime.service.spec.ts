@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { NotFoundException } from '@packages/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { frozenClock } from '../../../__tests__/frozen-clock';
 import type { RuntimeInfo } from '../../../auth/runtime';
 import {
   type FakeKeychain,
@@ -54,6 +55,7 @@ const runtimes: McpServerRuntime[] = [];
 const pools: McpClientPool[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const runtime of runtimes.splice(0)) {
     runtime.onModuleDestroy();
   }
@@ -999,14 +1001,16 @@ describe('McpServerRuntime.check — the Check press', () => {
   it('is one check for two presses: the second joins the first', async () => {
     const h = harness();
     const { connects } = await mute(h);
+    pools.at(-1)!.connectTimeoutMs = 4_300;
+    const clock = frozenClock([]);
     const first = h.runtime.check(null, 'mute', undefined, { press: true });
     await vi.waitFor(() => expect(connects()).toBe(1));
-    await later(150);
+    const startedAt = h.runtime.checkingSince(mcpServerId(null, 'mute'));
+    clock.advance(2_500);
 
     const second = h.runtime.check(null, 'mute', undefined, { press: true });
-    expect(h.runtime.checkingSince(mcpServerId(null, 'mute'))).toBeLessThan(
-      Date.now() - 100,
-    );
+    expect(h.runtime.checkingSince(mcpServerId(null, 'mute'))).toBe(startedAt);
+    clock.advance(1_800);
     await Promise.all([first, second]);
 
     expect(connects()).toBe(1);
@@ -1016,23 +1020,33 @@ describe('McpServerRuntime.check — the Check press', () => {
   it('is joined by a turn or an Add while it runs, and reads as under way from the press', async () => {
     const h = harness();
     const { connects } = await mute(h);
+    pools.at(-1)!.connectTimeoutMs = 4_300;
+    const clock = frozenClock([]);
     const press = h.runtime.check(null, 'mute', undefined, { press: true });
     await vi.waitFor(() => expect(connects()).toBe(1));
     const startedAt = h.runtime.checkingSince(mcpServerId(null, 'mute'));
-    await later(100);
+    clock.advance(2_500);
 
     const turn = h.runtime.check(null, 'mute', '/work/app');
 
     expect(h.runtime.checkingSince(mcpServerId(null, 'mute'))).toBe(startedAt);
+    clock.advance(1_800);
     await Promise.all([press, turn]);
     expect(connects()).toBe(1);
   });
 });
 
 describe('McpServerRuntime.check — a check the press took over', () => {
-  /** A server whose every answer takes 400 ms, and the Add-style check that begins on it before any press. */
+  /** A server whose every answer takes 400 ms, and an Add-style check begun on it before any press, unanswered until `answerAdd`. */
   async function slowAdd(h: Harness) {
-    const offers: LoopbackMcpOffers = { tools: ['echo', 'add'], delayMs: 400 };
+    let answerAdd = (): void => undefined;
+    const offers: LoopbackMcpOffers = {
+      tools: ['echo', 'add'],
+      delayMs: 400,
+      hold: new Promise<void>((resolve) => {
+        answerAdd = resolve;
+      }),
+    };
     const live = await serve(offers);
     await putServer(h.store, null, 'slow', {
       kind: 'remote',
@@ -1045,7 +1059,8 @@ describe('McpServerRuntime.check — a check the press took over', () => {
     }
     const add = h.runtime.check(null, 'slow');
     await vi.waitFor(() => expect(live.connects()).toBe(1));
-    return { add, pool, offers };
+    offers.hold = undefined;
+    return { add, answerAdd, live, pool, offers };
   }
 
   async function knownTools(h: Harness): Promise<unknown> {
@@ -1057,13 +1072,14 @@ describe('McpServerRuntime.check — a check the press took over', () => {
 
   it("leaves the press's failure as it is when the Add's check answers after it", async () => {
     const h = harness();
-    const { add, pool } = await slowAdd(h);
+    const { add, answerAdd, pool } = await slowAdd(h);
     pool.connectTimeoutMs = 150;
 
     await h.runtime.check(null, 'slow', undefined, { press: true });
     const failed = await stateOf(h, null, 'slow');
     expect(failed).toMatchObject({ status: 'failed' });
 
+    answerAdd();
     await add;
 
     expect(await stateOf(h, null, 'slow')).toEqual(failed);
@@ -1072,7 +1088,7 @@ describe('McpServerRuntime.check — a check the press took over', () => {
 
   it("shows nothing of the Add's check that answers before the press has, and then the press's own outcome", async () => {
     const h = harness();
-    const { add, pool, offers } = await slowAdd(h);
+    const { add, answerAdd, live, pool, offers } = await slowAdd(h);
     pool.connectTimeoutMs = 60_000;
     let answerPress = (): void => undefined;
     const until = new Promise<void>((resolve) => {
@@ -1081,6 +1097,8 @@ describe('McpServerRuntime.check — a check the press took over', () => {
     offers.holds = { connect: 2, until };
 
     const press = h.runtime.check(null, 'slow', undefined, { press: true });
+    await vi.waitFor(() => expect(live.connects()).toBe(2));
+    answerAdd();
     await add;
 
     expect(await stateOf(h, null, 'slow')).toMatchObject({
@@ -1319,26 +1337,33 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
 
   it('sends nothing more once a press found the server refusing, a try already preparing included', async () => {
     const h = harness();
-    const { offers } = await silentAt(h, [PAUSE_MS]);
+    const { offers, tries } = await silentAt(h, [PAUSE_MS]);
     const requests = vi.spyOn(McpClientPool.prototype, 'use');
     try {
       await h.runtime.check(null, 'wispr');
       offers.key = 'secret';
       const launch = h.runtime.launch.bind(h.runtime);
+      let refusalRecorded: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        refusalRecorded = resolve;
+      });
       const preparing = vi
         .spyOn(h.runtime, 'launch')
         .mockImplementationOnce(async (...args) => {
           const prepared = await launch(...args);
-          await later(PAUSE_MS * 2);
+          await held;
           return prepared;
         });
       await vi.waitFor(() => expect(preparing).toHaveBeenCalledTimes(1));
 
+      pools.at(-1)!.connectTimeoutMs = 60_000;
       await h.runtime.check(null, 'wispr', undefined, { press: true });
       expect((await stateOf(h, null, 'wispr')).outcome).toMatchObject({
         unauthorized: true,
       });
-      await later(PAUSE_MS * 4);
+      refusalRecorded();
+      // The held try's own check is the second.
+      await tries.mock.results[1]!.value;
 
       expect(requests).toHaveBeenCalledTimes(2);
     } finally {
@@ -1348,7 +1373,7 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
 
   it('sends nothing for a try that was preparing when the server was switched off', async () => {
     const h = harness();
-    await silentAt(h, [20]);
+    const { tries } = await silentAt(h, [20]);
     const requests = vi.spyOn(McpClientPool.prototype, 'use');
     try {
       await h.runtime.check(null, 'wispr');
@@ -1361,7 +1386,8 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
           return prepared;
         });
       await vi.waitFor(() => expect(preparing).toHaveBeenCalledTimes(1));
-      await later(PAUSE_MS);
+      // Past this the held try has either sent or given up.
+      await tries.mock.results[1]!.value;
 
       expect(requests).toHaveBeenCalledTimes(1);
     } finally {
@@ -1371,7 +1397,8 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
 
   it('cancels the pause under way when a press found the server refusing', async () => {
     const h = harness();
-    const { offers, tries } = await silentAt(h, [PAUSE_MS * 2]);
+    // A pause no press outlasts.
+    const { offers, tries } = await silentAt(h, [600_000]);
     await h.runtime.check(null, 'wispr');
     offers.delayMs = 0;
     offers.refusesCalls = { status: 403, method: 'tools/list' };
@@ -1382,8 +1409,10 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
       status: 'failed',
       detail: 'Access refused (HTTP 403)',
     });
-    await later(PAUSE_MS * 5);
 
+    expect(h.runtime.silentRetries.running(mcpServerId(null, 'wispr'))).toBe(
+      false,
+    );
     expect(tries).toHaveBeenCalledTimes(2);
   });
 
@@ -1426,7 +1455,6 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
 
   it('never tries again a server that refused, or a silent command', async () => {
     const h = harness();
-    pools.at(-1)!.connectTimeoutMs = 200;
     h.runtime.silentRetries.delaysMs = [20];
     await putServer(h.store, null, 'refused', {
       kind: 'remote',
@@ -1441,6 +1469,7 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     const tries = vi.spyOn(h.runtime, 'check');
 
     await h.runtime.check(null, 'refused');
+    pools.at(-1)!.connectTimeoutMs = 200;
     await h.runtime.check(null, 'mute-command');
     await later(PAUSE_MS * 2);
 

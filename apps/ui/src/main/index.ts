@@ -1362,7 +1362,7 @@ function main(): void {
         ready: browserReady,
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,
-        previewArtifact: (pages) =>
+        previewArtifact: (pages, signal) =>
           renderArtifactPreview(
             {
               daemonOrigin: daemonOriginNow,
@@ -1370,6 +1370,7 @@ function main(): void {
               load: loadRenderer,
             },
             pages,
+            signal,
           ),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),

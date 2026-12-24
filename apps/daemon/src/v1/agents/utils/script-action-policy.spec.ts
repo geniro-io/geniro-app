@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cpuMs } from '../../../__tests__/cpu-time';
 import type { ScriptPermissionRules } from '../adapters/adapter.types';
 import type { ChatApprovalMode } from '../chat.types';
 import {
@@ -939,12 +940,13 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
     }
   });
 
-  it('reads the text of a very long line in time that grows with its length', () => {
-    const started = performance.now();
-    expect(inAuto(`P=gsutil; ${'$x '.repeat(50_000)}; echo $((1+1))`)).toBe(
-      'allow',
-    );
-    expect(performance.now() - started).toBeLessThan(5_000);
+  it('reads the text of a very long line in time that grows with its length', async () => {
+    const spent = await cpuMs(() => {
+      expect(inAuto(`P=gsutil; ${'$x '.repeat(50_000)}; echo $((1+1))`)).toBe(
+        'allow',
+      );
+    });
+    expect(spent).toBeLessThan(5_000);
   });
 
   it('reads a wildcard, an exact and an any ask rule against the text of a line it cannot read', () => {

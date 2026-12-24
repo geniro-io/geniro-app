@@ -10,6 +10,10 @@ import { runPs } from './run-ps';
 
 type Callback = (error: Error | null, out: string) => void;
 
+const MAX_PROBES = 2_000;
+/** A probe that hangs ends the test: the worker cannot, while it waits on it. */
+const PROBE_TIMEOUT_MS = 30_000;
+
 describe('runPs', () => {
   beforeEach(() => {
     execFile.mockReset();
@@ -43,12 +47,31 @@ describe('runPs', () => {
   it('takes the answer `ps` had ready while the daemon could not read it', async () => {
     const real =
       await vi.importActual<typeof ChildProcess>('node:child_process');
-    execFile.mockImplementation(real.execFile);
+    let child: ChildProcess.ChildProcess | undefined;
+    execFile.mockImplementation((...args: Parameters<typeof real.execFile>) => {
+      child = real.execFile(...args);
+      return child;
+    });
+    const exited = (): boolean =>
+      real
+        .execFileSync('ps', ['-o', 'stat=', '-p', String(child?.pid)], {
+          timeout: PROBE_TIMEOUT_MS,
+        })
+        .toString()
+        .trim()
+        .startsWith('Z');
 
     const reading = runPs(['-o', 'pid=', '-p', String(process.pid)], 1024, 500);
     const until = Date.now() + 1_500;
+    // The event loop is held past the timeout, and until `ps` has its answer.
     while (Date.now() < until) {
-      // The event loop is held past the timeout.
+      // Nothing here yields.
+    }
+    // Counted in probes, which slow down with the machine as `ps` itself does.
+    for (let probes = 1; !exited(); probes += 1) {
+      if (probes === MAX_PROBES) {
+        throw new Error(`\`ps\` had no answer after ${probes} probes`);
+      }
     }
 
     expect((await reading)?.trim()).toBe(String(process.pid));

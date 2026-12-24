@@ -479,6 +479,23 @@ describe('AnalyzeThreadDialog', () => {
     expect(button('Start analysis').disabled).toBe(false);
   });
 
+  it('holds its close while the analysis is being started', async () => {
+    await render(
+      source(),
+      vi.fn(() => new Promise(() => {})),
+    );
+    await flush();
+
+    await press('Start analysis');
+    await flush();
+
+    expect(
+      document
+        .querySelector('[role="dialog"] button[aria-label="Close"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
   describe('on a team', () => {
     async function renderTeam(
       analyzeTeam: ReturnType<typeof vi.fn>,

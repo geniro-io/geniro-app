@@ -9484,8 +9484,7 @@ describe('TeamExecutorService — agent calls', () => {
     expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
     expect(rearm).toHaveBeenCalledWith(
       run.id,
-      'login',
-      'go',
+      expect.objectContaining({ surfaceId: 'login', componentId: 'go' }),
       expect.any(Function),
     );
 

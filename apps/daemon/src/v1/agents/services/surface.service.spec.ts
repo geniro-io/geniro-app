@@ -33,6 +33,7 @@ import {
 } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
 import { UiSurfaceDao } from '../dao/ui-surface.dao';
+import { withheldPress } from '../utils/failed-turn';
 import {
   type downloadRemoteFile,
   RemoteImageError,
@@ -672,6 +673,15 @@ const LOGIN_COMPONENTS = [
   TEXT('go_label', 'Log in'),
 ];
 
+const ONE_SHOT_LOGIN = LOGIN_COMPONENTS.map((component) =>
+  component.id === 'go'
+    ? {
+        ...component,
+        '@metadata': { extensions: { geniroOneShot: true } },
+      }
+    : component,
+);
+
 const WHO_COMPONENTS = [
   { id: 'root', component: 'Column', children: ['who', 'go'] },
   {
@@ -741,19 +751,7 @@ describe('SurfaceService.press — values from a button context', () => {
         clientMessageId,
       });
     await draw(
-      [
-        createSurface(
-          'login',
-          LOGIN_COMPONENTS.map((component) =>
-            component.id === 'go'
-              ? {
-                  ...component,
-                  '@metadata': { extensions: { geniroOneShot: true } },
-                }
-              : component,
-          ),
-        ),
-      ],
+      [createSurface('login', ONE_SHOT_LOGIN)],
       countingSink(),
       ALICE,
       'Login',
@@ -763,12 +761,18 @@ describe('SurfaceService.press — values from a button context', () => {
       surfaceId: 'login',
       componentId: 'go',
     });
+    const press = withheldPress({
+      payload: JSON.stringify({
+        text: deliver.mock.calls[0]![0].storedText,
+        withheld: deliver.mock.calls[0]![0].withheld,
+      }),
+    })!;
     const before = await service.read(runId, 'login');
 
     const published = vi.fn(async (_row: SurfaceRowPayload) => 99);
-    await expect(
-      service.rearm(runId, 'login', 'go', published),
-    ).resolves.toEqual({ firstSeq: expect.any(Number) });
+    await expect(service.rearm(runId, press, published)).resolves.toEqual({
+      firstSeq: expect.any(Number),
+    });
 
     const after = await service.read(runId, 'login');
     expect(after.oneShotPressed).toEqual([]);
@@ -780,10 +784,105 @@ describe('SurfaceService.press — values from a button context', () => {
       op: 'update',
       title: 'Login',
     });
-    await service.rearm(runId, 'login', 'go', published);
+    await service.rearm(runId, press, published);
     expect(published).toHaveBeenCalledTimes(1);
     await service.press(runId, 'login', login('w2'), deliver);
     expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  describe('a hidden value to be typed again', () => {
+    const FIELD = LOGIN_COMPONENTS[1]!;
+    const pressed = async () => {
+      await draw([createSurface('login', ONE_SHOT_LOGIN)], countingSink());
+      const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+      await service.press(
+        runId,
+        'login',
+        pressBody({
+          sourceComponentId: 'go',
+          userMessage: 'Log in',
+          context: { pass: 'hunter2-secret' },
+          clientMessageId: 'h1',
+        }),
+        deliver,
+      );
+      const { storedText, withheld } = deliver.mock.calls[0]![0];
+      return withheldPress({
+        payload: JSON.stringify({ text: storedText, withheld }),
+      })!;
+    };
+
+    it.each([
+      ['shown in the open', [{ ...FIELD, variant: 'shortText' }]],
+      ['kept elsewhere', [{ ...FIELD, value: { '@path': '/other' } }]],
+      [
+        'also taken by an open field',
+        [
+          { ...FIELD, id: 'open', variant: 'shortText' },
+          {
+            id: 'root',
+            component: 'Column',
+            children: ['pw', 'open', 'go'],
+          },
+        ],
+      ],
+    ])(
+      'is not asked for on a card where it is now %s',
+      async (_how, components) => {
+        const press = await pressed();
+        await draw([updateComponents('login', components)], countingSink());
+        const announce = vi.fn(async (_row: SurfaceRowPayload) => true);
+
+        await expect(service.rearm(runId, press, announce)).resolves.toBeNull();
+
+        expect((await service.read(runId, 'login')).oneShotPressed).toEqual([
+          'go',
+        ]);
+        expect(announce).not.toHaveBeenCalled();
+      },
+    );
+
+    it('is asked for again when the button sends the whole form', async () => {
+      await draw(
+        [
+          createSurface('form', [
+            { id: 'root', component: 'Column', children: ['pw', 'go'] },
+            { ...FIELD, value: { '@path': '/form/password' } },
+            {
+              ...ONE_SHOT_LOGIN[2]!,
+              action: {
+                event: {
+                  name: 'login',
+                  context: { form: { '@path': '/form' } },
+                },
+              },
+            },
+            TEXT('go_label', 'Log in'),
+          ]),
+        ],
+        countingSink(),
+      );
+
+      await expect(
+        service.rearm(
+          runId,
+          {
+            surfaceId: 'form',
+            componentId: 'go',
+            context: { form: { user: 'Ann', password: UI_OBSCURED_MASK } },
+          },
+          async () => true,
+        ),
+      ).resolves.toEqual({ firstSeq: expect.any(Number) });
+    });
+
+    it('is not asked for when nothing says which value was hidden', async () => {
+      const press = await pressed();
+
+      await expect(
+        service.rearm(runId, { ...press, context: {} }, async () => true),
+      ).resolves.toBeNull();
+    });
   });
 
   it('marks nothing withheld on a press that hides nothing', async () => {

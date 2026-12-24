@@ -39,14 +39,45 @@ export function withheldMark(
     : { withheld: press ?? null };
 }
 
-/** The card press whose hidden value this user row does not keep. */
+/** A press to be typed again: what its button sent, its hidden values masked. */
+export interface HiddenPress extends WithheldPress {
+  context: Record<string, unknown>;
+}
+
+/**
+ * The card press whose hidden value this user row does not keep. A row without
+ * the mark whose card envelope holds the mask counts too: nothing proves the
+ * user typed it, whatever the card shows now. One whose envelope no longer
+ * reads names no card, and the mask is still never sent.
+ */
 export function withheldPress(
   row: Pick<FailedTurnRow, 'payload'>,
-): WithheldPress | null {
+): HiddenPress | null {
   const payload = payloadOf(row);
-  return 'withheld' in payload
-    ? pressNamedBy(payload.withheld, 'componentId')
-    : unmarkedPress(asString(payload.text) ?? '');
+  const text = asString(payload.text) ?? '';
+  const action = pressedAction(text);
+  const context = asRecord(action?.context) ?? {};
+  if ('withheld' in payload) {
+    const press = pressNamedBy(payload.withheld, 'componentId');
+    return press && { ...press, context };
+  }
+  return text.includes(UI_OBSCURED_MASK) && text.includes('\n<card-action-')
+    ? {
+        ...(pressNamedBy(action, 'sourceComponentId') ?? {
+          surfaceId: '',
+          componentId: '',
+        }),
+        context,
+      }
+    : null;
+}
+
+/** TWIN PARSER: `SurfaceService.pressText`. */
+function pressedAction(text: string): Record<string, unknown> | null {
+  const envelope = /\n<card-action-[^\n]*>\n(.*)\n<\/card-action-[^\n]*>$/.exec(
+    text,
+  );
+  return asRecord(asRecord(parseJsonColumn(envelope?.[1]))?.action);
 }
 
 function pressNamedBy(
@@ -59,28 +90,6 @@ function pressNamedBy(
   return surfaceId === null || componentId === null
     ? null
     : { surfaceId, componentId };
-}
-
-/**
- * A row without the mark whose card envelope holds the mask: nothing proves the
- * user typed it — the card may have changed since — so it counts as hidden. An
- * envelope that no longer reads names no card, and the mask is still never
- * sent. TWIN PARSER: `SurfaceService.pressText`.
- */
-function unmarkedPress(text: string): WithheldPress | null {
-  if (!text.includes(UI_OBSCURED_MASK) || !text.includes('\n<card-action-')) {
-    return null;
-  }
-  const envelope = /\n<card-action-[^\n]*>\n(.*)\n<\/card-action-[^\n]*>$/.exec(
-    text,
-  );
-  const action = asRecord(asRecord(parseJsonColumn(envelope?.[1]))?.action);
-  return (
-    pressNamedBy(action, 'sourceComponentId') ?? {
-      surfaceId: '',
-      componentId: '',
-    }
-  );
 }
 
 function ownFlow(row: { inCall?: string | null; memberId?: string | null }) {

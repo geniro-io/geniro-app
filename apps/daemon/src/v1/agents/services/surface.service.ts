@@ -40,6 +40,7 @@ import {
   type A2uiMessage,
   readA2uiMessages,
 } from '../utils/a2ui/a2ui-validate';
+import type { HiddenPress } from '../utils/failed-turn';
 import { randomFenceTag } from '../utils/fence-tag';
 import { failedInside } from './host-sink.broker';
 import {
@@ -129,18 +130,29 @@ function isObscured(pointer: string, bindings: readonly string[]): boolean {
   });
 }
 
+function boundPath(binding: unknown): string | null {
+  return isRecord(binding) && typeof binding['@path'] === 'string'
+    ? binding['@path']
+    : null;
+}
+
+/** The values a button declares it sends, each a literal or a `@path` binding. */
+function declaredContext(button: A2uiComponent): Record<string, unknown> {
+  const action = button.action;
+  return isRecord(action) &&
+    isRecord(action.event) &&
+    isRecord(action.event.context)
+    ? action.event.context
+    : {};
+}
+
 /** The values a button's context binds to an obscured field, as the renderer resolved them. */
 function obscuredContext(
   button: A2uiComponent,
   context: Record<string, unknown>,
   bindings: readonly string[],
 ): string[] {
-  const action = button.action;
-  const declared =
-    isRecord(action) && isRecord(action.event) && isRecord(action.event.context)
-      ? action.event.context
-      : {};
-  return Object.entries(declared).flatMap(([key, binding]) => {
+  return Object.entries(declaredContext(button)).flatMap(([key, binding]) => {
     const value = context[key];
     return isRecord(binding) &&
       typeof binding['@path'] === 'string' &&
@@ -150,6 +162,48 @@ function obscuredContext(
       ? [value]
       : [];
   });
+}
+
+/** Where a stored press masked a value, by its button's present bindings; null for one bound nowhere. */
+function maskedPointers(
+  value: unknown,
+  pointer: string | null,
+): (string | null)[] {
+  if (typeof value === 'string') {
+    return value.includes(UI_OBSCURED_MASK) ? [pointer] : [];
+  }
+  return typeof value === 'object' && value !== null
+    ? Object.entries(value).flatMap(([key, held]) =>
+        maskedPointers(held, pointer === null ? null : `${pointer}/${key}`),
+      )
+    : [];
+}
+
+/** Whether every value the press hid would still be typed into hidden fields only. */
+function stillHides(
+  components: readonly A2uiComponent[],
+  { componentId, context }: HiddenPress,
+): boolean {
+  const button = components.find((component) => component.id === componentId);
+  const declared = button === undefined ? {} : declaredContext(button);
+  const masked = Object.entries(context).flatMap(([key, value]) =>
+    maskedPointers(value, boundPath(declared[key])),
+  );
+  return (
+    masked.length > 0 &&
+    masked.every((pointer) => {
+      const fields = components.filter(
+        ({ component, value }) =>
+          component === 'TextField' &&
+          pointer !== null &&
+          boundPath(value) === pointer,
+      );
+      return (
+        fields.length > 0 &&
+        fields.every(({ variant }) => variant === 'obscured')
+      );
+    })
+  );
 }
 
 function mediaFilesOf(components: readonly A2uiComponent[]): Set<string> {
@@ -576,18 +630,25 @@ export class SurfaceService {
   /**
    * Make a one-shot button pressable again, so the hidden value of a press
    * whose turn failed can be typed once more. Answers where the card was drawn,
-   * or null when it is gone.
+   * or null, changing nothing, when it is gone or may no longer hide that value.
    */
   async rearm(
     runId: string,
-    surfaceId: string,
-    componentId: string,
+    press: HiddenPress,
     announce: (payload: SurfaceRowPayload) => Promise<unknown>,
   ): Promise<{ firstSeq: number } | null> {
+    const { surfaceId, componentId } = press;
     return this.serialize(runId, async () => {
       const em = this.em.fork();
       const surface = await this.surfaces.find(runId, surfaceId, em);
       if (surface === null || surface.removedAt !== null) {
+        return null;
+      }
+      const { components } = parsed<SurfaceSnapshot>(surface.snapshot, {
+        components: [],
+        dataModel: {},
+      });
+      if (!stillHides(components, press)) {
         return null;
       }
       const pressed = parsed<string[]>(surface.oneShotPressed, []);

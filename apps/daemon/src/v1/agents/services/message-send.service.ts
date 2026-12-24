@@ -119,15 +119,14 @@ export class MessageSendService {
     const card =
       (await this.surfaces?.rearm(
         runId,
-        press.surfaceId,
-        press.componentId,
+        press,
         (payload) =>
           this.notices?.cardChanged(runId, payload) ?? Promise.resolve(false),
       )) ?? null;
     throw new BaseException('RETRY_NEEDS_SECRET', 409, {
       description: `Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ${
         card === null
-          ? 'the card is gone, so ask the agent to show it again'
+          ? 'its card is gone or may no longer hide that field, so ask the agent for a new card with a hidden one'
           : 'type it into the card again and press its button'
       }`,
       fields: card === null ? [] : [numberField('cardSeq', card.firstSeq)],

@@ -86,6 +86,7 @@ import type {
   RunStatusEvent,
   RunWire,
   SettleFigures,
+  SurfaceRowPayload,
 } from '../chat.types';
 import {
   HOST_BOARD_ASKED_TOOLS,
@@ -212,7 +213,7 @@ import { RunTeardownService } from './run-teardown.service';
 import { RunWriteQueue } from './run-write.queue';
 import type { SessionTranscriptsService } from './session-transcripts.service';
 import type { SkillHarvestStore } from './skill-harvest.store';
-import type { SurfaceRowSink, SurfaceService } from './surface.service';
+import type { SurfaceService } from './surface.service';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
 import type { ThreadAnswerService } from './thread-answer.service';
@@ -8787,10 +8788,30 @@ describe('ChatService', () => {
       expect(prompts()).toEqual(['Log in: hunter2']);
       expect(rearm).toHaveBeenCalledWith(
         run.id,
-        'login',
-        'go',
+        expect.objectContaining({ surfaceId: 'login', componentId: 'go' }),
         expect.any(Function),
       );
+    });
+
+    it('sends the user to no card when none still hides that value', async () => {
+      const { service, run, fail, prompts } = await chat({
+        surfaces: { rearm: async () => null },
+      });
+      await service.sendMessage(run.id, 'Log in: hunter2', [], {
+        storedText: 'Log in: ••••',
+        withheld: { surfaceId: 'login', componentId: 'go' },
+      });
+
+      const refusal = await service
+        .retry(run.id, await fail())
+        .catch((err: unknown) => err as Error);
+
+      expect(BaseException.getExceptionData(refusal as Error)).toMatchObject({
+        code: 'RETRY_NEEDS_SECRET',
+        message: expect.stringContaining('new card with a hidden one'),
+        fields: [],
+      });
+      expect(prompts()).toEqual(['Log in: hunter2']);
     });
 
     // What a build without the `withheld` mark stored for the same press.
@@ -8833,8 +8854,10 @@ describe('ChatService', () => {
       expect(prompts()).toEqual([UNMARKED_PRESS]);
       expect(rearm).toHaveBeenCalledWith(
         run.id,
-        'qa-form',
-        'secret-submit',
+        expect.objectContaining({
+          surfaceId: 'qa-form',
+          componentId: 'secret-submit',
+        }),
         expect.any(Function),
       );
     });
@@ -8882,11 +8905,10 @@ describe('ChatService', () => {
       const rearm = vi.fn(
         async (
           _runId: string,
-          _surfaceId: string,
-          _componentId: string,
-          sink: SurfaceRowSink,
+          _press: unknown,
+          announce: (payload: SurfaceRowPayload) => Promise<unknown>,
         ) => {
-          await sink(row);
+          await announce(row);
           return { firstSeq: 2 };
         },
       );
@@ -8953,8 +8975,10 @@ describe('ChatService', () => {
         expect(prompts()).toEqual(['message A']);
         expect(rearm).toHaveBeenCalledWith(
           run.id,
-          'qa-form',
-          'secret-submit',
+          expect.objectContaining({
+            surfaceId: 'qa-form',
+            componentId: 'secret-submit',
+          }),
           expect.any(Function),
         );
       });

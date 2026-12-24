@@ -13,6 +13,7 @@ import { basename, join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
+import { BaseException } from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -8690,9 +8691,16 @@ describe('ChatService', () => {
       await service.sendMessage(run.id, UNMARKED_PRESS);
       const failed = await fail();
 
-      await expect(service.retry(run.id, failed)).rejects.toMatchObject({
-        errorCode: 'RETRY_NEEDS_SECRET',
-        data: { customData: { cardSeq: 6 } },
+      const refusal = await service.retry(run.id, failed).then(
+        () => new Error('not refused'),
+        (err: unknown) => err as Error,
+      );
+
+      // What the HTTP edge sends: `customData` never leaves the daemon.
+      expect(BaseException.getExceptionData(refusal)).toMatchObject({
+        statusCode: 409,
+        code: 'RETRY_NEEDS_SECRET',
+        fields: [{ name: 'cardSeq', message: '6' }],
       });
       expect(prompts()).toEqual([UNMARKED_PRESS]);
       expect(rearm).toHaveBeenCalledWith(

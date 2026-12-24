@@ -12,12 +12,14 @@ import {
 } from '@nestjs/common';
 import {
   BadRequestException,
+  BaseException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
 
 import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
+import { numberField } from '../../../utils/error-detail';
 import {
   continuesUnattended,
   type InterruptCause,
@@ -6936,15 +6938,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           )
         ).seq,
     );
-    throw new ConflictException(
-      'RETRY_NEEDS_SECRET',
-      `Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ${
+    throw new BaseException('RETRY_NEEDS_SECRET', 409, {
+      description: `Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ${
         card === null
           ? 'the card is gone, so ask the agent to show it again'
           : 'type it into the card again and press its button'
       }`,
-      card ? { cardSeq: card.firstSeq } : undefined,
-    );
+      fields: card ? [numberField('cardSeq', card.firstSeq)] : [],
+    });
   }
 
   private holdHostPrompt(runId: string, seq: number, prompt: string): void {

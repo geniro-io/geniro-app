@@ -555,6 +555,8 @@ describe('SurfaceService.press', () => {
       deliver,
     );
     expect(first.oneShotPressed).toEqual(['once']);
+    // Another open window rereads a card only for a newer version.
+    expect(first.version).toBe(2);
 
     await expect(
       service.press(

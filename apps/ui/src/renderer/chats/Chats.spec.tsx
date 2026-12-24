@@ -28659,7 +28659,7 @@ describe('Chats — system chats', () => {
         .mockRejectedValue(
           new Error(
             'daemon POST /v1/chats/builder-1/retry failed (409): ' +
-              '{"code":"RETRY_NEEDS_SECRET","message":"type it into the card again","customData":{"cardSeq":1}}',
+              '{"code":"RETRY_NEEDS_SECRET","message":"type it into the card again","fields":[{"name":"cardSeq","path":"cardSeq","message":"1"}]}',
           ),
         );
       const { client } = makeClient();

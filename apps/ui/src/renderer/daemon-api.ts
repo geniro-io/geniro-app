@@ -341,14 +341,19 @@ export function daemonErrorTechnical(err: unknown): string | null {
   return detailOfFields(errorEnvelope(err)?.fields);
 }
 
-/** A number the daemon sent beside a refusal (`customData`), or null. */
-export function daemonErrorNumber(err: unknown, field: string): number | null {
-  const data = errorEnvelope(err)?.customData;
-  const value =
-    typeof data === 'object' && data !== null
-      ? (data as Record<string, unknown>)[field]
-      : null;
-  return typeof value === 'number' ? value : null;
+/**
+ * A number the daemon names among a refusal's `fields`, or null. TWIN PARSER:
+ * `numberField` in apps/daemon/src/utils/error-detail.ts.
+ */
+export function daemonErrorNumber(err: unknown, name: string): number | null {
+  const fields = errorEnvelope(err)?.fields;
+  const found = Array.isArray(fields)
+    ? (fields as ({ name?: unknown; message?: unknown } | null)[]).find(
+        (field) => field?.name === name,
+      )
+    : undefined;
+  const value = Number(found?.message ?? NaN);
+  return Number.isInteger(value) ? value : null;
 }
 
 /**

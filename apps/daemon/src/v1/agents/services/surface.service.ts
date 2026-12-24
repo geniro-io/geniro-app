@@ -564,6 +564,9 @@ export class SurfaceService {
       surface.drafts = JSON.stringify(drafts);
       if (isOneShot(button) && !pressed.includes(button.id)) {
         surface.oneShotPressed = JSON.stringify([...pressed, button.id]);
+        // Another open window rereads the card for a newer version alone, and
+        // the turn this press starts is what makes it ask.
+        surface.version += 1;
       }
       await this.surfaces.save(surface, em);
       return this.wireOf(surface);

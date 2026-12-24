@@ -373,13 +373,10 @@ export function AnalyzeThreadDialog({
   return (
     <Dialog
       open={open}
-      // Escape and the backdrop cancel — except while the analysis is being
-      // started, when closing would hide whether it started at all.
-      onClose={() => {
-        if (!starting) {
-          onClose();
-        }
-      }}
+      onClose={onClose}
+      // Held while the analysis is being started: closing then would hide
+      // whether it started at all.
+      closeHeld={starting}
       initialFocus={cancelRef}
       title={team === null ? 'Analyze thread' : 'Analyze team'}
       className="max-w-[480px]">

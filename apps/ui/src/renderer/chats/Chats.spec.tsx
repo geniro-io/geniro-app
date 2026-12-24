@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterEach,
@@ -28,6 +28,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { NO_TOTALS, totals } from '../__tests__/chat-totals';
 import { withHistoryPages } from '../__tests__/history-page';
+import { InTheShell } from '../__tests__/in-the-shell';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import type {
@@ -54,7 +55,7 @@ import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
-import { HELD_BACKS } from '../components/use-phone-back-entry';
+import { HELD_SPARES } from '../components/use-phone-back-entry';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonApis } from '../daemon-api';
@@ -822,19 +823,23 @@ async function mount(
   client: DaemonClient,
   onOpenSettings?: (section: SettingsSection) => void,
   props: Partial<Parameters<typeof Chats>[0]> = {},
+  frame: React.ComponentType<{ children: React.ReactNode }> = Fragment,
 ): Promise<HTMLElement> {
+  const Frame = frame;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   roots.push(root);
   await act(async () => {
     root.render(
-      <Chats
-        client={client}
-        handle={handle}
-        onOpenSettings={onOpenSettings}
-        {...props}
-      />,
+      <Frame>
+        <Chats
+          client={client}
+          handle={handle}
+          onOpenSettings={onOpenSettings}
+          {...props}
+        />
+      </Frame>,
     );
   });
   return container;
@@ -15941,10 +15946,12 @@ describe('Chats queued messages', () => {
         (button) => button.textContent === name,
       )!;
 
-    async function pressSendPastSubagents(): Promise<HTMLElement> {
+    async function pressSendPastSubagents(
+      frame?: typeof InTheShell,
+    ): Promise<HTMLElement> {
       api.sendChatMessage.mockRejectedValueOnce(wouldCancel());
       const { client } = makeClient();
-      const container = await mount(client);
+      const container = await mount(client, undefined, {}, frame);
       await clickRun(container, 'My chat');
       await type(container, 'urgent');
       await clickButton(container, 'Queue');
@@ -15979,7 +15986,7 @@ describe('Chats queued messages', () => {
       ).toBeNull();
     });
 
-    it('takes the question back, sending nothing, when the platform back leaves the thread on a phone', async () => {
+    it('closes the question on the platform back of a phone, sending nothing and keeping the thread', async () => {
       history.replaceState(null, '');
       vi.stubGlobal(
         'matchMedia',
@@ -15991,7 +15998,7 @@ describe('Chats queued messages', () => {
         })),
       );
       try {
-        await pressSendPastSubagents();
+        const container = await pressSendPastSubagents(InTheShell);
         expect(dialog()?.textContent).toContain('the 3 sub-agents');
 
         await afterPopstate(() => history.back(), 'the platform back');
@@ -16003,6 +16010,9 @@ describe('Chats queued messages', () => {
 
         expect(dialog()).toBeNull();
         expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+        expect(
+          container.querySelector('[aria-label="Queued messages"]'),
+        ).not.toBeNull();
       } finally {
         vi.unstubAllGlobals();
       }
@@ -27517,11 +27527,11 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(open.at(-1)).toBeNull();
   });
 
-  it('takes back the archive question asked from a thread page when the platform back leaves that thread', async () => {
+  it('closes the archive question of a thread page on the first platform back, and the thread on the next', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
-    const container = await mount(client);
+    const container = await mount(client, undefined, {}, InTheShell);
     await clickRun(container, 'My chat');
     await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
     const archive = [
@@ -27538,11 +27548,20 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       });
     });
 
-    expect(listHidden(container)).toBe(false);
+    expect(listHidden(container)).toBe(true);
     expect(document.body.textContent).not.toContain('Archive this chat?');
+
+    await afterPopstate(() => history.back(), 'the next platform back');
+    // The sheet Archive was picked in left its entry, which this Back passes.
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+    expect(listHidden(container)).toBe(false);
   });
 
-  it('takes back the delete question asked from a thread page when the platform back leaves that thread', async () => {
+  it('closes the delete question of a thread page on the first platform back, and the thread on the next', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {
         id: 'w1',
@@ -27565,7 +27584,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     );
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
-    const container = await mount(client);
+    const container = await mount(client, undefined, {}, InTheShell);
     await clickRun(container, 'review-team');
     const deleteRun = [
       ...container.querySelectorAll<HTMLButtonElement>('button'),
@@ -27581,13 +27600,16 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       });
     });
 
-    expect(listHidden(container)).toBe(false);
+    expect(listHidden(container)).toBe(true);
     expect(
       [...document.querySelectorAll('[role="dialog"]')].map(
         (dialog) => dialog.textContent,
       ),
     ).toEqual([]);
     expect(teamApi.deleteTeamRun).not.toHaveBeenCalled();
+
+    await afterPopstate(() => history.back(), 'the next platform back');
+    expect(listHidden(container)).toBe(false);
   });
 
   it('keeps the delete question asked from a thread page when its delete is already on its way and Back leaves the thread', async () => {
@@ -27619,7 +27641,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     );
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
-    const container = await mount(client);
+    const container = await mount(client, undefined, {}, InTheShell);
     await clickRun(container, 'review-team');
     const deleteRun = [
       ...container.querySelectorAll<HTMLButtonElement>('button'),
@@ -27631,16 +27653,17 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     await clickEl(confirm!);
     expect(teamApi.deleteTeamRun).toHaveBeenCalledTimes(1);
 
-    for (let back = 0; back <= HELD_BACKS; back++) {
+    for (let back = 0; back < HELD_SPARES * 3; back++) {
       await afterPopstate(() => history.back(), 'the platform back');
-    }
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 20);
+      // The return forward lands on a later task.
+      await act(async () => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 20);
+        });
       });
-    });
+    }
 
-    expect(listHidden(container)).toBe(false);
+    expect(listHidden(container)).toBe(true);
     expect(document.body.textContent).toContain('Delete run');
 
     await act(async () => {

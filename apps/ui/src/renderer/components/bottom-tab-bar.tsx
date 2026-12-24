@@ -8,6 +8,7 @@ import {
   overlaysHoldInput,
   watchOverlays,
 } from './overlay-closers';
+import { DialogTakesBackContext } from './ui/dialog';
 import { focusOnNothing } from './ui/return-focus';
 import { cn } from './ui/utils';
 import {
@@ -210,25 +211,29 @@ export function BottomTabBar({
           );
         })}
       </nav>
-      <ConfirmDialog
-        open={leavingFor !== null}
-        title="Leave without saving?"
-        confirmLabel="Leave"
-        busyLabel="Leaving…"
-        cancelLabel="Keep editing"
-        onCancel={() => {
-          focusWindowOnKeep.current = true;
-          setLeavingFor(null);
-        }}
-        onConfirm={() => {
-          const to = leavingFor;
-          setLeavingFor(null);
-          if (to !== null) {
-            leave(to);
-          }
-        }}>
-        What you typed in the open window is not saved yet and will be lost.
-      </ConfirmDialog>
+      {/* A tab press opened it, so it takes Back first: a Back would otherwise
+          close the window under it, losing what it asks about. */}
+      <DialogTakesBackContext.Provider value>
+        <ConfirmDialog
+          open={leavingFor !== null}
+          title="Leave without saving?"
+          confirmLabel="Leave"
+          busyLabel="Leaving…"
+          cancelLabel="Keep editing"
+          onCancel={() => {
+            focusWindowOnKeep.current = true;
+            setLeavingFor(null);
+          }}
+          onConfirm={() => {
+            const to = leavingFor;
+            setLeavingFor(null);
+            if (to !== null) {
+              leave(to);
+            }
+          }}>
+          What you typed in the open window is not saved yet and will be lost.
+        </ConfirmDialog>
+      </DialogTakesBackContext.Provider>
     </>
   );
 }

@@ -499,6 +499,16 @@ export const markRunReadSchema = z.object({
 });
 export class MarkRunReadDto extends createZodDto(markRunReadSchema) {}
 
+export const markRunSeenQuerySchema = z.object({
+  attentionAt: z.iso
+    .datetime()
+    .optional()
+    .describe(
+      "The run's `attentionAt` the reader saw, so a later finish stays unread; omitted, the look is dated now",
+    ),
+});
+export class MarkRunSeenQueryDto extends createZodDto(markRunSeenQuerySchema) {}
+
 export const historyQuerySchema = z
   .object({
     /** Replay cursor — return only items with seq greater than this. */

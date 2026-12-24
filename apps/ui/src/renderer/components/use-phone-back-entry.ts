@@ -91,7 +91,7 @@ function underDropped(token: string): boolean {
  * `history.go` would step back inside the frame; the Navigation API lists this
  * document's entries alone, where the browser has it. Where it has not, a page
  * over a frame steps back one entry at a time instead (`stepBack` in
- * {@link usePhoneBackEntry}).
+ * {@link usePhoneBackEntry}). A negative depth goes forward.
  */
 function goBack(depth: number): void {
   const navigation = (window as { navigation?: Navigation }).navigation;
@@ -186,20 +186,86 @@ const HELD = 'geniroPhoneHeld';
 const HELD_UNDER = 'geniroPhoneHeldUnder';
 
 /**
- * How many spare entries a held dialog pushes: each takes one platform Back.
- * A browser skips, on its own Back, an entry the page pushed after a Back with
- * no press since, so none can be pushed again once a Back has taken one.
+ * How many spare entries a held dialog rests on. A platform Back takes one and
+ * is answered by going forward again; the others are for presses that arrive
+ * before that lands. Nothing is pushed in answer: a push after a Back with no
+ * press since makes the browser's own Back skip every entry of the page.
  */
-export const HELD_BACKS = 3;
+export const HELD_SPARES = 3;
 
 /** The hold whose spare entries are in the history now; a pop that lands on one of them, or on the page entry under them, is that hold's. */
 let holding: string | null = null;
+/** The top spare's key in the Navigation API, where the browser has it. */
+let topSpare: string | null = null;
+/** A return to the top spare has been asked for and has not landed. */
+let returning = false;
+
+/** How many entries the current one is under the hold's top spare. */
+function underTopSpare(): number {
+  const navigation = (window as { navigation?: Navigation }).navigation;
+  const index = navigation?.currentEntry?.index;
+  if (index !== undefined && topSpare !== null) {
+    const top = navigation!.entries().findIndex((e) => e.key === topSpare);
+    if (top >= 0) {
+      return top - index;
+    }
+  }
+  const state = entryState();
+  if (state?.[HELD] === holding && typeof state.place === 'number') {
+    return HELD_SPARES - state.place;
+  }
+  return state?.[HELD_UNDER] === holding ? HELD_SPARES : 0;
+}
+
+function returnToTopSpare(): void {
+  const under = underTopSpare();
+  returning = under > 0;
+  if (returning) {
+    goBack(-under);
+  }
+}
+
+/** The app is leaving the spares itself: its own step back is not answered. */
+function stopReturning(): void {
+  window.removeEventListener('popstate', returnToTopSpare);
+  topSpare = null;
+  returning = false;
+}
 
 function holdsEntry(state: EntryState): boolean {
-  return (
-    holding !== null &&
-    (state?.[HELD] === holding || state?.[HELD_UNDER] === holding)
-  );
+  return holding !== null && (holdsMark(state) || underTopSpare() > 0);
+}
+
+/** Whether the entry is one the hold wrote or pushed, all of them at the page's address. */
+function holdsMark(state: EntryState): boolean {
+  return state?.[HELD] === holding || state?.[HELD_UNDER] === holding;
+}
+
+/**
+ * Whether a hash change is a held dialog's own traversal, never a navigation:
+ * the shell reads no route from it. On an entry of the hold, `address` (the
+ * one the app is on) is written back.
+ */
+export function keepsHeldAddress(address: string | null): boolean {
+  const state = entryState();
+  if (!holdsEntry(state)) {
+    return false;
+  }
+  if (address !== null && holdsMark(state)) {
+    history.replaceState(state, '', address);
+  }
+  return true;
+}
+
+/** Runs `run` once the traversal under way has landed, or after {@link HOLD_STEP_MS} if it raised no pop. */
+function afterNextPop(run: (popped: boolean) => void): void {
+  const landed = (event?: Event): void => {
+    clearTimeout(fallback);
+    window.removeEventListener('popstate', landed);
+    setTimeout(() => run(event !== undefined), 0);
+  };
+  window.addEventListener('popstate', landed);
+  const fallback = setTimeout(landed, HOLD_STEP_MS);
 }
 
 function withoutHoldMarks(state: EntryState): EntryState {
@@ -210,16 +276,17 @@ function withoutHoldMarks(state: EntryState): EntryState {
 }
 
 /**
- * While `active`, up to {@link HELD_BACKS} platform Backs close no page under a dialog waiting on
- * its own request (`Dialog`'s `closeHeld`), so the dialog stays mounted and
- * no dialog opened again can send a second request. As the hold starts, close
- * to the press that sent the request, it pushes {@link HELD_BACKS} spare
- * entries over the open page's entry; each platform Back takes one and closes
- * nothing. Once the hold ends it steps back over the spares left, so the next
- * Back closes the page as usual. A Back past the last spare closes the page,
- * as without a hold. Nothing is pushed where no open page holds the entry
- * (the desktop window), and nothing is stepped back once the address changed
- * meanwhile, which would take the app back to the address it left.
+ * While `active`, a platform Back closes nothing under a dialog waiting on its
+ * own request (`Dialog`'s `closeHeld`), however often it is pressed, so the
+ * dialog stays mounted and no dialog opened again can send a second request.
+ * As the hold starts, close to the press that sent the request, it pushes
+ * {@link HELD_SPARES} spare entries over the open page's entry; each Back takes
+ * one and the hold goes forward again. Once the hold ends it steps back over
+ * the spares, so the next Back closes the page as usual. Presses that queue
+ * before the first return lands can outrun the entries (the spares, without the
+ * Navigation API) and leave the page. Nothing is pushed where no open page holds
+ * the entry (the desktop window), and nothing is stepped back once the address
+ * changed meanwhile, which would take the app back to the address it left.
  */
 export function usePhoneBackHold(active: boolean): void {
   const activeRef = useRef(active);
@@ -245,9 +312,12 @@ export function usePhoneBackHold(active: boolean): void {
       holding = token;
       hrefRef.current = location.href;
       history.replaceState({ ...current, [HELD_UNDER]: token }, '');
-      for (let place = 1; place <= HELD_BACKS; place++) {
+      for (let place = 1; place <= HELD_SPARES; place++) {
         history.pushState({ ...current, [HELD]: token, place }, '');
       }
+      const navigation = (window as { navigation?: Navigation }).navigation;
+      topSpare = navigation?.currentEntry?.key ?? null;
+      window.addEventListener('popstate', returnToTopSpare);
     });
     return () => {
       activeRef.current = false;
@@ -256,26 +326,47 @@ export function usePhoneBackHold(active: boolean): void {
       if (token === null || holding !== token) {
         return;
       }
-      const current = entryState();
-      const place = current?.[HELD] === token ? current.place : 0;
-      if (location.href !== hrefRef.current) {
-        holding = null;
-        return;
-      }
-      if (typeof place === 'number' && place > 0) {
-        const landed = (): void => {
-          clearTimeout(fallback);
-          window.removeEventListener('popstate', landed);
-          setTimeout(() => endHold(token), 0);
-        };
-        window.addEventListener('popstate', landed);
-        const fallback = setTimeout(landed, HOLD_STEP_MS);
-        goBack(place);
-        return;
-      }
-      endHold(token);
+      // A task later: an answer that ends the hold and moves the app has not
+      // written its address yet, and a step back now would undo the move.
+      const href = hrefRef.current;
+      setTimeout(() => stepOverSpares(token, href), 0);
     };
   }, [active]);
+}
+
+function stepOverSpares(token: string, href: string): void {
+  if (holding !== token) {
+    return;
+  }
+  // A step back asked for now would count from the entry the Back reached.
+  if (returning) {
+    // An address the app wrote on that entry goes with it to the top spare.
+    const moved =
+      holdsMark(entryState()) && location.href !== href ? location.href : null;
+    afterNextPop((popped) => {
+      if (!popped) {
+        returning = false;
+      }
+      if (moved !== null) {
+        history.replaceState(history.state, '', moved);
+      }
+      stepOverSpares(token, href);
+    });
+    return;
+  }
+  stopReturning();
+  const current = entryState();
+  const place = current?.[HELD] === token ? current.place : 0;
+  if (location.href !== href) {
+    holding = null;
+    return;
+  }
+  if (typeof place === 'number' && place > 0) {
+    afterNextPop(() => endHold(token));
+    goBack(place);
+    return;
+  }
+  endHold(token);
 }
 
 /** How long the step back over a hold's spares is waited for before the hold is let go regardless. */
@@ -366,13 +457,14 @@ function hearPassing(): void {
   window.addEventListener('popstate', () => {
     const state = entryState();
     const under = state?.[UNDER];
-    if (typeof under !== 'string' || !passing.has(under)) {
+    // A hold's own traversal spends no sheet's step: the Back after it needs it.
+    if (typeof under !== 'string' || !passing.has(under) || holdsEntry(state)) {
       return;
     }
     const href = passing.get(under);
     passing.delete(under);
     const popped = poppedHref();
-    if (!holdsEntry(state) && (popped === null || popped === href)) {
+    if (popped === null || popped === href) {
       goBack(1);
     }
   });
@@ -741,6 +833,7 @@ export function usePhoneBackEntry(
       return;
     }
     if (pushedRef.current) {
+      stopReturning();
       // Entries a stacked page left above this one's go too.
       const stack = stackOf(entryState());
       const index =

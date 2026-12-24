@@ -242,6 +242,7 @@ export interface ChatsApiMarkRunReadRequest {
 
 export interface ChatsApiMarkRunSeenRequest {
     runId: string;
+    attentionAt?: string;
 }
 
 export interface ChatsApiPressChatActionRequest {
@@ -2021,6 +2022,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['attentionAt'] != null) {
+            queryParameters['attentionAt'] = requestParameters['attentionAt'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

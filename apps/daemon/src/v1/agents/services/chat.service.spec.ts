@@ -419,6 +419,14 @@ class FakeRunDao {
     run.lastReadRootSeq = seq;
     return true;
   }
+  async advanceSeenAt(id: string, at: Date): Promise<boolean> {
+    const run = this.runs.get(id);
+    if (!run || (run.seenAt?.getTime() ?? -Infinity) >= at.getTime()) {
+      return false;
+    }
+    run.seenAt = at;
+    return true;
+  }
   /**
    * Mirrors the real query: one SCOPE's pinned runs, in band order. Scoped
    * rather than filtered over every pinned run, because `pinnedPosition` is
@@ -8685,6 +8693,70 @@ describe('ChatService', () => {
           (r) => r.id,
         ),
       ).toEqual([first.id]);
+    });
+  });
+
+  describe('markSeen', () => {
+    const seen = '2026-01-02T10:00:00.000Z';
+    const newer = '2026-01-02T10:05:00.000Z';
+
+    async function finishedTwice() {
+      const harness = setup();
+      const { id } = await harness.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      await harness.runDao.updateById(id, { attentionAt: new Date(newer) });
+      const looks = (): unknown[] =>
+        harness.statuses.filter((event) => event.seenAt !== undefined);
+      return { ...harness, id, looks };
+    }
+
+    it('leaves a finish newer than the one the reader saw unread', async () => {
+      const { service, runDao, id } = await finishedTwice();
+
+      expect(await service.markSeen(id, seen)).toEqual({
+        runId: id,
+        attentionAt: newer,
+        seenAt: seen,
+      });
+      expect(runDao.runs.get(id)?.seenAt).toEqual(new Date(seen));
+    });
+
+    it('announces a look only when it moved the mark', async () => {
+      const { service, id, looks } = await finishedTwice();
+
+      await service.markSeen(id, newer);
+      expect(await service.markSeen(id, seen)).toMatchObject({
+        seenAt: newer,
+      });
+
+      expect(looks()).toEqual([{ runId: id, status: null, seenAt: newer }]);
+    });
+
+    it('never dates a look later than now', async () => {
+      const { service, id } = await finishedTwice();
+
+      const answer = await service.markSeen(id, '2999-01-01T00:00:00.000Z');
+
+      expect(Date.parse(answer.seenAt)).toBeLessThanOrEqual(Date.now());
+    });
+
+    it('dates a look that names no finish now', async () => {
+      const { service, id } = await finishedTwice();
+      const before = Date.now();
+
+      const answer = await service.markSeen(id);
+
+      expect(Date.parse(answer.seenAt)).toBeGreaterThanOrEqual(before);
+    });
+
+    it('refuses a run that is not there', async () => {
+      const { service } = setup();
+
+      await expect(service.markSeen('gone', seen)).rejects.toThrow(
+        'run gone not found',
+      );
     });
   });
 
@@ -20240,12 +20312,16 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       return realGetById(id);
     };
 
-    for (const text of ['one ', 'two ', 'three ']) {
+    const delta = async (text: string): Promise<void> => {
       claude.sessions[0]?.onBetweenTurnEvent?.({ type: 'text_delta', text });
       await drain();
-    }
+    };
+    await delta('one ');
+    const readsOfTheFlip = reads;
+    await delta('two ');
+    await delta('three ');
 
-    expect(reads).toBe(1);
+    expect(reads).toBe(readsOfTheFlip);
     expect((await realGetById(run.id))?.status).toBe('running');
     expect(statuses).toHaveLength(1);
   });

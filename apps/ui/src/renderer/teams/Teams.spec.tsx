@@ -10,6 +10,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
+import { InTheShell } from '../__tests__/in-the-shell';
 import {
   modelChip,
   openModelChip,
@@ -549,20 +550,22 @@ async function paint(
 ): Promise<void> {
   await act(async () => {
     root.render(
-      <BeforeSendGuardsContext.Provider value={guards}>
-        <Teams
-          handle={HANDLE}
-          client={client}
-          active={active}
-          firstLaunch={firstLaunch}
-          onFirstLaunchHandled={onFirstLaunchHandled}
-          openRequest={open?.request ?? null}
-          onOpenRequestHandled={open?.onHandled}
-          onOpenProject={openProject}
-          onOpenThread={onOpenThread}
-          phoneHomeSignal={phoneHomeSignal}
-        />
-      </BeforeSendGuardsContext.Provider>,
+      <InTheShell>
+        <BeforeSendGuardsContext.Provider value={guards}>
+          <Teams
+            handle={HANDLE}
+            client={client}
+            active={active}
+            firstLaunch={firstLaunch}
+            onFirstLaunchHandled={onFirstLaunchHandled}
+            openRequest={open?.request ?? null}
+            onOpenRequestHandled={open?.onHandled}
+            onOpenProject={openProject}
+            onOpenThread={onOpenThread}
+            phoneHomeSignal={phoneHomeSignal}
+          />
+        </BeforeSendGuardsContext.Provider>
+      </InTheShell>,
     );
   });
 }
@@ -1325,6 +1328,22 @@ describe('Teams — edits made while the chat agent works', () => {
   });
 });
 
+describe('Teams — a save the daemon refused', () => {
+  it('writes the team again on Retry, and says saved once it lands', async () => {
+    saveTeam.mockRejectedValueOnce(new Error('disk full'));
+    await openBuilder();
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('error');
+
+    await press('Retry');
+    await wait(900);
+
+    expect(saveTeam).toHaveBeenCalledTimes(2);
+    expect(saveStateOf()).toBe('saved');
+  });
+});
+
 describe('Teams — leaving the builder', () => {
   it('stays, with the reason on screen, when the last save was refused', async () => {
     saveTeam.mockRejectedValue(
@@ -1947,6 +1966,11 @@ describe('Teams — a team the daemon would refuse', () => {
     expect(saveTeam).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('A member needs a name.');
     expect(saveStateOf()).toBe('error');
+    expect(
+      [...document.querySelectorAll('[data-slot="save-state"] button')].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual([]);
 
     await type(container.querySelector('#member-name'), 'Boss');
     await wait(900);

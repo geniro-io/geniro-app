@@ -32,8 +32,9 @@ import {
 import type { ProjectTeamInstructions } from './project-team-instructions';
 import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
 
-/** Whether the page's texts are saved: the page's save state reads it. */
-export type InstructionsStatus = 'saving' | 'saved' | 'error' | 'drift';
+/** Whether the page's texts are saved: the page's save state reads it. `unchanged` is what is on screen being the saved copy, with nothing to write. */
+export type InstructionsStatus =
+  'saving' | 'saved' | 'error' | 'drift' | 'unchanged';
 
 /** What the page can do to the form: reload the daemon's copy, write what is held again, or set the description. */
 export interface ProjectInstructionsActions {
@@ -140,6 +141,7 @@ export function ProjectInstructionsForm({
   actionsRef,
   onStatus,
   onBlocksToFix,
+  onHeld,
   onSaved,
   onError,
   team = null,
@@ -161,9 +163,12 @@ export function ProjectInstructionsForm({
   flushRef?: React.RefObject<(() => Promise<unknown>) | null>;
   /** Set to the page header's reload and retry. */
   actionsRef?: React.RefObject<ProjectInstructionsActions | null>;
-  onStatus: (status: InstructionsStatus) => void;
+  /** `refusal` is the message of a write reported as `error`. */
+  onStatus: (status: InstructionsStatus, refusal?: string) => void;
   /** How many blocks hold something the daemon would refuse. */
   onBlocksToFix: (count: number) => void;
+  /** Whether blocks to fix hold back all there is to save, so a write would send nothing. */
+  onHeld: (held: boolean) => void;
   /** A write landed: the project as the daemon answered it. */
   onSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
@@ -193,6 +198,9 @@ export function ProjectInstructionsForm({
           driftRef.current ||
           sameTexts(next, savedRef.current)
         ) {
+          if (!driftRef.current && sameTexts(value, savedRef.current)) {
+            onStatus('unchanged');
+          }
           return;
         }
         onStatus('saving');
@@ -215,8 +223,9 @@ export function ProjectInstructionsForm({
             onStatus('drift');
             return;
           }
-          onStatus('error');
-          onError(describeDaemonError(err));
+          const message = describeDaemonError(err);
+          onStatus('error', message);
+          onError(message);
           throw err;
         }
       });
@@ -332,6 +341,13 @@ export function ProjectInstructionsForm({
     (texts) => projectBlockIssues(texts.blocks).size,
   );
   useEffect(() => onBlocksToFix(toFix), [toFix, onBlocksToFix]);
+  const held = useLiveValueFact(
+    store,
+    (texts) =>
+      projectBlockIssues(texts.blocks).size > 0 &&
+      texts.description === savedRef.current.description,
+  );
+  useEffect(() => onHeld(held), [held, onHeld]);
 
   const blockIds = useLiveValueFact(store, (texts) =>
     texts.blocks.map((block) => block.id).join('\n'),

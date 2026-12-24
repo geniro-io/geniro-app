@@ -6250,6 +6250,83 @@ describe('CallBroker — waking a caller when a usage limit resets', () => {
     expect(wakeNode).not.toHaveBeenCalled();
   });
 
+  it('tells a caller whose CLI takes nothing mid-turn once its turn ends, rather than giving up', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-22T17:00:00Z'));
+    let live = true;
+    const woken: string[] = [];
+    const { broker, items } = harness({
+      isNodeLive: () => live,
+      tellLiveNode: () => false,
+      wakeNode: (_node, prompt) => {
+        woken.push(prompt);
+        return true;
+      },
+      instantOutcome: RATE_LIMITED,
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+    });
+    vi.advanceTimersByTime(72 * 60_000);
+    expect(woken).toEqual([]);
+
+    live = false;
+    broker.drainCaller('run-1', 'orch');
+
+    expect(woken).toHaveLength(1);
+    expect(woken[0]).toContain('call-1');
+    const said = items
+      .filter((item) => item.kind === 'system')
+      .map((item) => String(item.payload.message));
+    expect(said.some((row) => row.includes('could not be reached'))).toBe(
+      false,
+    );
+    expect(said.at(-1)).toContain('told this agent to continue call-1');
+  });
+
+  it('delivers every reset that fired while the caller was busy', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-22T17:00:00Z'));
+    let live = true;
+    const woken: string[] = [];
+    const { broker, deferred } = harness({
+      launch: 'defer',
+      isNodeLive: () => live,
+      tellLiveNode: () => false,
+      wakeNode: (_node, prompt) => {
+        woken.push(prompt);
+        return true;
+      },
+    });
+    const first = broker.callAgent('run-1', 'orch', {
+      title: 'a',
+      agent: 'helper',
+      message: 'm',
+    });
+    const second = broker.callAgent('run-1', 'orch', {
+      title: 'b',
+      agent: 'writer',
+      message: 'm',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    deferred[0]!.resolve(RATE_LIMITED as CalleeTurnOutcome);
+    deferred[1]!.resolve({
+      ...(RATE_LIMITED as CalleeTurnOutcome),
+      resetsAt: '6:40pm (UTC)',
+    });
+    await Promise.all([first, second]);
+    await vi.advanceTimersByTimeAsync(110 * 60_000);
+
+    live = false;
+    broker.drainCaller('run-1', 'orch');
+
+    expect(woken).toHaveLength(2);
+    expect(woken[0]).toContain('call-1');
+    expect(woken[1]).toContain('call-2');
+  });
+
   it('wakes the caller with the news once the turn that dropped it has ended', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-22T17:00:00Z'));

@@ -87,7 +87,7 @@ function caretAtEnd(field: HTMLElement): boolean {
 }
 
 // A field's ceiling below its own, which `ExpandableTextarea` honours.
-const FIELD_ROOM = '--field-room';
+export const FIELD_ROOM = '--field-room';
 
 // A tall answer gives up lines, down to two, while that keeps the question and
 // its options above the card's buttons.
@@ -283,12 +283,13 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
 }
 
 /**
- * Shows the answer a card kept after a refusal: the reason makes the pinned
- * buttons taller, over the field. What stands above it settles later, so it is
- * kept there until the user moves the card.
+ * Shows the answer a card holds while it is sent and after a refusal, when no
+ * field is typed in: what stands above it takes room back, and a refusal's
+ * reason makes the pinned buttons taller. Kept there until the user moves the
+ * card.
  */
 export function useKeptAnswerInView(
-  refused: boolean,
+  kept: 'sending' | 'refused' | null,
 ): (panel: HTMLElement | null) => void {
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -296,7 +297,7 @@ export function useKeptAnswerInView(
     const field = panel?.querySelector<HTMLElement>(
       'textarea, input[type="password"]',
     );
-    if (!refused || !scroller || !field) {
+    if (kept === null || !scroller || !field) {
       return;
     }
     const show = (): void => bringIntoView(field, scroller);
@@ -311,6 +312,6 @@ export function useKeptAnswerInView(
       stop();
       moves.forEach((move) => scroller.removeEventListener(move, stop));
     };
-  }, [panel, refused]);
+  }, [panel, kept]);
   return setPanel;
 }

@@ -89,6 +89,7 @@ import {
   LocalImageDto,
   LocalImageQueryDto,
   MarkRunReadDto,
+  MarkRunSeenQueryDto,
   NamedPathsDto,
   NamedPathsResultDto,
   PressActionDto,
@@ -298,8 +299,11 @@ export class ChatController {
   @Post(':runId/seen')
   @ApiOperation({ operationId: 'markRunSeen' })
   @ZodResponse({ status: 200, type: RunSeenDto })
-  markSeen(@Param('runId') runId: string): Promise<RunSeenWire> {
-    return this.chatService.markSeen(runId);
+  markSeen(
+    @Param('runId') runId: string,
+    @Query() query: MarkRunSeenQueryDto,
+  ): Promise<RunSeenWire> {
+    return this.chatService.markSeen(runId, query.attentionAt);
   }
 
   @Post(':runId/read')

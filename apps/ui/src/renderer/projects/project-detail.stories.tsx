@@ -156,6 +156,7 @@ const meta = {
     banner: null,
     onChanged: () => {},
     onError: () => {},
+    onErrorCleared: () => {},
     onOpenBoard: () => {},
     onOpenTeam: () => {},
     onOpenKnowledge: () => {},
@@ -196,7 +197,9 @@ export const TeamDefault: Story = {
 };
 
 export const Instructions: Story = {
-  args: { startSection: 'instructions' },
+  args: { sectionAsk: { section: 'instructions' } },
 };
 
-export const Autopilot: Story = { args: { startSection: 'autopilot' } };
+export const Autopilot: Story = {
+  args: { sectionAsk: { section: 'autopilot' } },
+};

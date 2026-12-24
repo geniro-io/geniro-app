@@ -41,6 +41,7 @@ const meta = {
     sizes: createLiveValue(UNMEASURED_INSTRUCTION_SIZES),
     onStatus: () => {},
     onBlocksToFix: () => {},
+    onHeld: () => {},
     onError: () => {},
   },
   decorators: [

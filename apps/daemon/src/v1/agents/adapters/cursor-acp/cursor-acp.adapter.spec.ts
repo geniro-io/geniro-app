@@ -568,6 +568,7 @@ describe('CursorAcpAdapter spawn', () => {
 
   it('honours the Settings cliPaths override per turn', () => {
     const { spawn, captured } = fakeSpawn();
+    vi.stubEnv('PATH', '/nowhere');
     process.env.GENIRO_CLI_PATHS = JSON.stringify({
       'cursor-agent': '/opt/cursor-agent',
     });

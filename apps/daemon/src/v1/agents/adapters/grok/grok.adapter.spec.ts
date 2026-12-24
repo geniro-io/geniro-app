@@ -328,6 +328,7 @@ describe('GrokAdapter launch', () => {
   });
 
   it('honours the Settings cliPaths override (documented shape)', () => {
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv('GENIRO_CLI_PATHS', JSON.stringify({ grok: '/opt/grok' }));
     expect(startTurn().captured.command).toBe('/opt/grok');
   });

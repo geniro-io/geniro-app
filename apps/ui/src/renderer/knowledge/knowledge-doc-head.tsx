@@ -415,9 +415,9 @@ export function KnowledgeEditHead({
   onReload: () => void;
 }): React.JSX.Element {
   const held = gone || stale;
-  const heldText = gone
-    ? 'Already deleted · your text is kept'
-    : 'Changed elsewhere · your text is kept';
+  const changed = stale && !gone;
+  const heldWhy = gone ? 'Already deleted' : 'Changed elsewhere';
+  const heldText = `${heldWhy} · your text is kept`;
   const reload = (
     <Button type="button" variant="secondary" onClick={onReload}>
       Reload
@@ -447,9 +447,20 @@ export function KnowledgeEditHead({
             ×
           </span>
         </Button>
-        <div className="min-w-0 flex-1">
-          <p className="m-0 truncate text-[15px] font-semibold text-foreground">
-            {gone ? title : isNew ? 'New document' : 'Edit document'}
+        {/* Beside Reload the whole line does not fit, so it takes both lines of the head. */}
+        <div role={changed ? 'status' : undefined} className="min-w-0 flex-1">
+          <p
+            className={cn(
+              'm-0 truncate text-[15px] font-semibold',
+              changed ? 'text-attention' : 'text-foreground',
+            )}>
+            {changed
+              ? heldWhy
+              : gone
+                ? title
+                : isNew
+                  ? 'New document'
+                  : 'Edit document'}
           </p>
           <p
             role={gone ? 'status' : undefined}
@@ -457,10 +468,10 @@ export function KnowledgeEditHead({
               'type-meta m-0 truncate',
               held ? 'text-attention' : 'text-muted-foreground',
             )}>
-            {held ? heldText : handle}
+            {changed ? 'Your text is kept' : gone ? heldText : handle}
           </p>
         </div>
-        {stale && !gone ? reload : null}
+        {changed ? reload : null}
         {save}
       </div>
     );

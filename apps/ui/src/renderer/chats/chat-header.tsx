@@ -1032,12 +1032,17 @@ function changesValue(
   changesCount: number | null,
   floor: boolean,
   unsentComments: number,
+  reviewWaiting: boolean,
 ): string | null {
   const parts = [
     changesCount === null
       ? null
       : `${changesCount}${floor ? '+' : ''} ${changesCount === 1 ? 'file' : 'files'}`,
-    unsentComments > 0 ? unsentCommentsPhrase(unsentComments) : null,
+    reviewWaiting
+      ? 'review waiting'
+      : unsentComments > 0
+        ? unsentCommentsPhrase(unsentComments)
+        : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? null : parts.join(' · ');
 }
@@ -1086,6 +1091,7 @@ export function ChatHeader({
   changesCount = null,
   changesTruncated = false,
   unsentComments = 0,
+  reviewWaiting = false,
   onOpenChanges,
   browserOpen = false,
   onToggleBrowser,
@@ -1180,6 +1186,8 @@ export function ChatHeader({
   changesTruncated?: boolean;
   /** Review comments not sent to the agent yet, added to the Changes value. */
   unsentComments?: number;
+  /** The review was sent and waits for the turn to end. */
+  reviewWaiting?: boolean;
   /** The phone sheet's Changes row: the review screen. */
   onOpenChanges?: () => void;
   browserOpen?: boolean;
@@ -1492,7 +1500,12 @@ export function ChatHeader({
     {
       icon: FileDiff,
       label: 'Changes',
-      value: changesValue(changesCount, changesTruncated, unsentComments),
+      value: changesValue(
+        changesCount,
+        changesTruncated,
+        unsentComments,
+        reviewWaiting,
+      ),
       run: onOpenChanges,
     },
     {

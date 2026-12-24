@@ -4,7 +4,9 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import type { RunStatusEvent } from '../daemon-client';
 import { countComments } from './review-comments-mark';
+import { forgetReviewSends } from './review-sends';
 import { ACTION_RETRY_MS } from './use-chat-actions';
 import {
   type ReviewComment,
@@ -46,10 +48,27 @@ function chatApi(overrides: Partial<NonNullable<Props['api']>> = {}) {
   };
 }
 
-const EVENTS = {
+const TEAMS: NonNullable<Props['teamApi']> = {
+  sendTeamReview: vi.fn(async () => ({ seq: 9, sent: 1 })),
+};
+
+const statusListeners = new Set<(event: RunStatusEvent) => void>();
+const EVENTS: NonNullable<Props['client']> = {
   onReviewCommentsChanged: () => () => undefined,
   onReconnect: () => () => undefined,
-} as unknown as NonNullable<Props['client']>;
+  onRunStatus: (listener) => {
+    statusListeners.add(listener);
+    return () => statusListeners.delete(listener);
+  },
+};
+
+async function announce(event: RunStatusEvent): Promise<void> {
+  await act(async () => {
+    for (const listener of [...statusListeners]) {
+      listener(event);
+    }
+  });
+}
 
 let root: Root | null = null;
 let seen: ReviewController | null = null;
@@ -71,6 +90,7 @@ async function render(props: Props): Promise<void> {
 afterEach(() => {
   root = null;
   seen = null;
+  forgetReviewSends();
   vi.useRealTimers();
 });
 
@@ -124,9 +144,10 @@ describe('useReviewComments', () => {
     });
     await render({
       api,
-      teamApi: null,
+      teamApi: TEAMS,
       client: EVENTS,
       runId: 'run-1',
+      isTeam: false,
       agentWorking: false,
     });
 
@@ -157,9 +178,10 @@ describe('useReviewComments', () => {
     });
     await render({
       api,
-      teamApi: null,
+      teamApi: TEAMS,
       client: EVENTS,
       runId: 'run-1',
+      isTeam: false,
       agentWorking: false,
     });
 
@@ -179,9 +201,10 @@ describe('useReviewComments', () => {
     const api = chatApi();
     const props: Props = {
       api,
-      teamApi: null,
+      teamApi: TEAMS,
       client: EVENTS,
       runId: 'run-1',
+      isTeam: false,
       agentWorking: true,
     };
     await render(props);
@@ -223,9 +246,10 @@ describe('useReviewComments', () => {
     });
     const props: Props = {
       api,
-      teamApi: null,
+      teamApi: TEAMS,
       client: EVENTS,
       runId: 'run-1',
+      isTeam: false,
       agentWorking: false,
       replyTo,
     };
@@ -268,6 +292,7 @@ describe('useReviewComments', () => {
       teamApi: { sendTeamReview },
       client: EVENTS,
       runId: 'run-1',
+      isTeam: true,
       agentWorking: false,
     });
 
@@ -299,9 +324,10 @@ describe('useReviewComments — sending the outdated drafts', () => {
     const api = chatApi();
     await render({
       api,
-      teamApi: null,
+      teamApi: TEAMS,
       client: EVENTS,
       runId: 'run-1',
+      isTeam: false,
       agentWorking: false,
     });
 
@@ -318,5 +344,171 @@ describe('useReviewComments — sending the outdated drafts', () => {
     const dtos = calls.map(([request]) => request.sendReviewDto);
     expect(dtos[0]).toMatchObject({ note: null, outdated: ['c2'] });
     expect(dtos[1]).not.toHaveProperty('outdated');
+  });
+});
+
+describe('useReviewComments — a review sent while another thread is read', () => {
+  const sentTo = (
+    api: ReturnType<typeof chatApi>,
+  ): { runId: string; note: string | null }[] =>
+    (
+      vi.mocked(api.sendChatReview).mock.calls as unknown as [
+        { runId: string; sendReviewDto: { note: string | null } },
+      ][]
+    ).map(([{ runId, sendReviewDto }]) => ({
+      runId,
+      note: sendReviewDto.note,
+    }));
+  const propsOf = (over: Partial<Props>): Props => ({
+    api: chatApi(),
+    teamApi: TEAMS,
+    client: EVENTS,
+    runId: 'run-A',
+    isTeam: false,
+    agentWorking: false,
+    ...over,
+  });
+  const busy = (): Error =>
+    refusal(409, { code: 'RUN_BUSY', message: 'a turn is running' });
+
+  it('sends the waiting review to its own thread once that thread’s turn ends', async () => {
+    vi.useFakeTimers();
+    const api = chatApi();
+    await render(propsOf({ api, agentWorking: true }));
+    await act(async () => {
+      seen!.note.set('note for A');
+      await seen!.send('note for A');
+    });
+
+    await render(propsOf({ api, runId: 'run-B' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTION_RETRY_MS);
+    });
+    expect(seen!.sending).toBe('idle');
+    expect(sentTo(api)).toEqual([]);
+
+    await announce({ runId: 'run-A', status: 'completed' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sentTo(api)).toEqual([{ runId: 'run-A', note: 'note for A' }]);
+
+    await render(propsOf({ api }));
+    expect(seen!.sending).toBe('idle');
+    expect(seen!.note.get()).toBe('');
+  });
+
+  it('still waits, note and all, when the thread is opened again before its turn ends', async () => {
+    const api = chatApi();
+    await render(propsOf({ api, agentWorking: true }));
+    await act(async () => {
+      await seen!.send('note for A');
+    });
+    await render(propsOf({ api, runId: 'run-B' }));
+    await render(propsOf({ api, agentWorking: true }));
+
+    expect(seen!.sending).toBe('waiting');
+    expect(sentTo(api)).toEqual([]);
+  });
+
+  it('sends a review refused after the thread was left to that thread, never to the one open now', async () => {
+    vi.useFakeTimers();
+    let refuse!: () => void;
+    const api = chatApi({
+      sendChatReview: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              refuse = () => reject(busy());
+            }),
+        )
+        .mockResolvedValue({ seq: 12, sent: 1 }),
+    });
+    await render(propsOf({ api }));
+    await act(async () => {
+      void seen!.send('note for A');
+    });
+    await render(propsOf({ api, runId: 'run-B' }));
+    await act(async () => refuse());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTION_RETRY_MS);
+    });
+
+    expect(sentTo(api).map(({ runId }) => runId)).toEqual(['run-A', 'run-A']);
+  });
+
+  it('sends a team’s waiting review once its lead’s turn is over, while the run goes on', async () => {
+    vi.useFakeTimers();
+    const sendTeamReview = vi.fn(async () => ({ seq: 12, sent: 1 }));
+    const shared = { api: chatApi(), teamApi: { sendTeamReview } };
+    await render(propsOf({ ...shared, isTeam: true, agentWorking: true }));
+    await act(async () => {
+      await seen!.send(null);
+    });
+    await render(propsOf({ ...shared, runId: 'run-B' }));
+    await announce({ runId: 'run-A', status: 'running', rootsWorking: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTION_RETRY_MS);
+    });
+    expect(sendTeamReview).not.toHaveBeenCalled();
+
+    await announce({ runId: 'run-A', status: null, rootsWorking: 0 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTION_RETRY_MS);
+    });
+    expect(sendTeamReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('delivers a waiting review after the screen it was sent from is gone', async () => {
+    const api = chatApi();
+    await render(propsOf({ api, agentWorking: true }));
+    await act(async () => {
+      await seen!.send('note for A');
+    });
+    await act(async () => root!.unmount());
+    root = null;
+    expect(sentTo(api)).toEqual([]);
+
+    await render(propsOf({ api, runId: 'run-B' }));
+
+    expect(sentTo(api)).toEqual([{ runId: 'run-A', note: 'note for A' }]);
+  });
+});
+
+describe('useReviewComments — the note of a review that did not go out', () => {
+  it('keeps it when the daemon refuses the review and when the wait is cancelled', async () => {
+    const api = chatApi({
+      sendChatReview: vi.fn(async () => {
+        throw refusal(400, {
+          code: 'REVIEW_TOO_LARGE',
+          message: 'a review carries at most 50 comments',
+        });
+      }),
+    });
+    const props: Props = {
+      api,
+      teamApi: TEAMS,
+      client: EVENTS,
+      runId: 'run-1',
+      isTeam: false,
+      agentWorking: false,
+    };
+    await render(props);
+    await act(async () => {
+      seen!.note.set('A long note');
+      await seen!.send('A long note');
+    });
+    expect(seen!.error).toBe('A review carries at most 50 comments');
+    expect(seen!.note.get()).toBe('A long note');
+
+    await render({ ...props, agentWorking: true });
+    await act(async () => {
+      await seen!.send('A long note');
+    });
+    expect(seen!.sending).toBe('waiting');
+    await act(async () => seen!.cancelWaiting());
+    expect(seen!.sending).toBe('idle');
+    expect(seen!.note.get()).toBe('A long note');
   });
 });

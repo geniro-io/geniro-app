@@ -16,10 +16,11 @@ import type {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { createLiveValue } from '../components/live-value';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
-import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { ThreadUiMemoryContext, writeThreadFlag } from './thread-ui-memory';
 import {
   type ChangesPlan,
   changesPlanOf,
@@ -250,6 +251,7 @@ function review(over: Partial<ReviewController> = {}): ReviewController {
     setStatus: vi.fn(async () => undefined),
     send: vi.fn(async () => undefined),
     sending: 'idle',
+    note: createLiveValue(''),
     cancelWaiting: vi.fn(),
     ...over,
   };
@@ -318,6 +320,7 @@ function stubViewport(narrow: boolean): void {
 
 afterEach(async () => {
   await unmount();
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
   localStorage.clear();
   if (originalMatchMedia === undefined) {
     Reflect.deleteProperty(window, 'matchMedia');
@@ -331,8 +334,15 @@ const listCommits =
 const getPullRequestCommits =
   vi.fn<(refs: readonly PullRequestRef[]) => Promise<PullRequestCommits[]>>();
 
+/** What was brought into view, by its text. */
+const shown: (string | null)[] = [];
+
 beforeEach(() => {
   history.replaceState(null, '');
+  shown.length = 0;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.textContent);
+  };
   localStorage.clear();
   listCommits.mockReset();
   listCommits.mockResolvedValue({
@@ -780,6 +790,22 @@ describe('ChangesReviewDialog — Send review', () => {
     expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 
+  it('keeps the note after Send review, for a review that does not go out', async () => {
+    const ctl = review({ comments: [comment()] });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+    const noteField = (): HTMLTextAreaElement =>
+      document.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Review note"]',
+      )!;
+    await press(sendHeader());
+    await typeInto(noteField(), 'A long note');
+    await press(must('Send review'));
+
+    await press(sendHeader());
+
+    expect(noteField().value).toBe('A long note');
+  });
+
   it('disables Send review when there are no drafts', async () => {
     await mount(
       screen({ changes: [FILE_A], review: review({ comments: [] }) }),
@@ -905,6 +931,30 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
     expect(text()).toContain('@@ -20,3 +20,4 @@');
   });
 
+  it('brings the file Next picks into view, out of a folded group too, with the arrows outside the scroll', async () => {
+    stubViewport(true);
+    await mount(
+      screen({
+        changes: [FILE_A],
+        elsewhere: [
+          {
+            folder: '/repo/other',
+            changes: [FILE_B],
+            upstreamBase: null,
+            baseSha: null,
+          },
+        ],
+      }),
+    );
+    writeThreadFlag(THREAD, 'changes-fold:folder:/repo/other', true);
+
+    await press(must('Next file'));
+
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toContain('@@ -1,2 +1,2 @@');
+    expect(must('Next file').closest('[data-slot="review-feed"]')).toBeNull();
+  });
+
   it('still adds comments and sends the review', async () => {
     stubViewport(true);
     const ctl = review({ comments: [comment({ id: 'c1', number: 1 })] });
@@ -934,6 +984,23 @@ describe('ChangesReviewDialog — what the list is measured against', () => {
     expect(text()).toContain('This chat started at ' + 'a'.repeat(12));
     expect(text()).not.toContain('Working tree against ' + 'a'.repeat(12));
     expect(text()).not.toMatch(/pulled/i);
+  });
+
+  it('claims neither a count nor a clean folder when there is no commit to compare with', async () => {
+    await mount(
+      screen({
+        startSha: null,
+        plan: changesPlanOf({
+          folders: [],
+          pullRequests: undefined,
+          byKey: new Map(),
+        }),
+      }),
+    );
+
+    expect(text()).toContain('nothing to compare against');
+    expect(text()).not.toContain('0 files');
+    expect(text()).not.toContain('Nothing has changed');
   });
 
   it('says the checkout moved off the start, which outranks a shared base', async () => {
@@ -1632,6 +1699,24 @@ describe('ChangesReviewDialog — QA round five', () => {
     [
       ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),
     ].find((section) => section.getAttribute('data-group')?.endsWith(tail));
+
+  it('opens a phone on the file it names, above the pull requests that could not be read', async () => {
+    stubViewport(true);
+    await mount(
+      screen({ plan: { ...hostPlan, roots: [...hostPlan.roots].reverse() } }),
+    );
+    await settle();
+
+    expect(
+      [...document.querySelectorAll('[data-review-key],[data-group]')].map(
+        (one) => one.getAttribute('data-group') ?? 'the file',
+      ),
+    ).toEqual([
+      expect.stringMatching(/acme\/web#2$/),
+      'the file',
+      expect.stringMatching(/group\/api!9$/),
+    ]);
+  });
 
   it('shows on a phone why a pull request with no files was not read, and goes to it from the Files sheet', async () => {
     stubViewport(true);

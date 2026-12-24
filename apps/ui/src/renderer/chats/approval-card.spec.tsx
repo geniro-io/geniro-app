@@ -1195,6 +1195,81 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     ],
   };
 
+  function pasteUnread(el: HTMLElement): void {
+    const event = new Event('paste', { bubbles: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        files: [new File([PNG_BYTES], 'shot.png', { type: 'image/png' })],
+      },
+    });
+    act(() => {
+      answerFieldOf(el).dispatchEvent(event);
+    });
+  }
+
+  it('waits for a picture still being read when an option is pressed, and sends it with the answer', async () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(oneQuestion)}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+
+    pasteUnread(el);
+    act(() => buttonNamed(el, 'A').click());
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(buttonNamed(el, 'Send answer').getAttribute('aria-busy')).toBe(
+      'true',
+    );
+
+    await vi.waitFor(() => expect(onRespond).toHaveBeenCalledTimes(1));
+    expect(onRespond).toHaveBeenCalledWith(
+      true,
+      expect.stringContaining('1 image attached'),
+      [{ mediaType: 'image/png', data: PNG_BASE64 }],
+    );
+  });
+
+  it('sends no answer when the picture pasted into it could not be read, and says so', async () => {
+    const read = vi
+      .spyOn(FileReader.prototype, 'readAsDataURL')
+      .mockImplementation(function (this: FileReader) {
+        queueMicrotask(() => {
+          this.onerror?.(
+            new ProgressEvent('error') as ProgressEvent<FileReader>,
+          );
+        });
+      });
+    try {
+      const onRespond = vi.fn();
+      const el = render(
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(oneQuestion)}
+          verdict={null}
+          onRespond={onRespond}
+        />,
+      );
+
+      pasteUnread(el);
+      act(() => buttonNamed(el, 'A').click());
+
+      await vi.waitFor(() =>
+        expect(el.textContent).toContain('could not read the file'),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(onRespond).not.toHaveBeenCalled();
+      expect(buttonNamed(el, 'A').disabled).toBe(false);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   /** Paste an image onto the answer field and wait until it is staged. */
   async function pasteImage(el: HTMLElement): Promise<void> {
     const field = answerFieldOf(el);

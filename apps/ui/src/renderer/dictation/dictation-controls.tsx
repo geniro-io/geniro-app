@@ -247,7 +247,11 @@ function RecordedTime(): React.JSX.Element {
   );
 }
 
-function Working({ children }: { children: string }): React.JSX.Element {
+function Working({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
   return (
     <>
       <Spinner className="ml-[8px] size-[14px]" />
@@ -255,6 +259,16 @@ function Working({ children }: { children: string }): React.JSX.Element {
         {children}
       </span>
     </>
+  );
+}
+
+/** A long wait says how much of the recording already has its words. */
+function ReadSoFar(): React.JSX.Element | null {
+  const reading = useLiveValue(dictation.reading);
+  return reading === null ? null : (
+    <span data-slot="dictation-read" className="tabular-nums">
+      {` ${clock(reading.read)} of ${clock(reading.of)}`}
+    </span>
   );
 }
 
@@ -311,7 +325,10 @@ export function DictationRow({
           <RecordedTime />
         </>
       ) : (
-        <Working>Transcribing…</Working>
+        <Working>
+          Transcribing…
+          <ReadSoFar />
+        </Working>
       )}
     </div>
   );

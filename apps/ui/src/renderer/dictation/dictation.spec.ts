@@ -315,6 +315,7 @@ describe('what goes wrong', () => {
       microphone.pcm,
       DEFAULT_VOICE_INPUT,
       expect.any(AbortSignal),
+      expect.any(Function),
     );
     expect(field.area.value).toBe(SPOKEN);
     expect(dictation.state.get().notices).toEqual({});

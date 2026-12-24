@@ -14,6 +14,9 @@ export function transcribeWaitMs(seconds: number): number {
 /** Long enough for the model to load first. */
 const HEAR_WAIT_MS = 30_000;
 
+/** How often to ask how much of a recording has been read, first after a wait worth telling about. */
+const READ_EVERY_MS = 1_000;
+
 const BASE64_STEP = 0x8000;
 
 export function pcmToBase64(pcm: Int16Array): string {
@@ -38,25 +41,41 @@ export async function prepareSpeech(): Promise<void> {
   await (await apis()).speech.prepareSpeech();
 }
 
-/** The words in a recording: empty when nobody spoke in it. */
+/** The words in a recording: empty when nobody spoke in it. `onRead` is told how many seconds of it are read so far. */
 export async function transcribeRecording(
   pcm: Int16Array,
   { language, words }: Pick<VoiceInputSettings, 'language' | 'words'>,
   cancelled: AbortSignal,
+  onRead: (seconds: number) => void,
 ): Promise<{ text: string; missed: boolean }> {
   const seconds = pcm.length / DICTATION_SAMPLE_RATE;
-  const answer = await (
-    await apis()
-  ).speech.transcribeSpeech(
-    { transcribeSpeechDto: { pcm: pcmToBase64(pcm), language, words } },
-    {
-      signal: AbortSignal.any([
-        cancelled,
-        AbortSignal.timeout(transcribeWaitMs(seconds)),
-      ]),
-    },
-  );
-  return { text: answer.text, missed: answer.missed };
+  const { speech } = await apis();
+  const asking = new AbortController();
+  const timer = setInterval(() => {
+    speech.getSpeechStatus({ signal: asking.signal }).then(
+      ({ readSeconds }) => {
+        if (readSeconds !== null && !asking.signal.aborted) {
+          onRead(readSeconds);
+        }
+      },
+      () => undefined,
+    );
+  }, READ_EVERY_MS);
+  try {
+    const { text, missed } = await speech.transcribeSpeech(
+      { transcribeSpeechDto: { pcm: pcmToBase64(pcm), language, words } },
+      {
+        signal: AbortSignal.any([
+          cancelled,
+          AbortSignal.timeout(transcribeWaitMs(seconds)),
+        ]),
+      },
+    );
+    return { text, missed };
+  } finally {
+    clearInterval(timer);
+    asking.abort();
+  }
 }
 
 /** The words so far of a recording that goes on; it is not worth waiting for as long. */

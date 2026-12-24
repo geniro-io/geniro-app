@@ -12,6 +12,7 @@ import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
+import { QueueButton, SendButton } from '../chats/send-button';
 import { HOLD_MS, LANDED_MS } from './dictation';
 import { DictationHost } from './dictation-host';
 import type * as recorderModule from './recorder';
@@ -45,19 +46,19 @@ vi.mock('./transcribe', () => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mount = mountIntoDocument();
-const clock = performance.now.bind(performance);
-/** How much later than it is the window's clock says it is. */
-let later = 0;
 const send = vi.fn();
 const stopAgent = vi.fn();
+const close = vi.fn();
 let container: HTMLElement;
 
 function Field({
   id,
   thread = false,
+  working = false,
 }: {
   id: string;
   thread?: boolean;
+  working?: boolean;
 }): React.JSX.Element {
   const [text, setText] = useState('');
   const [dictated] = useState(() => ({
@@ -88,11 +89,35 @@ function Field({
         },
       }}
       actions={
-        <button type="button" onClick={send}>
-          Send
-        </button>
+        <>
+          <button type="button" onClick={close}>
+            Close
+          </button>
+          {working ? (
+            <QueueButton
+              value="queue"
+              menuLabel="More ways to send"
+              groups={[{ items: [{ value: 'now', label: 'Send now' }] }]}
+              onClick={send}
+              onSelect={send}>
+              Queue
+            </QueueButton>
+          ) : (
+            <SendButton
+              label="Send"
+              title="Send"
+              disabled={text === ''}
+              busy={false}
+              onClick={send}
+            />
+          )}
+        </>
       }
-      stop={<button type="button">Stop</button>}>
+      stop={
+        <button type="button" onClick={stopAgent}>
+          Stop
+        </button>
+      }>
       {null}
     </MessageComposer>
   );
@@ -135,6 +160,7 @@ function onThisMac(
     totalBytes: 620_869_152,
     reason: null,
     modelBytes: 0,
+    leftoverBytes: 0,
     update: null,
   };
   const download = vi.fn(() => Promise.resolve(model));
@@ -167,6 +193,7 @@ beforeEach(() => {
   dictation.offer(null);
   send.mockReset();
   stopAgent.mockReset();
+  close.mockReset();
   fakes.start.mockReset();
   fakes.start.mockImplementation(
     async (_microphoneId: string | null, events: RecorderEvents) => {
@@ -180,13 +207,12 @@ beforeEach(() => {
   );
   fakes.transcribe.mockReset();
   fakes.transcribe.mockResolvedValue({ text: 'сделай commit', missed: false });
-  later = 0;
-  vi.spyOn(performance, 'now').mockImplementation(() => clock() + later);
   document.execCommand = vi.fn(() => false);
   onThisMac('on');
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -302,6 +328,18 @@ describe('dictating into a message field', () => {
         );
       });
     const ENTER = { key: 'Enter', code: 'Enter' };
+    const pass = (ms: number): void =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    const isUnavailable = (name: string): boolean =>
+      button(name)!.getAttribute('aria-disabled') === 'true';
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+      });
+    });
     const slowAnswer = (): ((text: string) => Promise<void>) => {
       let answer: (value: { text: string; missed: boolean }) => void = () =>
         undefined;
@@ -323,7 +361,7 @@ describe('dictating into a message field', () => {
       await press(field('a'), COMMAND_D);
       await press(field('a'), ENTER);
       for (const wait of [100, 750, 1_050, 2_400, 20_000]) {
-        later += wait;
+        pass(wait);
         await press(field('a'), ENTER);
         click('Finish dictation (Enter)');
       }
@@ -345,14 +383,14 @@ describe('dictating into a message field', () => {
         field('a').focus();
         await press(field('a'), COMMAND_D);
         click('Finish dictation (Enter)');
-        later += 5_000;
+        pass(5_000);
         await land('сделай commit');
 
         await again();
-        later += LANDED_MS - 200;
+        pass(LANDED_MS - 200);
         await again();
         expect(send).not.toHaveBeenCalled();
-        later += 200;
+        pass(200);
         await again();
         expect(send).toHaveBeenCalledTimes(1);
       },
@@ -364,13 +402,58 @@ describe('dictating into a message field', () => {
       await press(field('a'), COMMAND_D);
       await press(field('a'), ENTER);
       await press(field('a'), ENTER);
-      later += LANDED_MS;
+      pass(LANDED_MS);
       await press(field('a'), { ...ENTER, repeat: true });
       await press(field('a'), { ...ENTER, repeat: true });
       expect(send).not.toHaveBeenCalled();
       await press(field('a'), ENTER, 'keyup');
       await press(field('a'), ENTER);
       expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['Send', false, ['Send']],
+      ['Queue and its menu', true, ['Queue', 'More ways to send']],
+    ])(
+      '%s says it is unavailable for as long as it is, and keeps the focus',
+      async (_name, working, names) => {
+        await show(<Field key="a" id="a" working={working} />);
+        field('a').focus();
+        await press(field('a'), COMMAND_D);
+        await press(field('a'), ENTER);
+        expect(names.map(isUnavailable)).toEqual(names.map(() => true));
+        expect(document.activeElement).toBe(field('a'));
+        button(names[0]!)!.focus();
+        expect(document.activeElement).toBe(button(names[0]!));
+        for (const name of names) {
+          click(name);
+        }
+        await press(button(names[0]!)!, ENTER);
+        expect(send).not.toHaveBeenCalled();
+        expect(document.querySelector('[role="option"]')).toBeNull();
+
+        pass(LANDED_MS);
+        expect(names.map(isUnavailable)).toEqual(names.map(() => false));
+        expect(document.activeElement).toBe(button(names[0]!));
+        click(names[0]!);
+        expect(send).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('never holds Stop, nor a button that sends nothing', async () => {
+      await show(<Field key="a" id="a" working />);
+      field('a').focus();
+      await press(field('a'), COMMAND_D);
+      click('Stop');
+      expect(stopAgent).toHaveBeenCalledTimes(1);
+      expect(dictation.state.get().active?.phase).toBe('recording');
+      await press(field('a'), ENTER);
+      expect(isUnavailable('Queue')).toBe(true);
+      expect(isUnavailable('Stop')).toBe(false);
+      click('Stop');
+      expect(stopAgent).toHaveBeenCalledTimes(2);
+      click('Close');
+      expect(close).toHaveBeenCalledTimes(1);
     });
 
     it('covers a held ⌘D let go, and leaves Stop and the other fields alone', async () => {
@@ -395,6 +478,39 @@ describe('dictating into a message field', () => {
       await press(field('a'), ENTER);
       expect(send).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('says how much of a long recording has its words, and Escape still ends the wait', async () => {
+    let read: (seconds: number) => void = () => undefined;
+    fakes.transcribe.mockImplementation(
+      (_pcm, _settings, _cancelled, onRead: (seconds: number) => void) => {
+        read = onRead;
+        return new Promise(() => undefined);
+      },
+    );
+    const long = {
+      heardSince: () => new Int16Array(1),
+      finish: async () => new Int16Array(132 * 16_000),
+      discard: () => undefined,
+    };
+    fakes.start.mockResolvedValue(long);
+    await show(<Field key="a" id="a" />);
+    field('a').focus();
+    await press(field('a'), COMMAND_D);
+    await press(field('a'), { key: 'Enter', code: 'Enter' });
+    const row = (): string =>
+      container.querySelector('[data-slot="dictation-row"]')?.textContent ?? '';
+    expect(row()).toBe('Transcribing…');
+    act(() => read(48.2));
+    expect(row()).toBe('Transcribing… 0:48 of 2:12');
+
+    await press(field('a'), { key: 'Escape', code: 'Escape' });
+    expect(row()).toBe('');
+    expect(field('a').value).toBe('');
+    act(() => read(60));
+    await press(field('a'), COMMAND_D);
+    await press(field('a'), { key: 'Enter', code: 'Enter' });
+    expect(row()).toBe('Transcribing…');
   });
 
   it('a denied microphone says where to allow it', async () => {

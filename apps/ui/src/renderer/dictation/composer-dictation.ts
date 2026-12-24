@@ -24,6 +24,8 @@ export interface ComposerDictationView {
   /** Another field of this window is being dictated into. */
   elsewhere: boolean;
   notice: DictationNotice | null;
+  /** Its last text has only just landed: the presses that send read as unavailable, and are. */
+  landed: boolean;
   offered: boolean;
 }
 
@@ -39,7 +41,7 @@ function fieldIn(root: HTMLElement | null): HTMLTextAreaElement | null {
  * One message field's side of the window's dictation: it offers itself as the
  * place to write, and while it is being dictated into it takes Escape and Enter
  * before anything else on the screen, and for a moment after it, Enter and the
- * buttons that took the check mark's place. Null where there is no dictation:
+ * send that took the check mark's place. Stop is never held. Null where there is no dictation:
  * on a phone, and with voice input off.
  */
 export function useComposerDictation(
@@ -62,6 +64,10 @@ export function useComposerDictation(
   );
   const notice = useLiveValueFact(dictation.state, ({ notices }) =>
     key === null ? null : (notices[key] ?? null),
+  );
+  const landed = useLiveValueFact(
+    dictation.state,
+    (state) => key !== null && state.landed === key,
   );
   const offered = useLiveValueFact(
     dictation.state,
@@ -146,17 +152,18 @@ export function useComposerDictation(
     if (!available || key === null) {
       return;
     }
-    const inActions = (target: EventTarget | null): boolean =>
+    // Read off the draft itself, not the drawn state: a press can come before the row is drawn again.
+    const isSend = (target: EventTarget | null): boolean =>
       target instanceof Element &&
       root.current?.contains(target) === true &&
-      target.closest('[data-slot="composer-actions"]') !== null;
+      target.closest('[data-sends]') !== null;
     const guard = (event: MouseEvent | KeyboardEvent): void => {
       const { target } = event;
       const sends =
         event instanceof KeyboardEvent
           ? (isComposerSendKey(event) && target === fieldIn(root.current)) ||
-            (['Enter', ' '].includes(event.key) && inActions(target))
-          : inActions(target);
+            (['Enter', ' '].includes(event.key) && isSend(target))
+          : isSend(target);
       if (!sends || !dictation.hasJustLanded(key)) {
         return;
       }
@@ -184,5 +191,5 @@ export function useComposerDictation(
   if (!available || key === null || rewrite === undefined) {
     return null;
   }
-  return { place: { key, rewrite }, phase, elsewhere, notice, offered };
+  return { place: { key, rewrite }, phase, elsewhere, notice, landed, offered };
 }

@@ -7,6 +7,7 @@ import { FieldWriter } from './field-writer';
 import { LiveDraft } from './live-draft';
 import { type HeardLive, LiveWords, wordsOf } from './live-words';
 import {
+  DICTATION_SAMPLE_RATE,
   type Recorder,
   type RecorderFailure,
   RecorderStartError,
@@ -51,6 +52,8 @@ export type DictationNotice =
 export interface DictationState {
   active: { key: string; phase: DictationPhase } | null;
   notices: Readonly<Record<string, DictationNotice>>;
+  /** The draft whose last text landed less than {@link LANDED_MS} ago: nothing sends it yet. */
+  landed: string | null;
   /** The draft whose field shows the offer to download the model. */
   offer: string | null;
 }
@@ -60,6 +63,12 @@ export interface DictationMeter {
   seconds: number;
 }
 
+/** How far the text of a finished recording is, in seconds of its sound. */
+export interface DictationReading {
+  read: number;
+  of: number;
+}
+
 export interface DictationDeps {
   startRecorder: StartRecorder;
   /** The words, empty when nobody spoke; `missed` when some speech got none. */
@@ -67,6 +76,7 @@ export interface DictationDeps {
     pcm: Int16Array,
     settings: VoiceInputSettings,
     cancelled: AbortSignal,
+    onRead: (seconds: number) => void,
   ) => Promise<{ text: string; missed: boolean }>;
   /** The words so far, and how many samples the next hearing leaves out. */
   hear: (
@@ -169,15 +179,19 @@ export class Dictation {
   readonly state: LiveValue<DictationState> = createLiveValue<DictationState>({
     active: null,
     notices: {},
+    landed: null,
     offer: null,
   });
   readonly meter: LiveValue<DictationMeter> = createLiveValue(SILENT);
+  /** Null until the daemon first says how far it is. */
+  readonly reading: LiveValue<DictationReading | null> =
+    createLiveValue<DictationReading | null>(null);
 
   private run: Run | null = null;
   /** An input method is in the middle of a word, which a write would cut off. */
   composing = false;
   private pressedAt: number | null = null;
-  private landed: { key: string; at: number } | null = null;
+  private landedTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly fields = new Set<DictationField>();
   private readonly kept = new Map<string, KeptRecording>();
 
@@ -215,9 +229,7 @@ export class Dictation {
    * has not read the words yet.
    */
   hasJustLanded(key: string): boolean {
-    return (
-      this.landed?.key === key && performance.now() - this.landed.at < LANDED_MS
-    );
+    return this.state.get().landed === key;
   }
 
   /** A press of the button or the key: starts, or ends what is being recorded. `at` is the event's own time, so a busy window never reads a tap as a hold. */
@@ -304,7 +316,7 @@ export class Dictation {
     }
     if (run.recorder === null) {
       this.cancel();
-      this.landed = { key: run.place.key, at: performance.now() };
+      this.land(run.place.key);
       return;
     }
     this.show(run, 'transcribing', null);
@@ -326,7 +338,7 @@ export class Dictation {
       }
       this.end(run, this.kept.has(run.place.key) ? 'failed' : null);
     }
-    this.landed = null;
+    this.land(null);
   }
 
   retry(key: string): void {
@@ -384,6 +396,9 @@ export class Dictation {
   ): Promise<void> {
     const { place } = run;
     let last = { text: '', missed: false };
+    const before = run.heard.from / DICTATION_SAMPLE_RATE;
+    const of = before + pcm.length / DICTATION_SAMPLE_RATE;
+    this.reading.set(null);
     try {
       last =
         pcm.length === 0
@@ -392,6 +407,11 @@ export class Dictation {
               pcm,
               this.deps.settings(),
               run.controller.signal,
+              (seconds) => {
+                if (this.run === run) {
+                  this.reading.set({ read: before + seconds, of });
+                }
+              },
             );
     } catch {
       if (this.run === run) {
@@ -591,12 +611,20 @@ export class Dictation {
       return;
     }
     this.run = null;
-    this.landed = { key: run.place.key, at: performance.now() };
+    this.land(run.place.key);
     this.state.set((state) => ({
       ...state,
       active: null,
       notices: withNotice(state.notices, run.place.key, notice),
     }));
+  }
+
+  private land(key: string | null): void {
+    clearTimeout(this.landedTimer);
+    if (key !== null) {
+      this.landedTimer = setTimeout(() => this.land(null), LANDED_MS);
+    }
+    this.state.set((state) => ({ ...state, landed: key }));
   }
 }
 

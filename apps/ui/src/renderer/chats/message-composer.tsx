@@ -24,6 +24,7 @@ import {
   useComposerTextFact,
 } from './composer-text';
 import { insertPastedFilePaths } from './paste-file-paths';
+import { SendHeldContext } from './send-button';
 import type { StagedAttachment } from './use-attachments';
 
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
@@ -183,9 +184,11 @@ export function MessageComposer({
               disabled={textareaProps.disabled === true}
             />
           )}
-          <span data-slot="composer-actions" className="contents">
-            {actions}
-          </span>
+          <SendHeldContext value={voice?.landed === true}>
+            <span data-slot="composer-actions" className="contents">
+              {actions}
+            </span>
+          </SendHeldContext>
         </>
       ) : (
         <DictationInsertButton

@@ -90,7 +90,6 @@ import {
   usePanelWidth,
 } from '../components/panel-resize';
 import { ShowAllButton } from '../components/show-all';
-import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
@@ -501,7 +500,7 @@ import {
   transcriptHolds,
   unstampedCopyOf,
 } from './send-attempts';
-import { SendButton } from './send-button';
+import { QueueButton, SendButton } from './send-button';
 import { type SendFailure, sendFailureOf } from './send-failure';
 import {
   daemonSendTracer,
@@ -14005,23 +14004,8 @@ export function Chats({
                                       },
                                     }}
                                     actions={
-                                      <Button
-                                        type="button"
-                                        size="icon"
-                                        className={cn(
-                                          'size-[30px] shrink-0 rounded-[9px] p-0 text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
-                                          narrowViewport &&
-                                            'size-[34px] rounded-[17px]',
-                                        )}
-                                        disabled={
-                                          (!hasContent && !attachBusy) ||
-                                          streaming
-                                        }
-                                        aria-disabled={
-                                          attachBusy || sendPending
-                                        }
-                                        aria-busy={sendPending}
-                                        aria-label={
+                                      <SendButton
+                                        label={
                                           sendPending
                                             ? SENDING_LABEL
                                             : teamSlug
@@ -14037,15 +14021,23 @@ export function Chats({
                                                 ? 'Start run'
                                                 : 'Send'
                                         }
-                                        onClick={() => void send()}>
-                                        {attachBusy || sendPending ? (
-                                          <Spinner className="size-4 text-primary-foreground" />
-                                        ) : teamSlug ? (
-                                          <Zap className="size-4 shrink-0" />
-                                        ) : (
-                                          <ArrowUp className="size-4 shrink-0" />
+                                        disabled={
+                                          (!hasContent && !attachBusy) ||
+                                          streaming
+                                        }
+                                        busy={attachBusy || sendPending}
+                                        sending={sendPending}
+                                        icon={
+                                          teamSlug ? (
+                                            <Zap className="size-4 shrink-0" />
+                                          ) : undefined
+                                        }
+                                        className={cn(
+                                          narrowViewport &&
+                                            'size-[34px] rounded-[17px]',
                                         )}
-                                      </Button>
+                                        onClick={() => void send()}
+                                      />
                                     }>
                                     <WhoChip
                                       openRequest={composerSettingsRequest}
@@ -15020,7 +15012,7 @@ export function Chats({
                                       attachBusy ? (
                                       composerButton?.label === 'Queue' &&
                                       !attachBusy ? (
-                                        <SplitButton
+                                        <QueueButton
                                           value="queue"
                                           label="Queue"
                                           title={composerButton.title}
@@ -15042,7 +15034,7 @@ export function Chats({
                                             void sendFollowUp(true)
                                           }>
                                           Queue
-                                        </SplitButton>
+                                        </QueueButton>
                                       ) : (
                                         <SendButton
                                           label={

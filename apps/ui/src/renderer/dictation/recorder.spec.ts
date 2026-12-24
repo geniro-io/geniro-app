@@ -16,7 +16,10 @@ import {
   transcribeWaitMs,
 } from './transcribe';
 
-const speech = vi.hoisted(() => ({ transcribeSpeech: vi.fn() }));
+const speech = vi.hoisted(() => ({
+  transcribeSpeech: vi.fn(),
+  getSpeechStatus: vi.fn(),
+}));
 
 vi.mock('../daemon-api', () => ({ createDaemonApis: () => ({ speech }) }));
 
@@ -191,6 +194,7 @@ describe('transcribeRecording', () => {
 
   beforeEach(() => {
     speech.transcribeSpeech.mockReset();
+    speech.getSpeechStatus.mockReset();
     vi.stubGlobal('geniro', { getDaemonHandle: async () => ({}) });
   });
 
@@ -206,10 +210,9 @@ describe('transcribeRecording', () => {
       missed: true,
     });
     const cancelled = new AbortController();
-    expect(await transcribeRecording(pcm, settings, cancelled.signal)).toEqual({
-      text: 'да',
-      missed: true,
-    });
+    expect(
+      await transcribeRecording(pcm, settings, cancelled.signal, vi.fn()),
+    ).toEqual({ text: 'да', missed: true });
     const [body, init] = speech.transcribeSpeech.mock.calls[0]!;
     expect(body).toEqual({
       transcribeSpeechDto: {
@@ -221,5 +224,42 @@ describe('transcribeRecording', () => {
     expect(init.signal.aborted).toBe(false);
     cancelled.abort();
     expect(init.signal.aborted).toBe(true);
+  });
+
+  it('asks how much is read while it waits, and says nothing for a short wait or after the answer', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (value: { text: string; missed: boolean }) => void = () =>
+        undefined;
+      speech.transcribeSpeech.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      speech.getSpeechStatus
+        .mockResolvedValueOnce({ readSeconds: null })
+        .mockRejectedValueOnce(new Error('busy'))
+        .mockResolvedValue({ readSeconds: 48.5 });
+      const onRead = vi.fn();
+      const text = transcribeRecording(
+        pcm,
+        settings,
+        new AbortController().signal,
+        onRead,
+      );
+      await vi.advanceTimersByTimeAsync(900);
+      expect(speech.getSpeechStatus).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_200);
+      expect(onRead).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(onRead).toHaveBeenCalledExactlyOnceWith(48.5);
+
+      answer({ text: 'да', missed: false });
+      await text;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onRead).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

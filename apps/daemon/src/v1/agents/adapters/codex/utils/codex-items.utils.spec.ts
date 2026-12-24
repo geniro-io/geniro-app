@@ -53,6 +53,15 @@ describe('codexUserInput', () => {
   });
 });
 
+describe('codexUserInput beside the words', () => {
+  it('puts the text beside the prompt in an item of its own, before the words', () => {
+    expect(codexUserInput('/proj-probe look', [], null, 'beside it')).toEqual([
+      { type: 'text', text: 'beside it', text_elements: [] },
+      { type: 'text', text: '/proj-probe look', text_elements: [] },
+    ]);
+  });
+});
+
 describe('slashCommandName', () => {
   it.each([
     ['/proj-probe', 'proj-probe'],

@@ -2242,6 +2242,12 @@ export type CallEnvelope =
       still_running?: string;
     };
 
+/** `call_agent`'s answer: the envelope, with what the caller is told about a shared folder. */
+export type CallAgentAnswer = CallEnvelope & {
+  /** Who shared the callee's folder when the call was made; absent when nobody did. */
+  shared_folder?: string;
+};
+
 /**
  * A callee's mid-turn question, handed from the executor's capture seam to
  * the broker's parking lot (broker owns SEMANTICS — TTL, ownership, the

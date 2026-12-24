@@ -774,6 +774,11 @@ export interface AcpTurnOptions {
   /** Session mode to request after the session exists, when the agent offers it. */
   preferredModeId?: string | null;
   /**
+   * The agent reads a `resource` prompt block although its `initialize` does
+   * not advertise `embeddedContext`.
+   */
+  readsPromptResources?: boolean;
+  /**
    * The turn's instruction text, given whether the call tools were registered.
    * Supplied by the adapter so the include-the-callee-block rule stays owned by
    * `AgentAdapter.composeSystemPrompt` rather than re-derived per protocol.
@@ -1927,6 +1932,7 @@ export class AcpTurnDriver {
       loadSession: agentCapabilities?.loadSession === true,
       mcpHttp: mcpCapabilities?.http === true,
       promptImage: promptCapabilities?.image === true,
+      promptEmbeddedContext: promptCapabilities?.embeddedContext === true,
       // The RFD's own marker is an empty object; `true` is accepted the way
       // the client side accepts it, since both mean "supported".
       subagentSessions:
@@ -3469,8 +3475,10 @@ export class AcpTurnDriver {
    */
   private composePromptBlocks(events: AgentEvent[]): AcpContentBlock[] {
     const text: AcpContentBlock = { type: 'text', text: this.composePrompt() };
+    // After the text: a CLI reading a slash command from the first block keeps it.
+    const words = [text, ...this.asideBlocks()];
     if (this.imageBlocks.length === 0) {
-      return [text];
+      return words;
     }
     if (!this.session.capabilities.promptImage) {
       const count = this.imageBlocks.length;
@@ -3478,9 +3486,28 @@ export class AcpTurnDriver {
         type: 'notice',
         message: `agent does not accept image prompts — ${count} attached image${count === 1 ? ' was' : 's were'} not sent with this turn`,
       });
-      return [text];
+      return words;
     }
-    return [...this.imageBlocks, text];
+    return [...this.imageBlocks, ...words];
+  }
+
+  private asideBlocks(): AcpContentBlock[] {
+    const aside = this.options.input.promptAside;
+    const read =
+      this.session.capabilities.promptEmbeddedContext ||
+      this.options.readsPromptResources === true;
+    return aside && read
+      ? [
+          {
+            type: 'resource',
+            resource: {
+              uri: 'geniro://context',
+              mimeType: 'text/plain',
+              text: aside,
+            },
+          },
+        ]
+      : [];
   }
 
   /**

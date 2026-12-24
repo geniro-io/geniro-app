@@ -3522,6 +3522,11 @@ export interface AgentTurnInput {
   /** The user's message text for this turn. */
   prompt: string;
   /**
+   * Text the agent reads beside `prompt`, never inside it, for a prompt that
+   * must stay as written: a slash command takes what follows it as arguments.
+   */
+  promptAside?: string;
+  /**
    * Runs when the CLI echoes this turn's own prompt as taken. Never on a CLI
    * without `followUp.consumptionReported`.
    */

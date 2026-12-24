@@ -8113,6 +8113,8 @@ export class TeamExecutorService
         folder?: string;
         /** What the call's own opening attempts carry after its brief — never a wake's. */
         opening?: CallOpeningContext;
+        /** The line naming the calls already in this folder, for the opening attempts. */
+        sharedFolder?: string;
         trustedFolder?: string;
         /** False once the call has used its wakes, so a completed turn cannot hold it. */
         mayHold?: boolean;
@@ -8720,6 +8722,10 @@ export class TeamExecutorService
       };
       const input: AgentTurnInput = {
         onPromptTaken: notePromptRead,
+        // A slash command reads anything after it as its arguments.
+        ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
+          ? { promptAside: callContext.sharedFolder }
+          : {}),
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
         prompt: withCarriedContext(
@@ -8730,6 +8736,7 @@ export class TeamExecutorService
               : null,
             deliveryNotice?.prompt ?? null,
             prompt,
+            plainTurn ? (callContext?.sharedFolder ?? null) : null,
             openingContext?.text ?? null,
             notesSheet,
             threadMessages.length === 0
@@ -11597,6 +11604,8 @@ export class TeamExecutorService
         opening: CallOpeningContext | null = null,
         /** The folder the user trusted for the call's opening turn; a wake's is already trusted. */
         trusted?: string,
+        /** Said after the brief of an opening attempt; null for a wake. */
+        sharedFolder: string | null = null,
       ): Promise<{
         outcome: CalleeTurnOutcome;
         handedOn: boolean;
@@ -11656,6 +11665,7 @@ export class TeamExecutorService
               ...(member !== undefined ? { poolMember: member } : {}),
               ...(folder !== undefined ? { folder } : {}),
               ...(opening !== null ? { opening } : {}),
+              ...(sharedFolder !== null ? { sharedFolder } : {}),
               ...(trusted !== undefined ? { trustedFolder: trusted } : {}),
               mayHold,
             },
@@ -11682,6 +11692,9 @@ export class TeamExecutorService
             stopped || leftForBoot()
               ? false
               : (handsOn?.(outcome, false) ?? false);
+          if (!handedOn) {
+            this.callBroker.noteCalleeTurnEnded(runId, callId);
+          }
           enqueue(async () => {
             await recordSwept?.();
             // An attempt the pool hands on writes no ending: the call has
@@ -12150,6 +12163,13 @@ export class TeamExecutorService
           if (cancelledCalls.has(callId)) {
             return callerCancelledOutcome;
           }
+          // Before any await, so a call starting next already counts this one.
+          const startNote = this.callBroker.noteCalleeStarting(
+            runId,
+            callId,
+            cwd,
+          );
+          const sharedFolder = wake ? null : startNote;
           // The pool plan: the member `callee` already is, then the members a
           // failure another account could get past hands the call to.
           const attempts = [
@@ -12303,6 +12323,7 @@ export class TeamExecutorService
               callWakes < MAX_CALL_WAKES,
               opening,
               trustedFolder,
+              sharedFolder,
             );
             let { outcome } = attempted;
             const { handedOn, hold } = attempted;

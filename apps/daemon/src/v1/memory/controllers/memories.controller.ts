@@ -142,7 +142,7 @@ export class MemoriesController {
   forgetBatch(
     @Body() body: ForgetMemoryBatchDto,
   ): Promise<MemoryForgetBatchResult> {
-    return this.memory.forgetBatch(body.ids);
+    return this.memory.forgetBatch(body.ids, body.includeKept);
   }
 
   @Get('batches')

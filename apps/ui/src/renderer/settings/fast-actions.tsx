@@ -24,6 +24,11 @@ import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
+} from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 
 /** Everything about an action except its identity. */
@@ -346,11 +351,17 @@ function FastActionRow({
             </Button>
           </>
         ) : (
-          <>
+          <span
+            data-slot="fast-action-controls"
+            className={cn(
+              'flex shrink-0 items-center gap-[8px]',
+              PHONE_TOUCH_CLUSTER_CLASS,
+            )}>
             <Button
               type="button"
               variant="ghost"
               size="icon"
+              className={PHONE_TOUCH_REACH_CLASS}
               aria-label={`Edit ${action.name}`}
               title="Change this action’s name or text."
               onClick={onEdit}>
@@ -360,12 +371,13 @@ function FastActionRow({
               type="button"
               variant="ghost"
               size="icon"
+              className={PHONE_TOUCH_REACH_CLASS}
               aria-label={`Delete ${action.name}`}
               title="Delete this action. You are asked once more first."
               onClick={onDeletePress}>
               <Trash2 className="size-4" />
             </Button>
-          </>
+          </span>
         )}
       </Row>
     </li>

@@ -111,6 +111,9 @@ const CHANGED_CODES: ReadonlySet<string> = new Set([
 const CHANGED_MEANWHILE =
   'This document changed after you opened it, so nothing was deleted. Look at it again, then try once more.';
 
+const NEWER_PROPOSAL =
+  'A newer change took the place of the one you were reading. Read it before you decide.';
+
 const ARCHIVED_NOTICE = 'knowledge-archived';
 
 const alreadyDeleted = (title: string): string =>
@@ -247,6 +250,12 @@ export function Knowledge({
   );
   const [tab, setTab] = useState<DocumentTab>('document');
   const [mode, setMode] = useState<Mode>(resumed?.mode ?? 'read');
+  /** The document as the edit form took it: what its save quotes, whatever was read since. */
+  const [editing, setEditing] = useState<KnowledgeDocumentDetailDto | null>(
+    resumed?.mode === 'edit' ? resumed.document : null,
+  );
+  /** The proposal that took the place of the one on screen. */
+  const [newerProposal, setNewerProposal] = useState<string | null>(null);
   const form = useOwnLiveValue<KnowledgeFormValue>(resumed?.form ?? EMPTY_FORM);
   const moveState = useOwnLiveValue<KnowledgeMoveState>(null);
   const recheck = useOwnLiveValue(0);
@@ -373,8 +382,19 @@ export function Knowledge({
       if (wanted.current !== id) {
         return;
       }
+      const shownAt = revision?.createdAt;
       try {
-        await loadDocument(id);
+        const proposal = (await loadDocument(id))?.proposal ?? null;
+        if (
+          shownAt !== undefined &&
+          proposal !== null &&
+          proposal.createdAt > shownAt
+        ) {
+          setNewerProposal(proposal.id);
+          if (phone) {
+            inApp.show({ icon: <Info />, title: NEWER_PROPOSAL });
+          }
+        }
       } catch (err: unknown) {
         lost(id, err);
       }
@@ -441,7 +461,7 @@ export function Knowledge({
       mode !== 'read' && hasUnsavedEdits()
         ? {
             mode,
-            document,
+            document: mode === 'edit' ? editing : null,
             revisions,
             revision,
             form: form.get(),
@@ -637,6 +657,7 @@ export function Knowledge({
     generation.current += 1;
     setOpening(null);
     setInfo(null);
+    setEditing(open);
     form.set(next);
     moveState.set(null);
     startForm.current = next;
@@ -736,14 +757,13 @@ export function Knowledge({
   );
 
   const save = async (): Promise<void> => {
-    if (apis === null || document === null) {
+    if (apis === null || editing === null) {
       return;
     }
     const value = form.get();
     const handle = value.handle.trim();
-    const refiled =
-      value.place !== document.place || handle !== document.handle;
-    const rewritten = rewritesText(value, document);
+    const refiled = value.place !== editing.place || handle !== editing.handle;
+    const rewritten = rewritesText(value, editing);
     const sendable = refiled
       ? moveSendable(moveState.get(), value.place, handle)
       : null;
@@ -756,12 +776,12 @@ export function Knowledge({
       const saved =
         sendable !== null
           ? await apis.knowledge.moveKnowledge({
-              id: document.id,
+              id: editing.id,
               moveKnowledgeDto: {
                 to: value.place,
-                rev: document.rev,
+                rev: editing.rev,
                 consent: sendable.preview.consent,
-                ...(handle === document.handle ? {} : { handle }),
+                ...(handle === editing.handle ? {} : { handle }),
                 ...(rewritten
                   ? {
                       title: value.title,
@@ -773,18 +793,17 @@ export function Knowledge({
             })
           : rewritten
             ? await apis.knowledge.updateKnowledge({
-                id: document.id,
+                id: editing.id,
                 updateKnowledgeDto: {
-                  rev: document.rev,
+                  rev: editing.rev,
                   title: value.title,
                   whenToRead: value.whenToRead,
                   body: value.body,
-                  handle,
                 },
               })
             : null;
       draft.current = null;
-      await openDocument(document.id);
+      await openDocument(editing.id);
       done(
         saved === null
           ? 'Nothing changed'
@@ -1073,13 +1092,18 @@ export function Knowledge({
         onDismiss={() => setError(null)}
       />
     );
+  const shownInfo =
+    info ??
+    (newerProposal !== null && newerProposal === revision?.id
+      ? NEWER_PROPOSAL
+      : null);
   const infoLine =
-    info === null ? null : (
+    shownInfo === null ? null : (
       <p
         role="status"
         className="type-description m-0 flex items-center gap-[8px] text-muted-foreground">
         <Info aria-hidden="true" className="size-[14px] shrink-0" />
-        {info}
+        {shownInfo}
       </p>
     );
 
@@ -1125,10 +1149,10 @@ export function Knowledge({
               onEdit={() => setFormErrors(clearErrors)}
               onSubmit={() => void (isNew ? create() : save())}
               move={
-                isNew || document === null
+                isNew || editing === null
                   ? undefined
                   : {
-                      saved: document,
+                      saved: editing,
                       check: checkMove,
                       state: moveState,
                       recheck,

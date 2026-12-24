@@ -47,6 +47,13 @@ export class Goal extends TimestampsEntity {
   @Property({ type: 'string' })
   source!: GoalSource;
 
+  /**
+   * The user added or reworded it in the app; `source` is the writer's word,
+   * and an agent sends `user` too. Null for a goal older than this column.
+   */
+  @Property({ type: 'boolean', nullable: true })
+  byUser: boolean | null = null;
+
   @Property({ type: 'string' })
   status!: GoalStatus;
 

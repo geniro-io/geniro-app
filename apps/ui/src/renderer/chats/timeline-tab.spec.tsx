@@ -349,6 +349,46 @@ describe('TimelineTab', () => {
     ).toEqual(['g1', 'g2']);
   });
 
+  it('keeps the goal being typed, and its field, when the agent records the first goals', () => {
+    const hand = actions();
+    const draw = (goals: RunGoals): React.JSX.Element => (
+      <ThreadUiMemoryContext.Provider value="run-1">
+        <TimelineTab
+          goals={goals}
+          stages={undefined}
+          agentName={() => 'Agent'}
+          timeline={{
+            timeline: READ_TIMELINE,
+            inProgress: true,
+            onJump: () => {},
+          }}
+        />
+      </ThreadUiMemoryContext.Provider>
+    );
+    const field = (): HTMLInputElement | null =>
+      document.querySelector<HTMLInputElement>('input[aria-label="New goal"]');
+    open(noGoals({ actions: hand }));
+    const typed = field()!;
+    typed.focus();
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(typed, 'the invoice total matches');
+      typed.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    act(() => root?.render(draw(someGoals({ actions: hand }))));
+
+    expect(field()?.value).toBe('the invoice total matches');
+    expect(document.activeElement).toBe(field());
+
+    act(() => pressView('Timeline'));
+    expect(field()).toBeNull();
+    act(() => pressView('Goals'));
+    expect(field()?.value).toBe('the invoice total matches');
+  });
+
   it('adds a goal through the user’s own route', async () => {
     const hand = actions();
     open(noGoals({ actions: hand }));

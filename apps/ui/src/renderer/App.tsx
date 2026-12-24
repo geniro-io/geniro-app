@@ -1354,9 +1354,14 @@ export function App(): React.JSX.Element {
       if (route.view === 'tasks' && route.projectId !== null) {
         setBoardProjectRequest({ projectId: route.projectId });
       }
-      if (route.view === 'settings' && route.section !== null) {
-        setSettingsSection(route.section);
-        setSettingsSectionOpen(true);
+      if (route.view === 'settings') {
+        if (route.section !== null) {
+          setSettingsSection(route.section);
+          setSettingsSectionOpen(true);
+        } else if (!history.state) {
+          // A followed link makes an entry with no state; a Back lands on one the phone's pages marked.
+          setSettingsSectionOpen(false);
+        }
       }
       setLinkArrivals((count) => count + 1);
     };

@@ -5,6 +5,7 @@ import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type { AgentDisplay } from '../chats/agent-activity';
 import { AgentsTab } from '../chats/agents-panel';
 import { ThreadFindBar } from '../chats/thread-find-bar';
+import { FastActionsPane } from '../settings/fast-actions';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
   PHONE_TOUCH_CLUSTER_WRAP_CLASS,
@@ -121,6 +122,23 @@ describe('the 40px pitch of a phone icon cluster', () => {
 });
 
 describe('the 40px phone press of a small icon in its own component', () => {
+  it("spreads a fast action's edit and delete to a 40px pitch", () => {
+    const el = render(
+      <FastActionsPane
+        actions={[{ id: 'fa-1', name: 'Review', description: 'Review it.' }]}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    const controls = el.querySelector('[data-slot="fast-action-controls"]')!;
+    expect(names(controls)).toEqual(expect.arrayContaining(CLUSTER));
+    for (const label of ['Edit Review', 'Delete Review']) {
+      const button = controls.querySelector(`button[aria-label="${label}"]`);
+      expect(names(button)).toEqual(expect.arrayContaining(REACH));
+    }
+  });
+
   it("spreads the find bar's previous, next and close to a 40px pitch", () => {
     const el = render(
       <ThreadFindBar

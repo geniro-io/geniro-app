@@ -381,7 +381,9 @@ describe('MemoriesController', () => {
       BATCH_RESULT,
     );
     expect(await controller.restoreBatch('b1')).toEqual({ restored: 1 });
-    expect(forgetBatch).toHaveBeenCalledWith(['e1', 'e2']);
+    expect(forgetBatch).toHaveBeenCalledWith(['e1', 'e2'], undefined);
+    await controller.forgetBatch({ ids: ['e1'], includeKept: true });
+    expect(forgetBatch).toHaveBeenLastCalledWith(['e1'], true);
     expect(restoreBatch).toHaveBeenCalledWith('b1');
   });
 

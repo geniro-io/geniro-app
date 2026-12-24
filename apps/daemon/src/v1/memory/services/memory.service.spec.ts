@@ -2996,6 +2996,28 @@ describe('MemoryService', () => {
       expect(await indexed()).toContain('Pnpm workspace');
     });
 
+    it('forgetBatch spares an entry the user keeps and names it, unless told to take kept ones too', async () => {
+      const kept = await seed('Pnpm workspace');
+      const cold = await seed('Loopback binding');
+      await db.service.setKept(kept.id, true);
+
+      expect(await db.service.forgetBatch([kept.id, cold.id])).toEqual({
+        batchId: expect.any(String),
+        forgotten: 1,
+        skipped: [
+          { id: kept.id, handle: kept.handle, reason: 'kept by the user' },
+        ],
+      });
+      expect((await rowOf(kept.id)).status).toBe('active');
+      expect((await rowOf(cold.id)).status).toBe('forgotten');
+
+      expect(await db.service.forgetBatch([kept.id], true)).toMatchObject({
+        forgotten: 1,
+        skipped: [],
+      });
+      expect((await rowOf(kept.id)).status).toBe('forgotten');
+    });
+
     it('forgetBatch skips an entry already forgotten or gone, names it, and publishes one bulk change', async () => {
       const forgotten = await seed('Pnpm workspace');
       const live = await seed('Loopback binding');
@@ -3186,6 +3208,17 @@ describe('MemoryService', () => {
           status: 'forgotten',
         }),
       );
+    });
+
+    it('a merge still takes a source the user keeps', async () => {
+      const first = await seed('Pnpm workspace install');
+      const second = await seed('Pnpm workspace layout');
+      await db.service.setKept(first.id, true);
+
+      expect(
+        await db.service.merge(mergeOf([first.id, second.id])),
+      ).toMatchObject({ kind: 'merged' });
+      expect((await rowOf(first.id)).status).toBe('forgotten');
     });
 
     it('publishes nothing for a refused merge', async () => {

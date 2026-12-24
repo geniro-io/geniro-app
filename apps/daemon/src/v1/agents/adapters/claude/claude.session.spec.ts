@@ -87,11 +87,13 @@ describe('a run-scoped claude session', () => {
 
     init([{ name: 'guard', source: 'guard@market', path: '/p/guard' }]);
     expect(session.loadedPlugins).toEqual([
-      { key: 'guard@market', installPath: '/p/guard' },
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
     ]);
 
     init();
-    expect(session.loadedPlugins).toBeNull();
+    expect(session.loadedPlugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
+    ]);
   });
 
   it('refuses a turn whose argv would differ, so the caller spawns afresh', async () => {
@@ -893,7 +895,7 @@ describe("a claude session's scratchpad", () => {
     );
     expect(session.scratchpad ?? null).toBeNull();
     expect(session.loadedPlugins).toEqual([
-      { key: 'guard@market', installPath: '/p/guard' },
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
     ]);
   });
 

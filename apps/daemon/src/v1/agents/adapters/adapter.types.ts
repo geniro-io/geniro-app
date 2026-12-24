@@ -1348,11 +1348,8 @@ type AgentEventBody =
   | {
       type: 'session';
       sessionId: string;
-      /**
-       * The plugins this process loaded, as the CLI itself names them. Absent:
-       * the CLI named none of them in a form Geniro can read.
-       */
-      plugins?: readonly LoadedPlugin[];
+      /** The plugins this process loaded; null or absent when nobody can tell. */
+      plugins?: readonly LoadedPlugin[] | null;
       /**
        * The folder this CLI tells the agent to keep its temporary files in,
        * one per session: `<root>/<project>/<session id>/<name>`, as the CLI
@@ -2170,10 +2167,11 @@ export interface ScriptPermissionRules {
 export type ScriptPermissionRulesReading =
   { rules: ScriptPermissionRules } | { unavailableReason: string };
 
-/** A plugin a CLI process loaded: its key in the CLI's settings and the folder it runs from. */
+/** A plugin a CLI process loaded: its key in the CLI's settings, the folder it runs from, and its hooks file as it stood then (null: it ships none). */
 export interface LoadedPlugin {
   key: string;
   installPath: string;
+  hooks: Record<string, unknown> | null;
 }
 
 /** Where a turn runs, for reading what its CLI's own settings say about it. */
@@ -2182,8 +2180,8 @@ export interface ScriptPolicyPlace {
   configDir: string | null;
   /**
    * The plugins the turn's CLI process loaded (`AgentSession.loadedPlugins`),
-   * whose hooks it goes on running whatever its settings files say since.
-   * Null or absent when it has not said: every plugin a file switches on counts.
+   * whose hooks it goes on running whatever its files say since. Null or
+   * absent when nobody can tell: a call their hooks could refuse is refused.
    */
   plugins?: readonly LoadedPlugin[] | null;
 }
@@ -4080,7 +4078,7 @@ export interface AgentSession {
    * The CLI's own pid — see `CliSession.pid`. Null once the process has ended.
    */
   readonly pid: number | null;
-  /** The plugins this process loaded, as its latest `session` event named them; null or absent when it named none. */
+  /** The plugins this process loaded, as its latest `session` event held them; null or absent when nobody can tell. */
   readonly loadedPlugins?: readonly LoadedPlugin[] | null;
   /**
    * The scratchpad of the session this process is in now, as its latest

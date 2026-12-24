@@ -19137,8 +19137,10 @@ describe('TeamExecutorService — code-mode sinks', () => {
     });
     await drain();
 
-    const own = [{ key: 'own@market', installPath: '/p/own' }];
-    const called = [{ key: 'called@market', installPath: '/p/called' }];
+    const own = [{ key: 'own@market', installPath: '/p/own', hooks: null }];
+    const called = [
+      { key: 'called@market', installPath: '/p/called', hooks: null },
+    ];
     const loaded: Record<string, typeof own> = {
       [nodeSessionKey(run.id, 'a')]: own,
       [callSessionKey(run.id, 'call-7')]: called,

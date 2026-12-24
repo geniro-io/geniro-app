@@ -1,22 +1,19 @@
-import { isAbsolute } from 'node:path';
-
-import { asRecord, asString } from '../../../utils/json-util';
-import type { LoadedPlugin, ScriptHook } from '../../adapter.types';
+import { asRecord } from '../../../utils/json-util';
+import type { ScriptHook } from '../../adapter.types';
 import {
   CLAUDE_ALLOW_MANAGED_HOOKS_ONLY_SETTING_KEY,
-  CLAUDE_BUILTIN_PLUGIN_SUFFIX,
   CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY,
   CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS,
   CLAUDE_HOOKS_SETTING_KEY,
-  CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_PLUGIN_ROOT_ENV,
   CLAUDE_PRE_TOOL_USE_EVENT,
 } from '../claude.const';
 import type { ClaudeSettingsFile } from './claude-permission-rules.utils';
-import { enabledPluginKeys } from './claude-plugin-mcp.utils';
 
-/** A plugin whose hooks run, with the parsed `hooks/hooks.json` of its install folder. */
-export interface ClaudePluginHooks extends LoadedPlugin {
+/** A plugin whose hooks run, with its parsed `hooks/hooks.json`. */
+export interface ClaudePluginHooks {
+  key: string;
+  installPath: string;
   file: Record<string, unknown> | null;
 }
 
@@ -44,55 +41,6 @@ export function hookingPolicyOf(
     return 'managed';
   }
   return 'all';
-}
-
-export function enabledPluginKeysOf(files: ClaudeSettingsFile[]): string[] {
-  return [
-    ...new Set(files.flatMap((file) => enabledPluginKeys(file.settings))),
-  ];
-}
-
-export function pluginInstallsOf(
-  keys: string[],
-  installed: Record<string, unknown>,
-): LoadedPlugin[] {
-  const plugins = asRecord(installed[CLAUDE_INSTALLED_PLUGINS_KEY]) ?? {};
-  return keys.flatMap((key) => {
-    const installs: unknown = plugins[key];
-    if (!Array.isArray(installs)) {
-      return [];
-    }
-    const installPath = asRecord(installs[0])?.installPath;
-    return typeof installPath === 'string' ? [{ key, installPath }] : [];
-  });
-}
-
-/**
- * The plugins `init` says its process loaded, the CLI's own built-in ones left
- * out; null when it names no list, or an entry Geniro cannot place, so that no
- * plugin's hooks are taken for switched off on half a reading.
- */
-export function readLoadedPlugins(
-  init: Record<string, unknown>,
-): LoadedPlugin[] | null {
-  const entries: unknown = init.plugins;
-  if (!Array.isArray(entries)) {
-    return null;
-  }
-  const plugins: LoadedPlugin[] = [];
-  for (const entry of entries) {
-    const plugin = asRecord(entry);
-    const key = asString(plugin?.source);
-    if (key?.endsWith(CLAUDE_BUILTIN_PLUGIN_SUFFIX)) {
-      continue;
-    }
-    const installPath = asString(plugin?.path);
-    if (key === null || installPath === null || !isAbsolute(installPath)) {
-      return null;
-    }
-    plugins.push({ key, installPath });
-  }
-  return plugins;
 }
 
 /** The PreToolUse hooks Claude Code runs before its tool `toolName`, in the order it runs them. */

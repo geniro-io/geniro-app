@@ -4,10 +4,16 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { LoadedPlugin, ScriptPolicyPlace } from '../../adapter.types';
+import { fakeSpawn } from '../../../__tests__/fake-child';
+import type {
+  AgentTurnInput,
+  LoadedPlugin,
+  ScriptPolicyPlace,
+} from '../../adapter.types';
 import { ClaudeAdapter } from '../claude.adapter';
+import { readLoadedPlugins } from './claude-loaded-plugins.utils';
 import type { ClaudeSettingsFile } from './claude-permission-rules.utils';
-import { readLoadedPlugins, toolHooksOf } from './claude-tool-hooks.utils';
+import { toolHooksOf } from './claude-tool-hooks.utils';
 
 let root: string;
 let home: string;
@@ -31,7 +37,7 @@ function writeJson(path: string, value: unknown): void {
 }
 
 function placeIn(configDir: string | null = null): ScriptPolicyPlace {
-  return { cwd, configDir };
+  return { cwd, configDir, plugins: [] };
 }
 
 const adapter = (): ClaudeAdapter => new ClaudeAdapter({ homeDir: home });
@@ -70,30 +76,10 @@ describe('ClaudeAdapter.readScriptHooks', () => {
     ]);
   });
 
-  it('runs an enabled plugin hooks with its install folder as CLAUDE_PLUGIN_ROOT and ignores a disabled one', async () => {
+  it('runs each loaded plugin hooks with its install folder as CLAUDE_PLUGIN_ROOT', async () => {
     const geniroRoot = join(root, 'plugins', 'geniro');
     const gitkrakenRoot = join(root, 'plugins', 'gitkraken');
-    const disabledRoot = join(root, 'plugins', 'disabled');
-    writeJson(join(home, '.claude/settings.json'), {
-      enabledPlugins: {
-        'geniro-claude-harness@geniro': true,
-        'disabled@market': false,
-      },
-    });
-    writeJson(join(cwd, '.claude/settings.json'), {
-      enabledPlugins: { 'gitkraken@market': true },
-    });
-    writeJson(join(home, '.claude/plugins/installed_plugins.json'), {
-      version: 2,
-      plugins: {
-        'geniro-claude-harness@geniro': [
-          { scope: 'user', installPath: geniroRoot },
-        ],
-        'gitkraken@market': [{ scope: 'user', installPath: gitkrakenRoot }],
-        'disabled@market': [{ scope: 'user', installPath: disabledRoot }],
-      },
-    });
-    writeJson(join(geniroRoot, 'hooks/hooks.json'), {
+    const geniroHooks = {
       hooks: {
         PreToolUse: [
           {
@@ -104,21 +90,37 @@ describe('ClaudeAdapter.readScriptHooks', () => {
           },
         ],
       },
-    });
-    writeJson(join(gitkrakenRoot, 'hooks/hooks.json'), {
+    };
+    const gitkrakenHooks = {
       hooks: {
         PreToolUse: [
           { matcher: '', hooks: [{ type: 'command', command: 'gk.sh' }] },
         ],
       },
-    });
-    writeJson(join(disabledRoot, 'hooks/hooks.json'), {
-      hooks: {
-        PreToolUse: [{ hooks: [{ type: 'command', command: 'never.sh' }] }],
-      },
-    });
+    };
+    writeJson(join(geniroRoot, 'hooks/hooks.json'), geniroHooks);
+    writeJson(join(gitkrakenRoot, 'hooks/hooks.json'), gitkrakenHooks);
 
-    expect(await adapter().readScriptHooks(placeIn(), 'command')).toEqual([
+    expect(
+      await adapter().readScriptHooks(
+        {
+          ...placeIn(),
+          plugins: [
+            {
+              key: 'geniro-claude-harness@geniro',
+              installPath: geniroRoot,
+              hooks: geniroHooks,
+            },
+            {
+              key: 'gitkraken@market',
+              installPath: gitkrakenRoot,
+              hooks: gitkrakenHooks,
+            },
+          ],
+        },
+        'command',
+      ),
+    ).toEqual([
       {
         command: '${CLAUDE_PLUGIN_ROOT}/guard.sh',
         timeoutMs: 600_000,
@@ -284,31 +286,34 @@ describe('toolHooksOf', () => {
 });
 
 describe('ClaudeAdapter.readScriptHooks, plugins without hooks', () => {
-  it('reads an enabled plugin that ships no hooks file, or has no install record, as no hooks', async () => {
-    writeJson(join(home, '.claude/settings.json'), {
-      enabledPlugins: { 'bare@market': true, 'ghost@market': true },
-    });
-    writeJson(join(home, '.claude/plugins/installed_plugins.json'), {
-      plugins: {
-        'bare@market': [{ installPath: join(root, 'plugins', 'bare') }],
-      },
-    });
+  it('reads a loaded plugin that ships no hooks file as no hooks', async () => {
+    const bare = {
+      key: 'bare@market',
+      installPath: join(root, 'plugins', 'bare'),
+      hooks: null,
+    };
 
-    expect(await adapter().readScriptHooks(placeIn(), 'command')).toEqual([]);
+    expect(
+      await adapter().readScriptHooks(
+        { ...placeIn(), plugins: [bare] },
+        'command',
+      ),
+    ).toEqual([]);
   });
 });
 
 describe("ClaudeAdapter.readScriptHooks, the plugins the turn's process loaded", () => {
   const guard = 'guard@market';
+  const guardHooks = {
+    hooks: {
+      PreToolUse: [{ hooks: [{ type: 'command', command: 'guard.sh' }] }],
+    },
+  };
   let guardRoot: string;
 
   beforeEach(() => {
     guardRoot = join(root, 'plugins', 'guard');
-    writeJson(join(guardRoot, 'hooks/hooks.json'), {
-      hooks: {
-        PreToolUse: [{ hooks: [{ type: 'command', command: 'guard.sh' }] }],
-      },
-    });
+    writeJson(join(guardRoot, 'hooks/hooks.json'), guardHooks);
     writeJson(join(home, '.claude/settings.json'), {
       enabledPlugins: { [guard]: true },
     });
@@ -341,36 +346,158 @@ describe("ClaudeAdapter.readScriptHooks, the plugins the turn's process loaded",
     });
 
     expect(
-      await commandsWith([{ key: guard, installPath: guardRoot }]),
+      await commandsWith([
+        { key: guard, installPath: guardRoot, hooks: guardHooks },
+      ]),
     ).toEqual(['guard.sh']);
   });
 
-  it('runs the hooks from the folder the process loaded the plugin from', async () => {
-    const inPlace = join(root, 'marketplace', 'guard');
-    writeJson(join(inPlace, 'hooks/hooks.json'), {
+  it('runs what the process loaded beside what the plugin file holds now', async () => {
+    const plugin = { key: guard, installPath: guardRoot, hooks: guardHooks };
+    writeJson(join(guardRoot, 'hooks/hooks.json'), {
       hooks: {
         PreToolUse: [{ hooks: [{ type: 'command', command: 'newer.sh' }] }],
       },
     });
+    expect(await commandsWith([plugin])).toEqual(['guard.sh', 'newer.sh']);
 
-    expect(await commandsWith([{ key: guard, installPath: inPlace }])).toEqual([
-      'newer.sh',
-    ]);
+    rmSync(join(guardRoot, 'hooks'), { recursive: true });
+    expect(await commandsWith([plugin])).toEqual(['guard.sh']);
   });
 
-  it('runs the hooks of every plugin a file switches on while the process has not said what it loaded', async () => {
-    writeJson(join(cwd, '.claude/settings.json'), {
-      enabledPlugins: { [guard]: false },
+  it('refuses while nobody knows which plugins the process loaded', async () => {
+    await expect(commandsWith(null)).rejects.toThrow(/which plugins/);
+    writeJson(join(home, '.claude/settings.json'), {});
+    await expect(commandsWith(null)).rejects.toThrow(/which plugins/);
+  });
+
+  it('needs no plugin list where the settings switch every hook off', async () => {
+    writeJson(join(cwd, '.claude/settings.json'), { disableAllHooks: true });
+
+    expect(await commandsWith(null)).toEqual([]);
+  });
+
+  describe('when init does not name them', () => {
+    const TURN = (): AgentTurnInput => ({
+      prompt: 'go',
+      cwd,
+      approvalMode: 'auto',
+      allowUserQuestions: true,
+    });
+    const started = () => {
+      const { spawn, child } = fakeSpawn();
+      const claude = new ClaudeAdapter({
+        spawn,
+        homeDir: home,
+        waitForMcpServers: false,
+      });
+      const session = claude.startSession(TURN(), { runScoped: true });
+      session.startTurn(TURN(), () => {});
+      return {
+        init: (plugins?: unknown): void =>
+          child.stdout.emitData(
+            `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins })}\n`,
+          ),
+        commands: async (): Promise<string[]> =>
+          (
+            await claude.readScriptHooks(
+              { ...placeIn(), plugins: session.loadedPlugins ?? null },
+              'command',
+            )
+          ).map((hook) => hook.command),
+      };
+    };
+    const forgetGuard = (): void =>
+      writeJson(join(home, '.claude/settings.json'), {});
+
+    it.each([
+      ['no list', undefined],
+      ['a list with a plugin it cannot place', [{ name: 'guard' }]],
+    ])(
+      'keeps the guard that was on when the process started, given %s, once the settings forget it',
+      async (_label, plugins) => {
+        const { init, commands } = started();
+        init(plugins);
+        expect(await commands()).toEqual(['guard.sh']);
+
+        forgetGuard();
+        expect(await commands()).toEqual(['guard.sh']);
+      },
+    );
+
+    it('keeps the plugins an earlier init of the process named', async () => {
+      forgetGuard();
+      const { init, commands } = started();
+      init([{ name: 'guard', source: guard, path: guardRoot }]);
+      init();
+
+      expect(await commands()).toEqual(['guard.sh']);
     });
 
-    expect(await commandsWith(null)).toEqual(['guard.sh']);
+    it('counts a plugin one file switches on and another off, every install of it', async () => {
+      const older = join(root, 'plugins', 'guard-older');
+      writeJson(join(older, 'hooks/hooks.json'), {
+        hooks: {
+          PreToolUse: [{ hooks: [{ type: 'command', command: 'older.sh' }] }],
+        },
+      });
+      writeJson(join(cwd, '.claude/settings.json'), {
+        enabledPlugins: { [guard]: false },
+      });
+      writeJson(join(home, '.claude/plugins/installed_plugins.json'), {
+        plugins: {
+          [guard]: [{ installPath: guardRoot }, { installPath: older }],
+        },
+      });
+      const { init, commands } = started();
+      init();
+
+      expect(await commands()).toEqual(['guard.sh', 'older.sh']);
+    });
+
+    it.each([
+      [
+        'a settings file could not be read',
+        (): void => writeFileSync(join(home, '.claude/settings.json'), '{ "'),
+      ],
+      [
+        'a plugin switched on has no install record',
+        (): void =>
+          writeJson(join(home, '.claude/plugins/installed_plugins.json'), {}),
+      ],
+    ])('refuses when %s as the process started', async (_label, break_) => {
+      break_();
+      const { init, commands } = started();
+      init();
+      writeJson(join(home, '.claude/settings.json'), {});
+
+      await expect(commands()).rejects.toThrow(/which plugins/);
+    });
+
+    it('keeps the hooks a named plugin was loaded with, on every later init', async () => {
+      const { init, commands } = started();
+      const named = [{ name: 'guard', source: guard, path: guardRoot }];
+      init(named);
+      writeJson(join(guardRoot, 'hooks/hooks.json'), { hooks: {} });
+      expect(await commands()).toEqual(['guard.sh']);
+
+      init(named);
+      expect(await commands()).toEqual(['guard.sh']);
+    });
+
+    it('takes a list init names over what the files switched on', async () => {
+      const { init, commands } = started();
+      init([]);
+
+      expect(await commands()).toEqual([]);
+    });
   });
 
   it('refuses when the hooks file of a loaded plugin cannot be parsed', async () => {
     writeFileSync(join(guardRoot, 'hooks/hooks.json'), '{ "hooks": ');
 
     await expect(
-      commandsWith([{ key: guard, installPath: guardRoot }]),
+      commandsWith([{ key: guard, installPath: guardRoot, hooks: guardHooks }]),
     ).rejects.toThrow(/hooks\.json/);
   });
 });

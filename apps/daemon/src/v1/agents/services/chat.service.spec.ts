@@ -16179,7 +16179,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     await service.sendMessage(run.id, 'hi');
     await drain();
     const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
-    const own = [{ key: 'guard@market', installPath: '/p/guard' }];
+    const own = [{ key: 'guard@market', installPath: '/p/guard', hooks: null }];
     const peek = vi.spyOn(sessions, 'peek').mockImplementation(
       (key) =>
         ({

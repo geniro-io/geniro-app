@@ -239,6 +239,7 @@ import {
   isFastModeCapable,
 } from './utils/claude-fast-mode.utils';
 import { buildImageBlocks } from './utils/claude-images.utils';
+import { ClaudeLoadedPlugins } from './utils/claude-loaded-plugins.utils';
 import {
   sweepStaleTurnMcpConfigs,
   writeTurnMcpConfig,
@@ -322,9 +323,7 @@ import {
 } from './utils/claude-title.utils';
 import {
   type ClaudePluginHooks,
-  enabledPluginKeysOf,
   hookingPolicyOf,
-  pluginInstallsOf,
   toolHooksOf,
 } from './utils/claude-tool-hooks.utils';
 import {
@@ -1831,11 +1830,18 @@ export class ClaudeAdapter extends AgentAdapter {
     action: ScriptHookedAction,
   ): Promise<ScriptHook[]> {
     const files = await this.readScriptPolicySettings(place);
-    const plugins =
-      hookingPolicyOf(files) === 'all'
-        ? await this.readScriptPolicyPlugins(files, place)
-        : [];
-    return toolHooksOf(files, plugins, CLAUDE_HOOKED_TOOL_NAMES[action]);
+    const toolName = CLAUDE_HOOKED_TOOL_NAMES[action];
+    if (hookingPolicyOf(files) !== 'all') {
+      return toolHooksOf(files, [], toolName);
+    }
+    if (!place.plugins) {
+      throw new Error('Geniro cannot tell which plugins this Claude loaded');
+    }
+    return toolHooksOf(
+      files,
+      await this.readScriptPolicyPlugins(place.plugins),
+      toolName,
+    );
   }
 
   private async readScriptPolicySettings(
@@ -1869,40 +1875,24 @@ export class ClaudeAdapter extends AgentAdapter {
     );
   }
 
+  /**
+   * Each loaded plugin's hooks as its process loaded them, and beside them the
+   * ones its file holds now where they differ, so an edit can only add a hook.
+   */
   private async readScriptPolicyPlugins(
-    files: ClaudeSettingsFile[],
-    place: ScriptPolicyPlace,
+    plugins: readonly LoadedPlugin[],
   ): Promise<ClaudePluginHooks[]> {
-    const loaded =
-      place.plugins ?? (await this.switchedOnPlugins(files, place));
-    return Promise.all(
-      loaded.map(async ({ key, installPath }) => ({
-        key,
-        installPath,
-        file: await this.readScriptPolicyJson(
+    const read = await Promise.all(
+      plugins.map(async ({ key, installPath, hooks }) => {
+        const now = await this.readScriptPolicyJson(
           join(installPath, CLAUDE_PLUGIN_HOOKS_FILE),
-        ),
-      })),
+        );
+        return (isDeepStrictEqual(hooks, now) ? [hooks] : [hooks, now]).map(
+          (file) => ({ key, installPath, file }),
+        );
+      }),
     );
-  }
-
-  /** Every plugin one of the settings files switches on, whatever another file says. */
-  private async switchedOnPlugins(
-    files: ClaudeSettingsFile[],
-    place: ScriptPolicyPlace,
-  ): Promise<LoadedPlugin[]> {
-    const keys = enabledPluginKeysOf(files);
-    if (keys.length === 0) {
-      return [];
-    }
-    const claudeHome =
-      place.configDir ??
-      join(this.claudeOptions.homeDir ?? homedir(), CLAUDE_DEFAULT_PROFILE_DIR);
-    const installed =
-      (await this.readScriptPolicyJson(
-        join(claudeHome, CLAUDE_INSTALLED_PLUGINS_FILE),
-      )) ?? {};
-    return pluginInstallsOf(keys, installed);
+    return read.flat();
   }
 
   private async readScriptPolicyJson(
@@ -3249,15 +3239,26 @@ export class ClaudeAdapter extends AgentAdapter {
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
     const mapLine = this.lineMapperFor(input);
+    const loadedPlugins = new ClaudeLoadedPlugins(
+      input.cwd,
+      this.profileDir(input.configDir ?? null),
+    );
     const opened =
       input.resumeSessionId || this.assignedSessionIds.get(input) || null;
     const env = { ...process.env, ...input.env };
     return (obj) =>
       mapLine(obj).map((event) =>
-        event.type === 'session' &&
-        event.scratchpad !== undefined &&
-        !(event.sessionId === opened && inClaudeTempRoot(event.scratchpad, env))
-          ? { ...event, scratchpad: undefined }
+        event.type === 'session'
+          ? {
+              ...event,
+              plugins: loadedPlugins.asOf(obj),
+              scratchpad:
+                event.scratchpad !== undefined &&
+                event.sessionId === opened &&
+                inClaudeTempRoot(event.scratchpad, env)
+                  ? event.scratchpad
+                  : undefined,
+            }
           : event,
       );
   }

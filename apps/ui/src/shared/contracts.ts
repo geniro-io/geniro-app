@@ -2547,6 +2547,11 @@ export interface GeniroApi {
    */
   onFlushLineMeasurements(listener: (requestId: string) => void): () => void;
   /**
+   * A quit or a reload is about to take this window: write the edits it holds, then answer
+   * {@link editsSaved} with the id it was asked under (`main/unsaved-edits.ts`).
+   */
+  onSaveEdits(listener: (requestId: string) => void): () => void;
+  /**
    * The settings file was just written — by any window or a paired phone. No
    * payload: a view that shows figures derived from settings re-reads them.
    */
@@ -2760,6 +2765,8 @@ export interface GeniroApi {
   ): Promise<ChangesTotals | ChangesBaseUnreachable | null>;
   /** Answer a quit-time {@link onFlushLineMeasurements}: this window has posted what it was holding. */
   lineMeasurementsFlushed(requestId: string): Promise<void>;
+  /** Answer {@link onSaveEdits}: this window has written its edits, all but the documents `unsaved` names. */
+  editsSaved(requestId: string, unsaved: string[]): Promise<void>;
   /**
    * Open the user's own terminal on a command — the handoff out of geniro.
    * Takes the command as DATA (never a shell string) so nothing here has to
@@ -3236,6 +3243,7 @@ export const IPC = {
   onOpenPractice: 'geniro:onOpenPractice',
   onMenuCommand: 'geniro:onMenuCommand',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
+  onSaveEdits: 'geniro:onSaveEdits',
   onSettingsChanged: 'geniro:onSettingsChanged',
   pickProjectFolder: 'geniro:pickProjectFolder',
   pickAgentBinary: 'geniro:pickAgentBinary',
@@ -3288,6 +3296,7 @@ export const IPC = {
   listWorktrees: 'geniro:listWorktrees',
   getChangesTotals: 'geniro:getChangesTotals',
   lineMeasurementsFlushed: 'geniro:lineMeasurementsFlushed',
+  editsSaved: 'geniro:editsSaved',
   startTaskRun: 'geniro:startTaskRun',
   getTaskStartPlace: 'geniro:getTaskStartPlace',
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',

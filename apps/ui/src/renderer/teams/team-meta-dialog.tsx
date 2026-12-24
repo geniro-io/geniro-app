@@ -29,6 +29,7 @@ export function TeamMetaDialog({
   open,
   busy,
   error,
+  heldReason = null,
   title,
   submitLabel,
   initial,
@@ -39,6 +40,8 @@ export function TeamMetaDialog({
   open: boolean;
   busy: boolean;
   error?: string | null;
+  /** Why the team cannot be written right now; Save is off while it stands. */
+  heldReason?: string | null;
   title: string;
   submitLabel: string;
   /** Prefill for editing an existing team's meta; omit for a blank form. */
@@ -80,7 +83,7 @@ export function TeamMetaDialog({
     description,
   ]);
 
-  const canSubmit = !busy;
+  const canSubmit = !busy && heldReason === null;
 
   return (
     <Dialog open={open} onClose={onClose} title={title}>
@@ -149,12 +152,22 @@ export function TeamMetaDialog({
             )}
           </div>
         </Field>
+        {heldReason === null ? null : (
+          <p role="status" className="m-0 type-meta text-attention">
+            {heldReason}
+          </p>
+        )}
         {error ? <ErrorText>{error}</ErrorText> : null}
         <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <SubmitButton name={name} busy={busy} submitLabel={submitLabel} />
+          <SubmitButton
+            name={name}
+            busy={busy}
+            held={heldReason !== null}
+            submitLabel={submitLabel}
+          />
         </div>
       </form>
     </Dialog>
@@ -164,15 +177,17 @@ export function TeamMetaDialog({
 function SubmitButton({
   name,
   busy,
+  held,
   submitLabel,
 }: {
   name: LiveValue<string>;
   busy: boolean;
+  held: boolean;
   submitLabel: string;
 }): React.JSX.Element {
   const empty = useLiveValueFact(name, (text) => text.trim().length === 0);
   return (
-    <Button type="submit" busy={busy} disabled={empty}>
+    <Button type="submit" busy={busy} disabled={empty || held}>
       {submitLabel}
     </Button>
   );

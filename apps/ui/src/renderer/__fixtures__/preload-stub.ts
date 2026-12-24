@@ -170,6 +170,7 @@ export function createPreloadStub(
     onOpenPractice: () => noSubscription('onOpenPractice'),
     onMenuCommand: () => noSubscription('onMenuCommand'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
+    onSaveEdits: () => noSubscription('onSaveEdits'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
 
     pickProjectFolder: () => {
@@ -433,6 +434,10 @@ export function createPreloadStub(
     },
     lineMeasurementsFlushed: () => {
       note('lineMeasurementsFlushed');
+      return Promise.resolve();
+    },
+    editsSaved: () => {
+      note('editsSaved');
       return Promise.resolve();
     },
     startTaskRun: (): Promise<TaskRunStartResult> => {

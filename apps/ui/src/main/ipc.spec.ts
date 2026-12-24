@@ -18,6 +18,7 @@ import { lineMeasurementFlush } from './line-measurement-flush';
 import type { RemoteAccess } from './remote/remote-access';
 import type * as taskRunStartModule from './task-run-start';
 import type { RunStartDeps } from './task-run-start';
+import { unsavedEdits } from './unsaved-edits';
 import type * as worktreeServiceModule from './worktree-service';
 
 type IpcHandler = (event: unknown, ...args: unknown[]) => unknown;
@@ -951,6 +952,26 @@ describe('registerIpc line-measurement flush', () => {
     expect(() =>
       handler(IPC.lineMeasurementsFlushed)({ sender: { id: 7 } }, ''),
     ).toThrow(ZodError);
+  });
+
+  it('hands the quit what a window could not save', async () => {
+    const settled = unsavedEdits.request(
+      [
+        {
+          id: 7,
+          send: (requestId: string) => {
+            queueMicrotask(() =>
+              handler(IPC.editsSaved)({ sender: { id: 7 } }, requestId, [
+                'the team “Dev Team”',
+              ]),
+            );
+          },
+        },
+      ],
+      () => undefined,
+    );
+
+    expect(await settled).toEqual(['the team “Dev Team”']);
   });
 });
 

@@ -18,6 +18,7 @@ const ARTIFACT: PublishedArtifact = {
 };
 
 const ANSWERS: ArtifactAnswersStore = {
+  runId: 'preview',
   read: () => Promise.resolve({ choice: 'second', note: 'keep the redirect' }),
   save: (_artifactId, changes) => Promise.resolve(changes),
   subscribe: () => () => undefined,

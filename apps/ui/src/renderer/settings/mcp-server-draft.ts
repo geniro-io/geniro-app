@@ -26,8 +26,8 @@ export interface EnvDraft {
   value: string;
   secret: boolean;
   secretTouched: boolean;
-  /** Its secret value is in the Keychain already: left empty, it is kept. */
-  stored?: boolean;
+  /** The name its secret value is in the Keychain under: left empty, it is kept, whatever the row is renamed to. */
+  storedAs?: string;
 }
 
 export type EnvPatch = Partial<Pick<EnvDraft, 'name' | 'value' | 'secret'>>;
@@ -209,16 +209,19 @@ function commandBody(
 ): McpServerAddRequestDto {
   const args = argsOf(draft.args);
   const env = Object.fromEntries(
-    draft.env.map((row) => [
-      row.name.trim(),
-      {
-        value:
-          row.secret && row.stored === true && row.value === ''
-            ? null
-            : row.value,
-        secret: row.secret,
-      },
-    ]),
+    draft.env.map((row) => {
+      const kept = row.secret && row.value === '' ? row.storedAs : undefined;
+      return [
+        row.name.trim(),
+        kept === undefined
+          ? { value: row.value, secret: row.secret }
+          : {
+              value: null,
+              secret: true,
+              ...(kept === row.name.trim() ? {} : { storedAs: kept }),
+            },
+      ];
+    }),
   );
   return {
     name,
@@ -317,8 +320,8 @@ export function draftOfServer(server: McpRegistryServer): McpServerDraft {
         name,
         value: kept ? '' : String(value),
         secret: kept,
-        secretTouched: true,
-        stored: kept,
+        secretTouched: kept || !String(value).includes('${'),
+        ...(kept ? { storedAs: name } : {}),
       };
     }),
   };

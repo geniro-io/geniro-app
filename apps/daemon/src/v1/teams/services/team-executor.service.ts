@@ -105,6 +105,7 @@ import {
 } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import {
@@ -246,6 +247,7 @@ import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import {
+  deferredAnswerMessage,
   HOST_MCP_SERVER_NAME,
   hostCardQuestions,
   hostQuestionCardInput,
@@ -1326,6 +1328,8 @@ export class TeamExecutorService
     @Optional() private readonly commitAttribution?: CommitAttributionService,
     /** The turn a call to geniro's tools keeps waiting. Optional for the positional specs. */
     @Optional() private readonly hostCallWaits?: HostCallWaits,
+    /** The answers no agent has been handed yet. Optional for the positional specs. */
+    @Optional() private readonly answerOutbox?: AnswerOutbox,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -8383,7 +8387,12 @@ export class TeamExecutorService
       const deferQuestions =
         adapter.getConfig().hostQuestionDeferredReason !== null;
       /** The question cards this turn has up, swept when it ends. */
-      const standingQuestions = new StandingQuestions();
+      const standingQuestions = new StandingQuestions((requestId) => {
+        void this.answerOutbox?.handedOver(runId, [requestId]);
+        heldAnswers.get(requestId)?.();
+      });
+      /** What ends the wait on each answer given while no ask was on the line. */
+      const heldAnswers = new Map<string, () => void>();
       /** What each of this turn's own cards asks, by card id, for a hand-over at its end. */
       const askedCards = new Map<
         string,
@@ -8569,11 +8578,23 @@ export class TeamExecutorService
                 }
                 openCards.delete(cardId);
                 this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
-                standingQuestions.deliver(
+                const heard = standingQuestions.deliver(
                   key,
                   card,
                   hostQuestionOutcomeOf(allow, answer),
                 );
+                if (!heard && allow) {
+                  void this.answerOutbox?.accept(
+                    runId,
+                    cardId,
+                    deferredAnswerMessage(allow, answer),
+                  );
+                }
+                const handedOver = heard
+                  ? undefined
+                  : new Promise<void>((resolve) => {
+                      heldAnswers.set(cardId, resolve);
+                    });
                 enqueue(async () => {
                   await persistItem(node.id, 'approval_verdict', null, {
                     id: cardId,
@@ -8583,7 +8604,9 @@ export class TeamExecutorService
                   });
                 });
                 this.announceAwaiting(runId);
-                return drained();
+                return handedOver === undefined
+                  ? drained()
+                  : drained().then(() => handedOver);
               },
             });
             this.announceAwaiting(runId);
@@ -10357,6 +10380,32 @@ export class TeamExecutorService
           });
       };
       /**
+       * The user's answers no retry collected: with no ask left to take them,
+       * they wake this conversation, unless the user stopped it.
+       */
+      const sendHeldAnswers = (): void => {
+        const held = standingQuestions.takeHeld();
+        if (callContext !== undefined || this.shuttingDown) {
+          return;
+        }
+        for (const { requestId, outcome: said } of held) {
+          const settled = heldAnswers.get(requestId);
+          if (outcome === 'cancelled') {
+            void Promise.resolve(
+              this.answerOutbox?.notSent(runId, [requestId]),
+            ).finally(settled);
+          } else if (said.status === 'answered' || said.status === 'declined') {
+            this.memberQuestionCards?.tell(
+              runId,
+              node.id,
+              requestId,
+              said,
+              settled,
+            );
+          }
+        }
+      };
+      /**
        * A completed callee turn whose question to its caller is still
        * unanswered leaves the question standing and its call open: the call is
        * held on it, and the answer continues the callee inside the same call.
@@ -10393,6 +10442,7 @@ export class TeamExecutorService
           if (callContext === undefined) {
             this.keepMemberAsker(runId, node.id);
           }
+          sendHeldAnswers();
           handOverQuestion();
           keepAskedCaller();
           standingQuestions.sweep({

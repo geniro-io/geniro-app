@@ -108,6 +108,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import type { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import type { ArtifactStoreService } from '../../agents/services/artifact-store.service';
@@ -213,6 +214,7 @@ import {
   ApprovalModeSchema,
   type HealthProblem,
   type InstructionBlock,
+  type MemberQuestionCards,
   type Team,
   type TeamMember,
 } from '../teams.types';
@@ -1502,6 +1504,7 @@ function setup(
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
     hostCallWaits?: HostCallWaits;
+    answerOutbox?: AnswerOutbox;
     /** The monitors a run reads as still running, when a test needs one. */
     monitors?: Pick<
       MonitorRegistry,
@@ -2166,6 +2169,7 @@ function setup(
     undefined,
     opts.commitAttribution,
     opts.hostCallWaits,
+    opts.answerOutbox,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -29531,9 +29535,9 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     { question: 'Which database?', options: [{ label: 'Postgres' }] },
   ];
 
-  function questionSetup() {
+  function questionSetup(answerOutbox?: AnswerOutbox) {
     const userQuestions = new UserQuestionBroker();
-    const harness = setup(4870, { userQuestions });
+    const harness = setup(4870, { userQuestions, answerOutbox });
     const deferred: {
       memberId: string;
       title: string | null;
@@ -29544,6 +29548,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
     const deferredStops: ((() => boolean) | undefined)[] = [];
+    const tell = vi.fn<MemberQuestionCards['tell']>();
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -29569,9 +29574,11 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         retired.push(runId);
       },
       raisingQuestion: () => raising.card,
+      tell,
     });
     return {
       ...harness,
+      tell,
       userQuestions,
       deferred,
       retired,
@@ -31049,6 +31056,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       ask,
       retireForUserMessage: async () => {},
       raisingQuestion: () => false,
+      tell: () => {},
     });
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -31172,6 +31180,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         ask,
         retireForUserMessage: async () => {},
         raisingQuestion: () => false,
+        tell: () => {},
       });
       cursor.holdsQuestionCallsOpen = true;
       const run = await service.startRun({
@@ -31403,6 +31412,61 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     completeTurn(cursor.starts[0]!, 'done');
     await drain();
   });
+
+  it.each([
+    ['the turn completes', 'completed'],
+    ['the user stops the run', 'stopped'],
+  ])(
+    'hands an answer no ask took to the member, or shows it as not sent, when %s',
+    async (_, how) => {
+      const outbox = {
+        accept: vi.fn(async () => {}),
+        handedOver: vi.fn(async () => {}),
+        notSent: vi.fn(async () => {}),
+      };
+      const { service, cursor, userQuestions, approvals, itemDao, tell } =
+        questionSetup(outbox as unknown as AnswerOutbox);
+      cursor.holdsQuestionCallsOpen = true;
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const gaveUp = new AbortController();
+      const asked = userQuestions.ask(
+        run.id,
+        'a',
+        QUESTIONS,
+        null,
+        gaveUp.signal,
+      );
+      await drain();
+      gaveUp.abort();
+      await asked;
+      const { id } = JSON.parse(
+        itemDao.items.find((i) => i.kind === 'approval_request')!.payload,
+      ) as { id: string };
+      approvals.resolve(run.id, id, true, 'Postgres');
+      await drain();
+      expect(outbox.accept).toHaveBeenCalledWith(run.id, id, 'Postgres');
+
+      if (how === 'completed') {
+        completeTurn(cursor.starts[0]!, 'I never got an answer.');
+        await drain();
+        expect(tell.mock.calls.map((call) => call.slice(0, 4))).toEqual([
+          [run.id, 'a', id, { status: 'answered', answer: 'Postgres' }],
+        ]);
+        expect(outbox.notSent).not.toHaveBeenCalled();
+      } else {
+        await service.cancel(run.id);
+        await drain();
+        expect(tell).not.toHaveBeenCalled();
+        expect(outbox.notSent).toHaveBeenCalledWith(run.id, [id]);
+      }
+    },
+  );
 
   it('on a CLI that holds the call open, answers a callee’s question with its caller’s answer_agent', async () => {
     const { service, cursor, userQuestions, callBroker } = questionSetup();

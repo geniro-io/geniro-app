@@ -8069,7 +8069,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * same turn (measured — 14 seconds later on the reported run), and a map
        * outliving the turn would offer a card the sweep has already closed.
        */
-      const standingQuestions = new StandingQuestions();
+      const standingQuestions = new StandingQuestions((requestId) => {
+        void this.answerOutbox?.handedOver(runId, [requestId]);
+        heldAnswers.get(requestId)?.();
+      });
+      /** What ends the wait on each answer given while no ask was on the line. */
+      const heldAnswers = new Map<string, () => void>();
       /** What each of this turn's own cards asks, by request id, for a hand-over at its end. */
       const askedCards = new Map<
         string,
@@ -8265,14 +8270,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   return false;
                 }
                 // Reaches the agent when one is still on the line; otherwise
-                // the client's 60s deadline lapsed while the user was
-                // answering and the outcome is HELD for the retry, which is
-                // the whole point of the card outliving the call.
-                standingQuestions.deliver(
+                // its client gave the call up while the user was answering, and
+                // the outcome is HELD: a retry collects it, or the turn's end
+                // sends it as the next message ({@link sendHeldAnswers}).
+                const heard = standingQuestions.deliver(
                   key,
                   record,
                   hostQuestionOutcomeOf(allow, answer),
                 );
+                if (!heard && allow) {
+                  void this.answerOutbox?.accept(
+                    runId,
+                    requestId,
+                    deferredAnswerMessage(allow, answer),
+                  );
+                }
+                const handedOver = heard
+                  ? undefined
+                  : new Promise<void>((resolve) => {
+                      heldAnswers.set(requestId, resolve);
+                    });
                 this.announceAwaiting(
                   runId,
                   runningToolActivity() ?? idleActivity(),
@@ -8294,7 +8311,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     },
                   );
                 });
-                return chain;
+                return handedOver === undefined
+                  ? chain
+                  : chain.then(() => handedOver);
               },
             });
             this.announceAwaiting(runId);
@@ -9975,6 +9994,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             : { status: 'unavailable', reason: TURN_ENDED_UNANSWERED },
         );
       };
+      /** The answers no retry collected: with no ask left to take them, they go as the next message. */
+      const sendHeldAnswers = (): void => {
+        for (const { requestId, outcome } of standingQuestions.takeHeld()) {
+          this.holdReply(runId, {
+            text: deferredAnswerMessage(
+              outcome.status === 'answered',
+              outcome.status === 'answered' ? outcome.answer : undefined,
+            ),
+            answers: [requestId],
+            settled: heldAnswers.get(requestId),
+          });
+        }
+      };
       const finalized = handle.done
         .then(async () => {
           await chain; // drain pending persists before finalizing
@@ -9986,6 +10018,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // has just been drained, so a report landing after this point would
           // reserve a seq against a turn that has finished writing.
           disposeHostTools();
+          sendHeldAnswers();
           await handOverQuestion();
           standingQuestions.sweep({
             status: 'unavailable',

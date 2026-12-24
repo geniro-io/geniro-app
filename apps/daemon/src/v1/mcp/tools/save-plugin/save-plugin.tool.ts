@@ -67,7 +67,7 @@ export class SavePluginTool extends BaseMcpTool {
       if (!prepared.ok) {
         return this.invalidArgs(prepared.error);
       }
-      const outcome = await context.whileCancellable((signal) =>
+      const outcome = await this.waiting(context, (signal) =>
         this.cards.propose(
           runId,
           memberId,

@@ -31,6 +31,7 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
@@ -143,6 +144,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     @Optional() private readonly resourceWrites?: ResourceCardService,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    /** The answers no agent has been handed yet. Optional for the positional specs. */
+    @Optional() private readonly answerOutbox?: AnswerOutbox,
   ) {}
 
   onModuleInit(): void {
@@ -176,6 +179,18 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           origin,
           stopped,
         ),
+      tell: (runId, memberId, requestId, said, handedOver) => {
+        void this.tellMember(
+          runId,
+          memberId,
+          requestId,
+          deferredAnswerMessage(
+            said.status === 'answered',
+            said.status === 'answered' ? said.answer : undefined,
+          ),
+          handedOver,
+        );
+      },
       retireForUserMessage: (runId) => this.retireMemberQuestions(runId),
       raisingQuestion: (runId) => this.raisingMemberQuestion(runId),
     });
@@ -810,6 +825,10 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     answer: string | undefined,
     handedOver: () => void,
   ): Promise<void> {
+    const message = deferredAnswerMessage(allow, answer);
+    if (allow) {
+      await this.answerOutbox?.accept(runId, requestId, message);
+    }
     try {
       await this.changeMemberQuestions(runId, (entries) =>
         entries.filter((entry) => entry.card.requestId !== requestId),
@@ -826,13 +845,27 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       allow && answer !== undefined ? { answer } : {},
       memberId,
     );
-    await this.wakeLead(
+    await this.tellMember(runId, memberId, requestId, message, handedOver);
+  }
+
+  /** Wake the member with an answer; it leaves the outbox once the wake has started. */
+  private tellMember(
+    runId: string,
+    memberId: string,
+    requestId: string,
+    message: string,
+    handedOver?: () => void,
+  ): Promise<void> {
+    return this.wakeLead(
       runId,
       requestId,
-      deferredAnswerMessage(allow, answer),
+      message,
       'Told the agent your answer to its question',
       memberId,
-      handedOver,
+      () => {
+        void this.answerOutbox?.handedOver(runId, [requestId]);
+        handedOver?.();
+      },
     );
   }
 
@@ -1037,6 +1070,12 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       this.logger.error(
         `team run ${runId} could not tell the lead the card's verdict: ${error instanceof Error ? error.message : String(error)}`,
       );
+      await this.answerOutbox?.notSent(
+        runId,
+        [requestId],
+        error instanceof Error ? error.message : String(error),
+      );
+      onStarted?.();
     }
   }
 

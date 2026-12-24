@@ -4935,6 +4935,118 @@ describe('ChatService', () => {
       await settle(cursor);
     });
 
+    describe('an answer no ask came back for', () => {
+      const QUESTIONS = [
+        { question: 'Which name?', options: [{ label: 'Amber' }] },
+      ];
+      const userTexts = (itemDao: FakeItemDao) =>
+        itemDao.items
+          .filter((item) => item.kind === 'message' && item.role === 'user')
+          .map((item) => (JSON.parse(item.payload) as { text: string }).text);
+
+      /** The agent's client gave its call up, and the user answered after that. */
+      async function answeredTooLate(allow = true) {
+        const built = setup();
+        const run = await built.service.createChat({
+          agentKind: 'claude',
+          cwd: dir,
+        });
+        await built.service.sendMessage(run.id, 'hello');
+        const call = new AbortController();
+        const abandoned = built.userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+          call.signal,
+        );
+        await drain();
+        const [card] = built.approvals.listByRun(run.id);
+        call.abort();
+        await abandoned;
+        built.approvals.resolve(
+          run.id,
+          card!.requestId,
+          allow,
+          ...(allow ? ['Amber'] : []),
+        );
+        await drain();
+        return { ...built, run, card: card! };
+      }
+
+      it('starts the next turn once this one ends', async () => {
+        const { claude, itemDao, runDao, run, card } = await answeredTooLate();
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain('Amber');
+        let handedOver = false;
+        void card.handedOver!.then(() => {
+          handedOver = true;
+        });
+        await drain();
+        expect(handedOver).toBe(false);
+
+        await settle(claude);
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(2);
+        expect(
+          (claude.start.mock.calls[1]![0] as AgentTurnInput).prompt,
+        ).toContain('Amber');
+        expect(handedOver).toBe(true);
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+        await settle(claude);
+        await drain();
+        expect(claude.start).toHaveBeenCalledTimes(2);
+        expect(userTexts(itemDao)).toEqual(['hello', 'Amber']);
+      });
+
+      it('is sent no second time when the agent asked again and took it', async () => {
+        const { claude, userQuestions, itemDao, runDao, run, card } =
+          await answeredTooLate();
+
+        expect(
+          await userQuestions.ask(run.id, SINGLE_AGENT_NODE, QUESTIONS, null),
+        ).toEqual({ status: 'answered', answer: 'Amber' });
+        await card.handedOver;
+        await settle(claude);
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(1);
+        expect(userTexts(itemDao)).toEqual(['hello']);
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+      });
+
+      it('starts nothing after a Stop, and stays in the thread as not sent', async () => {
+        const { service, claude, itemDao, run } = await answeredTooLate();
+
+        await service.cancel(run.id);
+        claude.emit({ type: 'turn_cancelled' });
+        claude.finish();
+        await drain();
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(1);
+        expect(userTexts(itemDao)).toEqual(['hello', 'Amber']);
+        expect(
+          itemDao.items.filter(
+            (item) =>
+              item.kind === 'system' && item.payload.includes('unsentMessages'),
+          ),
+        ).toHaveLength(1);
+      });
+
+      it('tells the agent the user dismissed the question', async () => {
+        const { claude } = await answeredTooLate(false);
+
+        await settle(claude);
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(2);
+        expect(
+          (claude.start.mock.calls[1]![0] as AgentTurnInput).prompt,
+        ).toContain('dismissed the question');
+      });
+    });
+
     it('lets a verdict racing the cancellation win', async () => {
       // Both paths go through the same one-shot `settle`, so the card answered
       // in the same tick keeps its verdict and the cancellation finds nothing

@@ -17,6 +17,7 @@ import {
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ArtifactStoreService } from '../../agents/services/artifact-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
@@ -87,6 +88,7 @@ function harness(
   ) => Promise<HostProjectInstructionsOutcome> = () =>
     Promise.resolve({ status: 'saved', instructionsRevision: 3 }),
   profiles?: ProfileIdentityService,
+  answerOutbox?: Pick<AnswerOutbox, 'accept' | 'handedOver' | 'notSent'>,
 ) {
   const runs = new Map<string, FakeRun>([
     [
@@ -222,6 +224,7 @@ function harness(
     questionAttachments,
     { write: writeResource } as unknown as ResourceCardService,
     profiles,
+    answerOutbox as AnswerOutbox | undefined,
   );
   const rowsOf = (kind: string) => rows.filter((row) => row.kind === kind);
   return {
@@ -913,6 +916,40 @@ describe('TeamCardsService — a member’s own question', () => {
       expect.any(String),
       undefined,
       expect.any(Function),
+    );
+  });
+
+  it('keeps an answer accepted until the member’s wake has started, and shows it as not sent when none can', async () => {
+    const answerOutbox = {
+      accept: vi.fn(async () => {}),
+      handedOver: vi.fn(async () => {}),
+      notSent: vi.fn(async () => {}),
+    };
+    const { service, rowsOf, approvals, wakeLead } = harness(
+      undefined,
+      undefined,
+      answerOutbox,
+    );
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const first = rowsOf('approval_request')[0]!.payload.id as string;
+    approvals.resolve(RUN, first, true, 'Postgres');
+    await settle(wakeLead);
+    expect(answerOutbox.accept).toHaveBeenCalledWith(RUN, first, 'Postgres');
+    expect(answerOutbox.handedOver).not.toHaveBeenCalled();
+    const [call] = wakeLead.mock.calls as unknown as unknown[][];
+    (call!.at(-1) as () => void)();
+    expect(answerOutbox.handedOver).toHaveBeenCalledWith(RUN, [first]);
+
+    wakeLead.mockRejectedValueOnce(new Error('the run is gone'));
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const second = rowsOf('approval_request')[1]!.payload.id as string;
+    const [card] = approvals.listByRun(RUN);
+    approvals.resolve(RUN, second, true, 'SQLite');
+    await card!.handedOver;
+    expect(answerOutbox.notSent).toHaveBeenCalledWith(
+      RUN,
+      [second],
+      'the run is gone',
     );
   });
 

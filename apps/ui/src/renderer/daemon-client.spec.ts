@@ -2038,6 +2038,29 @@ describe('DaemonClient browser relay', () => {
     expect(browserAgentCancel.mock.calls).toEqual([['q1']]);
   });
 
+  it('gives up what main is still running for it when the daemon connection drops, and nothing already answered', async () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    browserAgentRequest.mockResolvedValueOnce({
+      id: 'done',
+      ok: true,
+      text: '',
+    });
+    mocks.ref.any?.('browser_request', { id: 'done' });
+    browserAgentRequest.mockReturnValueOnce(
+      new Promise(() => {
+        /* never settles */
+      }),
+    );
+    mocks.ref.any?.('browser_request', { id: 'running' });
+    await flushMicrotasks();
+
+    mocks.handlers.disconnect?.('transport close');
+    await flushMicrotasks();
+
+    expect(browserAgentCancel.mock.calls).toEqual([['running']]);
+  });
+
   it('does not run a browser_request on a paired device', async () => {
     remote.paired = true;
     const client = new DaemonClient(handle, {});

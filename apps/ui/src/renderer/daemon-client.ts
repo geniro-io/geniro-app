@@ -1766,6 +1766,8 @@ export class DaemonClient {
   >();
   private readonly reconnectListeners = new Set<(error?: Error) => void>();
   private readonly disconnectListeners = new Set<() => void>();
+  /** The `browser_request`s main is running for this connection. */
+  private readonly browserRequests = new Set<string>();
   private readonly verdictAckListeners = new Set<(ack: VerdictAck) => void>();
   private readonly runStatusListeners = new Set<
     (event: RunStatusEvent) => void
@@ -1924,6 +1926,7 @@ export class DaemonClient {
     });
     socket.on('disconnect', (reason: string) => {
       this.rejectAllJoins('socket disconnected before joining run');
+      this.cancelBrowserRequests();
       for (const listener of this.disconnectListeners) {
         listener();
       }
@@ -2644,6 +2647,9 @@ export class DaemonClient {
       return;
     }
     const id = (request as { id?: unknown } | null)?.id;
+    if (typeof id === 'string') {
+      this.browserRequests.add(id);
+    }
     void (async () => {
       let reply: unknown;
       try {
@@ -2654,18 +2660,30 @@ export class DaemonClient {
           ok: false,
           error: BROWSER_WINDOW_FAILED,
         };
+      } finally {
+        if (typeof id === 'string') {
+          this.browserRequests.delete(id);
+        }
       }
       socket.emit('browser_reply', reply);
     })();
   }
 
-  /** The daemon gave up on a `browser_request`: main ends it and frees its tab. */
+  /** The daemon gave up on a `browser_request`: main ends it. */
   private relayBrowserCancel(data: unknown): void {
     const id = (data as { id?: unknown } | null)?.id;
     if (isRemoteRuntime() || typeof id !== 'string') {
       return;
     }
     void window.geniro.browserAgentCancel(id).catch(() => undefined);
+  }
+
+  /** A dropped connection carries no answer back, so what main still runs for it is given up. */
+  private cancelBrowserRequests(): void {
+    for (const id of this.browserRequests) {
+      this.relayBrowserCancel({ id });
+    }
+    this.browserRequests.clear();
   }
 
   /**

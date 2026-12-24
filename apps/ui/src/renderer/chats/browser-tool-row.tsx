@@ -64,16 +64,22 @@ function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
+/** The longest text of a page the row quotes, so a second condition stays in sight. */
+const WAITED_TEXT_MAX = 80;
+
+const quotedText = (text: string): string =>
+  `“${text.length > WAITED_TEXT_MAX ? `${text.slice(0, WAITED_TEXT_MAX).trimEnd()}…` : text}”`;
+
+/** Every condition of the wait: it ends only once all of them hold. */
 function waitedForOf(args: Record<string, unknown>): string | null {
   const text = readString(args.text);
-  if (text !== null) {
-    return `“${text}”`;
-  }
   const gone = readString(args.gone);
-  if (gone !== null) {
-    return `“${gone}” to go`;
-  }
-  return readString(args.expression) === null ? null : 'a condition';
+  const conditions = [
+    text === null ? null : quotedText(text),
+    gone === null ? null : `${quotedText(gone)} to go`,
+    readString(args.expression) === null ? null : 'a condition',
+  ].filter((condition) => condition !== null);
+  return conditions.length === 0 ? null : conditions.join(' and ');
 }
 
 const WAIT_OUTCOME = /(?:^|\n)(Met|Not met) after ([\d.]+) s[.:]/;
@@ -312,6 +318,24 @@ export function BrowserToolRow({
   const failed = status === 'error';
   const Icon = TOOL_ICON[entry.tool];
   const words = wordsOf(entry, running);
+  const object =
+    words.object === null ? null : (
+      <>
+        <span
+          className={cn(
+            'min-w-0 font-mono text-primary',
+            entry.waitedFor === null ? 'truncate' : 'wrap-anywhere',
+          )}>
+          {words.object}
+        </span>{' '}
+      </>
+    );
+  const aside =
+    words.aside === null || failed ? null : (
+      <>
+        <span>({words.aside})</span>{' '}
+      </>
+    );
   return (
     <div
       data-role="browser-tool"
@@ -321,29 +345,27 @@ export function BrowserToolRow({
       <span className={cn('font-medium', failed && 'text-destructive')}>
         {words.verb}
       </span>{' '}
-      {words.object === null ? null : (
+      {entry.waitedFor === null ? (
         <>
-          <span className="min-w-0 truncate font-mono text-primary">
-            {words.object}
-          </span>{' '}
+          {object}
+          {aside}
         </>
-      )}
-      {words.aside === null || failed ? null : (
-        <>
-          <span className="text-muted-foreground/70">({words.aside})</span>{' '}
-        </>
+      ) : (
+        <span className="flex min-w-0 items-center gap-x-1.5">
+          <span data-role="waited-for" className="min-w-0">
+            {object}
+            {aside}
+          </span>
+          {running ? <Spinner /> : null}
+        </span>
       )}
       {failed && entry.failure !== null ? (
         <>
-          <span className="min-w-0 truncate text-muted-foreground/70">
-            {entry.failure}
-          </span>{' '}
+          <span className="min-w-0 truncate">{entry.failure}</span>{' '}
         </>
       ) : null}
-      {running ? <Spinner /> : null}
-      {status === 'stopped' ? (
-        <span className="text-muted-foreground/70">no result</span>
-      ) : null}
+      {running && entry.waitedFor === null ? <Spinner /> : null}
+      {status === 'stopped' ? <span>no result</span> : null}
       {pane === null || running || entry.tool === 'browser_close' ? null : (
         <Button
           type="button"

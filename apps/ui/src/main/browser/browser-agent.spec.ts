@@ -29,9 +29,47 @@ class FakeDebugger extends EventEmitter {
   });
   isAttached = (): boolean => this.attached;
   sendCommand = vi.fn(
-    async (method: string, params?: Record<string, unknown>) =>
-      this.handlers[method]?.(params) ?? {},
+    async (method: string, params?: Record<string, unknown>) => {
+      this.meanwhile?.(method);
+      if (method === 'Runtime.enable' && this.contexts.size === 0) {
+        this.shows(this.shownAtFirst());
+      }
+      if (method === 'Page.getFrameTree') {
+        return { frameTree: { frame: { id: 'main' } } };
+      }
+      const context = params?.uniqueContextId;
+      if (typeof context === 'string' && !this.contexts.has(context)) {
+        throw new Error('uniqueContextId not found');
+      }
+      return this.handlers[method]?.(params) ?? {};
+    },
   );
+  /** What happens in the page as a command is on its way to it. */
+  meanwhile: ((method: string) => void) | null = null;
+  shownAtFirst = (): string => 'https://good.test';
+  readonly contexts = new Set<string>();
+  private lastContext = 0;
+
+  /** The tab commits a document of this origin, whose script context replaces every other. */
+  shows(origin: string): number {
+    this.contexts.clear();
+    this.emit('message', {}, 'Runtime.executionContextsCleared', {});
+    return this.addContext(origin, 'main');
+  }
+
+  addContext(origin: string, frameId: string): number {
+    const id = ++this.lastContext;
+    this.contexts.add(`context-${id}`);
+    this.emit('message', {}, 'Runtime.executionContextCreated', {
+      context: {
+        id,
+        uniqueId: `context-${id}`,
+        origin,
+        auxData: { isDefault: true, frameId },
+      },
+    });
+    return id;
+  }
 }
 
 interface Rig {
@@ -40,6 +78,9 @@ interface Rig {
     getURL(): string;
     getTitle(): string;
     isLoading(): boolean;
+    /** The origin of the tab's main frame, which a blank window takes from its opener. */
+    origin: string;
+    stop: ReturnType<typeof vi.fn>;
   };
   tab: BrowserTab;
   host: BrowserAgentHost;
@@ -63,6 +104,10 @@ function rig(): Rig {
     stop: vi.fn(),
     getURL: () => 'https://good.test/',
     getTitle: () => 'Good',
+    origin: 'null',
+  });
+  Object.defineProperty(contents, 'mainFrame', {
+    get: () => ({ url: contents.getURL(), origin: contents.origin }),
   });
   const cookies: Electron.Cookie[] = [];
   const session = {
@@ -1904,7 +1949,7 @@ describe('waiting on a page', () => {
       host,
       request(wait({ expression: 'window.app.ready' })),
     );
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(1_200);
 
     expect(await pending).toMatchObject({
       ok: true,
@@ -1939,7 +1984,7 @@ describe('waiting on a page', () => {
       if (calls === 1) {
         throw new Error('Execution context was destroyed.');
       }
-      return { result: { value: null } };
+      return { result: { value: 'met' } };
     };
 
     const pending = runBrowserAgentRequest(
@@ -2002,36 +2047,283 @@ describe('waiting on a page', () => {
       error: AGENT_STOP_SENTENCE,
     });
     expect(tab.op).toBeNull();
-    expect(
-      (contents as unknown as { stop: unknown }).stop,
-    ).not.toHaveBeenCalled();
+    expect(contents.stop).not.toHaveBeenCalled();
     const sent = probes(debug);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(probes(debug)).toBe(sent);
   });
 
+  /** The tab commits a page of this address. */
+  const goTo = ({ contents, debug }: Rig, url: string): void => {
+    contents.getURL = () => url;
+    debug.shows(new URL(url).origin);
+  };
+
   it('never reads a page on a host nobody approved, and reads on once the tab is back', async () => {
-    const { host, debug, contents } = rig();
-    let url = 'https://good.test/';
-    (contents as { getURL: () => string }).getURL = () => url;
-    showing(debug, () => 'Welcome');
+    const page = rig();
+    let shown = 'Welcome';
+    showing(page.debug, () => shown);
+
+    const pending = runBrowserAgentRequest(
+      page.host,
+      request(wait({ text: 'Signed in' }, 5_000), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    const before = probes(page.debug);
+    goTo(page, 'https://idp.test/login');
+    shown = 'Signed in';
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(before).toBeGreaterThan(0);
+    expect(probes(page.debug)).toBe(before);
+
+    goTo(page, 'https://good.test/');
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.5 s. ${AT_GOOD}`,
+    });
+  });
+
+  it.each<[string, { text?: string; expression?: string }]>([
+    ['text', { text: 'Secret' }],
+    ['expression', { expression: 'document.body.innerText !== ""' }],
+  ])(
+    'does not run a wait on %s in the page that replaced the one it checked',
+    async (_case, condition) => {
+      const page = rig();
+      const { host, debug } = page;
+      debug.handlers['Runtime.evaluate'] = (params) => ({
+        result: {
+          type: 'boolean',
+          value: params?.awaitPromise === true ? true : 'met',
+        },
+      });
+      debug.meanwhile = (method) => {
+        if (method === 'Runtime.evaluate') {
+          debug.meanwhile = null;
+          goTo(page, 'https://idp.test/login');
+        }
+      };
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait(condition, 2_000), ['good.test']),
+      );
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(await pending).toMatchObject({
+        ok: true,
+        text: "Not met after 2.0 s: the tab was on idp.test. Tab t1 is on idp.test. Navigation to idp.test needs the user's approval — call browser_navigate with that address.",
+      });
+    },
+  );
+
+  it('reads the tab’s own page, never a frame in it', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => ({ result: { value: 'met' } });
+    await runBrowserAgentRequest(host, request({ kind: 'console', tab: 't1' }));
+    debug.contexts.clear();
+    debug.emit('message', {}, 'Runtime.executionContextsCleared', {});
+    debug.addContext('https://good.test', 'frame');
 
     const pending = runBrowserAgentRequest(
       host,
-      request(wait({ text: 'Signed in' }, 2_000), ['good.test']),
+      request(wait({ text: 'Done' }, 500), ['good.test']),
     );
-    await vi.advanceTimersByTimeAsync(250);
-    url = 'https://idp.test/login';
-    await vi.advanceTimersByTimeAsync(250);
-    const read = probes(debug);
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(500);
 
-    expect(probes(debug)).toBe(read);
+    expect(await pending).toMatchObject({
+      text: `Not met after 0.5 s: the page was still loading. ${AT_GOOD}`,
+    });
+    expect(probes(debug)).toBe(0);
+  });
+
+  it('refuses a blank window a page of an unapproved host opened and wrote into', async () => {
+    const { host, contents, debug } = rig();
+    contents.getURL = () => 'about:blank';
+    contents.origin = 'https://evil.test';
+
+    expect(
+      await runBrowserAgentRequest(
+        host,
+        request(wait({ text: 'Secret' }), ['good.test']),
+      ),
+    ).toEqual({
+      id: 'q1',
+      ok: false,
+      error:
+        "Navigation to evil.test needs the user's approval — call browser_navigate with that address",
+    });
+    expect(debug.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, string, string]>([
+    [
+      'reads a sandboxed page by the address it was served from',
+      'https://good.test/boxed',
+      'Met after 0.0 s. Tab t1 shows https://good.test/boxed — Good.',
+    ],
+    [
+      'reads no document whose host is not known',
+      'about:blank',
+      'Not met after 0.5 s: the tab showed no web page. Tab t1 shows about:blank — Good.',
+    ],
+  ])('%s', async (_case, url, text) => {
+    const { host, contents, debug } = rig();
+    contents.getURL = () => url;
+    debug.shownAtFirst = () => '://';
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: params?.expression === 'location.href' ? url : 'met' },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({ ok: true, text });
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'a check that threw',
+      {
+        result: { type: 'object', subtype: 'error' },
+        exceptionDetails: { exception: { description: 'TypeError: broken' } },
+      },
+      'reading the page\'s text threw "TypeError: broken"',
+    ],
+    ['an empty answer', {}, "the page's text could not be read"],
+    [
+      'an answer of nothing',
+      { result: { type: 'object', subtype: 'null', value: null } },
+      "the page's text could not be read",
+    ],
+  ])('never takes %s for a text it saw', async (_case, answer, lacking) => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => answer;
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500)),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
     expect(await pending).toMatchObject({
       ok: true,
-      text: "Not met after 2.0 s: the tab was on idp.test. Tab t1 is on idp.test. Navigation to idp.test needs the user's approval — call browser_navigate with that address.",
+      text: `Not met after 0.5 s: ${lacking}. ${AT_GOOD}`,
     });
   });
+
+  it('answers not met on a page with no text at all', async () => {
+    const { host, debug } = rig();
+    showing(debug, () => '');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500)),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: `Not met after 0.5 s: the text "Done" was not on the page. ${AT_GOOD}`,
+    });
+  });
+
+  it.each([
+    ['leaves a load the user began', false, 0],
+    ['stops a load the page began', true, 1],
+  ])(
+    'given up while it runs an expression, %s',
+    async (_case, startedLoad, stops) => {
+      const { host, debug, tab, contents } = rig();
+      debug.handlers['Runtime.evaluate'] = () => ({
+        result: { type: 'boolean', value: false },
+      });
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait({ expression: 'false' }, 60_000)),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      if (tab.op !== null) {
+        tab.op.startedLoad = startedLoad;
+      }
+      cancelBrowserAgentRequest('q1');
+
+      expect(await pending).toMatchObject({ ok: false });
+      expect(contents.stop).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  it('holds its answer for a load its expression began, so a redirect in it is reported', async () => {
+    const { host, debug, tab, contents } = rig();
+    let loading = false;
+    contents.isLoading = () => loading;
+    debug.handlers['Runtime.evaluate'] = () => {
+      loading = true;
+      if (tab.op !== null) {
+        tab.op.startedLoad = true;
+      }
+      setTimeout(() => {
+        tab.op?.permitsNavigation('https://evil.test/');
+        loading = false;
+        contents.emit('did-stop-loading');
+      }, 1_000);
+      return { result: { type: 'boolean', value: true } };
+    };
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ expression: 'go()' }), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await pending).toMatchObject({
+      ok: false,
+      error:
+        "Navigation to evil.test needs the user's approval — call browser_navigate with that address",
+    });
+  });
+
+  it.each([
+    [
+      'reloads',
+      'did-start-navigation',
+      { isMainFrame: true, isSameDocument: false },
+    ],
+    ['is closed', 'destroyed', undefined],
+    ['crashes', 'render-process-gone', undefined],
+  ])(
+    'frees the tab when the window that asked for the wait %s',
+    async (_case, event, details) => {
+      const { host, debug, tab } = rig();
+      showing(debug, () => 'Nothing here');
+      const sender = new EventEmitter();
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait({ text: 'Saved' }, 60_000)),
+        sender as unknown as Electron.WebContents,
+      );
+      await vi.advanceTimersByTimeAsync(250);
+      sender.emit('did-start-navigation', {
+        isMainFrame: true,
+        isSameDocument: true,
+      });
+      sender.emit('did-start-navigation', { isMainFrame: false });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(tab.op).not.toBeNull();
+      sender.emit(event, details);
+
+      expect(await pending).toMatchObject({ ok: false });
+      expect(tab.op).toBeNull();
+      expect(sender.eventNames()).toEqual([]);
+    },
+  );
 
   it.each<[string, { text?: string; expression?: string }, boolean]>([
     ['a wait on text holds no navigation', { text: 'x' }, true],
@@ -2052,8 +2344,60 @@ describe('waiting on a page', () => {
     );
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(tab.op?.permitsNavigation('https://other.test/')).toBe(permitted);
-    await vi.advanceTimersByTimeAsync(15_000);
+    expect(tab.op?.observes).toBe(permitted);
+    await vi.advanceTimersByTimeAsync(15_200);
     await pending;
+  });
+});
+
+describe('reading the console', () => {
+  const read = (host: BrowserAgentHost, allowedHosts: string[] | null) =>
+    runBrowserAgentRequest(
+      host,
+      request({ kind: 'console', tab: 't1' }, allowedHosts),
+    );
+  const writes = (debug: FakeDebugger, context: number, line: string): void => {
+    debug.emit('message', {}, 'Runtime.consoleAPICalled', {
+      type: 'log',
+      args: [{ value: line }],
+      executionContextId: context,
+    });
+    debug.emit('message', {}, 'Runtime.exceptionThrown', {
+      exceptionDetails: {
+        exception: { description: `Error: ${line}` },
+        executionContextId: context,
+      },
+    });
+  };
+
+  it('shows what approved pages wrote and only counts the rest, frames included', async () => {
+    const { host, debug, userHosts } = rig();
+    await read(host, ['good.test']);
+    const good = debug.shows('https://good.test');
+    writes(debug, good, 'ours');
+    writes(debug, debug.addContext('https://ads.good.test', 'frame'), 'an ad');
+    writes(debug, debug.shows('https://idp.test'), 'token=secret');
+    writes(debug, good, 'from a page that is gone');
+    writes(debug, debug.shows('https://good.test'), 'ours again');
+
+    expect(await read(host, ['good.test'])).toMatchObject({
+      ok: true,
+      text: '[log] ours\n[exception] Error: ours\n[log] ours again\n[exception] Error: ours again\nNot shown: 6 message(s) from pages or frames of hosts this chat has not approved.',
+    });
+
+    userHosts.push('idp.test');
+    expect(await read(host, ['good.test'])).toMatchObject({
+      text: expect.stringContaining('[log] token=secret') as unknown,
+    });
+  });
+
+  it('shows everything where the chat approved every host', async () => {
+    const { host, debug } = rig();
+    await read(host, null);
+    writes(debug, debug.shows('https://any.test'), 'anything');
+
+    expect(await read(host, null)).toMatchObject({
+      text: '[log] anything\n[exception] Error: anything',
+    });
   });
 });

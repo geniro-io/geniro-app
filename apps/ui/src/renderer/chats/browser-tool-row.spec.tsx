@@ -155,6 +155,25 @@ describe('a browser tool row', () => {
     expect(line()).toContain('Waiting for “Saved”');
   });
 
+  it('names every condition a wait was given, however long the first', () => {
+    const args = {
+      tab: 't1',
+      text: 'All changes saved '.repeat(12),
+      gone: 'Loading',
+      expression: 'window.ready',
+    };
+    draw(pair('browser_wait_for', args), { status: 'running' });
+
+    expect(line()).toMatch(
+      /^Waiting for “All changes saved .{40,80}…” and “Loading” to go and a condition/,
+    );
+    const words = container.querySelector('[data-role="waited-for"]');
+    expect(words?.querySelector('.truncate')).toBeNull();
+    expect(words?.nextElementSibling?.getAttribute('data-slot')).toBe(
+      'spinner',
+    );
+  });
+
   it('counts the cookies set and never shows a value or the typed text', () => {
     draw(
       pair(

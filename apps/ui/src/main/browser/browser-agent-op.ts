@@ -15,6 +15,8 @@ export interface AgentOpInit {
    * holds none and leaves the page's dialogs to the user.
    */
   observes?: boolean;
+  /** An operation that waits on a page, whose load is its own only when the page began one meanwhile. */
+  waits?: boolean;
 }
 
 /**
@@ -32,6 +34,9 @@ export class AgentOp {
   /** Set when the page's beforeunload guard kept it. */
   unloadBlocked = false;
   leavesGuardedPage = false;
+  /** Set once the page itself began to load another while the operation ran. */
+  startedLoad = false;
+  private readonly waits: boolean;
   private readonly allowed: ReadonlySet<string> | null;
   private readonly controller = new AbortController();
   private onEnd: (() => void) | null = null;
@@ -40,6 +45,7 @@ export class AgentOp {
   constructor(init: AgentOpInit) {
     this.memberName = init.memberName;
     this.observes = init.observes === true;
+    this.waits = init.waits === true;
     this.allowed =
       init.allowedHosts === null
         ? null
@@ -48,6 +54,11 @@ export class AgentOp {
               host.toLowerCase(),
             ),
           );
+  }
+
+  /** Whether giving the operation up ends the tab's load, which may be the user's own. */
+  get stopsLoad(): boolean {
+    return !this.waits || this.startedLoad;
   }
 
   get signal(): AbortSignal {
@@ -72,28 +83,21 @@ export class AgentOp {
 
   /** False, and remembers the host, when the navigation reaches one nobody approved. */
   permitsNavigation(url: string): boolean {
-    if (this.observes) {
+    let host: string;
+    try {
+      host = new URL(url).hostname.toLowerCase();
+    } catch {
       return true;
     }
-    const host = this.unapprovedHost(url);
-    if (host === null) {
+    if (this.approves(host)) {
       return true;
     }
     this.blockedHost = host;
     return false;
   }
 
-  /** The address's host when nobody approved it, else null. */
-  unapprovedHost(url: string): string | null {
-    if (this.allowed === null) {
-      return null;
-    }
-    let host: string;
-    try {
-      host = new URL(url).hostname.toLowerCase();
-    } catch {
-      return null;
-    }
-    return this.allowed.has(host) ? null : host;
+  /** Whether a page of this host may be read; one that belongs to no host only where every host may. */
+  approves(host: string | null): boolean {
+    return this.allowed === null || (host !== null && this.allowed.has(host));
   }
 }

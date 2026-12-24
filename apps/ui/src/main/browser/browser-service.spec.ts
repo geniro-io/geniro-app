@@ -14,6 +14,7 @@ interface FakeContents extends EventEmitter {
   close: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
   paste: ReturnType<typeof vi.fn>;
+  stop: ReturnType<typeof vi.fn>;
   setBackgroundThrottling: ReturnType<typeof vi.fn>;
   windowOpenHandler: ((details: PopupDetails) => PopupOutcome) | null;
 }
@@ -972,6 +973,92 @@ describe('BrowserService', () => {
     expect(cancels(contents, 'will-navigate', 'https://idp.test/')).toBe(false);
     expect(service.getTab('run-1', 't2')?.openedBy).toBeNull();
     op.end();
+  });
+
+  it('keeps a popup held to the operation that opened it while another only watches it', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const page = h.views[0]?.webContents as FakeContents;
+    const approved = { memberName: 'Dev', allowedHosts: ['stand.test'] };
+    const driving = new AgentOp(approved);
+    service.attachAgentOp(service.getTab('run-1', 't1')!, driving);
+    const popup = openPopupFrom(page, 'https://stand.test/next');
+    const watching = new AgentOp({ ...approved, observes: true });
+    service.attachAgentOp(service.getTab('run-1', 't2')!, watching);
+
+    expect(cancels(popup, 'will-redirect', 'https://evil.test/')).toBe(true);
+    expect(popup.windowOpenHandler?.({ url: 'https://evil.test/' })).toEqual({
+      action: 'deny',
+    });
+    expect(driving.blockedHost).toBe('evil.test');
+    expect(watching.blockedHost).toBeNull();
+  });
+
+  it('holds a watched tab to the operation on the tab whose page sends it on', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const page = h.views[0]?.webContents as FakeContents;
+    const popup = openPopupFrom(page, 'https://stand.test/next');
+    const approved = { memberName: 'Dev', allowedHosts: ['stand.test'] };
+    service.attachAgentOp(
+      service.getTab('run-1', 't2')!,
+      new AgentOp({ ...approved, observes: true }),
+    );
+    service.attachAgentOp(
+      service.getTab('run-1', 't1')!,
+      new AgentOp(approved),
+    );
+
+    expect(cancels(popup, 'will-navigate', 'https://evil.test/', page)).toBe(
+      true,
+    );
+    expect(cancels(popup, 'will-navigate', 'https://evil.test/', popup)).toBe(
+      false,
+    );
+  });
+
+  it.each<[string, { observes?: boolean; waits?: boolean }, object, number]>([
+    ['ends the load of an operation', {}, {}, 1],
+    [
+      'leaves the user’s load to a wait on text',
+      { observes: true, waits: true },
+      { initiator: {} },
+      0,
+    ],
+    [
+      'leaves a load from the address bar to a wait on an expression',
+      { waits: true },
+      { initiator: null },
+      0,
+    ],
+    [
+      'ends a load the page began under a wait on an expression',
+      { waits: true },
+      { initiator: {} },
+      1,
+    ],
+    [
+      'takes a page moving within itself for no load',
+      { waits: true },
+      { initiator: {}, isSameDocument: true },
+      0,
+    ],
+  ])('Stop %s', async (_case, init, navigation, stops) => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const contents = h.views[0]?.webContents as FakeContents;
+    const op = new AgentOp({ memberName: 'Dev', allowedHosts: null, ...init });
+    service.attachAgentOp(service.getTab('run-1', 't1')!, op);
+    contents.emit('did-start-navigation', {
+      isMainFrame: true,
+      isSameDocument: false,
+      ...navigation,
+    });
+
+    service.stopAgent('run-1', 't1');
+
+    expect(op.signal.aborted).toBe(true);
+    expect(contents.stop).toHaveBeenCalledTimes(stops);
   });
 
   it('forgets a run: closes tabs and clears its jar', async () => {

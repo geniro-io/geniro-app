@@ -1491,7 +1491,8 @@ export function registerIpc(
   handle(
     IPC.browserAgentRequest,
     denyRemotely(browserDenial),
-    (_event, request: unknown) => runBrowserAgentRequest(getBrowser(), request),
+    (event, request: unknown) =>
+      runBrowserAgentRequest(getBrowser(), request, event.sender),
   );
   handle(
     IPC.browserAgentCancel,

@@ -138,6 +138,7 @@ function choiceOf(target: ScheduleTarget, agent: AgentKind): AgentModelChoice {
 export function ScheduleEditor({
   title,
   initial,
+  saved = null,
   projects,
   teams,
   cliDetections,
@@ -147,6 +148,8 @@ export function ScheduleEditor({
 }: {
   title: string;
   initial: ScheduleDraft;
+  /** The schedule being edited as it stands; null for a new one. */
+  saved?: ScheduleDraft | null;
   projects: readonly ScheduleProjectOption[];
   teams: readonly TargetTeam[];
   cliDetections: readonly CliDetection[] | null;
@@ -181,7 +184,7 @@ export function ScheduleEditor({
 
   const save = async (): Promise<void> => {
     setAttempted(true);
-    if (Object.keys(draftErrors(draft.get())).length > 0) {
+    if (Object.keys(draftErrors(draft.get(), saved)).length > 0) {
       return;
     }
     setSaving(true);
@@ -229,7 +232,7 @@ export function ScheduleEditor({
           projects={projects}
           approvalModesOf={approvalModesOf}
         />
-        <ScheduleWhen draft={draft} attempted={attempted} />
+        <ScheduleWhen draft={draft} saved={saved} attempted={attempted} />
         <ScheduleApproval
           draft={draft}
           projects={projects}
@@ -265,15 +268,17 @@ export function ScheduleEditor({
 
 function DraftError({
   draft,
+  saved = null,
   attempted,
   field,
 }: {
   draft: LiveValue<ScheduleDraft>;
+  saved?: ScheduleDraft | null;
   attempted: boolean;
   field: keyof DraftErrors;
 }): React.JSX.Element | null {
   const message = useLiveValueFact(draft, (current) =>
-    attempted ? (draftErrors(current)[field] ?? null) : null,
+    attempted ? (draftErrors(current, saved)[field] ?? null) : null,
   );
   return message === null ? null : <FieldError>{message}</FieldError>;
 }
@@ -476,9 +481,11 @@ function HourlyNote({
 
 function ScheduleWhen({
   draft,
+  saved,
   attempted,
 }: {
   draft: LiveValue<ScheduleDraft>;
+  saved: ScheduleDraft | null;
   attempted: boolean;
 }): React.JSX.Element {
   const kind = useLiveValueFact(draft, (current) => current.repeatKind);
@@ -539,7 +546,12 @@ function ScheduleWhen({
         </div>
       )}
       {kind === ScheduleRepeatKind.Hourly ? <HourlyNote draft={draft} /> : null}
-      <DraftError draft={draft} attempted={attempted} field="when" />
+      <DraftError
+        draft={draft}
+        saved={saved}
+        attempted={attempted}
+        field="when"
+      />
     </Field>
   );
 }

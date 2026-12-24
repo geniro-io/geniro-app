@@ -52,6 +52,24 @@ const asideOf = (view: BrowserBounds, host: BrowserWindow): BrowserBounds => {
   return { ...view, x: width - 1, y: height - 1 };
 };
 
+/** The pane measures itself in CSS pixels, which the window's zoom scales. */
+function inWindowPoints(
+  bounds: BrowserBounds | null,
+  host: BrowserWindow,
+): BrowserBounds | null {
+  if (bounds === null) {
+    return null;
+  }
+  const zoom = host.webContents.getZoomFactor();
+  return {
+    ...bounds,
+    x: bounds.x * zoom,
+    y: bounds.y * zoom,
+    width: bounds.width * zoom,
+    height: bounds.height * zoom,
+  };
+}
+
 /** A hidden or minimized window paints none of its views, so an agent cannot capture a page in it. */
 const paints = (win: BrowserWindow): boolean =>
   win.isVisible() && !win.isMinimized();
@@ -78,6 +96,8 @@ export interface BrowserTab {
   authCallback: ((username?: string, password?: string) => void) | null;
   loading: boolean;
   attachedTo: BrowserWindow | null;
+  /** An agent's input told the page it is in view while the tab was off every window, and nothing has taken that back. */
+  toldInView: boolean;
   /**
    * What to do with the keyboard the next time the view goes back on screen:
    * `kept` when the page had it as the view came off (it gets it back unless
@@ -116,11 +136,16 @@ interface ChatBrowser {
 const paneBounds = (chat: ChatBrowser): BrowserBounds | null =>
   chat.poppedOut ? chat.popoutBounds : chat.bounds;
 
+/** Chromium's ERR_TUNNEL_CONNECTION_FAILED: all it says of any https site the egress proxy could not reach. */
+const TUNNEL_CONNECTION_FAILED = -111;
+
 /** Chromium's ERR_ABORTED: a navigation cancelled before it committed, by a new one or a beforeunload guard. */
 export const NAVIGATION_ABORTED = -3;
 
 export interface BrowserServiceOptions {
   proxyPort: number;
+  /** Why the egress proxy could not open a tunnel to an https address, when it knows. */
+  tunnelFailure?: (url: string) => string | null;
   /** Resolves once the launch sweep of orphaned jars is done; no session is made before. */
   ready: Promise<void>;
   mainWindow: () => BrowserWindow | null;
@@ -241,6 +266,8 @@ export class BrowserService {
   private readonly byContents = new WeakMap<object, BrowserTab>();
   private readonly insecureHosts = new WeakMap<Session, Set<string>>();
   private readonly watchedWindows = new WeakSet<BrowserWindow>();
+  /** The chat whose browser the user touched last in a window, by the window's own contents. */
+  private readonly panesInUse = new WeakMap<WebContents, string>();
   private readonly onCertificateError: (
     event: { preventDefault(): void },
     contents: object,
@@ -248,6 +275,7 @@ export class BrowserService {
     error: string,
     certificate: unknown,
     callback: (allow: boolean) => void,
+    isMainFrame: boolean,
   ) => void;
 
   constructor(private readonly options: BrowserServiceOptions) {
@@ -258,6 +286,7 @@ export class BrowserService {
       error,
       _cert,
       callback,
+      isMainFrame,
     ) => {
       const tab = this.byContents.get(contents);
       if (tab === undefined) {
@@ -270,8 +299,10 @@ export class BrowserService {
         return;
       }
       callback(false);
-      tab.error = { code: -200, description: error, url, certificate: true };
-      this.emitRun(tab.runId);
+      if (isMainFrame) {
+        tab.error = { code: -200, description: error, url, certificate: true };
+        this.emitRun(tab.runId);
+      }
     };
     app.on('certificate-error', this.onCertificateError);
   }
@@ -391,6 +422,7 @@ export class BrowserService {
       authCallback: null,
       loading: false,
       attachedTo: null,
+      toldInView: false,
       focusOnAttach: null,
       name: init.name,
       color: init.color,
@@ -398,7 +430,13 @@ export class BrowserService {
       userColored: false,
     };
     chat.tabs.set(id, tab);
-    chat.activeTabId = id;
+    if (
+      chat.activeTabId === null ||
+      init.openedBy === null ||
+      !this.isPaneInUse(chat)
+    ) {
+      chat.activeTabId = id;
+    }
     this.byContents.set(view.webContents, tab);
     this.watch(tab);
     if (init.agentOp !== undefined) {
@@ -475,10 +513,56 @@ export class BrowserService {
     this.emitRun(tab.runId);
   }
 
-  reload(tab: BrowserTab): void {
+  reload(tab: BrowserTab, ignoreCache = false): void {
     tab.error = null;
-    tab.view.webContents.reload();
+    if (ignoreCache) {
+      tab.view.webContents.reloadIgnoringCache();
+    } else {
+      tab.view.webContents.reload();
+    }
     this.emitRun(tab.runId);
+  }
+
+  /**
+   * Which chat's browser the user is in, in the window `from` shows; null once
+   * they turn to anything else there.
+   */
+  setPaneInUse(runId: string | null, from: WebContents): void {
+    const left = this.panesInUse.get(from);
+    if (runId === null) {
+      this.panesInUse.delete(from);
+    } else {
+      this.panesInUse.set(from, runId);
+    }
+    if (left !== undefined && left !== runId) {
+      for (const tab of this.listTabs(left)) {
+        if (tab.focusOnAttach === 'requested') {
+          tab.focusOnAttach = null;
+        }
+      }
+    }
+  }
+
+  private isPaneInUse(chat: ChatBrowser): boolean {
+    const host = chat.poppedOut ? chat.popout : this.options.mainWindow();
+    return (
+      host !== null &&
+      !host.isDestroyed() &&
+      this.panesInUse.get(host.webContents) === chat.runId
+    );
+  }
+
+  /**
+   * The tab a Reload pressed while `contents` has the keyboard is for: the page
+   * itself, or the one on show in the browser the user touched last there.
+   */
+  tabInUse(contents: WebContents): BrowserTab | null {
+    const page = this.byContents.get(contents);
+    if (page !== undefined) {
+      return page;
+    }
+    const chat = this.chats.get(this.panesInUse.get(contents) ?? '');
+    return chat?.tabs.get(chat.activeTabId ?? '') ?? null;
   }
 
   navigate(runId: string, tabId: string, input: string): void {
@@ -597,10 +681,11 @@ export class BrowserService {
     if (chat === undefined || from === null) {
       return;
     }
+    const placed = inWindowPoints(bounds, from);
     if (from === chat.popout) {
-      chat.popoutBounds = bounds;
+      chat.popoutBounds = placed;
     } else if (from === this.options.mainWindow()) {
-      chat.bounds = bounds;
+      chat.bounds = placed;
     } else {
       return;
     }
@@ -877,6 +962,15 @@ export class BrowserService {
   private attach(tab: BrowserTab, host: BrowserWindow): void {
     host.contentView.addChildView(tab.view);
     tab.attachedTo = host;
+    if (tab.toldInView && paints(host)) {
+      tab.toldInView = false;
+      const { debugger: agent } = tab.view.webContents;
+      if (agent.isAttached()) {
+        agent
+          .sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false })
+          .catch(() => undefined);
+      }
+    }
     const wanted = tab.focusOnAttach;
     tab.focusOnAttach = null;
     if (
@@ -1096,6 +1190,12 @@ export class BrowserService {
         }
       },
     );
+    contents.on('focus', () => {
+      const host = tab.attachedTo;
+      if (host !== null && !host.isDestroyed() && drivingOp(tab) === null) {
+        this.setPaneInUse(tab.runId, host.webContents);
+      }
+    });
     contents.on('page-title-updated', refresh);
     contents.on('did-navigate-in-page', refresh);
     contents.on(
@@ -1153,9 +1253,13 @@ export class BrowserService {
         if (!isMainFrame || code === NAVIGATION_ABORTED) {
           return;
         }
+        const cause =
+          code === TUNNEL_CONNECTION_FAILED
+            ? this.options.tunnelFailure?.(url)
+            : null;
         tab.error = {
           code,
-          description,
+          description: cause ?? description,
           url,
           certificate: code <= -200 && code >= -299,
         };

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import type * as Fs from 'node:fs';
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -347,6 +348,24 @@ describe("LocalFileService.read — Geniro's own data folder", () => {
     expect(() =>
       service().read('run:a', path, [inside], { confirm: 'a'.repeat(48) }),
     ).toThrow(/Geniro's own data folder/);
+  });
+
+  it.each([
+    [
+      'another letter case',
+      (path: string) =>
+        join(dirname(path).toUpperCase(), basename(path).toUpperCase()),
+    ],
+    ['the data volume', (path: string) => join('/System/Volumes/Data', path)],
+    ['the no-follow prefix', (path: string) => join('/.nofollow', path)],
+  ])('never opens the launch token file through %s', (_, spell) => {
+    const path = join(dataFolder, 'daemon.json');
+    writeFileSync(path, '{"token":"launch"}');
+
+    // A disk without that spelling has no such file, which is a refusal too.
+    expect(() => service().read('run:a', spell(path), [inside])).toThrow(
+      existsSync(spell(path)) ? /Geniro's own data folder/ : /no file at/,
+    );
   });
 
   it('refuses it even when a thread works in the data folder itself', () => {

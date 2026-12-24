@@ -73,6 +73,7 @@ import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-ba
 import { MIGRATION_FAILED_EXIT_CODE } from './v1/migrations/migrations.types';
 import { MigrationRunnerService } from './v1/migrations/services/migration-runner.service';
 import { MigrationFailedError } from './v1/migrations/utils/migration-failed-error';
+import { ScheduleSettleService } from './v1/schedules/services/schedule-settle.service';
 import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
@@ -380,6 +381,7 @@ bootstrapper.addExtension(
         chats: app.get(ChatService),
         teams: app.get(TeamExecutorService),
         tasks: app.get(TaskSettleService),
+        schedules: app.get(ScheduleSettleService),
         dropChatRestartContinuations: () =>
           app.get(RunDao).clearChatRestartContinuations(profileId),
         holdTeamRestartContinuations: () =>

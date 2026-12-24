@@ -339,6 +339,13 @@ describe('goalsResultText', () => {
       text: 'Closed g1 as achieved.\n1 goal, 0 open:\n- g1 [achieved] a — evidence: ran',
       isError: false,
     });
+    const kept = goalsResultText('set', {
+      status: 'ok',
+      goals: [goal, { ...goal, id: 'g2' }],
+      changed: [{ ...goal, id: 'g2' }],
+      kept: [goal],
+    });
+    expect(kept.text.split('\n')[1]).toContain('g1');
     expect(
       goalsResultText('add', {
         status: 'refused',

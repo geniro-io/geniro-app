@@ -24,6 +24,7 @@ export interface InterruptedRunsDeps {
     ) => Promise<void>;
   };
   tasks: { settleCutOffCards: (projectId: null) => Promise<void> };
+  schedules: { settleEndedFires: () => Promise<void> };
   /**
    * Forget every chat's continuation an earlier boot recorded and no drain
    * reached — called when this stop is not one a chat continues after.
@@ -46,12 +47,12 @@ export interface InterruptedRunsDeps {
 
 /**
  * Close every run the previous daemon left `running`, and settle the board
- * cards they belonged to.
+ * cards and the schedules they belonged to.
  *
  * The note is read ONCE, for both reconciles: it describes the one stop that
- * cut off every run either finds. The cards are settled here rather than by
- * `TaskSettleService` hearing the reconciles' status announcements, because at
- * boot it has not subscribed yet — a quit's card would wait for a board to be
+ * cut off every run either finds. Both are settled here rather than by
+ * `TaskSettleService` and `ScheduleSettleService` hearing the reconciles' status announcements, because at
+ * boot neither has subscribed yet — a quit's card would wait for a board to be
  * opened before the autopilot continued it, and a crash's for the hold.
  */
 export async function closeInterruptedRuns(
@@ -81,6 +82,11 @@ export async function closeInterruptedRuns(
   await deps.tasks.settleCutOffCards(null).catch((err: unknown) => {
     deps.logError(
       `boot settle of interrupted task cards failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  });
+  await deps.schedules.settleEndedFires().catch((err: unknown) => {
+    deps.logError(
+      `boot settle of interrupted scheduled runs failed: ${err instanceof Error ? err.message : String(err)}`,
     );
   });
   // Handed back because the note was removed as it was read: whatever else

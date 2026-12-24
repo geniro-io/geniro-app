@@ -4,6 +4,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { afterPopstate } from '../../__tests__/after-popstate';
 import { mountRoots } from '../../__tests__/mount-into-document';
 import { closeOverlays } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
@@ -122,6 +123,44 @@ describe('BottomSheet — a pick that closes it', () => {
       setTimeout(resolve, 20);
     });
     expect(leavePage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BottomSheet — a dialog opened from it', () => {
+  it('lets Back close the dialog alone, and the first Back after an answered one close the sheet', async () => {
+    history.replaceState(null, '');
+    const closeSheet = vi.fn();
+    const closeDialog = vi.fn();
+    const draw = async (asking: boolean): Promise<void> => {
+      await act(async () => {
+        root!.render(
+          <BottomSheet open onClose={closeSheet} title="Compared">
+            <Dialog open={asking} onClose={closeDialog} title="Reset all?">
+              Every member goes back.
+            </Dialog>
+          </BottomSheet>,
+        );
+      });
+    };
+    ({ root, container } = openRoot());
+    await draw(false);
+    await draw(true);
+
+    await afterPopstate(() => history.back(), 'Back over the dialog');
+    expect(closeDialog).toHaveBeenCalledTimes(1);
+    expect(closeSheet).not.toHaveBeenCalled();
+
+    await draw(false);
+    await draw(true);
+    await draw(false);
+    await act(async () => {
+      history.back();
+    });
+
+    await vi.waitFor(() => {
+      expect(closeSheet).toHaveBeenCalledTimes(1);
+    });
+    expect(closeDialog).toHaveBeenCalledTimes(1);
   });
 });
 

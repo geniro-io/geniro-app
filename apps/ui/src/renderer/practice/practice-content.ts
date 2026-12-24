@@ -28,7 +28,8 @@ export const SAMPLE_PROJECT_NAME = 'Shop website (sample)';
 export const SAMPLE_TEAM_NAME = 'Plan, build, review (sample)';
 
 /** Step 4's card once the sample project exists but names no model yet. */
-export const PROJECT_NEEDS_MODEL = 'Project made. Now pick a model in Runs as.';
+export const PROJECT_NEEDS_MODEL =
+  'Project made. Now pick a model in Runs with.';
 
 export const SAMPLE_PROJECT_FAILED =
   'The sample project could not be made in the sample folder. Try again, or choose Use another folder.';

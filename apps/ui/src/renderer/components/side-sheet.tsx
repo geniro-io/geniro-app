@@ -52,6 +52,8 @@ export function SideSheet({
   scrim = false,
   resizeHandle,
   phoneBar,
+  phonePage = false,
+  back,
   className,
   bodyClassName,
   children,
@@ -85,6 +87,13 @@ export function SideSheet({
   resizeHandle?: React.ReactNode;
   /** The phone page's back bar: what Back returns to, and a line under it. */
   phoneBar?: { title: React.ReactNode; sub?: React.ReactNode };
+  /** A full-screen page on a phone whose own head carries the ‹, in place of `phoneBar`. */
+  phonePage?: boolean;
+  /**
+   * The sheet shows a page of its own inside: a ‹ before the title goes back
+   * to the page before it, and so does Escape; the actions and × step aside.
+   */
+  back?: { label: string; onBack: () => void };
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -92,7 +101,10 @@ export function SideSheet({
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
   // Stable, so a re-render with a new `onClose` never moves this sheet back
   // above an overlay opened from inside it.
-  const close = useLatestCallback(() => onClose(), []);
+  const close = useLatestCallback(
+    () => (back === undefined ? onClose() : back.onBack()),
+    [],
+  );
 
   // A layout effect runs before every passive one in its commit, so an overlay
   // that opens inside this sheet as the sheet itself opens still ranks above it.
@@ -140,7 +152,7 @@ export function SideSheet({
   }
 
   const rich = lead !== undefined || sub !== undefined;
-  const page = phoneBar !== undefined;
+  const page = phoneBar !== undefined || phonePage;
   const asPage = page && narrow;
 
   return (
@@ -177,7 +189,7 @@ export function SideSheet({
           className,
         )}>
         {resizeHandle}
-        {page ? (
+        {phoneBar !== undefined ? (
           <div
             data-slot="side-sheet-phone-bar"
             className={cn(
@@ -251,14 +263,35 @@ export function SideSheet({
           className={cn(
             'flex shrink-0 items-center gap-[12px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]',
             !rich && 'gap-[8px]',
+            back !== undefined && 'gap-[8px] pl-[10px]',
+            phonePage && 'max-sm:px-[16px] max-sm:pt-[14px] max-sm:pb-[14px]',
           )}>
+          {back !== undefined || phonePage ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-slot="side-sheet-back"
+              aria-label={back?.label ?? 'Back'}
+              className={cn(
+                'shrink-0 max-sm:-ml-[12px] max-sm:size-touch',
+                back === undefined && 'sm:hidden',
+              )}
+              onClick={close}>
+              <ChevronLeft className="size-[16px] max-sm:size-[20px]" />
+            </Button>
+          ) : null}
           {lead}
           <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
             <div
               data-slot="side-sheet-title"
               className={cn(
                 'min-w-0 truncate',
-                rich ? 'text-[16px] font-semibold' : 'type-page-header',
+                rich
+                  ? phonePage
+                    ? 'text-[15px] leading-[21px] font-semibold max-sm:text-[17px] max-sm:leading-[24px]'
+                    : 'text-[16px] font-semibold'
+                  : 'type-page-header',
               )}>
               {title}
             </div>
@@ -272,15 +305,20 @@ export function SideSheet({
             className={cn(
               'flex shrink-0 items-center gap-[4px]',
               PHONE_TOUCH_BAR_CLASS,
-              page && 'max-sm:hidden',
-              topBar !== undefined && 'hidden',
+              phoneBar !== undefined && 'max-sm:hidden',
+              (topBar !== undefined || back !== undefined) && 'hidden',
             )}>
-            {topBar === undefined && !asPage ? actions : null}
+            {topBar === undefined &&
+            back === undefined &&
+            (phonePage || !asPage)
+              ? actions
+              : null}
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label="Close"
+              className={cn(phonePage && 'max-sm:hidden')}
               onClick={onClose}>
               <X className="size-[16px]" />
             </Button>
@@ -293,6 +331,7 @@ export function SideSheet({
           <div className="shrink-0 px-[16px]">{tabs}</div>
         )}
         <div
+          data-slot="side-sheet-body"
           className={cn(
             'flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]',
             bodyClassName,

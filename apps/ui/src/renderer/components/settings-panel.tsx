@@ -31,14 +31,6 @@ const ENCLOSURE = '@container divide-y divide-border rounded-card bg-card';
  * elements, and the eye had to re-derive the pairing on every line. Enclosing
  * them says which lines belong together, and the divider says how many settings
  * there are, both without a word of new text.
- *
- * NOT `SettingRow` next door, which is a different component for a different
- * layout: there the LABEL column is fixed and narrow (7rem) and the control
- * takes the rest, which is right for a dense inspector of pickers. Here the
- * label column is the wide one and the control is a fixed thing at the end,
- * which is what a page of switches and swatches needs. The two are inverses of
- * each other and neither can be expressed as a variant of the other without a
- * prop that flips which side grows.
  */
 export function SettingsPanel({
   children,
@@ -190,7 +182,10 @@ export function SettingsPanelRow({
               {label}
             </Label>
             {hint === undefined || action ? null : (
-              <HelpHint subject={label} slot="settings-panel-hint">
+              <HelpHint
+                subject={label}
+                slot="settings-panel-hint"
+                reach={htmlFor === undefined ? 'words' : 'tight'}>
                 {typeof hint === 'string' ? (
                   hint
                     .split('\n\n')

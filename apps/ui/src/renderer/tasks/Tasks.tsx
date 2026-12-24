@@ -32,7 +32,6 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { createDaemonApis, type DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import type { ProjectTab } from '../projects/project-detail';
 import {
   PROJECT_MEANING,
   PROJECT_MEANING_MORE,
@@ -109,7 +108,7 @@ export function Tasks({
   projectRequest?: BoardRequest | null;
   onProjectRequestHandled?: () => void;
   /** Open a project's own page; absent, the picker does not offer it. */
-  onOpenProjectPage?: (projectId: string, tab?: ProjectTab) => void;
+  onOpenProjectPage?: (projectId: string) => void;
   /** The queues the shell already reads; absent, the every-project board reads its own. */
   projectQueues?: ReadonlyMap<string, ProjectQueueDto> | undefined;
   /** Each thread's wait (`waitReadings`), keyed by run — a card's mark. */
@@ -627,7 +626,7 @@ export function Tasks({
               ? {}
               : {
                   onOpenProjectSettings: () => {
-                    onOpenProjectPage(project.id, 'team');
+                    onOpenProjectPage(project.id);
                   },
                 })}
             onRearm={() => {
@@ -704,7 +703,7 @@ export function Tasks({
                   ? {}
                   : {
                       onOpenProjectSettings: () => {
-                        onOpenProjectPage(openProject.id, 'team');
+                        onOpenProjectPage(openProject.id);
                       },
                     })}
               />

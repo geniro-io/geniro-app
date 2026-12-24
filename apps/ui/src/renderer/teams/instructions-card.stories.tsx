@@ -48,17 +48,6 @@ function Stateful({
       members={MEMBERS}
       issues={new Map()}
       warnings={new Map()}
-      onAdd={() =>
-        setBlocks((current) => [
-          ...current,
-          {
-            id: `block-${current.length + 1}`,
-            title: '',
-            text: '',
-            audience: 'everyone',
-          },
-        ])
-      }
       onChange={(id, patch) =>
         setBlocks((current) =>
           current.map((block) =>
@@ -81,7 +70,6 @@ const meta = {
     members: MEMBERS,
     issues: new Map(),
     warnings: new Map(),
-    onAdd: () => {},
     onChange: () => {},
     onRemove: () => {},
   },

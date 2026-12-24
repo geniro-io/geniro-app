@@ -285,7 +285,7 @@ export function App(): React.JSX.Element {
   const [projectRequest, setProjectRequest] = useState<ProjectsRequest | null>(
     () =>
       initialRoute?.view === 'projects' && initialRoute.projectId !== null
-        ? { projectId: initialRoute.projectId, tab: initialRoute.tab }
+        ? { projectId: initialRoute.projectId, section: initialRoute.section }
         : null,
   );
   const [shownProjectId, setShownProjectId] = useState<string | null>(() =>
@@ -1333,7 +1333,10 @@ export function App(): React.JSX.Element {
         setThreadRequest(route.runId);
       }
       if (route.view === 'projects') {
-        setProjectRequest({ projectId: route.projectId, tab: route.tab });
+        setProjectRequest({
+          projectId: route.projectId,
+          section: route.section,
+        });
       }
       if (route.view === 'scheduled') {
         setScheduleRequest({ scheduleId: route.scheduleId });
@@ -1696,8 +1699,8 @@ export function App(): React.JSX.Element {
                                     setSettingsSectionOpen(true);
                                     setView('settings');
                                   }}
-                                  onOpenProject={(projectId, tab) => {
-                                    setProjectRequest({ projectId, tab });
+                                  onOpenProject={(projectId) => {
+                                    setProjectRequest({ projectId });
                                     setView('projects');
                                   }}
                                   onOpenThread={openThreadFromPage}
@@ -1735,12 +1738,8 @@ export function App(): React.JSX.Element {
                                     onProjectRequestHandled={() =>
                                       setBoardProjectRequest(null)
                                     }
-                                    onOpenProjectPage={(projectId, tab) => {
-                                      setProjectRequest(
-                                        tab === undefined
-                                          ? { projectId }
-                                          : { projectId, tab },
-                                      );
+                                    onOpenProjectPage={(projectId) => {
+                                      setProjectRequest({ projectId });
                                       setView('projects');
                                     }}
                                   />
@@ -1782,7 +1781,6 @@ export function App(): React.JSX.Element {
                                     setTeamRequest(slug);
                                     setView('teams');
                                   }}
-                                  onOpenTeams={() => setView('teams')}
                                   onOpenKnowledge={(projectId) => {
                                     setKnowledgeRequest({
                                       place: projectPlace(projectId),

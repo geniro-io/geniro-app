@@ -91,7 +91,7 @@ describe('memberProblemsOf', () => {
     );
     expect(problems.map((entry) => [entry.message, entry.server])).toEqual([
       ['4 MCP servers need signing in for this member.', null],
-      ['4 MCP servers need signing in for fallback 2.', null],
+      ['4 MCP servers need signing in for backup 1.', null],
       ['The github server did not connect', 'github'],
     ]);
   });

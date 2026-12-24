@@ -7,6 +7,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 export interface TeamScopesReading {
   scopes: TeamOverlayScope[];
   failed: boolean;
+  /** The list has answered; false while it is read. */
+  loaded?: boolean;
   /** Reads the list again; absent where the reading is handed in. */
   retry?: () => void;
 }
@@ -19,11 +21,13 @@ export function useTeamScopes(
 ): TeamScopesReading {
   const [scopes, setScopes] = useState<TeamOverlayScope[]>([]);
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [asked, setAsked] = useState(0);
   const retry = useLatestCallback(() => setAsked((held) => held + 1), []);
   useEffect(() => {
     setScopes([]);
     setFailed(false);
+    setLoaded(false);
     if (api === null || slug === null) {
       return;
     }
@@ -33,6 +37,7 @@ export function useTeamScopes(
       .then(({ scopes: listed }) => {
         if (!stale) {
           setScopes(listed);
+          setLoaded(true);
         }
       })
       .catch(() => {
@@ -44,5 +49,5 @@ export function useTeamScopes(
       stale = true;
     };
   }, [api, slug, readKey, asked]);
-  return { scopes, failed, retry };
+  return { scopes, failed, loaded, retry };
 }

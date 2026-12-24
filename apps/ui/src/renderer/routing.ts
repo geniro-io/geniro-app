@@ -1,4 +1,4 @@
-import type { ProjectTab } from './projects/project-detail';
+import type { ProjectSection } from './projects/project-detail';
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
@@ -17,7 +17,7 @@ export type Route =
   | { view: 'teams'; slug: string | null }
   | { view: 'tasks'; projectId: string | null }
   | { view: 'scheduled'; scheduleId: string | null }
-  | { view: 'projects'; projectId: string | null; tab?: ProjectTab }
+  | { view: 'projects'; projectId: string | null; section?: ProjectSection }
   | { view: 'knowledge'; documentId: string | null }
   | { view: 'command-center' }
   | { view: 'settings'; section: SettingsSection | null }
@@ -51,7 +51,7 @@ export function parseRoute(hash: string): Route | null {
   // Strip a leading `#` and an optional `/`, so `#/chats/<id>` and the bare
   // `#chats/<id>` both resolve the same way.
   const path = hash.replace(/^#\/?/, '');
-  const [rawView, rawId, rawTab] = path.split('/');
+  const [rawView, rawId, rawSection] = path.split('/');
   if (rawId !== undefined && rawId.length > 0) {
     const id = decodeId(rawId);
     if (id === null) {
@@ -68,7 +68,7 @@ export function parseRoute(hash: string): Route | null {
       case 'scheduled':
         return { view: 'scheduled', scheduleId: id };
       case 'projects':
-        return projectRoute(id, rawTab);
+        return projectRoute(id, rawSection);
       case 'knowledge':
         return { view: 'knowledge', documentId: id };
       case 'settings': {
@@ -108,23 +108,33 @@ export function parseRoute(hash: string): Route | null {
   }
 }
 
-/** The tabs a project's page can open on, as its address names them. */
-const PROJECT_TABS = [
+/** The pages a project's page opens inside itself, as its address names them. */
+const PROJECT_SECTIONS = [
   'instructions',
-  'team',
-  'settings',
-] as const satisfies readonly ProjectTab[];
+  'tools',
+  'autopilot',
+  'run-configurations',
+] as const satisfies readonly ProjectSection[];
 
-/** The projects view on one project, and on one of its tabs when the address names it. */
+/** What an address could name before the page lost its tabs: the project itself now. */
+const FORMER_PROJECT_TABS: readonly string[] = ['team', 'settings'];
+
+/** The projects view on one project, and on one of its sections when the address names it. */
 function projectRoute(
   projectId: string,
-  rawTab: string | undefined,
+  rawSection: string | undefined,
 ): Route | null {
-  if (rawTab === undefined || rawTab === '') {
+  if (
+    rawSection === undefined ||
+    rawSection === '' ||
+    FORMER_PROJECT_TABS.includes(rawSection)
+  ) {
     return { view: 'projects', projectId };
   }
-  const tab = PROJECT_TABS.find((name) => name === rawTab);
-  return tab === undefined ? null : { view: 'projects', projectId, tab };
+  const section = PROJECT_SECTIONS.find((name) => name === rawSection);
+  return section === undefined
+    ? null
+    : { view: 'projects', projectId, section };
 }
 
 function sectionNamed(name: string): SettingsSection | null {
@@ -166,7 +176,9 @@ export function formatRoute(route: Route): string {
   if (id === null) {
     return `#/${route.view}`;
   }
-  const tab =
-    route.view === 'projects' && route.tab !== undefined ? `/${route.tab}` : '';
-  return `#/${route.view}/${encodeURIComponent(id)}${tab}`;
+  const section =
+    route.view === 'projects' && route.section !== undefined
+      ? `/${route.section}`
+      : '';
+  return `#/${route.view}/${encodeURIComponent(id)}${section}`;
 }

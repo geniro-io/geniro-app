@@ -10,7 +10,7 @@ import { cn } from '../components/ui/utils';
 const MORE_GROUPS: MenuGroup[] = [
   {
     items: [
-      { value: 'rename', label: 'Rename' },
+      { value: 'details', label: 'Project details…' },
       { value: 'copy-path', label: 'Copy folder path' },
       { value: 'delete', label: 'Delete project', tone: 'destructive' },
     ],
@@ -18,21 +18,21 @@ const MORE_GROUPS: MenuGroup[] = [
 ];
 
 /**
- * A project's ⋯ — Rename, Copy folder path, Delete project — on its page and
- * on its gallery card alike. A rename is the caller's own field; a delete asks
- * through the screen's one delete dialog.
+ * A project's ⋯ — Project details, Copy folder path, Delete project — on its
+ * page and on its gallery card alike. The details are the page's own dialog; a
+ * delete asks through the screen's one delete dialog.
  */
 export function ProjectMoreMenu({
   project,
   label,
-  onRename,
+  onDetails,
   onDelete,
   onError,
   className,
 }: {
   project: Pick<ProjectDto, 'folder'>;
   label: string;
-  onRename: () => void;
+  onDetails: () => void;
   onDelete: () => void;
   onError: (message: string) => void;
   className?: string;
@@ -41,8 +41,8 @@ export function ProjectMoreMenu({
   const trigger = useRef<HTMLButtonElement | null>(null);
   const onSelect = (value: string): void => {
     setOpen(false);
-    if (value === 'rename') {
-      onRename();
+    if (value === 'details') {
+      onDetails();
     } else if (value === 'copy-path') {
       void writeClipboard(project.folder).catch(() =>
         onError('Could not copy the folder path'),

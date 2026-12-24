@@ -32,15 +32,20 @@ export const MAX_CONCURRENT_CEILING = 5;
 export function RunsAtOnceSelect({
   value,
   onChange,
+  rowLabel,
 }: {
   value: number;
   onChange: (next: number) => void;
+  /** Given, the picker is a whole settings row with this label. */
+  rowLabel?: string;
 }): React.JSX.Element {
   const current = Math.min(MAX_CONCURRENT_CEILING, Math.max(1, value));
   return (
     <Select
       aria-label="Runs at once"
-      variant="ghost"
+      {...(rowLabel === undefined
+        ? { variant: 'ghost' as const }
+        : { variant: 'row' as const, rowLabel })}
       side="bottom"
       value={String(current)}
       groups={[

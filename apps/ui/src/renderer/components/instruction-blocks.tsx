@@ -1,4 +1,4 @@
-import { FileText, Plus, Trash2 } from 'lucide-react';
+import { FileText, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
@@ -8,8 +8,9 @@ import { ReadOnlyText } from './read-only-text';
 import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
-import { Input } from './ui/input';
+import { Textarea } from './ui/textarea';
 import { cn } from './ui/utils';
+import { VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS } from './ui/value-row';
 
 /** A refusal about one field of a block, shown under that field. */
 export interface InstructionBlockIssue {
@@ -26,6 +27,61 @@ export interface InstructionBlockMeasure {
 const FLAT_FIELD =
   'border-transparent bg-muted/40 shadow-none hover:border-field-border focus-visible:border-field-border';
 
+const TITLE_BOX =
+  'col-start-1 row-start-1 min-h-0 px-[10px] py-[6px] text-[13px] leading-[20px] font-medium whitespace-pre-wrap wrap-anywhere max-sm:text-[16px] max-sm:leading-[22px]';
+
+const oneLine = (text: string): string => text.replaceAll(/\r\n|\r|\n/g, ' ');
+
+/**
+ * A block's title, whole on as many lines as it takes: one line of text that
+ * wraps, so Enter adds nothing and a pasted line break is a space. The copy
+ * under the field gives it its height, where `field-sizing` is unknown too.
+ */
+function TitleField({
+  id,
+  value,
+  invalid,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  invalid: boolean;
+  onChange: (title: string) => void;
+}): React.JSX.Element {
+  const shown = oneLine(value);
+  return (
+    <div className="grid min-w-0 flex-1">
+      <span aria-hidden="true" className={cn(TITLE_BOX, 'invisible')}>
+        {`${shown}\u200b`}
+      </span>
+      <Textarea
+        id={id}
+        rows={1}
+        aria-label="Block title"
+        value={shown}
+        placeholder="Untitled block"
+        aria-invalid={invalid || undefined}
+        enterKeyHint="done"
+        className={cn(TITLE_BOX, 'overflow-hidden', FLAT_FIELD)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+          }
+        }}
+        onChange={({ target }) => {
+          const typed = oneLine(target.value);
+          if (typed !== target.value) {
+            const caret = target.selectionStart;
+            target.value = typed;
+            target.setSelectionRange(caret, caret);
+          }
+          onChange(typed);
+        }}
+      />
+    </div>
+  );
+}
+
 function firstLineOf(text: string): string {
   return (
     text
@@ -36,9 +92,9 @@ function firstLineOf(text: string): string {
 }
 
 /**
- * One block of instructions as a row of its list. Shut, it is the document
- * icon, its title over its first line, the `summary` (an audience tag or the
- * avatars that carry it), its size and a chevron; a press opens it. Open, it
+ * One block of instructions as a row of its list. Shut, it is its title (its
+ * first line while it has none), the `summary` (who reads it) and a chevron;
+ * what is wrong with it stands under the title. A press opens it. Open, it
  * is the title field, `headerExtra` (the audience pick), the text, the size
  * with `carriedBy` and Delete block in the destructive text. A block that
  * is still empty opens by itself.
@@ -75,7 +131,7 @@ export function InstructionBlockCard({
   sizeTitle?: string;
   /** What carries the block, after its size when open: "carried by 4 members". */
   carriedBy?: React.ReactNode;
-  /** Shut, at the row's right: the audience tag or the avatars. */
+  /** Shut, at the row's right: who reads it, in a word or as faces. */
   summary?: React.ReactNode;
   headerExtra?: React.ReactNode;
   children?: React.ReactNode;
@@ -116,45 +172,28 @@ export function InstructionBlockCard({
         <button
           type="button"
           aria-expanded={false}
-          className="flex min-h-row w-full min-w-0 items-center gap-[12px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline max-sm:grid max-sm:grid-cols-[16px_minmax(0,1fr)_auto_auto] max-sm:gap-y-[6px]"
+          className={cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS)}
           onClick={() => setOpen(true)}>
-          <FileText
-            aria-hidden="true"
-            className="size-[16px] shrink-0 text-muted-foreground max-sm:row-start-1"
-          />
-          <span className="flex min-w-0 flex-1 flex-col gap-[2px] max-sm:col-start-2 max-sm:row-start-1">
-            <span className="truncate text-[13px] leading-[18px] font-medium">
-              {name}
+          <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+            <span className="truncate">
+              {title.trim() || firstLineOf(text) || name}
             </span>
-            {problem !== null || firstLineOf(text) !== '' ? (
+            {problem === null ? null : (
               <span
-                data-slot="block-first-line"
-                className={cn(
-                  'truncate text-[12.5px] leading-[17px]',
-                  problem === null
-                    ? 'text-muted-foreground'
-                    : 'text-destructive',
-                )}>
-                {problem ?? firstLineOf(text)}
+                data-slot="block-problem"
+                className="truncate text-destructive max-sm:text-[13px]">
+                {problem}
               </span>
-            ) : null}
+            )}
           </span>
           {summary === undefined || summary === null ? null : (
-            <span className="flex shrink-0 items-center max-sm:col-start-2 max-sm:row-start-2 max-sm:min-w-0 max-sm:justify-self-start [&>*]:max-w-full">
+            <span className="flex max-w-[50%] shrink-0 items-center text-muted-foreground">
               {summary}
-            </span>
-          )}
-          {sizeText === null ? null : (
-            <span
-              data-slot="block-tokens"
-              title={sizeTitle}
-              className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums max-sm:col-start-3 max-sm:row-start-1">
-              {sizeText}
             </span>
           )}
           <FoldChevron
             open={false}
-            className="size-[14px] text-hint max-sm:col-start-4 max-sm:row-start-1"
+            className="size-[14px] shrink-0 text-hint"
           />
         </button>
       </li>
@@ -177,18 +216,15 @@ export function InstructionBlockCard({
       className="flex flex-col gap-[10px] px-[12px] py-[10px]">
       <div className="flex items-center gap-[8px]">
         {fixedTitle ? (
-          <span className="min-w-0 flex-1 truncate px-[10px] text-[13px] leading-[32px] font-medium">
+          <span className="min-w-0 flex-1 px-[10px] py-[6px] text-[13px] leading-[20px] font-medium wrap-anywhere">
             {name}
           </span>
         ) : (
-          <Input
+          <TitleField
             id={`block-${id}-title`}
-            aria-label="Block title"
             value={title}
-            placeholder="Untitled block"
-            aria-invalid={at('title').length > 0 || undefined}
-            className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
-            onChange={(event) => onTitleChange(event.target.value)}
+            invalid={at('title').length > 0}
+            onChange={onTitleChange}
           />
         )}
         <Button
@@ -308,18 +344,14 @@ export function ReadOnlyInstructionBlockCard({
   );
 }
 
-/** The blocks as one list of rows, a line when there are none, and the add button when blocks can be added here. */
+/** The blocks as one list of rows, and a line when there are none. */
 export function InstructionBlockList({
   empty,
   emptyLabel,
-  onAdd,
-  addLabel = 'Add instruction block',
   children,
 }: {
   empty: boolean;
   emptyLabel: string;
-  onAdd?: () => void;
-  addLabel?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -327,18 +359,9 @@ export function InstructionBlockList({
       {empty ? (
         <p className="m-0 text-[12.5px] text-muted-foreground">{emptyLabel}</p>
       ) : (
-        <SettingsList className="overflow-hidden">{children}</SettingsList>
-      )}
-      {onAdd === undefined ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="self-start gap-[6px] rounded-control text-muted-foreground"
-          onClick={onAdd}>
-          <Plus aria-hidden="true" />
-          {addLabel}
-        </Button>
+        <SettingsList className="overflow-hidden shadow-panel-sm">
+          {children}
+        </SettingsList>
       )}
     </div>
   );

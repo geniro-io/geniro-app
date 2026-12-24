@@ -46,7 +46,7 @@ export function SettingsGroup({
           {title}
         </h2>
         {help === undefined || help === null ? null : (
-          <HelpHint subject={title} slot="settings-group-help">
+          <HelpHint subject={title} slot="settings-group-help" reach="words">
             {help}
           </HelpHint>
         )}

@@ -662,7 +662,9 @@ function RowGroup({
         {title}
         <span className="tabular-nums text-hint">{count}</span>
         {help === undefined ? null : (
-          <HelpHint subject={title}>{help}</HelpHint>
+          <HelpHint subject={title} reach="words">
+            {help}
+          </HelpHint>
         )}
       </span>
       <ul className="m-0 flex list-none flex-col p-0">{children}</ul>
@@ -1027,7 +1029,7 @@ function ListingFootnote({
       data-slot="mcp-context-weight"
       className="m-0 flex items-center gap-[4px] px-[6px] pt-[6px] text-[11.5px] text-hint">
       {tools === null ? 'About this list' : toolsWord(tools) + ' in context'}
-      <HelpHint subject="this list">
+      <HelpHint subject="this list" reach="words">
         {tools === null ? null : (
           <HelpHintPart title="Tools in context">
             Every tool of a server that is on goes into each turn and takes up

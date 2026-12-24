@@ -480,6 +480,8 @@ export function usePhoneBackEntry(
   const poppingRef = useRef(false);
   /** A stacked page's entry this page reopened under, while it stays on top. */
   const aboveRef = useRef<string | null>(null);
+  /** An open page above took the Back under way: it ends on this page's entry and closes nothing more. */
+  const takenAboveRef = useRef(false);
   const onBackRef = useRef(onBack);
   useEffect(() => {
     onBackRef.current = onBack;
@@ -601,6 +603,7 @@ export function usePhoneBackEntry(
       }
       letGo();
       aboveRef.current = null;
+      takenAboveRef.current = false;
       return;
     }
     queueMicrotask(() => {
@@ -688,11 +691,13 @@ export function usePhoneBackEntry(
           (typeof marked === 'string' && isStacked(stackedRef.current, marked)
             ? marked
             : null);
+        const takenAbove = takenAboveRef.current;
         aboveRef.current = null;
+        takenAboveRef.current = false;
         // A stacked page popped, and this page's own entry is current again.
         // When no open page held the entry popped, the back was meant for
         // this page: pop its own entry too.
-        if (above !== null && !held.has(above)) {
+        if (!takenAbove && above !== null && !held.has(above)) {
           pushedRef.current = false;
           poppingRef.current = true;
           goBack(1);
@@ -704,13 +709,20 @@ export function usePhoneBackEntry(
         stackOf(entryState()).includes(tokenRef.current)
       ) {
         const page = entryState()?.[PAGE];
-        if (
-          aboveRef.current !== null &&
-          typeof page === 'string' &&
-          !held.has(page)
-        ) {
-          goBack(1);
+        const above = aboveRef.current;
+        if (above === null || typeof page !== 'string') {
+          return;
         }
+        if (held.has(page)) {
+          if (!stackOf(entryState()).includes(above)) {
+            aboveRef.current = page;
+          }
+          return;
+        }
+        if (held.has(above)) {
+          takenAboveRef.current = true;
+        }
+        goBack(1);
         return;
       }
       letGo();

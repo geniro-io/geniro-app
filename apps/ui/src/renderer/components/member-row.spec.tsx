@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { MemberDisclosureRow, MemberRow } from './member-row';
+import { MemberDisclosureRow } from './member-row';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -22,68 +22,6 @@ function mount(element: ReactElement): HTMLDivElement {
   });
   return container;
 }
-
-describe('MemberRow', () => {
-  it("lets a mark's 40px phone press stand above and below the name line, still cutting the marks sideways", () => {
-    const host = mount(
-      <MemberRow
-        label="Open Mira"
-        onOpen={() => {}}
-        avatar={null}
-        name="Mira"
-        marks={<span data-slot="mark">Sign in</span>}
-      />,
-    );
-    const marks = host.querySelector('[data-slot="mark"]')!.parentElement!;
-    expect([...marks.classList]).toEqual(
-      expect.arrayContaining([
-        'max-sm:overflow-x-clip',
-        'max-sm:overflow-y-visible',
-      ]),
-    );
-  });
-
-  it('opens the member from its press', () => {
-    const onOpen = vi.fn();
-    const host = mount(
-      <MemberRow label="Open Tess" onOpen={onOpen} avatar={null} name="Tess" />,
-    );
-    act(() =>
-      host
-        .querySelector<HTMLButtonElement>('button[aria-label="Open Tess"]')!
-        .click(),
-    );
-    expect(onOpen).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws the role, the meta and the size, and leaves out an empty role', () => {
-    const host = mount(
-      <MemberRow
-        label="Open Mira"
-        onOpen={() => {}}
-        avatar={null}
-        name="Mira"
-        role="Manager"
-        meta="claude · fable"
-        size="~3.3k"
-      />,
-    );
-    expect(host.textContent).toBe('MiraManagerclaude · fable~3.3k');
-
-    act(() => root!.unmount());
-    container!.remove();
-    const bare = mount(
-      <MemberRow
-        label="Open Rae"
-        onOpen={() => {}}
-        avatar={null}
-        name="Rae"
-        role=""
-      />,
-    );
-    expect(bare.textContent).toBe('Rae');
-  });
-});
 
 describe('MemberDisclosureRow', () => {
   it('draws no press when there is nothing to open', () => {

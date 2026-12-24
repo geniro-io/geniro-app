@@ -4,13 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CommitAttributionMode } from '../../shared/commit-identity';
-import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
   type CommitMarkingChoice,
-  CommitMarkingGroup,
   type CommitMarkingInheritsFrom,
+  CommitMarkingRow,
   ownCommitMarking,
-} from './commit-marking-group';
+} from './commit-marking-row';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -21,15 +20,15 @@ let root: Root;
 
 function render(
   value: CommitMarkingChoice,
-  appMode: CommitAttributionMode | null,
+  inherited: CommitAttributionMode | null,
   onChange: (next: CommitMarkingChoice) => void,
   inheritsFrom: CommitMarkingInheritsFrom = 'app',
 ): void {
   act(() => {
     root.render(
-      <CommitMarkingGroup
+      <CommitMarkingRow
         value={value}
-        appMode={appMode}
+        inherited={inherited}
         inheritsFrom={inheritsFrom}
         onChange={onChange}
       />,
@@ -37,16 +36,14 @@ function render(
   });
 }
 
-function option(label: string): HTMLButtonElement {
+function pick(label: string): void {
+  act(() =>
+    container.querySelector<HTMLElement>('[data-menu-trigger]')!.click(),
+  );
   const found = [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="segmented-control"] button',
-    ),
-  ].find((button) => button.textContent === label);
-  if (found === undefined) {
-    throw new Error(`no option ${label}`);
-  }
-  return found;
+    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((row) => row.textContent?.startsWith(label));
+  act(() => found!.click());
 }
 
 beforeEach(() => {
@@ -70,38 +67,20 @@ describe('ownCommitMarking', () => {
   });
 });
 
-describe('CommitMarkingGroup', () => {
-  it('offers Inherit, Off, Co-author and Author, with Inherit pressed when the scope has no choice', () => {
-    render('inherit', 'coauthor', () => undefined);
-
-    expect(
-      [
-        ...container.querySelectorAll('[data-slot="segmented-control"] button'),
-      ].map((button) => button.textContent),
-    ).toEqual(['Inherit', 'Off', 'Co-author', 'Author']);
-    expect(option('Inherit').getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('names what Inherit resolves to on a team, and on a project', () => {
-    render('inherit', 'author', () => undefined, 'app');
-    expect(container.textContent).toContain(
-      'Inherit — Author, from the app setting.',
-    );
-
-    render('inherit', 'off', () => undefined, 'team');
-    expect(container.textContent).toContain(
-      'Inherit — each team’s choice, else Off from the app setting.',
-    );
+describe('CommitMarkingRow', () => {
+  it('names on the row what an inheriting scope resolves to', () => {
+    render('inherit', 'author', () => undefined);
+    expect(container.textContent).toBe('Commit markingAuthor');
   });
 
   it('hands the picked choice to its caller once, and nothing for the one already pressed', () => {
     const onChange = vi.fn();
     render('inherit', 'coauthor', onChange);
 
-    act(() => option('Inherit').click());
+    pick('Inherit');
     expect(onChange).not.toHaveBeenCalled();
 
-    act(() => option('Off').click());
+    pick('Off');
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('off');
   });
@@ -110,18 +89,9 @@ describe('CommitMarkingGroup', () => {
     const onChange = vi.fn();
     render('off', 'coauthor', onChange);
 
-    act(() => option('Inherit').click());
+    pick('Inherit');
 
     expect(onChange).toHaveBeenCalledWith('inherit');
     expect(ownCommitMarking('off')).not.toBeNull();
-  });
-
-  it('draws the choices full width on a phone', () => {
-    stubPhoneViewport();
-    render('inherit', 'coauthor', () => undefined);
-
-    expect(
-      container.querySelector('[data-slot="segmented-control"]')?.className,
-    ).toContain('w-full');
   });
 });

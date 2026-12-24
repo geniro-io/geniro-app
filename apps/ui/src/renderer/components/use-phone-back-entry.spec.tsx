@@ -523,6 +523,105 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
   });
 });
 
+describe('usePhoneBackEntry — a page reloaded with a sheet and its confirmation open', () => {
+  const onPage = vi.fn();
+  const onSheet = vi.fn();
+  const onConfirm = vi.fn();
+  function Page({
+    sheet,
+    confirm,
+  }: {
+    sheet: boolean;
+    confirm: boolean;
+  }): null {
+    usePhoneBackEntry('projects', true, onPage);
+    usePhoneBackEntry('bottom-sheet', sheet, onSheet, { passWhenClosed: true });
+    usePhoneBackEntry('full-screen-dialog', confirm, onConfirm, {
+      passWhenClosed: true,
+    });
+    return null;
+  }
+  const drawPage = async (sheet: boolean, confirm: boolean): Promise<void> => {
+    await act(async () => {
+      root.render(<Page sheet={sheet} confirm={confirm} />);
+    });
+  };
+  const backAndSettle = async (): Promise<void> => {
+    await systemBack();
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+  };
+  const closed = (): number[] =>
+    [onConfirm, onSheet, onPage].map((spy) => spy.mock.calls.length);
+
+  beforeEach(async () => {
+    for (const spy of [onPage, onSheet, onConfirm]) {
+      spy.mockReset();
+    }
+    const run = Math.random();
+    const [page, sheet, confirm] = [
+      `projects:${run}`,
+      `bottom-sheet:${run}`,
+      `full-screen-dialog:${run}`,
+    ];
+    history.replaceState({ geniroPhoneUnder: page }, '');
+    history.pushState(
+      {
+        geniroPhonePage: page,
+        geniroPhoneUnder: sheet,
+        geniroPhoneStack: [page],
+      },
+      '',
+    );
+    history.pushState(
+      {
+        geniroPhonePage: sheet,
+        geniroPhoneUnder: confirm,
+        geniroPhoneStack: [page, sheet],
+      },
+      '',
+    );
+    history.pushState(
+      {
+        geniroPhonePage: confirm,
+        geniroPhoneStack: [page, sheet, confirm],
+      },
+      '',
+    );
+    await drawPage(false, false);
+  });
+
+  it('closes one layer per Back once both are open again, never the page with the sheet', async () => {
+    await drawPage(true, false);
+    await drawPage(true, true);
+
+    await backAndSettle();
+    expect(closed()).toEqual([1, 0, 0]);
+    await drawPage(true, false);
+
+    await backAndSettle();
+    expect(closed()).toEqual([1, 1, 0]);
+    await drawPage(false, false);
+
+    await backAndSettle();
+    expect(closed()).toEqual([1, 1, 1]);
+  });
+
+  it('closes a dialog opened from the page itself alone, past the entry the sheet left', async () => {
+    await drawPage(false, true);
+
+    await backAndSettle();
+    expect(closed()).toEqual([1, 0, 0]);
+    await drawPage(false, false);
+
+    await backAndSettle();
+    expect(closed()).toEqual([1, 0, 1]);
+  });
+});
+
 describe('usePhoneBackEntry — a page left and Backed into again', () => {
   function Thread({
     page,

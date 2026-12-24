@@ -31,7 +31,7 @@ const TONE_CLASS: Record<AvatarTone, string> = {
   'avatar-8': 'bg-avatar-8',
 };
 
-export const AVATAR_SIZES = [20, 24, 28, 40, 48, 64, 96] as const;
+export const AVATAR_SIZES = [20, 24, 28, 32, 40, 44, 48, 64, 96] as const;
 export type AvatarSize = (typeof AVATAR_SIZES)[number];
 
 const avatarVariants = cva(
@@ -42,7 +42,9 @@ const avatarVariants = cva(
         20: 'size-[20px] text-[10px]',
         24: 'size-[24px] text-[10px]',
         28: 'size-[28px] text-[11px]',
+        32: 'size-[32px] text-[12px]',
         40: 'size-[40px] text-sm',
+        44: 'size-[44px] text-base',
         48: 'size-[48px] text-base',
         64: 'size-[64px] text-xl',
         96: 'size-[96px] text-3xl',
@@ -70,7 +72,9 @@ const emojiVariants = cva('normal-case', {
       20: 'text-[11px]',
       24: 'text-sm',
       28: 'text-base',
+      32: 'text-lg',
       40: 'text-xl',
+      44: 'text-2xl',
       48: 'text-2xl',
       64: 'text-3xl',
       96: 'text-5xl',
@@ -226,7 +230,9 @@ const stackVariants = cva('flex items-center', {
       20: '-space-x-1.5',
       24: '-space-x-1.5',
       28: '-space-x-1.5',
+      32: '-space-x-2',
       40: '-space-x-2.5',
+      44: '-space-x-3',
       48: '-space-x-3',
       64: '-space-x-4',
       96: '-space-x-5',
@@ -242,7 +248,9 @@ const overflowVariants = cva(
         20: 'size-[20px] text-[9px]',
         24: 'size-[24px] text-[10px]',
         28: 'size-[28px] text-[10px]',
+        32: 'size-[32px] text-[11px]',
         40: 'size-[40px] text-[12px]/[16px]',
+        44: 'size-[44px] text-[12px]/[16px]',
         48: 'size-[48px] text-sm',
         64: 'size-[64px] text-base',
         96: 'size-[96px] text-xl',

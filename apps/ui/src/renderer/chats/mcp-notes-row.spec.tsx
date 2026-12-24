@@ -152,7 +152,7 @@ describe('McpNotesRow', () => {
       'Global: playwright (no answer in 30 s). Open global MCP servers',
     );
     expect(project?.querySelector('a')?.getAttribute('href')).toBe(
-      '#/projects/p-1/settings',
+      '#/projects/p-1/tools',
     );
     expect(global?.querySelector('a')?.getAttribute('href')).toBe(
       '#/settings/mcp',
@@ -177,9 +177,7 @@ describe('McpNotesRow', () => {
 
     const links = [...row.querySelectorAll('a')];
     expect(links).toHaveLength(2);
-    expect(links[0]?.getAttribute('href')).toBe(
-      '#/projects/a%2Fb%20c/settings',
-    );
+    expect(links[0]?.getAttribute('href')).toBe('#/projects/a%2Fb%20c/tools');
     for (const link of links) {
       expect(link.className).not.toMatch(
         /\bblock\b|whitespace-nowrap|truncate/,

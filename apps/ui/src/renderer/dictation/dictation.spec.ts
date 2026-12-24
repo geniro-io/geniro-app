@@ -763,37 +763,56 @@ describe('while the recording goes on', () => {
     expect(field.draft.text).toBe('draft one two.');
   });
 
-  /** jsdom has no `:focus-visible`, which tells a focus of the keyboard from one of the mouse. */
-  const controlBeside = (byKeyboard: boolean): HTMLButtonElement => {
+  /** jsdom has neither state: `:focus-visible` tells a focus of the keyboard from one of the mouse, `:active` a key held down. */
+  const controlBeside = (
+    ...states: (':focus-visible' | ':active')[]
+  ): HTMLButtonElement => {
     const control = document.createElement('button');
-    vi.spyOn(control, 'matches').mockImplementation(
-      (selector) => selector === ':focus-visible' && byKeyboard,
+    vi.spyOn(control, 'matches').mockImplementation((selector) =>
+      states.some((state) => state === selector),
     );
     field.root()!.append(control);
     return control;
   };
 
-  it('leaves the focus on a control the user tabbed to, and the words catch up when it is back', async () => {
+  it('goes on writing beside a control the user tabbed to, with undo, and leaves the focus on it', async () => {
     await start();
-    const cancel = controlBeside(true);
+    const cancel = controlBeside(':focus-visible');
     cancel.focus();
+    const moved = vi.fn();
+    document.addEventListener('focusin', moved);
     await says(heard('one', ''));
-    expect(document.activeElement).toBe(cancel);
-    field.area.focus();
     await says(heard('two', ''));
+    document.removeEventListener('focusin', moved);
     expect(field.area.value).toBe('one two');
+    expect(document.execCommand).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(cancel);
+    expect(moved).not.toHaveBeenCalled();
 
-    cancel.focus();
-    await says(heard('three', ''));
     dictation.finish();
     await settle();
-    expect(field.area.value).toBe(`one two three ${SPOKEN}`);
+    expect(field.area.value).toBe(`one two ${SPOKEN}`);
     expect(document.activeElement).toBe(field.area);
+  });
+
+  it('never moves the focus from a control held down, which would lose the press', async () => {
+    await start();
+    const held = controlBeside(':focus-visible', ':active');
+    held.focus();
+    await says(heard('one', ''));
+    expect(field.area.value).toBe('');
+    expect(document.activeElement).toBe(held);
+
+    vi.mocked(held.matches).mockImplementation(
+      (selector) => selector === ':focus-visible',
+    );
+    await says(heard('two', ''));
+    expect(field.area.value).toBe('one two');
   });
 
   it('a control pressed with the mouse gives the focus back with the next words', async () => {
     await start();
-    controlBeside(false).focus();
+    controlBeside().focus();
     await says(heard('one', ''));
     expect(document.activeElement).toBe(field.area);
     expect(field.area.value).toBe('one');

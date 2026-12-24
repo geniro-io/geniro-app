@@ -144,15 +144,31 @@ const SILENT: DictationMeter = {
   seconds: 0,
 };
 
-/** The user has tabbed to a control beside the field: a write would pull the focus from under the key. */
-function isTabbedBeside(target: DictationField | null): boolean {
+/** The control beside the field that the user has tabbed to. */
+function tabbedBeside(target: DictationField | null): HTMLElement | null {
   const focused = document.activeElement;
-  return (
-    focused !== null &&
+  return focused instanceof HTMLElement &&
     focused !== target?.field() &&
     target?.root()?.contains(focused) === true &&
     focused.matches(':focus-visible')
-  );
+    ? focused
+    : null;
+}
+
+const FOCUS_EVENTS = ['focus', 'blur', 'focusin', 'focusout'];
+
+/** Only the focused field can be written into with undo: it gets the focus for the write alone, and nobody hears of it. */
+function lendFocus(control: HTMLElement, write: () => void): void {
+  const quiet = (event: Event): void => event.stopImmediatePropagation();
+  FOCUS_EVENTS.forEach((type) => window.addEventListener(type, quiet, true));
+  try {
+    write();
+  } finally {
+    control.focus({ preventScroll: true });
+    FOCUS_EVENTS.forEach((type) =>
+      window.removeEventListener(type, quiet, true),
+    );
+  }
 }
 
 /** The field to write into, focused unless the user is somewhere else on the screen. */
@@ -514,13 +530,22 @@ export class Dictation {
   }
 
   private writePartial(run: Run): void {
+    const control = tabbedBeside(this.shownAt(run.place));
+    if (control === null) {
+      this.writeHeard(run);
+    } else if (!control.matches(':active')) {
+      // Held down, the control would lose its press with the focus; the next words bring these along.
+      lendFocus(control, () => this.writeHeard(run));
+    }
+  }
+
+  private writeHeard(run: Run): void {
     const { words } = run.heard;
     const { written } = run;
-    const target = this.shownAt(run.place);
-    if (written === null || this.composing || isTabbedBeside(target)) {
+    if (written === null || this.composing) {
       return;
     }
-    const field = writable(target);
+    const field = writable(this.shownAt(run.place));
     if (field === null) {
       return;
     }

@@ -5448,7 +5448,6 @@ export class TeamExecutorService
     const turnKindOf = await turnKindReader(
       usageRows,
       new Map(rows.map((row) => [row.memberId, row.agentKind])),
-      pollsSpend,
       () => this.nodeStateDao.recordedTurnKinds(runId, em),
     );
     // Each conversation's newest turn ending and the lifetime last stated for

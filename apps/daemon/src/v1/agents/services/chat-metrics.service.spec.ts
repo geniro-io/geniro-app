@@ -2027,6 +2027,38 @@ describe('ChatMetricsService.readTotals', () => {
     },
   );
 
+  it.each([
+    { name: 'a row that names its CLI', named: true, recordedKinds: undefined },
+    {
+      name: 'a row from before it named it, by the usage ledger',
+      named: false,
+      recordedKinds: { 1: AgentKind.CursorAgent },
+    },
+  ])(
+    'counts a cursor turn once, in its bill, after its member moved to claude: $name',
+    async ({ named, recordedKinds }) => {
+      const { service } = build({
+        team: {
+          rows: [
+            { memberId: 'lead', payload: turn({ costUsd: 7, inputTokens: 1 }) },
+            {
+              memberId: 'lead',
+              payload: JSON.stringify({
+                ...JSON.parse(turn({ costUsd: 0.42, inputTokens: 1 })),
+                ...(named ? { turnAgentKind: AgentKind.CursorAgent } : {}),
+              }),
+            },
+          ],
+          states: [{ memberId: 'lead', agentKind: AgentKind.Claude }],
+          runPolledCents: 50,
+          recordedKinds,
+        },
+      });
+
+      expect((await service.readTotals('run-1')).costUsd).toBeCloseTo(7.5, 10);
+    },
+  );
+
   it('404s on a run that does not exist, rather than answering an empty sum', async () => {
     // An empty total is what a real, unused thread looks like — so a missing
     // run answering `turns: 0` would render as a genuine reading of nothing.

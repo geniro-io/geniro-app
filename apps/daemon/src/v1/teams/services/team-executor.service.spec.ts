@@ -771,6 +771,10 @@ interface FakeNodeRow {
 }
 
 class FakeNodeStateDao {
+  recordedTurnKinds(): Promise<Map<number, string>> {
+    return Promise.resolve(new Map<number, string>());
+  }
+
   readonly rows = new Map<string, FakeNodeRow>();
   async runIdsWithRunningMembers(): Promise<string[]> {
     return [

@@ -56,6 +56,7 @@ function build(
     nodeStates?: NodeStateStub[];
     toolUsage?: ToolUsageGroup[];
     teamSnapshot?: string | null;
+    recordedKinds?: Record<number, string>;
   } = {},
 ) {
   const {
@@ -68,6 +69,7 @@ function build(
     nodeStates = [],
     toolUsage = [],
     teamSnapshot = null,
+    recordedKinds = {},
   } = options;
   payloadReads = [];
   return new ChatWaterfallService(
@@ -132,6 +134,15 @@ function build(
             promptCacheWarmupCostUsd: 0,
             ...state,
           })),
+        ),
+      recordedTurnKinds: () =>
+        Promise.resolve(
+          new Map(
+            Object.entries(recordedKinds).map(([seq, kind]) => [
+              Number(seq),
+              kind,
+            ]),
+          ),
         ),
     } as unknown as NodeStateDao,
     {
@@ -1704,6 +1715,31 @@ describe('ChatWaterfallService', () => {
       ['to-claude', 7],
     ]);
     expect(result.totals.costUsd).toBe(11);
+  });
+
+  it('counts a turn from before rows named their CLI once, in the bill its member brought from cursor', async () => {
+    const spent = (seq: number, costUsd: number) =>
+      row(
+        seq,
+        'turn_complete',
+        { usage: { durationMs: 1_000, costUsd } },
+        seq + 1,
+        'lead',
+      );
+    const result = await build([spent(0, 7), spent(1, 0.42)], {
+      teamId: 'wf',
+      recordedKinds: { 0: 'claude', 1: 'cursor-agent' },
+      nodeStates: [
+        {
+          memberId: 'lead',
+          agentKind: 'claude',
+          polledCostCents: 50,
+          polledCostEvents: 1,
+        },
+      ],
+    }).read('run-a');
+
+    expect(result.totals.costUsd).toBeCloseTo(7.5, 10);
   });
 
   it('calls a host-raised card a question, though the CLI set no flag', async () => {

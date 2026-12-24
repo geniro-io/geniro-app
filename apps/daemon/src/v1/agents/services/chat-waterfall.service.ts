@@ -320,7 +320,7 @@ export class ChatWaterfallService {
       nodeStates.map((state) => [state.memberId, state]),
     );
     const usageRows = payloadRows.filter((row) => carriesUsage(row.kind));
-    const kindOf = await turnKindReader(usageRows, agentKinds, pollsSpend, () =>
+    const kindOf = await turnKindReader(usageRows, agentKinds, () =>
       this.nodeStateDao.recordedTurnKinds(runId, em),
     );
     const selfPriced = (row: PayloadRow, body: unknown): boolean =>

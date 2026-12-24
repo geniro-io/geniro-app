@@ -723,7 +723,7 @@ export class ChatMetricsService implements OnModuleInit {
   ): Promise<string[]> {
     const pollsSpend = (kind: string | null): boolean =>
       this.polledSpend.pollsSpend(kind);
-    const kindOf = await turnKindReader(rows, kindNow, pollsSpend, () =>
+    const kindOf = await turnKindReader(rows, kindNow, () =>
       this.nodeStateDao.recordedTurnKinds(runId, this.em.fork()),
     );
     return rows

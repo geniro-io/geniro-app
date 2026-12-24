@@ -745,8 +745,9 @@ export class PolledSpendService implements OnModuleInit {
       rows.map((row) => row.id),
       em,
     );
+    const slice = eventLoopSlicer();
     for (const row of rows) {
-      await yieldToEventLoop();
+      await slice();
       const byNode = new Map<string, NodeTarget>();
       const runProfiles = profiles.get(row.id) ?? NO_PROFILES;
       for (const state of await this.nodeStates.listByRun(row.id, em)) {

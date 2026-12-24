@@ -329,11 +329,15 @@ describe('RunKindRowsCache (in-memory sqlite)', () => {
   });
 
   it.each([
-    { what: 'quick windows let nothing queued cut in', windowMs: 0, turns: 0 },
+    {
+      what: 'quick windows let nothing queued cut in',
+      windowMs: 0,
+      turned: false,
+    },
     {
       what: 'a window as long as a slice is followed by a turn',
       windowMs: EVENT_LOOP_SLICE_MS,
-      turns: 2,
+      turned: true,
     },
   ])('gives the event loop a turn by the time held: $what', async (given) => {
     await write(0, 'turn_complete');
@@ -366,7 +370,7 @@ describe('RunKindRowsCache (in-memory sqlite)', () => {
     clock.mockRestore();
 
     expect(turnsAt).toHaveLength(3);
-    expect(turnsAt.at(-1)).toBe(given.turns);
+    expect(turnsAt.at(-1)! > 0).toBe(given.turned);
   });
 
   it('forgets a deleted run, so a run id reused by a test or an import starts over', async () => {

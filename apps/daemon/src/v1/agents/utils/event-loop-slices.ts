@@ -1,10 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 
-/**
- * How many turns one yield gives. A request needs several — its connection, its
- * bytes, its handler, its answer — so a chain that gave one between its slices
- * kept a request waiting through a slice for each. Idle turns cost microseconds.
- */
+/** A request needs several turns to be answered: its connection, its bytes, its handler, its answer. */
 const TURNS_PER_YIELD = 4;
 
 /** Lets the requests waiting on the event loop be answered before the caller goes on. */

@@ -67,11 +67,7 @@ export class ChatExportService {
     private readonly kindRows: RunKindRowsCache,
   ) {}
 
-  /**
-   * The document as its JSON text (`ChatExportWireSchema`), written page by page:
-   * a long thread's is hundreds of megabytes, which built whole held the event
-   * loop for seconds. A read that fails part-way breaks the stream off.
-   */
+  /** The document as its JSON text (`ChatExportWireSchema`), page by page: a long thread's is hundreds of megabytes. */
   async export(runId: string): Promise<Readable> {
     const head = JSON.stringify(ExportHeadSchema.parse(await this.head(runId)));
     return Readable.from(this.document(runId, head));

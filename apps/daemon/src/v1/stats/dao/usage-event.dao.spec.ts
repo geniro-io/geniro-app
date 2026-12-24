@@ -651,23 +651,37 @@ describe('UsageEventDao (in-memory sqlite)', () => {
       expect(await dao.inRange(from, minute(1_980))).toHaveLength(1_980);
     });
 
-    it('counts once a polled row dated again while the period is read', async () => {
-      await busyPeriod();
-      const poll = orm.em.fork();
-      vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(60);
-      setImmediate(() => {
-        void poll.nativeUpdate(
-          UsageEvent,
-          { runId: 'run-a', seq: 0 },
-          { occurredAt: minute(9_000) },
+    it.each([
+      ['on a day already read', 0],
+      ['on a day not read yet', 4_000],
+    ])(
+      'counts once a polled row %s, dated again while the period is read',
+      async (_, day) => {
+        await busyPeriod();
+        const poll = orm.em.fork();
+        await new UsageEventDao(poll).recordOnce(
+          input({ seq: POLLED_SPEND_SEQ, occurredAt: minute(day), costUsd: 9 }),
         );
-      });
+        let clock = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+        let redated: Promise<number> | null = null;
+        setImmediate(() => {
+          redated = poll.nativeUpdate(
+            UsageEvent,
+            { seq: POLLED_SPEND_SEQ },
+            { occurredAt: day === 0 ? minute(4_050) : to },
+          );
+        });
 
-      const events = await dao.inRange(from, to);
-      vi.restoreAllMocks();
+        const events = await dao.inRange(from, to);
+        vi.restoreAllMocks();
 
-      expect(events.filter((event) => event.seq === 0)).toHaveLength(1);
-      expect(events).toHaveLength(4_100);
-    });
+        expect(await redated).toBe(1);
+        expect(
+          events.filter((event) => event.seq === POLLED_SPEND_SEQ),
+        ).toHaveLength(1);
+        expect(events).toHaveLength(4_101);
+      },
+    );
   });
 });

@@ -1,6 +1,6 @@
-import type { FilterValue } from '@mikro-orm/core';
 import {
   EntityManager,
+  type FilterQuery,
   UniqueConstraintViolationException,
 } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
@@ -374,13 +374,13 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
 
   /**
    * Every turn recorded in a period, oldest first — the one query the whole
-   * stats page is built on. Bounded by the range rather than paged: a row is a
-   * handful of integers, and the aggregation needs all of them to bucket.
+   * stats page is built on. Every row of the range comes back, since the
+   * aggregation needs all of them to bucket, but they are read a page at a time.
    *
    * The range is half-open (`from` inclusive, `to` exclusive) so consecutive
    * periods tile without a turn landing in both.
    *
-   * Runs' POLLED-spend rows come back too, dated by their run's last activity —
+   * Runs' POLLED-spend rows come back too, after the turns, dated by their run's last activity —
    * a caller that counts turns tells them apart with `isSpendWithoutTurn`.
    */
   /** Every row of these purposes since `from`, polled spend included — the lessons spend readout. */
@@ -400,36 +400,35 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     to: Date,
     txEm?: EntityManager,
   ): Promise<UsageEvent[]> {
-    const read = (occurredAt: FilterValue<Date>, limit?: number) =>
-      this.getRepo(txEm).find(
-        { occurredAt },
-        {
-          orderBy: { occurredAt: 'asc' },
-          disableIdentityMap: true,
-          ...(limit === undefined ? {} : { limit }),
-        },
-      );
+    const read = (where: FilterQuery<UsageEvent>, limit?: number) =>
+      this.getRepo(txEm).find(where, {
+        orderBy: { occurredAt: 'asc' },
+        disableIdentityMap: true,
+        ...(limit === undefined ? {} : { limit }),
+      });
+    // In one read: a polled row is dated again at each poll, so one written
+    // between two pages would be missed or read twice.
+    const spend = await read({
+      seq: { $lte: POLLED_SPEND_SEQ },
+      occurredAt: { $gte: from, $lt: to },
+    });
+    const seq = { $gt: POLLED_SPEND_SEQ };
     const slice = eventLoopSlicer();
-    // By id: a polled row is dated again at each poll, so one written while the
-    // pages are read could come back under its new time.
-    const events = new Map<string, UsageEvent>();
-    const keep = (rows: readonly UsageEvent[]): void => {
-      for (const row of rows) {
-        if (!events.has(row.id)) {
-          events.set(row.id, row);
-        }
-      }
-    };
+    const turns: UsageEvent[] = [];
     for (let after = from; ;) {
-      const page = await read({ $gte: after, $lt: to }, RANGE_PAGE_ROWS);
+      const page = await read(
+        { seq, occurredAt: { $gte: after, $lt: to } },
+        RANGE_PAGE_ROWS,
+      );
       const last = page.at(-1)?.occurredAt;
       if (last === undefined || page.length < RANGE_PAGE_ROWS) {
-        keep(page);
-        return [...events.values()];
+        return [...turns, ...page, ...spend];
       }
       // The page may end between rows of one instant, so that instant is read whole.
-      keep(page.filter((event) => event.occurredAt < last));
-      keep(await read({ $eq: last }));
+      turns.push(
+        ...page.filter((event) => event.occurredAt < last),
+        ...(await read({ seq, occurredAt: last })),
+      );
       after = new Date(last.getTime() + 1);
       await slice();
     }

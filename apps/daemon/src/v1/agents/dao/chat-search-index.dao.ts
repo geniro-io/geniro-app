@@ -109,11 +109,7 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
       .execute();
   }
 
-  /**
-   * The runs a search with `options` may return messages of. Asked run by run,
-   * each up to its first indexed row: from the index's side every message of
-   * the history was read, a second of the event loop on a million of them.
-   */
+  /** The runs a search with `options` may return messages of, each asked only up to its first indexed row. */
   async reachableRunIds(options: ChatSearchReach): Promise<string[]> {
     const rows = await this.database()
       .selectFrom('runs as r')

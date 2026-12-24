@@ -187,13 +187,22 @@ function criticalPath(
       cursor = next;
     }
   };
+  const waits = merge(userWaits);
   const gap = (start: number, end: number): void => {
     if (end <= start) {
       return;
     }
-    const waited = intersect([[start, end]], userWaits);
     let cursor = start;
-    for (const [waitStart, waitEnd] of waited) {
+    for (
+      let at = firstIndexWhere(
+        waits.length,
+        (index) => waits[index]![1] > start,
+      );
+      at < waits.length && waits[at]![0] < end;
+      at += 1
+    ) {
+      const waitStart = Math.max(start, waits[at]![0]);
+      const waitEnd = Math.min(end, waits[at]![1]);
       if (waitStart > cursor) {
         unattended(cursor, waitStart);
       }

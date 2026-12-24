@@ -37,7 +37,7 @@ import {
   workedByAgent,
   workedNetOfCards,
 } from '../utils/card-holds';
-import { yieldToEventLoop } from '../utils/event-loop-slices';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { firstIndexWhere } from '../utils/first-index-where';
 import { asBoolean, asNumber, asRecord, asString } from '../utils/json-util';
 import {
@@ -235,6 +235,7 @@ export class ChatWaterfallService {
     workingAtSnapshot?: boolean,
   ): Promise<RunWaterfallFold | null> {
     const em = txEm ?? this.em.fork();
+    const slice = eventLoopSlicer();
     const run = await this.runDao.getById(runId, em);
     if (run === null) {
       throw new NotFoundException('RUN_NOT_FOUND', `no run: ${runId}`);
@@ -255,7 +256,7 @@ export class ChatWaterfallService {
           ? Promise.resolve([])
           : this.itemDao.poolHandOffRows(runId, em, maxSeq),
       ]);
-    await yieldToEventLoop();
+    await slice();
     const delegated = new Set(delegateSeqs);
 
     if (spine.length === 0) {

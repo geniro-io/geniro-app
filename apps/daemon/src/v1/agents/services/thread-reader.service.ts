@@ -62,7 +62,7 @@ import {
 import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
 import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
-import { eventLoopSlicer, yieldToEventLoop } from '../utils/event-loop-slices';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { failedCallReadings } from '../utils/failed-call-errors';
 import {
   errorCodeOf,
@@ -2420,12 +2420,16 @@ export class ThreadReaderService {
     seqs: readonly number[],
   ): Promise<Map<number, FailureRetry | null>> {
     const em = this.em.fork();
+    const slice = eventLoopSlicer();
     const endings = (
       await this.itemDao.turnEndingsAfter(runId, Math.min(...seqs), em)
     ).filter((ending) => ending.seq <= run.snapshotSeq);
-    await yieldToEventLoop();
+    await slice();
     const retryOf = retryFinder(run.spans, endings);
-    const spanAt = new Map(run.spans.map((span) => [span.seq, span]));
+    // The first of several calls on one seq, which `(runId, seq)` allows.
+    const spanAt = new Map(
+      run.spans.toReversed().map((span) => [span.seq, span]),
+    );
     const pairs = seqs.flatMap((seq) => {
       const failed = spanAt.get(seq);
       return failed === undefined ? [] : [{ failed, retry: retryOf(failed) }];

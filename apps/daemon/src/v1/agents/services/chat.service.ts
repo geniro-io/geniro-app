@@ -1295,6 +1295,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     status: RunStatus,
     announce: RunStatusAnnounce = {},
+    /** Run in the write's own place in the queue, so a turn started meanwhile writes its status after this one. */
+    beforeWrite?: () => Promise<void>,
   ): Promise<void> {
     // A settle ends the open turn, and with it its holds; an off-turn stretch
     // writing `running` is dated by its own start (`off_turn_started`).
@@ -1309,6 +1311,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // A failed earlier write must not prevent a later Stop from settling the run.
     const write = previous
       .catch(() => undefined)
+      .then(beforeWrite)
       .then(() =>
         writeRunStatus(
           {
@@ -9472,23 +9475,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 workRows += 1;
               }
             }
-            if (
-              event.type === 'turn_complete' &&
-              cliTurnDurationMs({ usage: event.usage }) === null
-            ) {
-              // A turn the CLI did not time (every ACP agent) is measured by
-              // the wall clock from the chat's durable rows — AFTER its
-              // `turn_complete` row above is written, which the fold needs to
-              // see the turn end, and BEFORE the settle below, whose announce
-              // reads the served figure back.
-              await this.catchUpWallWork(runId);
-            } else if (endsCliTimedTurn(event)) {
-              // Same placement, for a CLI-timed turn however it ended: the
-              // card time inside it, and a failed or stopped turn's own time,
-              // are read off rows written by now, and the settle reads them.
-              await this.catchUpHeldWork(runId);
-            }
-            if (status) {
+            // The turn's own time, read off rows written by now and read back by
+            // the settle's announce: the wall clock for a turn the CLI did not
+            // time (every ACP agent), the card time inside one it did.
+            const measureTurn = async (): Promise<void> => {
+              if (
+                event.type === 'turn_complete' &&
+                cliTurnDurationMs({ usage: event.usage }) === null
+              ) {
+                await this.catchUpWallWork(runId);
+              } else if (endsCliTimedTurn(event)) {
+                await this.catchUpHeldWork(runId);
+              }
+            };
+            if (!status) {
+              await measureTurn();
+            } else {
               // What the settle SAYS, for whoever is not looking at this chat.
               // A failure speaks for itself; a completion is summarised by the
               // thread's answer, as its card shows it, which is the only text
@@ -9503,7 +9505,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 carriedCompacted
                   ? null
                   : (ending?.text ?? lastAgentText);
-              await this.setRunStatus(em, runId, status, {
+              const announce: RunStatusAnnounce = {
                 summary: event.type === 'error' ? event.message : said,
                 housekeeping:
                   ending?.quiet === true ||
@@ -9514,7 +9516,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   options.hostRow !== undefined &&
                   wakesOnMonitorProgress(options.hostRow) &&
                   (this.monitors?.stillRunning(runId).length ?? 0) > 0,
-              });
+              };
+              await this.setRunStatus(em, runId, status, announce, measureTurn);
               // Spent — the tally describes ONE turn, so anything arriving
               // after this ending is counted from zero rather than inheriting
               // a compaction that belonged to the turn before it.

@@ -1090,7 +1090,7 @@ describe('ItemDao (in-memory sqlite)', () => {
         dao.latestMessageTextPerRun(runIds),
       );
 
-      expect(sent).toBe(4);
+      expect(sent).toBe(Math.ceil(runIds.length / 50));
     });
 
     it('takes the newer of two messages on the newest seq by createdAt, then by id', async () => {
@@ -2993,7 +2993,9 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
 
     it('answers the busiest groups first, up to the limit', async () => {
+      vi.mocked(readOffThread).mockClear();
       const groups = await dao.toolUsage('run-a', 1);
+      expect(readOffThread).toHaveBeenCalledOnce();
       expect(groups).toEqual([
         {
           memberId: 'eng',

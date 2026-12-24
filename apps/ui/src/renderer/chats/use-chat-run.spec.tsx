@@ -3913,6 +3913,64 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
     expect(seqs(harness).at(-1)).toBe(2999);
   });
 
+  it('drops the page below one jump once another jump replaced the window', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(8000);
+    });
+    const below = holdRead(rows, (args) => args.take === 'oldest');
+    let newer = Promise.resolve(false);
+    await act(async () => {
+      newer = harness.state().loadNewer();
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await below.land();
+      await newer;
+    });
+
+    expect(below.asked()).toBe(true);
+    expect(seqs(harness)).toEqual(jumped);
+    await expect(newer).resolves.toBe(false);
+  });
+
+  it('keeps the later jump on screen when the earlier one answers last', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const first = holdRead(rows, () => true);
+    let earlier = Promise.resolve(false);
+    await act(async () => {
+      earlier = harness.state().loadAround(8000);
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await first.land();
+      await earlier;
+    });
+
+    expect(seqs(harness)).toEqual(jumped);
+    await expect(earlier).resolves.toBe(false);
+  });
+
   it('stays away from the tail when the way back FAILS', async () => {
     // Clearing the flag on a failed refetch would resume appending live rows
     // onto the mid-conversation window still on screen — the exact join the

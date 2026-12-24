@@ -1064,6 +1064,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * was there — an older one, or a renewal's — is dropped.
    */
   const windowGenerationRef = useRef(0);
+  /** The latest {@link loadAround}; an earlier one answering after it is dropped. */
+  const aroundAskRef = useRef<object | null>(null);
   /** The renewal in flight; a later one supersedes it. */
   const renewalRef = useRef<object | null>(null);
   /** After a failed renewal, the arrivals the next one waits for. */
@@ -4240,6 +4242,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (runId === null) {
         return false;
       }
+      const ask = {};
+      aroundAskRef.current = ask;
       try {
         // Asking a little PAST the target is what leaves context on both sides of it.
         const around = await readAround(
@@ -4247,7 +4251,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           seq + JUMP_CONTEXT_AFTER,
           pageSizeRef.current,
         );
-        if (around === null) {
+        if (around === null || aroundAskRef.current !== ask) {
           return false;
         }
         showAround(runId, around);
@@ -4294,6 +4298,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       loadingNewerRef.current = true;
       const pageSize = pageSizeRef.current;
+      const generation = windowGenerationRef.current;
       try {
         const { items: page, anchors: pageAnchors } = await readRowsAfter(
           chatApi,
@@ -4302,7 +4307,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           pageSize + 1,
           ListRunItemsConversationEnum.Root,
         );
-        if (activeRunIdRef.current !== runId) {
+        if (
+          activeRunIdRef.current !== runId ||
+          windowGenerationRef.current !== generation
+        ) {
           return false;
         }
         const fresh = page.slice(0, pageSize);

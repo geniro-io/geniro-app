@@ -47,6 +47,27 @@ describe('DisclosureRow', () => {
   });
 
   describe('a failure and a sign-in problem', () => {
+    it('draws a command named in the headline as code, keeping the details verbatim', () => {
+      const message =
+        'Switch back with `cursor-agent update --channel cursor`.';
+      act(() =>
+        root.render(<DisclosureRow caption="error" message={message} />),
+      );
+
+      const row = container.querySelector('[data-role="error"]')!;
+      expect(row.querySelector('code')?.textContent).toBe(
+        'cursor-agent update --channel cursor',
+      );
+      expect(row.textContent).not.toContain('`');
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-expanded]')!
+          .click();
+      });
+      expect(container.querySelector('pre')?.textContent).toContain(message);
+    });
+
     it('wears the attention tint and offers Sign in when the CLI is signed out', () => {
       act(() =>
         root.render(

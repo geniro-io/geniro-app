@@ -292,9 +292,11 @@ import {
   withResponse,
 } from './utils/claude-question.utils';
 import { ClaudeQuestionLeadIn } from './utils/claude-question-lead-in.utils';
+import { inClaudeTempRoot } from './utils/claude-scratchpad.utils';
 import {
   heldSessionContext,
   hostContextDocument,
+  textDocument,
 } from './utils/claude-session-context.utils';
 import {
   carryClaudeSession,
@@ -2841,7 +2843,12 @@ export class ClaudeAdapter extends AgentAdapter {
     input: AgentTurnInput,
     sessionContext: string | null = null,
   ): string {
-    return this.userMessageLine(input.prompt, input.images, sessionContext);
+    return this.userMessageLine(
+      input.prompt,
+      input.images,
+      sessionContext,
+      input.promptAside,
+    );
   }
 
   /**
@@ -3023,8 +3030,14 @@ export class ClaudeAdapter extends AgentAdapter {
   protected override buildNextTurnPayload(
     message: FollowUpMessage,
     sessionContext: string | null = null,
+    promptAside?: string,
   ): string {
-    return this.userMessageLine(message.text, message.images, sessionContext);
+    return this.userMessageLine(
+      message.text,
+      message.images,
+      sessionContext,
+      promptAside,
+    );
   }
 
   /**
@@ -3062,6 +3075,7 @@ export class ClaudeAdapter extends AgentAdapter {
     text: string,
     images: TurnImage[] | undefined,
     sessionContext: string | null = null,
+    promptAside?: string,
   ): string {
     return `${JSON.stringify({
       type: 'user',
@@ -3079,6 +3093,9 @@ export class ClaudeAdapter extends AgentAdapter {
         // 2.1.339), while the model reads the document all the same.
         content: [
           ...buildImageBlocks(images),
+          // Ahead of the text: the CLI reads a slash command only from the last
+          // block (probed on 2.1.354).
+          ...(promptAside ? [textDocument(promptAside)] : []),
           { type: 'text', text },
           ...(sessionContext === null
             ? []
@@ -3225,9 +3242,31 @@ export class ClaudeAdapter extends AgentAdapter {
     return mapClaudeMessage(obj, this.costLedger);
   }
 
+  /**
+   * One process's line mapper. A scratchpad stays on its `session` event only
+   * for the session geniro itself started this process on (`--session-id` or
+   * `--resume`): the id and the folder come in one line, so the line alone
+   * vouches for neither. A session the CLI opened by itself since — a fork, a
+   * cleared conversation — has none until a process is started on it.
+   */
   private messageMapperFor(
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
+    const mapLine = this.lineMapperFor(input);
+    const opened =
+      input.resumeSessionId || this.assignedSessionIds.get(input) || null;
+    const env = { ...process.env, ...input.env };
+    return (obj) =>
+      mapLine(obj).map((event) =>
+        event.type === 'session' &&
+        event.scratchpad !== undefined &&
+        !(event.sessionId === opened && inClaudeTempRoot(event.scratchpad, env))
+          ? { type: 'session', sessionId: event.sessionId }
+          : event,
+      );
+  }
+
+  private lineMapperFor(input: AgentTurnInput): (obj: unknown) => AgentEvent[] {
     if (input.promptCacheWarmup !== true) {
       const codeModeNotice = new ClaudeCodeModeNotice();
       const pluginsOff = this.pluginsOff(input.cwd, input.configDir);

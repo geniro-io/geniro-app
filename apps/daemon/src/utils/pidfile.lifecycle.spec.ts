@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentSessionRegistry } from '../v1/agents/services/agent-session.registry';
 import type { ProcessRegistry } from '../v1/agents/services/process-registry';
 import type { EmbeddingProcessService } from '../v1/embeddings/services/embedding-process.service';
+import type { SpeechProcessService } from '../v1/speech/services/speech-process.service';
 import { PidfileLifecycle } from './pidfile.lifecycle';
 
 const { removePidfile } = vi.hoisted(() => ({ removePidfile: vi.fn() }));
@@ -37,11 +38,12 @@ describe('PidfileLifecycle', () => {
     expect(removePidfile).toHaveBeenCalledOnce();
   });
 
-  it('closes the embedding process with the kept agent processes, before the drain', async () => {
+  it('closes the embedding and speech processes with the kept agent processes, before the drain', async () => {
     removePidfile.mockClear();
     let finishDrain!: () => void;
     const closeAll = vi.fn();
     const embeddings = { closeAll: vi.fn() };
+    const speech = { closeAll: vi.fn() };
     const drain = vi.fn(
       () =>
         new Promise<void>((resolve) => {
@@ -52,11 +54,14 @@ describe('PidfileLifecycle', () => {
       { drain } as unknown as ProcessRegistry,
       { closeAll } as unknown as AgentSessionRegistry,
       embeddings as unknown as EmbeddingProcessService,
+      undefined,
+      speech as unknown as SpeechProcessService,
     );
 
     const shutdown = lifecycle.onApplicationShutdown();
     await Promise.resolve();
     expect(embeddings.closeAll).toHaveBeenCalledOnce();
+    expect(speech.closeAll).toHaveBeenCalledOnce();
     expect(removePidfile).not.toHaveBeenCalled();
 
     finishDrain();

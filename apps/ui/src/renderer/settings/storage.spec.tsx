@@ -3,7 +3,11 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AppStorageUsage, WorktreeRemoval } from '../../shared/contracts';
+import type {
+  AppStorageUsage,
+  SpeechModelState,
+  WorktreeRemoval,
+} from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
@@ -91,6 +95,7 @@ const APP: AppStorageUsage = {
   browserCache: [{ name: 'Cache', bytes: 1.2 * GB }],
   appData: [],
   searchModel: null,
+  speechModel: null,
 };
 
 let container: HTMLDivElement;
@@ -832,6 +837,52 @@ describe('Storage — search by meaning', () => {
 
     expect(deleteSearchModel).toHaveBeenCalledTimes(1);
     expect(rowNamedOrNull('Search model')).toBeNull();
+  });
+
+  it('measures again when the speech models on disk change, not at every step of a download', async () => {
+    let announce: (state: SpeechModelState) => void = () => undefined;
+    const getAppStorage = vi.fn(() => Promise.resolve(APP));
+    window.geniro = createPreloadStub({
+      getAppStorage,
+      onSpeechModelState: (listener) => {
+        announce = listener;
+        return () => undefined;
+      },
+    });
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+    const at = async (
+      modelBytes: number,
+      receivedBytes: number | null,
+      leftoverBytes = 0,
+    ): Promise<number> => {
+      act(() =>
+        announce({
+          phase: 'ready',
+          receivedBytes: 0,
+          totalBytes: 9,
+          reason: null,
+          modelBytes,
+          leftoverBytes,
+          update:
+            receivedBytes === null
+              ? null
+              : { phase: 'downloading', receivedBytes, reason: null },
+        }),
+      );
+      await flush();
+      return getAppStorage.mock.calls.length;
+    };
+    const first = await at(5, 1);
+    expect(await at(5, 2)).toBe(first);
+    expect(await at(5, 3)).toBe(first);
+    expect(await at(9, null)).toBe(first + 1);
+    expect(await at(9, null, 4)).toBe(first + 2);
   });
 
   it('measures again when the search model is deleted or finishes downloading elsewhere', async () => {

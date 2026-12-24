@@ -2839,6 +2839,7 @@ export abstract class AgentAdapter {
   protected buildNextTurnPayload(
     _message: FollowUpMessage,
     _sessionContext: string | null = null,
+    _promptAside?: string,
   ): string | undefined {
     return undefined;
   }
@@ -3236,6 +3237,7 @@ export abstract class AgentAdapter {
     let session: CliSession;
     let driver: TurnDriver;
     let sessionContext: SessionContextDelivery | null = null;
+    let scratchpad: string | null = null;
     let rememberRecovery = (events: AgentEvent[]): AgentEvent[] => events;
     try {
       // Resolved once, INSIDE the try: `command` re-reads the binary override
@@ -3257,6 +3259,7 @@ export abstract class AgentAdapter {
           sessionContext?.observe(event);
           if (event.type === 'session') {
             recoverySessionId = event.sessionId;
+            scratchpad = event.scratchpad ?? null;
           }
           if (event.type === 'subagent_info' && event.recovery === null) {
             recoveryDisabled.add(event.id);
@@ -3420,6 +3423,7 @@ export abstract class AgentAdapter {
           ? this.buildNextTurnPayload(
               { text: opening.prompt, images: turnInput.images },
               opening.context,
+              turnInput.promptAside,
             )
           : this.buildStdinPayload(
               { ...turnInput, prompt: opening.prompt },
@@ -3648,6 +3652,9 @@ export abstract class AgentAdapter {
       },
       get pid() {
         return session.pid;
+      },
+      get scratchpad() {
+        return scratchpad;
       },
       subagentRecoveryBlocked: (id) =>
         session.subagentRecoveryBlocked?.(id) ?? false,

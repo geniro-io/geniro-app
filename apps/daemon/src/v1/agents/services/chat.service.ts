@@ -10552,7 +10552,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       },
       lateResultJoinsTurn: () => joinsRunningTurn(adapter.getConfig().followUp),
       betweenTurns: () => !this.registry.has(runId),
+      turnOf: () => this.registry.runningHandle(runId),
       folder: () => cwd,
+      scratchpad: () => this.sessions.peek(runId)?.scratchpad ?? null,
       policy,
     };
   }

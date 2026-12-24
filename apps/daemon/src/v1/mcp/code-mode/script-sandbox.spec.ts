@@ -23,7 +23,7 @@ const GENIRO: ScriptNamespace = {
 function run(
   code: string,
   overrides: Partial<
-    Pick<ScriptRun, 'namespaces' | 'signal'> & {
+    Pick<ScriptRun, 'namespaces' | 'signal' | 'answerBy' | 'onWake'> & {
       limits: Partial<ScriptLimits>;
       onCall: (name: string, input: unknown) => Promise<ScriptCallAnswer>;
     }
@@ -46,6 +46,8 @@ function run(
     onLog: (level, text) => logs.push(`${level}: ${text}`),
     onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
     signal: overrides.signal ?? new AbortController().signal,
+    answerBy: overrides.answerBy ?? null,
+    onWake: overrides.onWake ?? (() => null),
   });
   return { outcome, logs, calls, described };
 }
@@ -585,6 +587,8 @@ describe('ScriptSandbox', () => {
       onLog: () => {},
       onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
       signal: new AbortController().signal,
+      answerBy: null,
+      onWake: () => null,
     });
     expect(outcome).toEqual({
       ok: true,
@@ -637,6 +641,8 @@ describe('ScriptSandbox', () => {
       onLog: () => {},
       onDescribe: (namespace, name) => described.push(`${namespace}.${name}`),
       signal: new AbortController().signal,
+      answerBy: null,
+      onWake: () => null,
     });
     expect(outcome).toEqual({
       ok: true,
@@ -724,6 +730,174 @@ describe('ScriptSandbox', () => {
       },
     );
     expect(await outcome).toEqual({ ok: true, value: 1 });
+  });
+
+  describe('sleep', () => {
+    it('pauses the script for the time asked, off its run-time limit', async () => {
+      const { outcome } = run(
+        'const from = Date.now(); const slept = await sleep(400); return [slept === undefined, Date.now() - from >= 390];',
+        { limits: { runMs: 150 } },
+      );
+      expect(await outcome).toEqual({ ok: true, value: [true, true] });
+    });
+
+    it('lets calls made beside it settle while it pauses', async () => {
+      const { outcome } = run(
+        "const order = []; await Promise.all([sleep(200).then(() => order.push('slept')), geniro.echo({}).then(() => order.push('called'))]); return order;",
+      );
+      expect(await outcome).toEqual({ ok: true, value: ['called', 'slept'] });
+    });
+
+    it('refuses a pause longer than one call may take', async () => {
+      const { outcome } = run(
+        'try { await sleep(60_000); } catch (error) { return error.message; }',
+      );
+      expect(await outcome).toEqual({
+        ok: true,
+        value: expect.stringContaining(
+          'sleep(60000): a pause is at most 10 s a call and 30 s a script',
+        ),
+      });
+    });
+
+    it('refuses the pause that takes the script past its whole limit, pauses made together counted each', async () => {
+      const { outcome } = run(
+        "await Promise.all([sleep(100), sleep(100)]); await sleep(100); return 'slept too long';",
+        { limits: { sleepMs: 100, sleepTotalMs: 250 } },
+      );
+      expect(await outcome).toMatchObject({
+        ok: false,
+        error: {
+          kind: 'runtime',
+          message: expect.stringContaining('this script has paused 0.2 s'),
+          line: 1,
+        },
+      });
+    });
+
+    it('ends a script that loops on empty pauses, which its run time hardly counts', async () => {
+      const { outcome } = run('while (true) { await sleep(0); }', {
+        limits: { sleepTotalMs: 50 },
+      });
+      expect(await outcome).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining('this script has paused') },
+      });
+    });
+
+    it.each(['', "'1000'", '-1', 'NaN', 'Infinity'])(
+      'refuses sleep(%s), which names no time',
+      async (argument) => {
+        const { outcome } = run(`await sleep(${argument}); return 1;`);
+        expect(await outcome).toMatchObject({
+          ok: false,
+          error: {
+            message: expect.stringContaining('sleep takes milliseconds'),
+          },
+        });
+      },
+    );
+
+    it('refuses a pause past the time left to answer in, naming that time', async () => {
+      const { outcome } = run("await sleep(5_000); return 'too late';", {
+        answerBy: Date.now() + 1_000,
+      });
+      expect(await outcome).toMatchObject({
+        ok: false,
+        error: {
+          message: expect.stringMatching(
+            /^sleep\(5000\) is longer than the (0\.\d|1) s left for this script to answer in time/,
+          ),
+        },
+      });
+    });
+
+    it('charges an empty pause what it checks, so none passes a spent limit', async () => {
+      const { outcome } = run(
+        'await Promise.all([sleep(50), sleep(50)]); await sleep(0); return 1;',
+        { limits: { sleepTotalMs: 100 } },
+      );
+      expect(await outcome).toMatchObject({
+        ok: false,
+        error: {
+          message: expect.stringContaining('this script has paused 0.1 s'),
+        },
+      });
+    });
+
+    it('ends the script with the text its waking is refused with, running nothing more', async () => {
+      const { outcome, calls } = run(
+        'await sleep(20); await geniro.echo({});',
+        {
+          onWake: () => 'its turn is over',
+        },
+      );
+      expect(await outcome).toEqual({
+        ok: false,
+        error: { kind: 'cancelled', message: 'its turn is over' },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    it('ends with the script that never awaited it', async () => {
+      const { outcome } = run("sleep(9_000); return 'done';");
+      expect(await outcome).toEqual({ ok: true, value: 'done' });
+    });
+
+    it('ends at once when the script is stopped', async () => {
+      const stop = new AbortController();
+      const { outcome, calls } = run(
+        'await geniro.echo({}); await sleep(9_000); await geniro.echo({});',
+        { signal: stop.signal },
+      );
+      await expect.poll(() => calls.length).toBe(1);
+      stop.abort();
+      expect(await outcome).toMatchObject({
+        ok: false,
+        error: { kind: 'cancelled' },
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it('holds back no other script while it pauses', async () => {
+      const stop = new AbortController();
+      let ended = 0;
+      const paused = Array.from({ length: 4 }, () =>
+        run('await sleep(9_000);', { signal: stop.signal }).outcome.then(() => {
+          ended += 1;
+        }),
+      );
+      expect(await run('return 1;').outcome).toEqual({ ok: true, value: 1 });
+      expect(ended).toBe(0);
+      stop.abort();
+      await Promise.all(paused);
+    });
+
+    it('answers a missing timer with the pause to use instead', async () => {
+      const { outcome } = run(
+        'await new Promise((resolve) => setTimeout(resolve, 1000)); return 1;',
+        {
+          namespaces: [{ ...GENIRO, functions: ['echo', 'monitor'] }],
+        },
+      );
+      const result = await outcome;
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'runtime', line: 1 },
+      });
+      const message = result.ok ? '' : result.error.message;
+      expect(message).toContain('is not defined');
+      expect(message).toContain('await sleep(ms)');
+      expect(message).toContain('geniro.monitor');
+    });
+
+    it('names geniro.monitor only to a script that has it', async () => {
+      const { outcome } = run('setInterval(() => {}, 1000);');
+      const result = await outcome;
+      const message = result.ok ? '' : result.error.message;
+      expect(message).toContain('await sleep(ms)');
+      expect(message).not.toContain('geniro.monitor');
+    });
   });
 
   it('ends cancelled when its signal trips', async () => {

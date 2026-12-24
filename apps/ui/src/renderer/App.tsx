@@ -67,6 +67,7 @@ import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
 import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
 import { recordUiFreezes } from './debug/ui-freeze-recorder';
+import { DictationHost } from './dictation/dictation-host';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
 import type { KnowledgeRequest } from './knowledge/Knowledge';
@@ -2003,6 +2004,15 @@ export function App(): React.JSX.Element {
                       onStop={() => setCoachStep(null)}
                     />
                   ) : null}
+                  {remote ? null : (
+                    <DictationHost
+                      onOpenVoiceSettings={() => {
+                        setSettingsSection('voice');
+                        setSettingsSectionOpen(true);
+                        setView('settings');
+                      }}
+                    />
+                  )}
                   <ShortcutsDialog
                     open={shortcutsOpen}
                     onClose={() => setShortcutsOpen(false)}

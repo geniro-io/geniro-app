@@ -63,6 +63,7 @@ mac:
     NSDownloadsFolderUsageDescription: Geniro runs coding agents in the project folders you choose, including folders in Downloads.
     NSRemovableVolumesUsageDescription: Geniro runs coding agents in the project folders you choose, including folders on removable drives.
     NSNetworkVolumesUsageDescription: Geniro runs coding agents in the project folders you choose, including folders on network drives.
+    NSMicrophoneUsageDescription: Geniro turns your speech into text on this Mac. Commands run by your agents can use the microphone too.
   # No `identity` here on purpose: scripts/build-mac.mjs injects it — the
   # self-signed release certificate when GENIRO_SIGN_IDENTITY names one, else
   # ad-hoc ('-'). A value pinned here would shadow that branch inside

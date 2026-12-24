@@ -549,6 +549,14 @@ describe('MonitorRegistry', () => {
     }
   });
 
+  it('reads an unmatched glob and an unquoted variable as sh does, in one file for a path with a space', async () => {
+    expect(
+      await printed(
+        `for f in ${dir}/none*.log; do echo "$f"; done; x="a b"; for i in $x; do echo "<$i>"; done; out="${dir}/p q"; echo kept > $out; cat "$out"`,
+      ),
+    ).toEqual([`${dir}/none*.log`, '<a>', '<b>', 'kept']);
+  });
+
   const NOISY_ZSHENV = [
     'print -r -- synthetic-startup-out',
     'print -u2 -r -- synthetic-startup-err',

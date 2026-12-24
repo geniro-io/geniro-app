@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { markHiddenChars } from './hidden-char-marks';
+import { useReviewEntries } from './review-memory';
 import type { ReviewComment } from './use-review-comments';
 
 export function reviewLineLabel(
@@ -48,19 +49,53 @@ export function reviewFieldKeys(
   };
 }
 
-/** The field a comment is written in, in the diff under its lines: Cmd/Ctrl+Enter adds it, Esc closes it. */
+/**
+ * The field a comment is written in, in the diff under its lines: Cmd/Ctrl+Enter
+ * adds it, Esc closes it. Under a `draftKey` the words stay until they are added
+ * or Cancel is pressed.
+ */
 export function ReviewCommentEditor({
   heading,
+  outdatedQuote,
   initial = '',
+  draftKey,
+  autoFocus = true,
   onSubmit,
   onCancel,
 }: {
   heading: string;
+  /** What the field was opened on, when the diff no longer says where that is. */
+  outdatedQuote?: string;
   initial?: string;
+  draftKey?: string;
+  autoFocus?: boolean;
   onSubmit: (body: string) => Promise<void>;
   onCancel: () => void;
 }): React.JSX.Element {
-  const body = useOwnLiveValue(initial);
+  const texts = useReviewEntries('texts');
+  const [kept] = useState(() =>
+    draftKey === undefined ? null : texts.read(draftKey),
+  );
+  const body = useOwnLiveValue(kept ?? initial);
+  const drop = (): void => {
+    if (draftKey !== undefined) {
+      texts.write(draftKey, null);
+    }
+  };
+  useEffect(
+    () =>
+      draftKey === undefined
+        ? undefined
+        : body.subscribe(() => {
+            const value = body.get();
+            texts.write(
+              draftKey,
+              value === initial || value.trim() === '' ? null : value,
+            );
+          }),
+    // `texts` is made anew each render and writes the same thread.
+    [body, draftKey, initial],
+  );
   const bodyEmpty = useLiveValueFact(body, (value) => value.trim() === '');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -73,6 +108,7 @@ export function ReviewCommentEditor({
     setFailed(null);
     try {
       await onSubmit(text);
+      drop();
       onCancel();
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err));
@@ -88,13 +124,17 @@ export function ReviewCommentEditor({
         () => void submit(),
         busy ? () => undefined : onCancel,
       )}>
-      <p className="text-xs text-muted-foreground">{heading}</p>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <span>{heading}</span>
+        {outdatedQuote === undefined ? null : <Tag>Outdated</Tag>}
+      </div>
+      {outdatedQuote ? <ReviewQuote quote={outdatedQuote} /> : null}
       <LiveExpandableTextarea
         ariaLabel="Review comment"
         title={heading}
         text={body}
         rows={3}
-        autoFocus
+        autoFocus={autoFocus}
         expandable={false}
         placeholder="Leave a comment for the agent"
       />
@@ -107,7 +147,10 @@ export function ReviewCommentEditor({
           variant="ghost"
           size="sm"
           disabled={busy}
-          onClick={onCancel}>
+          onClick={() => {
+            drop();
+            onCancel();
+          }}>
           Cancel
         </Button>
         <Button
@@ -142,7 +185,16 @@ export function ReviewCommentThread({
   onDelete: () => Promise<void>;
   onStatus: (status: 'resolved' | 'sent') => Promise<void>;
 }): React.JSX.Element {
-  const [editing, setEditing] = useState(false);
+  const editingEntries = useReviewEntries('editing');
+  const [editing, setEditingState] = useState(
+    () =>
+      comment.status === 'draft' && editingEntries.read(comment.id) === true,
+  );
+  const [pressed, setPressed] = useState(false);
+  const setEditing = (next: boolean): void => {
+    setEditingState(next);
+    editingEntries.write(comment.id, next ? true : null);
+  };
   const [unfolded, setUnfolded] = useState(false);
   const resolved = comment.status === 'resolved';
   if (resolved && !unfolded) {
@@ -173,6 +225,8 @@ export function ReviewCommentThread({
           comment.endLine,
         )}
         initial={comment.body}
+        draftKey={`edit:${comment.id}`}
+        autoFocus={pressed}
         onSubmit={onEdit}
         onCancel={() => setEditing(false)}
       />
@@ -226,7 +280,10 @@ export function ReviewCommentThread({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setEditing(true)}>
+            onClick={() => {
+              setPressed(true);
+              setEditing(true);
+            }}>
             Edit
           </Button>
         ) : null}

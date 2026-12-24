@@ -127,6 +127,17 @@ describe('execute — arguments a server refuses', () => {
     expect(other).toContain('Its signature:\nmcp.linear.RetrieveEntities(');
   });
 
+  it('that end the script are told in full by its error alone', async () => {
+    const answer = await run(
+      "return await mcp.linear.SearchEntities({ query: 'x' });",
+    );
+
+    expect(answer.error?.message).toContain('Its signature:');
+    const [call] = answer.started?.calls ?? [];
+    expect(call?.answer).toContain('Invalid arguments for tool SearchEntities');
+    expect(call?.answer).not.toContain('Its signature');
+  });
+
   it('leaves a failure that is not about the arguments as the server said it', async () => {
     const answer = await run(
       caught(["mcp.linear.UpdateIssue({ id: 'ABC-1' })"]),

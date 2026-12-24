@@ -10,6 +10,11 @@ describe('rateLimitOf', () => {
       'ThrottlingException: Rate exceeded',
       'Request failed with status code 429',
       'rate_limit_error',
+      'You have hit your API rate limit',
+      'The rate limit has been exceeded',
+      'Ratelimited',
+      'AWS: Rate exceeded',
+      'Request was throttled',
     ]) {
       expect(rateLimitOf(said)).toEqual({ retryAfterMs: null });
     }
@@ -32,6 +37,9 @@ describe('rateLimitOf', () => {
       'Issue 429 was not found',
       'You have reached the limit of 10 projects',
       'Connection refused',
+      "Field 'rate_limit' must be an integer",
+      'Rate limit policy checkout was not found',
+      'Unknown throttling rule',
     ]) {
       expect(rateLimitOf(said)).toBeNull();
     }

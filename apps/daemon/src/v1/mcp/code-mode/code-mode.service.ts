@@ -248,6 +248,10 @@ interface ScriptCall {
   /** Trips the inner calls: the agent cancelled `execute`, or its request went away, before it answered. */
   innerStop: AbortController;
   pending: Map<number, PendingCall>;
+  /** Takes a call out of the queue it waits in, by index, for each one not sent because others were first. */
+  queued: Map<number, () => void>;
+  /** The acting calls the hand-back took out of a queue, as the agent wrote them. */
+  neverSent: string[];
   images: McpToolImage[];
   log: ScriptLog;
   calls: number;
@@ -340,6 +344,19 @@ function alreadyRanText(script: ScriptCall): string {
   return `\nThese calls of the script already ran; do not make them again:\n${shown.join('\n')}${more}`;
 }
 
+/** The calls a hand-back took out of a queue: nobody makes them unless the agent does. */
+function neverSentText({ neverSent }: ScriptCall): string {
+  if (neverSent.length === 0) {
+    return '';
+  }
+  const shown = neverSent.slice(0, RAN_CALLS_SHOWN).map((call) => `- ${call}`);
+  const more =
+    neverSent.length > shown.length
+      ? `\n…and ${neverSent.length - shown.length} more`
+      : '';
+  return `\nThese calls were not sent, since they still waited behind others when the script stopped; make them again if they are still needed:\n${shown.join('\n')}${more}`;
+}
+
 /** `text` cut to `limit` characters, saying how much was cut. */
 export function capAnswer(text: string, limit: number): string {
   if (text.length <= limit) {
@@ -409,32 +426,49 @@ function noteEffect(
 /** Settle as failed every call that has not gone out: the script is over, so it never does. */
 function abandonUnsent(script: ScriptCall): void {
   for (const tracked of script.started.values()) {
-    if (!tracked.sent && tracked.settled === null) {
-      tracked.settled = {
-        state: 'failed',
-        answer: NOT_SENT,
-        whole: digestOf(NOT_SENT),
-      };
-    }
+    abandon(tracked);
   }
 }
 
-function startedCall({ call, sent, settled }: TrackedCall): StartedCall {
-  return settled === null
-    ? { call, state: sent ? 'unknown' : 'failed' }
-    : { call, state: settled.state, answer: settled.answer };
+function abandon(tracked: TrackedCall): void {
+  if (!tracked.sent && tracked.settled === null) {
+    tracked.settled = {
+      state: 'failed',
+      answer: NOT_SENT,
+      whole: digestOf(NOT_SENT),
+    };
+  }
+}
+
+function startedCall(
+  { call, sent, settled }: TrackedCall,
+  failure: string,
+): StartedCall {
+  if (settled === null) {
+    return { call, state: sent ? 'unknown' : 'failed' };
+  }
+  const answer =
+    settled.whole === failure
+      ? (settled.answer.split('\n\n')[0] ?? '')
+      : settled.answer;
+  return { call, state: settled.state, answer };
 }
 
 /**
  * The calls as the agent is told of them: equal ones that came to the same
  * once with their count, and a note several answers opened with only in the
- * first, so the others show what they themselves answered.
+ * first, so the others show what they themselves answered. `failure` is the
+ * digest of the script's own error: the call it came from shows only how it
+ * starts, since the error gives it whole.
  */
-function startedEntries(calls: readonly TrackedCall[]): StartedCall[] {
+function startedEntries(
+  calls: readonly TrackedCall[],
+  failure: string,
+): StartedCall[] {
   const entries = new Map<string, StartedCall>();
   const notes = new Set<string>();
   for (const tracked of calls) {
-    const entry = startedCall(tracked);
+    const entry = startedCall(tracked, failure);
     const key = [tracked.whole, entry.state, tracked.settled?.whole].join(' ');
     const known = entries.get(key);
     if (known !== undefined) {
@@ -460,7 +494,10 @@ function rowOutcome(state: StartedCall['state']): { outcome?: 'unknown' } {
 }
 
 /** What a failed script's calls came to, when it started any that may change something. */
-function startedOf(script: ScriptCall): Pick<ExecuteAnswer, 'started'> {
+function startedOf(
+  script: ScriptCall,
+  failure: string,
+): Pick<ExecuteAnswer, 'started'> {
   if (script.started.size === 0) {
     return {};
   }
@@ -468,6 +505,7 @@ function startedOf(script: ScriptCall): Pick<ExecuteAnswer, 'started'> {
     [...script.started.entries()]
       .sort(([a], [b]) => a - b)
       .map(([, tracked]) => tracked),
+    digestOf(failure),
   );
   const notShown = entries
     .slice(RAN_CALLS_SHOWN)
@@ -675,6 +713,8 @@ export class CodeModeService {
       purpose,
       innerStop,
       pending: new Map(),
+      queued: new Map(),
+      neverSent: [],
       images: [],
       log,
       calls: 0,
@@ -779,7 +819,7 @@ export class CodeModeService {
               error: outcome.error,
               ...describedOf(script),
               ...effectsOf(script),
-              ...startedOf(script),
+              ...startedOf(script, outcome.error.message),
             };
       } finally {
         if (handBack !== null) {
@@ -804,7 +844,20 @@ export class CodeModeService {
     return this.answer(answer, script.images, limit, failedInCall);
   }
 
+  /**
+   * Stop the script while calls of it are out. One still behind others in a
+   * queue is not sent after this: the agent is told to make it itself.
+   */
   private handBackNow(script: ScriptCall): void {
+    for (const [index, drop] of script.queued) {
+      const tracked = script.started.get(index);
+      if (tracked !== undefined) {
+        abandon(tracked);
+        script.neverSent.push(tracked.call);
+        script.pending.delete(index);
+      }
+      drop();
+    }
     script.handedBack = true;
     script.stopScript.abort();
   }
@@ -846,6 +899,18 @@ export class CodeModeService {
     void Promise.allSettled(waiting.map((call) => call.settled)).then(
       script.leave,
     );
+    if (first === undefined) {
+      return {
+        logs: script.log.lines(),
+        calls: script.calls,
+        error: {
+          kind: 'timeout',
+          message: `the script was stopped, since it ran as long as one call of yours may last${neverSentText(script)}${alreadyRanText(script)}`,
+        },
+        ...describedOf(script),
+        ...effectsOf(script),
+      };
+    }
     return {
       logs: script.log.lines(),
       calls: script.calls,
@@ -853,14 +918,14 @@ export class CodeModeService {
         kind: 'waiting',
         message: `${handBackText({
           waitingFor:
-            first?.card === null
-              ? `${first?.call ?? ''} to finish`
-              : `the user's decision on ${first?.call ?? ''}`,
-          call: first?.call ?? 'it',
+            first.card === null
+              ? `${first.call} to finish`
+              : `the user's decision on ${first.call}`,
+          call: first.call,
           joins: script.sink.lateResultJoinsTurn(script.context.caller),
-        })}${alreadyRanText(script)}`,
+        })}${neverSentText(script)}${alreadyRanText(script)}`,
       },
-      waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
+      waiting: { tool: first.tool, card: first.card },
       ...describedOf(script),
       ...effectsOf(script),
     };
@@ -1071,7 +1136,7 @@ export class CodeModeService {
       tracked,
     });
     pending.settled = outcome.then(({ answer, text, state }) => {
-      if (state !== 'refused' && acts) {
+      if (state !== 'refused' && tracked?.sent === true) {
         script.ran.set(index, ranLine(call, text));
       }
       return answer.ok
@@ -1203,7 +1268,13 @@ export class CodeModeService {
       sent();
     }
     try {
-      const value = await prepared.run(script.scope, sent);
+      const value = await prepared.run(script.scope, sent, (drop) => {
+        if (drop === null) {
+          script.queued.delete(index);
+        } else {
+          script.queued.set(index, drop);
+        }
+      });
       return {
         answer: { ok: true, value },
         text: JSON.stringify(value) ?? 'null',

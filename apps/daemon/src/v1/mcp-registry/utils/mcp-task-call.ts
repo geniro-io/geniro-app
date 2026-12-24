@@ -16,6 +16,7 @@ import {
   answeredError,
   authRefusal,
   neverSent,
+  RateLimitedError,
   RequestRefusedError,
 } from './connection-problem';
 import { mcpParamHeaders } from './mcp-param-headers';
@@ -74,6 +75,8 @@ export interface RegistryToolCallOptions {
   timeout?: number;
   /** The request is about to be written to the server: until then the call has not gone out. */
   onSend?: () => void;
+  /** The server took the call as a task: it is under way there, whatever a later request about it comes to. */
+  onAccepted?: () => void;
   /** The call is ending without the server's word on it: what it asked for may still happen or have happened. */
   onUnsettled?: () => void;
 }
@@ -115,20 +118,23 @@ export async function callRegistryTool(
 const REJECTED_ANSWER =
   /has an output schema but did not return structured content|^Structured content does not match|^Failed to validate structured content/;
 
+/** A 429 is no such refusal: a service behind the server may have sent it after part of the work was done. */
 function refusedByServer(error: unknown): boolean {
   if (authRefusal(error) !== null) {
     return true;
   }
   const answer = answeredError(error) ?? error;
   return (
-    answer instanceof ProtocolError && !REJECTED_ANSWER.test(answer.message)
+    answer instanceof ProtocolError &&
+    !(answer instanceof RateLimitedError) &&
+    !REJECTED_ANSWER.test(answer.message)
   );
 }
 
 async function callFollowingTasks(
   client: Client,
   call: RegistryToolCall,
-  { signal, timeout, onUnsettled }: RegistryToolCallOptions,
+  { signal, timeout, onAccepted, onUnsettled }: RegistryToolCallOptions,
   onSend: () => void,
 ): Promise<CallToolResult> {
   if (!offersMcpTasks(client)) {
@@ -156,17 +162,20 @@ async function callFollowingTasks(
       ...(Object.keys(headers).length === 0 ? {} : { headers }),
     },
   );
-  const result =
-    resultTypeOf(answer) === 'task'
-      ? await followMcpTask(
-          client,
-          call.name,
-          readAnswer(McpTaskSchema, answer, 'tools/call'),
-          signal,
-          deadline,
-          onUnsettled,
-        )
-      : toolResult(answer, 'tools/call');
+  const isTask = resultTypeOf(answer) === 'task';
+  if (isTask) {
+    onAccepted?.();
+  }
+  const result = isTask
+    ? await followMcpTask(
+        client,
+        call.name,
+        readAnswer(McpTaskSchema, answer, 'tools/call'),
+        signal,
+        deadline,
+        onUnsettled,
+      )
+    : toolResult(answer, 'tools/call');
   return checkedOutput(call.name, tool, result);
 }
 

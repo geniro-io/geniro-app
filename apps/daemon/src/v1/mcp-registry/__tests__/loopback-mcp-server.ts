@@ -44,7 +44,7 @@ export interface LoopbackMcpOffers {
     status: 401 | 403 | 429;
     wwwAuthenticate?: string;
     retryAfter?: string;
-    method?: 'tools/call' | 'tools/list';
+    method?: 'tools/call' | 'tools/list' | 'tasks/get';
     tool?: string;
     times?: number;
   };
@@ -52,6 +52,8 @@ export interface LoopbackMcpOffers {
   callLimit?: { calls: number; windowMs: number };
   /** Tools listed as `readOnlyHint`. */
   readOnlyTools?: readonly string[];
+  /** How long the server says its tool list may be kept. */
+  toolsTtlMs?: number;
 }
 
 export interface LoopbackMcpTasks {
@@ -470,7 +472,12 @@ function offeredServer(
 ): McpServer {
   const mcp = new McpServer(
     { name: 'loopback', version: '1.0.0' },
-    tasks.on ? { extensions: [tasksExtension(tasks)] } : {},
+    {
+      ...(tasks.on ? { extensions: [tasksExtension(tasks)] } : {}),
+      ...(offers.toolsTtlMs === undefined
+        ? {}
+        : { cacheHints: { 'tools/list': { ttlMs: offers.toolsTtlMs } } }),
+    },
   );
   const answer = (name: string, envelope: unknown) => {
     const capabilities = envelope as

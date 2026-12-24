@@ -26,9 +26,12 @@ import { RateLimitedError } from '../../mcp-registry/utils/connection-problem';
 import { FakeMcpGateway } from '../__tests__/fake-mcp-gateway';
 import {
   buildExecuteServer,
+  cardOf,
   executeAnswerOf,
   executeCall,
   lendSink,
+  RUN_ID,
+  type SinkOptions,
   waitFor,
 } from './__tests__/execute-harness';
 import { McpCapability } from './mcp/mcp.capability';
@@ -52,6 +55,11 @@ interface Tracker {
   /** This many calls are refused first, with this text. */
   refusals: number;
   refusal: string;
+  /** Whether `search_spans` is listed as read-only; read at every listing. */
+  readOnly: boolean;
+  onCall?: () => void;
+  /** While set, the prompt `slow` waits for it. */
+  heldPrompt?: Promise<void>;
 }
 
 function tracker(): Tracker {
@@ -62,6 +70,7 @@ function tracker(): Tracker {
     held: null,
     refusals: 0,
     refusal: 'Burst rate limit exceeded. Please slow down.',
+    readOnly: true,
   };
 }
 
@@ -69,6 +78,7 @@ function trackerServer(state: Tracker): McpServer {
   const server = new McpServer({ name: 'linear', version: '1.0.0' });
   const answer = async (name: string) => {
     state.received.push(name);
+    state.onCall?.();
     if (state.refusals > 0) {
       state.refusals -= 1;
       return {
@@ -87,7 +97,7 @@ function trackerServer(state: Tracker): McpServer {
     {
       description: 'Reads.',
       inputSchema: { n: z.number().optional() },
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: state.readOnly },
     },
     () => answer('search_spans'),
   );
@@ -96,10 +106,14 @@ function trackerServer(state: Tracker): McpServer {
     { description: 'Writes.', inputSchema: {} },
     () => answer('create_issue'),
   );
+  server.registerPrompt('slow', {}, async () => {
+    await state.heldPrompt;
+    return { messages: [] };
+  });
   return server;
 }
 
-function build(service: McpGatewayService) {
+function build(service: McpGatewayService, sink: SinkOptions = {}) {
   const modes = new GeniroToolsModeService();
   modes.set('code');
   const capability = new McpCapability(service);
@@ -113,17 +127,22 @@ function build(service: McpGatewayService) {
     grants: new ChatGrants(),
     capability,
   });
-  lendSink(built.codeMode, { folder, decide: () => true });
+  const lent = lendSink(built.codeMode, {
+    folder,
+    decide: () => true,
+    ...sink,
+  });
   const execute = (code: string) =>
     executeCall(built.server, code).then(executeAnswerOf);
-  return { capability, waits, execute };
+  return { capability, waits, execute, approvals: built.approvals, ...lent };
 }
 
-function inProcess(state: Tracker) {
+function inProcess(state: Tracker, sink?: SinkOptions) {
   return build(
     new FakeMcpGateway(
       new Map([['linear', () => trackerServer(state)]]),
     ) as unknown as McpGatewayService,
+    sink,
   );
 }
 
@@ -177,6 +196,72 @@ describe('execute — calls of one server', () => {
       { state: 'unknown', times: 6 },
       { state: 'failed', times: 3 },
     ]);
+  });
+
+  it('are not sent after the script was handed back, and the agent is told which', async () => {
+    const state = tracker();
+    let release = (): void => undefined;
+    state.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { execute, deliverLater } = inProcess(state, {
+      toolCallDeadlineMs: 1000,
+    });
+
+    const answer = await execute(
+      'await Promise.all([...Array.from({ length: 6 }, (_, n) => mcp.linear.search_spans({ n })), mcp.linear.create_issue({})]);',
+    );
+    release();
+    await waitFor(
+      () => (deliverLater.mock.calls.length >= 6 ? true : undefined),
+      'the results of the six calls at the server',
+    );
+
+    expect(answer.error?.kind).toBe('waiting');
+    expect(answer.error?.message).toContain(
+      'make them again if they are still needed:\n- mcp.call("linear","create_issue",{})',
+    );
+    expect(state.received).toEqual(
+      Array.from({ length: 6 }, () => 'search_spans'),
+    );
+    const told = deliverLater.mock.calls.map(([, text]) => text);
+    expect(told).toHaveLength(6);
+    expect(told.join('\n')).not.toContain('create_issue');
+  });
+
+  it('are told as never sent when only reads kept them waiting', async () => {
+    const state = tracker();
+    state.heldPrompt = new Promise<void>(() => {});
+    const { execute } = inProcess(state, { toolCallDeadlineMs: 1000 });
+
+    const answer = await execute(
+      "await Promise.all([...Array.from({ length: 6 }, () => mcp.linear.prompts.get('slow')), mcp.linear.create_issue({})]);",
+    );
+
+    expect(answer.error?.kind).toBe('timeout');
+    expect(answer.error?.message).toContain('create_issue');
+    expect(answer.waiting).toBeUndefined();
+    expect(state.received).toEqual([]);
+  });
+
+  it('are still sent when the user allows one after the script was handed back', async () => {
+    const state = tracker();
+    const { execute, rows, approvals } = inProcess(state, {
+      toolCallDeadlineMs: 1000,
+      decide: () => null,
+    });
+
+    const answer = await execute('return await mcp.linear.create_issue({});');
+    const card = await cardOf(rows);
+    expect(answer.error?.kind).toBe('waiting');
+    expect(state.received).toEqual([]);
+    approvals.resolve(RUN_ID, String(card.payload.id), true);
+
+    await waitFor(
+      () => (state.received.length > 0 ? true : undefined),
+      'the allowed call',
+    );
+    expect(state.received).toEqual(['create_issue']);
   });
 
   it('say nothing in the log when none waited', async () => {
@@ -290,6 +375,58 @@ describe('execute — a call refused for coming too often', () => {
     expect(state.received).toEqual(['create_issue']);
     expect(waits).toEqual([]);
   });
+
+  it('of a tool listed as writing when it was sent is not sent again, though it is read-only by the time it is refused', async () => {
+    const state = tracker();
+    state.readOnly = false;
+    state.refusals = 1;
+    state.onCall = () => {
+      state.readOnly = true;
+    };
+    const { execute, waits } = inProcess(state);
+
+    const answer = await execute('return await mcp.linear.search_spans({});');
+
+    expect(answer.error?.message).toBe(state.refusal);
+    expect(state.received).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('of a tool that stopped being read-only during the wait is not sent again', async () => {
+    const state = tracker();
+    state.refusals = 10;
+    const { capability, execute } = inProcess(state);
+    let waited = 0;
+    capability.wait = () => {
+      waited += 1;
+      state.readOnly = waited < 2;
+      return Promise.resolve();
+    };
+
+    const answer = await execute('return await mcp.linear.search_spans({});');
+
+    expect(answer.error?.message).toBe(state.refusal);
+    // The first wait ended with the tool still read-only, the second did not.
+    expect(state.received).toHaveLength(2);
+    expect(waited).toBe(2);
+  });
+
+  it('is not one whose arguments were refused, whatever the argument is called', async () => {
+    const state = tracker();
+    state.refusals = 1;
+    state.refusal =
+      "Invalid arguments: field 'rate_limit' must be an integer, rate_limit exceeded 100";
+    const { execute, waits } = inProcess(state);
+
+    const answer = await execute('return await mcp.linear.search_spans({});');
+
+    expect(state.received).toHaveLength(1);
+    expect(waits).toEqual([]);
+    expect(answer.error?.message).toContain(state.refusal);
+    expect(answer.error?.message).toContain(
+      'Its signature:\nmcp.linear.search_spans(',
+    );
+  });
 });
 
 describe('execute — a server answering 429', () => {
@@ -302,11 +439,12 @@ describe('execute — a server answering 429', () => {
   });
 
   async function overHttp(offers: LoopbackMcpOffers) {
-    const server = await startLoopbackMcpServer({
+    const offered: LoopbackMcpOffers = {
       tools: ['search_spans', 'create_issue'],
       readOnlyTools: ['search_spans'],
       ...offers,
-    });
+    };
+    const server = await startLoopbackMcpServer(offered);
     servers.push(server);
     const pool = new McpClientPool(
       new McpServerProcesses(),
@@ -331,7 +469,7 @@ describe('execute — a server answering 429', () => {
         work: Parameters<McpClientPool['use']>[1],
       ) => ({ value: await pool.use(launch, work) }),
     } as unknown as McpGatewayService);
-    return { ...built, server, pool };
+    return { ...built, server, pool, offered };
   }
 
   it('sends a read again after the Retry-After of its header, and keeps the server it reached', async () => {
@@ -347,7 +485,37 @@ describe('execute — a server answering 429', () => {
     expect(pool.lastOutcome('global/linear')).toMatchObject({ ok: true });
   });
 
-  it('tells a refused write as failed, not as one that may have run', async () => {
+  it('reads the tools anew before it sends one again, though the server lets the list be kept', async () => {
+    const { capability, execute, server, offered } = await overHttp({
+      refusesCalls: { status: 429 },
+      toolsTtlMs: 3_600_000,
+    });
+    capability.wait = () => {
+      offered.readOnlyTools = [];
+      return Promise.resolve();
+    };
+
+    const answer = await execute('return await mcp.linear.search_spans({});');
+
+    expect(answer.error?.message).toContain('Too many requests (HTTP 429)');
+    expect(server.toolCalls()).toBe(1);
+  });
+
+  it('makes no second task when following the one it was given is refused', async () => {
+    const { execute, waits, server } = await overHttp({
+      tasks: {},
+      refusesCalls: { status: 429, method: 'tasks/get', times: 1 },
+    });
+
+    const answer = await execute('return await mcp.linear.search_spans({});');
+
+    expect(answer.error?.message).toContain('Too many requests (HTTP 429)');
+    expect(answer.started?.calls).toMatchObject([{ state: 'unknown' }]);
+    expect(server.toolCalls()).toBe(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('tells a refused write as one that may have run, sent once', async () => {
     const { execute, server } = await overHttp({
       refusesCalls: { status: 429 },
     });
@@ -355,7 +523,7 @@ describe('execute — a server answering 429', () => {
     const answer = await execute('return await mcp.linear.create_issue({});');
 
     expect(answer.error?.message).toContain('Too many requests (HTTP 429)');
-    expect(answer.started?.calls).toMatchObject([{ state: 'failed' }]);
+    expect(answer.started?.calls).toMatchObject([{ state: 'unknown' }]);
     expect(server.toolCalls()).toBe(1);
   });
 

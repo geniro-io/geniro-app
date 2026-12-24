@@ -11,7 +11,11 @@ import {
   McpGatewayService,
   McpServerUnreachableError,
 } from '../../../mcp-registry/services/mcp-gateway.service';
-import { askOne } from '../../../mcp-registry/utils/connection-problem';
+import {
+  answeredError,
+  askOne,
+  RateLimitedError,
+} from '../../../mcp-registry/utils/connection-problem';
 import {
   callRegistryTool,
   pause,
@@ -42,6 +46,8 @@ const NAMESPACE = 'mcp';
 const RATE_LIMIT_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000];
 /** A server naming a longer wait is not waited for: its refusal is the answer. */
 const RATE_LIMIT_LONGEST_WAIT_MS = 60_000;
+/** The longest a call waits for the server's tools to be read before it goes out without them. */
+const LISTING_TIMEOUT_MS = 10_000;
 
 /** What a turn is told of the servers whose CLI copy it runs without, so it does not read the switch-off as a ban. */
 function copiesOffSentence(subject: string, plural: boolean): string {
@@ -103,6 +109,23 @@ interface Answered {
   result: CallToolResult;
   outcome: ScriptCapabilityError['outcome'];
 }
+
+/** One tool call of a script, through every time it is sent. */
+interface ToolCall {
+  readonly caller: ScriptCapabilityCaller;
+  readonly server: string;
+  readonly scope: ScriptCallScope;
+  readonly calls: ServerCalls;
+  readonly tool: string;
+  readonly args: Record<string, unknown>;
+  readonly sent: (() => void) | undefined;
+  /** Whether it last went out with its tool listed as read-only, and the server did not take it as a task. */
+  repeatable: boolean;
+  sentAgain: boolean;
+}
+
+/** What one attempt came to. */
+type Attempt<T> = { value: T } | { error: unknown };
 
 /**
  * Code mode's `mcp` namespace: the registry servers this member's turn was
@@ -208,8 +231,8 @@ export class McpCapability implements ScriptCapability {
             );
             return {
               ...described,
-              run: async (scope, sent) => {
-                const answer = await described.run(scope, sent);
+              run: async (scope, sent, queued) => {
+                const answer = await described.run(scope, sent, queued);
                 if (typeof answer === 'object') {
                   // Thrown inside the pool's work it would count as the server failing.
                   throw new ScriptCapabilityError(
@@ -367,23 +390,31 @@ export class McpCapability implements ScriptCapability {
         ? {}
         : { unavailable: notOffered(servers, server) }),
       sendsLater: true,
-      run: (scope, sent) =>
-        calls.inTurn(server, scope.signal, async () => {
+      run: (scope, sent, queued) =>
+        calls.inTurn(server, scope.signal, queued, async () => {
           const failed = async (err: unknown): Promise<never> => {
             throw err instanceof ScriptCapabilityError
-              ? await this.explained(err, caller, server, scope, tool, calls)
+              ? await this.explained(err, server, tool, calls)
               : err;
+          };
+          const call: ToolCall = {
+            caller,
+            server,
+            scope,
+            calls,
+            tool,
+            args,
+            sent,
+            repeatable: false,
+            sentAgain: false,
           };
           const { result, outcome } = await this.againOnRateLimit(
             scope,
-            () => this.send(caller, server, scope, tool, args, sent),
+            () => this.send(call, false),
+            () => this.send(call, true),
+            () => call.repeatable,
             (answered) =>
               answered.result.isError === true ? textOf(answered.result) : null,
-            async () =>
-              (await this.toolsOf(caller, server, scope, calls))?.find(
-                (entry) => entry.name === tool,
-              )?.annotations?.readOnlyHint === true,
-            () => calls.sentAgain(server),
           ).catch(failed);
           chargeAnswer(scope, result);
           try {
@@ -395,26 +426,45 @@ export class McpCapability implements ScriptCapability {
     };
   }
 
-  /** One `tools/call`, its answer not yet charged to the script. */
-  private async send(
-    caller: ScriptCapabilityCaller,
-    server: string,
-    scope: ScriptCallScope,
-    tool: string,
-    args: Record<string, unknown>,
-    sent: (() => void) | undefined,
-  ): Promise<Answered> {
+  /**
+   * One `tools/call`, its answer not yet charged to the script. Its tool's
+   * `readOnlyHint` is read before it goes out, on the same connection: a call
+   * sent `again` reads it anew, and is null — not sent — unless the tool is
+   * still read-only.
+   */
+  private send(call: ToolCall, again: false): Promise<Answered>;
+  private send(call: ToolCall, again: true): Promise<Answered | null>;
+  private async send(call: ToolCall, again: boolean): Promise<Answered | null> {
+    const { caller, server, scope, calls, tool, args, sent } = call;
     let mayHaveRun = false;
     let unsettled = false;
-    let result: CallToolResult;
+    let result: CallToolResult | null;
     try {
       result = await this.served(caller, server, scope, async (client) => {
+        const list = (): Promise<Tool[] | null> => this.toolsOf(client, scope);
+        const tools = await (again
+          ? calls.listedNow(server, list)
+          : calls.listed(server, list));
+        const readOnly =
+          tools?.find((entry) => entry.name === tool)?.annotations
+            ?.readOnlyHint === true;
+        if (again && !readOnly) {
+          return null;
+        }
+        if (again && !call.sentAgain) {
+          call.sentAgain = true;
+          calls.sentAgain(server);
+        }
+        call.repeatable = readOnly;
         const answer = await callRegistryTool(
           client,
           { name: tool, arguments: args },
           {
             signal: scope.signal,
             onSend: sent,
+            onAccepted: () => {
+              call.repeatable = false;
+            },
             onUnsettled: () => {
               mayHaveRun = true;
               unsettled = true;
@@ -434,76 +484,70 @@ export class McpCapability implements ScriptCapability {
       }
       throw err;
     }
-    return { result, outcome: unsettled ? 'unknown' : 'failed' };
+    return result === null
+      ? null
+      : { result, outcome: unsettled ? 'unknown' : 'failed' };
   }
 
   /**
-   * Run `send`, and again after a wait while a rate limit refuses it and
-   * `mayRepeat` allows it. `refusalOf` reads a failure the server answered
+   * Make a request, and make it again after a wait while a rate limit refuses
+   * it and `mayRepeat` allows it. `again` answering null made none, so the
+   * refusal before it stands. `refusalOf` reads a failure the server answered
    * as a value.
    */
   private async againOnRateLimit<T>(
     scope: ScriptCallScope,
-    send: () => Promise<T>,
-    refusalOf: (value: T) => string | null,
-    mayRepeat: () => Promise<boolean>,
-    onRepeat: () => void = () => undefined,
+    first: () => Promise<T>,
+    again: () => Promise<T | null>,
+    mayRepeat: () => boolean,
+    refusalOf: (value: T) => string | null = () => null,
   ): Promise<T> {
-    for (let attempt = 0; ; attempt += 1) {
-      let answer: { value: T } | { error: unknown };
-      let failure: string | null;
-      try {
-        const value = await send();
-        answer = { value };
-        failure = refusalOf(value);
-      } catch (error) {
-        answer = { error };
-        failure = error instanceof Error ? error.message : String(error);
+    const attempt = <V>(made: Promise<V>): Promise<Attempt<V>> =>
+      made.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+    let last = await attempt(first());
+    for (const planned of this.rateLimitWaitsMs) {
+      const limit =
+        'error' in last
+          ? limitRaised(last.error)
+          : limitSaid(refusalOf(last.value));
+      if (limit === null || !mayRepeat()) {
+        break;
       }
-      const wait = failure === null ? null : this.waitFor(failure, attempt);
-      const repeats =
-        wait !== null &&
-        (await mayRepeat()) &&
-        (await this.wait(wait, scope.signal).then(
-          () => true,
-          () => false,
-        ));
-      if (!repeats) {
-        if ('error' in answer) {
-          throw answer.error;
-        }
-        return answer.value;
+      const wait = limit.retryAfterMs ?? planned;
+      if (wait > RATE_LIMIT_LONGEST_WAIT_MS) {
+        break;
       }
-      if (attempt === 0) {
-        onRepeat();
+      const waited = await attempt(this.wait(wait, scope.signal));
+      if ('error' in waited) {
+        break;
+      }
+      const next = await attempt(again());
+      if ('error' in next) {
+        last = next;
+      } else if (next.value === null) {
+        break;
+      } else {
+        last = { value: next.value };
       }
     }
-  }
-
-  /** How long to wait before sending a refused call again; null when it is not sent again. */
-  private waitFor(failure: string, attempt: number): number | null {
-    const limit = rateLimitOf(failure);
-    if (limit === null || attempt >= this.rateLimitWaitsMs.length) {
-      return null;
+    if ('error' in last) {
+      throw last.error;
     }
-    const wait = limit.retryAfterMs ?? this.rateLimitWaitsMs[attempt]!;
-    return wait > RATE_LIMIT_LONGEST_WAIT_MS ? null : wait;
+    return last.value;
   }
 
-  /** The server's tools as listed for this script, or null when they cannot be. */
+  /** The server's tools read from it, never from what the SDK kept; null when they cannot be. */
   private toolsOf(
-    caller: ScriptCapabilityCaller,
-    server: string,
+    client: Client,
     scope: ScriptCallScope,
-    calls: ServerCalls,
   ): Promise<Tool[] | null> {
-    return calls.toolsOf(server, () =>
-      this.againOnRateLimit(
-        scope,
-        () => this.served(caller, server, scope, allTools),
-        () => null,
-        () => Promise.resolve(true),
-      ),
+    const list = (): Promise<Tool[]> =>
+      allTools(client, { cacheMode: 'refresh', timeout: LISTING_TIMEOUT_MS });
+    return this.againOnRateLimit(scope, list, list, () => true).catch(
+      () => null,
     );
   }
 
@@ -514,9 +558,7 @@ export class McpCapability implements ScriptCapability {
    */
   private async explained(
     failure: ScriptCapabilityError,
-    caller: ScriptCapabilityCaller,
     server: string,
-    scope: ScriptCallScope,
     tool: string,
     calls: ServerCalls,
   ): Promise<ScriptCapabilityError> {
@@ -524,12 +566,11 @@ export class McpCapability implements ScriptCapability {
       failure instanceof ServerFailure ? failure.raised : undefined;
     if (
       raised instanceof McpServerUnreachableError ||
-      rateLimitOf(failure.message) !== null ||
-      scope.signal.aborted
+      limitRaised(failure) !== null
     ) {
       return failure;
     }
-    const tools = await this.toolsOf(caller, server, scope, calls);
+    const tools = await calls.known(server);
     if (tools === null) {
       return failure;
     }
@@ -560,8 +601,8 @@ export class McpCapability implements ScriptCapability {
   ): PreparedScriptCall {
     return {
       row: { name: `mcp__${gatewayServerName(server)}__${action}`, input },
-      run: (scope) =>
-        calls.inTurn(server, scope.signal, () =>
+      run: (scope, _sent, queued) =>
+        calls.inTurn(server, scope.signal, queued, () =>
           this.on(caller, server, scope, work),
         ),
     };
@@ -630,6 +671,28 @@ export class McpCapability implements ScriptCapability {
     }
     return name;
   }
+}
+
+/**
+ * The rate limit a failure's text says, or null. A refusal of the arguments is
+ * none, whatever the argument it names is called.
+ */
+function limitSaid(
+  text: string | null,
+  raised?: unknown,
+): ReturnType<typeof rateLimitOf> {
+  return text === null || argumentsRefused(text, raised)
+    ? null
+    : rateLimitOf(text);
+}
+
+/** The rate limit a call or a listing was refused with, or null for any other failure. */
+function limitRaised(error: unknown): ReturnType<typeof rateLimitOf> {
+  const raised = error instanceof ServerFailure ? error.raised : error;
+  const answer = answeredError(raised) ?? raised;
+  return answer instanceof RateLimitedError
+    ? rateLimitOf(answer.message)
+    : limitSaid(error instanceof Error ? error.message : String(error), answer);
 }
 
 function notOffered(servers: readonly string[], name: string): string {

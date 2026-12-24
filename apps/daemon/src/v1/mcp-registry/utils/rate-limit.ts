@@ -1,6 +1,13 @@
-/** The words a server uses to say it was asked too often. */
-const RATE_LIMITED =
-  /rate[\s_-]*limit|too many requests|throttl(?:ed|ing)|\b(?:http|status(?: code)?)[\s:=]*429\b/i;
+/** The ways a server says it was asked too often; a rate limit it only mentions, such as an argument's name, is none of them. */
+const RATE_LIMITED: readonly RegExp[] = [
+  /rate[\s_-]*limited/i,
+  /rate[\s_-]*limits?[\s_-]*(?:error|(?:(?:was|is|has been)\s+)?(?:exceeded|reached|hit))\b/i,
+  /\b(?:exceed(?:ed|s|ing)?|hit|reached|over)\b[^.\n]{0,40}\brate[\s_-]*limit/i,
+  /\brate exceeded\b/i,
+  /too many requests/i,
+  /\bthrottled\b|throttling[\s_]*(?:exception|error)/i,
+  /\b(?:http|status(?: code)?)[\s:=]*429\b/i,
+];
 
 const RETRY_AFTER =
   /retry[\s_-]*after["']?\s*[:=]?\s*["']?(\d+(?:\.\d+)?)\s*(ms\b|milliseconds?\b)?/i;
@@ -12,7 +19,7 @@ const RETRY_AFTER =
 export function rateLimitOf(
   text: string,
 ): { retryAfterMs: number | null } | null {
-  if (!RATE_LIMITED.test(text)) {
+  if (!RATE_LIMITED.some((wording) => wording.test(text))) {
     return null;
   }
   const [, amount, unit] = RETRY_AFTER.exec(text) ?? [];

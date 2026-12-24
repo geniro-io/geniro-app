@@ -51,6 +51,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { useSectionFocus } from '../components/use-section-focus';
 import {
+  type SaveAttempt,
   type TrackedSaveFacts,
   useTrackedSave,
 } from '../components/use-tracked-save';
@@ -105,6 +106,8 @@ const SECTION_TITLE: Record<ProjectSection, string> = {
 };
 
 const NO_TOOLS_READ: readonly string[] = [];
+
+const INSTRUCTIONS_KEYS = ['instructions'];
 
 const IDLE_OVERLAY_STATUS = createLiveValue<AutosaveState>('idle');
 
@@ -173,6 +176,7 @@ export function ProjectDetail({
   onChanged,
   onTextsSaved,
   onError,
+  onErrorCleared,
   onOpenBoard,
   onOpenTeam,
   onOpenKnowledge,
@@ -196,8 +200,9 @@ export function ProjectDetail({
   onChanged: () => void;
   /** The page's own write of the project's texts landed, as the daemon answered it. */
   onTextsSaved?: (project: ProjectDto) => void;
-  /** Null drops the message the page shows, as a refused write is sent again. */
-  onError: (message: string | null) => void;
+  onError: (message: string) => void;
+  /** A refused write is being sent again or no longer needed: its message is stale. */
+  onErrorCleared: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
   onOpenTeam: (slug: string) => void;
   /** Open Knowledge with this project picked. */
@@ -230,7 +235,7 @@ export function ProjectDetail({
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;
   const sample = useContext(PracticeSampleContext).projectId === project.id;
-  const save = useTrackedSave();
+  const save = useTrackedSave({ onResolved: onErrorCleared });
   const drifted = useOwnLiveValue(false);
   const instructionsActions = useRef<ProjectInstructionsActions | null>(null);
   const retryInstructions = useLatestCallback((): void => {
@@ -262,43 +267,54 @@ export function ProjectDetail({
     };
   }, []);
 
-  const formStatus = useLatestCallback((next: InstructionsStatus): void => {
-    if (!mounted.current) {
-      return;
-    }
-    if (next === 'drift') {
-      drifted.set(true);
-      return;
-    }
-    if (next === 'unchanged') {
-      if (save.facts.get().retry === retryInstructions) {
-        save.report('saved');
+  const formWrite = useRef<SaveAttempt | null>(null);
+  const formStatus = useLatestCallback(
+    (next: InstructionsStatus, refusal = ''): void => {
+      if (!mounted.current) {
+        return;
       }
-      return;
-    }
-    save.report(next, next === 'error' ? retryInstructions : undefined);
-    if (next === 'saved') {
-      drifted.set(false);
-    }
-  }, []);
+      if (next === 'saving') {
+        formWrite.current = save.begin(INSTRUCTIONS_KEYS, retryInstructions);
+        return;
+      }
+      const attempt =
+        formWrite.current ?? save.begin(INSTRUCTIONS_KEYS, retryInstructions);
+      formWrite.current = null;
+      if (next === 'error') {
+        attempt.refused(refusal);
+        return;
+      }
+      attempt.landed();
+      if (next === 'drift') {
+        drifted.set(true);
+      } else if (next === 'saved') {
+        drifted.set(false);
+      }
+    },
+    [],
+  );
 
   const patchProject = useLatestCallback(
     async (patch: UpdateProjectDto): Promise<void> => {
       if (apis === null) {
         return;
       }
+      const attempt = save.begin(
+        Object.keys(patch),
+        () => void patchProject(patch),
+      );
       try {
-        await save.track(
-          () =>
-            apis.projects.updateProject({
-              projectId: project.id,
-              updateProjectDto: patch,
-            }),
-          () => void patchProject(patch),
-        );
+        await apis.projects.updateProject({
+          projectId: project.id,
+          updateProjectDto: patch,
+        });
+        attempt.landed();
         onChanged();
       } catch (err: unknown) {
-        onError(describeDaemonError(err));
+        const message = describeDaemonError(err);
+        if (attempt.refused(message)) {
+          onError(message);
+        }
       }
     },
     [apis, project.id, onChanged, onError],
@@ -308,14 +324,16 @@ export function ProjectDetail({
     if (apis === null) {
       return;
     }
+    const attempt = save.begin(['autopilotEnabled'], () => void rearm());
     try {
-      await save.track(
-        () => apis.projects.rearmProjectAutopilot({ projectId: project.id }),
-        () => void rearm(),
-      );
+      await apis.projects.rearmProjectAutopilot({ projectId: project.id });
+      attempt.landed();
       onChanged();
     } catch (err: unknown) {
-      onError(describeDaemonError(err));
+      const message = describeDaemonError(err);
+      if (attempt.refused(message)) {
+        onError(message);
+      }
     }
   }, [apis, project.id, onChanged, onError]);
 
@@ -412,11 +430,7 @@ export function ProjectDetail({
     chatWorking,
     elsewhere: overlayReload !== null,
     onRetry: () => {
-      const { kind, retry } = save.facts.get();
-      if (kind === 'error') {
-        onError(null);
-        retry?.();
-      }
+      save.facts.get().retry?.();
       if (overlaySave?.status.get() === 'failed') {
         void overlaySave.retry();
       }
@@ -652,7 +666,6 @@ export function ProjectDetail({
             projects={projects}
             agentsApi={apis?.agents ?? null}
             sources={sources}
-            onSaved={() => save.report('saved')}
             onError={onError}
           />
         );

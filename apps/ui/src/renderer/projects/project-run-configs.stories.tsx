@@ -63,7 +63,6 @@ function Linked({ initial }: { initial: RunConfig[] }): React.JSX.Element {
       projects={[BILLING]}
       agentsApi={null}
       sources={sources}
-      onSaved={() => {}}
       onError={() => {}}
     />
   );

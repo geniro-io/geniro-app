@@ -69,6 +69,7 @@ function page(
           banner={null}
           onChanged={vi.fn()}
           onError={vi.fn()}
+          onErrorCleared={vi.fn()}
           onOpenBoard={vi.fn()}
           onOpenTeam={vi.fn()}
           onOpenKnowledge={vi.fn()}
@@ -214,8 +215,9 @@ describe('ProjectDetail · a write that was refused', () => {
     expect(state()).toBe('saved');
   });
 
-  it('drops the error message the page showed as it sends again', async () => {
+  it('takes back the error message the page showed once the switch is written again', async () => {
     const onError = vi.fn();
+    const onErrorCleared = vi.fn();
     await draw(
       page(
         aProject({ id: 'p1' }),
@@ -227,15 +229,111 @@ describe('ProjectDetail · a write that was refused', () => {
           getProjectChat: async () => ({ chat: null }),
         }),
         [REVIEW_CREW],
-        { onError },
+        { onError, onErrorCleared },
       ),
     );
     await press('Worktree for each task');
     expect(onError).toHaveBeenLastCalledWith('disk full');
+    expect(onErrorCleared).not.toHaveBeenCalled();
+
+    await press('Worktree for each task');
+
+    expect(onErrorCleared).toHaveBeenCalledWith('disk full');
+    expect(state()).toBe('saved');
+  });
+
+  type Held = { resolve: () => void; reject: () => void };
+
+  /** Saves a new name and description in one press, each write settled by hand. */
+  async function saveDetails(): Promise<{
+    name: Held;
+    description: Held;
+    updateProject: ReturnType<typeof vi.fn>;
+  }> {
+    const held: Record<string, Held> = {};
+    const updateProject = vi.fn(
+      ({ updateProjectDto }: { updateProjectDto: object }) =>
+        new Promise((resolve, reject) => {
+          held['name' in updateProjectDto ? 'name' : 'description'] = {
+            resolve: () => resolve({ instructionsRevision: 2 }),
+            reject: () => reject(new Error('disk full')),
+          };
+        }),
+    );
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          description: 'Old',
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLInputElement>('#project-name')!,
+      'Shop website',
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+    return { name: held.name!, description: held.description!, updateProject };
+  }
+
+  it('keeps Not saved for a refused description when the name lands after it', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => description.reject());
+
+    await act(async () => name.resolve());
+
+    expect(state()).toBe('error');
+    await retry();
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(3));
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+      }),
+    });
+  });
+
+  it('keeps Not saved for a refused name when the description lands after it', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => name.reject());
+
+    await act(async () => description.resolve());
+
+    expect(state()).toBe('error');
+    await retry();
+    expect(updateProject).toHaveBeenCalledTimes(3);
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { name: 'Shop website' },
+    });
+  });
+
+  it('sends every refused write again on one Retry', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => name.reject());
+    await act(async () => description.reject());
 
     await retry();
 
-    expect(onError).toHaveBeenLastCalledWith(null);
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(4));
+    expect(state()).toBe('saving');
   });
 
   it('sends a refused name again on Retry', async () => {
@@ -319,6 +417,7 @@ describe('ProjectDetail · a write that was refused', () => {
           }),
       )
       .mockResolvedValue({});
+    const onError = vi.fn();
     await draw(
       page(
         aProject({ id: 'p1' }),
@@ -326,6 +425,8 @@ describe('ProjectDetail · a write that was refused', () => {
           updateProject,
           getProjectChat: async () => ({ chat: null }),
         }),
+        [REVIEW_CREW],
+        { onError },
       ),
     );
     await press('Worktree for each task');
@@ -334,6 +435,7 @@ describe('ProjectDetail · a write that was refused', () => {
     await act(async () => refuseOlder(new Error('late refusal')));
 
     expect(state()).toBe('saved');
+    expect(onError).not.toHaveBeenCalled();
   });
 
   async function typeInstruction(text: string): Promise<void> {
@@ -348,6 +450,7 @@ describe('ProjectDetail · a write that was refused', () => {
 
   async function openInstructions(
     updateProject: ReturnType<typeof vi.fn>,
+    props: Partial<React.ComponentProps<typeof ProjectDetail>> = {},
   ): Promise<void> {
     await draw(
       page(
@@ -362,7 +465,7 @@ describe('ProjectDetail · a write that was refused', () => {
           getProjectChat: async () => ({ chat: null }),
         }),
         [REVIEW_CREW],
-        { startSection: 'instructions' },
+        { startSection: 'instructions', ...props },
       ),
     );
     act(() => {
@@ -401,7 +504,8 @@ describe('ProjectDetail · a write that was refused', () => {
     vi.useFakeTimers();
     try {
       const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
-      await openInstructions(updateProject);
+      const onErrorCleared = vi.fn();
+      await openInstructions(updateProject, { onErrorCleared });
       await typeInstruction('Shorter');
       expect(state()).toBe('error');
 
@@ -409,6 +513,7 @@ describe('ProjectDetail · a write that was refused', () => {
 
       expect(updateProject).toHaveBeenCalledTimes(1);
       expect(state()).toBe('saved');
+      expect(onErrorCleared).toHaveBeenCalledWith('disk full');
     } finally {
       vi.useRealTimers();
     }

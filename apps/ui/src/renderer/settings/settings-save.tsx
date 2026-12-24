@@ -44,7 +44,7 @@ export function saveFailureReason(message: string | null): string | null {
 }
 
 export function useSettingsSaveState(): SettingsSaveState {
-  const { facts, track } = useTrackedSave(saveFailureReason);
+  const { facts, track } = useTrackedSave({ reasonOf: saveFailureReason });
   const save = useMemo<SettingsSave>(() => ({ track }), [track]);
   return { facts, save };
 }

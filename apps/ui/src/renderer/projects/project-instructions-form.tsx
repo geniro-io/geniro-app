@@ -162,7 +162,8 @@ export function ProjectInstructionsForm({
   flushRef?: React.RefObject<(() => Promise<unknown>) | null>;
   /** Set to the page header's reload and retry. */
   actionsRef?: React.RefObject<ProjectInstructionsActions | null>;
-  onStatus: (status: InstructionsStatus) => void;
+  /** `refusal` is the message of a write reported as `error`. */
+  onStatus: (status: InstructionsStatus, refusal?: string) => void;
   /** How many blocks hold something the daemon would refuse. */
   onBlocksToFix: (count: number) => void;
   /** A write landed: the project as the daemon answered it. */
@@ -219,8 +220,9 @@ export function ProjectInstructionsForm({
             onStatus('drift');
             return;
           }
-          onStatus('error');
-          onError(describeDaemonError(err));
+          const message = describeDaemonError(err);
+          onStatus('error', message);
+          onError(message);
           throw err;
         }
       });

@@ -408,8 +408,9 @@ export function readCreatedPullRequests(
  * thread names it ({@link textNamesPullRequest}); a record stored before is
  * checked again on the re-read and dropped when the thread does not.
  * 4: GitLab merge requests — `glab mr create` and a `git push` asking for one.
+ * 5: one opened through a script's `sh.run`, whose result is JSON text.
  */
-export const PULL_REQUEST_SCAN_VERSION = 4;
+export const PULL_REQUEST_SCAN_VERSION = 5;
 
 /**
  * The rows a thread names a pull request in: what the agent ran and was

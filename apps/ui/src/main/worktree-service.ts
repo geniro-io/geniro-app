@@ -17,6 +17,7 @@ import { app } from 'electron';
 
 import type { WorktreeRemoval } from '../shared/contracts';
 import {
+  gitReadEnv,
   IGNORE_SUBMODULE_WORKTREES,
   readSafeConfig,
   SAFE_CONFIG,
@@ -309,7 +310,12 @@ async function isDirty(path: string): Promise<boolean | null> {
         '--untracked-files=normal',
         IGNORE_SUBMODULE_WORKTREES,
       ],
-      { cwd: path, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      {
+        cwd: path,
+        env: gitReadEnv(),
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: 1024 * 1024,
+      },
     );
     if (stdout.trim() !== '') {
       return true;
@@ -521,6 +527,7 @@ function gitStdoutIn(
   return (args) =>
     execFileAsync('git', [...SAFE_CONFIG, ...args], {
       cwd: folder,
+      env: gitReadEnv(),
       timeout: GIT_TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
     }).then(

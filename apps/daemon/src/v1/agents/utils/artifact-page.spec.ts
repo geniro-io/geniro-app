@@ -119,6 +119,51 @@ describe('ARTIFACT_PAGE_CSP', () => {
   });
 });
 
+describe('renderArtifactPage — the link script', () => {
+  it.each([
+    ['a plain document', '<!doctype html><html><head><script>PAGE</script>'],
+    ['a fragment', '<script>PAGE</script><p>x</p>'],
+    [
+      'a comment the browser ends early',
+      '<!--><script>PAGE</script>--><!doctype html><head></head>',
+    ],
+    [
+      'a handler ahead of the head',
+      '<img src="x" onerror="PAGE"><!doctype html><head></head>',
+    ],
+    [
+      'an old doctype',
+      '<!doctype html public "-//W3C//DTD HTML 4.01//EN"><head><script>PAGE</script></head>',
+    ],
+  ])('runs ahead of everything in %s', (_, html) => {
+    const page = renderArtifactPage(html);
+    const first = new DOMParser()
+      .parseFromString(page, 'text/html')
+      .querySelector('script, [onerror]');
+
+    expect(first?.getAttribute('data-geniro')).toBe('links');
+    expect(page.indexOf('MessageChannel')).toBeLessThan(page.indexOf('PAGE'));
+  });
+
+  it('keeps a document with a doctype out of quirks mode, and one without in it', () => {
+    const modeOf = (html: string): string =>
+      new DOMParser().parseFromString(renderArtifactPage(html), 'text/html')
+        .compatMode;
+
+    expect(modeOf('<!doctype html><p>x</p>')).toBe('CSS1Compat');
+    expect(modeOf('<!-- by an agent --><!doctype html><p>x</p>')).toBe(
+      'CSS1Compat',
+    );
+    expect(modeOf('<p>x</p>')).toBe('BackCompat');
+  });
+
+  it('is not in a saved or shared copy, which has no host to open a link', () => {
+    expect(renderArtifactDocument('<p>x</p>')).not.toContain(
+      'data-geniro="links"',
+    );
+  });
+});
+
 describe('renderArtifactPage', () => {
   it('passes the agent’s document through untouched', () => {
     // Not parsed, not sanitized, not rewritten — the sandbox is what makes the
@@ -148,7 +193,7 @@ describe('renderArtifactPage', () => {
       // compared against `lastIndexOf('</')`, which lands on the block's own
       // appended `</script>` and so held whether the tag matched or not.
       const page = renderArtifactPage(`<body><p>hi</p>${close}`);
-      expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
+      expect(page.lastIndexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
         page.indexOf(close),
       );
     },
@@ -165,10 +210,10 @@ describe('renderArtifactPage', () => {
     // The decoy inside the string literal is untouched…
     expect(page).toContain('var t = "<p>x</p></body>";');
     // …and the block lands after the page's own script, before the real close.
-    expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeGreaterThan(
+    expect(page.lastIndexOf(ARTIFACT_FRAME_SOURCE)).toBeGreaterThan(
       page.indexOf('var t ='),
     );
-    expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
+    expect(page.lastIndexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
       page.lastIndexOf('</body>'),
     );
   });
@@ -770,58 +815,24 @@ describe('the injected wrapper script', () => {
     return event.defaultPrevented;
   };
 
-  it('hands a web link to the host, and stops the frame navigating to it', async () => {
-    setup();
-    const prevented = click(
-      '<a id="link" href="https://example.com/a">link</a>',
-      'link',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/a',
-    });
-  });
-
-  it('still relays a link whose own handler stops the click from bubbling', async () => {
-    // The relay listens in the capture phase, ahead of any handler on the link, so
-    // a page that stops propagation cannot keep the link from reaching the host.
-    setup();
-    document.body.innerHTML =
-      '<a id="link" href="https://example.com/a">link</a>';
-    const link = document.getElementById('link')!;
-    link.addEventListener('click', (event) => event.stopPropagation());
-    const event = new MouseEvent('click', {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-    });
-    link.dispatchEvent(event);
-    await flush();
-    expect(event.defaultPrevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/a',
-    });
-  });
-
-  it('hands a mail link to the host the same way', async () => {
-    setup();
-    const prevented = click(
-      '<a id="link" href="mailto:someone@example.com">mail</a>',
-      'link',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'mailto:someone@example.com',
-    });
-  });
+  it.each([
+    'https://example.com/a',
+    'mailto:someone@example.com',
+    'other.html',
+    'javascript:alert(1)',
+  ])(
+    'stops the frame navigating to %s, and says nothing of it in a message the page could send too',
+    async (href) => {
+      setup();
+      const prevented = click(
+        `<a href="${href}"><span id="inner">link</span></a>`,
+        'inner',
+      );
+      await flush();
+      expect(prevented).toBe(true);
+      expect(posted.some((m) => m.type === 'link')).toBe(false);
+    },
+  );
 
   it('leaves a same-page anchor alone, so it can still scroll', async () => {
     setup();
@@ -829,53 +840,6 @@ describe('the injected wrapper script', () => {
     await flush();
     expect(prevented).toBe(false);
     expect(posted.some((m) => m.type === 'link')).toBe(false);
-  });
-
-  it('stops a relative or script link from navigating the frame, and leaves the host to refuse it', async () => {
-    setup();
-    expect(click('<a id="link" href="other.html">other</a>', 'link')).toBe(
-      true,
-    );
-    expect(
-      click('<a id="link" href="javascript:alert(1)">run</a>', 'link'),
-    ).toBe(true);
-    await flush();
-    expect(posted.filter((m) => m.type === 'link').map((m) => m.href)).toEqual([
-      'other.html',
-      'javascript:alert(1)',
-    ]);
-  });
-
-  it('treats a click on something inside a link as a click on the link', async () => {
-    // A link wrapping `<code>` or an image takes its click on the child, and
-    // only the walk up to the anchor finds the link the reader meant.
-    setup();
-    const prevented = click(
-      '<a href="https://example.com/b"><span id="inner">label</span></a>',
-      'inner',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/b',
-    });
-  });
-
-  it('treats an image-map area as a link too', async () => {
-    setup();
-    const prevented = click(
-      '<map name="m"><area id="area" href="https://example.com/area" shape="rect" coords="0,0,9,9"></map>',
-      'area',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/area',
-    });
   });
 
   it('leaves a right-click on a link to the browser', async () => {
@@ -986,7 +950,7 @@ describe('the injected wrapper script', () => {
     expect(posted.some((m) => m.type === 'picture')).toBe(false);
   });
 
-  it('sends a picture inside a web link as the link, not as a picture', async () => {
+  it('does not send a picture inside a web link as a picture', async () => {
     setup();
     const prevented = click(
       `<a id="link" href="https://example.com/a"><img id="picture" src="${PICTURE}" alt="Before"></a>`,
@@ -994,11 +958,6 @@ describe('the injected wrapper script', () => {
     );
     await flush();
     expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/a',
-    });
     expect(posted.some((m) => m.type === 'picture')).toBe(false);
   });
 });

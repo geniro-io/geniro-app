@@ -359,19 +359,73 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       expect(await db.firesOf(schedule.id)).toEqual([]);
     });
 
-    it('recomputes the next time instead of firing when the zone changed', async () => {
-      const schedule = await db.seedSchedule(project.id, {
-        nextFireAt: at(11, 58),
-        nextFireZone: 'Antarctica/Troll',
+    describe('after the Mac moved to another time zone', () => {
+      const originalTz = process.env.TZ;
+      const NINE_IN_NEW_YORK = new Date('2030-01-15T14:00:00Z');
+      const NINE_IN_BERLIN = new Date('2030-01-15T08:00:00Z');
+
+      afterEach(() => {
+        if (originalTz === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = originalTz;
+        }
       });
 
-      const { fires } = await h.fires.claimDue();
+      const planned = (zone: string, due: Date, once: boolean) =>
+        db.seedSchedule(project.id, {
+          ...(once
+            ? { repeatKind: 'once' as const, repeatDate: '2030-01-15' }
+            : {}),
+          nextFireAt: due,
+          nextFireZone: zone,
+        });
 
-      expect(fires).toEqual([]);
-      expect(await db.firesOf(schedule.id)).toEqual([]);
-      expect(await db.scheduleOf(schedule.id)).toMatchObject({
-        nextFireAt: at(9, 0, 16),
-        nextFireZone: currentTimeZone(),
+      it('marks a run that came due while the Mac slept as missed', async () => {
+        process.env.TZ = 'Europe/Berlin';
+        const once = await planned('America/New_York', NINE_IN_NEW_YORK, true);
+        const daily = await planned(
+          'America/New_York',
+          NINE_IN_NEW_YORK,
+          false,
+        );
+        vi.setSystemTime(new Date('2030-01-15T15:00:00Z'));
+
+        const { fires } = await h.fires.claimDue();
+
+        expect(fires).toEqual([]);
+        for (const { id } of [once, daily]) {
+          expect(await db.firesOf(id)).toMatchObject([
+            { state: 'missed', dueAt: NINE_IN_NEW_YORK, missedCount: 1 },
+          ]);
+        }
+        expect(await db.scheduleOf(once.id)).toMatchObject({
+          enabled: false,
+          nextFireAt: null,
+          missedDueAt: NINE_IN_NEW_YORK,
+        });
+        expect(await db.scheduleOf(daily.id)).toMatchObject({
+          enabled: true,
+          nextFireAt: new Date('2030-01-16T08:00:00Z'),
+          nextFireZone: currentTimeZone(),
+          missedDueAt: NINE_IN_NEW_YORK,
+        });
+      });
+
+      it('runs at the new local time a one-off whose time is still ahead there', async () => {
+        process.env.TZ = 'America/New_York';
+        const { id } = await planned('Europe/Berlin', NINE_IN_BERLIN, true);
+        vi.setSystemTime(new Date('2030-01-15T12:00:00Z'));
+
+        const { fires } = await h.fires.claimDue();
+
+        expect(fires).toEqual([]);
+        expect(await db.firesOf(id)).toEqual([]);
+        expect(await db.scheduleOf(id)).toMatchObject({
+          enabled: true,
+          nextFireAt: NINE_IN_NEW_YORK,
+          nextFireZone: currentTimeZone(),
+        });
       });
     });
   });

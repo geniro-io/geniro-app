@@ -294,22 +294,82 @@ describe('ArtifactFrame', () => {
 });
 
 describe('ArtifactFrame — a link the page asks the host to open', () => {
-  async function postLink(
-    href: unknown,
+  let activation: { isActive: boolean };
+
+  interface Port {
+    onmessage: ((event: { data: unknown }) => void) | null;
+    close: () => void;
+  }
+  let own: Port | null;
+
+  /** Hands the host a port, as geniro's script does before the page's own run. */
+  async function handOver(
     source: MessageEventSource | null = frame()?.contentWindow ?? null,
-  ): Promise<void> {
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          data: { source: 'geniro-artifact', type: 'link', href },
-          source,
-        }),
-      );
+  ): Promise<Port> {
+    const port: Port = { onmessage: null, close: vi.fn() };
+    const event = new MessageEvent('message', {
+      data: { source: 'geniro-artifact', type: 'links' },
+      source,
     });
+    Object.defineProperty(event, 'ports', { value: [port] });
+    await act(async () => {
+      window.dispatchEvent(event);
+    });
+    return port;
   }
 
+  /** Sends an address as a click inside the page does: the frame holds focus. */
+  async function postLink(href: unknown): Promise<void> {
+    own ??= await handOver();
+    focusFrame();
+    act(() => own?.onmessage?.({ data: href }));
+  }
+
+  beforeEach(() => {
+    own = null;
+    activation = { isActive: true };
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      get: () => activation,
+    });
+  });
+
   afterEach(() => {
+    Reflect.deleteProperty(navigator, 'userActivation');
     vi.restoreAllMocks();
+  });
+
+  it('opens nothing a page asks for itself, though the user has just clicked in it', async () => {
+    const openUrl = vi.fn();
+    await render(ARTIFACT, URL, {
+      openPane: vi.fn(),
+      openUrl,
+      isOpen: () => true,
+    });
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    own = await handOver();
+    focusFrame();
+    await post({ type: 'link', href: 'https://example.com/a' });
+    const forged = await handOver();
+
+    expect(forged.onmessage).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
+
+    await postLink('https://example.com/a');
+    expect(openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens nothing without the user in the page or without a fresh click', async () => {
+    await render();
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    own = await handOver();
+    act(() => own?.onmessage?.({ data: 'https://example.com/a' }));
+
+    activation.isActive = false;
+    await postLink('https://example.com/a');
+
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('opens a web link in the browser at once, with no confirmation to press', async () => {
@@ -404,11 +464,10 @@ describe('ArtifactFrame — a link the page asks the host to open', () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
-  it('ignores a link posted from anything that is not its own frame', async () => {
+  it('takes no port from anything that is not its own frame', async () => {
     await render();
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
-    await postLink('https://example.com/a', window);
-    expect(open).not.toHaveBeenCalled();
+    expect((await handOver(window)).onmessage).toBeNull();
+    expect((await handOver()).onmessage).not.toBeNull();
   });
 });
 

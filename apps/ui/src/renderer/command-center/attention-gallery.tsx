@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useKeepFieldInView } from '../chats/use-keep-field-in-view';
 import { EmptyState } from '../components/empty-state';
-import { ErrorText } from '../components/error-text';
+import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   CARD_SCROLLER_CLASS,
@@ -487,12 +487,24 @@ export function AttentionGallery({
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
         className="flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
-        {error === null || (!loaded && cards.length === 0) ? null : (
-          <ErrorText className="mx-5 rounded-md bg-destructive/10 px-3 py-2 text-sm">
-            {error}
-          </ErrorText>
+        {error === null || cards.length === 0 ? null : (
+          <ErrorBanner
+            message={error}
+            className="mx-5 mt-[14px] shrink-0"
+            action={
+              onRetry === undefined ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onRetry}>
+                  Retry
+                </Button>
+              )
+            }
+          />
         )}
-        {!loaded && cards.length === 0 ? (
+        {cards.length === 0 && (!loaded || error !== null) ? (
           error === null ? (
             <LoadingState>Loading your inbox…</LoadingState>
           ) : (

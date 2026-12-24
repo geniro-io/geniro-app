@@ -94,7 +94,7 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 
 `main/remote/`. The hard rules are in `network-constraints.md` → _LAN gateway_, _Public tunnel_.
 
-- Routing order: its own routes, `/v1/*` and `/health` proxied, `/ws` upgraded, then the bundle, all behind one path-traversal guard. The one unpaired `/v1` arm is `artifact-media-request.ts`, a twin of the daemon's shapes.
+- Routing order: its own routes, `/v1/*` and `/health` proxied, `/ws` upgraded, then the bundle, all behind one path-traversal guard. A throw in the `request` or `upgrade` listener stops the gateway for every device, so an address is read only through `requestUrl`. The one unpaired `/v1` arm is `artifact-media-request.ts`, a twin of the daemon's shapes.
 - Match the upgrade as `/ws` or `/ws/…`: engine.io requests the trailing slash, so an exact match breaks live streaming while every unit test passes.
 - `daemon-proxy.ts` drops any client `x-geniro-via` and stamps `remote` on everything it forwards (twin of the daemon's `auth/remote-marker.ts`).
 - `pairing.ts` compares in constant time; `device-registry.ts` stores only a token hash (0600). Revoking a device, or stopping the gateway, destroys its upgraded sockets and event streams.
@@ -118,7 +118,7 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 
 ## Security
 
-- **`SAFE_CONFIG`** (`git-safe-config.ts`) applies to every read-side git call: empty every repository `filter.*` driver, `--ignore-submodules=dirty`, `core.hooksPath=/dev/null`, `core.fsmonitor=false` (a repository's fsmonitor is a program git runs on any index read). Refuse a driver name `-c` cannot address. User-pressed actions (switch, pull, stash, the worktree commit) keep the repository's filters and hooks.
+- **A git read runs no program the folder's own config names** (`git-safe-config.ts`). Every read-side git call takes `readSafeConfig`, or `READ_CONFIG` when it touches refs alone, **and** `env: gitReadEnv()`, which keeps git from fetching. A new `git diff` also takes `SAFE_DIFF` and `--ignore-submodules=dirty`. A repository's filter or config hook whose name `-c` cannot address is refused, and a git directory that is plain files of another repository is not read as one. Calls that only list worktrees or name refs, paths and ignored files may stay on `SAFE_CONFIG`. User-pressed actions (switch, pull, stash, the worktree commit) keep the repository's filters and hooks and may fetch.
 - **The renderer has no network beyond loopback and the artifact CDNs**, WebRTC included (`network-lockdown.ts`). Three measures, all needed: `disable_non_proxied_udp`, a black-hole SOCKS proxy, and `host-resolver-rules` mapping every name to NOTFOUND except loopback and `ARTIFACT_CDN_HOSTS` (twin of the daemon's `ARTIFACT_PAGE_CSP`). Anything new that loads a remote host through Chromium fails to resolve, deliberately.
 - **The in-app browser** (`browser/`) is the one exception. Every tab's session is made by `configureBrowserSession`, which awaits the loopback egress proxy before anything loads, denies every permission and sends downloads to `~/Downloads`. Never create a browser session outside it, and never hand the proxy to `session.defaultSession` or the main window. The proxy refuses an origin-form request, so a page cannot use it as a relay.
 

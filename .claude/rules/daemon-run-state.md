@@ -19,7 +19,7 @@ paths:
 ---
 # Runs and runtime columns
 
-- `run_groups` (sidebar folders) are runtime state in SQLite, not YAML. `Run.notes` is the user's alone and is never composed into a turn's instructions. A notes write names the text it began from (`base`): one begun from notes another device replaced is refused (`saved: false`, with the notes that stand), and the user picks. A text whose save was refused or failed stays on its device (`thread-notes-held.ts`) until the daemon has stored it, a pick included.
+- `run_groups` (sidebar folders) are runtime state in SQLite, not YAML. `Run.notes` is the user's alone and is never composed into a turn's instructions. A notes write names the text it began from (`base`): one begun from notes another device replaced is refused (`saved: false`, with the notes that stand), and the user picks. What is typed stays on its device (`thread-notes-held.ts`) from the first key until the daemon has stored it or the user gives it up, a pick included.
 - Context readings (`Run.contextTokens` / `contextWindowTokens`, `NodeState`, `CallContext`) are LEVELS: a reading that omits a figure never clears it; a compaction clears it (`RunDao.forgetContext`).
 - `CallContextDao` inserts only while the calling node still has a `node_state` row (an insert after teardown would orphan a row).
 

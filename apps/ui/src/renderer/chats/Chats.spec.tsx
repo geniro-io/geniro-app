@@ -85,7 +85,7 @@ import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
-import { forgetHeldNotes } from './thread-notes-held';
+import { forgetHeldNotes, holdNotes } from './thread-notes-held';
 import {
   forgetThread,
   readThreadFlag,
@@ -841,6 +841,29 @@ async function mount(
   });
   return container;
 }
+
+async function mountWithNotices(client: DaemonClient): Promise<HTMLElement> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => {
+    root.render(
+      <NoticeHostProvider>
+        <Chats client={client} handle={handle} />
+        <NoticeHost />
+      </NoticeHostProvider>,
+    );
+  });
+  return container;
+}
+
+const HELD_AGAINST_PHONE = {
+  mine: 'from the mac',
+  theirs: 'from the phone',
+  refused: true,
+  sent: [],
+};
 
 async function clickRun(container: HTMLElement, title: string): Promise<void> {
   // `li[draggable]` is the ROW. Every section — a group, or the loose list — is
@@ -17895,18 +17918,7 @@ describe('Chats sidebar list', () => {
     try {
       api.setRunNotes.mockRejectedValue(new Error('daemon gone'));
       const { client } = makeClient();
-      const container = document.createElement('div');
-      document.body.appendChild(container);
-      const root = createRoot(container);
-      roots.push(root);
-      await act(async () => {
-        root.render(
-          <NoticeHostProvider>
-            <Chats client={client} handle={handle} />
-            <NoticeHost />
-          </NoticeHostProvider>,
-        );
-      });
+      const container = await mountWithNotices(client);
       await clickRun(container, 'My chat');
       const field = await openThreadNotes(container);
       await act(async () => {
@@ -17943,6 +17955,55 @@ describe('Chats sidebar list', () => {
     } finally {
       forgetHeldNotes('r1');
       vi.useRealTimers();
+    }
+  });
+
+  it('stops saying the notes are not saved once the user takes the newer ones', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      holdNotes('r1', HELD_AGAINST_PHONE);
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+      await openThreadNotes(container);
+      await clickEl(
+        container.querySelector('button[aria-label="Close thread inspector"]')!,
+      );
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      await openThreadNotes(container);
+      await clickEl(
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            '[data-slot="thread-notes-conflict"] button',
+          ),
+        ].find((button) => button.textContent === 'Use the newer')!,
+      );
+      // The notice fades out.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('says so when a thread opens on a text a reload cut off, until its notes are open', async () => {
+    holdNotes('r1', HELD_AGAINST_PHONE);
+    try {
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+      await clickRun(container, 'My chat');
+      expect(document.body.textContent).toContain('Your notes are not saved');
+    } finally {
+      forgetHeldNotes('r1');
     }
   });
 

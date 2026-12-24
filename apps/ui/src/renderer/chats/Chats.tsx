@@ -582,6 +582,7 @@ import {
   type InspectorTab,
   ThreadInspector,
 } from './thread-inspector';
+import { heldNotesOf, subscribeHeldNotes } from './thread-notes-held';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { runLabel } from './thread-row-parts';
@@ -9937,8 +9938,11 @@ export function Chats({
     [openInspector],
   );
   const notice = useNotice();
+  /** The thread the unsaved-notes notice names, until its text is stored or given up. */
+  const notesUnsavedRunId = useRef<string | null>(null);
   const sayNotesUnsaved = useLatestCallback(
     (runId: string): void => {
+      notesUnsavedRunId.current = runId;
       notice.show({
         id: `notes-unsaved:${runId}`,
         icon: <NotebookPen />,
@@ -9957,16 +9961,29 @@ export function Chats({
     },
     [notice, activateRun],
   );
-  const saveOwnNotes = useLatestCallback(
-    async (runId: string, text: string, base: string): Promise<RunNotesDto> => {
-      const answer = await handleSetRunNotes(runId, text, base);
-      if (answer.saved) {
-        notice.dismiss(`notes-unsaved:${runId}`);
-      }
-      return answer;
-    },
-    [handleSetRunNotes, notice],
+  useEffect(
+    () =>
+      subscribeHeldNotes(() => {
+        const runId = notesUnsavedRunId.current;
+        if (runId !== null && heldNotesOf(runId) === null) {
+          notesUnsavedRunId.current = null;
+          notice.dismiss(`notes-unsaved:${runId}`);
+        }
+      }),
+    [notice],
   );
+  // A reload cuts a save off before anyone could say so.
+  useEffect(() => {
+    if (
+      active &&
+      !isHosted &&
+      activeRunId !== null &&
+      !(inspectorOpen && inspectorTab === 'notes') &&
+      heldNotesOf(activeRunId) !== null
+    ) {
+      sayNotesUnsaved(activeRunId);
+    }
+  }, [active, isHosted, activeRunId]);
   const openTeamNote = useLatestCallback(
     (seq: number | null): void => openNotes(seq),
     [openNotes],
@@ -15671,7 +15688,7 @@ export function Chats({
                               runId: activeRun.id,
                               value: activeRun.notes,
                               onSave: (text, base) =>
-                                saveOwnNotes(activeRun.id, text, base),
+                                handleSetRunNotes(activeRun.id, text, base),
                               onLeftUnsaved: () =>
                                 sayNotesUnsaved(activeRun.id),
                             },

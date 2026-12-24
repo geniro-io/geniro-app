@@ -30,7 +30,7 @@ import {
   notesPreview,
   ThreadNotes,
 } from './thread-notes';
-import { forgetHeldNotes, notesConflictOf } from './thread-notes-held';
+import { forgetHeldNotes, heldNotesOf } from './thread-notes-held';
 
 type Save = (text: string, base: string) => Promise<RunNotesDto>;
 
@@ -436,7 +436,7 @@ describe('ThreadNotes', () => {
         fail(new Error('gone'));
       });
       expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
-      expect(notesConflictOf('run-1')?.mine).toBe('mine');
+      expect(heldNotesOf('run-1')?.mine).toBe('mine');
     });
 
     it('keeps what is typed while the choice is being saved, and saves it next', async () => {
@@ -504,7 +504,7 @@ describe('ThreadNotes', () => {
 
       expect(row.notes).toBe('one two');
       expect(conflictCard()).toBeNull();
-      expect(notesConflictOf('run-1')).toBeNull();
+      expect(heldNotesOf('run-1')).toBeNull();
     });
 
     it('says the other device cleared the notes, with nothing to join', async () => {
@@ -724,6 +724,217 @@ describe('ThreadNotes', () => {
       expect(back.value).toBe('old and typed offline');
       expect(conflictCard()?.textContent).toContain('theirs');
     });
+  });
+
+  describe('reloaded before the daemon answered', () => {
+    const silent: Save = () => new Promise<RunNotesDto>(() => {});
+
+    /** What a page loaded now would find on this device. */
+    async function heldAfterReload(): Promise<unknown> {
+      vi.resetModules();
+      const page = await import('./thread-notes-held');
+      return page.heldNotesOf('run-1')?.mine ?? null;
+    }
+
+    it('has every key on the device before anything is sent', async () => {
+      const onSave = vi.fn(silent);
+      const field = render(
+        <ThreadNotes runId="run-1" notes="old" onSave={onSave} />,
+      );
+      type(field, 'old and just typed');
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(await heldAfterReload()).toBe('old and just typed');
+    });
+
+    it('has a text whose save is still under way back in the field, and saves it', async () => {
+      const row = daemonNotes('old');
+      const field = render(
+        <ThreadNotes runId="run-1" notes="old" onSave={silent} />,
+      );
+      type(field, 'old and in flight');
+      await pause();
+      expect(await heldAfterReload()).toBe('old and in flight');
+
+      const back = render(
+        <ThreadNotes runId="run-1" notes="old" onSave={row.save} />,
+      );
+      expect(back.value).toBe('old and in flight');
+      await pause();
+      expect(row.notes).toBe('old and in flight');
+      expect(await heldAfterReload()).toBeNull();
+    });
+
+    it('does not take its own stored text for another device’s', async () => {
+      const row = daemonNotes('old');
+      const field = render(
+        <ThreadNotes
+          runId="run-1"
+          notes="old"
+          onSave={async (...args) => {
+            await row.save(...args);
+            return silent(...args);
+          }}
+        />,
+      );
+      type(field, 'one');
+      await pause();
+      type(field, 'one two');
+      expect(row.notes).toBe('one');
+
+      const back = render(
+        <ThreadNotes runId="run-1" notes="one" onSave={row.save} />,
+      );
+      await pause();
+      expect(back.value).toBe('one two');
+      expect(row.notes).toBe('one two');
+      expect(conflictCard()).toBeNull();
+    });
+
+    it('asks which to keep when another device changed the notes meanwhile', async () => {
+      const row = daemonNotes('theirs');
+      type(
+        render(<ThreadNotes runId="run-1" notes="old" onSave={silent} />),
+        'mine',
+      );
+      await pause();
+
+      const back = render(
+        <ThreadNotes runId="run-1" notes="theirs" onSave={row.save} />,
+      );
+      await pause();
+      expect(back.value).toBe('mine');
+      expect(row.notes).toBe('theirs');
+      expect(conflictCard()?.textContent).toContain('theirs');
+    });
+
+    it('settles a choice the daemon had stored, and keeps what was typed after it', async () => {
+      const row = daemonNotes('theirs');
+      const onSave = vi.fn(row.save);
+      const field = render(
+        <ThreadNotes runId="run-1" notes={null} onSave={onSave} />,
+      );
+      type(field, 'mine');
+      await pause();
+      onSave.mockImplementation(async (...args) => {
+        await row.save(...args);
+        return silent(...args);
+      });
+      await press('Keep both');
+      type(field, 'theirs\n\nmine, and more');
+
+      const back = render(
+        <ThreadNotes runId="run-1" notes={row.notes} onSave={row.save} />,
+      );
+      await pause();
+      expect(back.value).toBe('theirs\n\nmine, and more');
+      expect(row.notes).toBe('theirs\n\nmine, and more');
+      expect(heldNotesOf('run-1')).toBeNull();
+    });
+  });
+
+  it('does not take a save this device made later for another device’s', async () => {
+    const row = daemonNotes('old');
+    let arrive: () => void = () => {};
+    const field = render(
+      <ThreadNotes
+        runId="run-1"
+        notes="old"
+        onSave={async (...args) => {
+          await new Promise<void>((resolve) => {
+            arrive = resolve;
+          });
+          return row.save(...args);
+        }}
+      />,
+    );
+    type(field, 'one');
+    await pause();
+    act(() => root!.unmount());
+
+    const back = render(
+      <ThreadNotes runId="run-1" notes="old" onSave={row.save} />,
+    );
+    type(back, 'one two');
+    await pause();
+    expect(row.notes).toBe('one two');
+    type(back, 'one two three');
+    await act(async () => {
+      arrive();
+    });
+    expect(conflictCard()).toBeNull();
+    await pause();
+    expect(row.notes).toBe('one two three');
+  });
+
+  it('never puts an older text of this device over a newer one', async () => {
+    const row = daemonNotes('old');
+    const waiting: (() => void)[] = [];
+    const held =
+      (when: 'before' | 'after'): Save =>
+      async (...args) => {
+        const wait = (): Promise<void> =>
+          new Promise((resolve) => {
+            waiting.push(resolve);
+          });
+        if (when === 'before') {
+          await wait();
+          return row.save(...args);
+        }
+        const answer = await row.save(...args);
+        await wait();
+        return answer;
+      };
+    const first = vi.fn(row.save).mockImplementationOnce(held('before'));
+    type(
+      render(<ThreadNotes runId="run-1" notes="old" onSave={first} />),
+      'one',
+    );
+    await pause();
+    act(() => root!.unmount());
+
+    const second = vi.fn(row.save).mockImplementationOnce(held('after'));
+    type(
+      render(<ThreadNotes runId="run-1" notes="old" onSave={second} />),
+      'one two',
+    );
+    await pause();
+    expect(row.notes).toBe('one two');
+    for (const go of waiting) {
+      await act(async () => {
+        go();
+      });
+    }
+    await pause();
+    expect(row.notes).toBe('one two');
+    expect(heldNotesOf('run-1')).toBeNull();
+  });
+
+  it('keeps on the device what was typed while an older save was under way', async () => {
+    const row = daemonNotes(null);
+    let answer: () => void = () => {};
+    const onSave = vi.fn(row.save).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return row.save(...args);
+    });
+    const field = render(
+      <ThreadNotes runId="run-1" notes={null} onSave={onSave} />,
+    );
+    type(field, 'one');
+    await pause();
+    type(field, 'one two');
+    await act(async () => {
+      answer();
+    });
+
+    expect(row.notes).toBe('one');
+    expect(field.value).toBe('one two');
+    expect(localStorage.getItem('geniro.threadNotesHeld')).toContain('one two');
+    await pause();
+    expect(row.notes).toBe('one two');
+    expect(localStorage.getItem('geniro.threadNotesHeld')).toBe('{}');
   });
 
   it('caps the field at the daemon’s notes limit', () => {

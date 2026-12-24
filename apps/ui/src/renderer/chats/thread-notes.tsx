@@ -11,8 +11,8 @@ import {
   type HeldNotes,
   heldNotesOf,
   holdNotes,
-  notesConflictOf,
-  useNotesConflict,
+  patchHeldNotes,
+  useHeldNotes,
 } from './thread-notes-held';
 
 /**
@@ -25,6 +25,9 @@ export const MAX_THREAD_NOTES_LENGTH = 10_000;
 
 /** The run row's notes as the field shows them: absent is an empty field. */
 const asText = (notes: string | null | undefined): string => notes ?? '';
+
+/** Unanswered saves remembered per thread; one forgotten costs a needless question, never text. */
+const SENT_KEPT = 5;
 
 const SAVE_FAILED = 'These notes could not be saved — your text is kept here.';
 
@@ -48,8 +51,11 @@ function joined({ mine, theirs }: HeldNotes): string {
  *
  * Each save names the text it began from, so one begun from notes another
  * device has replaced is refused. The field then keeps what was typed, shows
- * the other text under it and saves nothing until the user picks. A text whose
- * save was refused or failed is held on the device until the daemon has it.
+ * the other text under it and saves nothing until the user picks.
+ *
+ * What is typed is held on the device from its first key until the daemon has
+ * stored it or the user gives it up (`thread-notes-held.ts`), so a failed
+ * save, a closed panel or a reload loses none of it.
  */
 export function ThreadNotes({
   runId,
@@ -66,26 +72,16 @@ export function ThreadNotes({
   onLeftUnsaved?: () => void;
   autoFocus?: boolean;
 }): React.JSX.Element {
-  // A text whose save failed the last time the field was here.
-  const [owed] = useState(() => {
-    const held = heldNotesOf(runId);
-    return held?.refused === false ? held : null;
-  });
-  const [draft, setDraft] = useState(() => owed?.mine ?? asText(notes));
+  const held = useHeldNotes(runId);
+  const conflict = held?.refused === true ? held : null;
+  const [stored, setStored] = useState(() => asText(notes));
   const [error, setError] = useState<string | null>(null);
-  const conflict = useNotesConflict(runId);
   const focused = useRef(false);
   const mounted = useRef(true);
   const leftUnsaved = useRef(onLeftUnsaved);
   leftUnsaved.current = onLeftUnsaved;
   // Notes came from elsewhere while the field could not take them.
   const missed = useRef(false);
-  // The newest text handed to the debounce and not yet confirmed stored.
-  const unsaved = useRef(owed?.mine ?? null);
-  // The stored text the draft grew from.
-  const base = useRef(owed?.theirs ?? asText(notes));
-  // Texts sent with no answer yet, which the daemon may have stored all the same.
-  const unanswered = useRef(new Set(owed === null ? [] : [owed.mine]));
   const saving = useRef<Promise<void> | null>(null);
   const choosing = useRef(false);
 
@@ -94,55 +90,66 @@ export function ThreadNotes({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (notesConflictOf(runId) !== null && !choosing.current) {
+      if (heldNotesOf(runId)?.refused === true && !choosing.current) {
         leftUnsaved.current?.();
       }
     };
   }, [runId]);
 
-  const send = async (text: string, from: string): Promise<RunNotesDto> => {
-    unanswered.current.add(text);
-    let answer = await onSave(text, from);
-    if (!answer.saved && unanswered.current.has(asText(answer.notes))) {
-      answer = await onSave(text, asText(answer.notes));
+  /** Saves the held text, and answers with what was sent and over what. */
+  const send = async (
+    owed: HeldNotes,
+  ): Promise<{ text: string; theirs: string; answer: RunNotesDto }> => {
+    const { mine, theirs, sent } = owed;
+    patchHeldNotes(runId, {
+      sent: [...sent.filter((text) => text !== mine), mine].slice(-SENT_KEPT),
+    });
+    const answer = await onSave(mine, theirs);
+    const now = heldNotesOf(runId);
+    const standing = asText(answer.notes);
+    if (!answer.saved && now?.sent.includes(standing)) {
+      const next = { ...now, theirs: standing, sent: [] };
+      holdNotes(runId, next);
+      return send(next);
     }
-    unanswered.current.clear();
-    return answer;
+    patchHeldNotes(runId, { sent: [] });
+    return { text: mine, theirs, answer };
   };
 
-  const save = async (text: string, leaving: boolean): Promise<void> => {
-    // Typed before the refusal and carried by it: the conflict holds this text.
-    if (notesConflictOf(runId) !== null) {
+  const adopt = (text: string): void => {
+    missed.current = false;
+    setStored(text);
+  };
+
+  const save = async (leaving: boolean): Promise<void> => {
+    const owed = heldNotesOf(runId);
+    if (owed === null || owed.refused) {
       return;
     }
     try {
-      const answer = await send(text, base.current);
+      const { text, theirs, answer } = await send(owed);
       setError(null);
-      if (answer.saved) {
-        base.current = text;
-        if (unsaved.current === text) {
-          unsaved.current = null;
-        }
-        forgetHeldNotes(runId);
+      const now = heldNotesOf(runId);
+      // Outrun by a save this device made since, which the held text grew from.
+      if (now !== null && now.theirs !== theirs) {
         return;
       }
-      holdNotes(runId, {
-        mine: unsaved.current ?? text,
-        theirs: asText(answer.notes),
-        refused: true,
-      });
-      unsaved.current = null;
-      if (!mounted.current) {
+      if (answer.saved) {
+        setStored(text);
+        if (now?.mine === text) {
+          forgetHeldNotes(runId);
+        } else {
+          patchHeldNotes(runId, { theirs: text });
+        }
+        return;
+      }
+      patchHeldNotes(runId, { theirs: asText(answer.notes), refused: true });
+      if (now !== null && !mounted.current) {
         leftUnsaved.current?.();
       }
     } catch (err) {
-      holdNotes(runId, {
-        mine: unsaved.current ?? text,
-        theirs: base.current,
-        refused: false,
-      });
       setError(SAVE_FAILED);
-      if (leaving) {
+      if (leaving && heldNotesOf(runId) !== null) {
         leftUnsaved.current?.();
       }
       // Rethrown so the hook keeps the text owed and retries it on the way out.
@@ -150,14 +157,14 @@ export function ThreadNotes({
     }
   };
   // One save at a time: each begins from the text the one before it stored.
-  const persist = useDebouncedPersist(async (text: string) => {
+  const persist = useDebouncedPersist<string>(async () => {
     const before = saving.current;
     const leaving = !mounted.current;
     const turn = (async () => {
       if (before !== null) {
         await before.catch(() => {});
       }
-      await save(text, leaving);
+      await save(leaving);
     })();
     saving.current = turn;
     try {
@@ -169,46 +176,46 @@ export function ThreadNotes({
     }
   });
 
-  const adopt = (text: string): void => {
-    missed.current = false;
-    base.current = text;
-    setDraft(text);
+  const hold = (mine: string, theirs: string): void => {
+    const sent = heldNotesOf(runId)?.sent ?? [];
+    holdNotes(runId, { mine, theirs, refused: false, sent });
+    persist.schedule(mine);
   };
 
   /** The daemon holds `text`: the choice is over, and what was typed since is saved next. */
   const settled = (text: string): void => {
-    const mine = notesConflictOf(runId)?.mine ?? text;
-    forgetHeldNotes(runId);
+    const mine = heldNotesOf(runId)?.mine ?? text;
     setError(null);
     adopt(text);
-    if (mine !== text) {
-      setDraft(mine);
-      unsaved.current = mine;
-      persist.schedule(mine);
+    if (mine === text) {
+      forgetHeldNotes(runId);
+    } else {
+      hold(mine, text);
     }
   };
 
+  // A text the daemon has not confirmed since the field was last here.
   useEffect(() => {
-    if (owed !== null) {
-      persist.schedule(owed.mine);
+    if (held !== null && !held.refused) {
+      persist.schedule(held.mine);
     }
   }, []);
 
   useEffect(() => {
+    const theirs = asText(notes);
     if (conflict !== null) {
-      const theirs = asText(notes);
-      if (theirs === conflict.mine || unanswered.current.has(theirs)) {
+      if (theirs === conflict.mine || conflict.sent.includes(theirs)) {
         settled(theirs);
       } else if (theirs !== conflict.theirs) {
-        holdNotes(runId, { ...conflict, theirs });
+        patchHeldNotes(runId, { theirs });
       }
       return;
     }
-    if (focused.current || unsaved.current !== null) {
+    if (focused.current || held !== null) {
       missed.current = true;
       return;
     }
-    adopt(asText(notes));
+    adopt(theirs);
   }, [notes]);
 
   const settle = async (text: string, theirs: string): Promise<void> => {
@@ -218,25 +225,28 @@ export function ThreadNotes({
       adopt(theirs);
       return;
     }
-    holdNotes(runId, { mine: text, theirs, refused: true });
+    const sent = heldNotesOf(runId)?.sent ?? [];
+    const choice = { mine: text, theirs, refused: true, sent };
+    holdNotes(runId, choice);
     choosing.current = true;
     try {
-      const answer = await send(text, theirs);
-      const held = notesConflictOf(runId);
-      if (held !== null && answer.saved) {
-        settled(text);
-      } else if (held !== null) {
-        setError(null);
-        holdNotes(runId, { ...held, theirs: asText(answer.notes) });
+      const { text: saved, answer } = await send(choice);
+      if (heldNotesOf(runId)?.refused === true) {
+        if (answer.saved) {
+          settled(saved);
+        } else {
+          setError(null);
+          patchHeldNotes(runId, { theirs: asText(answer.notes) });
+        }
       }
     } catch {
-      if (notesConflictOf(runId) !== null) {
+      if (heldNotesOf(runId)?.refused === true) {
         setError(SAVE_FAILED);
       }
     } finally {
       choosing.current = false;
     }
-    if (!mounted.current && notesConflictOf(runId) !== null) {
+    if (!mounted.current && heldNotesOf(runId)?.refused === true) {
       leftUnsaved.current?.();
     }
   };
@@ -247,7 +257,7 @@ export function ThreadNotes({
         title="Thread notes"
         ariaLabel="Thread notes"
         placeholder="Notes for yourself — the agent never sees them"
-        value={conflict?.mine ?? draft}
+        value={held?.mine ?? stored}
         maxLength={MAX_THREAD_NOTES_LENGTH}
         autoFocus={autoFocus}
         rows={4}
@@ -258,18 +268,16 @@ export function ThreadNotes({
         }}
         onBlur={() => {
           focused.current = false;
-          if (missed.current && unsaved.current === null) {
+          if (missed.current && held === null) {
             adopt(asText(notes));
           }
         }}
         onChange={(text) => {
-          if (conflict !== null) {
-            holdNotes(runId, { ...conflict, mine: text });
-            return;
+          if (conflict === null) {
+            hold(text, held?.theirs ?? stored);
+          } else {
+            patchHeldNotes(runId, { mine: text });
           }
-          setDraft(text);
-          unsaved.current = text;
-          persist.schedule(text);
         }}
       />
       {error === null ? null : (

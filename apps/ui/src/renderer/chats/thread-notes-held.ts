@@ -12,8 +12,10 @@ export interface HeldNotes {
   mine: string;
   /** The stored notes it is to be saved over. */
   theirs: string;
-  /** Another device had changed the notes first, so the user picks; otherwise the save failed. */
+  /** Another device had changed the notes first, so the user picks; otherwise a save is owed. */
   refused: boolean;
+  /** Texts sent with no answer yet, which the daemon may have stored all the same. */
+  sent: readonly string[];
 }
 
 const HELD_KEY = 'geniro.threadNotesHeld';
@@ -24,7 +26,8 @@ function isHeld(value: unknown): value is HeldNotes {
   return (
     typeof held?.mine === 'string' &&
     typeof held.theirs === 'string' &&
-    typeof held.refused === 'boolean'
+    typeof held.refused === 'boolean' &&
+    Array.isArray(held.sent)
   );
 }
 
@@ -42,6 +45,14 @@ export function holdNotes(runId: string, held: HeldNotes): void {
   write(withRunRecord(heldNotes.get(), runId, held, HELD_KEPT));
 }
 
+/** Change a held text's record; nothing when none is held. */
+export function patchHeldNotes(runId: string, patch: Partial<HeldNotes>): void {
+  const held = heldNotesOf(runId);
+  if (held !== null) {
+    holdNotes(runId, { ...held, ...patch });
+  }
+}
+
 export function forgetHeldNotes(runId: string): void {
   const { [runId]: held, ...others } = heldNotes.get();
   if (held !== undefined) {
@@ -54,15 +65,9 @@ export function heldNotesOf(runId: string): HeldNotes | null {
   return heldNotes.get()[runId] ?? null;
 }
 
-const refusedOf = (held: HeldNotes | undefined): HeldNotes | null =>
-  held?.refused === true ? held : null;
-
-/** The text the user has yet to settle against another device's, or null. */
-export function notesConflictOf(runId: string): HeldNotes | null {
-  return refusedOf(heldNotes.get()[runId]);
+/** {@link heldNotesOf}, redrawn as it changes. */
+export function useHeldNotes(runId: string): HeldNotes | null {
+  return useLiveValueFact(heldNotes, (records) => records[runId] ?? null);
 }
 
-/** {@link notesConflictOf}, redrawn as it changes. */
-export function useNotesConflict(runId: string): HeldNotes | null {
-  return useLiveValueFact(heldNotes, (records) => refusedOf(records[runId]));
-}
+export const subscribeHeldNotes = heldNotes.subscribe;

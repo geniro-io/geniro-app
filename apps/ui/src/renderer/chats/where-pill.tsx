@@ -30,10 +30,11 @@ export interface WhereProject extends ProjectRef {
  * The new-chat screen's "in ● Project · ⎇ branch" pill, under the heading.
  *
  * It names where the run starts — the project, or the folder when no project
- * applies, and both when the folder is not the project's own — and opens three rows: Project, Folder and Branch, each with its own
- * second level. The levels are the project list, the recent folders with Choose
- * folder…, and the branches; their rows and their behaviour are the ones the
- * standalone pickers have (`ProjectSelect`, `DirectorySelect`, `BranchSelect`).
+ * applies, and both when the folder is not the project's own — and opens three
+ * rows: Project, Folder and Branch, each with its own second level. The levels
+ * are the project list, the recent folders with Choose folder…, and the
+ * branches; their rows and their behaviour are the ones the standalone pickers
+ * have (`ProjectSelect`, `DirectorySelect`, `BranchSelect`).
  */
 export function WherePill({
   projects,
@@ -193,7 +194,13 @@ export function WherePill({
         {projectColour === undefined ? null : dot(projectColour)}
         {/* On a phone the place keeps its width, so a short name is never cut
           to make room for a long branch. */}
-        <span className="min-w-0 truncate max-sm:max-w-[160px] max-sm:shrink-0">
+        <span
+          className={cn(
+            'min-w-0 truncate max-sm:shrink-0',
+            otherFolder === null
+              ? 'max-sm:max-w-[160px]'
+              : 'max-sm:max-w-[80px]',
+          )}>
           {placeName}
         </span>
         {otherFolder === null ? null : (

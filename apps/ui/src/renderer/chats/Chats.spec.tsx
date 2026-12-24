@@ -13916,12 +13916,13 @@ describe('Chats — where a new chat starts, and with what', () => {
           'Fresh',
         );
         if (kind === 'a chat') {
-          expect(
-            api.sendChatMessage.mock.calls.map(([call]) => [
-              call.runId,
-              call.sendMessageDto.text,
-            ]),
-          ).toEqual([['r-new', SENT]]);
+          expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+          expect(api.sendChatMessage).toHaveBeenCalledWith(
+            expect.objectContaining({
+              runId: 'r-new',
+              sendMessageDto: expect.objectContaining({ text: SENT }),
+            }),
+          );
         }
       },
     );

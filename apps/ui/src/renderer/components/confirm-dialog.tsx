@@ -98,7 +98,9 @@ export function ConfirmDialog({
           {error ? (
             <ErrorText
               className={
-                errorInPlace ? 'absolute inset-0 overflow-y-auto' : 'mt-[8px]'
+                errorInPlace
+                  ? 'scroll-x-visible absolute inset-0 overflow-y-auto [&::-webkit-scrollbar]:w-[8px]'
+                  : 'mt-[8px]'
               }>
               {error}
             </ErrorText>

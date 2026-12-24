@@ -8,6 +8,7 @@ import {
   TranscriptCardFooter,
 } from '../components/transcript-card';
 import { keepTypedFieldInView } from '../components/use-visible-viewport';
+import { ApprovalCard } from './approval-card';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -323,6 +324,59 @@ describe('a pinned question with the on-screen keyboard up', () => {
     );
     expect(field().getBoundingClientRect().top).toBeGreaterThanOrEqual(
       SCROLLER_TOP,
+    );
+  });
+});
+
+describe('an answer on its way', () => {
+  it('keeps the field above the buttons’ place while it is sent', () => {
+    box.room = 200;
+    box.fieldAt = 40;
+    const asked = [{ question: 'Which colour should the header be?' }];
+    act(() =>
+      root.render(
+        <PinnedRequests
+          requests={[question]}
+          renderCard={() => (
+            <ApprovalCard
+              toolName="AskUserQuestion"
+              input={{ questions: asked }}
+              questions={asked}
+              verdict={null}
+              onRespond={() => new Promise<void>(() => {})}
+            />
+          )}
+          askerOf={() => null}
+        />,
+      ),
+    );
+    let scrollTop = 0;
+    Object.defineProperty(scroller(), 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(), 'Green');
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Send answer')!
+        .click();
+    });
+    expect(container.textContent).toContain('Sending…');
+
+    box.fieldAt = 180;
+    resize(scroller());
+
+    expect(field().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      freeBottom(),
     );
   });
 });

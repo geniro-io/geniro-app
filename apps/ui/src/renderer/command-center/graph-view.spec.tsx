@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type * as xyflowReactModule from '@xyflow/react';
 import type { ReactFlowInstance, ReactFlowProps } from '@xyflow/react';
-import { act, useEffect } from 'react';
+import { act, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterAll,
@@ -643,6 +643,31 @@ describe('GraphView', () => {
     expect(
       cards[0]!.querySelector('[data-slot="card-chat"]')!.textContent,
     ).toBe('chat of thread-2');
+  });
+
+  it('gives the thread the phone shows next a chat of its own, not the last one’s', async () => {
+    const CardChat = ({
+      threadId,
+    }: {
+      threadId: string;
+    }): React.JSX.Element => {
+      const [startedFor] = useState(threadId);
+      return <span data-slot="card-chat">{startedFor}</span>;
+    };
+    const overrides = {
+      narrow: true,
+      threads: graphThreadsOf(2),
+      renderCardChat: (threadId: string) => <CardChat threadId={threadId} />,
+    };
+    await draw({ ...overrides, openCards: [openCard('thread-1')] });
+    await draw({
+      ...overrides,
+      openCards: [openCard('thread-1'), openCard('thread-2')],
+    });
+
+    expect(all('card-chat').map((chat) => chat.textContent)).toEqual([
+      'thread-2',
+    ]);
   });
 
   it.each([

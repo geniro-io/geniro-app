@@ -142,6 +142,30 @@ describe('TooltipLayer', () => {
       'claude -p --output-format stream-json',
     );
   });
+
+  it('shows a title drawn under the pointer without measuring the ones in rows that are not drawn', () => {
+    const el = mount(
+      <div data-testid="thread">
+        <p title="far above">skipped</p>
+        <p title="Read src/reader.ts">drawn</p>
+      </div>,
+    );
+    const [skipped, drawn] = el.querySelectorAll<HTMLElement>('p');
+    skipped!.checkVisibility = (options) =>
+      options?.contentVisibilityAuto !== true;
+    drawn!.checkVisibility = () => true;
+    const measured = vi.spyOn(skipped!, 'getBoundingClientRect');
+    placeAt(drawn!, { left: 0, top: 100, width: 200, height: 20 });
+
+    pointer('pointerover', el.querySelector('[data-testid="thread"]')!, {
+      x: 50,
+      y: 110,
+    });
+    wait(TOOLTIP_OPEN_DELAY_MS);
+
+    expect(tooltip()?.textContent).toBe('Read src/reader.ts');
+    expect(measured).not.toHaveBeenCalled();
+  });
 });
 
 describe('placeTooltip', () => {

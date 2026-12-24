@@ -11,6 +11,7 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { HostedThread, ShelfRoster } from '../chats/hosted-thread';
+import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import type { WorkingThread } from '../chats/working-threads-card';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
@@ -140,6 +141,8 @@ const ROSTER: ShelfRoster = {
   pullRequests: [],
 };
 
+const WAITING = { readFailed: false } as WaitingItemsStore;
+
 async function paint(
   workingThreads: readonly WorkingThread[] = [],
 ): Promise<void> {
@@ -155,6 +158,7 @@ async function paint(
         threadReports={REPORTS}
         workingThreads={workingThreads}
         shelfRoster={ROSTER}
+        waitingItems={WAITING}
         active
         onOpenThread={onOpenThread}
         onTurnSettled={onTurnSettled}
@@ -197,6 +201,12 @@ describe('ManagerDock', () => {
     expect(drawn.hosted?.compact).toBe(true);
     expect(drawn.hosted?.shelf).toBe(true);
     expect(drawn.hosted?.shelfRoster).toBe(ROSTER);
+  });
+
+  it('hands the manager chat what the page read as waiting, so its review cards can be answered', async () => {
+    await paint();
+
+    expect(drawn.hosted?.waitingItems).toBe(WAITING);
   });
 
   it('a board answer that moves only the working threads leaves the manager’s conversation undrawn and the corner reading the new threads', async () => {

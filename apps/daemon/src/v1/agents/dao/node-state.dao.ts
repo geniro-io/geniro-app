@@ -563,6 +563,18 @@ export class NodeStateDao extends BaseDao<NodeState> {
     );
   }
 
+  /** Drop this member's context window: it belongs to the model that reported it. */
+  async forgetWindow(
+    runId: string,
+    memberId: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { runId, memberId },
+      { contextWindowTokens: null },
+    );
+  }
+
   /**
    * Forget the CLI session this member was resuming, so the next turn starts a
    * fresh one.

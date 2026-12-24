@@ -7456,6 +7456,108 @@ describe('ChatService', () => {
       await turn(claude, 'ok');
     });
 
+    function modelSwitchSetup() {
+      return setup({
+        contextWindows: {
+          [FakeContextWindowStore.key('claude', 'claude-sonnet-5-5')]: 200_000,
+          [FakeContextWindowStore.key('claude', 'claude-opus-5-5')]: 1_000_000,
+        },
+        resolutions: { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' },
+      });
+    }
+
+    function usageWithWindow(contextTokens: number, window: number) {
+      return {
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        thinkingTokens: null,
+        contextTokens,
+        contextWindowTokens: window,
+        contextModel: null,
+        costUsd: null,
+        durationMs: null,
+        apiMs: null,
+        ttftMs: null,
+        timeToRequestMs: null,
+        numTurns: null,
+      };
+    }
+
+    function promptsOf(claude: { start: ReturnType<typeof vi.fn> }): string[] {
+      return claude.start.mock.calls.map(
+        (call) => (call[0] as AgentTurnInput).prompt,
+      );
+    }
+
+    it('sizes the auto-compact threshold on the new model’s window after a model change', async () => {
+      const { service, claude } = modelSwitchSetup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        model: 'sonnet',
+        autoCompactPercent: 80,
+      });
+      await service.sendMessage(run.id, 'hello');
+      claude.emit({ type: 'turn_model', model: 'claude-sonnet-5-5' });
+      claude.emit({
+        type: 'context_progress',
+        contextTokens: 150_000,
+        contextWindowTokens: 200_000,
+      });
+      await turn(claude, 'hi');
+
+      await service.updateSettings(run.id, { model: 'opus' });
+      await service.sendMessage(run.id, 'again');
+
+      const next = claude.start.mock.calls
+        .map((call) => call[0] as AgentTurnInput)
+        .find((input) => input.prompt === 'again');
+      expect(next?.model).toBe('opus');
+      expect(next?.autoCompact).toEqual({
+        percent: 80,
+        windowTokens: 1_000_000,
+      });
+      await turn(claude, 'ok');
+    });
+
+    it('keeps the old model’s window out of the run when the model changes mid-turn', async () => {
+      const { service, claude, runDao } = modelSwitchSetup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        model: 'sonnet',
+        autoCompactPercent: 80,
+      });
+      await service.sendMessage(run.id, 'hello');
+      claude.emit({ type: 'turn_model', model: 'claude-sonnet-5-5' });
+      await service.updateSettings(run.id, { model: 'opus' });
+      claude.emit({
+        type: 'context_progress',
+        contextTokens: 170_000,
+        contextWindowTokens: 200_000,
+      });
+      await turn(claude, 'hi', {
+        type: 'turn_complete',
+        usage: usageWithWindow(170_000, 200_000),
+        stopReason: 'end_turn',
+        finalText: 'hi',
+      });
+      await drain();
+
+      expect(runDao.runs.get(run.id)?.contextWindowTokens).toBeNull();
+      expect(promptsOf(claude)).not.toContain('/compact');
+
+      await service.sendMessage(run.id, 'again');
+      expect(
+        claude.start.mock.calls
+          .map((call) => call[0] as AgentTurnInput)
+          .find((input) => input.prompt === 'again')?.autoCompact,
+      ).toEqual({ percent: 80, windowTokens: 1_000_000 });
+      await turn(claude, 'ok');
+    });
+
     it('keeps the chat’s own window when a reading BETWEEN turns names a delegate’s model', async () => {
       const { service, claude } = setup({
         contextWindows: {

@@ -805,6 +805,12 @@ class FakeNodeStateDao {
       row.contextWindowTokens = null;
     }
   }
+  async forgetWindow(runId: string, memberId: string): Promise<void> {
+    const row = this.row(runId, memberId);
+    if (row) {
+      row.contextWindowTokens = null;
+    }
+  }
   async noteSessionMove(
     runId: string,
     memberId: string,
@@ -27972,6 +27978,96 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     await drain();
 
     expect(turnsOf(harness.claude, 'role-a')).toHaveLength(0);
+  });
+
+  const OPUS_1M = {
+    ...HAIKU_MEASURED,
+    [FakeContextWindowStore.key('claude', 'claude-opus-5-5')]: 1_000_000,
+  };
+  const MOVES = { ...RESOLVES, opus: 'claude-opus-5-5' };
+  /** `HAIKU_CHAIN` with `a` moved to opus, applied to the run's own team copy. */
+  const moveAToOpus = async (
+    harness: ReturnType<typeof setup>,
+  ): Promise<void> => {
+    const run = [...harness.runDao.runs.values()][0]!;
+    const changed = await harness.service.changeRunTeam(
+      run.id,
+      {
+        ...HAIKU_CHAIN,
+        members: HAIKU_CHAIN.members.map((node) =>
+          node.id === 'a' ? { ...node, model: 'opus' } : node,
+        ),
+      },
+      runTeamHashOf(run.teamSnapshot),
+      [],
+    );
+    expect(changed).toMatchObject({ status: 'changed' });
+  };
+
+  it('sizes a member’s threshold on the new model’s window after a model change', async () => {
+    const harness = setup(undefined, {
+      contextWindows: OPUS_1M,
+      resolutions: MOVES,
+    });
+    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
+    await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
+    const run = [...harness.runDao.runs.values()][0]!;
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBe(200_000);
+
+    await moveAToOpus(harness);
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
+    await harness.service.sendMessage(run.id, 'next');
+    await drain();
+
+    const second = turnsOf(harness.claude, 'role-a')[1]!;
+    expect(second.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: 1_000_000,
+    });
+    completeTurn(second, 'ok');
+    await drain();
+  });
+
+  it('keeps the old model’s window off a member whose model changes mid-turn', async () => {
+    const harness = setup(undefined, {
+      contextWindows: OPUS_1M,
+      resolutions: MOVES,
+    });
+    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
+    first.emit({ type: 'turn_model', model: 'claude-haiku-5-5' });
+    await moveAToOpus(harness);
+    first.emit({
+      type: 'context_progress',
+      contextTokens: 150_000,
+      contextWindowTokens: 200_000,
+    });
+    first.emit({
+      type: 'turn_complete',
+      usage: {
+        ...NO_USAGE,
+        contextTokens: 150_000,
+        contextWindowTokens: 200_000,
+        contextModel: 'claude-haiku-5-5',
+      },
+      stopReason: 'end_turn',
+      finalText: 'A done',
+    });
+    first.finish();
+    await drain();
+    const run = [...harness.runDao.runs.values()][0]!;
+
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
+    expect(turnsOf(harness.claude, 'role-a')).toHaveLength(1);
+    await harness.service.sendMessage(run.id, 'next');
+    await drain();
+
+    const second = turnsOf(harness.claude, 'role-a')[1]!;
+    expect(second.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: 1_000_000,
+    });
+    completeTurn(second, 'ok');
+    await drain();
   });
 
   it('keeps the member’s own window when a delegate’s reading arrives in a turn that then fails', async () => {

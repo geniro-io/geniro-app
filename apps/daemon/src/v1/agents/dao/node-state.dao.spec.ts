@@ -136,6 +136,25 @@ describe('NodeStateDao (in-memory sqlite)', () => {
       );
     });
 
+    it('drops only the window of a member whose model changed', async () => {
+      await dao.createPending('run-1', 'root');
+      await dao.saveSessionId('run-1', 'root', 'session');
+      await dao.rememberContext('run-1', 'root', {
+        contextTokens: 100,
+        contextWindowTokens: 1_000,
+      });
+      await dao.forgetWindow('run-1', 'root');
+      const row = await new NodeStateDao(orm.em.fork()).getByRunNode(
+        'run-1',
+        'root',
+      );
+      expect(row).toMatchObject({
+        agentSessionId: 'session',
+        contextTokens: 100,
+        contextWindowTokens: null,
+      });
+    });
+
     /** Read back through a FRESH fork, so the answer is the stored row. */
     const stored = (memberId: string): Promise<NodeState | null> =>
       new NodeStateDao(orm.em.fork()).getByRunNode('run-1', memberId);

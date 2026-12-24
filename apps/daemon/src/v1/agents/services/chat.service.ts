@@ -706,6 +706,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   private readonly compactionBaselines = new Map<string, number | 'pending'>();
 
+  /** Runs whose model or window choice changed since their turn started, which still reports the old window. */
+  private readonly outdatedWindows = new Set<string>();
+
   /**
    * Runs whose delete is in progress.
    *
@@ -3329,6 +3332,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         profileMove?.configDir ?? run.configDir,
       );
     }
+    const dropsWindow =
+      (patch.model !== undefined && patch.model !== run.model) ||
+      (patch.contextWindow !== undefined &&
+        patch.contextWindow !== run.contextWindow);
     const changes = {
       ...(patch.approval !== undefined ? { approval: patch.approval } : {}),
       ...(patch.model !== undefined ? { model: patch.model } : {}),
@@ -3349,11 +3356,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // finished a turn on this machine reports none — so the new model's first
       // turn was drawn against the old model's window (`Context 175% full` after
       // moving a 350k conversation from a 1M model to a 200k one).
-      ...((patch.model !== undefined && patch.model !== run.model) ||
-      (patch.contextWindow !== undefined &&
-        patch.contextWindow !== run.contextWindow)
-        ? { contextWindowTokens: null }
-        : {}),
+      ...(dropsWindow ? { contextWindowTokens: null } : {}),
       ...(patch.autoCompactPercent !== undefined
         ? { autoCompactPercent: patch.autoCompactPercent }
         : {}),
@@ -3417,6 +3420,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // process is still alive and can ask permission before the next turn
       // opens, and this is the only record of what to answer it with.
       this.runPosture.set(runId, patch.approval);
+    }
+    if (dropsWindow) {
+      this.outdatedWindows.add(runId);
+      this.contexts.forgetWindow(runId);
     }
     await this.runDao.updateById(runId, changes, em);
     // A turn may have claimed the run DURING the write — after the check above
@@ -4997,6 +5004,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // Same rule, same one place: nothing can read a deleted run's context.
       this.contexts.forget(runId);
       this.compactionBaselines.delete(runId);
+      this.outdatedWindows.delete(runId);
       // Nor send a notification about it.
       this.dropKeptHostTools(runId);
     }
@@ -5880,8 +5888,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // writes rather than between them, for the reason the next comment gives:
     // resolving after the twin would fix the stored row and leave every
     // client's ring undrawn.
-    const window =
-      reading.contextWindowTokens ?? this.partials.windowFor(runId, ownerKey);
+    const window = this.outdatedWindows.has(runId)
+      ? null
+      : (reading.contextWindowTokens ??
+        this.partials.windowFor(runId, ownerKey));
     // The in-memory twin FIRST, and unconditionally: it is what every status
     // broadcast is stamped from, so a database write that fails must not also
     // cost every client its reading. Same rule the DAO applies — a half of the
@@ -7315,6 +7325,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // reflects exactly the acknowledged settings. Read as one row, not field
       // by field: `committed.model ?? run.model` would resurrect the old model
       // for a PATCH that deliberately cleared it back to the CLI default.
+      this.outdatedWindows.delete(runId);
       const settings =
         (await this.runDao.getById(runId, this.em.fork())) ?? run;
       // Every chat row is created with a mode; the column is nullable only for
@@ -7477,7 +7488,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // because the window it is a share of is learned from the turn that just
       // settled. After `configDir`: the profile resolves the model.
       const autoCompact = await this.turnAutoCompact(
-        run,
+        settings,
         agentKind,
         model ?? null,
         configDir ?? null,

@@ -133,10 +133,18 @@ const ARMS_PER_READ = 400;
 const OWN_FLOW_WINDOWS_PER_READ = 50;
 
 /**
- * How many workers share a read whose rows lie scattered over the file: each
- * waits on the disk far more than it computes, so a few at once answer sooner.
+ * How many workers share a first read whose rows lie scattered over the file:
+ * each waits on the disk far more than it computes, so several at once answer
+ * sooner. Once read the rows are in the file cache, where more workers only
+ * cost CPU ({@link ItemDao.firstReadsAmong}).
  */
-const COLD_READERS = 4;
+const COLD_READERS = 8;
+
+/** The same for {@link ItemDao.ownFlowRows}, whose many payloads cost CPU to hand back. */
+const COLD_OWN_FLOW_READERS = 4;
+
+/** How many windows not read before are worth a worker. */
+const COLD_WINDOWS_WORTH_A_WORKER = 8;
 
 /** How many runs one {@link ItemDao.newestBumpAtPerRun} statement reads, few enough that the workers get even shares. */
 const BUMP_RUNS_PER_READ = 16;
@@ -404,6 +412,8 @@ type InCallIndexRow = Pick<
 
 @Injectable()
 export class ItemDao extends BaseDao<Item> {
+  private readonly readBefore = new Set<string>();
+
   /** Runs seen stamped under the current rule — a stamp never reverts within a build. */
   private readonly stampedRuns = new Set<string>();
 
@@ -891,8 +901,8 @@ export class ItemDao extends BaseDao<Item> {
    * read by id in the same statement. The arms are not one `OR` over the run
    * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
    * `kind` index, and that shape took 7 s on a cold cache of a 5.9 GB profile.
-   * Windows of several runs are read off the event loop: their rows lie
-   * scattered over the file, so the first read after a start waits on the disk.
+   * Windows not read since the start go off the event loop: their rows lie
+   * scattered over the file, so that read waits on the disk.
    * The exclusions are text matches, so each arm opens the payloads of its
    * window's rows only, where a window over every listed run's rows would open
    * the payload of EVERY one of them.
@@ -971,10 +981,10 @@ export class ItemDao extends BaseDao<Item> {
         });
       }
     };
-    const ofOneRun = windows.every(
-      (window) => window.runId === windows[0]!.runId,
+    const cold = this.firstReadsAmong(
+      windows.map(({ runId, kind, role }) => `${runId} ${kind} ${role ?? ''}`),
     );
-    if (ofOneRun) {
+    if (cold < COLD_WINDOWS_WORTH_A_WORKER) {
       const slice = eventLoopSlicer();
       for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
         await slice();
@@ -988,7 +998,7 @@ export class ItemDao extends BaseDao<Item> {
           return { compile: () => query };
         },
       );
-      (await readAllOffThread(em, reads, COLD_READERS)).forEach(keep);
+      (await readAllOffThread(em, reads, COLD_OWN_FLOW_READERS)).forEach(keep);
     }
     return found.sort((a, b) => a.seq - b.seq);
   }
@@ -1096,6 +1106,18 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * How many of these reads this daemon makes for the first time, and notes
+   * them made. It only ever decides how a read is run, never what it answers.
+   */
+  private firstReadsAmong(reads: readonly string[]): number {
+    const before = this.readBefore.size;
+    for (const read of reads) {
+      this.readBefore.add(read);
+    }
+    return this.readBefore.size - before;
+  }
+
+  /**
    * When each run's thread was last moved up its list (`bumpsThread`): one
    * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
    * {@link newestMessagePerRun} reads. A run nothing bumped is absent. A list's
@@ -1146,6 +1168,7 @@ export class ItemDao extends BaseDao<Item> {
       ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
     ];
     const runs = [...new Set(runIds)];
+    const cold = this.firstReadsAmong(runs.map((runId) => `${runId} bump`));
     const readOf = (batch: readonly string[]) => {
       const [first, ...rest] = batch.flatMap(armsOf);
       return db
@@ -1167,7 +1190,7 @@ export class ItemDao extends BaseDao<Item> {
               const compiled = readOf(batch).compile();
               return { compile: () => compiled };
             }),
-            COLD_READERS,
+            Math.min(COLD_READERS, Math.ceil(cold / BUMP_RUNS_PER_READ)),
           );
     const bumps = new Map<string, number>();
     for (const row of answers.flat()) {

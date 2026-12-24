@@ -1289,31 +1289,30 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(rows.map((r) => [r.runId, r.seq])).toEqual([['run-a', 0]]);
     });
 
-    it('reads several threads off the event loop and one thread in place, with the same rows', async () => {
-      for (const runId of ['run-a', 'run-b']) {
+    it('reads a long list off the event loop the first time and in place after, with the same rows', async () => {
+      const ids = Array.from({ length: 12 }, (_, at) => `run-${at}`);
+      for (const runId of ids) {
         await row(runId, 1, 'message', { text: 'one' }, 'assistant');
         await row(runId, 2, 'message', { text: 'two' }, 'assistant');
       }
-      const windowOf = (runId: string): OwnFlowWindow => ({
-        runId,
-        kind: 'message',
-        newest: 1,
-      });
+      const read = async (): Promise<[string, number][]> =>
+        (
+          await dao.ownFlowRows(
+            ids.map((runId) => ({ runId, kind: 'message', newest: 1 })),
+          )
+        )
+          .map((r): [string, number] => [r.runId, r.seq])
+          .sort();
       vi.mocked(readAllOffThread).mockClear();
 
-      const alone = await dao.ownFlowRows([windowOf('run-a')]);
-      expect(readAllOffThread).not.toHaveBeenCalled();
-      const both = await dao.ownFlowRows([
-        windowOf('run-a'),
-        windowOf('run-b'),
-      ]);
-      expect(readAllOffThread).toHaveBeenCalled();
+      const first = await read();
+      const offThread = vi.mocked(readAllOffThread).mock.calls.length;
+      const second = await read();
 
-      expect(both.map((r) => [r.runId, r.seq]).sort()).toEqual([
-        ['run-a', 2],
-        ['run-b', 2],
-      ]);
-      expect(both.filter((r) => r.runId === 'run-a')).toEqual(alone);
+      expect(first).toEqual(ids.map((runId) => [runId, 2]).sort());
+      expect(second).toEqual(first);
+      expect(offThread).toBe(1);
+      expect(readAllOffThread).toHaveBeenCalledTimes(offThread);
     });
 
     it('takes one role where a window names it, and any role where it names none', async () => {

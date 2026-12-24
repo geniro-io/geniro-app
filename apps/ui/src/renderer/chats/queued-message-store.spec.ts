@@ -109,7 +109,15 @@ describe('queued-message-store', () => {
       sending: {},
     });
 
-    expect(readStoredQueueState().queues).toEqual({ 'run-1': [message()] });
+    const restored = readStoredQueueState();
+    expect(restored.queues).toEqual({
+      'run-1': [message({ lostImages: 1 })],
+    });
+    // Its queue waits for the user: it must not go out short of its picture.
+    expect([...restored.paused]).toEqual(['run-1']);
+
+    writeStoredQueueState({ ...restored, sending: {} });
+    expect(readStoredQueueState()).toEqual(restored);
   });
 
   it('reads nothing rather than throwing on a corrupted entry', () => {

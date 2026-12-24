@@ -97,6 +97,7 @@ import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import { SHELLS_LINGER_MS } from './use-steady-shells';
 import type { WaitReading } from './waiting';
+import { forgetPresses } from './waiting-presses';
 import type { WorkingThread } from './working-threads-card';
 
 // Tell React this is an act()-aware environment (testing-library sets this for
@@ -1613,6 +1614,7 @@ afterEach(async () => {
   });
   roots.length = 0;
   document.body.replaceChildren(); // reset the jsdom document between tests
+  forgetPresses();
   vi.useRealTimers();
 });
 
@@ -15467,6 +15469,188 @@ describe('Chats queued messages', () => {
         waitForAnswer: true,
         text: 'second',
       },
+    });
+  });
+
+  it('sends the next message by itself after the last one was removed from a paused queue', async () => {
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'two'));
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'one');
+    await clickButton(container, 'Queue');
+    await clickStripControl(container, 'Pause');
+    await clickButton(container, 'Remove queued message 1');
+    await type(container, 'two');
+    await clickButton(container, 'Queue');
+
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(queueText(container).trim()).toBe('');
+  });
+
+  describe('an answer that comes after another thread was opened', () => {
+    const second: ChatRun = {
+      ...run1,
+      id: 'r2',
+      title: 'Second chat',
+      status: 'running',
+    };
+
+    it('keeps the open thread’s Stop, and no error of the other, when a Send now is refused', async () => {
+      let refuse!: (err: Error) => void;
+      api.sendChatMessage.mockImplementation(
+        () =>
+          new Promise<ChatItem>((_resolve, reject) => {
+            refuse = reject;
+          }),
+      );
+      api.listChats.mockResolvedValue([run1, second]);
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await type(container, 'later');
+      await clickButton(container, 'Queue');
+      await act(async () => {
+        emitItem(cancelled(5));
+        emitRunStatus({ runId: 'r1', status: 'cancelled' });
+      });
+      await clickButton(container, 'Send queued message 1 now');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+      await clickRun(container, 'Second chat');
+      expect(composerButton(container, 'Stop')).not.toBeNull();
+      await act(async () => {
+        refuse(
+          new Error(
+            `daemon POST failed (500): ${JSON.stringify({ code: 'BOOM', message: 'the first thread failed' })}`,
+          ),
+        );
+      });
+
+      expect(composerButton(container, 'Stop')).not.toBeNull();
+      expect(container.textContent).not.toContain('the first thread failed');
+    });
+
+    it.each([
+      [
+        'finds nothing running',
+        (answer: (value: unknown) => void) => answer({ cancelled: false }),
+      ],
+      [
+        'fails',
+        (_answer: unknown, fail: (err: Error) => void) =>
+          fail(new Error('daemon POST failed (500): no')),
+      ],
+    ])(
+      'keeps the open thread’s Stop, and no error of the other, when a Stop %s',
+      async (_how, settle) => {
+        let answer!: (value: unknown) => void;
+        let fail!: (err: Error) => void;
+        api.cancelChat.mockImplementation(
+          () =>
+            new Promise((resolve, reject) => {
+              answer = resolve;
+              fail = reject;
+            }),
+        );
+        api.listChats.mockResolvedValue([run1, second]);
+        const { client } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'My chat');
+        await clickButton(container, 'Stop');
+        await clickRun(container, 'Second chat');
+
+        await act(async () => settle(answer, fail));
+
+        expect(composerButton(container, 'Stop')).not.toBeNull();
+        expect(container.textContent).not.toContain('stop the turn');
+      },
+    );
+
+    it('says a chat could not start only while no other thread is open', async () => {
+      let fail!: (err: Error) => void;
+      api.createChat.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            fail = reject;
+          }),
+      );
+      api.listChats.mockResolvedValue([second]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await type(container, 'a new task');
+      await clickButton(container, 'Send');
+      expect(api.createChat).toHaveBeenCalledTimes(1);
+      await clickRun(container, 'Second chat');
+
+      await act(async () => fail(new Error('daemon POST failed (500): no')));
+
+      expect(composerButton(container, 'Stop')).not.toBeNull();
+      expect(container.textContent).not.toContain('start the chat');
+    });
+
+    it('sends the button pressed there once its turn ends', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const running = '2026-12-24T12:00:00.000Z';
+      api.readRunState.mockImplementation(
+        async ({ runId }: { runId: string }) =>
+          runId === 'r1'
+            ? {
+                ...emptyRunState(),
+                throughSeq: 5,
+                turnStartedAt: running,
+                actions: [
+                  {
+                    seq: 3,
+                    actionId: 'go',
+                    memberId: null,
+                    conversationId: null,
+                    label: 'Go on',
+                    once: true,
+                    spec: { kind: 'message', text: 'go on' },
+                    publisher: {
+                      nodeId: null,
+                      conversationId: null,
+                      callId: null,
+                      agentLabel: 'Claude',
+                    },
+                    pending: false,
+                  },
+                ],
+              }
+            : { ...emptyRunState(), turnStartedAt: running },
+      );
+      api.pressChatAction.mockReset().mockRejectedValueOnce(busy());
+      api.pressChatAction.mockResolvedValue({});
+      api.listChats.mockResolvedValue([run1, second]);
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="chat-actions"] [data-slot="action-chip"]',
+          )!
+          .click();
+      });
+      expect(api.pressChatAction).toHaveBeenCalledTimes(1);
+
+      await clickRun(container, 'Second chat');
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: 'completed' });
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(api.pressChatAction).toHaveBeenCalledTimes(2);
+      expect(api.pressChatAction.mock.calls[1]).toEqual(
+        api.pressChatAction.mock.calls[0],
+      );
     });
   });
 

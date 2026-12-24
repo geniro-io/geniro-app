@@ -220,6 +220,12 @@ export function useMessageQueue({
   useEffect(() => {
     pausedRef.current = pausedQueues;
   }, [pausedQueues]);
+  useEffect(() => {
+    setPausedQueues((prev) => {
+      const held = [...prev].filter((runId) => queues[runId]?.length);
+      return held.length === prev.size ? prev : new Set(held);
+    });
+  }, [queues]);
   const store = useLatestCallback((): void => {
     if (!persist) {
       return;

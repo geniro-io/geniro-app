@@ -56,6 +56,39 @@ describe('useMessageQueue enqueue', () => {
   });
 });
 
+describe('useMessageQueue pause', () => {
+  it.each(['steer', 'remove'] as const)(
+    'ends with the queue it was set on, emptied by %s',
+    async (press) => {
+      const queue = mount();
+      const sent: string[] = [];
+      queue.current.handlersRef.current = {
+        activeRunId: () => 'run-1',
+        send: async (_runId, text) => {
+          sent.push(text);
+        },
+        whenShown: () => Promise.resolve(),
+        isWorking: () => false,
+        onHeldForAnswer: () => {},
+        onFailed: () => {},
+      };
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+      });
+      act(() => queue.current.togglePause());
+      await act(async () => queue.current[press](id));
+      expect(queue.current.pausedQueues.has('run-1')).toBe(false);
+
+      act(() => {
+        queue.current.enqueue('run-1', { text: 'two', images: [] });
+      });
+      await act(() => queue.current.drain('run-1'));
+      expect(sent.at(-1)).toBe('two');
+    },
+  );
+});
+
 function busy(reason: string): Error {
   return new Error(
     `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'RUN_BUSY', message: reason })}`,

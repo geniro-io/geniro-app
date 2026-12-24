@@ -29,6 +29,8 @@ export interface QueuedStripMessage {
   clientMessageId?: string;
   text: string;
   images: readonly unknown[];
+  /** How many of its pictures a reload lost: the row says so, and waits to be sent by hand. */
+  lostImages?: number;
 }
 
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
@@ -234,9 +236,20 @@ export function QueuedStrip({
       className="flex min-w-0 flex-col">
       {messages.map((message, index) => {
         const imageCount = message.images.length;
+        const lostCount = message.lostImages ?? 0;
+        const drawnCount = imageCount || lostCount;
         const label =
           message.text ||
-          (imageCount === 1 ? '1 image' : `${imageCount} images`);
+          (drawnCount === 1 ? '1 image' : `${drawnCount} images`);
+        const nothingLeft = message.text === '' && imageCount === 0;
+        const lostNote =
+          lostCount === 0
+            ? null
+            : `${lostCount === 1 ? 'Its picture was' : 'Its pictures were'} too large to keep when the page reloaded. ${
+                nothingLeft
+                  ? 'Remove it and attach the picture again.'
+                  : 'Send it without, or remove it and write it again.'
+              }`;
         const position = index + 1;
         // A POST in the air reads exactly as a Send-now in progress does —
         // which it may well be — so it takes that state's word and outranks
@@ -553,24 +566,33 @@ export function QueuedStrip({
                     // stays hoverable (see above), and a second press would send
                     // the same message twice.
                     aria-disabled={
-                      steerBlocked || steer === 'sending' || refusal !== null
+                      steerBlocked ||
+                      steer === 'sending' ||
+                      refusal !== null ||
+                      nothingLeft
                     }
                     title={
                       refusal !== null
                         ? refusal
-                        : !turnInFlight
-                          ? `${sendWord} — it starts the next turn`
-                          : (steerUnavailableReason ??
-                            (steerInterrupts
-                              ? `${sendWord} — this stops what the agent is doing and answers this instead`
-                              : `${sendWord} — into the turn already running`))
+                        : nothingLeft && lostNote !== null
+                          ? lostNote
+                          : !turnInFlight
+                            ? `${sendWord} — it starts the next turn`
+                            : (steerUnavailableReason ??
+                              (steerInterrupts
+                                ? `${sendWord} — this stops what the agent is doing and answers this instead`
+                                : `${sendWord} — into the turn already running`))
                     }
                     onClick={() => {
                       if (steerBlocked) {
                         setExplainedId(message.id);
                         return;
                       }
-                      if (steer === 'sending' || refusal !== null) {
+                      if (
+                        steer === 'sending' ||
+                        refusal !== null ||
+                        nothingLeft
+                      ) {
                         return;
                       }
                       onSteer(message.id);
@@ -625,11 +647,11 @@ export function QueuedStrip({
                 </div>
                 {/* Below the controls rather than among them, so a row with no
                     reason keeps its one line at every width. */}
-                {(heldReason ?? blockedReason) !== null ? (
+                {(heldReason ?? blockedReason ?? lostNote) !== null ? (
                   <p
                     data-slot="queued-refusal"
                     className="break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug text-hint">
-                    {heldReason ?? blockedReason}
+                    {heldReason ?? blockedReason ?? lostNote}
                   </p>
                 ) : null}
               </>

@@ -14,6 +14,7 @@ paths:
   - "apps/ui/src/renderer/chats/gallery-block*"
   - "apps/ui/src/renderer/chats/a2ui-*"
   - "apps/ui/src/renderer/chats/use-surface*"
+  - "apps/ui/src/renderer/chats/waiting-presses*"
   - "apps/ui/src/renderer/chats/local-image-loader*"
   - "apps/ui/src/renderer/chats/workflow-block*"
   - "apps/ui/src/renderer/chats/diff-view*"
@@ -77,7 +78,7 @@ paths:
 
 ## Agent buttons and cards an agent draws
 
-- What is pressable is run state's `actions`, never a fold of the window. A press refused `RUN_BUSY` is retried by the hook under the same `clientMessageId`, never through the composer queue. A team run presses through the team routes.
+- What is pressable is run state's `actions`, never a fold of the window. A press refused `RUN_BUSY` is retried under the same `clientMessageId`, never through the composer queue. Presses of buttons and cards are held per thread outside every screen (`chats/waiting-presses.ts`), so one goes out when its turn ends whichever thread is open, and a button's standing is read from there, never kept in the component that drew it. A team run presses through the team routes.
 - A command action opens `CommandConfirmDialog`, one quoted token per argument (`daemon-host-tools-actions.md` → _Command actions_). A stop button lists what it stops before it is pressed.
 - `show_ui` (`a2ui-*`): drawn at its `create` row only, read whole from the surface route. Components are this design system's primitives, never `@a2ui/react`; Text strips links, pictures and HTML. Typed values are saved as drafts, an obscured field's never; one refused `UI_SURFACE_CHANGED` is read again and resent without the pointers the agent wrote. Media plays from a `blob:` URL made on Play and revoked on unmount.
 - The gallery and pictures load through `LocalImageLoaderContext`; the renderer never fetches one by URL.

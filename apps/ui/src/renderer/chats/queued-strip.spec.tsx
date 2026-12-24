@@ -784,6 +784,44 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
   });
 });
 
+describe('QueuedStrip — a message whose pictures a reload lost', () => {
+  const lost = (text: string) => ({ ...message('a', text), lostImages: 1 });
+  const draw = (text: string, onSteer: () => void) =>
+    render(
+      <QueuedStrip
+        {...base}
+        paused
+        turnInFlight={false}
+        messages={[lost(text)]}
+        steerUnavailableReason={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={onSteer}
+      />,
+    );
+
+  it('says so on its row, and leaves sending the words to the user', () => {
+    const onSteer = vi.fn();
+    const el = draw('look at this', onSteer);
+
+    expect(el.textContent).toContain(
+      'Its picture was too large to keep when the page reloaded. Send it without, or remove it and write it again.',
+    );
+    click(byLabel('Send queued message 1 now'));
+    expect(onSteer).toHaveBeenCalledWith('a');
+  });
+
+  it('sends nothing for a message that was only a picture', () => {
+    const onSteer = vi.fn();
+    const el = draw('', onSteer);
+
+    expect(el.textContent).toContain('Remove it and attach the picture again.');
+    click(byLabel('Send queued message 1 now'));
+    expect(onSteer).not.toHaveBeenCalled();
+  });
+});
+
 describe('QueuedStrip — held behind an open question', () => {
   it.each([true, false])(
     'names the question as what the queue waits for, a turn running: %s',

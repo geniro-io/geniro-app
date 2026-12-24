@@ -11,6 +11,8 @@ export interface QueuedMessage {
   clientMessageId?: string;
   text: string;
   images: SendMessageDtoImagesInner[];
+  /** How many of its pictures were too large for the device to keep through a reload. */
+  lostImages?: number;
   /** The `deliveryId`s of the "not sent" messages it sends again. */
   resends?: string[];
   pressTrace?: SendMessageDtoPressTrace;
@@ -20,8 +22,9 @@ export interface QueuedMessage {
 export interface RestoredQueueState {
   queues: Record<string, QueuedMessage[]>;
   /**
-   * Runs whose queue comes back PAUSED — the ones the user paused, and any
-   * whose head was mid-send when the page went away. That message may or may
+   * Runs whose queue comes back PAUSED — the ones the user paused, any holding
+   * a message that lost its pictures, and any whose head was mid-send when the
+   * page went away. That last message may or may
    * not have reached the daemon (the reply is what was lost), so re-sending it
    * unasked risks the agent being told twice; held, the user can see it in the
    * strip beside the transcript that says whether it landed, and release it.
@@ -106,7 +109,11 @@ export function readStoredQueueState(
       }
     }
   }
-  const paused = new Set<string>();
+  const paused = new Set(
+    Object.keys(queues).filter((runId) =>
+      queues[runId]?.some((message) => message.lostImages !== undefined),
+    ),
+  );
   if (Array.isArray(stored.paused)) {
     for (const runId of stored.paused) {
       if (typeof runId === 'string' && queues[runId] !== undefined) {
@@ -127,7 +134,8 @@ export function readStoredQueueState(
 /**
  * Save the queues. Images are base64 and can overrun the storage quota, so a
  * write that is refused is retried with the TEXT alone — the words are most of
- * a message, and keeping them beats keeping nothing. A pause is only stored for
+ * a message, and keeping them beats keeping nothing — and with how many
+ * pictures each message lost, so none goes out short of them unasked. A pause is only stored for
  * a run that still has a queue, so it can never outlive the messages it held.
  */
 export function writeStoredQueueState(
@@ -153,7 +161,11 @@ export function writeStoredQueueState(
       const textOnly = Object.fromEntries(
         Object.entries(queues).map(([runId, list]) => [
           runId,
-          list.map((message) => ({ ...message, images: [] })),
+          list.map((message) =>
+            message.images.length === 0
+              ? message
+              : { ...message, images: [], lostImages: message.images.length },
+          ),
         ]),
       );
       localStorage.setItem(
@@ -177,6 +189,8 @@ function isQueuedMessage(value: unknown): value is QueuedMessage {
       typeof candidate.clientMessageId === 'string') &&
     typeof candidate.text === 'string' &&
     Array.isArray(candidate.images) &&
+    (candidate.lostImages === undefined ||
+      typeof candidate.lostImages === 'number') &&
     (candidate.resends === undefined || Array.isArray(candidate.resends))
   );
 }

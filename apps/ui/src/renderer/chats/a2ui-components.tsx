@@ -1065,9 +1065,8 @@ function ButtonView({
   const checks = checkMessages(component, scope);
   const once = isOneShot(component);
   const spent = once && render.surface.oneShotPressed.includes(component.id);
-  const phase = render.state.phase;
-  const mine = phase.kind !== 'idle' && phase.componentId === component.id;
-  const busy = mine && (phase.kind === 'pressing' || phase.kind === 'waiting');
+  const phase = render.state.phases.get(component.id);
+  const busy = phase?.kind === 'pressing' || phase?.kind === 'waiting';
   const blocked =
     render.inert ||
     spent ||
@@ -1114,15 +1113,15 @@ function ButtonView({
           Sent · this button works once
         </span>
       ) : null}
-      {mine && phase.kind === 'waiting' ? (
+      {phase?.kind === 'waiting' ? (
         <span className="text-xs text-muted-foreground">
           Waiting — goes to the agent when its turn ends
         </span>
       ) : null}
-      {mine && phase.kind === 'sent' && !spent ? (
+      {phase?.kind === 'done' && !spent ? (
         <span className="text-xs text-muted-foreground">✓ Sent</span>
       ) : null}
-      {mine && phase.kind === 'error' ? (
+      {phase?.kind === 'error' ? (
         <span className="text-xs text-destructive">{phase.message}</span>
       ) : null}
       {checks.length > 0 && render.touched.size > 0

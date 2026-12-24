@@ -9565,6 +9565,7 @@ export class TeamExecutorService
                 event.contextWindowTokens,
                 event.contextModel ?? null,
                 node.contextWindow ?? null,
+                event.contextCarried,
               );
             if (ownWindow) {
               lastWindowTokens = event.contextWindowTokens ?? lastWindowTokens;
@@ -9683,6 +9684,7 @@ export class TeamExecutorService
               event.usage?.contextWindowTokens ?? null,
               event.usage?.contextModel ?? null,
               node.contextWindow ?? null,
+              event.usage?.contextCarried,
             );
             if (ownWindow) {
               lastWindowTokens =
@@ -10205,6 +10207,7 @@ export class TeamExecutorService
                 event.contextWindowTokens,
                 event.contextModel ?? null,
                 node.contextWindow ?? null,
+                event.contextCarried,
               );
             this.partials.context(
               runId,
@@ -10331,10 +10334,11 @@ export class TeamExecutorService
               endedAt: Date.now(),
               promptCacheTtlMs: event.usage?.promptCacheTtlMs ?? null,
               contextTokens: event.usage?.contextTokens ?? null,
-              contextWindowTokens: this.partials.isOwnReading(
+              contextWindowTokens: this.partials.acceptsReading(
                 runId,
                 ownerKey,
                 event.usage?.contextModel ?? null,
+                event.usage?.contextCarried,
               )
                 ? (event.usage?.contextWindowTokens ?? null)
                 : null,

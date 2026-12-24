@@ -28791,6 +28791,33 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     await drain();
   });
 
+  it('keeps the old model’s window off a member whose first request on the new model fails', async () => {
+    const harness = setup(undefined, {
+      contextWindows: OPUS_1M,
+      resolutions: MOVES,
+    });
+    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
+    await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
+    const run = [...harness.runDao.runs.values()][0]!;
+    await moveAToOpus(harness);
+    await harness.service.sendMessage(run.id, 'next');
+    await drain();
+
+    const second = turnsOf(harness.claude, 'role-a')[1]!;
+    second.emit({
+      type: 'context_progress',
+      contextTokens: 150_000,
+      contextWindowTokens: 200_000,
+      contextCarried: true,
+    });
+    second.emit({ type: 'error', message: 'boom' });
+    second.finish();
+    await drain();
+
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
+    expect(harness.partials.awaitsMeasurement(run.id, 'a')).toBe(true);
+  });
+
   it('keeps the member’s own window when a delegate’s reading arrives in a turn that then fails', async () => {
     // No settle overwrites the mid-turn reading here, so it is the guard on
     // that reading alone that keeps the delegate's window off the member.

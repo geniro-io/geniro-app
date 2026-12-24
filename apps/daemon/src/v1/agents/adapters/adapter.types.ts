@@ -207,6 +207,12 @@ export interface AgentUsage {
    * false alike mean the CLI stated it.
    */
   contextEstimated?: boolean;
+  /**
+   * Whether the window and count were already there before this turn's request
+   * (a session store, a restated count), so they measure no request of the
+   * current model.
+   */
+  contextCarried?: boolean;
   costUsd: number | null;
   /**
    * Of {@link costUsd}, the part geniro PRICED itself — token counts at the
@@ -1047,6 +1053,8 @@ type AgentEventBody =
        */
       contextWindowTokens?: number | null;
       contextModel?: string | null;
+      /** As {@link AgentUsage.contextCarried}. */
+      contextCarried?: boolean;
     }
   | {
       /**

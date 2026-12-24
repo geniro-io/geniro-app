@@ -127,6 +127,72 @@ describe('the speed tier a turn asks for', () => {
   });
 });
 
+describe('a window codex restates rather than measures', () => {
+  const count = (turnId: string, total: number, window: number) => ({
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: THREAD,
+      turnId,
+      tokenUsage: {
+        total: { totalTokens: total, inputTokens: total, outputTokens: 0 },
+        last: { totalTokens: 10, inputTokens: 10, outputTokens: 0 },
+        modelContextWindow: window,
+      },
+    },
+  });
+  const ended = (turnId: string, status: string) => ({
+    method: 'turn/completed',
+    params: { threadId: THREAD, turn: { id: turnId, status } },
+  });
+  const carried = (events: AgentEvent[]) =>
+    events.flatMap((event) => {
+      if (event.type === 'context_progress') {
+        return [event.contextCarried === true];
+      }
+      return event.type === 'turn_complete' || event.type === 'error'
+        ? [event.usage?.contextCarried === true]
+        : [];
+    });
+
+  it('marks a replayed count and a failed turn’s repeat of it, not the next request’s own', () => {
+    const { session, request, io } = openConversation({
+      prompt: 'Hello',
+      cwd: '/repo',
+    });
+    session.onMessage({
+      id: request('thread/start')!.id,
+      result: { thread: { id: THREAD } },
+    });
+
+    expect(
+      carried(session.onMessage(count('earlier-turn', 100, 200_000))),
+    ).toEqual([true]);
+    session.onMessage({
+      id: request('turn/start')!.id,
+      result: { turn: { id: TURN } },
+    });
+    expect(carried(session.onMessage(count(TURN, 100, 200_000)))).toEqual([
+      true,
+    ]);
+    expect(carried(session.onMessage(ended(TURN, 'failed')))).toEqual([true]);
+
+    session.openTurn(io, { prompt: 'again', cwd: '/repo' });
+    session.onMessage({
+      id: request('turn/start')!.id,
+      result: { turn: { id: 'next-turn' } },
+    });
+    expect(
+      carried(session.onMessage(count('next-turn', 100, 200_000))),
+    ).toEqual([true]);
+    expect(
+      carried(session.onMessage(count('next-turn', 220, 600_000))),
+    ).toEqual([false]);
+    expect(carried(session.onMessage(ended('next-turn', 'completed')))).toEqual(
+      [false],
+    );
+  });
+});
+
 describe('the model codex reports for a turn', () => {
   it('posts one notice across the thread and usage reports, naming both ids', () => {
     const { session, events } = conversation('gpt-5.5', 'gpt-5.4');

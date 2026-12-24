@@ -5497,10 +5497,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       await this.rememberContext(runId, SINGLE_AGENT_NODE, {
         contextTokens: event.contextTokens,
-        contextWindowTokens: this.partials.isOwnReading(
+        contextWindowTokens: this.partials.acceptsReading(
           runId,
           SINGLE_AGENT_NODE,
           event.contextModel ?? null,
+          event.contextCarried,
         )
           ? (event.contextWindowTokens ?? null)
           : null,
@@ -8948,6 +8949,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   event.contextWindowTokens,
                   event.contextModel ?? null,
                   contextWindow,
+                  event.contextCarried,
                 );
               // The live plane is what lets the meter move DURING the turn
               // instead of only when it ends — and it is EPHEMERAL, so the same
@@ -8993,6 +8995,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 event.usage?.contextWindowTokens ?? null,
                 event.usage?.contextModel ?? null,
                 contextWindow,
+                event.usage?.contextCarried,
               );
               // …and the DURABLE copy of the same pair. It is the same write
               // the live readings above make, taken here because this is the

@@ -3808,7 +3808,7 @@ describe('AcpSession off-protocol context reading', () => {
     // full breakdown in the panel behind a ring that had never been given a
     // reading. Taken at the session reply — the prompt has not gone out yet.
     const { onSession } = opened({ readContext: () => READING });
-    expect(onSession).toContainEqual(PROGRESS);
+    expect(onSession).toContainEqual({ ...PROGRESS, contextCarried: true });
   });
 
   it('takes a fresh reading AHEAD of the turn_complete that settles the run', () => {
@@ -3821,6 +3821,57 @@ describe('AcpSession off-protocol context reading', () => {
     const complete = events.findIndex((e) => e.type === 'turn_complete');
     expect(reading).toBeGreaterThanOrEqual(0);
     expect(reading).toBeLessThan(complete);
+  });
+
+  it('marks what the store held before a request as carried, until the request writes its own', () => {
+    let reading = READING;
+    const { h, onSession } = opened({ readContext: () => reading });
+    const windows = (events: AgentEvent[]) =>
+      events.flatMap((event) => {
+        if (event.type === 'context_progress') {
+          return [[event.contextWindowTokens, event.contextCarried === true]];
+        }
+        return event.type === 'turn_complete'
+          ? [
+              [
+                event.usage?.contextWindowTokens,
+                event.usage?.contextCarried === true,
+              ],
+            ]
+          : [];
+      });
+
+    expect(windows(onSession)).toEqual([[200_000, true]]);
+    const failed = h.feed({
+      id: 3,
+      error: { code: -32603, message: 'the request failed' },
+    });
+    expect(windows(failed).every(([, carried]) => carried)).toBe(true);
+
+    const before = h.emitted.length;
+    h.openTurn({ ...BASE_INPUT, prompt: 'again' });
+    expect(windows(h.emitted.slice(before))).toEqual([[200_000, true]]);
+
+    reading = { ...READING, usedTokens: 120_000, windowTokens: 600_000 };
+    const prompt = h.sentAll('session/prompt').at(-1);
+    const done = h.feed({
+      id: prompt?.id,
+      result: { stopReason: 'end_turn' },
+    });
+    expect(windows(done)).toEqual([
+      [600_000, false],
+      [600_000, false],
+    ]);
+  });
+
+  it('calls a turn that wrote nothing new carried all the way to its end', () => {
+    const { h } = opened({ readContext: () => READING });
+    const events = h.feed({ id: 3, result: { stopReason: 'end_turn' } });
+
+    expect(events).toContainEqual({ ...PROGRESS, contextCarried: true });
+    expect(
+      events.find((event) => event.type === 'turn_complete')?.usage,
+    ).toMatchObject({ contextCarried: true });
   });
 
   it('says nothing when the source has no used figure yet', () => {
@@ -3944,16 +3995,17 @@ describe('AcpSession off-protocol context reading', () => {
       // is a socket emission to every client watching the run.
       const readContext = vi.fn(() => READING);
       const { h } = opened({ readContext });
-      expect(readContext).toHaveBeenCalledTimes(1); // the session reply
+      // The session reply, and the mark of what the source held at the prompt.
+      expect(readContext).toHaveBeenCalledTimes(2);
 
       h.feed(chunk('one'));
       h.feed(chunk('two'));
-      expect(readContext).toHaveBeenCalledTimes(1);
+      expect(readContext).toHaveBeenCalledTimes(2);
 
       vi.advanceTimersByTime(5_000);
       h.feed(chunk('three'));
       h.feed(chunk('four'));
-      expect(readContext).toHaveBeenCalledTimes(2);
+      expect(readContext).toHaveBeenCalledTimes(3);
     });
 
     it('publishes a mid-turn reading only once the figure has MOVED', () => {

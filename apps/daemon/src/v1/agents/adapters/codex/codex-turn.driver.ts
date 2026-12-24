@@ -183,6 +183,8 @@ export class CodexTurnDriver {
   private baseline: CodexTokenBreakdown | null = null;
   /** The thread's running total at this turn's previous reading. */
   private previousTotal: CodexTokenBreakdown | null = null;
+  /** Whether a request of this turn has reported a count of its own. */
+  private measured = false;
   /** The context size a compaction started from. */
   private compactingFrom: number | null = null;
   /** A terminal event has been emitted; everything after it is the next turn's. */
@@ -1157,7 +1159,7 @@ export class CodexTurnDriver {
             asString(record.model) ??
               asString(asRecord(record.tokenUsage)?.model),
           ),
-          ...this.onTokenUsage(readTokenUsage(record)),
+          ...this.onTokenUsage(readTokenUsage(record), turnId),
         ];
       case CODEX_NOTIFICATIONS.error:
         return this.onError(record);
@@ -1641,10 +1643,21 @@ export class CodexTurnDriver {
    * LEVEL), what the requests since the last reading spent (an INCREMENT, the
    * live twin of the turn's own usage), and the turn's running cost.
    */
-  private onTokenUsage(usage: CodexTokenUsage | null): AgentEvent[] {
+  private onTokenUsage(
+    usage: CodexTokenUsage | null,
+    reportedTurn: string | null,
+  ): AgentEvent[] {
     if (usage === null) {
       return [];
     }
+    // A resume replays the last count under its own turn, and a failed request
+    // repeats it under this one.
+    const before = this.previousTotal ?? this.session.lastUsage?.total;
+    const carried =
+      this.turnId === null ||
+      (reportedTurn !== null && reportedTurn !== this.turnId) ||
+      before?.totalTokens === usage.total.totalTokens;
+    this.measured ||= !carried;
     if (this.baseline === null) {
       this.baseline = baselineOf(usage);
     }
@@ -1661,6 +1674,7 @@ export class CodexTurnDriver {
         contextWindowTokens: usage.modelContextWindow,
         contextModel:
           usage.modelContextWindow !== null ? this.session.threadModel : null,
+        ...(carried ? { contextCarried: true } : {}),
       });
     }
     events.push(...this.spendEvents(spendBetween(usage, previous, null)));
@@ -1780,7 +1794,14 @@ export class CodexTurnDriver {
       subagents,
     });
     this.session.closeBill();
-    return usage;
+    return this.markCarried(usage);
+  }
+
+  /** `usage` saying so when its window is not one this turn measured. */
+  private markCarried(usage: AgentUsage): AgentUsage {
+    return this.measured || usage.contextWindowTokens === null
+      ? usage
+      : { ...usage, contextCarried: true };
   }
 
   /**
@@ -2100,13 +2121,15 @@ export class CodexTurnDriver {
       type: 'turn_complete',
       usage:
         usage ??
-        turnUsageOf({
-          latest: this.session.lastUsage,
-          baseline: this.baseline,
-          model: this.session.threadModel,
-          durationMs: asNumber(turn?.durationMs),
-          price: this.turnPrice(),
-        }),
+        this.markCarried(
+          turnUsageOf({
+            latest: this.session.lastUsage,
+            baseline: this.baseline,
+            model: this.session.threadModel,
+            durationMs: asNumber(turn?.durationMs),
+            price: this.turnPrice(),
+          }),
+        ),
       stopReason: status ?? 'completed',
       finalText: this.finalText,
     });

@@ -1419,6 +1419,22 @@ describe('PartialStreamService — the measurement it awaits survives a restart'
     expect(restarted.awaitsMeasurement(RUN, OWNER)).toBe(true);
   });
 
+  it('keeps waiting through a reading the conversation already held', async () => {
+    const partials = await boot();
+    partials.dropWindow(RUN, OWNER);
+    partials.resumeWindow(RUN, OWNER);
+
+    expect(partials.rememberWindow(RUN, OWNER, 300_000, null, null, true)).toBe(
+      false,
+    );
+    expect(partials.awaitsMeasurement(RUN, OWNER)).toBe(true);
+    expect(partials.rememberWindow(RUN, OWNER, 600_000, null)).toBe(true);
+    expect(partials.awaitsMeasurement(RUN, OWNER)).toBe(false);
+    expect(partials.rememberWindow(RUN, OWNER, 600_000, null, null, true)).toBe(
+      true,
+    );
+  });
+
   it('boots over a column it cannot read', async () => {
     column.runs.set(RUN, 'not json');
 

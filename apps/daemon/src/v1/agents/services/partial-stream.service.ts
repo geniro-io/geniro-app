@@ -774,12 +774,13 @@ export class PartialStreamService {
     contextWindowTokens: number | null,
     model: string | null = null,
     contextWindow: string | null = null,
+    carried = false,
   ): boolean {
     try {
       if (contextWindowTokens === null || contextWindowTokens <= 0) {
         return false;
       }
-      if (!this.isOwnReading(runId, ownerKey, model)) {
+      if (!this.acceptsReading(runId, ownerKey, model, carried)) {
         return false;
       }
       const owner = this.ownerId(runId, ownerKey);
@@ -806,6 +807,22 @@ export class PartialStreamService {
       this.warn('rememberWindow', err);
       return false;
     }
+  }
+
+  /**
+   * {@link isOwnReading}, and not a figure the conversation already held while
+   * a new model's first measurement is awaited.
+   */
+  acceptsReading(
+    runId: string,
+    ownerKey: string,
+    model: string | null,
+    carried = false,
+  ): boolean {
+    return (
+      !(carried && this.awaitsMeasurement(runId, ownerKey)) &&
+      this.isOwnReading(runId, ownerKey, model)
+    );
   }
 
   /**

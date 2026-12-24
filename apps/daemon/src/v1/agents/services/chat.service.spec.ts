@@ -7552,6 +7552,48 @@ describe('ChatService', () => {
       await turn(claude, 'ok');
     });
 
+    it('keeps the old window out when the new model’s first request fails, and takes the next measurement', async () => {
+      const { service, claude, runDao, partials } = modelSwitchSetup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        model: 'sonnet',
+      });
+      const held: AgentEvent = {
+        type: 'context_progress',
+        contextTokens: 150_000,
+        contextWindowTokens: 200_000,
+        contextCarried: true,
+      };
+      await service.sendMessage(run.id, 'hello');
+      await turn(claude, 'hi', {
+        type: 'turn_complete',
+        usage: usageWithWindow(150_000, 200_000),
+        stopReason: 'end_turn',
+        finalText: 'hi',
+      });
+      await service.updateSettings(run.id, { model: 'opus' });
+
+      await service.sendMessage(run.id, 'again');
+      claude.emit(held);
+      await turn(claude, null, { type: 'error', message: 'boom' });
+
+      expect(runDao.runs.get(run.id)?.contextWindowTokens).toBeNull();
+      expect(partials.awaitsMeasurement(run.id, SINGLE_AGENT_NODE)).toBe(true);
+
+      await service.sendMessage(run.id, 'once more');
+      claude.emit(held);
+      await turn(claude, 'ok', {
+        type: 'turn_complete',
+        usage: usageWithWindow(160_000, 600_000),
+        stopReason: 'end_turn',
+        finalText: 'ok',
+      });
+
+      expect(runDao.runs.get(run.id)?.contextWindowTokens).toBe(600_000);
+      expect(partials.awaitsMeasurement(run.id, SINGLE_AGENT_NODE)).toBe(false);
+    });
+
     it('keeps the old model’s window out of the run when the model changes mid-turn', async () => {
       const { service, claude, runDao, deltas } = modelSwitchSetup();
       const run = await service.createChat({

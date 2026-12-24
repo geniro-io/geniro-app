@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
@@ -204,6 +205,27 @@ describe('BottomTabBar — typed input in an open window', () => {
       act(() => {
         button('Keep editing').click();
       });
+
+      expect(document.body.textContent).not.toContain('Leave without saving?');
+      expect(close).not.toHaveBeenCalled();
+      expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it('keeps the window on a Back over Leave without saving?, taking that Back itself', async () => {
+    history.replaceState(null, '');
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    try {
+      const el = render('scheduled', { onNavigate });
+      await act(async () => {
+        tabNamed(el, 'Chats').click();
+      });
+
+      await afterPopstate(() => history.back(), 'the platform back');
 
       expect(document.body.textContent).not.toContain('Leave without saving?');
       expect(close).not.toHaveBeenCalled();

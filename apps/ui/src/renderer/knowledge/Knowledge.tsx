@@ -31,6 +31,7 @@ import {
 } from '../components/live-value';
 import { PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
+import { DialogTakesBackContext } from '../components/ui/dialog';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -412,6 +413,7 @@ export function Knowledge({
           setOpening(null);
           setOpenId(id);
           setMode('read');
+          setLeaving(null);
           setStale(false);
           setGone(false);
           setFormErrors({});
@@ -631,6 +633,9 @@ export function Knowledge({
       body: open.body,
       place: open.place,
     };
+    // A read still under way would close the form it lands on.
+    generation.current += 1;
+    setOpening(null);
     setInfo(null);
     form.set(next);
     moveState.set(null);
@@ -640,7 +645,7 @@ export function Knowledge({
     setMode('edit');
   };
 
-  const cancelForm = (): void => {
+  const cancelForm = useLatestCallback((): void => {
     if (gone && document !== null) {
       closeDocument();
       setInfo(alreadyDeleted(document.title));
@@ -649,6 +654,17 @@ export function Knowledge({
     setStale(false);
     setFormErrors({});
     setMode('read');
+    if (document !== null) {
+      void reread(document.id);
+    }
+  }, [closeDocument, reread]);
+
+  const leaveForm = (): void => {
+    if (hasUnsavedEdits()) {
+      setLeaving(() => cancelForm);
+    } else {
+      cancelForm();
+    }
   };
 
   const refuseField = (err: unknown): void => {
@@ -1014,16 +1030,25 @@ export function Knowledge({
 
   const loadingDoc = opening !== null && opening !== document?.id;
   const docOpen = loadingDoc || openId !== null || mode === 'new';
+  // While the page asks about unsaved text no entry is held, so a Back pressed
+  // then closes nothing behind the question; the answer takes them again.
+  const holdsBack = phone && leaving === null;
   const pageBack = usePhoneBackEntry(
     'knowledge-page',
-    phone && onBack !== undefined,
+    holdsBack && onBack !== undefined,
     () => onBack?.(),
-    { stackedOwners: ['knowledge'] },
+    { stackedOwners: ['knowledge', 'knowledge-form'] },
   );
   const phoneBack = usePhoneBackEntry(
     'knowledge',
-    phone && docOpen,
-    mode === 'read' || loadingDoc ? closeDocument : cancelForm,
+    holdsBack && (loadingDoc || openId !== null),
+    mode === 'read' || loadingDoc ? closeDocument : leaveForm,
+    { stackedOwners: ['knowledge-form'] },
+  );
+  const formBack = usePhoneBackEntry(
+    'knowledge-form',
+    holdsBack && mode !== 'read',
+    leaveForm,
   );
   const listVisible = phone ? !docOpen : !tablet || !docOpen || listForced;
   const docVisible = !phone || docOpen;
@@ -1078,7 +1103,7 @@ export function Knowledge({
           isNew={isNew}
           handle={<FormHandle draft={form} />}
           listToggle={listToggle}
-          onCancel={cancelForm}
+          onCancel={formBack}
           onReload={() => void reloadStale()}
           moveState={isNew ? undefined : moveState}
         />
@@ -1309,19 +1334,21 @@ export function Knowledge({
           </section>
         ) : null}
       </div>
-      <ConfirmDialog
-        open={leaving !== null}
-        title="Leave without saving?"
-        confirmLabel="Discard"
-        busyLabel="Discarding…"
-        onCancel={() => setLeaving(null)}
-        onConfirm={() => {
-          const go = leaving;
-          setLeaving(null);
-          go?.();
-        }}>
-        Your edits to this document are lost.
-      </ConfirmDialog>
+      <DialogTakesBackContext.Provider value={false}>
+        <ConfirmDialog
+          open={leaving !== null}
+          title="Leave without saving?"
+          confirmLabel="Discard"
+          busyLabel="Discarding…"
+          onCancel={() => setLeaving(null)}
+          onConfirm={() => {
+            const go = leaving;
+            setLeaving(null);
+            go?.();
+          }}>
+          Your edits to this document are lost.
+        </ConfirmDialog>
+      </DialogTakesBackContext.Provider>
     </div>
   );
 }

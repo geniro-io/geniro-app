@@ -8,6 +8,7 @@ import {
   MAX_FAST_ACTIONS,
 } from '../../shared/contracts';
 import { EmptyState } from '../components/empty-state';
+import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { LiveInput } from '../components/live-text-fields';
@@ -27,6 +28,12 @@ import { useLatestCallback } from '../components/use-latest-callback';
 
 /** Everything about an action except its identity. */
 export type FastActionDraft = Omit<FastAction, 'id'>;
+
+/** A save held back because the action was changed elsewhere under the edit. */
+export interface FastActionConflict {
+  /** Puts the version saved elsewhere in the editor, or closes it when that one was deleted. */
+  reload: () => void;
+}
 
 const EMPTY_DRAFT: FastActionDraft = { name: '', description: '' };
 
@@ -53,11 +60,14 @@ export function FastActionsPane({
   actions,
   onSave,
   onDelete,
+  onConflict,
 }: {
   actions: readonly FastAction[];
   /** Create when the id is null, replace when it names an existing entry. */
   onSave: (draft: FastActionDraft, id: string | null) => void;
   onDelete: (id: string) => void;
+  /** Set while the open edit is held back by one saved elsewhere, null once it is not. */
+  onConflict?: (conflict: FastActionConflict | null) => void;
 }): React.JSX.Element {
   /**
    * `null` is the list; anything else is the editor, carrying the id it will
@@ -68,6 +78,7 @@ export function FastActionsPane({
     draft: LiveValue<FastActionDraft>;
     /** The stored action the edit started from. */
     opened: FastAction | null;
+    conflict: 'changed' | 'deleted' | null;
   } | null>(null);
   /** The row whose Delete has been pressed once — the second press commits. */
   const [confirmingDelete, setConfirmingDelete] = React.useState<string | null>(
@@ -84,8 +95,37 @@ export function FastActionsPane({
       id: null,
       draft: createLiveValue(EMPTY_DRAFT),
       opened: null,
+      conflict: null,
     });
   };
+  const openAction = (action: FastAction): void => {
+    const { id, ...draft } = action;
+    setError(null);
+    setNameError(null);
+    setEditing({
+      id,
+      draft: createLiveValue(draft),
+      opened: action,
+      conflict: null,
+    });
+  };
+
+  const conflict = editing?.conflict ?? null;
+  const reload = useLatestCallback((): void => {
+    const stored = actions.find((action) => action.id === editing?.id);
+    if (stored === undefined) {
+      setEditing(null);
+    } else {
+      openAction(stored);
+    }
+  }, []);
+  React.useEffect(() => {
+    if (conflict === null) {
+      return undefined;
+    }
+    onConflict?.({ reload });
+    return () => onConflict?.(null);
+  }, [conflict, reload, onConflict]);
 
   const commit = useLatestCallback((): void => {
     if (!editing) {
@@ -128,12 +168,13 @@ export function FastActionsPane({
       const { opened } = editing;
       const stored = actions.find((action) => action.id === opened.id) ?? null;
       if (keepIfSame<FastAction | null>(opened, stored) !== opened) {
-        setEditing({ ...editing, opened: stored });
-        setError(
-          stored === null
-            ? 'This action was deleted elsewhere while you edited it. Save again to put it back with your text.'
-            : 'This action was changed elsewhere while you edited it. Save again to replace that version with yours, or Cancel to keep it.',
-        );
+        setError(null);
+        setNameError(null);
+        setEditing({
+          ...editing,
+          opened: stored,
+          conflict: stored === null ? 'deleted' : 'changed',
+        });
         return;
       }
     }
@@ -179,6 +220,7 @@ export function FastActionsPane({
             draft={editing.draft}
             isNew={editing.id === null}
             nameError={nameError}
+            conflict={conflict}
             onCancel={() => {
               setError(null);
               setNameError(null);
@@ -197,14 +239,8 @@ export function FastActionsPane({
                 action={action}
                 confirmingDelete={confirmingDelete === action.id}
                 onEdit={() => {
-                  setError(null);
                   setConfirmingDelete(null);
-                  const { id: _id, ...draft } = action;
-                  setEditing({
-                    id: action.id,
-                    draft: createLiveValue(draft),
-                    opened: action,
-                  });
+                  openAction(action);
                 }}
                 onDeletePress={() => setConfirmingDelete(action.id)}
                 onDeleteCancel={() => setConfirmingDelete(null)}
@@ -341,12 +377,14 @@ function FastActionEditor({
   draft,
   isNew,
   nameError,
+  conflict,
   onCancel,
   onCommit,
 }: {
   draft: LiveValue<FastActionDraft>;
   isNew: boolean;
   nameError: string | null;
+  conflict: 'changed' | 'deleted' | null;
   onCancel: () => void;
   onCommit: () => void;
 }): React.JSX.Element {
@@ -436,6 +474,18 @@ function FastActionEditor({
             {isNew ? 'Add action' : 'Save'}
           </Button>
         </div>
+        {/* Last in the form, so it moves no field. */}
+        {conflict === null ? null : (
+          <ErrorBanner
+            tone="warning"
+            size="sm"
+            message={
+              conflict === 'deleted'
+                ? 'Not saved: this action was deleted elsewhere while you edited it. Save again to put it back with your text.'
+                : 'Not saved: this action was changed elsewhere while you edited it. Save again to replace that version with yours.'
+            }
+          />
+        )}
       </div>
     </SettingsPanel>
   );

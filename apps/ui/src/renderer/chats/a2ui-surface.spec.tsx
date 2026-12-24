@@ -320,6 +320,51 @@ describe('SurfaceCard', () => {
     );
   });
 
+  it.each([
+    ['0.05', 0.05],
+    ['10.007', 10.007],
+    ['-0.5', -0.5],
+    ['1234567890123456789', '1234567890123456789'],
+  ])(
+    'sends the agent the number %s as it was typed, key by key',
+    async (wanted, sent) => {
+      const surface = surfaceOf({
+        components: [
+          { id: 'root', component: 'Column', children: ['rate'] },
+          {
+            id: 'rate',
+            component: 'TextField',
+            label: 'Rate',
+            variant: 'number',
+            value: { '@path': '/rate' },
+          },
+        ],
+      });
+      const api = fakeApi(surface);
+      await renderCard(hostOf(surface, api));
+
+      // The browser keeps what is on screen; a text that is no number yet
+      // ("-", "0.") is reported as an empty value.
+      let shown = '';
+      for (const key of wanted) {
+        shown += key;
+        if (/\d$/.test(shown)) {
+          typeInto(fieldInput('Rate'), shown);
+          shown = fieldInput('Rate').value;
+        }
+      }
+
+      expect(shown).toBe(wanted);
+      await vi.waitFor(() =>
+        expect(api.saveSurfaceDrafts).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            saveSurfaceDraftsDto: { version: 1, changes: { '/rate': sent } },
+          }),
+        ),
+      );
+    },
+  );
+
   it('never sends the pointer of an obscured field in any draft save', async () => {
     const surface = surfaceOf({ components: TWO_FIELDS });
     const api = fakeApi(surface);
@@ -521,6 +566,24 @@ describe('cardMarkdown', () => {
         'See [the docs](https://example.com), ![chart](chart.png) and <b>bold</b>.',
       ),
     ).toBe('See the docs, chart and bold.');
+  });
+});
+
+describe('cardMarkdown — text that is not markup', () => {
+  it.each([
+    'CPU < 50% and RAM > 2 GB',
+    'if x<y and y>z',
+    'Replace <token> in List<String>',
+  ])('keeps "%s" whole', (text) => {
+    expect(cardMarkdown(text)).toBe(text);
+  });
+
+  it('still strips tags with attributes, comments and links in angle brackets', () => {
+    expect(
+      cardMarkdown(
+        'a<br/> <a href="https://x.example">b</a> <!-- c --><https://x.example>d<img src=x onerror=alert(1)>',
+      ),
+    ).toBe('a b d');
   });
 });
 

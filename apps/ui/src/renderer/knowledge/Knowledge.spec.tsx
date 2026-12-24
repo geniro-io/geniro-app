@@ -205,6 +205,12 @@ const dialog = (): HTMLElement => {
   return found;
 };
 
+/** Waits for what a phone's way back does: it lands a task or two after the press. */
+const comes = (check: () => void): Promise<void> =>
+  act(async () => {
+    await vi.waitFor(check);
+  });
+
 async function type(
   input: HTMLInputElement | HTMLTextAreaElement,
   value: string,
@@ -1051,6 +1057,8 @@ describe('Knowledge — the open document', () => {
         ).toContain('Release checklist');
         expect(() => button(pane(el), 'Reload')).toThrow();
         await press(pane(el), 'Cancel');
+        await comes(dialog);
+        await press(dialog(), 'Discard');
 
         expect(said(el)).toBe('Release checklist was already deleted.');
       },
@@ -1919,6 +1927,30 @@ describe('Knowledge — leaving with typed text', () => {
       }),
     });
   });
+
+  it.each(['desktop', 'phone'] as const)(
+    'asks before Cancel throws away a text the user came back to on a %s',
+    async (width) => {
+      stubWidth(width);
+      const draft = { current: null };
+      let el = await mount({ draft });
+      await openRow(el);
+      await press(pane(el), 'Edit');
+      await type(body(el)!, 'typed over it');
+      el = await leaveAndReturn({ draft });
+
+      await press(pane(el), 'Cancel');
+      await comes(dialog);
+      await press(dialog(), 'Cancel');
+      expect(body(el)?.value).toBe('typed over it');
+
+      await press(pane(el), 'Cancel');
+      await comes(dialog);
+      await press(dialog(), 'Discard');
+      expect(body(el)).toBeNull();
+      expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+    },
+  );
 
   it('asks before a document opened from another screen replaces the text, and keeps it on Cancel', async () => {
     const draft = { current: null };

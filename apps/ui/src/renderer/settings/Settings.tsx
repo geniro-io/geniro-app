@@ -48,6 +48,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
+import { ipcErrorText } from '../components/ipc-error-text';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
@@ -78,6 +79,7 @@ import { Tag } from '../components/ui/tag';
 import { TitleLine } from '../components/ui/title-line';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useBinaryPaths } from '../components/use-binary-paths';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
@@ -113,7 +115,11 @@ import {
   newConfigProfile,
   withAgentProfiles,
 } from './config-profiles';
-import { type FastActionDraft, FastActionsPane } from './fast-actions';
+import {
+  type FastActionConflict,
+  type FastActionDraft,
+  FastActionsPane,
+} from './fast-actions';
 import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
 import { McpRegistrySettings } from './mcp-registry-settings';
@@ -239,19 +245,6 @@ const OWN_SECTIONS: readonly SettingsSection[] = [
   'fast-actions',
 ];
 
-function normalizedCliPaths(
-  paths: Partial<Record<CliKind, string>>,
-): Partial<Record<CliKind, string>> {
-  const cliPaths: Partial<Record<CliKind, string>> = {};
-  for (const kind of CLI_KINDS) {
-    const path = paths[kind]?.trim();
-    if (path) {
-      cliPaths[kind] = path;
-    }
-  }
-  return cliPaths;
-}
-
 const NO_PROJECTS: ProjectDto[] = [];
 
 export type { SettingsSection } from './settings-sections';
@@ -289,14 +282,17 @@ function PreambleDisclosure({
 /** Under a field whose text was also saved elsewhere: Reload stands in the page's header. */
 function TextChangedElsewhere({
   onKeepMine,
+  className,
 }: {
   onKeepMine: () => void;
+  className?: string;
 }): React.JSX.Element {
   return (
     <ErrorBanner
       tone="warning"
       size="sm"
       announce="status"
+      className={className}
       message="Changed elsewhere, so what you typed is not saved."
       action={
         <Button
@@ -319,7 +315,7 @@ function TextChangedElsewhere({
  * adds the one control onboarding does not offer: signing a CLI itself back
  * in, in the user's own terminal — the decided placement for that action.
  * Everything is saved automatically — no Save button: the update toggle
- * persists on flip, binary-path edits persist debounced. Persists via
+ * persists on flip, a binary path once its edit is finished. Persists via
  * updateSettings — never `completeOnboarding`, which is first-run only.
  */
 export function Settings({
@@ -521,7 +517,6 @@ export function Settings({
     null,
   );
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
-  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [checkForUpdates, setCheckForUpdates] = useState(true);
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>('stable');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -604,22 +599,29 @@ export function Settings({
   const movedTexts = [instructions, commandCenter, language].filter(
     (stored) => stored.changedElsewhere,
   );
-  const headerSaveState =
-    section === 'instructions' && movedTexts.length > 0 ? (
-      <SaveState
-        state="changed-elsewhere"
-        elsewhereLabel={narrowViewport ? 'Changed' : undefined}
-        onReload={() => {
+  const [actionConflict, setActionConflict] =
+    useState<FastActionConflict | null>(null);
+  const reloadElsewhere =
+    section === 'instructions' && movedTexts.length > 0
+      ? () => {
           for (const stored of movedTexts) {
             stored.reload();
           }
-        }}
+        }
+      : section === 'fast-actions' && actionConflict !== null
+        ? actionConflict.reload
+        : null;
+  const headerSaveState =
+    reloadElsewhere !== null ? (
+      <SaveState
+        state="changed-elsewhere"
+        elsewhereLabel={narrowViewport ? 'Changed' : undefined}
+        onReload={reloadElsewhere}
       />
     ) : (
       <SettingsSaveStateView facts={saveState.facts} />
     );
   const persistGenerationRef = useRef({
-    cliPaths: 0,
     checkForUpdates: 0,
     notificationsEnabled: 0,
     daemonInspect: 0,
@@ -677,22 +679,35 @@ export function Settings({
   );
   const replyLanguageValid = useLiveValueFact(language.text, isReplyLanguage);
 
-  const pathTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    return () => {
-      if (pathTimer.current) {
-        clearTimeout(pathTimer.current);
-        pathTimer.current = null;
-        void window.geniro
-          .updateSettings({
-            cliPaths: normalizedCliPaths(binaryPaths.get()),
-          })
-          .catch((err: unknown) => {
-            console.error('failed to flush CLI path settings on unmount', err);
-          });
-      }
-    };
-  }, []);
+  const binaryPaths = useBinaryPaths((cliPaths) =>
+    saveState.save.track(
+      ['cliPaths'],
+      () => window.geniro.updateSettings({ cliPaths }),
+      () => commitBinaryPaths(),
+    ),
+  );
+  const commitBinaryPath = useLatestCallback(
+    (kind: CliKind): Promise<void> =>
+      binaryPaths.commit(kind).then(
+        (outcome) => {
+          if (outcome === 'same' && error !== null) {
+            // A refused path put back as it was leaves nothing to retry.
+            void saveState.save.track(['cliPaths'], () => Promise.resolve());
+          }
+          if (outcome !== 'none') {
+            setError(null);
+          }
+        },
+        (err: unknown) => setError(ipcErrorText(err)),
+      ),
+    [],
+  );
+  const commitBinaryPaths = useLatestCallback((): void => {
+    for (const kind of CLI_KINDS) {
+      void commitBinaryPath(kind);
+    }
+  }, [commitBinaryPath]);
+  useEffect(() => () => commitBinaryPaths(), [commitBinaryPaths]);
 
   /**
    * Puts what settings.json holds on screen, except a setting being written
@@ -708,10 +723,9 @@ export function Settings({
         !refused.some((held) => held === key || held.startsWith(`${key}:`));
       if (!settingsRead) {
         setSeenChangelog(s.lastSeenChangelogVersion);
+        binaryPaths.load(s.cliPaths ?? {});
       }
       setRemoteAccessOn(s.remoteAccessEnabled);
-      // Seed saved overrides; the detection effect backfills the rest.
-      binaryPaths.set((prev) => ({ ...s.cliPaths, ...prev }));
       if (free('checkForUpdates')) {
         setCheckForUpdates(s.checkForUpdates);
       }
@@ -810,39 +824,22 @@ export function Settings({
     void window.geniro.detectClis().then(showClis);
   }, [showClis]);
 
-  // Pre-fill each detected binary's resolved path into its (empty) field, so a
-  // found agent shows exactly which binary will be used. Never clobbers a saved
-  // override or a value the user typed. (Detected paths are NOT auto-persisted —
-  // only user edits are; an unpinned agent re-resolves on PATH each launch.)
   useEffect(() => {
-    if (!clis) {
-      return;
+    if (clis) {
+      binaryPaths.showDetected(clis);
     }
-    binaryPaths.set((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const d of clis) {
-        if (d.found && d.path && !next[d.kind]) {
-          next[d.kind] = d.path;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
   }, [clis]);
 
   const persist = useLatestCallback(
     async (patch: Partial<SettingsShape>): Promise<void> => {
       const domain =
-        patch.cliPaths !== undefined
-          ? 'cliPaths'
-          : patch.checkForUpdates !== undefined
-            ? 'checkForUpdates'
-            : patch.notificationsEnabled !== undefined
-              ? 'notificationsEnabled'
-              : patch.daemonInspect !== undefined
-                ? 'daemonInspect'
-                : 'other';
+        patch.checkForUpdates !== undefined
+          ? 'checkForUpdates'
+          : patch.notificationsEnabled !== undefined
+            ? 'notificationsEnabled'
+            : patch.daemonInspect !== undefined
+              ? 'daemonInspect'
+              : 'other';
       const generation = ++persistGenerationRef.current[domain];
       setError(null);
       try {
@@ -983,19 +980,6 @@ export function Settings({
     [editFastActions],
   );
 
-  /** Debounced auto-save of the binary-path overrides (reads the latest ref). */
-  const schedulePathPersist = useLatestCallback((): void => {
-    if (pathTimer.current) {
-      clearTimeout(pathTimer.current);
-    }
-    pathTimer.current = setTimeout(() => {
-      pathTimer.current = null;
-      void persist({
-        cliPaths: normalizedCliPaths(binaryPaths.get()),
-      });
-    }, 600);
-  }, [persist]);
-
   /**
    * Drop the instructions every EXISTING chat and team run snapshotted.
    *
@@ -1094,11 +1078,11 @@ export function Settings({
     async (kind: CliKind): Promise<void> => {
       const chosen = await window.geniro.pickAgentBinary();
       if (chosen) {
-        binaryPaths.set((prev) => ({ ...prev, [kind]: chosen }));
-        schedulePathPersist();
+        binaryPaths.edit(kind, chosen);
+        await commitBinaryPath(kind);
       }
     },
-    [schedulePathPersist],
+    [commitBinaryPath],
   );
 
   /**
@@ -1651,11 +1635,9 @@ export function Settings({
                       clis={clis}
                       open={open}
                       onToggle={toggle}
-                      binaryPaths={binaryPaths}
-                      onBinaryPathChange={(kind, value) => {
-                        binaryPaths.set((prev) => ({ ...prev, [kind]: value }));
-                        schedulePathPersist();
-                      }}
+                      binaryPaths={binaryPaths.shown}
+                      onBinaryPathChange={binaryPaths.edit}
+                      onBinaryPathCommit={(kind) => void commitBinaryPath(kind)}
                       onBrowse={(kind) => void browse(kind)}
                       pathLocked={remote}
                       // Withheld until the daemon answers: `AgentConfigList` renders no
@@ -1990,11 +1972,6 @@ export function Settings({
                           rows={4}
                           placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
                         />
-                        {instructions.changedElsewhere ? (
-                          <TextChangedElsewhere
-                            onKeepMine={instructions.keepMine}
-                          />
-                        ) : null}
                         {hasControlChars ? (
                           <ErrorText>
                             Contains invisible control characters — not saved.
@@ -2002,24 +1979,38 @@ export function Settings({
                             it or paste as plain text.
                           </ErrorText>
                         ) : null}
-                        <div className="flex items-start justify-between gap-[12px]">
-                          <p className="min-w-0 text-[12px] leading-[17px] text-hint">
-                            {
-                              INSTRUCTIONS_SETTINGS.customInstructions
-                                .description
-                            }
-                          </p>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="shrink-0"
-                            busy={forgetting}
-                            disabled={apis === null}
-                            title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
-                            onClick={() => void forgetExistingInstructions()}>
-                            Remove from existing chats
-                          </Button>
+                        {/* The warning takes the hint's place in one cell, so nothing below moves. */}
+                        <div className="grid">
+                          {instructions.changedElsewhere ? (
+                            <TextChangedElsewhere
+                              className="col-start-1 row-start-1 self-start"
+                              onKeepMine={instructions.keepMine}
+                            />
+                          ) : null}
+                          <div
+                            inert={instructions.changedElsewhere}
+                            className={cn(
+                              'col-start-1 row-start-1 flex items-start justify-between gap-[12px]',
+                              instructions.changedElsewhere && 'invisible',
+                            )}>
+                            <p className="min-w-0 text-[12px] leading-[17px] text-hint">
+                              {
+                                INSTRUCTIONS_SETTINGS.customInstructions
+                                  .description
+                              }
+                            </p>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="shrink-0"
+                              busy={forgetting}
+                              disabled={apis === null}
+                              title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
+                              onClick={() => void forgetExistingInstructions()}>
+                              Remove from existing chats
+                            </Button>
+                          </div>
                         </div>
                         {forgetResult ? (
                           <p className="text-xs text-muted-foreground">
@@ -2403,6 +2394,7 @@ export function Settings({
                   actions={fastActions}
                   onSave={saveFastAction}
                   onDelete={deleteFastAction}
+                  onConflict={setActionConflict}
                 />
               ) : section === 'remote-access' ? (
                 <RemoteAccess />

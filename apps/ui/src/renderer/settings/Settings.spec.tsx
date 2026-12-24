@@ -1055,6 +1055,92 @@ describe('Settings updates section', () => {
     });
   });
 
+  async function setInput(
+    input: HTMLInputElement,
+    text: string,
+  ): Promise<void> {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set?.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  /** Opens claude's More settings and types `text` into its path field. */
+  async function typeClaudePath(text: string): Promise<HTMLInputElement> {
+    const claudeToggle = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.includes('claude'),
+    )!;
+    await act(async () => {
+      claudeToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await openMoreSettings('claude');
+    const input =
+      container.querySelector<HTMLInputElement>('#agent-path-claude')!;
+    await setInput(input, text);
+    return input;
+  }
+
+  it('saves a typed path once, when it is finished, and only that agent’s', async () => {
+    geniro.detectClis.mockResolvedValue([
+      det('claude', { path: '/detected/claude' }),
+      det('codex', { path: '/detected/codex' }),
+    ]);
+    await mount('agents');
+    vi.useFakeTimers();
+    try {
+      const input = await typeClaudePath('/opt/cla');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(geniro.updateSettings).not.toHaveBeenCalled();
+
+      await setInput(input, '/opt/claude');
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+        input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(geniro.updateSettings.mock.calls).toEqual([
+      [{ cliPaths: { claude: '/opt/claude' } }],
+    ]);
+  });
+
+  it('says why a path was refused and keeps what was typed', async () => {
+    geniro.updateSettings.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'geniro:updateSettings': Error: /opt/cla is not a program Geniro can run.",
+      ),
+    );
+    await mount('agents');
+    const input = await typeClaudePath('/opt/cla');
+    await act(async () => {
+      input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+
+    expect(container.textContent).toContain(
+      '/opt/cla is not a program Geniro can run.',
+    );
+    expect(container.textContent).not.toContain('invoking remote method');
+    expect(container.textContent).toContain('Not saved');
+    expect(input.value).toBe('/opt/cla');
+
+    await setInput(input, '');
+    await act(async () => {
+      input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    expect(container.textContent).not.toContain('Not saved');
+    expect(container.textContent).not.toContain('/opt/cla is not a program');
+    expect(geniro.updateSettings).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the binary path typed and its Browse… live on the Mac', async () => {
     await mount('agents');
     const claudeToggle = [...container.querySelectorAll('button')].find(
@@ -3074,6 +3160,34 @@ describe('Settings — what another device saves', () => {
       expect(headState()).toBe('saved');
     },
   );
+
+  it('never says Saved over a fast action held back by one changed elsewhere, and Reload takes that one', async () => {
+    const store = withStore({ fastActions: [action('a', 'Shared')] });
+    await mount('fast-actions');
+    await tick();
+    await press('Edit Shared');
+    const text = (): HTMLTextAreaElement =>
+      container.querySelector<HTMLTextAreaElement>('textarea')!;
+    await type(text(), 'Mine.');
+    store.elsewhere({
+      fastActions: [{ ...action('a', 'Shared'), description: 'Theirs.' }],
+    });
+    await tick();
+
+    await press('Save');
+    expect(headState()).toBe('changed-elsewhere');
+    expect(text().value).toBe('Mine.');
+    expect(store.get().fastActions[0]?.description).toBe('Theirs.');
+
+    await press('Reload');
+    expect(text().value).toBe('Theirs.');
+    expect(headState()).not.toBe('changed-elsewhere');
+
+    await type(text(), 'Mine again.');
+    await press('Save');
+    expect(store.get().fastActions[0]?.description).toBe('Mine again.');
+    expect(headState()).toBe('saved');
+  });
 
   it('takes the other text on Reload', async () => {
     const store = withStore({ customInstructions: 'v1' });

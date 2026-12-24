@@ -605,7 +605,7 @@ function makeClient(): {
   client: DaemonClient;
   emitItem: (item: ChatItem) => void;
   fireDisconnect: () => void;
-  fireReconnect: () => void;
+  fireReconnect: (error?: Error) => void;
   fireVerdictAck: (ack: VerdictAck) => void;
   fireGroupsChanged: () => void;
   emitLiveText: (event: LiveTextEvent) => void;
@@ -759,9 +759,9 @@ function makeClient(): {
         listener();
       }
     },
-    fireReconnect: () => {
+    fireReconnect: (error) => {
       for (const listener of [...reconnectListeners]) {
-        listener();
+        listener(error);
       }
     },
     fireVerdictAck: (ack) => {
@@ -26166,6 +26166,24 @@ describe('Chats — a queue in a thread you are not watching', () => {
     });
   });
 
+  it('sends it after a reconnect when that thread’s turn ended while the connection was down', async () => {
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', QUEUED));
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await queueThenLookAway(container);
+
+    await act(async () => {
+      fireDisconnect();
+    });
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }, run2]);
+    await act(async () => {
+      fireReconnect();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('does NOT send it when that thread was STOPPED', async () => {
     // Same rule the live path follows: Stop is the user closing the door, and
     // a queue released by it opens a fresh turn behind them. The `completed`
@@ -31672,6 +31690,148 @@ describe('Chats — a Command center card’s thread', () => {
       await close();
 
       await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    const dropAndReturn = async (
+      h: ReturnType<typeof makeClient>,
+      meanwhile: ChatRun['status'],
+    ): Promise<void> => {
+      await act(async () => {
+        h.fireDisconnect();
+      });
+      stored = { ...stored, status: meanwhile };
+      await act(async () => {
+        h.fireReconnect();
+      });
+    };
+
+    it('sends once what was queued when the turn ended while the connection was down, with the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'completed');
+      await dropAndReturn(h, 'completed');
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('sends once when the dropped turn’s thread is the one Chats has open', async () => {
+      const { main, card: opened, h } = await app();
+      await clickRun(main, 'Fix the login redirect');
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'completed');
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(rows(main)).toBe(0);
+    });
+
+    it('sends what the thread Chats had open at the drop was owed, once the user moved on', async () => {
+      api.listChats.mockImplementation(async () => [stored, run1]);
+      const { main, card: opened, h } = await app();
+      await clickRun(main, 'Fix the login redirect');
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await act(async () => {
+        h.fireDisconnect();
+      });
+      await clickRun(main, 'My chat');
+      stored = { ...stored, status: 'completed' };
+      await act(async () => {
+        h.fireReconnect();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('sends once on a reconnect that no disconnect announced', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      stored = { ...stored, status: 'completed' };
+      await act(async () => {
+        h.fireReconnect();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('sends once when a failed reconnect comes before the clean one', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await act(async () => {
+        h.fireDisconnect();
+      });
+      stored = { ...stored, status: 'completed' };
+      await act(async () => {
+        h.fireReconnect(new Error('join timed out'));
+      });
+      expect(sentTexts()).toEqual([]);
+      await act(async () => {
+        h.fireReconnect();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('keeps a paused queue paused through a reconnect', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await clickEl(pauseButton(opened));
+      await close();
+
+      await dropAndReturn(h, 'completed');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    it('waits for the turn’s end when the thread still works after a reconnect', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'running');
+      expect(sentTexts()).toEqual([]);
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('holds a queue through a reconnect that finds the thread stopped', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'cancelled');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    it('leaves a queue stored for an idle thread unsent through a reconnect', async () => {
+      localStorage.setItem(
+        CARD_STORE,
+        JSON.stringify({
+          queues: {
+            h1: [{ id: 'q1', text: 'left from last time', images: [] }],
+          },
+          paused: [],
+          sending: {},
+        }),
+      );
+      stored = { ...HELD, status: 'completed' };
+      const h = makeClient();
+      await mount(h.client);
+
+      await dropAndReturn(h, 'completed');
 
       expect(sentTexts()).toEqual([]);
     });

@@ -6296,6 +6296,8 @@ export function Chats({
       hosted?.queueRunId === undefined
         ? null
         : { runId: hosted.queueRunId, origin: hosted.queueScope },
+    isRunning: (runId) => runRowOf(runId)?.status === 'running',
+    isOpen: (runId) => runId === activeRunIdRef.current,
   });
 
   useEffect(() => {

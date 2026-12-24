@@ -16,6 +16,14 @@ alwaysApply: false
 - Every question to the user goes through a question tool, never into the reply text; no outcome text tells an agent otherwise.
 - An `unanswerable` row written while the turn goes on carries `cause: 'withdrawn'`.
 
+## An accepted answer
+
+- An answer the card took reaches the agent exactly once, or is in the thread as not sent with Resend. `AnswerOutbox` (`Run.undeliveredAnswers`) holds it from the press until it is handed over; a dismissal is never kept.
+- A send refused `RUN_BUSY` (a cursor turn whose sub-agents it would cancel) waits for the turn's end (`heldReplies`), behind a question still standing; several go out as one message. An answer given while no call was on the line is collected by an identical re-ask, or sent at the turn's end (`StandingQuestions.takeHeld`); a member's goes through `MemberQuestionCards.tell`.
+- It is shown as not sent after a Stop, an archive, a refusal for good, and at the next launch when the daemon stopped first. It never starts a chat the user stopped.
+- A dropped connection counts as the call given up (`BaseMcpTool.waiting`): a question detaches, any other card closes.
+- A card raised between turns has no turn to sweep it: it closes with the process that asked (`closeOrphanedCards`).
+
 ## Deferred questions
 
 - For a CLI that will not hold a call open (`hostQuestionDeferredReason`, cursor) the tool answers `posted` at once and the answer arrives as the next message. Never reintroduce polling.

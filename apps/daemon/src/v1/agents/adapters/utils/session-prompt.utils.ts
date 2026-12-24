@@ -44,7 +44,9 @@ export function sessionResumabilityOf(
   for (const earlier of wanted) {
     const at = savedIndexOf(
       kept,
-      earlier.images?.length === 0 ? { ...earlier, images: undefined } : earlier,
+      earlier.images?.length === 0
+        ? { ...earlier, images: undefined }
+        : earlier,
       from,
     );
     if (at !== -1) {

@@ -362,6 +362,25 @@ describe('AttentionGallery', () => {
   });
 });
 
+describe('AttentionGallery header on a narrow screen', () => {
+  it('keeps every count on one line: the row never wraps, what cannot fit scrolls sideways', () => {
+    paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
+    const split = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-split"]',
+    )!;
+    const classes = split.className.split(' ');
+
+    expect(classes.filter((name) => /(^|:)flex-wrap$/.test(name))).toEqual([]);
+    expect(classes).toContain('max-sm:overflow-x-auto');
+    for (const tag of split.querySelectorAll<HTMLElement>(
+      '[data-slot="tag"]',
+    )) {
+      expect(tag.className).toContain('max-sm:px-[4px]');
+      expect(tag.className).toContain('max-sm:gap-[3px]');
+    }
+  });
+});
+
 describe('AttentionGallery across a width change', () => {
   const CARDS = [QUESTION, APPROVAL, FAILED, REVIEW, FINISHED];
 

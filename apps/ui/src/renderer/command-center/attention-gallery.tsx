@@ -448,7 +448,7 @@ export function AttentionGallery({
           {split.length === 0 ? null : (
             <span
               data-slot="attention-gallery-split"
-              className="flex min-w-0 items-center gap-[6px] font-normal max-sm:flex-wrap sm:overflow-hidden">
+              className="flex min-w-0 items-center gap-[6px] overflow-hidden font-normal max-sm:gap-[4px] max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
               {split.map((part) => {
                 const { hue, icon: Icon } = ATTENTION_GROUP_LOOK[part.group];
                 return (
@@ -459,7 +459,7 @@ export function AttentionGallery({
                     icon={<Icon />}
                     data-group={part.group}
                     title={part.text}
-                    className="font-medium">
+                    className="font-medium max-sm:gap-[3px] max-sm:px-[4px]">
                     {part.count}
                     <span className={cn(split.length > 1 && 'max-sm:sr-only')}>
                       {' '}

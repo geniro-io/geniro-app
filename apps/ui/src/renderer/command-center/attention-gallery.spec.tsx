@@ -387,6 +387,7 @@ describe('AttentionGallery header on a narrow screen', () => {
     approvals: 0,
     failed: 0,
     reviews: 0,
+    unsent: 0,
     other: 0,
   };
 
@@ -400,6 +401,7 @@ describe('AttentionGallery header on a narrow screen', () => {
         approvals: 999,
         failed: 999,
         reviews: 999,
+        unsent: 0,
         other: 999,
       },
     });

@@ -28035,6 +28035,15 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     });
     const first = await firstTurnOfA(harness, HAIKU_CHAIN);
     first.emit({ type: 'turn_model', model: 'claude-haiku-5-5' });
+    first.emit({ type: 'context_progress', contextTokens: 140_000 });
+    await drain();
+    const windowsOfA = (from: number) =>
+      harness.deltas
+        .slice(from)
+        .filter((delta) => delta.memberId === 'a')
+        .map((delta) => delta.contextWindowTokens);
+    expect(windowsOfA(0).at(-1)).toBe(200_000);
+    const changedAt = harness.deltas.length;
     await moveAToOpus(harness);
     first.emit({
       type: 'context_progress',
@@ -28057,6 +28066,8 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     const run = [...harness.runDao.runs.values()][0]!;
 
     expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
+    expect(windowsOfA(changedAt).length).toBeGreaterThan(0);
+    expect(new Set(windowsOfA(changedAt))).toEqual(new Set([null]));
     expect(turnsOf(harness.claude, 'role-a')).toHaveLength(1);
     await harness.service.sendMessage(run.id, 'next');
     await drain();

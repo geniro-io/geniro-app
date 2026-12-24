@@ -238,6 +238,59 @@ describe('PartialStreamService — delegate figures', () => {
   });
 });
 
+describe('PartialStreamService — a model change drops the window', () => {
+  const windows = () => published.map((event) => event.contextWindowTokens);
+
+  it('tells clients at once and ignores the old turn until the next one starts', () => {
+    service.useModel(RUN, OWNER, AGENT, 'claude-haiku-5-5');
+    service.rememberWindow(RUN, OWNER, 200_000, 'claude-haiku-5-5');
+    service.context(RUN, OWNER, null, 140_000);
+    expect(last().contextWindowTokens).toBe(200_000);
+
+    service.dropWindow(RUN, OWNER);
+
+    expect(last()).toMatchObject({
+      contextTokens: 140_000,
+      contextWindowTokens: null,
+    });
+    published = [];
+    expect(
+      service.rememberWindow(RUN, OWNER, 200_000, 'claude-haiku-5-5'),
+    ).toBe(false);
+    service.useModel(RUN, OWNER, AGENT, 'claude-haiku-5-5');
+    service.context(RUN, OWNER, null, 150_000);
+    service.clearRun(RUN);
+    expect(windows()).toEqual([null, null]);
+
+    service.resumeWindow(RUN, OWNER);
+    service.useModel(RUN, OWNER, AGENT, 'claude-sonnet-5-5');
+    service.rememberWindow(RUN, OWNER, 1_000_000, 'claude-sonnet-5-5');
+    service.context(RUN, OWNER, null, 160_000);
+    expect(last().contextWindowTokens).toBe(1_000_000);
+  });
+
+  it('drops every conversation of a member, one whose turn is over included', () => {
+    const own = partialOwnerKey('lead', null);
+    const call = partialOwnerKey('lead', 'call-1');
+    const other = partialOwnerKey('leader', null);
+    for (const owner of [own, call, other]) {
+      service.useModel(RUN, owner, AGENT, 'claude-haiku-5-5');
+      service.rememberWindow(RUN, owner, 200_000, 'claude-haiku-5-5');
+      service.context(RUN, owner, 'lead', 140_000);
+    }
+    service.clearRun(RUN);
+    published = [];
+
+    service.dropWindow(RUN, own);
+
+    expect(published.map((event) => event.ownerKey).sort()).toEqual(
+      [own, call].sort(),
+    );
+    expect(windows()).toEqual([null, null]);
+    expect(service.windowFor(RUN, other)).toBe(200_000);
+  });
+});
+
 describe('PartialStreamService — thinking is scoped to ONE stretch', () => {
   it('starts a new stretch, with its own count, after the agent writes', () => {
     // The CLI's `estimated_tokens` restarts per reasoning stretch and so does

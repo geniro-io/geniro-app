@@ -3663,6 +3663,7 @@ export class TeamExecutorService
       ) ?? 'next-pass';
     for (const memberId of windowMoved) {
       await this.nodeStateDao.forgetWindow(runId, memberId, em);
+      this.partials.dropWindow(runId, memberId);
     }
     for (const { now } of resettled) {
       const from = poolMoves.get(now.id);
@@ -8182,6 +8183,10 @@ export class TeamExecutorService
       const windowGeneration = windowGenerations.get(node.id) ?? 0;
       const windowOutdated = (): boolean =>
         (windowGenerations.get(node.id) ?? 0) !== windowGeneration;
+      this.partials.resumeWindow(
+        runId,
+        partialOwnerKey(node.id, callContext?.callId ?? null),
+      );
       const callStart =
         callContext === undefined
           ? undefined

@@ -154,6 +154,8 @@ export class PartialStreamService {
    * owner is the thing a window belongs to.
    */
   private readonly windows = new Map<string, number>();
+  /** Owners whose model or window choice changed since their turn started, which still reports the old window. */
+  private readonly droppedWindows = new Set<string>();
   /**
    * model id -> the window that model reported, learned from any run.
    *
@@ -777,7 +779,10 @@ export class PartialStreamService {
       }
       const owner = this.ownerId(runId, ownerKey);
       const announced = this.runModels.get(owner);
-      this.windows.set(owner, contextWindowTokens);
+      const dropped = this.droppedWindows.has(owner);
+      if (!dropped) {
+        this.windows.set(owner, contextWindowTokens);
+      }
       if (announced && model !== null) {
         this.windowsByModel.set(announced.key, contextWindowTokens);
         // Written through to disk so the NEXT daemon launch already knows this
@@ -790,7 +795,7 @@ export class PartialStreamService {
           contextWindow,
         );
       }
-      return true;
+      return !dropped;
     } catch (err) {
       this.warn('rememberWindow', err);
       return false;
@@ -840,12 +845,59 @@ export class PartialStreamService {
         this.windows.delete(owner);
       }
       const known = this.modelWindow(agent, model, contextWindow);
-      if (known !== null && !this.windows.has(owner)) {
+      if (
+        known !== null &&
+        !this.windows.has(owner) &&
+        !this.droppedWindows.has(owner)
+      ) {
         this.windows.set(owner, known);
       }
     } catch (err) {
       this.warn('useModel', err);
     }
+  }
+
+  /**
+   * Drop the window of every conversation `ownerKey`'s member holds and tell
+   * every client; until {@link resumeWindow}, what arrives is the old model's.
+   */
+  dropWindow(runId: string, ownerKey: string): void {
+    try {
+      const prefix = this.ownerId(runId, '');
+      const keys = new Set(
+        [
+          ownerKey,
+          ...(this.tails.get(runId)?.keys() ?? []),
+          ...[...this.runModels.keys()]
+            .filter((key) => key.startsWith(prefix))
+            .map((key) => key.slice(prefix.length)),
+        ].filter((key) => ownerOfKey(key) === ownerOfKey(ownerKey)),
+      );
+      for (const key of keys) {
+        const owner = this.ownerId(runId, key);
+        this.windows.delete(owner);
+        this.droppedWindows.add(owner);
+        this.publish(
+          this.eventOf(
+            runId,
+            key,
+            nodeIdOfOwner(key),
+            this.tails.get(runId)?.get(key) ?? newLiveState(),
+          ),
+        );
+      }
+    } catch (err) {
+      this.warn('dropWindow', err);
+    }
+  }
+
+  /** A turn that runs on the current settings is starting. */
+  resumeWindow(runId: string, ownerKey: string): void {
+    this.droppedWindows.delete(this.ownerId(runId, ownerKey));
+  }
+
+  isWindowDropped(runId: string, ownerKey: string): boolean {
+    return this.droppedWindows.has(this.ownerId(runId, ownerKey));
   }
 
   /** The model this owner's turn last announced, while it still runs on `agent` as `poolMember`. */
@@ -1217,6 +1269,11 @@ export class PartialStreamService {
       for (const key of this.runModels.keys()) {
         if (key.startsWith(prefix)) {
           this.runModels.delete(key);
+        }
+      }
+      for (const key of this.droppedWindows) {
+        if (key.startsWith(prefix)) {
+          this.droppedWindows.delete(key);
         }
       }
     } catch (err) {

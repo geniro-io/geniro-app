@@ -7523,7 +7523,7 @@ describe('ChatService', () => {
     });
 
     it('keeps the old model’s window out of the run when the model changes mid-turn', async () => {
-      const { service, claude, runDao } = modelSwitchSetup();
+      const { service, claude, runDao, deltas } = modelSwitchSetup();
       const run = await service.createChat({
         agentKind: 'claude',
         cwd: dir,
@@ -7532,6 +7532,10 @@ describe('ChatService', () => {
       });
       await service.sendMessage(run.id, 'hello');
       claude.emit({ type: 'turn_model', model: 'claude-sonnet-5-5' });
+      claude.emit({ type: 'context_progress', contextTokens: 160_000 });
+      await drain();
+      expect(deltas.at(-1)?.contextWindowTokens).toBe(200_000);
+      const changedAt = deltas.length;
       await service.updateSettings(run.id, { model: 'opus' });
       claude.emit({
         type: 'context_progress',
@@ -7547,6 +7551,11 @@ describe('ChatService', () => {
       await drain();
 
       expect(runDao.runs.get(run.id)?.contextWindowTokens).toBeNull();
+      const after = deltas.slice(changedAt);
+      expect(after.length).toBeGreaterThan(0);
+      expect(after.map((delta) => delta.contextWindowTokens)).toEqual(
+        after.map(() => null),
+      );
       expect(promptsOf(claude)).not.toContain('/compact');
 
       await service.sendMessage(run.id, 'again');

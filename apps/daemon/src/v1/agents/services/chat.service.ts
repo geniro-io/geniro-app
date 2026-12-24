@@ -706,9 +706,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   private readonly compactionBaselines = new Map<string, number | 'pending'>();
 
-  /** Runs whose model or window choice changed since their turn started, which still reports the old window. */
-  private readonly outdatedWindows = new Set<string>();
-
   /**
    * Runs whose delete is in progress.
    *
@@ -3422,8 +3419,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.runPosture.set(runId, patch.approval);
     }
     if (dropsWindow) {
-      this.outdatedWindows.add(runId);
       this.contexts.forgetWindow(runId);
+      this.partials.dropWindow(runId, SINGLE_AGENT_NODE);
     }
     await this.runDao.updateById(runId, changes, em);
     // A turn may have claimed the run DURING the write — after the check above
@@ -5004,7 +5001,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // Same rule, same one place: nothing can read a deleted run's context.
       this.contexts.forget(runId);
       this.compactionBaselines.delete(runId);
-      this.outdatedWindows.delete(runId);
       // Nor send a notification about it.
       this.dropKeptHostTools(runId);
     }
@@ -5888,7 +5884,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // writes rather than between them, for the reason the next comment gives:
     // resolving after the twin would fix the stored row and leave every
     // client's ring undrawn.
-    const window = this.outdatedWindows.has(runId)
+    const window = this.partials.isWindowDropped(runId, ownerKey)
       ? null
       : (reading.contextWindowTokens ??
         this.partials.windowFor(runId, ownerKey));
@@ -7325,7 +7321,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // reflects exactly the acknowledged settings. Read as one row, not field
       // by field: `committed.model ?? run.model` would resurrect the old model
       // for a PATCH that deliberately cleared it back to the CLI default.
-      this.outdatedWindows.delete(runId);
+      this.partials.resumeWindow(runId, SINGLE_AGENT_NODE);
       const settings =
         (await this.runDao.getById(runId, this.em.fork())) ?? run;
       // Every chat row is created with a mode; the column is nullable only for

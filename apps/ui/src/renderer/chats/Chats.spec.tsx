@@ -5170,6 +5170,60 @@ describe('Chats transcript auto-scroll', () => {
     expect(document.body.textContent).not.toContain('97%');
   });
 
+  it('takes no window from the old model’s turns once another device changes the model', async () => {
+    const haiku: ChatRun = {
+      ...run1,
+      model: 'haiku',
+      contextTokens: 140_000,
+      contextWindowTokens: 200_000,
+    };
+    api.listChats.mockResolvedValue([haiku]);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      {
+        ...msg(1, 'assistant', ''),
+        id: 'haiku-turn',
+        kind: 'turn_complete',
+        role: null,
+        payload: {
+          usage: { contextTokens: 140_000, contextWindowTokens: 200_000 },
+          stopReason: null,
+        },
+      },
+    ]);
+    const { client, emitRunsChanged, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const ring = (): string | null | undefined =>
+      container
+        .querySelector('[data-slot="context-meter"] button[aria-expanded]')
+        ?.getAttribute('aria-label');
+    expect(ring()).toBe('Context 70% full — 140k of 200k');
+
+    await act(async () => {
+      emitRunsChanged([
+        { ...haiku, model: 'sonnet', contextWindowTokens: null },
+      ]);
+    });
+    expect(ring()).toBe(
+      "140k used — this model's window has not been reported yet",
+    );
+
+    await act(async () => {
+      emitLiveText({
+        runId: 'r1',
+        memberId: null,
+        ownerKey: null,
+        text: '',
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+        contextTokens: 140_000,
+        contextWindowTokens: 1_000_000,
+      });
+    });
+    expect(ring()).toBe('Context 14% full — 140k of 1M');
+  });
+
   it('takes the ring DOWN once a compaction has replaced the conversation', async () => {
     // REPORTED as "после компакта кружочек не обновляется. Он все еще так же
     // заполнен с контекстом". On a CLI whose compaction geniro performs itself,
@@ -8801,6 +8855,81 @@ describe('Chats team runs', () => {
       createdAt: 'now',
     };
   }
+
+  it('takes no window from a member’s old turns once another device changes its model', async () => {
+    const live: ChatRun = { ...wfRun, teamHash: 'before' };
+    teamApi.listTeamRuns.mockResolvedValue([live]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Review team',
+        members: [
+          {
+            id: 'orch',
+            name: 'Orchestrator',
+            agent: 'claude',
+            approval: 'auto',
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    const node = (window: number | null): NodeStateDto => ({
+      promptCacheExpiresAt: null,
+      poolMember: null,
+      poolMemberPinned: false,
+      poolMemberNext: null,
+      runId: 'w1',
+      memberId: 'orch',
+      status: 'completed',
+      contextTokens: 140_000,
+      contextEstimated: false,
+      contextWindowTokens: window,
+      model: null,
+      calls: [],
+      callFigures: [],
+      totals: NO_TOTALS,
+      mainTotals: NO_TOTALS,
+      workedMs: null,
+      toolCalls: null,
+      startedAt: null,
+      endedAt: null,
+      error: null,
+    });
+    teamApi.listTeamRunNodes.mockResolvedValue([node(200_000)]);
+    api.listRunItems.mockResolvedValue([
+      {
+        ...wfItem(1, 'turn_complete', 'orch'),
+        payload: {
+          usage: { contextTokens: 140_000, contextWindowTokens: 200_000 },
+        },
+      },
+    ]);
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('w1', true);
+    await clickRun(container, 'Review team');
+    const rings = (): (string | null)[] =>
+      [
+        ...container.querySelectorAll(
+          '[data-slot="context-meter"] button[aria-expanded]',
+        ),
+      ].map((ring) => ring.getAttribute('aria-label'));
+    expect(rings()).not.toHaveLength(0);
+    expect(new Set(rings())).toEqual(
+      new Set(['Context 70% full — 140k of 200k']),
+    );
+
+    teamApi.listTeamRunNodes.mockResolvedValue([node(null)]);
+    await act(async () => {
+      emitRunsChanged([{ ...live, teamHash: 'after' }]);
+    });
+    await flushChats();
+
+    expect(new Set(rings())).toEqual(
+      new Set(["140k used — this model's window has not been reported yet"]),
+    );
+  });
 
   it('reads a team whose open calls only wait on a monitor as a chat on one: row and header, until a lead works', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);

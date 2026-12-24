@@ -24609,7 +24609,16 @@ describe('Chats — a screenshot pasted into a question answer', () => {
           .click();
       });
       expect(api.answerWithImages).toHaveBeenCalledTimes(1);
-      return api.answerWithImages.mock.calls[0]![0].answerWithImagesDto;
+      const [request] = api.answerWithImages.mock.calls[0]! as [
+        {
+          answerWithImagesDto: {
+            answer: string;
+            unsentAnswer: string;
+            images: unknown[];
+          };
+        },
+      ];
+      return request.answerWithImagesDto;
     }
 
     describe.each([

@@ -47,9 +47,12 @@ export function memoryEntryLine(
   return `${entry.handle} (rev ${entry.rev}, ${scope}, ${entry.type}) — ${entry.title}`;
 }
 
-/** A title as a list shows it; the entry keeps the whole one. */
+/**
+ * A title as a list shows it, masked before it is cut so that no part of a
+ * secret is left showing; the entry keeps the whole one.
+ */
 export function shownTitle(title: string): string {
-  return clipCardText(title, MEMORY_TITLE_SHOWN_CHARS);
+  return clipCardText(redactSecrets(title), MEMORY_TITLE_SHOWN_CHARS);
 }
 
 /** A search hit as the memory tools list it: its line, then its excerpt. */
@@ -74,7 +77,11 @@ export function memoryBriefText(
   let bytes = Buffer.byteLength(`${head}\n${foot}`);
   for (const hit of hits) {
     const line = redactSecrets(
-      memoryHitLine({ ...hit, title: hit.title.replace(/\s+/g, ' ') }),
+      memoryHitLine({
+        ...hit,
+        // Before the title goes on one line, where a secret would no longer match.
+        title: redactSecrets(hit.title).replace(/\s+/g, ' '),
+      }),
     );
     const size = Buffer.byteLength(`\n${line}`);
     if (bytes + size > maxBytes) {
@@ -182,7 +189,7 @@ function indexLine(entry: MemoryEntry, now: Date): string {
     entry.lastUsedAt === null
       ? ''
       : `, used ${usedAgo(new Date(entry.lastUsedAt), now)}`;
-  return `- ${entry.handle} [${entry.type}] ${shownTitle(redactSecrets(entry.title))} (${scope}${used})`;
+  return `- ${entry.handle} [${entry.type}] ${shownTitle(entry.title)} (${scope}${used})`;
 }
 
 function usedAgo(at: Date, now: Date): string {

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { clearSecrets, registerSecret } from '../../../diagnostics/utils/redact';
 
 import type { MemoryEntry } from '../../../memory/memory.types';
 import { MEMORY_RESULT_PREFACE } from '../../../memory/memory.types';
@@ -85,6 +87,34 @@ describe('readMemorySaveArgs', () => {
 });
 
 describe('memorySaveResultText', () => {
+  afterEach(() => {
+    clearSecrets();
+  });
+
+  it("masks a secret of a duplicate's long title before cutting it", () => {
+    const secret = 'sk-duplicate-secret-0123456789';
+    registerSecret(secret, 'late');
+
+    const { text } = memorySaveResultText(
+      {
+        kind: 'near_duplicate',
+        candidates: [
+          {
+            ...ENTRY,
+            title: `${'a'.repeat(100)} ${secret} and the rest`,
+            excerpt: 'Never npm here.',
+          },
+        ],
+        pending: [],
+        updatable: true,
+      },
+      FENCE,
+    );
+
+    expect(text).toContain('‹late redacted›');
+    expect(text).not.toContain(secret.slice(0, 8));
+  });
+
   it('names a saved entry and says when it waits for review', () => {
     expect(
       memorySaveResultText({ kind: 'created', entry: ENTRY }, FENCE),

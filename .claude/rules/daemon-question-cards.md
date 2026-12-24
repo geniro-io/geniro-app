@@ -30,6 +30,7 @@ paths:
 - An answer the card took reaches the agent exactly once, or is in the thread as not sent with Resend. `AnswerOutbox` (`Run.undeliveredAnswers`) holds it from the press until it is handed over; a dismissal is never kept.
 - A send refused `RUN_BUSY` (a cursor turn whose sub-agents it would cancel) waits for the turn's end (`heldReplies`), behind a question still standing; several go out as one message. An answer given while no call was on the line is collected by an identical re-ask, or sent at the turn's end (`StandingQuestions.takeHeld`); a member's goes through `MemberQuestionCards.tell`. In a chat the queue's own send (`waitForAnswer`) is refused `RUN_BUSY` until such an answer has left, so it never overtakes one.
 - It is shown as not sent after a Stop, an archive, a refusal for good, and at the next launch when the daemon stopped first. It never starts a chat the user stopped.
+- An answer is the user's words, never a command, Geniro's or the CLI's own: one that opens with `/` goes out behind a line of prose (`utils/literal-answer.ts`), its row keeps the words and `literal`, and a Retry or a Resend of that row words it the same way.
 - A dropped connection counts as the call given up (`BaseMcpTool.waiting`): a question detaches, any other card closes.
 - A card raised between turns has no turn to sweep it: it closes with the process that asked (`closeOrphanedCards`).
 
@@ -45,7 +46,7 @@ paths:
 
 ## Pictures in an answer
 
-- `AnswerImagesService` resolves the card first and sends the pictures as the next message only once `PendingApproval.handedOver` settles, so every question's responder returns that promise. Pictures never retire another question (`sparesQuestion`, `sendAnswerImages`), and never start a thread the user stopped: they stay in it as a message marked not sent (`RunNoticeWriter.notSent`). So do pictures still held when the daemon stops on purpose: `beforeApplicationShutdown`, ahead of the turns' reap, writes them within `QUIT_WAIT_MS`. A send still under way is taken back after `QUIT_WITHDRAW_MS`, unless the agent or the thread already has the pictures: every path that hands them over calls `beforeHandOff` first, with nothing awaited between the two. They are held in memory only, so a crash loses them (user decision).
+- `AnswerImagesService` resolves the card first and sends the pictures as the next message only once `PendingApproval.handedOver` settles, so every question's responder returns that promise. Pictures never retire another question (`sparesQuestion`, `sendAnswerImages`), and never start a thread the user stopped: they stay in it as a message marked not sent (`RunNoticeWriter.notSent`). An answer that is itself not sent takes its pictures into its own message, one Resend for both (`AnswerOutbox.holdPictures`, `takePictures`; at a quit `keepPictures` stores them with it for the next launch). Pictures whose answer went out, still held when the daemon stops on purpose, are kept too: `beforeApplicationShutdown`, ahead of the turns' reap, writes them within `QUIT_WAIT_MS`. A send still under way is taken back after `QUIT_WITHDRAW_MS`, unless the agent or the thread already has the pictures: every path that hands them over calls `beforeHandOff` first, with nothing awaited between the two. They are held in memory only, so a crash loses them (user decision).
 
 ## Pages on a question
 

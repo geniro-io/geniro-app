@@ -6920,18 +6920,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       throw retryStale('retried');
     }
-    const ready = await this.surfaces?.rearm(
+    const card = await this.surfaces?.rearm(
       runId,
       press.surfaceId,
       press.componentId,
+      async (payload) =>
+        (
+          await this.persist(
+            this.em.fork(),
+            runId,
+            await this.seqs.reserve(runId),
+            'show_ui',
+            null,
+            payload,
+          )
+        ).seq,
     );
     throw new ConflictException(
       'RETRY_NEEDS_SECRET',
       `Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ${
-        ready === false
+        card === null
           ? 'the card is gone, so ask the agent to show it again'
           : 'type it into the card again and press its button'
       }`,
+      card ? { cardSeq: card.firstSeq } : undefined,
     );
   }
 

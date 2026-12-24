@@ -96,6 +96,7 @@ import {
   daemonAnswerLost,
   daemonErrorCode,
   daemonErrorDetail,
+  daemonErrorNumber,
   daemonErrorStatus,
   describeDaemonError,
   isRunBusyError,
@@ -12170,21 +12171,16 @@ export function Chats({
           if (raised) {
             refuseHostedTurn();
           }
-          // The refusal re-armed the card's button.
-          if (daemonErrorCode(err) === 'RETRY_NEEDS_SECRET') {
-            refreshRunState();
+          // The card asking for the value may be far above the failed turn.
+          const card = daemonErrorNumber(err, 'cardSeq');
+          if (card !== null) {
+            jumpToSeq(card);
           }
           setError(stripFailureOf(err, { action: 'retry the turn' }));
         }
       })();
     };
-  }, [
-    activeRun?.id,
-    chatApi,
-    startHostedTurn,
-    refuseHostedTurn,
-    refreshRunState,
-  ]);
+  }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn, jumpToSeq]);
   const triedKey = useMemo(
     () => JSON.stringify(triedRows(transcriptRows)),
     [transcriptRows],

@@ -572,29 +572,38 @@ export class SurfaceService {
 
   /**
    * Make a one-shot button pressable again, so the hidden value of a press
-   * whose turn failed can be typed once more. False when the card is gone.
+   * whose turn failed can be typed once more. Answers where the card was drawn,
+   * or null when it is gone.
    */
   async rearm(
     runId: string,
     surfaceId: string,
     componentId: string,
-  ): Promise<boolean> {
+    sink: SurfaceRowSink,
+  ): Promise<{ firstSeq: number } | null> {
     return this.serialize(runId, async () => {
       const em = this.em.fork();
       const surface = await this.surfaces.find(runId, surfaceId, em);
       if (surface === null || surface.removedAt !== null) {
-        return false;
+        return null;
       }
       const pressed = parsed<string[]>(surface.oneShotPressed, []);
       if (pressed.includes(componentId)) {
         surface.oneShotPressed = JSON.stringify(
           pressed.filter((id) => id !== componentId),
         );
-        // The open card rereads only for a newer version.
+        // An open card rereads only for a newer version, and every client
+        // learns of one from the card's row.
         surface.version += 1;
         await this.surfaces.save(surface, em);
+        await sink({
+          surfaceId,
+          version: surface.version,
+          op: 'update',
+          title: surface.title,
+        });
       }
-      return true;
+      return { firstSeq: surface.firstSeq };
     });
   }
 

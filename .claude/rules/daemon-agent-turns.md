@@ -69,7 +69,7 @@ In `utils/spawn-cli.ts` unless noted.
 
 ## Retry
 
-- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`. A row whose card value is not kept (`payload.withheld`) is never resent: the one-shot button is re-armed and the press is refused `RETRY_NEEDS_SECRET`.
+- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`. A row whose card value is not kept (`payload.withheld`, or on a row without it a card envelope holding the mask) is never resent: the one-shot button is re-armed with a `show_ui` `update` row, so every open client rereads the card, and the press is refused `RETRY_NEEDS_SECRET` naming the card's row (`cardSeq`) for the window to show.
 
 ## Delegates (sub-agents)
 

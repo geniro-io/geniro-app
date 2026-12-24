@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { ConflictException } from '@packages/common';
 
 import type { Item } from '../../runs/entity/item.entity';
-import type { WithheldPress } from '../chat.types';
+import { UI_OBSCURED_MASK, type WithheldPress } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
 
@@ -28,12 +28,43 @@ export function retryStale(why: 'finished' | 'retried'): ConflictException {
 
 /** The card press whose hidden value this user row does not keep. */
 export function withheldPress(row: FailedTurnRow): WithheldPress | null {
-  const press = asRecord(payloadOf(row).withheld);
+  const payload = payloadOf(row);
+  return (
+    pressNamedBy(payload.withheld, 'componentId') ??
+    unmarkedPress(asString(payload.text) ?? '')
+  );
+}
+
+function pressNamedBy(
+  value: unknown,
+  componentKey: 'componentId' | 'sourceComponentId',
+): WithheldPress | null {
+  const press = asRecord(value);
   const surfaceId = asString(press?.surfaceId);
-  const componentId = asString(press?.componentId);
+  const componentId = asString(press?.[componentKey]);
   return surfaceId === null || componentId === null
     ? null
     : { surfaceId, componentId };
+}
+
+/**
+ * A press stored before rows carried `withheld`: its envelope holds the mask.
+ * One that no longer reads still counts, naming no card, so the mask is never
+ * sent. TWIN PARSER: `SurfaceService.pressText`.
+ */
+function unmarkedPress(text: string): WithheldPress | null {
+  if (!text.includes(UI_OBSCURED_MASK) || !text.includes('\n<card-action-')) {
+    return null;
+  }
+  const envelope = /\n<card-action-[^\n]*>\n(.*)\n<\/card-action-[^\n]*>$/.exec(
+    text,
+  )?.[1];
+  return (
+    pressNamedBy(
+      asRecord(parseJsonColumn(envelope))?.action,
+      'sourceComponentId',
+    ) ?? { surfaceId: '', componentId: '' }
+  );
 }
 
 function ownFlow(row: { inCall?: string | null; memberId?: string | null }) {

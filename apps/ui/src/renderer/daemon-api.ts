@@ -341,6 +341,16 @@ export function daemonErrorTechnical(err: unknown): string | null {
   return detailOfFields(errorEnvelope(err)?.fields);
 }
 
+/** A number the daemon sent beside a refusal (`customData`), or null. */
+export function daemonErrorNumber(err: unknown, field: string): number | null {
+  const data = errorEnvelope(err)?.customData;
+  const value =
+    typeof data === 'object' && data !== null
+      ? (data as Record<string, unknown>)[field]
+      : null;
+  return typeof value === 'number' ? value : null;
+}
+
 /**
  * Whether the daemon refused a send because a turn is already in flight.
  *

@@ -763,11 +763,23 @@ describe('SurfaceService.press — values from a button context', () => {
     });
     const before = await service.read(runId, 'login');
 
-    await expect(service.rearm(runId, 'login', 'go')).resolves.toBe(true);
+    const published = vi.fn(async (_row: SurfaceRowPayload) => 99);
+    await expect(
+      service.rearm(runId, 'login', 'go', published),
+    ).resolves.toEqual({ firstSeq: expect.any(Number) });
 
     const after = await service.read(runId, 'login');
     expect(after.oneShotPressed).toEqual([]);
     expect(after.version).toBeGreaterThan(before.version);
+    // The row every client rereads its cards on.
+    expect(published).toHaveBeenCalledWith({
+      surfaceId: 'login',
+      version: after.version,
+      op: 'update',
+      title: 'Login',
+    });
+    await service.rearm(runId, 'login', 'go', published);
+    expect(published).toHaveBeenCalledTimes(1);
     await service.press(runId, 'login', login('w2'), deliver);
     expect(deliver).toHaveBeenCalledTimes(2);
   });

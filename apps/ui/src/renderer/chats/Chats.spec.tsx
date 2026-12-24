@@ -28632,13 +28632,23 @@ describe('Chats — system chats', () => {
       });
     });
 
-    it('rereads the cards when a Retry needs a hidden value entered again', async () => {
+    it('brings the card into view when a Retry needs its hidden value again', async () => {
       const { guards, savePage } = heldPage();
       api.listChats.mockResolvedValue([{ ...BUILDER, status: 'failed' }]);
       api.listRunItems.mockResolvedValue([
         onBuilder(msg(0, 'user', 'go')),
         {
           ...onBuilder(msg(1, 'assistant', '')),
+          kind: 'show_ui',
+          payload: {
+            surfaceId: 'login',
+            version: 1,
+            op: 'create',
+            title: 'Sign in',
+          },
+        },
+        {
+          ...onBuilder(msg(2, 'assistant', '')),
           kind: 'error',
           role: null,
           payload: { message: 'the CLI exited' },
@@ -28649,13 +28659,17 @@ describe('Chats — system chats', () => {
         .mockRejectedValue(
           new Error(
             'daemon POST /v1/chats/builder-1/retry failed (409): ' +
-              '{"code":"RETRY_NEEDS_SECRET","message":"type it into the card again"}',
+              '{"code":"RETRY_NEEDS_SECRET","message":"type it into the card again","customData":{"cardSeq":1}}',
           ),
         );
       const { client } = makeClient();
       const container = await mountOver(client, guards);
       await clickRun(container, 'Dev Team change');
-      const reads = api.readRunState.mock.calls.length;
+      const marked = () =>
+        [...container.querySelectorAll<HTMLElement>('[data-jump-key]')].filter(
+          (el) => classesOf(el).includes('bg-accent/60'),
+        );
+      expect(marked()).toHaveLength(0);
 
       await act(async () => {
         [...container.querySelectorAll('button')]
@@ -28663,8 +28677,12 @@ describe('Chats — system chats', () => {
           .click();
       });
       await savePage();
+      await act(async () => {});
 
-      expect(api.readRunState.mock.calls.length).toBeGreaterThan(reads);
+      expect(marked()).toHaveLength(1);
+      expect(
+        marked()[0]!.querySelector('[data-slot="surface-card"]'),
+      ).not.toBeNull();
       expect(container.textContent).toContain('type it into the card again');
     });
 

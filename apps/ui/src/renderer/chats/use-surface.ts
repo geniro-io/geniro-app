@@ -101,6 +101,15 @@ export function useSurface(host: SurfaceHost, surfaceId: string): SurfaceState {
     setSurface(next);
     if (previous !== null && next.version > previous.version) {
       setEdits((current) => withoutWritten(current, next.agentWrites));
+      // A button the daemon re-armed waits for a press again.
+      const rearmed = previous.oneShotPressed.filter(
+        (id) => !next.oneShotPressed.includes(id),
+      );
+      setPhase((current) =>
+        current.kind === 'sent' && rearmed.includes(current.componentId)
+          ? { kind: 'idle' }
+          : current,
+      );
     }
   }, []);
 

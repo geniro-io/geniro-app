@@ -13,7 +13,7 @@ import { runtime } from '../__tests__/remote-runtime';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
 import { QueueButton, SendButton } from '../chats/send-button';
-import { HOLD_MS, LANDED_MS } from './dictation';
+import { type DictationProgress, HOLD_MS, LANDED_MS } from './dictation';
 import { DictationHost } from './dictation-host';
 import type * as recorderModule from './recorder';
 import type { RecorderEvents } from './recorder';
@@ -480,12 +480,12 @@ describe('dictating into a message field', () => {
     });
   });
 
-  it('says how much of a long recording has its words, and Escape still ends the wait', async () => {
-    let read: (seconds: number) => void = () => undefined;
+  it('says how far a long recording is, and Escape still ends the wait', async () => {
+    let tell: (progress: DictationProgress) => void = () => undefined;
     fakes.transcribe.mockImplementation(
-      (_pcm, _settings, _cancelled, onRead: (seconds: number) => void) => {
-        read = onRead;
-        return new Promise(() => undefined);
+      (_pcm, _settings, _cancelled, onProgress: typeof tell) => {
+        tell = onProgress;
+        return new Promise(() => {});
       },
     );
     const long = {
@@ -501,13 +501,17 @@ describe('dictating into a message field', () => {
     const row = (): string =>
       container.querySelector('[data-slot="dictation-row"]')?.textContent ?? '';
     expect(row()).toBe('Transcribing…');
-    act(() => read(48.2));
+    const at = (step: DictationProgress['step'], seconds: number): void =>
+      act(() => tell({ step, seconds, of: 0 }));
+    at('reading', 48.2);
     expect(row()).toBe('Transcribing… 0:48 of 2:12');
+    at('checking', 11);
+    expect(row()).toBe('Checking the words… 0:11 of 2:12');
 
     await press(field('a'), { key: 'Escape', code: 'Escape' });
     expect(row()).toBe('');
     expect(field('a').value).toBe('');
-    act(() => read(60));
+    at('checking', 60);
     await press(field('a'), COMMAND_D);
     await press(field('a'), { key: 'Enter', code: 'Enter' });
     expect(row()).toBe('Transcribing…');

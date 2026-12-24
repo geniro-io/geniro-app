@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { SPEECH_SAMPLE_RATE } from '../speech.types';
+import { SPEECH_SAMPLE_RATE, type SpeechProgress } from '../speech.types';
 import { Transcriber, vocabularyHint } from './transcriber';
 
 describe('vocabularyHint', () => {
@@ -584,17 +584,25 @@ describe('speech that goes on without a pause past what is heard at a time', () 
     expect(texts.join(' ').split(/\s+/).filter(Boolean)).toEqual(sentences);
   });
 
-  it('tells how much of the recording has its words, up to its end', async () => {
-    const read: number[] = [];
+  it('tells how far it is with reading, and then with checking, up to the end of both', async () => {
+    const told: SpeechProgress[] = [];
     await transcriberOn(whisperOn(spoken), cutting).transcribe(
       bytesOf(pcm),
       null,
       [],
       never,
-      (seconds) => read.push(seconds),
+      (progress) => told.push(progress),
     );
-    expect(read.length).toBeGreaterThan(2);
-    expect(read[0]).toBeLessThan(20);
-    expect(read.at(-1)).toBe(55);
+    for (const step of ['reading', 'checking'] as const) {
+      const seconds = told
+        .filter((one) => one.step === step)
+        .map((one) => one.seconds);
+      expect(seconds.length).toBeGreaterThan(2);
+      expect(seconds[0]).toBeLessThan(20);
+      expect(seconds.at(-1)).toBe(55);
+    }
+    expect(told.findIndex(({ step }) => step === 'checking')).toBe(
+      told.findLastIndex(({ step }) => step === 'reading') + 1,
+    );
   });
 });

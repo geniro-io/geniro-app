@@ -23794,10 +23794,10 @@ export interface SpeechStatusDto {
     busyModelDir: string | null;
     /**
      * 
-     * @type {number}
+     * @type {SpeechStatusDtoProgress}
      * @memberof SpeechStatusDto
      */
-    readSeconds: number | null;
+    progress: SpeechStatusDtoProgress | null;
 }
 
 
@@ -23810,6 +23810,36 @@ export const SpeechStatusDtoStateEnum = {
     Ready: 'ready'
 } as const;
 export type SpeechStatusDtoStateEnum = typeof SpeechStatusDtoStateEnum[keyof typeof SpeechStatusDtoStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface SpeechStatusDtoProgress
+ */
+export interface SpeechStatusDtoProgress {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechStatusDtoProgress
+     */
+    step: SpeechStatusDtoProgressStepEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechStatusDtoProgress
+     */
+    seconds: number;
+}
+
+
+/**
+ * @export
+ */
+export const SpeechStatusDtoProgressStepEnum = {
+    Reading: 'reading',
+    Checking: 'checking'
+} as const;
+export type SpeechStatusDtoProgressStepEnum = typeof SpeechStatusDtoProgressStepEnum[keyof typeof SpeechStatusDtoProgressStepEnum];
 
 /**
  * 

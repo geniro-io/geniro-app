@@ -8,6 +8,7 @@ import {
   SPEECH_LANGUAGES,
   SPEECH_SAMPLE_RATE,
   type SpeechPartial,
+  type SpeechProgress,
   type SpeechTranscription,
 } from '../speech.types';
 import {
@@ -93,11 +94,17 @@ interface Recording {
   language: string | null;
   words: readonly string[];
   signal: AbortSignal;
-  /** Told how much of the recording has its last words. */
-  onRead: (seconds: number) => void;
+  onProgress: (progress: SpeechProgress) => void;
   /** Every hearing so far: the same sound is never heard twice. */
   heard: Map<string, Heard>;
 }
+
+const progressed = (
+  { onProgress }: Recording,
+  step: SpeechProgress['step'],
+  range: readonly SampleRange[],
+): void =>
+  onProgress({ step, seconds: range.at(-1)!.end / SPEECH_SAMPLE_RATE });
 
 const goesRound = ({ stretches }: Heard): boolean =>
   stretches.some((_, i) =>
@@ -278,7 +285,7 @@ export class Transcriber {
     language: string | null,
     words: readonly string[],
     signal: AbortSignal,
-    onRead: (seconds: number) => void = () => undefined,
+    onProgress: (progress: SpeechProgress) => void = () => undefined,
   ): Promise<SpeechTranscription> {
     const samples = floatsOf(pcm);
     const speech = await this.speechIn(samples, signal);
@@ -288,7 +295,7 @@ export class Transcriber {
       language,
       words,
       signal,
-      onRead,
+      onProgress,
       heard: new Map(),
     };
     const {
@@ -319,7 +326,7 @@ export class Transcriber {
       language,
       words,
       signal,
-      onRead: () => undefined,
+      onProgress: () => undefined,
       heard: new Map(),
     };
     const { settled, settledSamples, rest } = liveSpeech(
@@ -385,6 +392,7 @@ export class Transcriber {
         words: { text: whole.text, missed: false },
         checked: null,
       });
+      progressed(recording, 'reading', chunk);
     }
     for (let at = 0; at < heard.length;) {
       const one = heard[at]!;
@@ -398,9 +406,7 @@ export class Transcriber {
       }
       // What came before the first change of language may be translated too.
       at = this.twoLanguages === twoLanguages ? at + 1 : 0;
-      if (at > 0) {
-        recording.onRead(heard[at - 1]!.chunk.at(-1)!.end / SPEECH_SAMPLE_RATE);
-      }
+      progressed(recording, 'checking', one.chunk);
     }
     return {
       ...joined(heard.map(({ words }) => words)),
@@ -487,6 +493,7 @@ export class Transcriber {
       const one = await this.hearOffered(recording, part);
       this.pace.add(one.text, common(recording.speech, part));
       heard.push(one);
+      progressed(recording, 'checking', part);
     }
     const words: Words[] = [];
     for (const [i, part] of parts.entries()) {

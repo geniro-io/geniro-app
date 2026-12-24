@@ -1,5 +1,5 @@
 import type { ResidentWorkerMessage } from '../../../utils/resident-worker';
-import type { SpeechWorkerRequest } from '../speech.types';
+import type { SpeechProgress, SpeechWorkerRequest } from '../speech.types';
 import { Transcriber } from './transcriber';
 
 /**
@@ -14,7 +14,7 @@ class SpeechWorker {
 
   async handle(
     request: SpeechWorkerRequest,
-    onRead: (seconds: number) => void,
+    onProgress: (progress: SpeechProgress) => void,
   ): Promise<unknown> {
     switch (request.op) {
       case 'load':
@@ -35,7 +35,7 @@ class SpeechWorker {
             request.language,
             request.words,
             controller.signal,
-            onRead,
+            onProgress,
           );
         } finally {
           if (this.current === controller) {
@@ -76,8 +76,9 @@ function main(): void {
   const worker = new SpeechWorker();
   process.on('message', (message: SpeechWorkerRequest & { id: number }) => {
     const { id, ...request } = message;
-    const onRead = (progress: number): void => reply({ id, progress });
-    worker.handle(request, onRead).then(
+    const onProgress = (progress: SpeechProgress): void =>
+      reply({ id, progress });
+    worker.handle(request, onProgress).then(
       (result) => reply({ id, ok: true, result }),
       (err: unknown) =>
         reply({

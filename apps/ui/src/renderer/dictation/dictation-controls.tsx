@@ -23,6 +23,7 @@ import type { ComposerDictationView } from './composer-dictation';
 import {
   type DictationNotice,
   type DictationPhase,
+  type DictationProgress,
   LEVEL_BARS,
 } from './dictation';
 import { pressDictation } from './dictation-host';
@@ -262,13 +263,24 @@ function Working({
   );
 }
 
-/** A long wait says how much of the recording already has its words. */
-function ReadSoFar(): React.JSX.Element | null {
-  const reading = useLiveValue(dictation.reading);
-  return reading === null ? null : (
-    <span data-slot="dictation-read" className="tabular-nums">
-      {` ${clock(reading.read)} of ${clock(reading.of)}`}
-    </span>
+const STEP_SAID: Record<DictationProgress['step'], string> = {
+  reading: 'Transcribing…',
+  checking: 'Checking the words…',
+};
+
+/** A long wait says what is being done, and how much of the recording it has behind it. */
+function Transcribing(): React.JSX.Element {
+  const progress = useLiveValue(dictation.progress);
+  return (
+    <Working>
+      {progress === null ? (
+        STEP_SAID.reading
+      ) : (
+        <span data-slot="dictation-progress" className="tabular-nums">
+          {`${STEP_SAID[progress.step]} ${clock(progress.seconds)} of ${clock(progress.of)}`}
+        </span>
+      )}
+    </Working>
   );
 }
 
@@ -325,10 +337,7 @@ export function DictationRow({
           <RecordedTime />
         </>
       ) : (
-        <Working>
-          Transcribing…
-          <ReadSoFar />
-        </Working>
+        <Transcribing />
       )}
     </div>
   );

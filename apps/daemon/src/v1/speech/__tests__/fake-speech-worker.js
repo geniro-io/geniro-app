@@ -54,7 +54,9 @@ process.on('message', ({ id, op, ...request }) => {
     missed: false,
   };
   if (first === 'wait') {
-    process.send({ id, progress: 0.75 });
+    for (const seconds of [0.75, 0.5]) {
+      process.send({ id, progress: { step: 'checking', seconds } });
+    }
   }
   setTimeout(() => reply(id, answer), first === 'wait' ? 300 : 0);
 });

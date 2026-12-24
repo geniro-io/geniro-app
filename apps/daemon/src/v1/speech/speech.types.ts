@@ -40,13 +40,23 @@ export type SpeechConfig = z.infer<typeof SpeechConfigSchema>;
 export const SPEECH_STATES = ['off', 'no-model', 'ready'] as const;
 export type SpeechState = (typeof SPEECH_STATES)[number];
 
+/** A recording is read once through, and then what may have lost some words is checked. */
+export const SPEECH_STEPS = ['reading', 'checking'] as const;
+
+export const SpeechProgressSchema = z.object({
+  step: z.enum(SPEECH_STEPS),
+  /** How much of the recording this step has behind it. */
+  seconds: z.number().nonnegative(),
+});
+export type SpeechProgress = z.infer<typeof SpeechProgressSchema>;
+
 export const SpeechStatusSchema = z.object({
   state: z.enum(SPEECH_STATES),
   maxSeconds: z.number().int().positive(),
   /** The model folder a recording is being turned into text with; null when there is none. TWIN PARSER: `statusSchema` in `apps/ui/src/main/speech-config-push.ts`. */
   busyModelDir: z.string().nullable(),
-  /** How much of that recording has its words by now; null when there is none. */
-  readSeconds: z.number().nonnegative().nullable(),
+  /** How far that recording is; null when there is none, or nothing of it is read yet. */
+  progress: SpeechProgressSchema.nullable(),
 });
 export type SpeechStatus = z.infer<typeof SpeechStatusSchema>;
 

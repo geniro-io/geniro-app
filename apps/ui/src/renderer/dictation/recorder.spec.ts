@@ -226,9 +226,10 @@ describe('transcribeRecording', () => {
     expect(init.signal.aborted).toBe(true);
   });
 
-  it('asks how much is read while it waits, and says nothing for a short wait or after the answer', async () => {
+  it('asks how far it is while it waits, and says nothing for a short wait or after the answer', async () => {
     vi.useFakeTimers();
     try {
+      const progress = { step: 'reading', seconds: 48.5 };
       let answer: (value: { text: string; missed: boolean }) => void = () =>
         undefined;
       speech.transcribeSpeech.mockReturnValue(
@@ -237,27 +238,27 @@ describe('transcribeRecording', () => {
         }),
       );
       speech.getSpeechStatus
-        .mockResolvedValueOnce({ readSeconds: null })
+        .mockResolvedValueOnce({ progress: null })
         .mockRejectedValueOnce(new Error('busy'))
-        .mockResolvedValue({ readSeconds: 48.5 });
-      const onRead = vi.fn();
+        .mockResolvedValue({ progress });
+      const onProgress = vi.fn();
       const text = transcribeRecording(
         pcm,
         settings,
         new AbortController().signal,
-        onRead,
+        onProgress,
       );
       await vi.advanceTimersByTimeAsync(900);
       expect(speech.getSpeechStatus).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1_200);
-      expect(onRead).not.toHaveBeenCalled();
+      expect(onProgress).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1_000);
-      expect(onRead).toHaveBeenCalledExactlyOnceWith(48.5);
+      expect(onProgress).toHaveBeenCalledExactlyOnceWith(progress);
 
       answer({ text: 'да', missed: false });
       await text;
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(onRead).toHaveBeenCalledTimes(1);
+      expect(onProgress).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

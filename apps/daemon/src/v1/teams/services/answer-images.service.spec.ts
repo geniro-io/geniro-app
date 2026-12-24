@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import {
+  HOST_DELETE_TEAM_TOOL,
   HOST_QUESTION_TOOL,
   HOST_THREAD_QUESTION_CARD,
   type SendExtras,
@@ -150,6 +151,42 @@ describe('AnswerImagesService', () => {
       expect.any(Function),
     );
     expect(h.sendChat).not.toHaveBeenCalled();
+  });
+
+  it('takes a worded answer with no picture once, and sends nothing after it', async () => {
+    const h = harness();
+    const card = h.ask();
+
+    h.answer('CSV', []);
+    h.answer('CSV', []);
+    card.handOver();
+    await drain();
+
+    expect(card.respond).toHaveBeenCalledTimes(1);
+    expect(h.sendChat).not.toHaveBeenCalled();
+    expect(h.sendTeam).not.toHaveBeenCalled();
+  });
+
+  it('leaves a card only the Mac may approve open when a paired device answers it in words', () => {
+    const h = harness();
+    const respond = vi.fn(() => true);
+    h.approvals.track({
+      runId: 'run-1',
+      memberId: 'agent',
+      requestId: 'q-1',
+      toolName: HOST_DELETE_TEAM_TOOL,
+      input: { macOnly: true },
+      question: false,
+      deferred: true,
+      respond,
+    });
+
+    expect(() => h.answer('apply', [])).toThrow(
+      expect.objectContaining({ errorCode: 'QUESTION_CLOSED' }),
+    );
+
+    expect(respond).not.toHaveBeenCalled();
+    expect(h.approvals.listByRun('run-1')).toHaveLength(1);
   });
 
   it('refuses a question nobody asks any more, sending no picture', async () => {

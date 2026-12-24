@@ -58,8 +58,8 @@ export const QUIT_WITHDRAW_MS = 500;
 const ANSWERS_REMEMBERED = 200;
 
 /**
- * Answers a question with pictures: one request carries both, the answer closes
- * the question first, and the pictures follow as the thread's next message once
+ * Answers a question in words, with any pictures pasted into it, in one request:
+ * the answer closes the question first, and the pictures follow as the thread's next message once
  * the agent has the answer. A refused answer sends no picture. Pictures still
  * waiting when Geniro quits or updates stay in the thread marked not sent.
  *
@@ -115,6 +115,9 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       throw questionClosed();
     }
     this.remember(key, digest);
+    if (images.length === 0) {
+      return;
+    }
     const send = this.send(asked.runId, images, asked.handedOver)
       .catch((err: unknown) =>
         this.logger.error(

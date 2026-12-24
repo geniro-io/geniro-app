@@ -2093,7 +2093,7 @@ export interface AnswerWithImagesDto {
      * @type {Array<SendMessageDtoImagesInner>}
      * @memberof AnswerWithImagesDto
      */
-    images: Array<SendMessageDtoImagesInner>;
+    images?: Array<SendMessageDtoImagesInner>;
 }
 /**
  * 

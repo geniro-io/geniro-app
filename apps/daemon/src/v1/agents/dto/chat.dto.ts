@@ -467,7 +467,7 @@ export class SendMessageDto extends createZodDto(sendMessageSchema) {}
 /** `POST /v1/chats/:runId/questions/:requestId/answer` — an answer and the pictures pasted into it. */
 export const answerWithImagesSchema = z.object({
   answer: z.string().min(1).max(MAX_ANSWER_LENGTH),
-  images: messageImagesSchema.min(1),
+  images: messageImagesSchema.default([]),
 });
 export class AnswerWithImagesDto extends createZodDto(answerWithImagesSchema) {}
 

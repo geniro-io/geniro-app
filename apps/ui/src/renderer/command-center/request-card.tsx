@@ -6,7 +6,7 @@ import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { ThreadReplyContext } from '../chats/thread-reply';
 import { ThreadRunBindings } from '../chats/thread-run-bindings';
 import { payloadString } from '../chats/transcript-payload';
-import { AnswerRefusalContext } from '../chats/use-picture-answers';
+import { AnswerRefusalContext } from '../chats/use-question-answers';
 import type { OpenRequest, OpenRequestsState } from './use-open-requests';
 
 export type AnswerRequest = OpenRequestsState['answer'];

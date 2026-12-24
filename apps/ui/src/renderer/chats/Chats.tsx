@@ -186,6 +186,7 @@ import { appendDraft } from './append-draft';
 import {
   ApprovalCard,
   imagesAttachedNote,
+  isQuestionRow,
   questionsOfRelay,
 } from './approval-card';
 import { ArchivedBar } from './archived-bar';
@@ -700,13 +701,13 @@ import {
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
+import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import {
   AnswerRefusalContext,
   requestKeyOf,
   type UnsentAnswer,
-  usePictureAnswers,
-} from './use-picture-answers';
-import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
+  useQuestionAnswers,
+} from './use-question-answers';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { useRunOutcomes } from './use-run-outcomes';
@@ -6684,7 +6685,7 @@ export function Chats({
     [enqueueMessage],
   );
 
-  const pictureAnswers = usePictureAnswers<ChatItem>(apis);
+  const questionAnswers = useQuestionAnswers<ChatItem>(apis);
   /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
   const closedAnswerSenderOf = useLatestCallback(
     (item: ChatItem): SendClosedAnswer | undefined => {
@@ -6745,7 +6746,12 @@ export function Chats({
         ...(images ?? []),
         ...borrowed.map(({ mediaType, data }) => ({ mediaType, data })),
       ];
-      if (allow && sentAnswer !== undefined && pictures.length > 0) {
+      if (
+        allow &&
+        sentAnswer !== undefined &&
+        (pictures.length > 0 ||
+          (optionId === undefined && isQuestionRow(item.payload)))
+      ) {
         const takeFromComposer = (): void => {
           if (borrowed.length > 0) {
             clearSent(item.runId, {
@@ -6754,7 +6760,7 @@ export function Chats({
             });
           }
         };
-        return pictureAnswers
+        return questionAnswers
           .send({
             runId: item.runId,
             requestId,
@@ -6762,24 +6768,30 @@ export function Chats({
             images: pictures,
             card: item,
           })
-          .then(takeFromComposer, (err: unknown) => {
-            if (
-              relay !== null &&
-              borrowed.length > 0 &&
-              daemonErrorCode(err) === 'QUESTION_CLOSED' &&
-              addToHeldAnswer({
-                runId: relay.threadRunId,
-                requestId: relay.threadRequestId ?? requestId,
-                questions: questionsOfRelay(relay),
-                images: borrowed,
-              })
-            ) {
+          .then(
+            () => {
               takeFromComposer();
-            }
-            throw err;
-          });
+              client.noteVerdictApplied(item.runId, requestId);
+            },
+            (err: unknown) => {
+              if (
+                relay !== null &&
+                borrowed.length > 0 &&
+                daemonErrorCode(err) === 'QUESTION_CLOSED' &&
+                addToHeldAnswer({
+                  runId: relay.threadRunId,
+                  requestId: relay.threadRequestId ?? requestId,
+                  questions: questionsOfRelay(relay),
+                  images: borrowed,
+                })
+              ) {
+                takeFromComposer();
+              }
+              throw err;
+            },
+          );
       }
-      pictureAnswers.forget(item.runId, requestId);
+      questionAnswers.forget(item.runId, requestId);
       const settingsApply =
         allow && sentAnswer === SETTINGS_APPLY_ANSWER
           ? settingsApplyOfRow(item.payload)
@@ -6794,7 +6806,7 @@ export function Chats({
         client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
       }
     },
-    [client, clearSent, pictureAnswers],
+    [client, clearSent, questionAnswers],
   );
 
   /**
@@ -6901,7 +6913,7 @@ export function Chats({
         verdicts.has(id) ||
         unanswerableIds.has(id) ||
         deadRequestKeys.has(`${item.runId}:${id}`) ||
-        pictureAnswers.closed.has(requestKeyOf(item.runId, id)) ||
+        questionAnswers.closed.has(requestKeyOf(item.runId, id)) ||
         closedOnDaemon.has(item.id)
       ) {
         return null;
@@ -6912,21 +6924,24 @@ export function Chats({
       verdicts,
       unanswerableIds,
       deadRequestKeys,
-      pictureAnswers.closed,
+      questionAnswers.closed,
       closedOnDaemon,
     ],
   );
+  /** A worded answer the thread has since recorded a verdict for holds nothing to keep. */
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
       const id =
         item.kind === 'approval_request'
           ? payloadString(item.payload, 'id')
           : null;
-      return id === null
-        ? undefined
-        : pictureAnswers.unsent.get(requestKeyOf(item.runId, id));
+      if (id === null) {
+        return undefined;
+      }
+      const unsent = questionAnswers.unsent.get(requestKeyOf(item.runId, id));
+      return unsent?.pictures === 0 && verdicts.has(id) ? undefined : unsent;
     },
-    [pictureAnswers.unsent],
+    [questionAnswers.unsent, verdicts],
   );
   const refusedAsClosed = useLatestCallback(
     (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,
@@ -7039,7 +7054,7 @@ export function Chats({
     if (!runStateFresh) {
       return NO_OPEN_REQUESTS;
     }
-    const unsent = [...pictureAnswers.unsent.values()].flatMap(({ card }) =>
+    const unsent = [...questionAnswers.unsent.values()].flatMap(({ card }) =>
       card.runId === activeRunId ? [card] : [],
     );
     const open = withAnchors(runState.openRequests, unsent);
@@ -7053,7 +7068,7 @@ export function Chats({
     runStateFresh,
     openedRunId,
     activeRunId,
-    pictureAnswers.unsent,
+    questionAnswers.unsent,
   ]);
   const awaitingAnswer = useMemo(() => {
     const keys = new Set<string>();
@@ -7128,7 +7143,8 @@ export function Chats({
       const unsent = unsentAnswerOf(item);
       const toldClosed =
         requestId !== null &&
-        pictureAnswers.closed.has(requestKeyOf(item.runId, requestId));
+        questionAnswers.closed.has(requestKeyOf(item.runId, requestId)) &&
+        (unsent !== undefined || !verdicts.has(requestId));
       const settled =
         requestId !== null && unsent === undefined
           ? (verdicts.get(requestId) ?? null)
@@ -7205,7 +7221,7 @@ export function Chats({
       unanswerableIds,
       deadRequestKeys,
       unsentAnswerOf,
-      pictureAnswers.closed,
+      questionAnswers.closed,
       closedAnswerSenderOf,
       respondApproval,
       onOpenTeam,

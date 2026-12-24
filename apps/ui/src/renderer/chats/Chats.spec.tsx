@@ -24528,6 +24528,134 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     ).toBe('r1-q-q-4');
   });
 
+  const pressSendAnswer = async (container: HTMLElement): Promise<void> => {
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Send answer')!
+        .click();
+    });
+  };
+  const lost = (): FetchError =>
+    new FetchError(new TypeError('Failed to fetch'), 'lost');
+  const dockText = (container: HTMLElement): string =>
+    container.querySelector('[data-slot="pinned-request"]')?.textContent ?? '';
+
+  const ownQuestion = (requestId: string, text: string): ChatItem => ({
+    ...question(requestId),
+    payload: {
+      id: requestId,
+      toolName: 'AskUserQuestion',
+      questions: [{ question: text, options: [] }],
+    },
+  });
+
+  it.each([
+    ['its own', () => ownQuestion('q-5', 'Which one, then?'), 'q-5'],
+    [
+      'a relayed',
+      () => relayedQuestion([], 'thread-lost'),
+      'thread_question#1',
+    ],
+  ] as const)(
+    'sends a worded answer to %s question in one request, again while its reply is lost, and says so on the card',
+    async (_, asked, requestId) => {
+      api.answerWithImages.mockRejectedValue(lost());
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), asked()]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await typeAnswer(container);
+
+      await pressSendAnswer(container);
+
+      expect(client.sendVerdict).not.toHaveBeenCalled();
+      expect(api.answerWithImages).toHaveBeenCalledTimes(3);
+      expect(api.answerWithImages).toHaveBeenLastCalledWith({
+        runId: 'r1',
+        requestId,
+        answerWithImagesDto: { answer: 'the left one', images: [] },
+      });
+      expect(dockText(container)).toContain("Couldn't reach Geniro");
+      expect(
+        container.querySelector<HTMLTextAreaElement>(
+          '[data-slot="pinned-request"] textarea',
+        )!.value,
+      ).toBe('the left one');
+
+      api.answerWithImages.mockResolvedValue(undefined);
+      await pressSendAnswer(container);
+      expect(api.answerWithImages).toHaveBeenCalledTimes(4);
+      expect(dockText(container)).not.toContain("Couldn't reach Geniro");
+    },
+  );
+
+  it('gives way to the answer the thread recorded, when a lost worded answer was answered elsewhere', async () => {
+    api.answerWithImages.mockRejectedValue(lost());
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      ownQuestion('q-6', 'Which side, then?'),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await typeAnswer(container);
+    await pressSendAnswer(container);
+    expect(dockText(container)).toContain("Couldn't reach Geniro");
+
+    await act(async () => {
+      emitItem({
+        ...question('q-6'),
+        id: 'r1-verdict',
+        seq: 2,
+        kind: 'approval_verdict',
+        payload: { id: 'q-6', allow: true, answer: 'the right one' },
+      });
+    });
+
+    expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
+    expect(container.textContent).not.toContain("Couldn't reach Geniro");
+    expect(container.textContent).toContain('the right one');
+  });
+
+  it('stores no secret answer and offers no message for a refused one', async () => {
+    api.answerWithImages.mockRejectedValue(QUESTION_CLOSED);
+    const questions = [{ question: 'Your token?', options: [], secret: true }];
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      {
+        ...question('q-7'),
+        payload: {
+          id: 'q-7',
+          toolName: 'AskUserQuestion',
+          questions,
+        },
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const field = container.querySelector<HTMLInputElement>(
+      '[data-slot="pinned-request"] input[type="password"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'tok-SECRET-123');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await pressSendAnswer(container);
+
+    expect(api.answerWithImages).toHaveBeenCalled();
+    expect(
+      Object.keys(localStorage)
+        .map((key) => localStorage.getItem(key))
+        .join(''),
+    ).not.toContain('tok-SECRET-123');
+    expect(sendAsMessage(container)).toBeUndefined();
+  });
+
   it("sends the image pasted into a relayed thread question as that answer's, not as the manager's message", async () => {
     api.answerWithImages.mockResolvedValue(undefined);
     api.listRunItems.mockResolvedValue([

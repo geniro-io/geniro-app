@@ -11352,6 +11352,34 @@ describe('ChatService', () => {
     expect(claude.handles[0]?.respondApproval).not.toHaveBeenCalled();
   });
 
+  it('announces a chat’s row with the card it waits on, as the list answers it', async () => {
+    const { service, claude, changedRuns } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(run.id, 'go');
+    claude.emit({
+      type: 'approval_request',
+      id: 'req-1',
+      toolName: 'Write',
+      input: { file_path: 'a.txt' },
+    });
+    await drain();
+    changedRuns.length = 0;
+
+    await service.announceRun(run.id);
+
+    expect(changedRuns).toEqual([await service.listChats()]);
+    expect(changedRuns[0]![0]).toMatchObject({
+      id: run.id,
+      awaiting: 'approval',
+    });
+    claude.finish();
+    await drain();
+  });
+
   it('closes a withdrawn held card even when a second one was raised before the first was filed', async () => {
     // A card joins the registry only once its row is written, which is async;
     // two held requests raised back to back both reach the card map before

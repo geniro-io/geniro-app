@@ -37,6 +37,12 @@ const MAX_FETCH_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 4_000;
 
 /**
+ * How often an open picker asks the daemon again. The daemon answers from its
+ * own cache and decides itself when the CLI is asked (`ModelVocabularyStore`).
+ */
+export const PICKER_REFRESH_MS = 30_000;
+
+/**
  * One agent CLI's vocabulary for some picker — its models, its reasoning-effort
  * levels — fetched from the daemon and cached per kind for the session.
  *
@@ -114,10 +120,10 @@ export function useAgentVocabulary<T>(
           setAnswered({ key, items: fetched });
         },
         () => {
-          if (!live || mine !== issued) {
+          // A list already held stays: the next refresh asks again.
+          if (!live || mine !== issued || cacheRef.current.has(key)) {
             return;
           }
-          cacheRef.current.delete(key);
           attemptsRef.current.delete(key);
           setRetry((value) => value + 1);
         },

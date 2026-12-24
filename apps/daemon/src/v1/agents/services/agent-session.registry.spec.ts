@@ -769,6 +769,46 @@ describe('AgentSessionRegistry — ending a process', () => {
     expect(installed?.({ toolName: 'Bash' })).toBeNull();
   });
 
+  it('asks the user through the newest turn’s card, not the one that spawned the process', async () => {
+    const registry = new AgentSessionRegistry();
+    const session = new FakeSession();
+    let installed: CliSessionOptions['onHeldApproval'];
+    const adapter = {
+      startSession: (_input: AgentTurnInput, opts: CliSessionOptions) => {
+        installed = opts.onHeldApproval;
+        return session;
+      },
+      getConfig: () => ({ kind: 'claude' }),
+    } as unknown as AgentAdapter;
+    const asked: string[] = [];
+    const turn = (name: string): void => {
+      registry.startTurn(
+        'run-1',
+        adapter,
+        INPUT,
+        noop,
+        () => null,
+        noop,
+        () => {
+          asked.push(name);
+          return true;
+        },
+      );
+    };
+    turn('first');
+    await session.endTurn();
+    turn('second');
+    await session.endTurn();
+
+    const raised = installed?.(
+      { type: 'approval_request', id: 'q-1', toolName: 'Bash', input: {} },
+      () => true,
+    );
+
+    expect(raised).toBe(true);
+    expect(asked).toEqual(['second']);
+  });
+
   it('leaves a caller that supplies no posture on the session’s own default', async () => {
     // `spawn-cli` still has a default for callers with no posture to offer
     // (hold a question, refuse a permission). An indirection installed

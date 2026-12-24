@@ -70,6 +70,7 @@ import type {
   HostWake,
   MemberTurnReading,
   RunStatusEvent,
+  RunWire,
   SurfacePublisher,
 } from '../../agents/chat.types';
 import {
@@ -187,7 +188,7 @@ import {
   callSessionKey,
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
-import type { SpawnFn } from '../../agents/utils/spawn-cli';
+import type { CliSessionOptions, SpawnFn } from '../../agents/utils/spawn-cli';
 import { readRunStageProgress } from '../../agents/utils/stage-progress';
 import { serializeMemberQuestions } from '../../agents/utils/team-member-questions';
 import { isFolderGone } from '../../agents/utils/turn-folder';
@@ -1034,6 +1035,16 @@ interface FakeTurn {
    */
   emitOffTurn: (event: AgentEvent) => void;
   betweenTurnApproval: (request: { toolName: string }) => boolean | null;
+  /**
+   * What the CLI asks with no turn in flight, as `spawn-cli` routes it: the
+   * posture first, then the owner's card, else held. The spy is the verdict
+   * the CLI is written.
+   */
+  askOffTurn: (
+    id: string,
+    toolName: string,
+    input?: unknown,
+  ) => { raised: boolean; respond: Mock };
   /** Whether the process behind this turn is still alive. */
   sessionClosed: boolean;
   /** The process exited while its stdout still drains: no longer alive, not yet closed. */
@@ -1245,7 +1256,11 @@ class FakeAdapter {
     _input: AgentTurnInput,
     opts: {
       onBetweenTurnEvent?: (event: AgentEvent) => void;
-      betweenTurnApproval?: (request: { toolName: string }) => boolean | null;
+      betweenTurnApproval?: (request: {
+        toolName: string;
+        input?: unknown;
+      }) => boolean | null;
+      onHeldApproval?: CliSessionOptions['onHeldApproval'];
     } = {},
   ): unknown {
     if (this.throwNextStart) {
@@ -1284,6 +1299,16 @@ class FakeAdapter {
         live.emitOffTurn = (event) => opts.onBetweenTurnEvent?.(event);
         live.betweenTurnApproval = (request) =>
           opts.betweenTurnApproval?.(request) ?? null;
+        live.askOffTurn = (id, toolName, input = {}) => {
+          const respond = vi.fn(() => true);
+          const raised =
+            opts.betweenTurnApproval?.({ toolName, input }) === null &&
+            opts.onHeldApproval?.(
+              { type: 'approval_request', id, toolName, input },
+              respond,
+            ) === true;
+          return { raised, respond };
+        };
         return turn;
       },
       get idle(): boolean {
@@ -1355,6 +1380,7 @@ class FakeAdapter {
       // no-op stands only for the window before that.
       emitOffTurn: () => undefined,
       betweenTurnApproval: () => null,
+      askOffTurn: () => ({ raised: false, respond: vi.fn() }),
       sessionClosed: false,
       processExited: false,
       answersCancelLater: false,
@@ -4986,6 +5012,211 @@ describe('TeamExecutorService', () => {
       }),
     ).toBe(true);
     expect(node.betweenTurnApproval({ toolName: 'Bash' })).toBeNull();
+  });
+
+  describe('what a lead asks between its turns', () => {
+    const QUESTION = {
+      questions: [
+        { question: 'Ship it?', options: [{ label: 'Yes' }, { label: 'No' }] },
+      ],
+    };
+
+    /** A lead whose turn ended and whose CLI goes on by itself. */
+    const goingOn = async (approval: 'auto' | 'ask' = 'auto') => {
+      const t = setup();
+      const run = await t.service.startRun({
+        slug: 'ask',
+        team: teamOf([member('a', { approval }), member('b')], { name: 'ask' }),
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      const lead = t.claude.starts[0]!;
+      completeTurn(lead, 'Tests run in the background.');
+      await drain();
+      lead.emitOffTurn({ type: 'text', text: 'The tests passed.' });
+      await drain();
+      const rows = (kind: string) =>
+        t.itemDao.items
+          .filter((item) => item.runId === run.id && item.kind === kind)
+          .map(
+            (item) =>
+              ({ memberId: item.memberId, ...JSON.parse(item.payload) }) as {
+                memberId: string | null;
+                id: string;
+                cause?: string;
+              } & Record<string, unknown>,
+          );
+      return { ...t, run, lead, rows };
+    };
+
+    it.each([
+      ['auto', 'AskUserQuestion', 'question'],
+      ['ask', 'AskUserQuestion', 'question'],
+      ['ask', 'Bash', 'approval'],
+    ] as const)(
+      'puts a card up in %s mode for %s and says the run waits on the user',
+      async (approval, toolName, awaiting) => {
+        const { service, approvals, run, lead, rows, awaitingEvents } =
+          await goingOn(approval);
+
+        const { raised, respond } = lead.askOffTurn('q-1', toolName, QUESTION);
+        await drain();
+
+        expect(raised).toBe(true);
+        expect(respond).not.toHaveBeenCalled();
+        const [card] = approvals.listByRun(run.id);
+        expect(rows('approval_request')).toEqual([
+          expect.objectContaining({
+            memberId: 'a',
+            nodeId: 'a',
+            id: card!.requestId,
+            toolName,
+          }),
+        ]);
+        expect(awaitingEvents.at(-1)).toEqual({ runId: run.id, awaiting });
+        expect((await service.listRuns())[0]?.awaiting).toBe(awaiting);
+      },
+    );
+
+    it('answers the CLI with the pick and records the verdict', async () => {
+      const { approvals, run, lead, rows, awaitingEvents } = await goingOn();
+      const { respond } = lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      const card = cardIdFor(approvals, run.id, 'q-1');
+      expect(approvals.resolve(run.id, card, true, 'Yes')).toBe(true);
+      await drain();
+
+      expect(respond).toHaveBeenCalledTimes(1);
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ answers: { 'Ship it?': 'Yes' } }),
+      );
+      expect(rows('approval_verdict')).toEqual([
+        expect.objectContaining({ id: card, allow: true, answer: 'Yes' }),
+      ]);
+      expect(awaitingEvents.at(-1)?.awaiting).toBeNull();
+    });
+
+    it('still approves a plain tool of an unattended lead by itself', async () => {
+      const { approvals, run, lead } = await goingOn('auto');
+
+      expect(lead.betweenTurnApproval({ toolName: 'Bash' })).toBe(true);
+      expect(lead.askOffTurn('p-1', 'Bash').raised).toBe(false);
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toEqual([]);
+    });
+
+    it.each([
+      [
+        'the CLI takes it back',
+        'withdrawn',
+        (t: Awaited<ReturnType<typeof goingOn>>) =>
+          t.lead.emitOffTurn({ type: 'approval_withdrawn', id: 'q-1' }),
+      ],
+      [
+        'the user stops the run',
+        undefined,
+        (t: Awaited<ReturnType<typeof goingOn>>) => t.service.cancel(t.run.id),
+      ],
+      [
+        'its process is closed',
+        undefined,
+        (t: Awaited<ReturnType<typeof goingOn>>) =>
+          t.sessions.close(nodeSessionKey(t.run.id, 'a'), 'it was reaped'),
+      ],
+    ])('closes the card once when %s', async (_how, cause, end) => {
+      const t = await goingOn();
+      const { respond } = t.lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+      const card = cardIdFor(t.approvals, t.run.id, 'q-1');
+
+      await end(t);
+      await drain();
+
+      expect(t.approvals.listByRun(t.run.id)).toEqual([]);
+      expect(t.rows('unanswerable').map((row) => [row.id, row.cause])).toEqual([
+        [card, cause],
+      ]);
+      expect(t.awaitingEvents.at(-1)?.awaiting).toBeNull();
+      expect(respond).not.toHaveBeenCalled();
+    });
+
+    it('refuses without a card what a closed process still sends', async () => {
+      const { sessions, run, lead, rows } = await goingOn();
+      sessions.close(nodeSessionKey(run.id, 'a'), 'it was reaped');
+
+      const { respond } = lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      expect(respond).toHaveBeenCalledWith(false);
+      expect(rows('approval_request')).toEqual([]);
+    });
+
+    it('keeps the card through a turn the user’s message opens, and closes it with that turn', async () => {
+      const { service, claude, approvals, run, lead, rows } = await goingOn();
+      const { respond } = lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+      const card = cardIdFor(approvals, run.id, 'q-1');
+
+      await service.sendMessage(run.id, 'one more thing');
+      await drain();
+      expect(approvals.listByRun(run.id).map((open) => open.requestId)).toEqual(
+        [card],
+      );
+      expect(rows('unanswerable')).toEqual([]);
+
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      expect(rows('unanswerable').map((row) => row.id)).toEqual([card]);
+      expect(respond).not.toHaveBeenCalled();
+    });
+
+    it('keeps the card asked before the ended turn was filed', async () => {
+      const { service, claude, approvals, itemDao } = setup();
+      const run = await service.startRun({
+        slug: 'ask',
+        team: teamOf([member('a')], { name: 'ask' }),
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      const lead = claude.starts[0]!;
+
+      completeTurn(lead, 'Tests run in the background.');
+      lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      expect(approvals.awaitingFor(run.id)).toBe('question');
+      expect(itemDao.items.some((item) => item.kind === 'unanswerable')).toBe(
+        false,
+      );
+    });
+
+    it('keeps the card when a call answered by the same member ends', async () => {
+      const { claude, approvals, callBroker, run, lead, rows } =
+        await goingOn();
+      lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      const call = callBroker.callAgent(run.id, 'b', {
+        title: 'why',
+        agent: 'a',
+        message: 'a quick check',
+      });
+      await drain();
+      const callee = claude.starts.at(-1)!;
+      expect(callee).not.toBe(lead);
+      completeTurn(callee, 'checked');
+      expect((await call).status).toBe('ok');
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toHaveLength(1);
+      expect(rows('unanswerable')).toEqual([]);
+    });
   });
 
   it('approves an ask member’s browser call, in a turn and between turns, without a card', async () => {
@@ -31794,6 +32025,74 @@ describe('TeamExecutorService — chat teams', () => {
     expect(called.input.prompt).toBe('check it');
     expect(called.input.instructionBlocks).toBe('HOUSE RULES');
     expect(called.input.answeringACallPrompt).not.toBeNull();
+  });
+
+  it('announces a promoted chat with the question it waits on', async () => {
+    const { service, runDao, approvals, bus } = setup();
+    const chat = await runDao.create({
+      teamId: null,
+      status: 'running',
+      agentKind: 'claude',
+      cwd: dir,
+    });
+    const announced: RunWire[] = [];
+    bus.allChanged().subscribe((rows) => announced.push(...rows));
+    approvals.track({
+      runId: chat.id,
+      memberId: 'agent',
+      requestId: 'card-1',
+      toolName: 'AskUserQuestion',
+      input: {},
+      question: true,
+      respond: () => true,
+    });
+
+    await service.promoteChat(
+      chat.id,
+      teamOf([member('agent'), member('dev')], { name: 'Chat team' }),
+    );
+
+    expect(announced.map((row) => [row.id, row.awaiting])).toEqual([
+      [chat.id, 'question'],
+    ]);
+  });
+
+  it('announces a changed team with the same row the list answers, its open question included', async () => {
+    const { service, claude, runDao, bus } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a'), member('b')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({
+      type: 'approval_request',
+      id: 'q-1',
+      toolName: 'AskUserQuestion',
+      input: { questions: [{ question: 'Which color?' }] },
+      requiresUserInteraction: true,
+    });
+    await drain();
+    const announced: RunWire[] = [];
+    bus.allChanged().subscribe((rows) => announced.push(...rows));
+
+    await service.changeRunTeam(
+      run.id,
+      teamOf([member('a'), member('b', { model: 'haiku' })], { name: 'one' }),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      [],
+    );
+
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatchObject({
+      id: run.id,
+      awaiting: 'question',
+      rootsWorking: 1,
+    });
+    expect(announced).toEqual(
+      (await service.listRuns()).filter((row) => row.id === run.id),
+    );
   });
 
   it('refuses a second promotion of the same chat', async () => {

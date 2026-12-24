@@ -200,14 +200,11 @@ describe('ModelVocabularyStore — when it stops being trusted', () => {
     // nothing and the answer is at most one interaction behind.
     seed({ [modelVocabularyKey(AGENT, MODEL, null)]: record() });
 
-    const young = new ModelVocabularyStore({ file, now: () => HOUR - 1 }).read(
-      AGENT,
-      MODEL,
-      null,
-      VERSION,
-      isText,
-    );
-    const aged = new ModelVocabularyStore({ file, now: () => HOUR }).read(
+    const young = new ModelVocabularyStore({
+      file,
+      now: () => HOUR / 2 - 1,
+    }).read(AGENT, MODEL, null, VERSION, isText);
+    const aged = new ModelVocabularyStore({ file, now: () => HOUR / 2 }).read(
       AGENT,
       MODEL,
       null,

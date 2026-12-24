@@ -446,6 +446,13 @@ function isStandingCard(entry: PendingApproval): boolean {
   return entry.standing === true;
 }
 
+function noSessionToCarryOn(): ConflictException {
+  return new ConflictException(
+    'RUN_NOT_RESUMABLE',
+    'this chat has no agent session to carry on from — send a message to start one',
+  );
+}
+
 function parsePayload(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -6834,11 +6841,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * nothing there, and the transcript row the turn writes is the only evidence
    * the recovery happened. A CLI that cannot is refused instead.
    *
-   * A session id is required either way. Without one there is nothing to carry
-   * on FROM: the resume-only turn would open a fresh session and settle at once
-   * (a success reported for a recovery that did not happen), and the re-send
-   * would start a brand-new conversation with the old message in it, losing
-   * every earlier turn the reader can still see above the button.
+   * A chat whose agent has answered needs a session id to carry on FROM: the
+   * resume-only turn would open a fresh session and settle at once (a success
+   * reported for a recovery that did not happen), and the re-send would start a
+   * brand-new conversation with the old message in it, losing every earlier
+   * turn the reader can still see above the button. Before the first answer, or
+   * with a compaction's summary still owed, a new session loses nothing.
    *
    * The kept session is CLOSED first, and that is what keeps a turn that merely
    * reloads an already-live session out of reach: a failure the agent reports
@@ -6904,13 +6912,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         'run is missing an agent',
       );
     }
-    // A folder refused on the chat's first message left no session, and that
-    // message is all there is to start over with.
-    if (!node?.agentSessionId && trustedFolder === null) {
-      throw new ConflictException(
-        'RUN_NOT_RESUMABLE',
-        'this chat has no agent session to carry on from — send a message to start one',
-      );
+    if (
+      !node?.agentSessionId &&
+      trustedFolder === null &&
+      !run.pendingContext &&
+      (await this.itemDao.agentWorkedAfter(runId, null, -1, em))
+    ) {
+      throw noSessionToCarryOn();
     }
     // What a retry SENDS. Read BEFORE the close below, so a transcript this
     // cannot answer for costs the user nothing: closing first would take the
@@ -6926,13 +6934,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.sendMessage(runId, resend.text, resend.images, trust);
       return { retried: true };
     }
+    if (!node?.agentSessionId) {
+      throw noSessionToCarryOn();
+    }
     // Nothing to send again. A per-CLI fact decides the rest, not a branch on
     // the agent's name: an adapter that cannot honour a resume-only turn would
     // otherwise run this one as an ordinary turn and spend a real, billed
     // request on the EMPTY prompt it composes.
     const cannotReopen = this.adapterFor(run.agentKind).getConfig()
       .resumeOnlyUnavailableReason;
-    if (cannotReopen !== null || !node?.agentSessionId) {
+    if (cannotReopen !== null) {
       throw new ConflictException(
         'RUN_NOT_RESUMABLE',
         'there is no message to send again — write your next one and the agent continues from where it left off',

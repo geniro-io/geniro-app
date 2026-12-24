@@ -8373,6 +8373,70 @@ describe('ChatService', () => {
       expect(said).toHaveLength(2);
     });
 
+    describe('with no session to carry on', () => {
+      const failedOn = async (text: string) => {
+        const made = setup();
+        const run = await made.service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        const fail = async (): Promise<void> => {
+          made.cursor.emit({
+            type: 'error',
+            message: 'Authentication required',
+          });
+          made.cursor.finish();
+          await drain();
+        };
+        await made.service.sendMessage(run.id, text);
+        const lastPrompt = (): string =>
+          (made.cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput).prompt;
+        return { ...made, run, fail, lastPrompt };
+      };
+
+      it('sends the first message again', async () => {
+        const { service, cursor, run, fail, lastPrompt } =
+          await failedOn('fix the form');
+        await fail();
+
+        await service.retry(run.id);
+
+        expect(cursor.start).toHaveBeenCalledTimes(2);
+        expect(lastPrompt()).toBe('fix the form');
+        await finishTurn(cursor);
+      });
+
+      it('sends the message after a compaction again, with the summary', async () => {
+        const { service, cursor, run, fail, lastPrompt } =
+          await failedOn('/compact');
+        cursor.emit({ type: 'session', sessionId: 'sess-1' });
+        cursor.emit({ type: 'text', text: 'we agreed on plan B' });
+        await finishTurn(cursor);
+        await service.sendMessage(run.id, 'now do it');
+        await fail();
+
+        await service.retry(run.id);
+
+        expect(cursor.start).toHaveBeenCalledTimes(3);
+        expect(lastPrompt()).toContain('we agreed on plan B');
+        expect(lastPrompt().endsWith('now do it')).toBe(true);
+        await finishTurn(cursor);
+      });
+
+      it('is refused once the agent has answered, whose history a new session would not hold', async () => {
+        const { service, cursor, run, fail } = await failedOn('fix the form');
+        cursor.emit({ type: 'text', text: 'the form is fixed' });
+        await finishTurn(cursor);
+        await service.sendMessage(run.id, 'and the footer');
+        await fail();
+
+        await expect(service.retry(run.id)).rejects.toMatchObject({
+          errorCode: 'RUN_NOT_RESUMABLE',
+        });
+        expect(cursor.start).toHaveBeenCalledTimes(2);
+      });
+    });
+
     describe('in a folder the user trusts', () => {
       const untrustedFolder = () => ({
         path: dir,

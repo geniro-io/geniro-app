@@ -28,6 +28,10 @@ import {
   rewriteServer,
   tempListsStore,
 } from '../__tests__/mcp-registry-fixtures';
+import {
+  STDIO_SERVER_ENV,
+  writeStdioServerScript,
+} from '../__tests__/stdio-mcp-server';
 import type { McpRegistryChangedEvent } from '../mcp-registry.types';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpOAuthService } from './mcp-oauth.service';
@@ -56,6 +60,7 @@ const pools: McpClientPool[] = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const runtime of runtimes.splice(0)) {
     runtime.onModuleDestroy();
   }
@@ -269,6 +274,55 @@ describe('McpServerRuntime.stateOf', () => {
     });
   });
 
+  it('hands a server the value of a variable its file refers to, never the reference', async () => {
+    vi.stubEnv('FIXTURE_GITHUB_TOKEN', 'ghp-from-the-environment');
+    const h = harness();
+    await putServer(h.store, null, 'local', {
+      kind: 'command',
+      command: process.execPath,
+      args: [writeStdioServerScript(tempDir('mcp-env-server-'))],
+      env: { ...STDIO_SERVER_ENV, FIXTURE_TOKEN: '${FIXTURE_GITHUB_TOKEN}' },
+    });
+    await putServer(h.store, null, 'far', {
+      kind: 'remote',
+      url: URL_A,
+      headers: { Authorization: 'Bearer ${FIXTURE_GITHUB_TOKEN}' },
+    });
+
+    const local = await h.runtime.launch(null, 'local', tempDir('mcp-work-'));
+    const answered = await h.runtime.use(local, (client) =>
+      client.callTool({ name: 'read_env' }),
+    );
+    expect(answered.content).toEqual([
+      { type: 'text', text: 'ghp-from-the-environment' },
+    ]);
+    expect(await h.runtime.launch(null, 'far', '/work')).toMatchObject({
+      remote: {
+        headers: { Authorization: 'Bearer ghp-from-the-environment' },
+      },
+    });
+  });
+
+  it('never starts a server whose variable is not set, names it, and leaves its CLI copy on', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'local', {
+      kind: 'command',
+      command: 'npx',
+      env: { GITHUB_TOKEN: '${FIXTURE_UNSET_TOKEN}' },
+    });
+
+    const state = await stateOf(h, null, 'local');
+
+    expect(state).toMatchObject({
+      status: 'failed',
+      detail: expect.stringContaining('FIXTURE_UNSET_TOKEN is not set'),
+    });
+    expect(switchesCliOff(state)).toBe(false);
+    await expect(h.runtime.launch(null, 'local', '/work')).rejects.toThrow(
+      'FIXTURE_UNSET_TOKEN is not set',
+    );
+  });
+
   it('reports needs_sign_in for an OAuth server', async () => {
     const h = harness();
     await putServer(h.store, null, 'oauth', {
@@ -339,6 +393,27 @@ describe('McpServerRuntime.stateOf', () => {
 
       expect(afterCheck).toBeGreaterThan(0);
       expect(asks()).toBe(afterCheck);
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('asks for the sign-in once per refused connection, not once for the check and once for its outcome', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    const asked = vi.spyOn(McpOAuthService.prototype, 'askSignInOffer');
+    try {
+      await putServer(h.store, null, 'datadog', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'none',
+      });
+
+      await h.runtime.check(null, 'datadog');
+      expect(asked).toHaveBeenCalledTimes(1);
+      await h.runtime.check(null, 'datadog');
+      expect(asked).toHaveBeenCalledTimes(2);
     } finally {
       await guarded.close();
     }

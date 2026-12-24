@@ -108,6 +108,8 @@ export interface AgentConfigListProps {
   /** Per-agent binary path override (blank = auto-detect on PATH). */
   binaryPaths: LiveValue<Partial<Record<CliKind, string>>>;
   onBinaryPathChange: (kind: CliKind, value: string) => void;
+  /** The typed path is finished: Enter, or leaving the field. */
+  onBinaryPathCommit: (kind: CliKind) => void;
   onBrowse: (kind: CliKind) => void;
   /** The path is shown but cannot be changed here: a paired phone may not set it. */
   pathLocked?: boolean;
@@ -498,6 +500,7 @@ function AgentRowGroup({
   onToggle,
   binaryPaths,
   onBinaryPathChange,
+  onBinaryPathCommit,
   onBrowse,
   pathLocked = false,
   onSignIn,
@@ -730,6 +733,12 @@ function AgentRowGroup({
           text={pathText(binaryPaths, kind)}
           disabled={pathLocked}
           onChange={(event) => onBinaryPathChange(kind, event.target.value)}
+          onBlur={() => onBinaryPathCommit(kind)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              onBinaryPathCommit(kind);
+            }
+          }}
         />
         {pathLocked ? null : (
           <Button

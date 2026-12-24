@@ -13277,6 +13277,12 @@ export interface McpServerAddRequestDtoEnvValue {
      * @memberof McpServerAddRequestDtoEnvValue
      */
     secret: boolean;
+    /**
+     * The name a kept secret is stored under, when the edit renames it
+     * @type {string}
+     * @memberof McpServerAddRequestDtoEnvValue
+     */
+    storedAs?: string;
 }
 /**
  * 

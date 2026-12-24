@@ -244,24 +244,83 @@ export function anchorComment(
   if (comment.side === 'file') {
     return { kind: 'file' };
   }
-  const rows = sideRows(hunks, comment.side);
-  const wanted = comment.quote.split('\n').map(comparable);
-  const matches: number[] = [];
-  for (let index = 0; index < rows.length; index += 1) {
-    if (matchesAt(rows, index, wanted)) {
-      matches.push(index);
-    }
-  }
-  if (matches.length === 0) {
+  const starts = quoteStarts(comment.quote, comment.side, hunks);
+  if (starts.length === 0) {
     return { kind: 'outdated' };
   }
-  const chosen = rows[nearestMatch(rows, matches, comment.startLine)]!.number;
+  const chosen = nearestLine(starts, comment.startLine);
   return {
     kind: 'line',
     side: comment.side,
     startLine: chosen,
-    endLine: chosen + wanted.length - 1,
+    endLine: chosen + comment.quote.split('\n').length - 1,
   };
+}
+
+/** The line numbers at which the lines of `quote` stand on `side`, in file order. */
+export function quoteStarts(
+  quote: string,
+  side: 'new' | 'old',
+  hunks: readonly DiffHunk[],
+): number[] {
+  const rows = sideRows(hunks, side);
+  const wanted = quote.split('\n').map(comparable);
+  return rows.flatMap((row, index) =>
+    matchesAt(rows, index, wanted) ? [row.number] : [],
+  );
+}
+
+/**
+ * Where a draft's quoted lines stand in a diff that changed since they were
+ * picked; null unless the lines `above` or `below` them then single out one place.
+ */
+export function draftStartIn(
+  draft: {
+    side: 'new' | 'old';
+    quote: string;
+    above: readonly string[];
+    below: readonly string[];
+  },
+  hunks: readonly DiffHunk[],
+  lines: ReadonlyMap<number, string>,
+): number | null {
+  const { side, quote, above = [], below = [] } = draft;
+  const height = quote.split('\n').length;
+  const stillThere = (
+    saved: readonly string[],
+    from: number,
+    step: 1 | -1,
+  ): boolean =>
+    saved.length > 0 &&
+    saved.every((text, at) => {
+      const now = lines.get(from + at * step);
+      return now !== undefined && comparable(now) === comparable(text);
+    });
+  const starts = quoteStarts(quote, side, hunks);
+  const vouched = starts.flatMap((start) => {
+    const sides =
+      Number(stillThere(above, start - 1, -1)) +
+      Number(stillThere(below, start + height, 1));
+    return sides === 0 ? [] : [{ start, sides }];
+  });
+  const [one] = vouched;
+  // Among copies, one side is not enough: the other copy may be the line that was picked.
+  return vouched.length === 1 && (one!.sides === 2 || starts.length === 1)
+    ? one!.start
+    : null;
+}
+
+/** Of `lines`, never empty, the one nearest `target`. */
+export function nearestLine(
+  lines: readonly number[],
+  target: number | null,
+): number {
+  if (target === null) {
+    return lines[0]!;
+  }
+  return lines.reduce((best, line) =>
+    Math.abs(line - target) < Math.abs(best - target) ? line : best,
+  );
 }
 
 function sideRows(hunks: readonly DiffHunk[], side: 'new' | 'old'): SideRow[] {
@@ -291,24 +350,4 @@ function matchesAt(
       row !== undefined && row.number === first + offset && row.text === text
     );
   });
-}
-
-function nearestMatch(
-  rows: readonly SideRow[],
-  matches: readonly number[],
-  target: number | null,
-): number {
-  if (target === null) {
-    return matches[0]!;
-  }
-  let best = matches[0]!;
-  for (const index of matches) {
-    if (
-      Math.abs(rows[index]!.number - target) <
-      Math.abs(rows[best]!.number - target)
-    ) {
-      best = index;
-    }
-  }
-  return best;
 }

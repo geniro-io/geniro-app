@@ -146,6 +146,7 @@ import {
 } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
+import { isExecutable } from './resolve-binary';
 import { revealPath } from './reveal-path';
 import { readFoldersInUse } from './run-folders';
 import { saveArtifact } from './save-artifact';
@@ -623,6 +624,17 @@ export function registerIpc(
     [...REMOTE_REFUSED_SETTINGS_KEYS],
     'sets a field the desktop alone may set',
   );
+  // A path saved earlier may have gone since; only a changed one is checked.
+  const assertNewCliPathsRun = (paths: Settings['cliPaths']): void => {
+    const saved: Partial<Record<string, string>> = readSettings().cliPaths;
+    for (const [kind, path] of Object.entries(paths)) {
+      if (path !== saved[kind] && !isExecutable(path)) {
+        throw new Error(
+          `${path} is not a program Geniro can run. Check the path, or clear it and Geniro looks for the agent by itself.`,
+        );
+      }
+    }
+  };
   const settingsWrite =
     <P extends SettingsWriteFields>(
       schema: z.ZodType<P>,
@@ -630,6 +642,7 @@ export function registerIpc(
     ): IpcChannelHandler =>
     async (_event, patch: unknown) => {
       const parsed = schema.parse(patch);
+      assertNewCliPathsRun(parsed.cliPaths ?? {});
       const practiceFolder = parsed.practice?.sample?.folder;
       if (
         typeof practiceFolder === 'string' &&

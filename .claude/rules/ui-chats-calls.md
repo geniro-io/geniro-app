@@ -40,6 +40,7 @@ paths:
 - A stopped call is the quiet Stopped line with who stopped it and its bill, never the red failure.
 - Never time a wait from the agent's last row.
 - The call-message queue is keyed by call block id, because call ids restart per pass. It retries only `CALL_MESSAGE_REFUSED`. A text the daemon refuses for good goes back into the box with its reason; any other failed send may have arrived, so it keeps its row and id and stops the queue there with Retry, and nothing promises a send until it is retried or removed. A `user` row is never the block's summary or result.
+- What is typed or attached to a callee is a draft per call held outside its row (`callDraftOf`): folding the row, leaving the thread or Escape never drops it. Files go through `useFileAttach`, as in the composer.
 - The prompt-cache badge threshold is a twin of the daemon's `CACHE_EXPIRED` rule, pinned by a spec.
 
 ## What an agent is doing

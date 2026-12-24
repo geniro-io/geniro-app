@@ -984,13 +984,13 @@ export class Run extends TimestampsEntity {
   attentionAt: Date | null = null;
 
   /**
-   * When the user last LOOKED at this run, on any device, or null while they
-   * never have since {@link attentionAt} began being kept.
+   * How far the user has LOOKED at this run, on any device: the finish they
+   * saw, or the time of a look that named none; null while they never have
+   * since {@link attentionAt} began being kept. Only moves forward.
    *
    * The run is unread exactly while `attentionAt` is later than this. A moment
-   * rather than a flag so the two halves cannot race: a turn that settles
-   * after the user opened the thread is unread again, and one that settled
-   * before is not — whichever device asked, in whatever order the writes land.
+   * rather than a flag so the two halves cannot race: a finish the user has not
+   * seen is later than the one they did, in whatever order the writes land.
    */
   @Property({ type: DateTimeType, nullable: true })
   seenAt: Date | null = null;

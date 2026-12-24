@@ -11,9 +11,10 @@ export const STUB_PICTURE_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 /** An answers store that keeps a page's picks in memory, merged per page. */
-function memoryAnswersStore(): ArtifactAnswersStore {
+function memoryAnswersStore(threadRunId: string): ArtifactAnswersStore {
   const kept = new Map<string, Record<string, unknown>>();
   return {
+    runId: threadRunId,
     read: (artifactId) => Promise.resolve({ ...kept.get(artifactId) }),
     save: (artifactId, changes) => {
       const merged = { ...kept.get(artifactId), ...changes };

@@ -31411,6 +31411,38 @@ describe('Chats — a Command center card’s thread', () => {
     composerLabel: 'Message this thread',
     composerPlaceholder: 'Write to this thread…',
   });
+  const field = (container: HTMLElement): HTMLTextAreaElement =>
+    container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Message this thread"]',
+    )!;
+  const write = async (
+    container: HTMLElement,
+    text: string,
+  ): Promise<void> => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(container), text);
+      field(container).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const press = async (
+    container: HTMLElement,
+    label: string,
+  ): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+        .click();
+    });
+  };
+  const close = async (): Promise<void> => {
+    await act(async () => {
+      roots.pop()!.unmount();
+    });
+  };
+
   it('reports the look at a finished thread read in the card', async () => {
     const { client } = makeClient();
     await mount(client, undefined, {
@@ -31428,5 +31460,68 @@ describe('Chats — a Command center card’s thread', () => {
     });
 
     expect(api.markRunSeen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the unsent text while the card is closed', async () => {
+    const { client } = makeClient();
+    const first = await mount(client, undefined, { hosted: card() });
+    await write(first, 'half written thought');
+    await close();
+
+    const second = await mount(client, undefined, { hosted: card() });
+
+    expect(field(second).value).toBe('half written thought');
+  });
+
+  it('forgets a text the user cleared before closing the card', async () => {
+    const { client } = makeClient();
+    const first = await mount(client, undefined, { hosted: card() });
+    await write(first, 'never mind');
+    await write(first, '');
+    await close();
+
+    const second = await mount(client, undefined, { hosted: card() });
+
+    expect(field(second).value).toBe('');
+  });
+
+  it('empties the reopened card once the message sent before it closed lands, and presses it again under the same id', async () => {
+    let land: () => void = () => undefined;
+    api.sendChatMessage.mockImplementation(
+      (request: {
+        sendMessageDto: { text: string; clientMessageId: string };
+      }) =>
+        new Promise((resolve) => {
+          land = () =>
+            resolve({
+              ...msg(1, 'user', request.sendMessageDto.text),
+              runId: 'h1',
+              payload: {
+                text: request.sendMessageDto.text,
+                clientMessageId: request.sendMessageDto.clientMessageId,
+              },
+            });
+        }),
+    );
+    const { client } = makeClient();
+    const first = await mount(client, undefined, { hosted: card() });
+    await write(first, 'ship it');
+    await press(first, 'Send');
+    await close();
+
+    const second = await mount(client, undefined, { hosted: card() });
+    expect(field(second).value).toBe('ship it');
+    await press(second, 'Send');
+    const ids = api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { clientMessageId: string } })
+          .sendMessageDto.clientMessageId,
+    );
+    expect(new Set(ids).size).toBe(1);
+    await act(async () => {
+      land();
+    });
+
+    expect(field(second).value).toBe('');
   });
 });

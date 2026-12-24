@@ -271,6 +271,7 @@ import {
   UnarchiveChip,
   WaitingMessagesChip,
 } from './composer-shelf';
+import { composerMemoryOf, type SentListener } from './composer-memory';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import {
   isChatApprovalMode,
@@ -484,7 +485,6 @@ import {
 } from './scroll-follow';
 import { SectionToggle } from './section-toggle';
 import {
-  createSendAttempts,
   holdsCopyOfSent,
   isCopyOfSent,
   newestSeqOf,
@@ -1518,9 +1518,10 @@ export function Chats({
    * Keyed by run id, with {@link NEW_CHAT_DRAFT} standing in for the landing
    * card, which is a composer the user can equally leave half-filled.
    */
-  const draftsRef = useRef(
-    new Map<string, { text: string; images: StagedAttachment[] }>(),
+  const [composerMemory] = useState(() =>
+    composerMemoryOf(client, hosted?.queueScope ?? null),
   );
+  const draftsRef = useRef(composerMemory.drafts);
   /**
    * Whose draft the composer on screen is — a run id, or
    * {@link NEW_CHAT_DRAFT}. Written by `swapDraft`, the one place the composer
@@ -1661,7 +1662,7 @@ export function Chats({
   const [sendFailure, setSendFailure] = useState<
     (SendFailure & { box: string; retry: boolean }) | null
   >(null);
-  const [sendAttempts] = useState(createSendAttempts);
+  const { sendAttempts } = composerMemory;
   const pendingSends = usePendingSends();
   const { openWaits, replyTo } = useAnsweredRequests(boardWaits);
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
@@ -1931,7 +1932,7 @@ export function Chats({
   const restoreUnsent = useLatestCallback(
     (runId: string, text: string, staged: StagedAttachment[]): void => {
       const restored = { text, staged };
-      if (composerOwnerRef.current === runId) {
+      if (mountedRef.current && composerOwnerRef.current === runId) {
         setInput(
           (current) =>
             restoreIntoEmpty({ text: current, staged: [] }, restored).text,
@@ -1967,10 +1968,15 @@ export function Chats({
         current.startsWith(typed)
           ? current.slice(typed.length).trimStart()
           : current;
-      if (composerOwnerRef.current === box) {
+      if (mountedRef.current && composerOwnerRef.current === box) {
         setInput(left);
         attachments.clear(sentKeys);
         return;
+      }
+      if (!mountedRef.current) {
+        for (const listener of [...composerMemory.sent]) {
+          listener(box, { typed, sentKeys });
+        }
       }
       const draft = draftsRef.current.get(box);
       if (draft === undefined) {
@@ -1988,6 +1994,26 @@ export function Chats({
     },
     [attachments],
   );
+
+  useEffect(() => {
+    const onSentEarlier: SentListener = (box, sent) => {
+      if (composerOwnerRef.current === box) {
+        clearSent(box, sent);
+      }
+    };
+    composerMemory.sent.add(onSentEarlier);
+    return () => {
+      composerMemory.sent.delete(onSentEarlier);
+      const owner = composerOwnerRef.current;
+      const text = composerText.get();
+      const images = attachmentsRef.current;
+      if (text.length > 0 || images.length > 0) {
+        draftsRef.current.set(owner, { text, images });
+      } else {
+        draftsRef.current.delete(owner);
+      }
+    };
+  }, [composerMemory, composerText, clearSent]);
 
   /** Move the new-chat box's contents to the thread its message started, ahead of opening it. */
   const handDraftTo = useLatestCallback(

@@ -1,9 +1,21 @@
 import { createHash } from 'node:crypto';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  type BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { ConflictException } from '@packages/common';
-import { filter, firstValueFrom, type Observable, race, timer } from 'rxjs';
+import {
+  filter,
+  firstValueFrom,
+  merge,
+  type Observable,
+  race,
+  ReplaySubject,
+  timer,
+} from 'rxjs';
 
 import {
   type ActionVia,
@@ -25,22 +37,33 @@ import { TeamExecutorService } from './team-executor.service';
 /** The waits between tries of pictures a run refuses RUN_BUSY; the last one repeats. */
 export const BUSY_RECHECKS_MS = [300, 600, 1200, 2400, 5000];
 
+/**
+ * How long a stopping daemon waits for the pictures it still holds. With
+ * `SHUTDOWN_DRAIN_MS` it must stay below the grace after which the app kills
+ * the daemon (`SHUTDOWN_GRACE_MS`, apps/ui/src/main/daemon-supervisor.ts).
+ */
+export const QUIT_WAIT_MS = 1000;
+
 /** How many answers are remembered, so a repeat whose reply was lost is not refused. */
 const ANSWERS_REMEMBERED = 200;
 
 /**
  * Answers a question with pictures: one request carries both, the answer closes
  * the question first, and the pictures follow as the thread's next message once
- * the agent has the answer. A refused answer sends no picture.
+ * the agent has the answer. A refused answer sends no picture. Pictures still
+ * waiting when Geniro quits or updates stay in the thread marked not sent.
  *
  * Lives in `v1/teams` because it needs both `ChatService` and
  * `TeamExecutorService`.
  */
 @Injectable()
-export class AnswerImagesService {
+export class AnswerImagesService implements BeforeApplicationShutdown {
   private readonly logger = new Logger(AnswerImagesService.name);
   /** Digest of each accepted answer, by run and request. */
   private readonly accepted = new Map<string, string>();
+  private readonly sends = new Set<Promise<void>>();
+  /** Emits once the daemon begins to stop, to a later subscriber too. */
+  private readonly quitting = new ReplaySubject<void>(1);
 
   constructor(
     private readonly em: EntityManager,
@@ -52,6 +75,11 @@ export class AnswerImagesService {
     private readonly notices: RunNoticeWriter,
     private readonly attachments: AttachmentStoreService,
   ) {}
+
+  async beforeApplicationShutdown(): Promise<void> {
+    this.quitting.next();
+    await firstValueFrom(race(Promise.all(this.sends), timer(QUIT_WAIT_MS)));
+  }
 
   /** Accept the answer or throw; the same answer sent again is accepted once. */
   answer(
@@ -77,12 +105,14 @@ export class AnswerImagesService {
       throw questionClosed();
     }
     this.remember(key, digest);
-    void this.send(asked.runId, images, asked.handedOver).catch(
-      (err: unknown) =>
+    const send = this.send(asked.runId, images, asked.handedOver)
+      .catch((err: unknown) =>
         this.logger.error(
           `run ${asked.runId} could not send an answer's pictures: ${messageOf(err)}`,
         ),
-    );
+      )
+      .finally(() => this.sends.delete(send));
+    this.sends.add(send);
   }
 
   /** The open request a card answers: the card itself, or the thread's own behind the manager's relay. */
@@ -119,18 +149,20 @@ export class AnswerImagesService {
     handedOver: Promise<void>,
   ): Promise<void> {
     let stopped = false;
-    const stops = this.bus
-      .allStatuses()
-      .pipe(
-        filter(
-          (event) => event.runId === runId && event.status === 'cancelled',
+    const stops = merge(
+      this.quitting,
+      this.bus
+        .allStatuses()
+        .pipe(
+          filter(
+            (event) => event.runId === runId && event.status === 'cancelled',
+          ),
         ),
-      )
-      .subscribe(() => {
-        stopped = true;
-      });
+    ).subscribe(() => {
+      stopped = true;
+    });
     try {
-      await handedOver;
+      await firstValueFrom(race(handedOver, this.quitting));
       await this.sendUnless(() => stopped, runId, images);
     } finally {
       stops.unsubscribe();
@@ -147,7 +179,7 @@ export class AnswerImagesService {
       if (run === null) {
         return;
       }
-      // The pictures would start the stopped thread again.
+      // The pictures would start the stopped thread again, or a turn the quit cuts off.
       if (stopped()) {
         await this.keepUnsent(runId, images);
         return;
@@ -172,7 +204,7 @@ export class AnswerImagesService {
     }
   }
 
-  /** The thread's turn ending; a busy one is also asked again on a timer, as its slot can come free without an event. */
+  /** The thread's turn ending, or Geniro quitting; a busy one is also asked again on a timer, as its slot can come free without an event. */
   private async nextChance(
     runId: string,
     busyRefusals: number | null,
@@ -194,7 +226,8 @@ export class AnswerImagesService {
         : BUSY_RECHECKS_MS[
             Math.min(busyRefusals, BUSY_RECHECKS_MS.length - 1)
           ]!;
-    await firstValueFrom(delay === null ? ended : race(ended, timer(delay)), {
+    const chance = merge(ended, this.quitting);
+    await firstValueFrom(delay === null ? chance : race(chance, timer(delay)), {
       defaultValue: null,
     });
   }

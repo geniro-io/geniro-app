@@ -1345,7 +1345,15 @@ type AgentEventBody =
        */
       startRefused?: StartRefusal;
     }
-  | { type: 'session'; sessionId: string }
+  | {
+      type: 'session';
+      sessionId: string;
+      /**
+       * The plugins this process loaded, as the CLI itself names them. Absent:
+       * the CLI named none of them in a form Geniro can read.
+       */
+      plugins?: readonly LoadedPlugin[];
+    }
   | {
       /**
        * The id this process's CLI was told to open its new session under, sent
@@ -2155,10 +2163,22 @@ export interface ScriptPermissionRules {
 export type ScriptPermissionRulesReading =
   { rules: ScriptPermissionRules } | { unavailableReason: string };
 
+/** A plugin a CLI process loaded: its key in the CLI's settings and the folder it runs from. */
+export interface LoadedPlugin {
+  key: string;
+  installPath: string;
+}
+
 /** Where a turn runs, for reading what its CLI's own settings say about it. */
 export interface ScriptPolicyPlace {
   cwd: string;
   configDir: string | null;
+  /**
+   * The plugins the turn's CLI process loaded (`AgentSession.loadedPlugins`),
+   * whose hooks it goes on running whatever its settings files say since.
+   * Null or absent when it has not said: every plugin a file switches on counts.
+   */
+  plugins?: readonly LoadedPlugin[] | null;
 }
 
 /** A script's call that the CLI's own hooks are run for, as before its own tool for the same action. */
@@ -4053,6 +4073,8 @@ export interface AgentSession {
    * The CLI's own pid — see `CliSession.pid`. Null once the process has ended.
    */
   readonly pid: number | null;
+  /** The plugins this process loaded, as its latest `session` event named them; null or absent when it named none. */
+  readonly loadedPlugins?: readonly LoadedPlugin[] | null;
   /**
    * Alive and idle, and yet not free: the CLI is standing still on a verdict
    * only the user can give, raised (or held) between turns.

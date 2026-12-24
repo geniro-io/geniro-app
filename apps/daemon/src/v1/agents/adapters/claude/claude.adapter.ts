@@ -58,6 +58,7 @@ import type {
   DeleteSessionTranscriptResult,
   FollowUpMessage,
   InstalledApprovalSupport,
+  LoadedPlugin,
   NativeMemoryReading,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
@@ -1831,7 +1832,7 @@ export class ClaudeAdapter extends AgentAdapter {
     const files = await this.readScriptPolicySettings(place);
     const plugins =
       hookingPolicyOf(files) === 'all'
-        ? await this.readScriptPolicyPlugins(enabledPluginKeysOf(files), place)
+        ? await this.readScriptPolicyPlugins(files, place)
         : [];
     return toolHooksOf(files, plugins, CLAUDE_HOOKED_TOOL_NAMES[action]);
   }
@@ -1868,9 +1869,28 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   private async readScriptPolicyPlugins(
-    keys: string[],
+    files: ClaudeSettingsFile[],
     place: ScriptPolicyPlace,
   ): Promise<ClaudePluginHooks[]> {
+    const loaded =
+      place.plugins ?? (await this.switchedOnPlugins(files, place));
+    return Promise.all(
+      loaded.map(async ({ key, installPath }) => ({
+        key,
+        installPath,
+        file: await this.readScriptPolicyJson(
+          join(installPath, CLAUDE_PLUGIN_HOOKS_FILE),
+        ),
+      })),
+    );
+  }
+
+  /** Every plugin one of the settings files switches on, whatever another file says. */
+  private async switchedOnPlugins(
+    files: ClaudeSettingsFile[],
+    place: ScriptPolicyPlace,
+  ): Promise<LoadedPlugin[]> {
+    const keys = enabledPluginKeysOf(files);
     if (keys.length === 0) {
       return [];
     }
@@ -1881,15 +1901,7 @@ export class ClaudeAdapter extends AgentAdapter {
       (await this.readScriptPolicyJson(
         join(claudeHome, CLAUDE_INSTALLED_PLUGINS_FILE),
       )) ?? {};
-    return Promise.all(
-      pluginInstallsOf(keys, installed).map(async ({ key, installPath }) => ({
-        key,
-        installPath,
-        file: await this.readScriptPolicyJson(
-          join(installPath, CLAUDE_PLUGIN_HOOKS_FILE),
-        ),
-      })),
-    );
+    return pluginInstallsOf(keys, installed);
   }
 
   private async readScriptPolicyJson(

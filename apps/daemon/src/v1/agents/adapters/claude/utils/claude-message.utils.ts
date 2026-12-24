@@ -53,6 +53,7 @@ import {
   claudeTaskEventFromToolResult,
   claudeTaskEventFromToolUse,
 } from './claude-tasks.utils';
+import { readLoadedPlugins } from './claude-tool-hooks.utils';
 import {
   type ClaudeSessionCostLedger,
   readClaudeAssistantContext,
@@ -859,7 +860,12 @@ function mapClaudeLine(
         const events: AgentEvent[] = [];
         const sessionId = asString(root.session_id);
         if (sessionId) {
-          events.push({ type: 'session', sessionId });
+          const plugins = readLoadedPlugins(root);
+          events.push({
+            type: 'session',
+            sessionId,
+            ...(plugins === null ? {} : { plugins }),
+          });
           // The CLI has restored its running total by now, so the transcript
           // holds the line it restored from — see `expectResume`.
           costLedger.noteInit(sessionId);

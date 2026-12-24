@@ -5174,8 +5174,9 @@ export class TeamExecutorService
             (this.mcpGrants?.allows(runId, toolName) ?? false)
               ? true
               : null,
-          policy: () => {
+          policy: (caller) => {
             const folder = cwdOf();
+            const conversationId = callerConversationOf(caller);
             return {
               mode: approvalOf(node),
               readOnly: false,
@@ -5183,7 +5184,16 @@ export class TeamExecutorService
               place:
                 folder === null
                   ? null
-                  : { cwd: folder, configDir: node.configDir ?? null },
+                  : {
+                      cwd: folder,
+                      configDir: node.configDir ?? null,
+                      plugins:
+                        this.sessions.peek(
+                          conversationId === null
+                            ? nodeSessionKey(runId, node.id)
+                            : callSessionKey(runId, conversationId),
+                        )?.loadedPlugins ?? null,
+                    },
             };
           },
           persist: async (caller, kind, role, payload) => {

@@ -19120,8 +19120,44 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(policy.place).toEqual({
       cwd: ctx.codeModeSinks.sinkFor(run.id, 'a')!.folder('a'),
       configDir: null,
+      plugins: null,
     });
     expect(policy.place?.cwd).toEqual(expect.any(String));
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("holds each conversation's scripts to the plugins its own CLI process loaded, a member's calls apart from its own turns", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const own = [{ key: 'own@market', installPath: '/p/own' }];
+    const called = [{ key: 'called@market', installPath: '/p/called' }];
+    const loaded: Record<string, typeof own> = {
+      [nodeSessionKey(run.id, 'a')]: own,
+      [callSessionKey(run.id, 'call-7')]: called,
+    };
+    const peek = vi
+      .spyOn(ctx.sessions, 'peek')
+      .mockImplementation(
+        (key) =>
+          ({ loadedPlugins: loaded[key] ?? null }) as unknown as ReturnType<
+            AgentSessionRegistry['peek']
+          >,
+      );
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
+      (caller) => sink.policy(caller).place?.plugins,
+    );
+    peek.mockRestore();
+
+    expect(lent).toEqual([own, called, null]);
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
   });

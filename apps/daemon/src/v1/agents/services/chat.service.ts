@@ -8541,7 +8541,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   readOnly: runsReadOnly(run),
                   adapter,
                   place:
-                    cwd === null ? null : { cwd, configDir: configDir ?? null },
+                    cwd === null
+                      ? null
+                      : {
+                          cwd,
+                          configDir: configDir ?? null,
+                          plugins:
+                            this.sessions.peek(runId)?.loadedPlugins ?? null,
+                        },
                 }),
               ),
             )

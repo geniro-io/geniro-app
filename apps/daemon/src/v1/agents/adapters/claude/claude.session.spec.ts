@@ -67,6 +67,28 @@ describe('a run-scoped claude session', () => {
     expect(child.kills).toBe(0);
   });
 
+  it('names the plugins its process loaded, as the latest init listed them', async () => {
+    const { spawn, child } = fakeSpawn();
+    const session = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+    }).startSession(CHAT, { runScoped: true });
+    const init = (plugins?: unknown[]): void =>
+      child.stdout.emitData(
+        `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins })}\n`,
+      );
+    session.startTurn(CHAT, () => {});
+    expect(session.loadedPlugins).toBeNull();
+
+    init([{ name: 'guard', source: 'guard@market', path: '/p/guard' }]);
+    expect(session.loadedPlugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard' },
+    ]);
+
+    init();
+    expect(session.loadedPlugins).toBeNull();
+  });
+
   it('refuses a turn whose argv would differ, so the caller spawns afresh', async () => {
     // A model, folder or plugin directory change is baked into argv at spawn.
     // Serving it on the running process would silently run the turn under the

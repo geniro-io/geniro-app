@@ -75,7 +75,9 @@ function scriptedCli(kind: AgentKind, answer: string) {
       '#!/bin/sh',
       `if [ "$1" = "--version" ]; then cat '${file('version')}'; exit 0; fi`,
       `echo start >> '${file('starts')}'`,
-      `if [ -f '${file('reply')}' ]; then cat '${file('reply')}'; fi`,
+      `reply=$(cat '${file('reply')}' 2>/dev/null)`,
+      `while [ -f '${file('hold')}' ]; do sleep 0.05; done`,
+      `if [ -n "$reply" ]; then printf '%s\\n' "$reply"; fi`,
       '',
     ].join('\n'),
   );
@@ -90,6 +92,8 @@ function scriptedCli(kind: AgentKind, answer: string) {
     answers: () => writeFileSync(file('reply'), answer),
     goesSilent: () => rmSync(file('reply'), { force: true }),
     update: () => writeFileSync(file('version'), '1.1.0\n'),
+    hold: () => writeFileSync(file('hold'), ''),
+    release: () => rmSync(file('hold'), { force: true }),
   };
 }
 
@@ -162,7 +166,10 @@ function daemon(kind: AgentKind, answer: string) {
     }
     return listed;
   };
-  return { cli, poll, pollTimes, startedAt, reset };
+  const at = (seconds: number): void => {
+    second = seconds;
+  };
+  return { cli, poll, pollTimes, startedAt, reset, at };
 }
 
 beforeEach(() => {
@@ -212,6 +219,38 @@ describe.each(CLIS)(
       const [first, second] = startedAt.slice(before);
       expect(second! - first!).toBe(POLL_SECONDS);
     });
+
+    it.each([
+      [
+        'a sign-in',
+        (world: ReturnType<typeof daemon>) =>
+          void world.reset.forgetAgent(kind),
+        0,
+      ],
+      [
+        'Clear Agent Cache',
+        (world: ReturnType<typeof daemon>) => void world.reset.clearAll(),
+        // The running ask's empty answer is still served until the next poll.
+        2 * POLL_SECONDS,
+      ],
+    ])(
+      'is not held back by an ask that %s overtook',
+      async (_name, change, after) => {
+        const world = daemon(kind, answer);
+        await world.pollTimes(3);
+        world.cli.hold();
+        const overtaken = world.poll();
+        await vi.waitFor(() => expect(world.cli.starts()).toBe(3));
+
+        change(world);
+        world.cli.answers();
+        world.cli.release();
+        await overtaken;
+        world.at(90 + after);
+
+        expect(await world.poll()).toContain('gpt-next');
+      },
+    );
 
     it.each([
       [

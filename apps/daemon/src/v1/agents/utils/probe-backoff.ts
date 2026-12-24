@@ -8,6 +8,7 @@ export class ProbeBackoff {
     string,
     { version: string | null; count: number; retryAt: number }
   >();
+  private generation = 0;
 
   async list<T>(
     profile: string | null,
@@ -20,7 +21,11 @@ export class ProbeBackoff {
     if (miss && Date.now() < miss.retryAt) {
       return [];
     }
+    const generation = this.generation;
     const listed = await probe();
+    if (generation !== this.generation) {
+      return listed;
+    }
     if (listed.length > 0) {
       this.misses.delete(key);
     } else {
@@ -32,6 +37,7 @@ export class ProbeBackoff {
   }
 
   clear(): void {
+    this.generation += 1;
     this.misses.clear();
   }
 }

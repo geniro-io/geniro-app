@@ -141,6 +141,7 @@ export function ProjectInstructionsForm({
   actionsRef,
   onStatus,
   onBlocksToFix,
+  onHeld,
   onSaved,
   onError,
   team = null,
@@ -166,6 +167,8 @@ export function ProjectInstructionsForm({
   onStatus: (status: InstructionsStatus, refusal?: string) => void;
   /** How many blocks hold something the daemon would refuse. */
   onBlocksToFix: (count: number) => void;
+  /** Whether blocks to fix hold back all there is to save, so a write would send nothing. */
+  onHeld: (held: boolean) => void;
   /** A write landed: the project as the daemon answered it. */
   onSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
@@ -338,6 +341,13 @@ export function ProjectInstructionsForm({
     (texts) => projectBlockIssues(texts.blocks).size,
   );
   useEffect(() => onBlocksToFix(toFix), [toFix, onBlocksToFix]);
+  const held = useLiveValueFact(
+    store,
+    (texts) =>
+      projectBlockIssues(texts.blocks).size > 0 &&
+      texts.description === savedRef.current.description,
+  );
+  useEffect(() => onHeld(held), [held, onHeld]);
 
   const blockIds = useLiveValueFact(store, (texts) =>
     texts.blocks.map((block) => block.id).join('\n'),

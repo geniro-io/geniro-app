@@ -11,6 +11,8 @@ export interface TrackedSaveFacts {
   /** Why the latest write failed, in words for the save state; `null` when unknown. */
   reason: string | null;
   retry: (() => void) | null;
+  /** What the refused writes carry, which Retry would send again. */
+  refusedKeys: readonly string[];
 }
 
 /** One write on its way: tells the tracker how it ended. */
@@ -50,6 +52,7 @@ const NO_FACTS: TrackedSaveFacts = {
   message: null,
   reason: null,
   retry: null,
+  refusedKeys: [],
 };
 
 /**
@@ -78,6 +81,7 @@ export function useTrackedSave({
             : 'saved',
       message,
       reason: message === null ? null : (reasonOf?.(message) ?? null),
+      refusedKeys: refused.flatMap((write) => write.keys),
       retry:
         message === null
           ? null

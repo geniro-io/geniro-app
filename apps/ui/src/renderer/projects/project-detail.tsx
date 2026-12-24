@@ -107,7 +107,8 @@ const SECTION_TITLE: Record<ProjectSection, string> = {
 
 const NO_TOOLS_READ: readonly string[] = [];
 
-const INSTRUCTIONS_KEYS = ['instructions'];
+const INSTRUCTIONS_KEY = 'instructions';
+const INSTRUCTIONS_KEYS = [INSTRUCTIONS_KEY];
 
 const IDLE_OVERLAY_STATUS = createLiveValue<AutosaveState>('idle');
 
@@ -115,6 +116,7 @@ const IDLE_OVERLAY_STATUS = createLiveValue<AutosaveState>('idle');
 function ProjectSaveState({
   store,
   drifted: driftedStore,
+  instructionsHeld: heldStore,
   overlayStatus,
   chatWorking,
   elsewhere,
@@ -125,6 +127,7 @@ function ProjectSaveState({
 }: {
   store: LiveValue<TrackedSaveFacts>;
   drifted: LiveValue<boolean>;
+  instructionsHeld: LiveValue<boolean>;
   /** The default team's overlay save, when the project runs as a team. */
   overlayStatus: LiveValue<AutosaveState> | null;
   chatWorking: boolean;
@@ -134,8 +137,9 @@ function ProjectSaveState({
   onOpenChat: (() => void) | undefined;
   onlyTrouble?: boolean;
 }): React.JSX.Element | null {
-  const { kind } = useLiveValue(store);
+  const { kind, refusedKeys } = useLiveValue(store);
   const drifted = useLiveValue(driftedStore);
+  const instructionsHeld = useLiveValue(heldStore);
   const overlay = useLiveValue(overlayStatus ?? IDLE_OVERLAY_STATUS);
   const state: SaveStateKind = chatWorking
     ? 'chat-working'
@@ -149,12 +153,16 @@ function ProjectSaveState({
   if (onlyTrouble && (state === 'saved' || state === 'saving')) {
     return null;
   }
+  const nothingToSend =
+    instructionsHeld &&
+    overlay !== 'failed' &&
+    refusedKeys.every((key) => key === INSTRUCTIONS_KEY);
   return (
     <SaveState
       state={state}
       chatWorkingLabel="The project chat is changing it"
       elsewhereLabel="Changed elsewhere"
-      onRetry={onRetry}
+      onRetry={nothingToSend ? undefined : onRetry}
       onReload={onReload}
       onOpenChat={onOpenChat}
     />
@@ -237,6 +245,7 @@ export function ProjectDetail({
   const sample = useContext(PracticeSampleContext).projectId === project.id;
   const save = useTrackedSave({ onResolved: onErrorCleared });
   const drifted = useOwnLiveValue(false);
+  const instructionsHeld = useOwnLiveValue(false);
   const instructionsActions = useRef<ProjectInstructionsActions | null>(null);
   const retryInstructions = useLatestCallback((): void => {
     instructionsActions.current?.retry();
@@ -426,6 +435,7 @@ export function ProjectDetail({
   const saveStateProps: React.ComponentProps<typeof ProjectSaveState> = {
     store: save.facts,
     drifted,
+    instructionsHeld,
     overlayStatus: overlaySave?.status ?? null,
     chatWorking,
     elsewhere: overlayReload !== null,
@@ -699,6 +709,7 @@ export function ProjectDetail({
           actionsRef={instructionsActions}
           onStatus={formStatus}
           onBlocksToFix={setBlocksToFix}
+          onHeld={instructionsHeld.set}
           onSaved={(saved) => {
             instructionSizes.measure();
             onTextsSaved?.(saved);

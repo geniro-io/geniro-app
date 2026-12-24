@@ -11,7 +11,10 @@ import { useAgentContextWindows } from './use-agent-context-windows';
 import { useAgentEfforts } from './use-agent-efforts';
 import { useAgentModelParameters } from './use-agent-model-parameters';
 import { useAgentModels } from './use-agent-models';
-import { useModelDisplayName } from './use-model-display-name';
+import {
+  useModelDisplayName,
+  useModelNameLookup,
+} from './use-model-display-name';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -126,6 +129,37 @@ describe('a picker’s vocabulary', () => {
     });
   });
 
+  it('refreshes all four listings with ONE request', async () => {
+    vi.useFakeTimers();
+    const listAgentVocabulary = vi
+      .fn(async () => ANSWER)
+      .mockImplementationOnce(async () => ({
+        ...ANSWER,
+        models: [],
+        efforts: { efforts: [], unavailableReason: null },
+        contextWindows: {
+          windows: [],
+          unavailableReason: null,
+          unavailableKind: null,
+        },
+        modelParameters: { parameters: [], unavailableReason: 'old' },
+      }));
+    const picker = mountPicker({
+      listAgentVocabulary,
+    } as unknown as DaemonApis['agents']);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(listAgentVocabulary).toHaveBeenCalledTimes(2);
+    expect(picker()).toEqual({
+      models: ['opus'],
+      efforts: ['high'],
+      windows: ['1m'],
+      parametersReason: 'none',
+    });
+  });
+
   it('asks again for the one part the daemon could not read, and keeps the rest', async () => {
     vi.useFakeTimers();
     // `null` is "could not ask", which must be retried — not cached as "this
@@ -177,6 +211,39 @@ describe('the model-name lookup and a picker on one page', () => {
     });
     return () => latest;
   }
+
+  it('renames a model already on screen once the list names it anew', async () => {
+    vi.useFakeTimers();
+    const listAgentVocabulary = vi
+      .fn(async () => ({
+        ...ANSWER,
+        models: [{ id: 'opus', label: 'Opus next', source: 'cli' as const }],
+      }))
+      .mockImplementationOnce(async () => ({
+        ...ANSWER,
+        models: [{ id: 'opus', label: 'Opus', source: 'cli' as const }],
+      }));
+    const api = { listAgentVocabulary } as unknown as DaemonApis['agents'];
+    let one: string | null = null;
+    let many = '';
+    function Names(): null {
+      one = useModelDisplayName(api, 'claude', 'opus');
+      many = useModelNameLookup(api, ['claude'])('claude', 'opus');
+      return null;
+    }
+    act(() => {
+      openRoot().root.render(<Names />);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect([one, many]).toEqual(['Opus', 'Opus']);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect([one, many]).toEqual(['Opus next', 'Opus next']);
+  });
 
   it('is ONE request when the picker mounts after the lookup has answered', async () => {
     const listAgentVocabulary = vi.fn(async () => ANSWER);

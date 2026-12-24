@@ -363,7 +363,7 @@ export class ModelsService {
     return (
       remembered?.models ??
       this.store.readAnyVersion(kind, null, profile, isModelList) ??
-      []
+      this.adapters.for(kind).fallbackModels(profile)
     );
   }
 }

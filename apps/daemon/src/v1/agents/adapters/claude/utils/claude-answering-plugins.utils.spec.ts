@@ -33,6 +33,7 @@ beforeEach(() => {
   mkdirSync(join(repo, 'sub'));
   mkdirSync(join(root, 'tree/sub'), { recursive: true });
   writeFileSync(join(root, 'tree/.git'), `gitdir: ${pointer}\n`);
+  writeFileSync(join(pointer, 'gitdir'), `${join(root, 'tree/.git')}\n`);
 });
 
 function writeJson(file: string, value: unknown): void {

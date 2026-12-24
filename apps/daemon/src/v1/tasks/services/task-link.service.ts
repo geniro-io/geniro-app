@@ -22,13 +22,11 @@ import type {
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
-import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { agentFlagRunKindOf } from '../../agents/utils/agent-flags';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
-import { runToWire } from '../../agents/utils/persist-item';
 import { checkedOutBranchOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -80,7 +78,6 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     private readonly executor: TeamExecutorService,
     private readonly adapters: AgentAdapterRegistry,
     private readonly processes: ProcessRegistry,
-    private readonly bus: AgentEventBus,
     private readonly broker: TaskLinkBroker,
   ) {}
 
@@ -184,7 +181,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       });
       await this.writeTaskInstructions(run, null);
       this.tasks.announceInPlace(held);
-      await this.announceRun(run.id);
+      await this.announceRun(run);
       return {
         key: taskIdentifier(project?.taskKey ?? null, held.number),
         title: held.title,
@@ -271,7 +268,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       }),
     );
     const landed = await this.moveAttached(task, from, to);
-    await this.announceRun(run.id);
+    await this.announceRun(run);
 
     const brief = composeTaskPrompt(task, parseTaskFiles(task.attachments));
     const delivery =
@@ -508,11 +505,10 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       : null;
   }
 
-  private async announceRun(runId: string): Promise<void> {
-    const fresh = await this.runDao.getById(runId, this.em.fork());
-    if (fresh !== null) {
-      this.bus.publishRunsChanged([runToWire(fresh)]);
-    }
+  private announceRun(run: Run): Promise<void> {
+    return run.teamId === null
+      ? this.chats.announceRun(run.id)
+      : this.executor.announceRun(run.id);
   }
 
   private label(task: Task, project: Project | null): string {

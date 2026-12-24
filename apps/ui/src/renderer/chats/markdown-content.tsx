@@ -5,6 +5,7 @@ import ReactMarkdown, {
 } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+import { INLINE_CODE_CLASS } from '../components/code-spans';
 import { CodeBlock } from '../components/ui/code-block';
 import { languageForFence } from '../components/ui/code-language';
 import { cn } from '../components/ui/utils';
@@ -187,9 +188,7 @@ const COMPONENTS: Components = {
   // paragraph ran straight out of the pane. Ugly mid-token wrapping is the
   // right trade here: the alternative was text the reader could not see.
   code: ({ children }) => (
-    <code className="rounded-[4px] bg-accent px-[5px] py-[1px] font-mono text-[12.5px] break-all">
-      {children}
-    </code>
+    <code className={cn(INLINE_CODE_CLASS, 'break-all')}>{children}</code>
   ),
   pre: ({ children, node }) => {
     const fence = readFence(node);

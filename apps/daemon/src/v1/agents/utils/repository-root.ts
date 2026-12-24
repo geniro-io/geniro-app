@@ -26,7 +26,7 @@ import { basename, dirname, join, normalize, resolve } from 'node:path';
  * Never throws. A folder that cannot be resolved answers as itself.
  */
 export async function repositoryRootOf(cwd: string): Promise<string> {
-  const start = await realFolderOf(cwd);
+  const start = await startOf(cwd);
   const root = await gitRootOf(start);
   return normalize(root === null ? start : await canonicalRootOf(root));
 }
@@ -45,7 +45,7 @@ export async function repositoryRootOf(cwd: string): Promise<string> {
 export async function mainRepositoryOfWorktree(
   cwd: string,
 ): Promise<string | null> {
-  const start = await realFolderOf(cwd);
+  const start = await startOf(cwd);
   const root = await gitRootOf(start);
   if (root === null) {
     return null;
@@ -65,7 +65,7 @@ export async function mainRepositoryOfWorktree(
 export async function checkedOutBranchOf(
   folder: string,
 ): Promise<string | null> {
-  const root = await gitRootOf(await realFolderOf(folder));
+  const root = await gitRootOf(await startOf(folder));
   const head = root === null ? null : await headOf(root);
   return head === null || head.defaults.includes(head.branch)
     ? null
@@ -128,7 +128,7 @@ export interface CheckoutState {
 
 /** The checkout `folder` is in, read from its files alone. Never throws. */
 export async function checkoutStateOf(folder: string): Promise<CheckoutState> {
-  const start = await realFolderOf(folder);
+  const start = await startOf(folder);
   const root = await gitRootOf(start);
   if (root === null) {
     return {
@@ -260,7 +260,7 @@ async function defaultBranchesOf(
 }
 
 /** The folder's real path, NFC-normalized; its own path when it cannot be resolved. */
-export async function realFolderOf(folder: string): Promise<string> {
+async function startOf(folder: string): Promise<string> {
   return nfc(resolve(await realpath(folder).catch(() => folder)));
 }
 

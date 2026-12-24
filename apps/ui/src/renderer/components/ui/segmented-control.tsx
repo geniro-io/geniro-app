@@ -19,7 +19,8 @@ import { cn } from './utils';
  *
  * The sheet's segment: 24px, padding 0 10, radius 6, 12.5px. The selected one
  * takes the chips tone, ink and weight 500; the rest are secondary text whose
- * hover changes tone only. The phone's are 30px and share the width. On a
+ * hover changes tone only. The phone's are 30px and share the width; a label
+ * longer than its share wraps and the track grows. On a
  * touch screen each reaches 40px: the row that scrolls pads 6px above and
  * below for it, over the lines around, so the drawn track keeps its height.
  */
@@ -30,7 +31,8 @@ const segmentVariants = cva(
       size: {
         default: 'h-[24px] px-[10px] text-[12.5px]',
         sm: 'h-[24px] px-[10px] text-[12.5px]',
-        touch: 'h-[26px] flex-1 px-[10px] text-[14px]',
+        touch:
+          'min-h-[26px] flex-1 px-[10px] py-[4px] text-center text-[14px] leading-[18px] whitespace-normal',
       },
       selected: {
         true: 'bg-accent font-medium text-foreground',

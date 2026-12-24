@@ -102,7 +102,11 @@ import { GENERAL_SETTINGS } from './catalog/general';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { ChangelogPage } from './changelog';
-import { ConfigProfileList, newConfigProfile } from './config-profiles';
+import {
+  ConfigProfileList,
+  hasCliProgram,
+  newConfigProfile,
+} from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
 import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
@@ -1653,6 +1657,7 @@ export function Settings({
                             ) : (
                               <ConfigProfileList
                                 agent={kind}
+                                installed={hasCliProgram(clis, kind)}
                                 profiles={configProfiles.filter(
                                   (profile) => profile.agent === kind,
                                 )}

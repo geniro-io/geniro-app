@@ -2,6 +2,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { TriangleAlert } from 'lucide-react';
 import { Fragment } from 'react';
 
+import { CodeText } from '../components/code-text';
 import { CopyButton } from '../components/copy-button';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
@@ -150,7 +151,7 @@ function FailureBlock({
             {recovery.label}
           </Button>
         }>
-        {headline}
+        <CodeText text={headline} />
       </SignInProblem>
     );
   }
@@ -177,7 +178,7 @@ function FailureBlock({
             'min-w-0 break-words text-[13px] font-medium',
             !signIn && 'text-destructive',
           )}>
-          {headline}
+          <CodeText text={headline} />
         </span>
       </div>
       {action ? <div className="pl-[22px]">{action}</div> : null}

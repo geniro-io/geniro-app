@@ -240,6 +240,19 @@ describe('WhoChip', () => {
     expect(chip(el).textContent).toContain('Opus 5·Extra high');
   });
 
+  it('writes a level the list names in lower case with a capital letter', () => {
+    const el = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        model: 'claude-opus-5',
+        efforts: [{ id: 'high', label: 'high' }],
+        effort: 'high',
+      },
+    });
+    expect(chip(el).textContent).toContain('Opus 5·High');
+  });
+
   it('shows no effort the chosen model refuses, as its menu row reads default', () => {
     const el = render({
       defaultOpen: false,
@@ -250,7 +263,7 @@ describe('WhoChip', () => {
         effort: 'max',
       },
     });
-    expect(chip(el).textContent).not.toContain('max');
+    expect(chip(el).textContent).not.toContain('Max');
     expect(chip(el).textContent).toContain('Opus 5');
   });
 

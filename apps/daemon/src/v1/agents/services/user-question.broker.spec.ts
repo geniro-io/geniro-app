@@ -223,30 +223,83 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     expect(asker).toHaveBeenCalledTimes(2);
   });
 
-  it('forgets every member of a run at once, and nothing of another run', async () => {
+  it('puts no question up for any member once Stop was pressed, until a new turn', async () => {
     const { broker, asker } = turn();
     const helper = vi.fn(async (): Promise<HostQuestionOutcome> => ({
-      status: 'answered',
-      answer: 'Wait',
+      status: 'posted',
     }));
     const elsewhere = vi.fn(async (): Promise<HostQuestionOutcome> => ({
-      status: 'answered',
-      answer: 'Merge',
+      status: 'posted',
     }));
     broker.register('run-1', 'helper', helper);
     broker.register('run-2', 'lead', elsewhere);
     await broker.ask('run-1', 'lead', merge(), null);
-    await broker.ask('run-1', 'helper', merge(), null);
+
+    broker.stopAsking('run-1');
+    const stopped = { status: 'unavailable', reason: 'the user pressed Stop' };
+    expect(await broker.ask('run-1', 'lead', merge(), null)).toEqual(stopped);
+    expect(
+      await broker.ask('run-1', 'lead', merge({ question: 'New one?' }), null),
+    ).toEqual(stopped);
+    expect(await broker.ask('run-1', 'helper', merge(), null)).toEqual(stopped);
     await broker.ask('run-2', 'lead', merge(), null);
 
-    broker.forgetAnswers('run-1');
-    await broker.ask('run-1', 'lead', merge(), null);
-    await broker.ask('run-1', 'helper', merge(), null);
-    await broker.ask('run-2', 'lead', merge(), null);
-
-    expect(asker).toHaveBeenCalledTimes(2);
-    expect(helper).toHaveBeenCalledTimes(2);
+    expect(asker).toHaveBeenCalledTimes(1);
+    expect(helper).not.toHaveBeenCalled();
     expect(elsewhere).toHaveBeenCalledTimes(1);
+    expect(broker.stopped(asker)).toBe(true);
+    broker.register('run-1', 'lead', async () => ({ status: 'posted' }));
+    expect((await broker.ask('run-1', 'lead', merge(), null)).status).toBe(
+      'posted',
+    );
+  });
+
+  it('puts no question of a stopped turn up in the turn after it, however long the call waited', async () => {
+    const { broker, asker } = turn();
+    const calledIn = broker.turnOf('run-1', 'lead');
+    broker.stopAsking('run-1');
+    const next = vi.fn(async (): Promise<HostQuestionOutcome> => ({
+      status: 'posted',
+    }));
+    broker.register('run-1', 'lead', next);
+
+    const late = await broker.ask(
+      'run-1',
+      'lead',
+      merge(),
+      null,
+      undefined,
+      [],
+      undefined,
+      calledIn,
+    );
+
+    expect(late.status).toBe('unavailable');
+    expect(asker).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('puts no question up for a call that arrived while no turn ran', async () => {
+    const broker = new UserQuestionBroker();
+    const calledIn = broker.turnOf('run-1', 'lead');
+    const next = vi.fn(async (): Promise<HostQuestionOutcome> => ({
+      status: 'posted',
+    }));
+    broker.register('run-1', 'lead', next);
+
+    const late = await broker.ask(
+      'run-1',
+      'lead',
+      merge(),
+      null,
+      undefined,
+      [],
+      undefined,
+      calledIn,
+    );
+
+    expect(late.status).toBe('unavailable');
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('tells the turn about each repeat, so it can be shown, and survives that failing', async () => {

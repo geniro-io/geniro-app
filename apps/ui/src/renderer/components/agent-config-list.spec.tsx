@@ -3,10 +3,11 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import type {
-  CliDetection,
-  CliKind,
-  CliUpdateState,
+import {
+  CLI_KINDS,
+  type CliDetection,
+  type CliKind,
+  type CliUpdateState,
 } from '../../shared/contracts';
 import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
@@ -154,7 +155,7 @@ describe('AgentConfigList — CLI sign-in control', () => {
     expect(onSignIn).toHaveBeenCalledWith('claude');
   });
 
-  it('shows why a CLI switched to another program reads as not installed, keeping Install', () => {
+  it('offers Reinstall, not Install, to a CLI switched to another program, and says why', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -176,11 +177,41 @@ describe('AgentConfigList — CLI sign-in control', () => {
     expect(el.textContent).not.toContain(
       'cursor-agent is not installed on this Mac.',
     );
-    expect(
-      [...el.querySelectorAll('button')].some(
-        (b) => b.textContent === 'Install',
-      ),
-    ).toBe(true);
+    const row = el.querySelectorAll<HTMLElement>(
+      '[data-slot="agent-row-group"]',
+    )[CLI_KINDS.indexOf('cursor-agent')]!;
+    const labels = [...row.querySelectorAll('button')].map(
+      (b) => b.textContent,
+    );
+    expect(labels).toContain('Reinstall');
+    expect(labels).not.toContain('Install');
+  });
+
+  it('draws the command in a switched CLI’s notice as code, with no backticks on screen', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude'),
+          det('cursor-agent', {
+            found: false,
+            path: null,
+            version: null,
+            notice: {
+              label: 'Switched away',
+              text: 'Switch back with `cursor-agent update --channel cursor`.',
+            },
+          }),
+        ]}
+        onInstall={vi.fn()}
+      />,
+    );
+
+    const band = el.querySelector('[data-slot="cli-install"]')!;
+    expect(band.querySelector('code')?.textContent).toBe(
+      'cursor-agent update --channel cursor',
+    );
+    expect(band.textContent).not.toContain('`');
   });
 
   it('offers no sign-in for a binary that was not found', () => {

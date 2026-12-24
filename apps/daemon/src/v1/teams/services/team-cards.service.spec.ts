@@ -763,6 +763,76 @@ describe('TeamCardsService — a member’s own question', () => {
     });
   });
 
+  it('writes no member card when Stop lands while its pages are read', async () => {
+    const { service, rowsOf, approvals } = harness();
+    let stopped = false;
+    vi.spyOn(
+      QuestionAttachmentsService.prototype,
+      'cardFields',
+    ).mockImplementationOnce(async () => {
+      stopped = true;
+      return {};
+    });
+
+    const asked = await service.askMember(
+      RUN,
+      'worker',
+      QUESTIONS,
+      null,
+      undefined,
+      [],
+      undefined,
+      () => stopped,
+    );
+
+    expect(asked.status).toBe('unavailable');
+    expect(rowsOf('approval_request')).toHaveLength(0);
+    expect(approvals.listByRun(RUN)).toHaveLength(0);
+  });
+
+  it('closes the member card when Stop lands while it is being written, and puts up the next turn’s', async () => {
+    const { service, rowsOf, approvals, runs } = harness();
+    let stopped = false;
+    const stale = service.askMember(
+      RUN,
+      'worker',
+      QUESTIONS,
+      null,
+      undefined,
+      [],
+      undefined,
+      () => {
+        const before = stopped;
+        stopped = true;
+        return before;
+      },
+    );
+    await vi.waitFor(() => expect(stopped).toBe(true));
+    const fresh = service.askMember(
+      RUN,
+      'worker',
+      QUESTIONS,
+      null,
+      undefined,
+      [],
+      undefined,
+      () => false,
+    );
+
+    expect((await stale).status).toBe('unavailable');
+    expect(await fresh).toEqual({ status: 'posted' });
+    const [first, second] = rowsOf('approval_request');
+    expect(rowsOf('unanswerable').map((row) => row.payload.id)).toEqual([
+      first!.payload.id,
+    ]);
+    expect(approvals.listByRun(RUN).map((card) => card.requestId)).toEqual([
+      second!.payload.id,
+    ]);
+    expect(runs.get(RUN)!.pendingMemberQuestions).toContain(
+      String(second!.payload.id),
+    );
+  });
+
   it('stamps a member’s deferred question with the origin of the script call that asked it', async () => {
     const stamped = harness();
     const plain = harness();

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { asRecord } from '../../../utils/json-util';
@@ -9,21 +9,25 @@ import {
   CLAUDE_INSTALLED_PLUGINS_FILE,
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_KNOWN_MARKETPLACES_FILE,
+  CLAUDE_LOCAL_SETTINGS_FILE,
   CLAUDE_MANAGED_SETTINGS_FILE,
   CLAUDE_PROFILE_SETTINGS_FILE,
   CLAUDE_PROJECT_SETTINGS_FILES,
 } from '../claude.const';
 
-/** The `CLAUDE_ANSWERING_PLUGINS` that are on for a claude process in `cwd`, read in the CLI's own order, the last file winning. */
-export function answeringPluginsOn(cwd: string, profileDir: string): string[] {
-  const [, local] = CLAUDE_PROJECT_SETTINGS_FILES;
-  const files = [
+/** The settings files that switch plugins on and off for a claude process in `cwd`, in the CLI's own order, the last one winning. */
+export function pluginSettingsFiles(cwd: string, profileDir: string): string[] {
+  return [
     join(profileDir, CLAUDE_PROFILE_SETTINGS_FILE),
     ...CLAUDE_PROJECT_SETTINGS_FILES.map((file) => join(cwd, file)),
-    join(mainCheckoutOf(cwd), local),
+    join(mainCheckoutOf(cwd), CLAUDE_LOCAL_SETTINGS_FILE),
     CLAUDE_MANAGED_SETTINGS_FILE,
   ];
-  const switches = files.map(
+}
+
+/** The `CLAUDE_ANSWERING_PLUGINS` that are on for a claude process in `cwd`, read in the CLI's own order, the last file winning. */
+export function answeringPluginsOn(cwd: string, profileDir: string): string[] {
+  const switches = pluginSettingsFiles(cwd, profileDir).map(
     (file) => asRecord(readJson(file)[CLAUDE_ENABLED_PLUGINS_KEY]) ?? {},
   );
   return Object.keys(CLAUDE_ANSWERING_PLUGINS).filter(
@@ -90,19 +94,55 @@ function readJson(path: string): Record<string, unknown> {
   }
 }
 
+/**
+ * The main checkout's `settings.local.json`, which claude reads beside
+ * `cwd`'s own from a worktree and from a subfolder. Null when it is `cwd`'s
+ * own, and for a repository that is the home folder, where claude reads none
+ * (measured on 2.1.354).
+ */
+export function mainLocalSettingsPath(
+  cwd: string,
+  home: string,
+): string | null {
+  const root = mainCheckoutOf(cwd);
+  return root === realFolder(cwd) || root === realFolder(home)
+    ? null
+    : join(root, CLAUDE_LOCAL_SETTINGS_FILE);
+}
+
 /** The root of the repository `cwd` is in: of its main checkout for a worktree, whose local settings the CLI reads there. */
 function mainCheckoutOf(cwd: string): string {
-  const dotGit = join(cwd, '.git');
-  if (!existsSync(dotGit)) {
-    return dirname(cwd) === cwd ? cwd : mainCheckoutOf(dirname(cwd));
+  const start = realFolder(cwd);
+  let root = start;
+  while (!existsSync(join(root, '.git'))) {
+    if (dirname(root) === root) {
+      return start;
+    }
+    root = dirname(root);
   }
+  const dotGit = join(root, '.git');
   try {
-    const pointer = statSync(dotGit).isFile()
-      ? readFileSync(dotGit, 'utf8')
-      : '';
-    const main = /^gitdir: (.+)\/\.git\/worktrees\//.exec(pointer)?.[1];
-    return main === undefined ? cwd : resolve(cwd, main);
+    if (!statSync(dotGit).isFile()) {
+      return root;
+    }
+    const pointer = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1];
+    const entry = resolve(root, pointer ?? '');
+    const main = /^(.+)\/\.git\/worktrees\/[^/]+$/.exec(entry)?.[1];
+    // A folder moved or copied by hand is no worktree of that checkout to claude.
+    const back = readFileSync(join(entry, 'gitdir'), 'utf8').trim();
+    return main !== undefined &&
+      realpathSync(resolve(entry, back)) === realpathSync(dotGit)
+      ? realFolder(main)
+      : root;
   } catch {
-    return cwd;
+    return root;
+  }
+}
+
+function realFolder(folder: string): string {
+  try {
+    return realpathSync(folder);
+  } catch {
+    return resolve(folder);
   }
 }

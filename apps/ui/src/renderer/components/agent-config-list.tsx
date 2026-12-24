@@ -26,6 +26,7 @@ import { AccountCaption } from './account-caption';
 import { AgentGlyph } from './agent-glyph';
 import { AttentionBar } from './attention-bar';
 import { CliLoginProgress } from './cli-login-progress';
+import { CodeText } from './code-text';
 import { Field } from './field';
 import { KeychainUnreadableNote } from './keychain-unreadable-note';
 import { LiveInput } from './live-text-fields';
@@ -359,11 +360,15 @@ function CliInstallBand({
       className="flex items-center justify-between gap-[12px]">
       <div className="flex min-w-0 flex-col gap-[2px]">
         <span className="text-[12.5px] text-foreground">
-          {installing
-            ? `Installing ${kind} — this can take a few minutes.`
-            : failure
-              ? 'Install failed'
-              : (notice ?? `${kind} is not installed on this Mac.`)}
+          {installing ? (
+            `Installing ${kind} — this can take a few minutes.`
+          ) : failure ? (
+            'Install failed'
+          ) : (
+            <CodeText
+              text={notice ?? `${kind} is not installed on this Mac.`}
+            />
+          )}
         </span>
         {failure?.reason && !installing ? (
           <span
@@ -555,6 +560,7 @@ function AgentRowGroup({
   const configurationsWait = signIns > (signedOut ? 1 : 0);
   const attention = found && (status.tone === 'warn' || configurationsWait);
   const installFailed = installResults?.[kind]?.ok === false;
+  const reinstall = detection?.notice !== undefined;
 
   const installButton = (
     <Button
@@ -562,9 +568,13 @@ function AgentRowGroup({
       variant="outline"
       size="sm"
       busy={isInstalling}
-      title="Downloads and runs this agent's own installer on this Mac, the one its maker publishes. Nothing else is installed."
+      title={
+        reinstall
+          ? "Downloads and runs this agent's own installer again on this Mac, the one its maker publishes, so its command opens this agent again."
+          : "Downloads and runs this agent's own installer on this Mac, the one its maker publishes. Nothing else is installed."
+      }
       onClick={() => onInstall?.(kind)}>
-      {installFailed ? 'Retry' : 'Install'}
+      {installFailed ? 'Retry' : reinstall ? 'Reinstall' : 'Install'}
     </Button>
   );
   const updateButton = (variant: 'outline' | 'ghost'): React.JSX.Element => (

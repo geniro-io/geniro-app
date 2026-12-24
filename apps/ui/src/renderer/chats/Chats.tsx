@@ -73,11 +73,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import {
-  panelDragging,
-  PanelResizeHandle,
-  usePanelWidth,
-} from '../components/panel-resize';
+import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { ShowAllButton } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
@@ -362,6 +358,7 @@ import {
   unsentMessageContent,
   userDeliveryId,
 } from './not-sent-messages';
+import { skipOffscreenRows } from './offscreen-rows';
 import { OlderMessagesControl } from './older-messages-control';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
@@ -616,7 +613,6 @@ import {
 } from './transcript-item';
 import {
   JUMP_MARK_CLASS,
-  skipOffscreenRows,
   TRANSCRIPT_SCROLL_CLASS,
   TranscriptRow,
 } from './transcript-row';
@@ -726,7 +722,6 @@ import {
   useTranscriptJump,
 } from './use-transcript-jump';
 import { useUnseenRuns, useWindowWatched } from './use-unseen-runs';
-import { useWaitingItems } from './use-waiting-items';
 import { useWaitingMessages } from './use-waiting-messages';
 import { useWhenDrawn } from './use-when-drawn';
 import { useWorktreeOrigin } from './use-worktree-origin';
@@ -3959,28 +3954,18 @@ export function Chats({
   }, [items, liveText]);
 
   useEffect(() => {
-    let undo: (() => void) | null = null;
-    const off = panelDragging.subscribe(() => {
-      const scroller = transcriptEndRef.current?.parentElement;
-      if (panelDragging.get() && scroller && undo === null) {
-        undo = skipOffscreenRows(scroller);
-      } else if (!panelDragging.get() && undo !== null) {
-        const hold =
-          scroller && !followingRef.current
-            ? holdReadingPlace(scroller, undefined, () =>
+    const scroller = transcriptEndRef.current?.parentElement;
+    return scroller
+      ? skipOffscreenRows(scroller, () =>
+          // The first scroll away from the tail comes before the follow lets go.
+          followingRef.current && isScrolledToBottom(scroller)
+            ? null
+            : holdReadingPlace(scroller, undefined, () =>
                 touchGuardRef.current.active(Date.now()),
-              )
-            : null;
-        undo();
-        undo = null;
-        hold?.release();
-      }
-    });
-    return () => {
-      off();
-      undo?.();
-    };
-  }, []);
+              ),
+        )
+      : undefined;
+  }, [activeRunId]);
 
   // A live row grows with every delta while the screen redraws only when the
   // stream's shape changes, so the tail is followed off the live plane itself.
@@ -6671,13 +6656,7 @@ export function Chats({
         : null,
     [managerChat, managerNotices, threadFinishKeys],
   );
-  const waitingItems = useWaitingItems(
-    apis,
-    client,
-    managerChat,
-    projects,
-    teams,
-  );
+  const waitingItems = hosted?.waitingItems ?? null;
   const verdicts = useMemo(
     () => collectVerdicts(transcriptRows),
     [transcriptRows],

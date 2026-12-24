@@ -1,5 +1,4 @@
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -11,9 +10,12 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { ScriptPermissionRules } from '../../adapter.types';
+import { fakeSpawn } from '../../../__tests__/fake-child';
+import type {
+  HookSettingsFile,
+  ScriptPermissionRules,
+} from '../../adapter.types';
 import { ClaudeAdapter } from '../claude.adapter';
-import type { ClaudeSettingsFile } from './claude-permission-rules.utils';
 import { toolHooksOf } from './claude-tool-hooks.utils';
 
 const PROJECT = '.claude/settings.json';
@@ -62,7 +64,7 @@ const adapter = (): ClaudeAdapter =>
 const placeOf = (cwd: string) => ({
   cwd: join(root, cwd),
   configDir: null,
-  plugins: [],
+  loadedHooks: { settings: [], plugins: [] },
 });
 
 async function rulesIn(cwd: string): Promise<ScriptPermissionRules> {
@@ -153,38 +155,36 @@ describe("the main checkout's settings.local.json", () => {
     expect(await hooksIn('tree')).toEqual([]);
   });
 
-  it.each<[string, () => string]>([
-    [
-      'a folder that only claims to be a worktree',
-      () => {
-        put('fake/.git', `gitdir: ${join(root, 'repo/.git/worktrees/tree')}\n`);
-        put(`repo/${LOCAL}`, { disableAllHooks: true });
-        return 'fake';
-      },
-    ],
-    [
-      'a worktree of a bare repository',
-      () => {
-        linkWorktree('bare.git', 'bare-tree');
-        put(`bare.git/${LOCAL}`, { disableAllHooks: true });
-        return 'bare-tree';
-      },
-    ],
-    [
-      'a folder of a home that is a repository itself',
-      () => {
-        mkdirSync(join(root, 'home/.git'));
-        mkdirSync(join(root, 'home/work'));
-        put(`home/${LOCAL}`, { disableAllHooks: true });
-        return 'home/work';
-      },
-    ],
-  ])('switches no hook off for %s', async (_name, prepare) => {
-    const cwd = prepare();
-    put(`${cwd}/${PROJECT}`, { hooks: hooksRunning('guard.sh') });
+  it("guards a moved worktree's subfolder by the worktree's own root, not by the checkout it lost", async () => {
+    put('moved/.git', `gitdir: ${join(root, 'repo/.git/worktrees/tree')}\n`);
+    mkdirSync(join(root, 'moved/sub'));
+    put(`moved/${LOCAL}`, { hooks: hooksRunning('own-root.sh') });
+    put(`repo/${LOCAL}`, { hooks: hooksRunning('lost.sh') });
 
-    expect(existsSync(join(root, cwd))).toBe(true);
-    expect(await hooksIn(cwd)).toEqual(['guard.sh']);
+    expect(await hooksIn('moved/sub')).toEqual(['own-root.sh']);
+  });
+
+  it('follows a worktree linked by relative paths, from a link to its subfolder', async () => {
+    writeFileSync(
+      join(root, 'tree/.git'),
+      'gitdir: ../repo/.git/worktrees/tree\n',
+    );
+    writeFileSync(
+      join(root, 'repo/.git/worktrees/tree/gitdir'),
+      '../../../../tree/.git\n',
+    );
+    symlinkSync(join(root, 'tree/sub'), join(root, 'link'));
+    put(`repo/${LOCAL}`, { hooks: hooksRunning('guard.sh') });
+
+    expect(await hooksIn('link')).toEqual(['guard.sh']);
+  });
+
+  it('is not read from a home folder that is a repository itself', async () => {
+    mkdirSync(join(root, 'home/.git'));
+    mkdirSync(join(root, 'home/work'));
+    put(`home/${LOCAL}`, { hooks: hooksRunning('home.sh') });
+
+    expect(await hooksIn('home/work')).toEqual([]);
   });
 
   it('runs a hook both local files name once, with the time limit of the main checkout', async () => {
@@ -198,6 +198,61 @@ describe("the main checkout's settings.local.json", () => {
   });
 });
 
+describe("the main checkout's settings.local.json, changed while a session runs", () => {
+  const main = `repo/${LOCAL}`;
+
+  /** What a claude started in the worktree now holds a script's call to, read again on every call. */
+  function startedInWorktree(): () => Promise<string[]> {
+    const { spawn, child } = fakeSpawn();
+    const claude = new ClaudeAdapter({ spawn, homeDir: join(root, 'home') });
+    const session = claude.startSession(
+      { prompt: 'go', cwd: join(root, 'tree'), approvalMode: 'auto' },
+      { runScoped: true },
+    );
+    child.stdout.emitData(
+      `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins: [] })}\n`,
+    );
+    return async () => {
+      const place = { ...placeOf('tree'), loadedHooks: session.loadedHooks };
+      const hooks = await claude.readScriptHooks(place, 'command');
+      return hooks.map((hook) => hook.command);
+    };
+  }
+
+  it.each<[string, unknown]>([
+    ['emptied', {}],
+    [
+      'switched off',
+      { hooks: hooksRunning('guard.sh'), disableAllHooks: true },
+    ],
+  ])('keeps its hook once it is %s', async (_name, value) => {
+    put(main, { hooks: hooksRunning('guard.sh') });
+    const hooksNow = startedInWorktree();
+    put(main, value);
+
+    expect(await hooksNow()).toEqual(['guard.sh']);
+  });
+
+  it('keeps the hooks it alone switched on for the session', async () => {
+    put(`home/${PROJECT}`, {
+      hooks: hooksRunning('user.sh'),
+      disableAllHooks: true,
+    });
+    put(main, { disableAllHooks: false });
+    const hooksNow = startedInWorktree();
+    put(main, {});
+
+    expect(await hooksNow()).toEqual(['user.sh']);
+  });
+
+  it('adds a hook written since', async () => {
+    const hooksNow = startedInWorktree();
+    put(main, { hooks: hooksRunning('late.sh') });
+
+    expect(await hooksNow()).toEqual(['late.sh']);
+  });
+});
+
 describe('disableAllHooks over the settings files of a worktree', () => {
   // user, project, own local, main local.
   it.each<[string, boolean]>([
@@ -207,8 +262,10 @@ describe('disableAllHooks over the settings files of a worktree', () => {
     ['-T--', false],
     ['--T-', false],
     ['TTF-', true],
-    ['---T', false],
-    ['--FT', false],
+    ['---T', true],
+    ['--FT', true],
+    ['T--T', false],
+    ['--TT', false],
     ['TT-F', true],
     ['TTTF', true],
   ])('%s runs the hooks: %s', async (switches, run) => {
@@ -226,8 +283,9 @@ describe('disableAllHooks over the settings files of a worktree', () => {
       });
     });
 
+    const own = ['0.sh', '1.sh', '2.sh'];
     expect(await hooksIn('tree')).toEqual(
-      run ? ['0.sh', '1.sh', '2.sh', '3.sh'] : [],
+      run ? [...own, ...(switches.endsWith('T') ? [] : ['3.sh'])] : [],
     );
   });
 
@@ -236,13 +294,12 @@ describe('disableAllHooks over the settings files of a worktree', () => {
       command: string,
       disableAllHooks: boolean,
       managed: boolean,
-    ): ClaudeSettingsFile => ({
+    ): HookSettingsFile => ({
       path: `/${command}`,
-      folder: '/',
       managed,
       settings: { hooks: hooksRunning(command), disableAllHooks },
     });
-    const commands = (...files: ClaudeSettingsFile[]): string[] =>
+    const commands = (...files: HookSettingsFile[]): string[] =>
       toolHooksOf(files, [], 'Bash').map((hook) => hook.command);
 
     expect(

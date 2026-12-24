@@ -15,6 +15,33 @@ let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
+describe('SegmentedControl · phone', () => {
+  it('lets a label wider than its share wrap instead of spilling onto its neighbour', () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <SegmentedControl
+          ariaLabel="Agent writes"
+          size="touch"
+          options={[
+            { id: 'direct', label: 'Saved at once' },
+            { id: 'review', label: 'Wait for my review' },
+            { id: 'off', label: 'Agents only read' },
+          ]}
+          value="direct"
+          onSelect={vi.fn()}
+        />,
+      );
+    });
+
+    for (const segment of container.querySelectorAll('button')) {
+      expect(segment.classList.contains('whitespace-normal')).toBe(true);
+      expect(segment.classList.contains('whitespace-nowrap')).toBe(false);
+      expect(segment.classList.contains('min-h-[26px]')).toBe(true);
+    }
+  });
+});
+
 describe('SegmentedControl · focus ring', () => {
   it('draws the focus ring inside each segment, where the scrolling track cannot clip it', () => {
     ({ root, container } = openRoot());

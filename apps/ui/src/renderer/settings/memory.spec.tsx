@@ -886,7 +886,7 @@ describe('Memory', () => {
     await pick('Model');
     await pick('GPT-5.4');
     await pick('Effort');
-    await pick('high');
+    await pick('High');
     await press(button(document.body, 'Sort 1 note'));
 
     expect(api.triageMemoryImport.mock.calls[0]![0]).toMatchObject({

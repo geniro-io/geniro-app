@@ -509,7 +509,8 @@ export function CommandCenter({
   const waitingItems = useWaitingItems(
     apis,
     client,
-    active,
+    // The manager's chat draws them too, and stays mounted behind another page.
+    active || board.manager !== null,
     projects ?? NO_PROJECTS,
     libraryTeams,
   );
@@ -1523,6 +1524,7 @@ export function CommandCenter({
                           onOpenThread={showThreadFromWindow}
                           onOpenMemoryConflicts={onOpenMemoryConflicts}
                           managerNotices={managerNotices}
+                          waitingItems={waitingItems}
                           onTurnSettled={board.reload}
                           onDiscarded={board.reload}
                         />

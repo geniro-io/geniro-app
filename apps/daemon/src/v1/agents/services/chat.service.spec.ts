@@ -2667,15 +2667,13 @@ describe('ChatService', () => {
       });
 
       it('quotes no old answer after Stop, while the turn is still ending', async () => {
-        const { service, claude, run, userQuestions, cards } =
-          await answeredTurn();
+        const { service, claude, run, userQuestions } = await answeredTurn();
         claude.handles[0]!.cancel.mockImplementation(() => undefined);
         await service.cancel(run.id);
         await drain();
 
         const late = userQuestions.ask(run.id, SINGLE_AGENT_NODE, MERGE, null);
         await drain();
-        expect(cards()).toBe(2);
         await settle(claude);
 
         const outcome = await late;
@@ -2703,20 +2701,161 @@ describe('ChatService', () => {
         await settle(claude);
       });
 
-      it('keeps no answer on a team thread that archiving stops', async () => {
+      it('raises no card for any question once Stop was pressed, even as the turn ends', async () => {
+        const { service, claude, run, userQuestions, cards } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        await service.cancel(run.id);
+        await drain();
+
+        const late = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+
+        expect(cards()).toBe(1);
+        expect((await late).status).toBe('unavailable');
+        await settle(claude);
+        const afterwards = await userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          MERGE,
+          null,
+        );
+        await drain();
+        expect(afterwards.status).toBe('unavailable');
+        expect(cards()).toBe(1);
+      });
+
+      it('keeps no card standing that was up when Stop was pressed, though the turn reports it completed', async () => {
+        const {
+          service,
+          claude,
+          run,
+          userQuestions,
+          runDao,
+          itemDao,
+          statuses,
+        } = await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const held = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+        await service.cancel(run.id);
+        await settle(claude);
+
+        expect((await held).status).toBe('unavailable');
+        expect(runDao.runs.get(run.id)?.pendingQuestion ?? null).toBeNull();
+        expect(
+          itemDao.items.filter((i) => i.kind === 'unanswerable'),
+        ).toHaveLength(1);
+        expect(
+          statuses.filter((s) => s.runId === run.id && 'awaiting' in s).at(-1),
+        ).toMatchObject({ awaiting: null });
+      });
+
+      it('says the chat waits on nothing once Stop closed the card that was up', async () => {
+        const { service, claude, run, userQuestions, statuses } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const held = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+        const awaitings = () =>
+          statuses
+            .filter((s) => s.runId === run.id && 'awaiting' in s)
+            .map((s) => s.awaiting);
+        expect(awaitings().at(-1)).toBe('question');
+
+        await service.cancel(run.id);
+        claude.emit({ type: 'turn_cancelled' });
+        claude.finish();
+        await drain();
+
+        expect((await held).status).toBe('unavailable');
+        expect(awaitings().at(-1)).toBeNull();
+      });
+
+      it('raises no card when Stop lands while the question’s pages are read', async () => {
+        const { service, claude, run, userQuestions, cards, approvals } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        vi.spyOn(
+          QuestionAttachmentsService.prototype,
+          'cardFields',
+        ).mockImplementationOnce(async () => {
+          entered.resolve();
+          await release.promise;
+          return {};
+        });
+
+        const asked = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await entered.promise;
+        await service.cancel(run.id);
+        await settle(claude);
+        release.resolve();
+        await drain();
+
+        expect(cards()).toBe(1);
+        expect(approvals.awaitingFor(run.id)).toBeNull();
+        expect((await asked).status).toBe('unavailable');
+      });
+
+      it('closes the card at once when Stop lands while it is being written', async () => {
+        const { service, claude, run, userQuestions, approvals, itemDao } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const create = itemDao.create.bind(itemDao);
+        vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+          await service.cancel(run.id);
+          return create(...args);
+        });
+
+        const asked = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+
+        expect(approvals.awaitingFor(run.id)).toBeNull();
+        expect(
+          itemDao.items.filter((i) => i.kind === 'unanswerable'),
+        ).toHaveLength(1);
+        expect((await asked).status).toBe('unavailable');
+        await settle(claude);
+      });
+
+      it('raises no card on a team thread that archiving stops', async () => {
         const { service, userQuestions, runDao } = setup();
         const team = await runDao.create({ teamId: 'wf-1', status: 'running' });
-        const asker = vi.fn(async () => ({
-          status: 'answered' as const,
-          answer: 'Yes',
-        }));
+        const asker = vi.fn(async () => ({ status: 'posted' as const }));
         userQuestions.register(team.id, 'lead', asker);
-        await userQuestions.ask(team.id, 'lead', MERGE, null);
 
         await service.archive(team.id);
-        await userQuestions.ask(team.id, 'lead', MERGE, null);
+        const late = await userQuestions.ask(team.id, 'lead', MERGE, null);
 
-        expect(asker).toHaveBeenCalledTimes(2);
+        expect(late.status).toBe('unavailable');
+        expect(asker).not.toHaveBeenCalled();
       });
     });
 
@@ -4843,6 +4982,116 @@ describe('ChatService', () => {
         expect(pending).toHaveLength(1);
         expect(pending[0]?.question).toBe(true);
         expect(pending[0]?.deferred).toBe(true);
+      });
+
+      it('writes no card when Stop lands while the question’s pages are read', async () => {
+        const { service, cursor, userQuestions, approvals, itemDao, runDao } =
+          setup();
+        const run = await asking(service);
+        cursor.handles[0]!.cancel.mockImplementation(() => undefined);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        vi.spyOn(
+          QuestionAttachmentsService.prototype,
+          'cardFields',
+        ).mockImplementationOnce(async () => {
+          entered.resolve();
+          await release.promise;
+          return {};
+        });
+
+        const asked = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await entered.promise;
+        await service.cancel(run.id);
+        release.resolve();
+        await drain();
+
+        expect((await asked).status).toBe('unavailable');
+        expect(
+          itemDao.items.filter((i) => i.kind === 'approval_request'),
+        ).toHaveLength(0);
+        expect(approvals.awaitingFor(run.id)).toBeNull();
+        expect(runDao.runs.get(run.id)?.pendingQuestion ?? null).toBeNull();
+        await settle(cursor);
+      });
+
+      it('closes the card and its pointer when Stop lands while it is being written', async () => {
+        const { service, cursor, userQuestions, approvals, itemDao, runDao } =
+          setup();
+        const run = await asking(service);
+        cursor.handles[0]!.cancel.mockImplementation(() => undefined);
+        const create = itemDao.create.bind(itemDao);
+        vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+          await service.cancel(run.id);
+          return create(...args);
+        });
+
+        const asked = await userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await drain();
+
+        expect(asked.status).toBe('unavailable');
+        expect(approvals.awaitingFor(run.id)).toBeNull();
+        expect(runDao.runs.get(run.id)?.pendingQuestion ?? null).toBeNull();
+        const [card] = itemDao.items.filter(
+          (i) => i.kind === 'approval_request',
+        );
+        const closed = itemDao.items.filter((i) => i.kind === 'unanswerable');
+        expect(
+          closed.map((i) => (JSON.parse(i.payload) as { id: unknown }).id),
+        ).toEqual([JSON.parse(card!.payload).id]);
+        await settle(cursor);
+      });
+
+      it('puts the next turn’s question up though the stopped one is still being raised', async () => {
+        const { service, cursor, userQuestions, approvals, itemDao } = setup();
+        const run = await asking(service);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        vi.spyOn(
+          QuestionAttachmentsService.prototype,
+          'cardFields',
+        ).mockImplementationOnce(async () => {
+          entered.resolve();
+          await release.promise;
+          return {};
+        });
+        const stale = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await entered.promise;
+        await service.cancel(run.id);
+        await settle(cursor);
+        await service.sendMessage(run.id, 'try again');
+
+        const fresh = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await drain();
+        release.resolve();
+
+        expect((await stale).status).toBe('unavailable');
+        expect((await fresh).status).toBe('posted');
+        expect(approvals.listByRun(run.id)).toHaveLength(1);
+        expect(
+          itemDao.items.filter((i) => i.kind === 'approval_request'),
+        ).toHaveLength(1);
+        await settle(cursor);
       });
 
       it('leaves the card standing when the turn that raised it ends', async () => {
@@ -14747,6 +14996,109 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(approvals.listByRun(run.id)).toEqual([]);
   });
 
+  describe('the CLI’s own question once Stop was pressed', () => {
+    const ASKED = {
+      type: 'approval_request' as const,
+      id: 'q-late',
+      toolName: 'AskUserQuestion',
+      input: QUESTION_INPUT,
+      requiresUserInteraction: true,
+    };
+
+    async function chatting() {
+      const built = setup();
+      const run = await built.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      await built.service.sendMessage(run.id, 'hi');
+      return { ...built, run };
+    }
+
+    it('is refused without a card while the turn is still ending', async () => {
+      const { service, claude, itemDao, run } = await chatting();
+      claude.handles[0]!.cancel.mockImplementation(() => undefined);
+      await service.cancel(run.id);
+
+      claude.emit(ASKED);
+      await drain();
+
+      expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+        false,
+      );
+      expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
+        'q-late',
+        false,
+        undefined,
+      );
+      claude.finish();
+      await drain();
+    });
+
+    it('is closed at once when Stop lands while its card is being written', async () => {
+      const { service, claude, itemDao, approvals, run } = await chatting();
+      claude.handles[0]!.cancel.mockImplementation(() => undefined);
+      const create = itemDao.create.bind(itemDao);
+      vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+        await service.cancel(run.id);
+        return create(...args);
+      });
+
+      claude.emit(ASKED);
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      expect(
+        itemDao.items.filter((i) => i.kind === 'unanswerable'),
+      ).toHaveLength(1);
+      expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
+        'q-late',
+        false,
+        undefined,
+      );
+      claude.finish();
+      await drain();
+    });
+
+    it('is refused without a card when the closed process still sends it after its turn', async () => {
+      const { service, claude, itemDao, run } = await chatting();
+      claude.finish();
+      await drain();
+      const session = claude.sessions[0]!;
+      await service.cancel(run.id);
+      const respond = vi.fn(() => true);
+
+      expect(session.onHeldApproval!(ASKED, respond)).toBe(true);
+      await drain();
+
+      expect(respond).toHaveBeenCalledWith(false);
+      expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+        false,
+      );
+    });
+
+    it('is closed at once when Stop lands while its between-turn card is being written', async () => {
+      const { service, claude, itemDao, approvals, run } = await chatting();
+      claude.finish();
+      await drain();
+      const create = itemDao.create.bind(itemDao);
+      vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+        await service.cancel(run.id);
+        return create(...args);
+      });
+      const respond = vi.fn(() => true);
+
+      claude.sessions[0]!.onHeldApproval!(ASKED, respond);
+      await drain();
+
+      expect(respond).toHaveBeenCalledWith(false);
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      expect(
+        itemDao.items.filter((i) => i.kind === 'unanswerable'),
+      ).toHaveLength(1);
+    });
+  });
+
   it("carries the CLI's remembering options onto the card, and a picked one to the CLI and the verdict row", async () => {
     const { service, claude, approvals, itemDao } = setup();
     const run = await service.createChat({
@@ -16171,6 +16523,32 @@ describe('ChatService — approval modes (parity M1)', () => {
       ).toEqual([`p-${HOST_READ_TEAMS_TOOL}`]);
     },
   );
+
+  it("holds a code-mode script to the hooks the chat's own CLI process started with, and to none it does not know", async () => {
+    const codeModeSinks = new CodeModeBroker();
+    const { service, sessions } = setup({ codeModeSinks });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+    await drain();
+    const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
+    const own = {
+      settings: [],
+      plugins: [{ key: 'guard@market', installPath: '/p/guard', hooks: null }],
+    };
+    const peek = vi.spyOn(sessions, 'peek').mockImplementation(
+      (key) =>
+        ({
+          loadedHooks: key === run.id ? own : null,
+        }) as unknown as ReturnType<AgentSessionRegistry['peek']>,
+    );
+    const lent = sink.policy(SINGLE_AGENT_NODE).place;
+    peek.mockReturnValue(null);
+    const lentWithNoProcess = sink.policy(SINGLE_AGENT_NODE).place;
+    peek.mockRestore();
+
+    expect(lent?.loadedHooks).toEqual(own);
+    expect(lentWithNoProcess?.loadedHooks).toBeNull();
+  });
 
   it("lends a code-mode script the scratchpad of the chat's own CLI session only", async () => {
     const codeModeSinks = new CodeModeBroker();

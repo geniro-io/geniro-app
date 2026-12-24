@@ -24168,7 +24168,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
   ] as const)(
     "leaves no copy of the image in the manager's composer when its answer is %s after the user opened another thread",
     async (_, settle) => {
-      const answer = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<unknown>();
       api.answerWithImages.mockReturnValue(answer.promise);
       api.listChats.mockResolvedValue([
         run1,
@@ -24193,7 +24193,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       });
       await clickRun(container, 'Second chat');
       await act(async () => {
-        answer[settle](QUESTION_CLOSED as never);
+        answer[settle](QUESTION_CLOSED);
         await answer.promise.catch(() => undefined);
       });
       await clickRun(container, 'My chat');
@@ -24217,7 +24217,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     });
     const toggle = (): string =>
       container.querySelector('[data-slot="pinned-request-toggle"]')!
-        .textContent!;
+        .textContent;
     expect(toggle()).toBe('Not sent · 1 answer');
     expect(container.textContent).toContain('your answer was not sent');
     expect(container.textContent).not.toContain('waiting on your answer');

@@ -12487,14 +12487,15 @@ describe('CallBroker — a callee started in a folder another call works in', ()
     expect(sharedOf(envelope)).toContain('Helper (call-1) is already');
   });
 
-  it('hands the executor the same note at the moment the callee starts', async () => {
+  it('tells a call that starts late about a newer one already running', async () => {
     const h = harness({ cwd: root, launch: 'defer' });
     await call(h);
+    h.broker.noteCalleeQueued('run-1', 'call-1', true);
     await call(h, { agent: 'writer' });
+    h.broker.noteCalleeQueued('run-1', 'call-1', false);
 
-    expect(h.broker.sharedFolderNoteOf('run-1', 'call-1', root)).toBeNull();
-    expect(h.broker.sharedFolderNoteOf('run-1', 'call-2', root)).toContain(
-      'Helper (call-1) is already running',
+    expect(h.broker.sharedFolderNoteOf('run-1', 'call-1', root)).toContain(
+      'writer (call-2) is already running',
     );
   });
 });

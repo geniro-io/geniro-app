@@ -101,7 +101,7 @@ import {
 } from '../utils/prompt-cache-standing';
 import { resetClock, resetInstantFrom } from '../utils/reset-instant';
 import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
-import { type CallInFolder, sharedFolderNote } from '../utils/shared-folder';
+import { sharedFolderNote } from '../utils/shared-folder';
 import { wakeResultsText } from '../utils/wake-results';
 import { PoolCooldowns, type PoolSite } from './pool-cooldowns.store';
 
@@ -1631,8 +1631,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * What `callId` is told about the calls already in its checkout: those opened
-   * before it that have started, as they stand now.
+   * What `callId` is told about the other calls of the run that have started in
+   * its checkout, as they stand now.
    */
   sharedFolderNoteOf(
     runId: string,
@@ -1644,20 +1644,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (!state || !mine || !root) {
       return null;
     }
-    const earlier: CallInFolder[] = [];
-    for (const [id, call] of state.activeCalls) {
-      if (id === callId) {
-        break;
-      }
-      if (!call.queued) {
-        earlier.push({
-          callId: id,
-          name: call.calleeName,
-          folder: call.folder,
-        });
-      }
-    }
-    return sharedFolderNote(root, mine.folder, earlier);
+    const others = [...state.activeCalls]
+      .filter(([id, call]) => id !== callId && !call.queued)
+      .map(([id, call]) => ({
+        callId: id,
+        name: call.calleeName,
+        folder: call.folder,
+      }));
+    return sharedFolderNote(root, mine.folder, others);
   }
 
   /** `call_agent`'s reply to an opened call: at once, or the sync outcome. */

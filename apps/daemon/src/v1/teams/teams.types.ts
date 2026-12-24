@@ -2244,7 +2244,7 @@ export type CallEnvelope =
 
 /** `call_agent`'s answer: the envelope, with what the caller is told about a shared folder. */
 export type CallAgentAnswer = CallEnvelope & {
-  /** The same line the callee was opened with; absent when it shares no folder. */
+  /** Who shared the callee's folder when the call was made; absent when nobody did. */
   shared_folder?: string;
 };
 

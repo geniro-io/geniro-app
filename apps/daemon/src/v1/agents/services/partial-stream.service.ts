@@ -6,9 +6,11 @@ import type {
   LiveWordsEvent,
 } from '../adapters/adapter.types';
 import { type RunDeltaEvent, SINGLE_AGENT_NODE } from '../chat.types';
+import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
 import { AgentEventBus } from './agent-events.bus';
 import { contextWindowKey, ContextWindowStore } from './context-window.store';
 import { DelegateSpendStore } from './delegate-spend.store';
+import { UnmeasuredContextStore } from './unmeasured-context.store';
 import { UnrecordedSpendStore } from './unrecorded-spend.store';
 
 /**
@@ -156,9 +158,8 @@ export class PartialStreamService {
   private readonly windows = new Map<string, number>();
   /** Owners whose model or window choice changed since their turn started, which still reports the old window. */
   private readonly droppedWindows = new Set<string>();
-  /** Settings changes per member, and how many each owner's newest window follows. */
-  private readonly settingsChanges = new Map<string, number>();
-  private readonly measuredChanges = new Map<string, number>();
+  /** Per run, each member whose model changed → the owners that have reported a window since. */
+  private readonly unmeasured = new Map<string, Map<string, Set<string>>>();
   /**
    * model id -> the window that model reported, learned from any run.
    *
@@ -212,6 +213,7 @@ export class PartialStreamService {
     private readonly spendStore: UnrecordedSpendStore,
     /** The durable twin of every delegate's figures — `Run.delegateSpend`. */
     private readonly delegateSpend: DelegateSpendStore,
+    private readonly unmeasuredStore: UnmeasuredContextStore,
   ) {}
 
   /** Put one words or reasoning event on its owner's live state. */
@@ -785,7 +787,7 @@ export class PartialStreamService {
       const dropped = this.droppedWindows.has(owner);
       if (!dropped) {
         this.windows.set(owner, contextWindowTokens);
-        this.measuredChanges.set(owner, this.changesOf(runId, ownerKey));
+        this.noteMeasured(runId, ownerKey);
       }
       if (announced && model !== null) {
         this.windowsByModel.set(announced.key, contextWindowTokens);
@@ -867,8 +869,10 @@ export class PartialStreamService {
    */
   dropWindow(runId: string, ownerKey: string): void {
     try {
-      const member = this.ownerId(runId, ownerOfKey(ownerKey));
-      this.settingsChanges.set(member, this.changesOf(runId, ownerKey) + 1);
+      const marks =
+        this.unmeasured.get(runId) ?? new Map<string, Set<string>>();
+      this.unmeasured.set(runId, marks.set(ownerOfKey(ownerKey), new Set()));
+      this.saveUnmeasured(runId);
       const prefix = this.ownerId(runId, '');
       const keys = new Set(
         [
@@ -908,16 +912,45 @@ export class PartialStreamService {
 
   /** Whether this owner's model changed and no window of the new one has been reported. */
   awaitsMeasurement(runId: string, ownerKey: string): boolean {
-    return (
-      this.changesOf(runId, ownerKey) >
-      (this.measuredChanges.get(this.ownerId(runId, ownerKey)) ?? 0)
-    );
+    const measured = this.unmeasured.get(runId)?.get(ownerOfKey(ownerKey));
+    return measured !== undefined && !measured.has(ownerKey);
   }
 
-  private changesOf(runId: string, ownerKey: string): number {
-    return (
-      this.settingsChanges.get(this.ownerId(runId, ownerOfKey(ownerKey))) ?? 0
+  /** Put back the marks of model changes no new window has followed. Called once at boot, before listen. */
+  async rehydrateUnmeasuredContext(): Promise<void> {
+    try {
+      for (const row of await this.unmeasuredStore.loadAll()) {
+        const members = Object.entries(
+          asRecord(parseJsonColumn(row.unmeasuredContext)) ?? {},
+        );
+        this.unmeasured.set(
+          row.id,
+          new Map(
+            members.map(([member, owners]) => [
+              member,
+              new Set(asArray(owners).map(String)),
+            ]),
+          ),
+        );
+      }
+    } catch (err) {
+      this.warn('rehydrateUnmeasuredContext', err);
+    }
+  }
+
+  private noteMeasured(runId: string, ownerKey: string): void {
+    const measured = this.unmeasured.get(runId)?.get(ownerOfKey(ownerKey));
+    if (measured !== undefined && !measured.has(ownerKey)) {
+      measured.add(ownerKey);
+      this.saveUnmeasured(runId);
+    }
+  }
+
+  private saveUnmeasured(runId: string): void {
+    const marks = [...(this.unmeasured.get(runId) ?? [])].map(
+      ([member, owners]) => [member, [...owners]] as const,
     );
+    this.unmeasuredStore.set(runId, JSON.stringify(Object.fromEntries(marks)));
   }
 
   /** The model this owner's turn last announced, while it still runs on `agent` as `poolMember`. */
@@ -1291,17 +1324,12 @@ export class PartialStreamService {
           this.runModels.delete(key);
         }
       }
-      for (const owners of [
-        this.droppedWindows,
-        this.settingsChanges,
-        this.measuredChanges,
-      ]) {
-        for (const key of owners.keys()) {
-          if (key.startsWith(prefix)) {
-            owners.delete(key);
-          }
+      for (const key of this.droppedWindows) {
+        if (key.startsWith(prefix)) {
+          this.droppedWindows.delete(key);
         }
       }
+      this.unmeasured.delete(runId);
     } catch (err) {
       this.warn('forgetRun', err);
     }

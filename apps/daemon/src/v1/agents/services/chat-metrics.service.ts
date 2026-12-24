@@ -1053,7 +1053,15 @@ export class ChatMetricsService implements OnModuleInit {
 
   /** Whether the breakdown on hand may still describe the previous model. */
   private awaitsMeasurement(target: ReadingTarget): boolean {
-    const { runId, callIds } = target;
+    const { runId, callIds, agentKind } = target;
+    // A CLI with no breakdown has none to withhold, and may report no window ever.
+    if (
+      agentKind !== null &&
+      this.adapters.for(agentKind).getConfig().usage.breakdown.kind ===
+        'unavailable'
+    ) {
+      return false;
+    }
     const memberId = target.memberId ?? SINGLE_AGENT_NODE;
     const owners =
       callIds === null

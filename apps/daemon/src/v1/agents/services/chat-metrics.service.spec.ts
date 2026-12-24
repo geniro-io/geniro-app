@@ -26,6 +26,7 @@ import type { WallTurnDao } from '../dao/wall-turn.dao';
 import type { ModelPrice } from '../utils/model-prices';
 import { FakeContextWindowStore } from './__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from './__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from './__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from './__tests__/fake-unrecorded-spend-store';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import type { AgentEventBus } from './agent-events.bus';
@@ -80,12 +81,15 @@ const NO_CALL_SESSIONS = {
   sessionsByCall: () => Promise.resolve(new Map<string, string[]>()),
 } as unknown as CallContextDao;
 
-function buildPartials(): PartialStreamService {
+function buildPartials(
+  unmeasured = new FakeUnmeasuredContextStore(),
+): PartialStreamService {
   return new PartialStreamService(
     { publishDelta: () => undefined } as unknown as AgentEventBus,
     new FakeContextWindowStore().asStore(),
     new FakeUnrecordedSpendStore().asStore(),
     new FakeDelegateSpendStore().asStore(),
+    unmeasured.asStore(),
   );
 }
 
@@ -165,6 +169,8 @@ function build(opts: {
   resolveModel?: (model: string | null) => Promise<string | null>;
   /** The chat's configured model. */
   runModel?: string | null;
+  /** The live plane, where a spec needs one built over a kept column. */
+  partials?: PartialStreamService;
   /** A TEAM run: its turns by member, its member kinds, its polled bill. */
   team?: {
     rows: { memberId: string | null; payload: string }[];
@@ -176,7 +182,7 @@ function build(opts: {
     runPolledCents?: number;
   };
 }) {
-  const partials = buildPartials();
+  const partials = opts.partials ?? buildPartials();
   const remembered = vi.fn().mockResolvedValue(undefined);
   const turnSpanRows = vi.fn().mockResolvedValue([]);
   const turns = new Subject<RunItemEvent>();
@@ -2832,6 +2838,34 @@ describe('ChatMetricsService — after a model change', () => {
 
     expect(metrics.context).toBeNull();
     expect(built.remembered).not.toHaveBeenCalled();
+  });
+
+  it('still withholds the old session file’s breakdown after a restart', async () => {
+    const column = new FakeUnmeasuredContextStore();
+    buildPartials(column).dropWindow('run-1', SINGLE_AGENT_NODE);
+    const partials = buildPartials(column);
+    await partials.rehydrateUnmeasuredContext();
+    const restarted = build({ agentKind: AgentKind.CursorAgent, partials });
+
+    const metrics = await restarted.service.read('run-1');
+
+    expect(metrics.context).toBeNull();
+    expect(metrics.model).toBeNull();
+    expect(restarted.remembered).not.toHaveBeenCalled();
+
+    partials.rememberWindow('run-1', SINGLE_AGENT_NODE, 200_000);
+    expect((await restarted.service.read('run-1')).context).not.toBeNull();
+  });
+
+  it('keeps naming the model of an agent that has no breakdown to withhold', async () => {
+    const built = build({
+      agentKind: AgentKind.Grok,
+      breakdownReading: { kind: 'unavailable', reason: 'none here' },
+      runModel: 'grok-new',
+    });
+    built.partials.dropWindow('run-1', SINGLE_AGENT_NODE);
+
+    expect((await built.service.read('run-1')).model).toBe('grok-new');
   });
 
   it('files no breakdown from the old process as its turn ends', async () => {

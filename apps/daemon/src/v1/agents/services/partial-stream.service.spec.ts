@@ -4,6 +4,7 @@ import type { DelegateFigures } from '../adapters/adapter.types';
 import type { RunDeltaEvent } from '../chat.types';
 import { FakeContextWindowStore } from './__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from './__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from './__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from './__tests__/fake-unrecorded-spend-store';
 import type { AgentEventBus } from './agent-events.bus';
 import {
@@ -36,6 +37,7 @@ beforeEach(() => {
     windowStore.asStore(),
     spendStore.asStore(),
     delegateStore.asStore(),
+    new FakeUnmeasuredContextStore().asStore(),
   );
 });
 
@@ -516,6 +518,7 @@ describe('PartialStreamService — every method stays total', () => {
       new FakeContextWindowStore().asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     expect(() => fragile.append(RUN, OWNER, null, 'x')).not.toThrow();
     expect(() => fragile.thinking(RUN, OWNER, null, 1)).not.toThrow();
@@ -915,6 +918,7 @@ describe('PartialStreamService — unrecorded spend is DURABLE', () => {
       new FakeContextWindowStore().asStore(),
       restoredStore.asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     const before = published.length;
 
@@ -942,6 +946,7 @@ describe('PartialStreamService — unrecorded spend is DURABLE', () => {
       new FakeContextWindowStore().asStore(),
       spendStore.asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     await restored.rehydrateUnrecordedSpend();
 
@@ -967,6 +972,7 @@ describe('PartialStreamService — the window survives a daemon restart', () => 
       }).asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
 
     restarted.useModel(RUN, OWNER, AGENT, 'claude-opus-5');
@@ -1012,6 +1018,7 @@ describe('PartialStreamService — knownWindow, asked before a turn exists', () 
       windowStore.asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     expect(restarted.knownWindow(AGENT, 'claude-haiku-5-5')).toBe(1_000_000);
     expect(restarted.knownWindow(AGENT, 'a-model-nobody-has-run')).toBeNull();
@@ -1031,6 +1038,7 @@ describe('PartialStreamService — knownWindow, asked before a turn exists', () 
       seeded.asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
 
     expect(fresh.knownWindow('codex', 'gpt-6.1-sol', '872k')).toBe(828_400);
@@ -1365,5 +1373,55 @@ describe('PartialStreamService — a model change awaits the new measurement', (
     service.forgetRun(RUN);
 
     expect(awaits(OWNER)).toBe(false);
+  });
+});
+
+describe('PartialStreamService — the measurement it awaits survives a restart', () => {
+  let column: FakeUnmeasuredContextStore;
+
+  const boot = async (): Promise<PartialStreamService> => {
+    const plane = new PartialStreamService(
+      { publishDelta: () => undefined } as unknown as AgentEventBus,
+      new FakeContextWindowStore().asStore(),
+      new FakeUnrecordedSpendStore().asStore(),
+      new FakeDelegateSpendStore().asStore(),
+      column.asStore(),
+    );
+    await plane.rehydrateUnmeasuredContext();
+    return plane;
+  };
+
+  beforeEach(() => {
+    column = new FakeUnmeasuredContextStore();
+  });
+
+  it('still awaits in a new process until the new model reports', async () => {
+    (await boot()).dropWindow(RUN, OWNER);
+
+    const restarted = await boot();
+    expect(restarted.awaitsMeasurement(RUN, OWNER)).toBe(true);
+
+    restarted.rememberWindow(RUN, OWNER, 200_000);
+    expect((await boot()).awaitsMeasurement(RUN, OWNER)).toBe(false);
+  });
+
+  it('keeps which conversation of a member has reported since the change', async () => {
+    const first = await boot();
+    first.dropWindow(RUN, OWNER);
+    first.resumeWindow(RUN, partialOwnerKey(OWNER, 'call-1'));
+    first.rememberWindow(RUN, partialOwnerKey(OWNER, 'call-1'), 200_000);
+
+    const restarted = await boot();
+
+    expect(
+      restarted.awaitsMeasurement(RUN, partialOwnerKey(OWNER, 'call-1')),
+    ).toBe(false);
+    expect(restarted.awaitsMeasurement(RUN, OWNER)).toBe(true);
+  });
+
+  it('boots over a column it cannot read', async () => {
+    column.runs.set(RUN, 'not json');
+
+    expect((await boot()).awaitsMeasurement(RUN, OWNER)).toBe(false);
   });
 });

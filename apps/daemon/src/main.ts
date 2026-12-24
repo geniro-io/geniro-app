@@ -424,6 +424,7 @@ bootstrapper.addExtension(
       // Put back what a run copied from another profile had outstanding, so its
       // header reads what it read there: nothing is written into a copied run.
       await app.get(PartialStreamService).rehydrateUnrecordedSpend();
+      await app.get(PartialStreamService).rehydrateUnmeasuredContext();
 
       // Stamp every team run the version ledger does not describe yet,
       // BEFORE listen: the renderer's archive-retention sweep reaches the

@@ -140,6 +140,7 @@ import {
 } from '../utils/wall-worked';
 import { FakeContextWindowStore } from './__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from './__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from './__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from './__tests__/fake-unrecorded-spend-store';
 import { UnknownAgentVersion } from './__tests__/unknown-agent-version';
 import { AccountSignIns } from './account-sign-ins.service';
@@ -1503,6 +1504,7 @@ function setup(
     new FakeContextWindowStore(opts.contextWindows).asStore(),
     new FakeUnrecordedSpendStore().asStore(),
     new FakeDelegateSpendStore().asStore(),
+    new FakeUnmeasuredContextStore().asStore(),
   );
   const callTokens = new CallTokenRegistry();
   const userQuestions = new UserQuestionBroker();

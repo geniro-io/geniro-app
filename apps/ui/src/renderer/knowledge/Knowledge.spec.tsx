@@ -1939,6 +1939,23 @@ describe('Knowledge — editing in the pane', () => {
     expect(formBody(el)).toBeNull();
   });
 
+  it('says on a phone that the text is kept beside the handle, never in its place', async () => {
+    stubWidth('phone');
+    knowledgeApi.updateKnowledge.mockRejectedValue(STALE);
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(formBody(el)!, 'My text');
+    await press(pane(el), 'Save');
+    const head = pane(el).querySelector('[data-slot="knowledge-edit-head"]')!;
+
+    expect(head.querySelector('[role="status"]')?.textContent).toBe(
+      'Changed elsewhere · your text is kept',
+    );
+    expect(head.textContent).toContain('release-checklist');
+    expect(button(head, 'Reload')).toBeDefined();
+  });
+
   it('refuses an empty title under its field, with no write', async () => {
     const el = await mount();
     await openRow(el);

@@ -431,37 +431,47 @@ export function KnowledgeEditHead({
       moveState={moveState}
     />
   );
+  const heldNote = (
+    <>
+      <TriangleAlert aria-hidden="true" className="size-[14px] shrink-0" />
+      {heldText}
+    </>
+  );
   if (phone) {
     return (
       <div
         data-slot="knowledge-edit-head"
-        className="flex h-[54px] flex-none items-center gap-[6px] border-b border-border pr-[14px] pl-[6px]">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Cancel"
-          className={PHONE_ICON}
-          onClick={onCancel}>
-          <span aria-hidden="true" className="text-[20px] leading-none">
-            ×
-          </span>
-        </Button>
-        <div className="min-w-0 flex-1">
-          <p className="m-0 truncate text-[15px] font-semibold text-foreground">
-            {gone ? title : isNew ? 'New document' : 'Edit document'}
-          </p>
-          <p
-            role={gone ? 'status' : undefined}
-            className={cn(
-              'type-meta m-0 truncate',
-              held ? 'text-attention' : 'text-muted-foreground',
-            )}>
-            {held ? heldText : handle}
-          </p>
+        className="flex-none border-b border-border">
+        <div className="flex h-[54px] items-center gap-[6px] pr-[14px] pl-[6px]">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Cancel"
+            className={PHONE_ICON}
+            onClick={onCancel}>
+            <span aria-hidden="true" className="text-[20px] leading-none">
+              ×
+            </span>
+          </Button>
+          <div className="min-w-0 flex-1">
+            <p className="m-0 truncate text-[15px] font-semibold text-foreground">
+              {gone ? title : isNew ? 'New document' : 'Edit document'}
+            </p>
+            <p className="type-meta m-0 truncate text-muted-foreground">
+              {handle}
+            </p>
+          </div>
+          {stale && !gone ? reload : null}
+          {save}
         </div>
-        {stale && !gone ? reload : null}
-        {save}
+        {held ? (
+          <p
+            role="status"
+            className="type-meta m-0 flex items-center gap-[6px] px-[14px] pb-[10px] text-attention">
+            {heldNote}
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -485,8 +495,7 @@ export function KnowledgeEditHead({
             <span
               role="status"
               className="type-meta flex items-center gap-[6px] whitespace-nowrap text-attention">
-              <TriangleAlert aria-hidden="true" className="size-[14px]" />
-              {heldText}
+              {heldNote}
             </span>
             {gone ? null : reload}
           </>

@@ -3641,6 +3641,57 @@ describe('useChatRun', () => {
       expect(told()).toEqual([]);
     });
 
+    async function stillPending() {
+      chatApi.listChats.mockResolvedValue([unread, run2]);
+      let fail: () => void = () => undefined;
+      chatApi.markRunSeen.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = () =>
+              reject(new DOMException('signal timed out', 'TimeoutError'));
+          }),
+      );
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().markRunSeen('r1');
+      });
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      const timeOut = (): Promise<void> =>
+        act(async () => {
+          fail();
+          await Promise.resolve();
+        });
+      return { reconnect, timeOut };
+    }
+
+    it('tells again when the first look times out only after the reconnect', async () => {
+      const { reconnect, timeOut } = await stillPending();
+      await reconnect();
+      expect(told()).toEqual([look]);
+
+      await timeOut();
+
+      expect(told()).toEqual([look, look]);
+    });
+
+    it('leaves that retry to the next reconnect once it fails too', async () => {
+      const { reconnect, timeOut } = await stillPending();
+      await reconnect();
+      chatApi.markRunSeen.mockRejectedValueOnce(new Error('offline'));
+
+      await timeOut();
+      expect(told()).toHaveLength(2);
+
+      await reconnect();
+      expect(told()).toHaveLength(3);
+    });
+
     it('keeps the look through a second refusal', async () => {
       const { reconnect } = await looked();
       chatApi.markRunSeen.mockRejectedValueOnce(new Error('offline'));

@@ -1589,6 +1589,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       refreshRuns();
       missedSinceRef.current = listAskedAtRef.current;
       readReports.flush();
+      reconnectsRef.current += 1;
       retellLooks();
       // What each run is DOING is push-only by design, so a phrase announced
       // before the drop would outlive the turn it named.
@@ -2160,18 +2161,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * again on reconnect.
    */
   const untoldLooksRef = useRef(new Map<string, string>());
+  const reconnectsRef = useRef(0);
   const tellSeen = useLatestCallback(
     (runId: string, lookedAt: string): void => {
+      const sentAfter = reconnectsRef.current;
       void chatApi
         .markRunSeen({ runId, attentionAt: lookedAt })
         .catch((err: unknown) => {
           if (daemonErrorCode(err) === 'RUN_NOT_FOUND') {
             return;
           }
-          untoldLooksRef.current.set(
-            runId,
-            laterInstant(untoldLooksRef.current.get(runId) ?? null, lookedAt),
-          );
           // Not surfaced: the mark is cleared HERE already, and only the other
           // devices miss the news until it is told again.
           reportRendererIssue('could not report a thread as seen', {
@@ -2179,6 +2178,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             runId,
             error: err instanceof Error ? err.message : String(err),
           });
+          // A request still out at a reconnect was not in its retell.
+          if (reconnectsRef.current !== sentAfter) {
+            tellSeen(runId, lookedAt);
+            return;
+          }
+          untoldLooksRef.current.set(
+            runId,
+            laterInstant(untoldLooksRef.current.get(runId) ?? null, lookedAt),
+          );
         });
     },
     [chatApi],

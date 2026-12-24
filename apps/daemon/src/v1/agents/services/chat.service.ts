@@ -3437,6 +3437,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.registry.has(runId)
     ) {
       await this.runDao.updateById(runId, { approval: previousApproval }, em);
+      this.announceRefiled(await this.wireOf(run, em));
       throw new ConflictException(
         'RUN_BUSY',
         'a turn started while the approval change was in flight — retry once it settles',
@@ -3458,8 +3459,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         { message: profileMove.notice, severity: 'info' },
       );
     }
-    const previews = await this.wireReads([run], em);
-    return this.toRunWire(run, previews.of(runId));
+    return this.announceRefiled(await this.wireOf(run, em));
   }
 
   /**

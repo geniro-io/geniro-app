@@ -13988,6 +13988,44 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(runDao.runs.get(run.id)?.contextTokens).toBe(350_000);
   });
 
+  it('tells every client what a settings change left on the row', async () => {
+    const { service, changedRuns } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    changedRuns.length = 0;
+
+    const updated = await service.updateSettings(run.id, {
+      model: 'opus',
+      approval: 'acceptEdits',
+    });
+
+    expect(updated).toMatchObject({ model: 'opus', approval: 'acceptEdits' });
+    expect(changedRuns).toEqual([[updated]]);
+  });
+
+  it('tells every client about the half of a refused change that stayed applied', async () => {
+    const { service, changedRuns, runDao, registry } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    changedRuns.length = 0;
+    const write = runDao.updateById.bind(runDao);
+    vi.spyOn(runDao, 'updateById').mockImplementationOnce(async (...args) => {
+      const result = await write(...args);
+      expect(registry.tryClaim(run.id)).toBe(true);
+      return result;
+    });
+
+    await expect(
+      service.updateSettings(run.id, {
+        model: 'opus',
+        approval: 'acceptEdits',
+      }),
+    ).rejects.toThrow('a turn started while the approval change was in flight');
+    registry.release(run.id);
+
+    expect(changedRuns).toEqual([
+      [expect.objectContaining({ model: 'opus', approval: run.approval })],
+    ]);
+  });
+
   it('updateSettings flips the mode between turns, refuses on a CLAIMED run, and 400s a mode cursor does not offer', async () => {
     const { service, registry } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });

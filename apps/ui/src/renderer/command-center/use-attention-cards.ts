@@ -18,7 +18,10 @@ interface CardBase {
 }
 
 export type AttentionCard =
-  | (CardBase & { kind: 'question' | 'approval'; request: OpenRequest })
+  | (CardBase & {
+      kind: 'question' | 'approval' | 'unsent';
+      request: OpenRequest;
+    })
   | (CardBase & { kind: 'failed'; card: CommandCenterCard })
   | (CardBase & { kind: 'decision' | 'finished'; card: CommandCenterCard })
   | (CardBase & { kind: 'review'; review: ReviewKind; id: string })
@@ -35,6 +38,8 @@ export interface AttentionCounts {
   finished: number;
   /** Tool approvals. */
   approvals: number;
+  /** Answers refused because their question had closed. */
+  unsent: number;
   failed: number;
   /** Memory, lesson and knowledge reviews. */
   reviews: number;
@@ -45,11 +50,12 @@ export interface AttentionCounts {
 const GROUP: Record<AttentionKind, number> = {
   question: 0,
   approval: 0,
-  decision: 1,
-  failed: 2,
-  finished: 3,
-  review: 4,
-  notice: 5,
+  unsent: 1,
+  decision: 2,
+  failed: 3,
+  finished: 4,
+  review: 5,
+  notice: 6,
 };
 
 export interface AttentionSources {
@@ -106,7 +112,7 @@ function noticeRowOf(notice: SettingsNotice) {
 
 /**
  * Every card that waits on the user, in the gallery's order: questions and tool
- * approvals, finished threads that need a decision, failed threads, the other
+ * approvals, answers that were not sent, finished threads that need a decision, failed threads, the other
  * finished threads, reviews, then Settings notices;
  * oldest first inside each group. A finish or a notice the user dismissed on
  * any device is left out, and both wait for the manager's notices to be first
@@ -124,7 +130,7 @@ export function attentionCardsOf({
   const cards: AttentionCard[] = requests.map((request) => ({
     key: `request:${request.runId}:${request.requestId}`,
     at: request.item.createdAt,
-    kind: askKindOf(request),
+    kind: request.refusal?.closed === true ? 'unsent' : askKindOf(request),
     request,
   }));
   for (const card of boardCards ?? []) {
@@ -176,6 +182,7 @@ export function attentionCountsOf(
     decisions: 0,
     finished: 0,
     approvals: 0,
+    unsent: 0,
     failed: 0,
     reviews: 0,
     other: 0,
@@ -193,6 +200,9 @@ export function attentionCountsOf(
         break;
       case 'approval':
         counts.approvals += 1;
+        break;
+      case 'unsent':
+        counts.unsent += 1;
         break;
       case 'review':
         counts.reviews += 1;
@@ -222,6 +232,7 @@ export interface AttentionSplitPart {
 const GROUP_WORDS: readonly [AttentionGroup, string, string][] = [
   ['questions', 'question', 'questions'],
   ['approvals', 'approval', 'approvals'],
+  ['unsent', 'not sent', 'not sent'],
   ['decisions', 'needs decision', 'need decision'],
   ['failed', 'failed', 'failed'],
   ['finished', 'finished', 'finished'],

@@ -955,7 +955,9 @@ export function CommandCenter({
           projectId: card.run.project?.id ?? null,
           createdAt: card.run.createdAt,
           view:
-            ask === undefined ? view : { ...view, lastMessage: askLineOf(ask) },
+            ask === undefined || ask.refusal?.closed === true
+              ? view
+              : { ...view, lastMessage: askLineOf(ask) },
         };
       }),
     [

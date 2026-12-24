@@ -23805,29 +23805,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    const field = container.querySelector<HTMLTextAreaElement>(
-      '[data-slot="pinned-request"] textarea',
-    )!;
-    const paste = new Event('paste', { bubbles: true });
-    Object.defineProperty(paste, 'clipboardData', {
-      value: { files: [new File([PNG], 'shot.png', { type: 'image/png' })] },
-    });
-    await act(async () => {
-      field.dispatchEvent(paste);
-    });
-    for (let attempt = 0; ; attempt++) {
-      if (container.querySelector('[data-slot="staged-attachment"]')) {
-        break;
-      }
-      if (attempt >= 100) {
-        throw new Error('the pasted image never staged');
-      }
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
-      });
-    }
+    await pasteIntoAnswer(container);
 
     await act(async () => {
       [...container.querySelectorAll('button')]
@@ -23848,7 +23826,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     expect(api.sendChatMessage).not.toHaveBeenCalled();
   });
 
-  it('keeps the card open with the text, the image and the reason when the question had already closed', async () => {
+  it('keeps the card with the text, the image and the reason when the question had already closed, and sends them as one message on the press', async () => {
     api.answerWithImages.mockRejectedValue(
       new Error(
         'daemon POST /v1/chats/r1/questions/q-1/answer failed (409): ' +
@@ -23901,25 +23879,126 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     expect(pinned().querySelector('[role="alert"]')?.textContent).toBe(
       'Not sent: this question is no longer open',
     );
-    expect(container.textContent).toContain('Waiting on you · 1 question');
+    expect(container.textContent).toContain('Not sent · 1 answer');
     expect(
       container.querySelector('h2')!.parentElement!.textContent,
     ).not.toContain('Needs your');
-    expect(field().value).toBe('the left one');
-    expect(field().disabled).toBe(false);
+    expect(pinned().textContent).toContain('the left one');
     expect(
       pinned().querySelector('[data-slot="staged-attachment"]'),
     ).not.toBeNull();
 
+    api.sendChatMessage.mockResolvedValue(msg(3, 'user', 'sent'));
     await act(async () => {
-      [...pinned().querySelectorAll('button')]
-        .find((b) => b.textContent === 'Decline')!
-        .click();
+      emitItem(terminal(3));
+    });
+    await act(async () => {
+      sendAsMessage(pinned())!.click();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'r1',
+      sendMessageDto: expect.objectContaining({
+        text: 'My answer to a question that is no longer open:\n\n> Which looks right?\n\nthe left one\n(1 image attached)',
+        images: [{ mediaType: 'image/png', data: PNG_B64 }],
+        clientMessageId: expect.stringMatching(/^answer-/),
+      }),
     });
     expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
+    expect(sendAsMessage(container)).toBeUndefined();
   });
 
-  const relayedQuestion = (options: { label: string }[]): ChatItem => {
+  const sendAsMessage = (el: HTMLElement): HTMLButtonElement | undefined =>
+    [...el.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Send as a message',
+    );
+  const typeAnswer = async (container: HTMLElement): Promise<void> => {
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="pinned-request"] textarea',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'the left one');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const closing = (requestId: string, toolName: string): ChatItem => ({
+    ...question(requestId),
+    id: 'r1-closed',
+    seq: 2,
+    kind: 'unanswerable',
+    payload: { id: requestId, toolName, cause: 'withdrawn' },
+  });
+
+  it('sends an answer typed before the question closed behind the turn the agent is working on', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), question('q-2')]);
+    api.sendChatMessage.mockResolvedValue(msg(4, 'user', 'sent'));
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await typeAnswer(container);
+    await act(async () => {
+      emitItem(closing('q-2', 'AskUserQuestion'));
+    });
+    expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
+
+    await act(async () => {
+      sendAsMessage(container)!.click();
+    });
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(sendAsMessage(container)).toBeUndefined();
+
+    await act(async () => {
+      emitItem(terminal(3));
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'r1',
+      sendMessageDto: expect.objectContaining({
+        text: expect.stringContaining('> Which looks right?\n\nthe left one'),
+        waitForAnswer: true,
+      }),
+    });
+  });
+
+  it('sends the answer held on a closed relayed card to the thread that asked, never to the manager', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      relayedQuestion([]),
+    ]);
+    teamApi.listTeamRuns.mockResolvedValue([]);
+    api.sendChatMessage.mockResolvedValue(msg(4, 'user', 'sent'));
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await typeAnswer(container);
+    await act(async () => {
+      emitItem(closing('thread_question#1', 'thread_question'));
+    });
+
+    await act(async () => {
+      sendAsMessage(container)!.click();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'thread-9',
+      sendMessageDto: expect.objectContaining({
+        text: expect.stringContaining('the left one'),
+        waitForAnswer: true,
+      }),
+    });
+    expect(sendAsMessage(container)).toBeUndefined();
+  });
+
+  const relayedQuestion = (
+    options: { label: string }[],
+    threadRunId = 'thread-9',
+  ): ChatItem => {
     const questions = [{ question: 'Which looks right?', options }];
     return {
       id: 'r1-relay',
@@ -23932,7 +24011,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         id: 'thread_question#1',
         toolName: 'thread_question',
         input: {
-          threadRunId: 'thread-9',
+          threadRunId,
           threadRequestId: 'q-9',
           handle: 't9',
           threadTitle: 'Billing cache',
@@ -23945,16 +24024,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     };
   };
 
-  it("sends the image picked with the manager composer's paperclip with the relayed answer it was picked for", async () => {
-    api.answerWithImages.mockResolvedValue(undefined);
-    api.listRunItems.mockResolvedValue([
-      msg(0, 'user', 'hi'),
-      relayedQuestion([{ label: 'Left' }, { label: 'Right' }]),
-    ]);
-    const { client } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-
+  const pickInComposer = async (container: HTMLElement): Promise<void> => {
     const picker = container.querySelector<HTMLInputElement>(
       '[data-slot="composer-attach-input"]',
     )!;
@@ -23978,6 +24048,19 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         });
       });
     }
+  };
+
+  it("sends the image picked with the manager composer's paperclip with the relayed answer it was picked for", async () => {
+    api.answerWithImages.mockResolvedValue(undefined);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      relayedQuestion([{ label: 'Left' }, { label: 'Right' }]),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await pickInComposer(container);
 
     await act(async () => {
       [...container.querySelectorAll('[data-slot="pinned-request"] button')]
@@ -24000,16 +24083,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     ).toBeNull();
   });
 
-  it("sends the image pasted into a relayed thread question as that answer's, not as the manager's message", async () => {
-    api.answerWithImages.mockResolvedValue(undefined);
-    api.listRunItems.mockResolvedValue([
-      msg(0, 'user', 'hi'),
-      relayedQuestion([]),
-    ]);
-    const { client } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-
+  const pasteIntoAnswer = async (container: HTMLElement): Promise<void> => {
     const field = container.querySelector<HTMLTextAreaElement>(
       '[data-slot="pinned-request"] textarea',
     )!;
@@ -24033,6 +24107,152 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         });
       });
     }
+  };
+  const composerPictures = (container: HTMLElement): number =>
+    [...container.querySelectorAll('[data-slot="staged-attachment"]')].filter(
+      (picture) => picture.closest('[data-slot="pinned-request"]') === null,
+    ).length;
+  const QUESTION_CLOSED = new Error(
+    'daemon POST /v1/chats/r1/questions/q/answer failed (409): ' +
+      '{"code":"QUESTION_CLOSED","message":"this question is no longer open"}',
+  );
+
+  it("sends a refused relayed answer on as a message with the image from the manager composer's paperclip, once", async () => {
+    api.answerWithImages.mockRejectedValue(QUESTION_CLOSED);
+    api.sendChatMessage.mockResolvedValue(msg(4, 'user', 'sent'));
+    teamApi.listTeamRuns.mockResolvedValue([]);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      relayedQuestion([]),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await pickInComposer(container);
+    await typeAnswer(container);
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Send answer')!
+        .click();
+    });
+
+    const dock = container.querySelector<HTMLElement>(
+      '[data-slot="pinned-request"]',
+    )!;
+    expect(
+      dock.querySelectorAll('[data-slot="staged-attachment"]'),
+    ).toHaveLength(1);
+    expect(composerPictures(container)).toBe(0);
+
+    await act(async () => {
+      sendAsMessage(dock)!.click();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'thread-9',
+      sendMessageDto: expect.objectContaining({
+        text: 'My answer to a question that is no longer open:\n\n> Which looks right?\n\nthe left one\n(1 image attached)',
+        images: [{ mediaType: 'image/png', data: PNG_B64 }],
+      }),
+    });
+    expect(sendAsMessage(container)).toBeUndefined();
+    expect(
+      container.querySelector('[data-slot="staged-attachment"]'),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['taken', 'resolve'],
+    ['refused', 'reject'],
+  ] as const)(
+    "leaves no copy of the image in the manager's composer when its answer is %s after the user opened another thread",
+    async (_, settle) => {
+      const answer = Promise.withResolvers<unknown>();
+      api.answerWithImages.mockReturnValue(answer.promise);
+      api.listChats.mockResolvedValue([
+        run1,
+        { ...run1, id: 'r2', title: 'Second chat' },
+      ]);
+      api.listRunItems.mockImplementation(({ runId }: { runId: string }) =>
+        Promise.resolve(
+          runId === 'r1'
+            ? [msg(0, 'user', 'hi'), relayedQuestion([], `thread-${settle}`)]
+            : [],
+        ),
+      );
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await pickInComposer(container);
+      await typeAnswer(container);
+      await act(async () => {
+        [...container.querySelectorAll('button')]
+          .find((b) => b.textContent === 'Send answer')!
+          .click();
+      });
+      await clickRun(container, 'Second chat');
+      await act(async () => {
+        answer[settle](QUESTION_CLOSED);
+        await answer.promise.catch(() => undefined);
+      });
+      await clickRun(container, 'My chat');
+
+      expect(composerPictures(container)).toBe(0);
+    },
+  );
+
+  it('counts only the open question as waiting on the user, and shows it over an answer that was refused', async () => {
+    api.answerWithImages.mockRejectedValue(QUESTION_CLOSED);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), question('q-3')]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await typeAnswer(container);
+    await pasteIntoAnswer(container);
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Send answer')!
+        .click();
+    });
+    const toggle = (): string =>
+      container.querySelector('[data-slot="pinned-request-toggle"]')!
+        .textContent;
+    expect(toggle()).toBe('Not sent · 1 answer');
+    expect(container.textContent).toContain('your answer was not sent');
+    expect(container.textContent).not.toContain('waiting on your answer');
+
+    await act(async () => {
+      emitItem({
+        ...question('q-4'),
+        seq: 2,
+        payload: {
+          id: 'q-4',
+          toolName: 'AskUserQuestion',
+          questions: [{ question: 'And which font?', options: [] }],
+        },
+      });
+    });
+
+    expect(toggle()).toBe('Waiting on you · 1 question · 1 not sent');
+    expect(
+      container
+        .querySelector('[data-dock-card]:not([hidden])')!
+        .getAttribute('data-dock-card'),
+    ).toBe('r1-q-q-4');
+  });
+
+  it("sends the image pasted into a relayed thread question as that answer's, not as the manager's message", async () => {
+    api.answerWithImages.mockResolvedValue(undefined);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      relayedQuestion([]),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await pasteIntoAnswer(container);
 
     await act(async () => {
       [...container.querySelectorAll('button')]

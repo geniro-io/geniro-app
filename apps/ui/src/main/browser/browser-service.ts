@@ -92,6 +92,10 @@ export interface BrowserTab {
   userColored: boolean;
 }
 
+/** The operation that acts on the tab itself, never one that only watches it. */
+const drivingOp = (tab: BrowserTab): AgentOp | null =>
+  tab.op?.observes === true ? null : tab.op;
+
 export type BrowserTabLabelField = 'name' | 'color';
 
 interface ChatBrowser {
@@ -126,7 +130,10 @@ export interface BrowserServiceOptions {
   /** Whether a chat's jar folder is on disk from an earlier launch. */
   hasJarOnDisk?: (runId: string) => boolean;
   /** Draws a page `show_artifact` previews; absent where no window can be made. */
-  previewArtifact?: (pages: ArtifactPreviewPages) => Promise<PreviewShot[]>;
+  previewArtifact?: (
+    pages: ArtifactPreviewPages,
+    signal: AbortSignal,
+  ) => Promise<PreviewShot[]>;
 }
 
 export interface OpenTabOptions {
@@ -165,6 +172,8 @@ const tabWebPreferences = (partition: string) => ({
   contextIsolation: true,
   nodeIntegration: false,
   partition,
+  // Else a tab off screen for five minutes wakes its chained timers once a minute.
+  backgroundThrottling: false,
 });
 
 /** What `window.open()` and `window.open('')` open before the page sends the window somewhere. */
@@ -179,6 +188,11 @@ export function isWebUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The host of an http or https address or origin, else null. */
+export function webHostOf(url: string): string | null {
+  return isWebUrl(url) ? new URL(url).hostname.toLowerCase() : null;
 }
 
 function isLocalHost(hostname: string): boolean {
@@ -406,6 +420,8 @@ export class BrowserService {
     details: HandlerDetails,
     guest: WebContents | undefined,
   ): WebContents {
+    // Electron made a popup's contents before these preferences could reach them.
+    guest?.setBackgroundThrottling(false);
     const chat = this.chatOf(opener.runId);
     const op = this.operationOf(opener);
     chat.counter += 1;
@@ -486,11 +502,14 @@ export class BrowserService {
     return [...(this.chats.get(runId)?.userHosts ?? [])];
   }
 
-  previewArtifact(pages: ArtifactPreviewPages): Promise<PreviewShot[]> {
+  previewArtifact(
+    pages: ArtifactPreviewPages,
+    signal: AbortSignal,
+  ): Promise<PreviewShot[]> {
     const preview = this.options.previewArtifact;
     return preview === undefined
       ? Promise.reject(new Error('pages cannot be previewed in this launch'))
-      : preview(pages);
+      : preview(pages, signal);
   }
 
   history(runId: string, tabId: string, action: BrowserHistoryAction): void {
@@ -728,7 +747,7 @@ export class BrowserService {
       return;
     }
     tab.op.abort();
-    if (!tab.view.webContents.isDestroyed()) {
+    if (tab.op.stopsLoad && !tab.view.webContents.isDestroyed()) {
       tab.view.webContents.stop();
     }
   }
@@ -1030,10 +1049,13 @@ export class BrowserService {
     return choice === 0;
   }
 
-  /** The agent operation a tab's navigations answer to: its own, else the one of the tab it was opened from. */
+  /**
+   * The agent operation a tab's navigations answer to: its own, else the one of
+   * the tab it was opened from. One that only watches hides neither.
+   */
   private operationOf(tab: BrowserTab): AgentOp | null {
     return (
-      tab.op ??
+      drivingOp(tab) ??
       (tab.openedFrom === null ? null : this.operationOf(tab.openedFrom))
     );
   }
@@ -1101,12 +1123,22 @@ export class BrowserService {
         refresh();
       },
     );
+    contents.on('did-start-navigation', (details) => {
+      const op = drivingOp(tab);
+      if (op !== null && details.isMainFrame && !details.isSameDocument) {
+        // The user's address bar, history and reload have no initiator.
+        op.startedLoad = Boolean(details.initiator);
+      }
+    });
     contents.on('did-start-loading', () => {
       tab.loading = true;
       refresh();
     });
     contents.on('did-stop-loading', () => {
       tab.loading = false;
+      if (tab.op !== null) {
+        tab.op.startedLoad = false;
+      }
       refresh();
     });
     contents.on(
@@ -1157,20 +1189,22 @@ export class BrowserService {
     contents.on('will-redirect', guard);
     contents.on('will-frame-navigate', guard);
     contents.on('will-prevent-unload', (event) => {
-      if (tab.op === null) {
+      const op = drivingOp(tab);
+      if (op === null) {
         if (this.userLeavesPage(tab)) {
           event.preventDefault();
         }
-      } else if (tab.op.leavesGuardedPage) {
+      } else if (op.leavesGuardedPage) {
         event.preventDefault();
       } else {
-        tab.op.unloadBlocked = true;
+        op.unloadBlocked = true;
       }
     });
     contents.on('login', (event, _details, authInfo, callback) => {
       event.preventDefault();
-      if (tab.op !== null) {
-        tab.op.authBlocked = true;
+      const op = drivingOp(tab);
+      if (op !== null) {
+        op.authBlocked = true;
         callback();
         return;
       }

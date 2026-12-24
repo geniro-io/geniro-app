@@ -142,6 +142,7 @@ export class AcpSession implements TurnDriver {
     loadSession: false,
     mcpHttp: false,
     promptImage: false,
+    promptEmbeddedContext: false,
     subagentSessions: false,
   };
   /** The conversation every turn on this process prompts into. */

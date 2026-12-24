@@ -534,6 +534,7 @@ export const CLAUDE_HOOKED_TOOL_NAMES = {
   command: CLAUDE_SHELL_TOOL_NAME,
   edit: CLAUDE_FILE_EDIT_TOOL_NAME,
   write: CLAUDE_FILE_WRITE_TOOL_NAME,
+  read: CLAUDE_FILE_READ_TOOL_NAME,
 } as const;
 
 /** The administrator's settings file on macOS; absent on a machine without one. */
@@ -545,8 +546,15 @@ export const CLAUDE_PLUGIN_HOOKS_FILE = 'hooks/hooks.json';
 
 export const CLAUDE_PLUGIN_ROOT_ENV = 'CLAUDE_PLUGIN_ROOT';
 
-/** The timeout of a hook that names none, in seconds. */
-export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 60;
+/**
+ * The timeout of a hook that names none, in seconds. MEASURED on 2.1.354
+ * (2026-12-24, PreToolUse before Bash): claude stops the hook at 600 s and lets
+ * the call through, where a script's call is refused (`runScriptHooks`).
+ */
+export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 600;
+
+/** Ends the `source` of a plugin built into the CLI, which has no install folder. */
+export const CLAUDE_BUILTIN_PLUGIN_SUFFIX = '@builtin';
 
 export const CLAUDE_ENABLED_PLUGINS_KEY = 'enabledPlugins';
 
@@ -915,6 +923,8 @@ export const CLAUDE_CONFIG_LOCK_RETRIES = 10;
  */
 export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
 
+export const CLAUDE_LOCAL_SETTINGS_FILE = '.claude/settings.local.json';
+
 /**
  * The user's own settings files, resolved against a run's cwd. Read ONLY — a
  * name found in one is a server geniro cannot re-enable, because the CLI
@@ -922,7 +932,7 @@ export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
  */
 export const CLAUDE_PROJECT_SETTINGS_FILES = [
   '.claude/settings.json',
-  '.claude/settings.local.json',
+  CLAUDE_LOCAL_SETTINGS_FILE,
 ] as const;
 
 /** The same, in the user's home directory. */

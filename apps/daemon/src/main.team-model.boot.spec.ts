@@ -11,11 +11,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Kysely } from 'kysely';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
 
 import {
-  BOOT_TIMEOUT_MS,
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
   stopDaemon,
 } from './__tests__/boot-daemon';
@@ -122,17 +123,14 @@ const authed = async (path: string): Promise<Response> =>
     headers: { authorization: `Bearer ${info.token}` },
   });
 
-beforeAll(
-  async () => {
-    userData = mkdtempSync(join(tmpdir(), 'geniro-team-model-boot-'));
-    await makePreTeamModelProfile();
-    syncAfterColumnsAlone = await syncSqlAfter(userData, [teamMemberColumns]);
-    ({ child, info, output } = await bootDaemon(userData));
-  },
-  BOOT_TIMEOUT_MS * 2 + 10_000,
-);
+beforeAllDaemon(async () => {
+  userData = mkdtempSync(join(tmpdir(), 'geniro-team-model-boot-'));
+  await makePreTeamModelProfile();
+  syncAfterColumnsAlone = await syncSqlAfter(userData, [teamMemberColumns]);
+  ({ child, info, output } = await bootDaemon(userData));
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   await stopDaemon(child);
   rmSync(userData, { recursive: true, force: true });
 });

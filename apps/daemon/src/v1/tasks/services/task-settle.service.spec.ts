@@ -971,6 +971,22 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(await statusOf(task.id)).toBe('in_progress');
   });
 
+  it('reads no whole thread row for the completed cards of a board it reconciles', async () => {
+    const done = await working('run-done');
+    await runDao.updateById('run-done', { status: 'completed' });
+    const broken = await working('run-broken');
+    await runDao.updateById('run-broken', { status: 'failed' });
+    const read = vi.spyOn(runDao, 'getById');
+
+    await service.reconcileProject(projectId);
+
+    expect(new Set(read.mock.calls.map(([runId]) => runId))).toEqual(
+      new Set(['run-broken']),
+    );
+    expect(await statusOf(done.id)).toBe('in_progress');
+    expect(await statusOf(broken.id)).toBe('failed');
+  });
+
   // The ending the reconcile IS the one to act on — a failure no event
   // announced — still counts, once, however often the board loads after it.
   it('counts a failure only the reconcile saw, and counts it once', async () => {

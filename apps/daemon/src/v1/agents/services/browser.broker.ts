@@ -9,6 +9,7 @@ import type {
   HostWakeOwner,
   RowOrigin,
 } from '../chat.types';
+import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import { HostSinkBroker } from './host-sink.broker';
 import { HostWakeBus } from './host-wake.bus';
 
@@ -39,6 +40,8 @@ export interface BrowserSink {
   memberName: string;
   /** Read live: the approval mode can change mid-turn. */
   approvesEveryHost(): boolean;
+  /** How long this member's CLI holds one tool call open, or null when nothing bounds it. */
+  toolCallDeadlineMs(): number | null;
   /**
    * Raise the deferred new-host card. `asked` means it is on screen and the
    * agent will be woken with the verdict; `standing` that a card for that host
@@ -91,6 +94,16 @@ export class BrowserBroker extends HostSinkBroker<BrowserSink> {
   /** Whether this member can currently drive the browser — gates the tool listing. */
   canDrive(runId: string, memberId: string): boolean {
     return this.has(runId, memberId);
+  }
+
+  /** The longest one direct call of this member's may run before its CLI gives up on it, or null. */
+  callCeilingMs(runId: string, memberId: string): number | null {
+    const deadline = this.sinkOf(runId, memberId)?.toolCallDeadlineMs() ?? null;
+    return deadline === null ? null : toolCallHandBackMs(deadline);
+  }
+
+  stopWaits(runId: string): void {
+    this.bridge.stopWaits(runId);
   }
 
   /** Run one operation and resolve with how it ended. Never throws. */

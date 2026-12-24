@@ -5,6 +5,7 @@ import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import {
   HOST_QUESTION_TOOL,
   HOST_THREAD_QUESTION_CARD,
+  type SendExtras,
   type SendMessageImage,
 } from '../../agents/chat.types';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -13,7 +14,12 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
-import { AnswerImagesService, BUSY_RECHECKS_MS } from './answer-images.service';
+import {
+  AnswerImagesService,
+  BUSY_RECHECKS_MS,
+  QUIT_WAIT_MS,
+  QUIT_WITHDRAW_MS,
+} from './answer-images.service';
 import type { TeamExecutorService } from './team-executor.service';
 
 const IMAGES: SendMessageImage[] = [{ mediaType: 'image/png', data: 'AAAA' }];
@@ -29,12 +35,25 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
   };
   const approvals = new ApprovalRegistry();
   const bus = new AgentEventBus();
-  const sendChat = vi.fn(async () => {
-    log.push('pictures');
-  });
-  const sendTeam = vi.fn(async () => {
-    log.push('pictures');
-  });
+  const sendChat = vi.fn(
+    async (
+      _runId: string,
+      _text: string,
+      _images: SendMessageImage[],
+      _options?: { sparesQuestion?: boolean } & SendExtras,
+    ): Promise<void> => {
+      log.push('pictures');
+    },
+  );
+  const sendTeam = vi.fn(
+    async (
+      _runId: string,
+      _images: SendMessageImage[],
+      _beforeHandOff?: () => void,
+    ): Promise<void> => {
+      log.push('pictures');
+    },
+  );
   const notSent = vi.fn(() => Promise.resolve(true));
   const save = vi.fn((_runId: string, mediaType: string) => ({
     id: 'stored.png',
@@ -113,6 +132,7 @@ describe('AnswerImagesService', () => {
     expect(h.log).toEqual(['answer CSV', 'pictures']);
     expect(h.sendChat).toHaveBeenCalledWith('run-1', '', IMAGES, {
       sparesQuestion: true,
+      beforeHandOff: expect.any(Function),
     });
   });
 
@@ -124,7 +144,11 @@ describe('AnswerImagesService', () => {
     card.handOver();
     await drain();
 
-    expect(h.sendTeam).toHaveBeenCalledWith('run-1', IMAGES);
+    expect(h.sendTeam).toHaveBeenCalledWith(
+      'run-1',
+      IMAGES,
+      expect.any(Function),
+    );
     expect(h.sendChat).not.toHaveBeenCalled();
   });
 
@@ -255,7 +279,167 @@ describe('AnswerImagesService', () => {
     );
   });
 
-  it('loses pictures it still holds when the daemon restarts: nothing of them is stored, and the same answer is refused', async () => {
+  describe('when Geniro quits or updates', () => {
+    it.each([
+      { held: 'the agent has no answer yet', handedOver: false },
+      { held: 'the run is busy', handedOver: true, refusal: busy },
+      { held: 'the next question stands', handedOver: true, refusal: awaits },
+    ])(
+      'leaves the pictures in the thread as a message not sent while $held, and sends them no more',
+      async ({ handedOver, refusal }) => {
+        const h = harness();
+        if (refusal) {
+          h.sendChat.mockRejectedValueOnce(refusal());
+        }
+        const card = h.ask();
+        h.answer();
+        if (handedOver) {
+          card.handOver();
+        }
+        await drain();
+        const tried = h.sendChat.mock.calls.length;
+        let written = false;
+        h.notSent.mockImplementationOnce(async () => {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 50);
+          });
+          written = true;
+          return true;
+        });
+
+        const quit = h.service.beforeApplicationShutdown().then(() => written);
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await quit).toBe(true);
+
+        card.handOver();
+        h.settle('completed');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(h.sendChat).toHaveBeenCalledTimes(tried);
+        expect(h.notSent).toHaveBeenCalledTimes(1);
+        expect(h.notSent).toHaveBeenCalledWith('run-1', STORED, undefined);
+      },
+    );
+
+    it.each([
+      { outcome: 'went out', refused: false },
+      { outcome: 'was refused', refused: true },
+    ])(
+      'waits for a send under way that $outcome, and keeps its pictures only when they were refused',
+      async ({ refused }) => {
+        const h = harness();
+        let end = (): void => undefined;
+        h.sendChat.mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve, reject) => {
+              end = () => (refused ? reject(busy()) : resolve());
+            }),
+        );
+        const card = h.ask();
+        h.answer();
+        card.handOver();
+        await drain();
+
+        let left = false;
+        const quit = h.service.beforeApplicationShutdown().then(() => {
+          left = true;
+        });
+        await drain();
+        expect(left).toBe(false);
+
+        end();
+        await drain();
+        await quit;
+        expect(h.sendChat).toHaveBeenCalledTimes(1);
+        expect(h.notSent).toHaveBeenCalledTimes(refused ? 1 : 0);
+      },
+    );
+
+    it('keeps the pictures of an answer that arrives while it is quitting', async () => {
+      const h = harness();
+      h.ask();
+      await h.service.beforeApplicationShutdown();
+
+      h.answer();
+      await drain();
+
+      expect(h.sendChat).not.toHaveBeenCalled();
+      expect(h.notSent).toHaveBeenCalledTimes(1);
+    });
+
+    /** A send that hangs, before or after the agent has the pictures. */
+    const hang = (h: ReturnType<typeof harness>, team: boolean) => {
+      let handOff = (): void => undefined;
+      const hung = new Promise<void>(() => {});
+      if (team) {
+        h.sendTeam.mockImplementationOnce((_run, _images, before) => {
+          handOff = before!;
+          return hung;
+        });
+      } else {
+        h.sendChat.mockImplementationOnce((_run, _text, _images, options) => {
+          handOff = options!.beforeHandOff!;
+          return hung;
+        });
+      }
+      return { handOff: () => handOff() };
+    };
+
+    it.each([{ team: false }, { team: true }])(
+      'keeps the pictures of a send that hangs before the agent has them, and lets it hand nothing over later (team: $team)',
+      async ({ team }) => {
+        const h = harness({ teamId: team ? 'team-1' : null });
+        const send = hang(h, team);
+        const card = h.ask();
+        h.answer();
+        card.handOver();
+        await drain();
+
+        const quit = h.service.beforeApplicationShutdown();
+        await vi.advanceTimersByTimeAsync(QUIT_WITHDRAW_MS);
+        await quit;
+
+        expect(h.notSent).toHaveBeenCalledTimes(1);
+        expect(h.notSent).toHaveBeenCalledWith('run-1', STORED, undefined);
+        expect(send.handOff).toThrow(
+          expect.objectContaining({ errorCode: 'SEND_WITHDRAWN' }),
+        );
+      },
+    );
+
+    it('does not call pictures the agent already has not sent, though their send never ends', async () => {
+      const h = harness();
+      const send = hang(h, false);
+      const card = h.ask();
+      h.answer();
+      card.handOver();
+      await drain();
+      send.handOff();
+
+      const quit = h.service.beforeApplicationShutdown();
+      await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS);
+      await quit;
+
+      expect(h.notSent).not.toHaveBeenCalled();
+    });
+
+    it('keeps them once when their own writing outlasts the time to take them back', async () => {
+      const h = harness();
+      h.sendChat.mockRejectedValueOnce(busy());
+      const card = h.ask();
+      h.answer();
+      card.handOver();
+      await drain();
+      h.notSent.mockReturnValueOnce(new Promise<boolean>(() => {}));
+
+      const quit = h.service.beforeApplicationShutdown();
+      await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS);
+      await quit;
+
+      expect(h.notSent).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('loses pictures it still holds when the daemon crashes: nothing of them is stored, and the same answer is refused', async () => {
     const before = harness();
     before.sendChat.mockRejectedValue(busy());
     const card = before.ask();
@@ -308,6 +492,7 @@ describe('AnswerImagesService', () => {
       expect(h.sendChat).toHaveBeenCalledTimes(1);
       expect(h.sendChat).toHaveBeenCalledWith('thread-9', '', IMAGES, {
         sparesQuestion: true,
+        beforeHandOff: expect.any(Function),
       });
     });
 

@@ -34,6 +34,7 @@ import {
   type AgentTurnHandle,
   type AgentTurnInput,
   type AgentUsage,
+  type ApprovalOption,
   type ApprovalResolution,
   type InstalledApprovalSupport,
   NO_LIVE_STREAM,
@@ -75,6 +76,7 @@ import {
   type RunCallSeed,
   type RunListPage,
   type RunWire,
+  type SendExtras,
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
@@ -173,7 +175,11 @@ import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
-import { UserQuestionBroker } from '../../agents/services/user-question.broker';
+import {
+  ASKED_AFTER_STOP,
+  type HostQuestionAsker,
+  UserQuestionBroker,
+} from '../../agents/services/user-question.broker';
 import { WallWorkService } from '../../agents/services/wall-work.service';
 import { WriteFailureNotices } from '../../agents/services/write-failure.notices';
 import { SPAN_ROW_KINDS } from '../../agents/utils/active-spans';
@@ -343,6 +349,10 @@ import {
   snapshotNodePoolProfiles,
   snapshotPoolKinds,
 } from '../../agents/utils/snapshot-config-dirs';
+import type {
+  ApprovalRequestEvent,
+  CliSessionOptions,
+} from '../../agents/utils/spawn-cli';
 import {
   askThroughStanding,
   hostQuestionOutcomeOf,
@@ -880,6 +890,7 @@ export interface HeldRunMessage {
   images: SendMessageImage[];
   storedText?: string;
   review?: ReviewPayload;
+  resends?: readonly string[];
 }
 
 /** How a continuation's start went, and the user's row when a message started it. */
@@ -907,6 +918,7 @@ interface LiveRunControl {
     backgroundWork?: FollowUpBackgroundWork,
     storedText?: string,
     review?: ReviewDelivery,
+    extras?: SendExtras,
   ): Promise<ItemWire | null>;
   /** Hand the message to the callee of ONE running call — see `deliverToCall`. */
   deliverToCall(
@@ -915,6 +927,7 @@ interface LiveRunControl {
     text: string,
     images: SendMessageImage[],
     storedText?: string,
+    resends?: readonly string[],
   ): Promise<ItemWire>;
   /** Hand a message from another thread to the lead's running turn. */
   joinThreadMessage(join: ThreadMessageJoin): Promise<ThreadMessageJoinAnswer>;
@@ -979,13 +992,31 @@ function messagePayload(
   text: string,
   stored: readonly AttachmentWire[],
   review?: ReviewPayload,
-): { text: string; images?: AttachmentWire[]; review?: ReviewPayload } {
+  resends?: readonly string[],
+): {
+  text: string;
+  images?: AttachmentWire[];
+  review?: ReviewPayload;
+  resends?: readonly string[];
+} {
   return {
     text,
     ...(stored.length > 0 ? { images: [...stored] } : {}),
     ...(review === undefined ? {} : { review }),
+    ...(resends === undefined ? {} : { resends }),
   };
 }
+
+/** A card up for the user, and what it blocks until they answer. */
+interface OpenCard {
+  /** What the broker knows this card by ({@link CallBroker.noteCallerBlocked}). */
+  blockerId: string;
+  /** Raised with no turn in flight, so the turn before it does not close it. */
+  betweenTurns: boolean;
+}
+
+/** Cards by card id. */
+type OpenCards = Map<string, OpenCard>;
 
 interface DroppedNodeSetting {
   memberId: string;
@@ -1598,6 +1629,13 @@ export class TeamExecutorService
     string,
     (cause: SessionCloseCause | null) => void
   >();
+
+  /**
+   * The cards each member's OWN conversation has up, by session key. Per
+   * conversation rather than per turn, because its process goes on asking
+   * between turns, and the next turn takes over a card still unanswered.
+   */
+  private readonly conversationCards = new Map<string, OpenCards>();
 
   /**
    * The summary an automatic CARRIED compaction owes the next turn on one
@@ -2381,6 +2419,7 @@ export class TeamExecutorService
         { leadTurn: true, afterRegister },
         message.storedText ?? message.text,
         message.review,
+        { resends: message.resends },
       );
       return { outcome: 'continued', item };
     } catch (err) {
@@ -2880,7 +2919,7 @@ export class TeamExecutorService
     if (driving !== undefined) {
       driving.stopped = true;
     }
-    this.userQuestions?.forgetAnswers(runId);
+    this.userQuestions?.stopAsking(runId);
     // Before the cancel, which can end a process at once: that ending says it
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
@@ -2888,6 +2927,7 @@ export class TeamExecutorService
     // The run's monitors end with it, waking nobody.
     this.monitors?.stopRun(runId, 'thread-stop');
     this.cacheKeepAlive?.stopRun(runId);
+    this.browser?.stopWaits(runId);
     const cancelled = this.registry.cancel(runId);
     if (this.shuttingDown && run.status === 'running') {
       // The pass leaves its ending to the next boot, which must find a Stop.
@@ -3211,6 +3251,7 @@ export class TeamExecutorService
     pressTrace?: PressTrace,
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
+    resends?: readonly string[],
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
@@ -3242,6 +3283,7 @@ export class TeamExecutorService
             images,
             storedText,
             review: review?.payload,
+            resends,
           });
           if (continued !== null) {
             return continued;
@@ -3255,9 +3297,11 @@ export class TeamExecutorService
           backgroundWork,
           storedText,
           review,
+          { resends },
         );
       },
       pressTrace,
+      resends,
     );
   }
 
@@ -3268,11 +3312,21 @@ export class TeamExecutorService
   async sendAnswerImages(
     runId: string,
     images: SendMessageImage[],
+    beforeHandOff?: () => void,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, '', images);
     this.profiles?.assertOwns(run);
-    return this.deliverOrWalk(em, run, '', images);
+    return this.deliverOrWalk(
+      em,
+      run,
+      '',
+      images,
+      undefined,
+      undefined,
+      undefined,
+      { beforeHandOff },
+    );
   }
 
   private async deliverOrWalk(
@@ -3283,6 +3337,7 @@ export class TeamExecutorService
     backgroundWork?: FollowUpBackgroundWork,
     storedText?: string,
     review?: ReviewDelivery,
+    extras?: SendExtras,
   ): Promise<ItemWire> {
     const driving = this.drivesStarting.get(run.id);
     if (driving !== undefined) {
@@ -3299,6 +3354,7 @@ export class TeamExecutorService
         backgroundWork,
         storedText,
         review,
+        extras,
       );
       if (item !== null) {
         return item;
@@ -3313,6 +3369,7 @@ export class TeamExecutorService
       undefined,
       storedText,
       review?.payload,
+      extras,
     );
   }
 
@@ -3433,11 +3490,7 @@ export class TeamExecutorService
       return false;
     }
     this.departedMembers.set(runId, []);
-    const run = assertTeamRun(
-      await this.runDao.getById(runId, this.em.fork()),
-      runId,
-    );
-    this.bus.publishRunsChanged([runToWire(run)]);
+    await this.announceRun(runId);
     return true;
   }
 
@@ -3656,10 +3709,7 @@ export class TeamExecutorService
         await this.setOwnPoolMember(runId, now.id, 1);
       }
     }
-    const fresh = await this.runDao.getById(runId, this.em.fork());
-    if (fresh !== null) {
-      this.bus.publishRunsChanged([runToWire(fresh)]);
-    }
+    await this.announceRun(runId);
     return {
       status: 'changed',
       reaches,
@@ -3711,6 +3761,7 @@ export class TeamExecutorService
     images: SendMessageImage[] = [],
     clientMessageId?: string,
     storedText?: string,
+    resends?: readonly string[],
   ): Promise<ItemWire> {
     await this.assertRunTakesMessage(this.em.fork(), runId, text, images);
     return this.messageSends.send(
@@ -3722,8 +3773,17 @@ export class TeamExecutorService
         if (!live) {
           throw callNotRunning();
         }
-        return live.deliverToCall(memberId, callId, text, images, storedText);
+        return live.deliverToCall(
+          memberId,
+          callId,
+          text,
+          images,
+          storedText,
+          resends,
+        );
       },
+      undefined,
+      resends,
     );
   }
 
@@ -3783,10 +3843,17 @@ export class TeamExecutorService
       );
     }
     this.sessions.close(nodeSessionKey(runId, lead), 'its folder was trusted');
-    await this.walkAgain(em, run, resend.text, resend.images, null, {
-      leadTurn: true,
-      trustedFolder: folder,
-    });
+    await this.walkAgain(
+      em,
+      run,
+      resend.text,
+      resend.images,
+      null,
+      { leadTurn: true, trustedFolder: folder },
+      undefined,
+      undefined,
+      { resends: resend.resends },
+    );
   }
 
   /**
@@ -3961,6 +4028,7 @@ export class TeamExecutorService
     restart?: RestartPass,
     storedText?: string,
     review?: ReviewPayload,
+    extras?: SendExtras,
   ): Promise<ItemWire> {
     // Every pass of an existing run starts here: a run another profile
     // started never resumes its members' sessions in this one.
@@ -3982,6 +4050,7 @@ export class TeamExecutorService
         restart,
         storedText,
         review,
+        extras,
       );
     } catch (err) {
       this.registry.release(run.id);
@@ -4025,6 +4094,7 @@ export class TeamExecutorService
     restart?: RestartPass,
     storedText?: string,
     review?: ReviewPayload,
+    extras?: SendExtras,
   ): Promise<{
     team: Team;
     dropped: DroppedNodeSetting[];
@@ -4083,6 +4153,7 @@ export class TeamExecutorService
     const callSeed = readCallSeed(
       await this.kindRows.rowsOfView(run.id, CALL_RECORDS, 'fresh'),
     );
+    extras?.beforeHandOff?.();
     // The member a pass starts is pending again, as it was the first time —
     // and so is any member added to the team since, which has no row yet.
     //
@@ -4114,7 +4185,13 @@ export class TeamExecutorService
       await this.seqs.reserve(run.id),
       seedRow === null ? 'message' : 'system',
       seedRow === null ? 'user' : null,
-      seedRow ?? messagePayload(storedText ?? text, storedImages, review),
+      seedRow ??
+        messagePayload(
+          storedText ?? text,
+          storedImages,
+          review,
+          extras?.resends,
+        ),
     );
     if (leadTurn) {
       this.markRootsStarting(run.id, lead);
@@ -4703,6 +4780,17 @@ export class TeamExecutorService
               (member) =>
                 member !== null && isUnattendedApproval(approvalOf(member)),
             ),
+          toolCallDeadlineMs: () =>
+            Math.min(
+              ...members.flatMap((member) =>
+                member === null
+                  ? []
+                  : [
+                      this.adapterFor(member.agent).getConfig().mcp
+                        .toolCallDeadlineMs,
+                    ],
+              ),
+            ),
           askHost: (ask) =>
             this.raiseBrowserHostCard(broker, runId, node, persistItem, ask),
         };
@@ -4998,23 +5086,27 @@ export class TeamExecutorService
     ) {
       return;
     }
+    const asker: HostQuestionAsker = async (
+      questions,
+      title,
+      _signal,
+      artifacts = [],
+      origin,
+    ) =>
+      this.sessions.peek(nodeSessionKey(runId, memberId)) === null
+        ? { status: 'unavailable', reason: 'this run was stopped' }
+        : this.askMemberDeferred(
+            runId,
+            memberId,
+            questions,
+            title,
+            artifacts,
+            origin,
+            () => this.userQuestions?.stopped(asker) === true,
+          );
     this.keptAskers.set(
       nodeSessionKey(runId, memberId),
-      this.userQuestions.register(
-        runId,
-        memberId,
-        async (questions, title, _signal, artifacts = [], origin) =>
-          this.sessions.peek(nodeSessionKey(runId, memberId)) === null
-            ? { status: 'unavailable', reason: 'this run was stopped' }
-            : this.askMemberDeferred(
-                runId,
-                memberId,
-                questions,
-                title,
-                artifacts,
-                origin,
-              ),
-      ),
+      this.userQuestions.register(runId, memberId, asker),
     );
   }
 
@@ -5026,6 +5118,7 @@ export class TeamExecutorService
     title: string | null,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
+    stopped: () => boolean,
   ): Promise<HostQuestionOutcome> {
     return (
       this.memberQuestionCards?.ask(
@@ -5036,6 +5129,7 @@ export class TeamExecutorService
         undefined,
         artifacts,
         origin,
+        stopped,
       ) ??
       Promise.resolve({
         status: 'unavailable',
@@ -5161,6 +5255,17 @@ export class TeamExecutorService
       dispose();
     }
     const serverName = HOST_MCP_SERVER_NAME;
+    const sessionOf = (
+      node: TeamMember,
+      caller: string,
+    ): AgentSession | null => {
+      const conversationId = callerConversationOf(caller);
+      return this.sessions.peek(
+        conversationId === null
+          ? nodeSessionKey(runId, node.id)
+          : callSessionKey(runId, conversationId),
+      );
+    };
     this.codeModeDisposers.set(
       runId,
       hostToolNodes.map((node) =>
@@ -5175,7 +5280,7 @@ export class TeamExecutorService
             (this.mcpGrants?.allows(runId, toolName) ?? false)
               ? true
               : null,
-          policy: () => {
+          policy: (caller) => {
             const folder = cwdOf();
             return {
               mode: approvalOf(node),
@@ -5184,7 +5289,11 @@ export class TeamExecutorService
               place:
                 folder === null
                   ? null
-                  : { cwd: folder, configDir: node.configDir ?? null },
+                  : {
+                      cwd: folder,
+                      configDir: node.configDir ?? null,
+                      loadedHooks: sessionOf(node, caller)?.loadedHooks ?? null,
+                    },
             };
           },
           persist: async (caller, kind, role, payload) => {
@@ -5235,16 +5344,7 @@ export class TeamExecutorService
           betweenTurns: (caller) => !turnLive(caller),
           turnOf,
           folder: cwdOf,
-          scratchpad: (caller) => {
-            const conversationId = callerConversationOf(caller);
-            return (
-              this.sessions.peek(
-                conversationId === null
-                  ? nodeSessionKey(runId, node.id)
-                  : callSessionKey(runId, conversationId),
-              )?.scratchpad ?? null
-            );
-          },
+          scratchpad: (caller) => sessionOf(node, caller)?.scratchpad ?? null,
         }),
       ),
     );
@@ -5275,6 +5375,11 @@ export class TeamExecutorService
       if (key.startsWith(prefix)) {
         this.offTurnNodes.delete(key);
         held.release?.();
+      }
+    }
+    for (const key of [...this.conversationCards.keys()]) {
+      if (key.startsWith(prefix)) {
+        this.conversationCards.delete(key);
       }
     }
     for (const key of [...this.carriedSummaries.keys()]) {
@@ -5310,6 +5415,11 @@ export class TeamExecutorService
     // before a team run was captured at all, since those runs carry a null
     // marker and are read once from the beginning.
     await this.pullRequests.sync(runs, em);
+    return this.wiresOf(runs, em);
+  }
+
+  /** Each run as every client reads it: its row and all it is doing right now. */
+  private async wiresOf(runs: Run[], em: EntityManager): Promise<RunWire[]> {
     const [previews, projectNames] = await Promise.all([
       this.itemDao.runPreviews(
         runs.map((run) => run.id),
@@ -5348,6 +5458,15 @@ export class TeamExecutorService
         this.scriptWaits?.toolsOf(run.id) ?? [],
       ),
     );
+  }
+
+  /** Send every client this run's row as the list answers it. */
+  async announceRun(runId: string): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run !== null) {
+      this.bus.publishRunsChanged(await this.wiresOf([run], em));
+    }
   }
 
   /**
@@ -7095,8 +7214,18 @@ export class TeamExecutorService
      * swept without writing the rows would leave a card on screen with live
      * buttons that answer into nothing, which is precisely the reported bug.
      */
-    const sweepApprovals = (memberId: string): (() => Promise<void>) =>
-      recordUnanswerable(memberId, this.approvals.sweepNode(runId, memberId));
+    const sweepApprovals = (memberId: string): (() => Promise<void>) => {
+      const cards = this.conversationCards.get(nodeSessionKey(runId, memberId));
+      const swept = this.approvals.sweepNode(
+        runId,
+        memberId,
+        (cardId) => cards?.get(cardId)?.betweenTurns === true,
+      );
+      for (const { requestId } of swept) {
+        cards?.delete(requestId);
+      }
+      return recordUnanswerable(memberId, swept);
+    };
 
     /**
      * The row-writing half of a sweep, for cards already dropped from the
@@ -8113,6 +8242,8 @@ export class TeamExecutorService
         folder?: string;
         /** What the call's own opening attempts carry after its brief — never a wake's. */
         opening?: CallOpeningContext;
+        /** The line naming the calls already in this folder, for the opening attempts. */
+        sharedFolder?: string;
         trustedFolder?: string;
         /** False once the call has used its wakes, so a completed turn cannot hold it. */
         mayHold?: boolean;
@@ -8330,11 +8461,17 @@ export class TeamExecutorService
       let refusedFolder: UntrustedFolder | null = null;
       let startRefused = false;
       /**
-       * The cards THIS turn raised that nobody has answered yet (card id → the
-       * blocker it holds on the broker) — what `retireCards` closes when the
-       * turn ends. See there for why the member-wide sweep is not enough.
+       * The cards THIS turn raised that nobody has answered yet — what
+       * `retireCards` closes when the turn ends. See there for why the
+       * member-wide sweep is not enough. A member's own conversation keeps one
+       * map across its turns ({@link conversationCards}).
        */
-      const openCards = new Map<string, string>();
+      const openCards: OpenCards =
+        (callContext ? undefined : this.conversationCards.get(sessionKey)) ??
+        new Map();
+      if (callContext === undefined) {
+        this.conversationCards.set(sessionKey, openCards);
+      }
       /**
        * Take one of this turn's cards down: its blockers released, its
        * registry entry abandoned — the card handed back for its row, or null
@@ -8350,6 +8487,140 @@ export class TeamExecutorService
         }
         this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
         return this.approvals.abandon(runId, cardId);
+      };
+      /** What a request's card draws beyond the request itself. */
+      const requestCardFields = async (
+        event: ApprovalRequestEvent,
+        questions: unknown,
+      ): Promise<Record<string, unknown>> => ({
+        ...(await threadCardFields(
+          this.runDao,
+          this.em.fork(),
+          HOST_MCP_SERVER_NAME,
+          event.toolName,
+          event.input,
+        )),
+        ...(await this.questionAttachments?.cardFields(runId, questions)),
+      });
+      /**
+       * Hold a request's card open for the user's verdict, which `send` writes
+       * to the CLI: the turn's handle in a turn, the process between turns.
+       */
+      const trackCard = (
+        event: ApprovalRequestEvent,
+        cardId: string,
+        isQuestion: boolean,
+        send: (
+          allow: boolean,
+          input?: unknown,
+          option?: ApprovalOption,
+        ) => boolean,
+      ): void => {
+        // A CALLEE parked on a card is waiting on a person, not wedged —
+        // stand its silence window down until the verdict lands, the same
+        // carve-out `spawn-cli.ts` makes for its own deadline. A CALLER
+        // parked on one cannot answer its callees until the verdict lands
+        // either, so the questions they park wait with it rather than
+        // expiring against a caller that cannot see them.
+        //
+        // Any member, a callee included: one that is itself a caller
+        // (Manager → Engineer → Researcher) is blocked by its cards on the
+        // same terms. The BLOCKER is named by its session and request id —
+        // not by the card id, which is fresh per card — so a request
+        // re-offered to a later turn of the same process is one blocker
+        // rather than two.
+        const blockerId = `${sessionKey}#${event.id}`;
+        if (callContext) {
+          this.callBroker.noteCalleeBlocked(
+            runId,
+            callContext.callId,
+            isQuestion ? 'question' : 'approval',
+          );
+        }
+        this.callBroker.noteCallerBlocked(runId, caller, blockerId);
+        openCards.set(cardId, {
+          blockerId,
+          betweenTurns: openCards.get(cardId)?.betweenTurns ?? false,
+        });
+        this.approvals.track({
+          runId,
+          memberId: node.id,
+          requestId: cardId,
+          toolName: event.toolName,
+          input: event.input,
+          // Already decided from this member's adapter — the registry never
+          // re-derives it (`PendingApproval.question`).
+          question: isQuestion,
+          respond: (allow, answer, pickedOptionId) => {
+            openCards.delete(cardId);
+            // A gateway grant is Geniro's to keep, not the CLI's.
+            const optionId =
+              allow &&
+              this.mcpGrants?.grant(runId, event.toolName, pickedOptionId) ===
+                true
+                ? undefined
+                : pickedOptionId;
+            // The card is gone whatever the delivery outcome, so the
+            // window restarts either way — a refused delivery leaves the
+            // callee unblocked from this side's point of view.
+            if (callContext) {
+              this.callBroker.noteCalleeUnblocked(runId, callContext.callId);
+            }
+            this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
+            const { delivered, record } = deliverApprovalAnswer(
+              adapter,
+              event,
+              allow,
+              answer,
+              // Arity-preserving: a one-time verdict sends no option.
+              (input, option) =>
+                option === undefined
+                  ? send(allow, input)
+                  : send(allow, input, option),
+              optionId,
+            );
+            if (delivered) {
+              enqueue(async () => {
+                await persistItem(node.id, 'approval_verdict', null, {
+                  id: cardId,
+                  nodeId: node.id,
+                  allow,
+                  ...record,
+                });
+              });
+            }
+            // The registry dropped this entry before calling here, so the
+            // reading is already the post-verdict one — whatever the
+            // delivery outcome, the card is gone.
+            this.announceAwaiting(runId);
+            return delivered && drained();
+          },
+        });
+        this.announceAwaiting(runId);
+      };
+      /** Take down the cards `which` names, and hand back the work that records them. */
+      const closeCards = (
+        which: (card: OpenCard) => boolean,
+        cause?: UnanswerableWire['cause'],
+      ): (() => Promise<void>) => {
+        const closed: ReturnType<ApprovalRegistry['sweepNode']> = [];
+        for (const [cardId, card] of [...openCards]) {
+          const released = which(card)
+            ? releaseCard(cardId, card.blockerId)
+            : null;
+          if (released !== null) {
+            closed.push(released);
+          }
+        }
+        return recordUnanswerable(node.id, closed, cause);
+      };
+      /** The CLI took request `protocolId` back, so nobody is left to deliver a verdict to. */
+      const withdrawCard = (protocolId: string): Promise<void> => {
+        const withdrawn = `${sessionKey}#${protocolId}`;
+        return closeCards(
+          (card) => card.blockerId === withdrawn,
+          'withdrawn',
+        )();
       };
 
       /**
@@ -8444,6 +8715,40 @@ export class TeamExecutorService
           },
         );
       };
+      /** What the CLI's `ask_user_question` reaches in this turn. */
+      const asker: HostQuestionAsker = (
+        questions,
+        title,
+        signal,
+        artifacts = [],
+        origin,
+      ) =>
+        callContext !== undefined
+          ? askCaller(callContext.callId, questions, title, signal, artifacts)
+          : deferQuestions
+            ? this.askMemberDeferred(
+                runId,
+                node.id,
+                questions,
+                title,
+                artifacts,
+                origin,
+                askingStopped,
+              )
+            : askUser(questions, title, signal, artifacts, origin);
+      const askingStopped = (): boolean =>
+        this.userQuestions?.stopped(asker) === true;
+      /** Turn off the buttons of a card that was drawn and will not be tracked. */
+      const closeUnraisedQuestion = async (
+        cardId: string,
+        toolName: string,
+      ): Promise<void> => {
+        await persistItem(node.id, 'unanswerable', null, {
+          id: cardId,
+          toolName,
+          nodeId: node.id,
+        });
+      };
       /**
        * A member's own question, on a CLI that holds the call open: one card in
        * its flow, closed with the turn like every card this turn raises — unless
@@ -8465,19 +8770,28 @@ export class TeamExecutorService
           async () => {
             const cardId = this.approvals.mintCardId(randomUUID(), sessionKey);
             try {
+              const attached = await this.questionAttachments?.cardFields(
+                runId,
+                hostCardQuestions(questions),
+                artifacts,
+              );
+              if (askingStopped()) {
+                return ASKED_AFTER_STOP;
+              }
               await persistItem(node.id, 'approval_request', null, {
                 id: cardId,
                 toolName: HOST_QUESTION_TOOL,
                 input,
                 questions: hostCardQuestions(questions),
-                ...(await this.questionAttachments?.cardFields(
-                  runId,
-                  hostCardQuestions(questions),
-                  artifacts,
-                )),
+                ...attached,
                 nodeId: node.id,
                 ...originFields(origin),
               });
+              // The turn's own sweep may already be over.
+              if (askingStopped()) {
+                await closeUnraisedQuestion(cardId, HOST_QUESTION_TOOL);
+                return ASKED_AFTER_STOP;
+              }
             } catch (err) {
               return {
                 status: 'unavailable',
@@ -8489,7 +8803,7 @@ export class TeamExecutorService
           (cardId, card) => {
             const blockerId = `${sessionKey}#${cardId}`;
             this.callBroker.noteCallerBlocked(runId, caller, blockerId);
-            openCards.set(cardId, blockerId);
+            openCards.set(cardId, { blockerId, betweenTurns: false });
             askedCards.set(cardId, { questions, title });
             this.approvals.track({
               runId,
@@ -8720,6 +9034,10 @@ export class TeamExecutorService
       };
       const input: AgentTurnInput = {
         onPromptTaken: notePromptRead,
+        // A slash command reads anything after it as its arguments.
+        ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
+          ? { promptAside: callContext.sharedFolder }
+          : {}),
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
         prompt: withCarriedContext(
@@ -8730,6 +9048,7 @@ export class TeamExecutorService
               : null,
             deliveryNotice?.prompt ?? null,
             prompt,
+            plainTurn ? (callContext?.sharedFolder ?? null) : null,
             openingContext?.text ?? null,
             notesSheet,
             threadMessages.length === 0
@@ -8944,21 +9263,7 @@ export class TeamExecutorService
             this.callBroker.forgetUserMessage(runId, caller);
           }
           if (event.type === 'approval_withdrawn') {
-            // The CLI took its request back, so its card has nobody left to
-            // deliver a verdict to: close it, and release the blocker it held,
-            // or the member reads as waiting on the user until its turn ends.
-            const blockerId = `${sessionKey}#${event.id}`;
-            for (const [openId, blocker] of [...openCards]) {
-              if (blocker === blockerId) {
-                const card = releaseCard(openId, blocker);
-                // Announces the run is no longer waiting when it closed one.
-                await recordUnanswerable(
-                  node.id,
-                  card === null ? [] : [card],
-                  'withdrawn',
-                )();
-              }
-            }
+            await withdrawCard(event.id);
             return;
           }
           if (event.type === 'follow_up_dropped') {
@@ -9460,6 +9765,10 @@ export class TeamExecutorService
               );
               return;
             }
+            if (isQuestion && askingStopped()) {
+              handle.respondApproval(event.id, false);
+              return;
+            }
             if (callContext && isQuestion && !asksForSecret(event.questions)) {
               // A call-initiated callee's question goes to its CALLER (the
               // M4 Q&A bridge) — never to a renderer card. The broker parks
@@ -9603,19 +9912,7 @@ export class TeamExecutorService
                 // sends back as the verdict's `requestId`.
                 ...(cardId !== null ? { id: cardId } : {}),
                 ...(event.type === 'approval_request'
-                  ? {
-                      ...(await threadCardFields(
-                        this.runDao,
-                        this.em.fork(),
-                        HOST_MCP_SERVER_NAME,
-                        event.toolName,
-                        event.input,
-                      )),
-                      ...(await this.questionAttachments?.cardFields(
-                        runId,
-                        mapped.payload.questions,
-                      )),
-                    }
+                  ? await requestCardFields(event, mapped.payload.questions)
                   : {}),
                 nodeId: node.id,
                 ...(callContext ? { callId: callContext.callId } : {}),
@@ -9657,91 +9954,14 @@ export class TeamExecutorService
             }
           }
           if (event.type === 'approval_request' && cardId !== null) {
-            // A CALLEE parked on a card is waiting on a person, not wedged —
-            // stand its silence window down until the verdict lands, the same
-            // carve-out `spawn-cli.ts` makes for its own deadline. A CALLER
-            // parked on one cannot answer its callees until the verdict lands
-            // either, so the questions they park wait with it rather than
-            // expiring against a caller that cannot see them.
-            //
-            // Any member, a callee included: one that is itself a caller
-            // (Manager → Engineer → Researcher) is blocked by its cards on the
-            // same terms. The BLOCKER is named by its session and request id —
-            // not by the card id, which is fresh per card — so a request
-            // re-offered to a later turn of the same process is one blocker
-            // rather than two.
-            const blockerId = `${sessionKey}#${event.id}`;
-            if (callContext) {
-              this.callBroker.noteCalleeBlocked(
-                runId,
-                callContext.callId,
-                isQuestion ? 'question' : 'approval',
-              );
+            if (isQuestion && askingStopped()) {
+              handle.respondApproval(event.id, false);
+              await closeUnraisedQuestion(cardId, event.toolName);
+              return;
             }
-            this.callBroker.noteCallerBlocked(runId, caller, blockerId);
-            openCards.set(cardId, blockerId);
-            this.approvals.track({
-              runId,
-              memberId: node.id,
-              requestId: cardId,
-              toolName: event.toolName,
-              input: event.input,
-              // Already decided above from this member's adapter — the registry
-              // never re-derives it (`PendingApproval.question`).
-              question: isQuestion,
-              respond: (allow, answer, pickedOptionId) => {
-                openCards.delete(cardId);
-                // A gateway grant is Geniro's to keep, not the CLI's.
-                const optionId =
-                  allow &&
-                  this.mcpGrants?.grant(
-                    runId,
-                    event.toolName,
-                    pickedOptionId,
-                  ) === true
-                    ? undefined
-                    : pickedOptionId;
-                // The card is gone whatever the delivery outcome, so the
-                // window restarts either way — a refused delivery leaves the
-                // callee unblocked from this side's point of view.
-                if (callContext) {
-                  this.callBroker.noteCalleeUnblocked(
-                    runId,
-                    callContext.callId,
-                  );
-                }
-                this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
-                const { delivered, record } = deliverApprovalAnswer(
-                  adapter,
-                  event,
-                  allow,
-                  answer,
-                  // Arity-preserving: a one-time verdict keeps the
-                  // three-argument call it always made.
-                  (input, option) =>
-                    option === undefined
-                      ? handle.respondApproval(event.id, allow, input)
-                      : handle.respondApproval(event.id, allow, input, option),
-                  optionId,
-                );
-                if (delivered) {
-                  enqueue(async () => {
-                    await persistItem(node.id, 'approval_verdict', null, {
-                      id: cardId,
-                      nodeId: node.id,
-                      allow,
-                      ...record,
-                    });
-                  });
-                }
-                // The registry dropped this entry before calling here, so the
-                // reading is already the post-verdict one — whatever the
-                // delivery outcome, the card is gone.
-                this.announceAwaiting(runId);
-                return delivered && drained();
-              },
-            });
-            this.announceAwaiting(runId);
+            trackCard(event, cardId, isQuestion, (...verdict) =>
+              handle.respondApproval(event.id, ...verdict),
+            );
           }
         });
       };
@@ -9785,6 +10005,10 @@ export class TeamExecutorService
       /** When a live event of this stretch last asked for the member's badge. */
       let offTurnBadgeAskedAt = 0;
       const onOffTurnEvent = (event: AgentEvent): void => {
+        if (event.type === 'approval_withdrawn') {
+          enqueue(() => withdrawCard(event.id));
+          return;
+        }
         // Read as the event ARRIVES: by the time the write chain reaches it,
         // the process that sent it may have closed, and its own last message
         // must still take its words down.
@@ -10097,11 +10321,10 @@ export class TeamExecutorService
        * process alive while refusing everything it then tries to do would be a
        * worse failure than killing it.
        *
-       * Everything else HOLDS (`null`) rather than being decided: a question
-       * raised here can no longer be bridged to a caller whose call has settled,
-       * and no card can be drawn for it, so answering either way would be
-       * inventing a verdict. The request stays parked until the run closes the
-       * session, which is the honest end for it.
+       * Everything else is not decided here (`null`): a member's own
+       * conversation asks the user on a card ({@link onHeldApproval}). A callee's
+       * request HOLDS, since it can no longer be bridged to a caller whose call
+       * has settled, and stays parked until the run closes the session.
        *
        * The same verdict after this PASS has ended as during it: the process is
        * kept between passes and `onOffTurnEvent` goes on recording what it does,
@@ -10129,6 +10352,65 @@ export class TeamExecutorService
           });
         }
         return null;
+      };
+      /**
+       * Ask the user what {@link onBetweenTurnApproval} left undecided, on the
+       * same card an in-turn request gets — a chat's `raiseHeldApproval`. Held
+       * instead, the run read as working for good with nothing to answer.
+       */
+      const onHeldApproval: NonNullable<CliSessionOptions['onHeldApproval']> = (
+        event,
+        respond,
+      ) => {
+        const mapped = mapEventToItem(event);
+        if (callContext !== undefined || mapped === null) {
+          return false;
+        }
+        if (
+          turnSession === null ||
+          this.sessions.peek(sessionKey) !== turnSession
+        ) {
+          respond(false);
+          return true;
+        }
+        const cardId = this.approvals.mintCardId(event.id, sessionKey);
+        // Before the row is written: a withdrawal or the process closing
+        // meanwhile takes the card out, and it is then never tracked.
+        openCards.set(cardId, {
+          blockerId: `${sessionKey}#${event.id}`,
+          betweenTurns: true,
+        });
+        enqueue(async () => {
+          if (!openCards.has(cardId)) {
+            return;
+          }
+          try {
+            await persistItem(node.id, mapped.kind, mapped.role, {
+              ...mapped.payload,
+              id: cardId,
+              ...(await requestCardFields(event, mapped.payload.questions)),
+              nodeId: node.id,
+            });
+          } catch (err) {
+            openCards.delete(cardId);
+            respond(false);
+            throw err;
+          }
+          if (!openCards.has(cardId)) {
+            await closeUnraisedQuestion(cardId, event.toolName);
+            return;
+          }
+          trackCard(
+            event,
+            cardId,
+            isUserQuestion(
+              adapter.getConfig().questionToolName,
+              event.toolName,
+            ),
+            respond,
+          );
+        });
+        return true;
       };
       // One registry key per CONVERSATION, never per member: a member
       // can hold its own turn and several callee turns at once, and a key
@@ -10178,40 +10460,17 @@ export class TeamExecutorService
       this.partials.startTurn(runId, ownerKey);
       const disposeQuestions =
         input.mcpEndpoint !== null && this.userQuestions !== undefined
-          ? this.userQuestions.register(
-              runId,
-              caller,
-              (questions, title, signal, artifacts = [], origin) =>
-                callContext !== undefined
-                  ? askCaller(
-                      callContext.callId,
-                      questions,
-                      title,
-                      signal,
-                      artifacts,
-                    )
-                  : deferQuestions
-                    ? this.askMemberDeferred(
-                        runId,
-                        node.id,
-                        questions,
-                        title,
-                        artifacts,
-                        origin,
-                      )
-                    : askUser(questions, title, signal, artifacts, origin),
-              {
-                answersAtOnce: deferQuestions,
-                noteRepeat: (questions, origin) =>
-                  persistItem(node.id, 'system', null, {
-                    ...repeatedQuestionRow(questions, origin),
-                    nodeId: node.id,
-                    ...(callContext === undefined
-                      ? {}
-                      : { callId: callContext.callId }),
-                  }),
-              },
-            )
+          ? this.userQuestions.register(runId, caller, asker, {
+              answersAtOnce: deferQuestions,
+              noteRepeat: (questions, origin) =>
+                persistItem(node.id, 'system', null, {
+                  ...repeatedQuestionRow(questions, origin),
+                  nodeId: node.id,
+                  ...(callContext === undefined
+                    ? {}
+                    : { callId: callContext.callId }),
+                }),
+            })
           : null;
       this.turnFolders?.oweMoveNote(runId, sessionKey);
       if (sameServers !== null) {
@@ -10227,12 +10486,17 @@ export class TeamExecutorService
           onEvent,
           onBetweenTurnApproval,
           onOffTurnEvent,
-          undefined,
+          onHeldApproval,
           (session) => {
             turnSession = session;
           },
         );
         turnSession = this.sessions.peek(sessionKey);
+        // The CLI is still blocked on what it asked between turns, so this turn
+        // is too, and closes the card if it ends with it unanswered.
+        for (const card of openCards.values()) {
+          card.betweenTurns = false;
+        }
         if (
           (plainTurn || resumeSessionId === null) &&
           ranUnder !== teamInstructionsHash
@@ -10261,15 +10525,20 @@ export class TeamExecutorService
       const handOverQuestion = (): void => {
         const cards = this.memberQuestionCards;
         const newest = standingQuestions.newestUnanswered();
-        if (cards === null || outcome !== 'completed' || newest === null) {
+        if (
+          cards === null ||
+          outcome !== 'completed' ||
+          newest === null ||
+          askingStopped()
+        ) {
           return;
         }
         const asked = askedCards.get(newest.requestId);
-        const blockerId = openCards.get(newest.requestId);
-        if (asked === undefined || blockerId === undefined) {
+        const card = openCards.get(newest.requestId);
+        if (asked === undefined || card === undefined) {
           return;
         }
-        const released = releaseCard(newest.requestId, blockerId);
+        const released = releaseCard(newest.requestId, card.blockerId);
         if (released === null) {
           return;
         }
@@ -10380,11 +10649,13 @@ export class TeamExecutorService
             }))
           : [{ memberId: node.id }];
         callsBySessionKey.delete(sessionKey);
+        const recordClosedCards = closeCards((card) => card.betweenTurns);
         const settleClosed = async (): Promise<void> => {
           // A deleted run's rows are going; every other close is written.
           if (this.deleting.has(runId)) {
             return;
           }
+          await recordClosedCards();
           for (const scope of scopes) {
             await closeStrandedWork(scope, false, cause === 'user-stop');
             const callId =
@@ -10526,14 +10797,7 @@ export class TeamExecutorService
        * returned work on the chain.
        */
       const retireCards = (): (() => Promise<void>) => {
-        const retired: ReturnType<ApprovalRegistry['sweepNode']> = [];
-        for (const [cardId, blockerId] of [...openCards]) {
-          const card = releaseCard(cardId, blockerId);
-          if (card !== null) {
-            retired.push(card);
-          }
-        }
-        return recordUnanswerable(node.id, retired);
+        return closeCards((card) => !card.betweenTurns);
       };
       return { handle, finish, endedAs, retireCards };
     };
@@ -11597,6 +11861,8 @@ export class TeamExecutorService
         opening: CallOpeningContext | null = null,
         /** The folder the user trusted for the call's opening turn; a wake's is already trusted. */
         trusted?: string,
+        /** Said after the brief of an opening attempt; null for a wake. */
+        sharedFolder: string | null = null,
       ): Promise<{
         outcome: CalleeTurnOutcome;
         handedOn: boolean;
@@ -11656,6 +11922,7 @@ export class TeamExecutorService
               ...(member !== undefined ? { poolMember: member } : {}),
               ...(folder !== undefined ? { folder } : {}),
               ...(opening !== null ? { opening } : {}),
+              ...(sharedFolder !== null ? { sharedFolder } : {}),
               ...(trusted !== undefined ? { trustedFolder: trusted } : {}),
               mayHold,
             },
@@ -11682,6 +11949,9 @@ export class TeamExecutorService
             stopped || leftForBoot()
               ? false
               : (handsOn?.(outcome, false) ?? false);
+          if (!handedOn) {
+            this.callBroker.noteCalleeTurnEnded(runId, callId);
+          }
           enqueue(async () => {
             await recordSwept?.();
             // An attempt the pool hands on writes no ending: the call has
@@ -12150,6 +12420,13 @@ export class TeamExecutorService
           if (cancelledCalls.has(callId)) {
             return callerCancelledOutcome;
           }
+          // Before any await, so a call starting next already counts this one.
+          const startNote = this.callBroker.noteCalleeStarting(
+            runId,
+            callId,
+            cwd,
+          );
+          const sharedFolder = wake ? null : startNote;
           // The pool plan: the member `callee` already is, then the members a
           // failure another account could get past hands the call to.
           const attempts = [
@@ -12303,6 +12580,7 @@ export class TeamExecutorService
               callWakes < MAX_CALL_WAKES,
               opening,
               trustedFolder,
+              sharedFolder,
             );
             let { outcome } = attempted;
             const { handedOn, hold } = attempted;
@@ -12723,6 +13001,7 @@ export class TeamExecutorService
       backgroundWork?: FollowUpBackgroundWork,
       storedText?: string,
       review?: ReviewDelivery,
+      extras?: SendExtras,
     ): Promise<ItemWire | null> => {
       // A pass that is over hands the message back to be walked from the
       // trigger — unless the run is AWAKE for work its own agents started
@@ -12772,6 +13051,7 @@ export class TeamExecutorService
         }
       }
       const { stored, turnImages } = this.storeImages(runId, images);
+      extras?.beforeHandOff?.();
       // TWIN PARSER: the renderer reads the row's `deliveryId` back
       // (`chats/not-sent-messages.ts`). Each root is told under its own id.
       const deliveryId = randomUUID();
@@ -12834,7 +13114,12 @@ export class TeamExecutorService
       let persisted = false;
       try {
         item = await persistUserMessage(null, {
-          ...messagePayload(storedText ?? text, stored, review?.payload),
+          ...messagePayload(
+            storedText ?? text,
+            stored,
+            review?.payload,
+            extras?.resends,
+          ),
           deliveryId,
         });
         persisted = true;
@@ -12883,6 +13168,7 @@ export class TeamExecutorService
       text: string,
       images: SendMessageImage[],
       storedText?: string,
+      resends?: readonly string[],
     ): Promise<ItemWire> => {
       const subTurn = subTurns.get(callId);
       const waiting = waitingCalls.get(callId);
@@ -12908,7 +13194,7 @@ export class TeamExecutorService
         }
         noteCallMessage(callId, storedText ?? text);
         return persistUserMessage(node.id, {
-          ...messagePayload(storedText ?? text, []),
+          ...messagePayload(storedText ?? text, [], undefined, resends),
           nodeId: node.id,
           callId,
         });
@@ -12942,7 +13228,7 @@ export class TeamExecutorService
       // the conversation this call speaks in.
       releaseWaitsFor(callee, conversationId);
       return persistUserMessage(callee.id, {
-        ...messagePayload(storedText ?? text, stored),
+        ...messagePayload(storedText ?? text, stored, undefined, resends),
         nodeId: callee.id,
         callId,
         deliveryId,

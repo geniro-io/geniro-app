@@ -469,8 +469,26 @@ describe('ModelSettingsSelect', () => {
       return marked;
     };
 
-    expect(checkedUnder('Effort')).toEqual(['high']);
+    expect(checkedUnder('Effort')).toEqual(['High']);
     expect(checkedUnder('Optimize For')).toEqual(['Cost']);
+  });
+
+  it('writes effort levels with a capital letter in the row, its list and the tooltip', () => {
+    const { el } = render({
+      look: 'row',
+      efforts: [
+        { id: 'low', label: 'low' },
+        { id: 'high', label: 'high' },
+      ],
+      effort: 'high',
+    });
+
+    expect(trigger(el).textContent).toContain('High');
+    open(el);
+    expect(axisRow(el, 'Effort')?.textContent).toContain('High');
+    openAxis(el, 'Effort');
+    expect(submenuRow(el, 'Low')).toBeDefined();
+    expect(submenuRow(el, 'High')?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('keeps the panel and the open level up after a pick, so several settings change in one visit', () => {
@@ -485,14 +503,14 @@ describe('ModelSettingsSelect', () => {
     open(el);
     openAxis(el, 'Effort');
     act(() => {
-      submenuRow(el, 'high')!.click();
+      submenuRow(el, 'High')!.click();
     });
     rerender({ effort: 'high' });
 
     expect(picked).toEqual([['effort', 'high']]);
     expect(trigger(el).getAttribute('aria-expanded')).toBe('true');
-    expect(axisRow(el, 'Effort')?.textContent).toContain('high');
-    expect(submenuRow(el, 'high')?.getAttribute('aria-selected')).toBe('true');
+    expect(axisRow(el, 'Effort')?.textContent).toContain('High');
+    expect(submenuRow(el, 'High')?.getAttribute('aria-selected')).toBe('true');
 
     act(() => {
       document.body.dispatchEvent(
@@ -580,9 +598,9 @@ describe('ModelSettingsSelect', () => {
 
     open(el);
     // The axis stands where the STORED level says, not at the default.
-    expect(axisRow(el, 'Effort')?.textContent).toContain('xhigh');
+    expect(axisRow(el, 'Effort')?.textContent).toContain('Xhigh');
     openAxis(el, 'Effort');
-    const stored = submenuRow(el, 'xhigh');
+    const stored = submenuRow(el, 'Xhigh');
     expect(stored).toBeDefined();
     expect(stored?.hasAttribute('disabled')).toBe(false);
     expect(stored?.textContent).not.toContain('unavailable');
@@ -605,9 +623,9 @@ describe('ModelSettingsSelect', () => {
 
     open(el);
     // The axis falls back to what will actually run.
-    expect(axisRow(el, 'Effort')?.textContent).not.toContain('xhigh');
+    expect(axisRow(el, 'Effort')?.textContent).not.toContain('Xhigh');
     openAxis(el, 'Effort');
-    const stored = submenuRow(el, 'xhigh');
+    const stored = submenuRow(el, 'Xhigh');
     expect(stored?.hasAttribute('disabled')).toBe(true);
     expect(stored?.textContent).toContain('unavailable');
     // …and the default row is the one marked, since that is what will run.

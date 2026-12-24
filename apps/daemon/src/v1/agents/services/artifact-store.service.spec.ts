@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { cpuMs } from '../../../__tests__/cpu-time';
 import { type ArtifactKind, MAX_ARTIFACT_HTML_BYTES } from '../chat.types';
 import {
   MAX_ARTIFACT_IMAGE_BYTES,
@@ -386,11 +387,10 @@ describe('ArtifactStoreService', () => {
     });
 
     it('refuses a page nested far deeper than a browser nests it, at once', async () => {
-      const started = performance.now();
+      let result!: Awaited<ReturnType<typeof publish>>;
 
-      const result = await publish({
-        id: 'plan',
-        html: '<div>'.repeat(100_000),
+      const spent = await cpuMs(async () => {
+        result = await publish({ id: 'plan', html: '<div>'.repeat(100_000) });
       });
 
       expect(result.ok).toBe(false);
@@ -398,7 +398,7 @@ describe('ArtifactStoreService', () => {
         return;
       }
       expect(result.reason).toContain('nests tags more than 512 levels deep');
-      expect(performance.now() - started).toBeLessThan(2000);
+      expect(spent).toBeLessThan(2000);
       expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
     });
 
@@ -1394,11 +1394,13 @@ describe('ArtifactStoreService', () => {
 
       it('is not parsed again by an edit that flattens it, which compares nothing with it', async () => {
         await deepFirstVersion();
-        const started = performance.now();
+        let flattened!: Awaited<ReturnType<typeof edits>>;
 
-        const flattened = await edits(1, DEEP, '<p>');
+        const spent = await cpuMs(async () => {
+          flattened = await edits(1, DEEP, '<p>');
+        });
 
-        expect(performance.now() - started).toBeLessThan(2000);
+        expect(spent).toBeLessThan(2000);
         expect(flattened.ok).toBe(true);
         expect(flattened.ok && flattened.stored.markup).toMatchObject({
           previousVersion: null,
@@ -1409,11 +1411,13 @@ describe('ArtifactStoreService', () => {
 
       it('is not parsed again by a whole page published over it', async () => {
         await deepFirstVersion();
-        const started = performance.now();
+        let whole!: Awaited<ReturnType<typeof publish>>;
 
-        const whole = await publish({ id: 'plan', html: '<p>two</p>' });
+        const spent = await cpuMs(async () => {
+          whole = await publish({ id: 'plan', html: '<p>two</p>' });
+        });
 
-        expect(performance.now() - started).toBeLessThan(2000);
+        expect(spent).toBeLessThan(2000);
         expect(whole.ok).toBe(true);
         expect(whole.ok && whole.stored.markup).toMatchObject({
           previousVersion: null,

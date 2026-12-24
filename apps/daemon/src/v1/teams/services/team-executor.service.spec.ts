@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
-import type { BadRequestException } from '@packages/common';
+import { type BadRequestException, ConflictException } from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -70,6 +70,7 @@ import type {
   HostWake,
   MemberTurnReading,
   RunStatusEvent,
+  RunWire,
   SurfacePublisher,
 } from '../../agents/chat.types';
 import {
@@ -87,6 +88,7 @@ import {
   type RunCreatedEvent,
   type RunDeltaEvent,
   type RunListPage,
+  SEND_WITHDRAWN,
 } from '../../agents/chat.types';
 import {
   CALL_CONTEXT_SNAPSHOT_LIMIT,
@@ -187,7 +189,7 @@ import {
   callSessionKey,
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
-import type { SpawnFn } from '../../agents/utils/spawn-cli';
+import type { CliSessionOptions, SpawnFn } from '../../agents/utils/spawn-cli';
 import { readRunStageProgress } from '../../agents/utils/stage-progress';
 import { serializeMemberQuestions } from '../../agents/utils/team-member-questions';
 import { isFolderGone } from '../../agents/utils/turn-folder';
@@ -452,6 +454,23 @@ class FakeItemDao {
           item.kind === 'message' &&
           item.role === 'user' &&
           JSON.parse(item.payload).clientMessageId === clientMessageId,
+      ) ?? null
+    );
+  }
+
+  async userMessageResending(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item | null> {
+    return (
+      this.items.find(
+        (item) =>
+          item.runId === runId &&
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          (
+            (JSON.parse(item.payload) as { resends?: string[] }).resends ?? []
+          ).some((id) => deliveryIds.includes(id)),
       ) ?? null
     );
   }
@@ -1028,6 +1047,16 @@ interface FakeTurn {
    */
   emitOffTurn: (event: AgentEvent) => void;
   betweenTurnApproval: (request: { toolName: string }) => boolean | null;
+  /**
+   * What the CLI asks with no turn in flight, as `spawn-cli` routes it: the
+   * posture first, then the owner's card, else held. The spy is the verdict
+   * the CLI is written.
+   */
+  askOffTurn: (
+    id: string,
+    toolName: string,
+    input?: unknown,
+  ) => { raised: boolean; respond: Mock };
   /** Whether the process behind this turn is still alive. */
   sessionClosed: boolean;
   /** The process exited while its stdout still drains: no longer alive, not yet closed. */
@@ -1239,7 +1268,11 @@ class FakeAdapter {
     _input: AgentTurnInput,
     opts: {
       onBetweenTurnEvent?: (event: AgentEvent) => void;
-      betweenTurnApproval?: (request: { toolName: string }) => boolean | null;
+      betweenTurnApproval?: (request: {
+        toolName: string;
+        input?: unknown;
+      }) => boolean | null;
+      onHeldApproval?: CliSessionOptions['onHeldApproval'];
     } = {},
   ): unknown {
     if (this.throwNextStart) {
@@ -1278,6 +1311,16 @@ class FakeAdapter {
         live.emitOffTurn = (event) => opts.onBetweenTurnEvent?.(event);
         live.betweenTurnApproval = (request) =>
           opts.betweenTurnApproval?.(request) ?? null;
+        live.askOffTurn = (id, toolName, input = {}) => {
+          const respond = vi.fn(() => true);
+          const raised =
+            opts.betweenTurnApproval?.({ toolName, input }) === null &&
+            opts.onHeldApproval?.(
+              { type: 'approval_request', id, toolName, input },
+              respond,
+            ) === true;
+          return { raised, respond };
+        };
         return turn;
       },
       get idle(): boolean {
@@ -1349,6 +1392,7 @@ class FakeAdapter {
       // no-op stands only for the window before that.
       emitOffTurn: () => undefined,
       betweenTurnApproval: () => null,
+      askOffTurn: () => ({ raised: false, respond: vi.fn() }),
       sessionClosed: false,
       processExited: false,
       answersCancelLater: false,
@@ -1378,6 +1422,10 @@ class FakeAdapter {
     };
   }
 }
+
+/** A callee's prompt without the shared-folder line parallel calls in one folder carry. */
+const briefOf = (prompt: string): string =>
+  prompt.split('\n\n[geniro] Shared folder:')[0]!;
 
 const drain = async (): Promise<void> => {
   for (let i = 0; i < 25; i++) {
@@ -4976,6 +5024,211 @@ describe('TeamExecutorService', () => {
       }),
     ).toBe(true);
     expect(node.betweenTurnApproval({ toolName: 'Bash' })).toBeNull();
+  });
+
+  describe('what a lead asks between its turns', () => {
+    const QUESTION = {
+      questions: [
+        { question: 'Ship it?', options: [{ label: 'Yes' }, { label: 'No' }] },
+      ],
+    };
+
+    /** A lead whose turn ended and whose CLI goes on by itself. */
+    const goingOn = async (approval: 'auto' | 'ask' = 'auto') => {
+      const t = setup();
+      const run = await t.service.startRun({
+        slug: 'ask',
+        team: teamOf([member('a', { approval }), member('b')], { name: 'ask' }),
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      const lead = t.claude.starts[0]!;
+      completeTurn(lead, 'Tests run in the background.');
+      await drain();
+      lead.emitOffTurn({ type: 'text', text: 'The tests passed.' });
+      await drain();
+      const rows = (kind: string) =>
+        t.itemDao.items
+          .filter((item) => item.runId === run.id && item.kind === kind)
+          .map(
+            (item) =>
+              ({ memberId: item.memberId, ...JSON.parse(item.payload) }) as {
+                memberId: string | null;
+                id: string;
+                cause?: string;
+              } & Record<string, unknown>,
+          );
+      return { ...t, run, lead, rows };
+    };
+
+    it.each([
+      ['auto', 'AskUserQuestion', 'question'],
+      ['ask', 'AskUserQuestion', 'question'],
+      ['ask', 'Bash', 'approval'],
+    ] as const)(
+      'puts a card up in %s mode for %s and says the run waits on the user',
+      async (approval, toolName, awaiting) => {
+        const { service, approvals, run, lead, rows, awaitingEvents } =
+          await goingOn(approval);
+
+        const { raised, respond } = lead.askOffTurn('q-1', toolName, QUESTION);
+        await drain();
+
+        expect(raised).toBe(true);
+        expect(respond).not.toHaveBeenCalled();
+        const [card] = approvals.listByRun(run.id);
+        expect(rows('approval_request')).toEqual([
+          expect.objectContaining({
+            memberId: 'a',
+            nodeId: 'a',
+            id: card!.requestId,
+            toolName,
+          }),
+        ]);
+        expect(awaitingEvents.at(-1)).toEqual({ runId: run.id, awaiting });
+        expect((await service.listRuns())[0]?.awaiting).toBe(awaiting);
+      },
+    );
+
+    it('answers the CLI with the pick and records the verdict', async () => {
+      const { approvals, run, lead, rows, awaitingEvents } = await goingOn();
+      const { respond } = lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      const card = cardIdFor(approvals, run.id, 'q-1');
+      expect(approvals.resolve(run.id, card, true, 'Yes')).toBe(true);
+      await drain();
+
+      expect(respond).toHaveBeenCalledTimes(1);
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ answers: { 'Ship it?': 'Yes' } }),
+      );
+      expect(rows('approval_verdict')).toEqual([
+        expect.objectContaining({ id: card, allow: true, answer: 'Yes' }),
+      ]);
+      expect(awaitingEvents.at(-1)?.awaiting).toBeNull();
+    });
+
+    it('still approves a plain tool of an unattended lead by itself', async () => {
+      const { approvals, run, lead } = await goingOn('auto');
+
+      expect(lead.betweenTurnApproval({ toolName: 'Bash' })).toBe(true);
+      expect(lead.askOffTurn('p-1', 'Bash').raised).toBe(false);
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toEqual([]);
+    });
+
+    it.each([
+      [
+        'the CLI takes it back',
+        'withdrawn',
+        (t: Awaited<ReturnType<typeof goingOn>>) =>
+          t.lead.emitOffTurn({ type: 'approval_withdrawn', id: 'q-1' }),
+      ],
+      [
+        'the user stops the run',
+        undefined,
+        (t: Awaited<ReturnType<typeof goingOn>>) => t.service.cancel(t.run.id),
+      ],
+      [
+        'its process is closed',
+        undefined,
+        (t: Awaited<ReturnType<typeof goingOn>>) =>
+          t.sessions.close(nodeSessionKey(t.run.id, 'a'), 'it was reaped'),
+      ],
+    ])('closes the card once when %s', async (_how, cause, end) => {
+      const t = await goingOn();
+      const { respond } = t.lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+      const card = cardIdFor(t.approvals, t.run.id, 'q-1');
+
+      await end(t);
+      await drain();
+
+      expect(t.approvals.listByRun(t.run.id)).toEqual([]);
+      expect(t.rows('unanswerable').map((row) => [row.id, row.cause])).toEqual([
+        [card, cause],
+      ]);
+      expect(t.awaitingEvents.at(-1)?.awaiting).toBeNull();
+      expect(respond).not.toHaveBeenCalled();
+    });
+
+    it('refuses without a card what a closed process still sends', async () => {
+      const { sessions, run, lead, rows } = await goingOn();
+      sessions.close(nodeSessionKey(run.id, 'a'), 'it was reaped');
+
+      const { respond } = lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      expect(respond).toHaveBeenCalledWith(false);
+      expect(rows('approval_request')).toEqual([]);
+    });
+
+    it('keeps the card through a turn the user’s message opens, and closes it with that turn', async () => {
+      const { service, claude, approvals, run, lead, rows } = await goingOn();
+      const { respond } = lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+      const card = cardIdFor(approvals, run.id, 'q-1');
+
+      await service.sendMessage(run.id, 'one more thing');
+      await drain();
+      expect(approvals.listByRun(run.id).map((open) => open.requestId)).toEqual(
+        [card],
+      );
+      expect(rows('unanswerable')).toEqual([]);
+
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      expect(rows('unanswerable').map((row) => row.id)).toEqual([card]);
+      expect(respond).not.toHaveBeenCalled();
+    });
+
+    it('keeps the card asked before the ended turn was filed', async () => {
+      const { service, claude, approvals, itemDao } = setup();
+      const run = await service.startRun({
+        slug: 'ask',
+        team: teamOf([member('a')], { name: 'ask' }),
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      const lead = claude.starts[0]!;
+
+      completeTurn(lead, 'Tests run in the background.');
+      lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      expect(approvals.awaitingFor(run.id)).toBe('question');
+      expect(itemDao.items.some((item) => item.kind === 'unanswerable')).toBe(
+        false,
+      );
+    });
+
+    it('keeps the card when a call answered by the same member ends', async () => {
+      const { claude, approvals, callBroker, run, lead, rows } =
+        await goingOn();
+      lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
+      await drain();
+
+      const call = callBroker.callAgent(run.id, 'b', {
+        title: 'why',
+        agent: 'a',
+        message: 'a quick check',
+      });
+      await drain();
+      const callee = claude.starts.at(-1)!;
+      expect(callee).not.toBe(lead);
+      completeTurn(callee, 'checked');
+      expect((await call).status).toBe('ok');
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toHaveLength(1);
+      expect(rows('unanswerable')).toEqual([]);
+    });
   });
 
   it('approves an ask member’s browser call, in a turn and between turns, without a card', async () => {
@@ -9101,6 +9354,137 @@ describe('TeamExecutorService — agent calls', () => {
     });
   });
 
+  it('sends a message marked not sent again once, into a live pass and into a call', async () => {
+    const { service, claude, callBroker } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'work',
+      agent: 'helper',
+      message: 'help me',
+    });
+    await drain();
+    const toLead = (clientId: string, dropped: string) =>
+      service.sendMessage(
+        run.id,
+        'again',
+        [],
+        clientId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        [dropped],
+      );
+    const toCall = (clientId: string) =>
+      service.sendCallMessage(
+        run.id,
+        'helper',
+        'call-1',
+        'again',
+        [],
+        clientId,
+        undefined,
+        ['dropped-call'],
+      );
+
+    const called = await toCall('mac-1');
+    expect((await toCall('phone-1')).id).toBe(called.id);
+    expect(called.payload).toMatchObject({ resends: ['dropped-call'] });
+    expect(claude.starts[1]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    const live = await toLead('mac-2', 'dropped-live');
+    expect((await toLead('phone-2', 'dropped-live')).id).toBe(live.id);
+    expect(live.payload).toMatchObject({ resends: ['dropped-live'] });
+    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    completeTurn(claude.starts[1]!, 'helped');
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('sends a message marked not sent again once as a settled run’s next pass', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const resend = (clientId: string) =>
+      service.sendMessage(
+        run.id,
+        'again',
+        [],
+        clientId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        ['dropped-idle'],
+      );
+
+    const [sent, repeat] = await Promise.all([
+      resend('mac-1'),
+      resend('phone-1'),
+    ]);
+    await drain();
+
+    expect(repeat.id).toBe(sent.id);
+    expect(sent.payload).toMatchObject({ resends: ['dropped-idle'] });
+    expect(claude.starts).toHaveLength(2);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('hands an answer’s pictures to no agent once they are taken back, live or settled', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const takenBack = () =>
+      service.sendAnswerImages(
+        run.id,
+        [{ mediaType: 'image/png', data: 'AAAA' }],
+        () => {
+          throw new ConflictException(SEND_WITHDRAWN, 'taken back');
+        },
+      );
+
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+
+    await service.sendMessage(run.id, 'next');
+    await drain();
+    expect(claude.starts).toHaveLength(2);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it('hands a message addressed to a RUNNING call to that callee’s turn, filed under the call', async () => {
     const { service, claude, itemDao, callBroker } = setup();
     const run = await service.startRun({
@@ -10860,7 +11244,7 @@ describe('TeamExecutorService — agent calls', () => {
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
 
-    async function callingHelper(memoryFails = false) {
+    async function callingHelper(memoryFails = false, team: Team = CALL_WF) {
       const briefs: string[] = [];
       const harness = setup(4870, {
         memory: {
@@ -10882,7 +11266,7 @@ describe('TeamExecutorService — agent calls', () => {
       const { service, teamNotes } = harness;
       const run = await service.startRun({
         slug: 'c',
-        team: CALL_WF,
+        team,
         cwd: dir,
         prompt: 'go',
       });
@@ -10934,6 +11318,90 @@ describe('TeamExecutorService — agent calls', () => {
       expect(teamNotes.unreadCount(run.id, helper)).toBe(0);
       completeTurn(turn, 'booted');
       await drain();
+    });
+
+    it('tells a callee starting in a folder another call works in who is there, right after its brief', async () => {
+      mkdirSync(join(dir, '.git'), { recursive: true });
+      writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/feat/card\n');
+      const { claude, callBroker, run } = await callingHelper();
+      const call = (message: string) =>
+        void callBroker.callAgent(run.id, 'orch', {
+          title: 'stand',
+          agent: 'helper',
+          message,
+          mode: 'async',
+        });
+      call('boot the stand');
+      await drain();
+      call('check the stand');
+      await drain();
+
+      const [first, second] = claude.starts.slice(-2);
+      expect(first!.input.prompt).not.toContain('Shared folder');
+      expect(second!.input.prompt).toContain(
+        'check the stand\n\n[geniro] Shared folder: Helper (call-1) is already running in the folder this call works in, on branch "feat/card". Make your own worktree before switching branches.\n\n[geniro] Team notes',
+      );
+    });
+
+    /** `callingHelper` with at most `cap` callee turns at once, and its async call. */
+    async function callingCapped(cap: number) {
+      const harness = await callingHelper(false, {
+        ...CALL_WF,
+        maxActiveTurns: cap,
+      });
+      const call = async (message: string) => {
+        const answer = await harness.callBroker.callAgent(
+          harness.run.id,
+          'orch',
+          { title: 'stand', agent: 'helper', message, mode: 'async' },
+        );
+        await drain();
+        return answer;
+      };
+      return { ...harness, call };
+    }
+
+    it('claims nothing for a queued call, and tells it of no call that has finished', async () => {
+      const { claude, call } = await callingCapped(1);
+      await call('boot the stand');
+      const first = claude.starts.at(-1)!;
+
+      const queued = await call('check the stand');
+
+      expect(queued).not.toHaveProperty('shared_folder');
+      completeTurn(first, 'booted');
+      await drain();
+      const second = claude.starts.at(-1)!;
+      expect(second.input.prompt).toContain('check the stand');
+      expect(second.input.prompt).not.toContain('Shared folder');
+    });
+
+    it('tells a queued call who is still there when it gets a slot', async () => {
+      const { claude, call } = await callingCapped(2);
+      await call('boot the stand');
+      const first = claude.starts.at(-1)!;
+      await call('check the stand');
+
+      const queued = await call('stop the stand');
+
+      expect(queued).not.toHaveProperty('shared_folder');
+      completeTurn(first, 'booted');
+      await drain();
+      expect(claude.starts.at(-1)!.input.prompt).toContain(
+        'stop the stand\n\n[geniro] Shared folder: Helper (call-2) is already running',
+      );
+    });
+
+    it('gives a slash-command brief the line beside it, leaving the command as it was', async () => {
+      const { claude, call } = await callingCapped(2);
+      await call('boot the stand');
+
+      const answer = await call('/qa-cmd now');
+
+      const { prompt, promptAside } = claude.starts.at(-1)!.input;
+      expect(prompt).toBe('/qa-cmd now');
+      expect(promptAside).toContain('Shared folder: Helper (call-1)');
+      expect(answer).toMatchObject({ shared_folder: promptAside });
     });
 
     it('carries the sheet of where things are after the notes, and a later turn of that conversation only after a compaction', async () => {
@@ -11467,6 +11935,24 @@ describe('TeamExecutorService — agent calls', () => {
         ...setup(4870, { browser }),
       };
     }
+
+    it('ends the run’s browser waits on the user’s Stop', async () => {
+      const { service, browser } = browserSetup();
+      const stopWaits = vi.spyOn(browser, 'stopWaits').mockReturnValue();
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(browser.callCeilingMs(run.id, 'a')).toBe(240_000);
+      await service.cancel(run.id);
+
+      expect(stopWaits).toHaveBeenCalledWith(run.id);
+      await service.deleteRun(run.id);
+    });
 
     it('offers browser_* tools to every member', async () => {
       const { service, browser } = browserSetup();
@@ -12269,7 +12755,7 @@ describe('TeamExecutorService — agent calls', () => {
       });
     }
     await drain();
-    const afterB = claude.starts.map((t) => t.input.prompt);
+    const afterB = claude.starts.map((t) => briefOf(t.input.prompt));
     for (const i of ids) {
       expect(afterB).toContain(`to-b${i}`);
     }
@@ -12286,7 +12772,7 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
 
     // Every level-2 callee turn must have launched.
-    const prompts = claude.starts.map((t) => t.input.prompt);
+    const prompts = claude.starts.map((t) => briefOf(t.input.prompt));
     for (const i of ids) {
       expect(prompts).toContain(`to-d${i}`);
     }
@@ -12320,7 +12806,7 @@ describe('TeamExecutorService — agent calls', () => {
     }
     await drain();
     const calleeTurns = () =>
-      claude.starts.slice(orchTurn).map((t) => t.input.prompt);
+      claude.starts.slice(orchTurn).map((t) => briefOf(t.input.prompt));
     // Exactly four callee turns are live; the fifth waits for a slot.
     expect(calleeTurns()).toHaveLength(4);
     // Complete one callee → its slot frees → the queued fifth launches.
@@ -13856,7 +14342,7 @@ describe('TeamExecutorService — agent calls', () => {
         });
       }
       await drain();
-      const prompts = () => claude.starts.map((t) => t.input.prompt);
+      const prompts = () => claude.starts.map((t) => briefOf(t.input.prompt));
       // The Engineer is still working, so only one research turn fits.
       expect(prompts().slice(2)).toEqual(['research one']);
       const queued = itemDao.items
@@ -13957,7 +14443,7 @@ describe('TeamExecutorService — agent calls', () => {
         mode: 'async',
       });
       await drain();
-      expect(claude.starts.map((t) => t.input.prompt)).toContain(
+      expect(claude.starts.map((t) => briefOf(t.input.prompt))).toContain(
         'build feature B',
       );
       await service.cancel(run.id);
@@ -14626,11 +15112,9 @@ describe('TeamExecutorService — agent calls', () => {
         });
       }
       await drain();
-      expect(claude.starts.slice(3).map((t) => t.input.prompt)).toEqual([
-        'feature 2',
-        'feature 3',
-        'feature 4',
-      ]);
+      expect(
+        claude.starts.slice(3).map((t) => briefOf(t.input.prompt)),
+      ).toEqual(['feature 2', 'feature 3', 'feature 4']);
       const before = claude.starts.length;
 
       // The research ends: its slot goes to the queued fifth feature, and the
@@ -14640,7 +15124,9 @@ describe('TeamExecutorService — agent calls', () => {
 
       const started = claude.starts.slice(before);
       expect(started).toHaveLength(2);
-      expect(started.map((t) => t.input.prompt)).toContain('feature 5');
+      expect(started.map((t) => briefOf(t.input.prompt))).toContain(
+        'feature 5',
+      );
       const woken = started.find((t) =>
         /\/eng\/call-1$/.test(t.input.mcpEndpoint?.url ?? ''),
       );
@@ -19120,8 +19606,52 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(policy.place).toEqual({
       cwd: ctx.codeModeSinks.sinkFor(run.id, 'a')!.folder('a'),
       configDir: null,
+      loadedHooks: null,
     });
     expect(policy.place?.cwd).toEqual(expect.any(String));
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("holds each conversation's scripts to the hooks its own CLI process started with, a member's calls apart from its own turns", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const own = {
+      settings: [],
+      plugins: [{ key: 'own@market', installPath: '/p/own', hooks: null }],
+    };
+    const called = {
+      settings: [],
+      plugins: [
+        { key: 'called@market', installPath: '/p/called', hooks: null },
+      ],
+    };
+    const loaded: Record<string, typeof own> = {
+      [nodeSessionKey(run.id, 'a')]: own,
+      [callSessionKey(run.id, 'call-7')]: called,
+    };
+    const peek = vi
+      .spyOn(ctx.sessions, 'peek')
+      .mockImplementation(
+        (key) =>
+          ({ loadedHooks: loaded[key] ?? null }) as unknown as ReturnType<
+            AgentSessionRegistry['peek']
+          >,
+      );
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
+      (caller) => sink.policy(caller).place?.loadedHooks,
+    );
+    peek.mockRestore();
+
+    expect(lent).toEqual([own, called, null]);
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
   });
@@ -29359,6 +29889,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const raising = { card: false };
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
+    const deferredStops: ((() => boolean) | undefined)[] = [];
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -29368,9 +29899,11 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         onScreen,
         artifacts = [],
         origin,
+        stopped,
       ) => {
         deferredArtifacts.push([...artifacts]);
         deferredOrigins.push(origin);
+        deferredStops.push(stopped);
         deferred.push({
           memberId,
           title,
@@ -29391,6 +29924,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       raising,
       deferredArtifacts,
       deferredOrigins,
+      deferredStops,
     };
   }
 
@@ -30340,9 +30874,236 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
   });
 
-  it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
+  it('raises no card for any member once Stop was pressed, and keeps none standing', async () => {
+    const { service, claude, userQuestions, deferred, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const held = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    await service.cancel(run.id);
+    await drain();
+
+    const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Another');
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    expect((await late).status).toBe('unavailable');
+    expect((await held).status).toBe('unavailable');
+    expect(deferred).toEqual([]);
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(1);
+  });
+
+  it('raises no card when Stop lands while a member’s question pages are read', async () => {
     const { service, claude, userQuestions, approvals, itemDao } =
       questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(
+      QuestionAttachmentsService.prototype,
+      'cardFields',
+    ).mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return {};
+    });
+
+    const asked = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await entered.promise;
+    await service.cancel(run.id);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    release.resolve();
+    await drain();
+
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(0);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect((await asked).status).toBe('unavailable');
+  });
+
+  it('closes a member’s card at once when Stop lands while it is being written', async () => {
+    const { service, claude, userQuestions, approvals, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    const create = itemDao.create.bind(itemDao);
+    vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+      await service.cancel(run.id);
+      completeTurn(claude.starts[0]!, 'done');
+      return create(...args);
+    });
+
+    const asked = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+
+    expect((await asked).status).toBe('unavailable');
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    const idsOf = (kind: string) =>
+      itemDao.items
+        .filter((i) => i.kind === kind)
+        .map((i) => (JSON.parse(i.payload) as { id: string }).id);
+    expect(idsOf('unanswerable')).toEqual(idsOf('approval_request'));
+    expect(idsOf('unanswerable')).toHaveLength(1);
+  });
+
+  const LATE_QUESTION = {
+    type: 'approval_request' as const,
+    id: 'q-late',
+    toolName: 'AskUserQuestion',
+    input: {
+      questions: [
+        {
+          question: 'Which color?',
+          options: [{ label: 'Red' }, { label: 'Blue' }],
+        },
+      ],
+    },
+    requiresUserInteraction: true,
+  };
+
+  it('refuses a member’s own CLI question once Stop was pressed, without a card', async () => {
+    const { service, claude, approvals, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = claude.starts[0]!;
+    turn.answersCancelLater = true;
+    await service.cancel(run.id);
+
+    turn.emit(LATE_QUESTION);
+    await drain();
+
+    expect(turn.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+      false,
+    );
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
+  it('closes a member’s own CLI question at once when Stop lands while its card is being written', async () => {
+    const { service, claude, approvals, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = claude.starts[0]!;
+    turn.answersCancelLater = true;
+    const create = itemDao.create.bind(itemDao);
+    vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+      await service.cancel(run.id);
+      return create(...args);
+    });
+
+    turn.emit(LATE_QUESTION);
+    await drain();
+
+    expect(turn.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect(itemDao.items.filter((i) => i.kind === 'unanswerable')).toHaveLength(
+      1,
+    );
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
+  it('passes no question of a stopped call to its caller, whichever tool asks, and lets the caller ask', async () => {
+    const { service, claude, userQuestions, callBroker, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    callee.answersCancelLater = true;
+    callBroker.cancelAgent(run.id, 'a', { call_id: 'call-1', reason: 'done' });
+
+    const late = userQuestions.ask(
+      run.id,
+      callerKey('callee', 'call-1'),
+      QUESTIONS,
+      null,
+    );
+    callee.emit(LATE_QUESTION);
+    await drain();
+
+    expect((await late).status).toBe('unavailable');
+    expect(callee.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(itemDao.items.some((i) => i.kind === 'call_question')).toBe(false);
+
+    void userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(1);
+    completeTurn(callee, 'done');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('tells a standing member card whether Stop reached the turn that asked', async () => {
+    const { service, userQuestions, deferredStops } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([false]);
+
+    await service.cancel(run.id);
+    await drain();
+
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([true]);
+  });
+
+  it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
+    const { service, claude, userQuestions, approvals } = questionSetup();
     const run = await service.startRun({
       slug: 'q',
       team: teamOf([member('a')], { name: 'q' }),
@@ -30366,9 +31127,6 @@ describe("TeamExecutorService — geniro's own question tool", () => {
 
     const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
     await drain();
-    expect(
-      itemDao.items.filter((i) => i.kind === 'approval_request'),
-    ).toHaveLength(2);
     claude.starts[0]!.finish();
     await drain();
 
@@ -31310,6 +32068,74 @@ describe('TeamExecutorService — chat teams', () => {
     expect(called.input.prompt).toBe('check it');
     expect(called.input.instructionBlocks).toBe('HOUSE RULES');
     expect(called.input.answeringACallPrompt).not.toBeNull();
+  });
+
+  it('announces a promoted chat with the question it waits on', async () => {
+    const { service, runDao, approvals, bus } = setup();
+    const chat = await runDao.create({
+      teamId: null,
+      status: 'running',
+      agentKind: 'claude',
+      cwd: dir,
+    });
+    const announced: RunWire[] = [];
+    bus.allChanged().subscribe((rows) => announced.push(...rows));
+    approvals.track({
+      runId: chat.id,
+      memberId: 'agent',
+      requestId: 'card-1',
+      toolName: 'AskUserQuestion',
+      input: {},
+      question: true,
+      respond: () => true,
+    });
+
+    await service.promoteChat(
+      chat.id,
+      teamOf([member('agent'), member('dev')], { name: 'Chat team' }),
+    );
+
+    expect(announced.map((row) => [row.id, row.awaiting])).toEqual([
+      [chat.id, 'question'],
+    ]);
+  });
+
+  it('announces a changed team with the same row the list answers, its open question included', async () => {
+    const { service, claude, runDao, bus } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a'), member('b')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({
+      type: 'approval_request',
+      id: 'q-1',
+      toolName: 'AskUserQuestion',
+      input: { questions: [{ question: 'Which color?' }] },
+      requiresUserInteraction: true,
+    });
+    await drain();
+    const announced: RunWire[] = [];
+    bus.allChanged().subscribe((rows) => announced.push(...rows));
+
+    await service.changeRunTeam(
+      run.id,
+      teamOf([member('a'), member('b', { model: 'haiku' })], { name: 'one' }),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      [],
+    );
+
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatchObject({
+      id: run.id,
+      awaiting: 'question',
+      rootsWorking: 1,
+    });
+    expect(announced).toEqual(
+      (await service.listRuns()).filter((row) => row.id === run.id),
+    );
   });
 
   it('refuses a second promotion of the same chat', async () => {

@@ -9,6 +9,20 @@ import {
 /** How long the daemon waits on the desktop window for one browser operation. */
 export const BROWSER_REQUEST_TIMEOUT_MS = 20_000;
 
+/** How long `browser_wait_for` waits when the call does not say, and the longest it may. */
+export const BROWSER_WAIT_DEFAULT_MS = 15_000;
+export const BROWSER_WAIT_MAX_MS = 60_000;
+
+/** What the daemon allows the window past a wait's own time limit to answer it. */
+export const BROWSER_WAIT_REPLY_MARGIN_MS = 5_000;
+
+/**
+ * The longer wait for an artifact preview, whose window draws a page twice and
+ * pictures it as drawn when it never settles; it covers `ARTIFACT_PREVIEW_DEADLINE_MS`
+ * per attempt in `apps/ui/src/main/artifact-preview.ts`.
+ */
+export const ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS = 45_000;
+
 /**
  * The largest socket message the daemon takes, sized for a `browser_reply`
  * carrying a screenshot; socket.io's 1 MB default would drop the connection.
@@ -74,6 +88,14 @@ export type BrowserOp =
     }
   | { kind: 'console'; tab: string }
   | { kind: 'evaluate'; tab: string; expression: string }
+  | {
+      kind: 'waitFor';
+      tab: string;
+      text?: string;
+      gone?: string;
+      expression?: string;
+      timeoutMs: number;
+    }
   | { kind: 'tabs' }
   | { kind: 'close'; tab: string }
   | { kind: 'setCookies'; tab?: string; cookies: BrowserCookieInput[] }
@@ -81,7 +103,8 @@ export type BrowserOp =
   | { kind: 'clearCookies'; tab?: string; domain?: string }
   | {
       kind: 'artifactPreview';
-      pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string>;
+      /** One address per window each theme may be drawn in, in the order they are opened. */
+      pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string[]>;
     };
 
 export type BrowserOpKind = BrowserOp['kind'];
@@ -107,6 +130,9 @@ export const UNREADABLE_CONTRAST = 3;
 /** The themes a preview is drawn in. TWIN: `ARTIFACT_PREVIEW_THEMES` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
 export const ARTIFACT_PREVIEW_THEMES = ['light', 'dark'] as const;
 
+/** The windows one theme may be drawn in: the first, and one more when it misses its deadline. TWIN: the same name in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+export const ARTIFACT_PREVIEW_ATTEMPTS = 2;
+
 /** One text the preview found hard to read on the ground behind it. TWIN PARSER: `apps/ui/src/main/browser/browser-agent-wire.ts`. */
 const ContrastFindingSchema = z.strictObject({
   text: z.string().max(200),
@@ -130,6 +156,15 @@ const UnscoredTextsSchema = z.strictObject({
 
 export type UnscoredTexts = z.infer<typeof UnscoredTextsSchema>;
 
+/** The longest line of `unsettled.waitedFor`. TWIN: the same name in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+export const PREVIEW_WAITED_LINE_MAX = 600;
+
+/** TWIN PARSER: `PreviewUnsettled` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+const PreviewUnsettledSchema = z.strictObject({
+  waitedFor: z.array(z.string().max(PREVIEW_WAITED_LINE_MAX)).min(1).max(8),
+  scanned: z.boolean(),
+});
+
 /** A page drawn in one theme by the frame the user sees: its picture, what reads badly in it and what it could not score. */
 const PreviewShotSchema = z.strictObject({
   theme: z.enum(ARTIFACT_PREVIEW_THEMES),
@@ -139,6 +174,7 @@ const PreviewShotSchema = z.strictObject({
   findings: z.array(ContrastFindingSchema).max(100),
   more: z.number().int().nonnegative(),
   unscored: UnscoredTextsSchema,
+  unsettled: PreviewUnsettledSchema.optional(),
 });
 
 export type PreviewShot = z.infer<typeof PreviewShotSchema>;
@@ -175,4 +211,10 @@ export type BrowserOutcome =
       tab?: string;
       shots?: PreviewShot[];
     }
-  | { status: 'failed'; reason: string; failure?: HostToolFailure };
+  | {
+      status: 'failed';
+      reason: string;
+      failure?: HostToolFailure;
+      /** The user's Stop ended it. */
+      stopped?: true;
+    };

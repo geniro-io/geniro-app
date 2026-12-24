@@ -5,6 +5,7 @@ import {
   MAX_ARTIFACT_TITLE_LENGTH,
 } from '../../../agents/chat.types';
 import {
+  artifactPreviewResultText,
   hostArtifactResultText,
   MAX_RECEIPT_WARNINGS,
   readHostArtifact,
@@ -317,6 +318,68 @@ describe('hostArtifactResultText', () => {
     ] as const) {
       expect(hostArtifactResultText(outcome)).not.toContain('<');
     }
+  });
+});
+
+describe('artifactPreviewResultText for a page that never finished drawing', () => {
+  const shot = (scanned: boolean) => ({
+    theme: 'light' as const,
+    png: 'bGlnaHQ=',
+    height: 640,
+    clipped: false,
+    findings: [],
+    more: 0,
+    unscored: { count: 0, examples: [] },
+    unsettled: {
+      waitedFor: [
+        'These libraries had not loaded: https://cdn.jsdelivr.net/npm/x.js.',
+        "The page's height had not held still long enough to count as drawn (57 changes, last 640 px).",
+      ],
+      scanned,
+    },
+  });
+  const text = (scanned: boolean): string =>
+    artifactPreviewResultText(
+      {
+        status: 'previewed',
+        page: { artifactId: 'busy', title: 'Busy', kind: null, markup: null },
+        shots: [shot(scanned)],
+      },
+      ['/attachments/run-1/shot-1.png'],
+    );
+
+  it('says the picture was taken early and names what was observed', () => {
+    expect(text(true)).toContain('before the preview finished');
+    expect(text(true)).toContain('https://cdn.jsdelivr.net/npm/x.js');
+    expect(text(true)).toContain('57 changes');
+  });
+
+  it('claims no contrast result for a picture whose texts were never scanned', () => {
+    expect(text(false)).not.toContain('No text reads below');
+    expect(text(false)).toContain('not checked');
+  });
+
+  it('counts the pictures, not the windows, since a theme may be drawn twice', () => {
+    const settled = artifactPreviewResultText(
+      {
+        status: 'previewed',
+        page: { artifactId: 'busy', title: 'Busy', kind: null, markup: null },
+        shots: [{ ...shot(true), unsettled: undefined }],
+      },
+      ['/attachments/run-1/shot-1.png'],
+    );
+    for (const receipt of [text(true), text(false), settled]) {
+      expect(receipt).not.toContain('once per theme');
+      expect(receipt).toContain('one picture of each theme is attached');
+    }
+  });
+
+  it('claims neither applied theme colours nor a whole page for what it did not see finish', () => {
+    for (const scanned of [true, false]) {
+      expect(text(scanned)).not.toContain('theme colours applied');
+      expect(text(scanned)).not.toContain('still changing or loading');
+    }
+    expect(text(true)).toContain('No text in what was drawn reads below');
   });
 });
 

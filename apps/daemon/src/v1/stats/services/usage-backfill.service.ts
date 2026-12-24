@@ -11,6 +11,8 @@ import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { HeldWorkService } from '../../agents/services/held-work.service';
+import { idBatches } from '../../agents/utils/id-batches';
+import { parseJsonColumn } from '../../agents/utils/json-util';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { readRunPullRequests } from '../../agents/utils/pull-request-capture';
 import {
@@ -18,6 +20,7 @@ import {
   turnMemberOf,
   usageFiguresFrom,
 } from '../../agents/utils/usage-figures';
+import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
@@ -273,23 +276,38 @@ export class UsageBackfillService implements OnModuleInit {
     }
 
     const known = await this.usageDao.recordedKeys(since, em);
-    const missing = rows.filter((row) => !known.has(`${row.runId}:${row.seq}`));
+    // A turn that reported no figures is never in the ledger, so it is told
+    // apart before anything is read for it: every launch meets those again.
+    const missing = rows.flatMap((row) => {
+      if (known.has(`${row.runId}:${row.seq}`)) {
+        return [];
+      }
+      const payload = parseJsonColumn(row.payload);
+      const figures = usageFiguresFrom(payload);
+      return figures === null ? [] : [{ row, payload, figures }];
+    });
     if (missing.length === 0) {
       return { recovered: 0, scanned: rows.length };
     }
 
-    // Both dimension tables are read ONCE and indexed in memory. A lookup per
-    // row would be two queries per turn on a sweep whose whole point is to be
-    // cheap enough to run unconditionally at every boot.
+    // Both dimension tables are read ONCE, for the runs of the missing turns,
+    // and indexed in memory. A lookup per row would be two queries per turn on
+    // a sweep whose whole point is to be cheap enough to run unconditionally
+    // at every boot.
+    const runIds = [...new Set(missing.map(({ row }) => row.runId))];
     const runs = new Map(
-      (await this.runDao.getAll({}, undefined, em)).map((run) => [run.id, run]),
+      (await this.runDao.rowsInOrder(runIds, em)).map((run) => [run.id, run]),
     );
-    const nodes = new Map(
-      (await this.nodeStateDao.getAll({}, undefined, em)).map((node) => [
-        `${node.runId}:${node.memberId}`,
-        node,
-      ]),
-    );
+    const nodes = new Map<string, NodeState>();
+    for (const batch of idBatches(runIds)) {
+      for (const node of await this.nodeStateDao.getAll(
+        { runId: { $in: batch } },
+        undefined,
+        em,
+      )) {
+        nodes.set(`${node.runId}:${node.memberId}`, node);
+      }
+    }
 
     // Once per (run, member) rather than per turn: the team's name is read
     // out of the run's snapshot, a whole team document, and a sweep that
@@ -314,17 +332,7 @@ export class UsageBackfillService implements OnModuleInit {
     };
 
     let recovered = 0;
-    for (const row of missing) {
-      let payload: unknown;
-      try {
-        payload = JSON.parse(row.payload);
-      } catch {
-        continue;
-      }
-      const figures = usageFiguresFrom(payload);
-      if (!figures) {
-        continue;
-      }
+    for (const { row, payload, figures } of missing) {
       const dimensions = dimensionsOf(row.runId, row.memberId);
       const input: UsageEventInput = {
         runId: row.runId,

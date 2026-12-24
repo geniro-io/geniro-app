@@ -109,16 +109,23 @@ export async function startChatFrom(
 
 type SentPayload = { text?: unknown; clientMessageId?: unknown } | null;
 
+/** Whether `row` is the message sent under this id. */
+export function isSentAs(
+  { role, payload }: ChatItem,
+  clientMessageId: string,
+): boolean {
+  return (
+    role === 'user' &&
+    (payload as SentPayload)?.clientMessageId === clientMessageId
+  );
+}
+
 /** Whether the transcript holds the message a send went out as: the daemon took it, whatever became of its answer. */
 export function transcriptHolds(
   items: readonly ChatItem[],
   clientMessageId: string,
 ): boolean {
-  return items.some(
-    ({ role, payload }) =>
-      role === 'user' &&
-      (payload as SentPayload)?.clientMessageId === clientMessageId,
-  );
+  return items.some((item) => isSentAs(item, clientMessageId));
 }
 
 /** The newest seq in `items` — before the first row, which is seq 0, there is none: where the window stood when a message went out. */

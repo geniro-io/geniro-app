@@ -22602,6 +22602,12 @@ export interface SendMessageDto {
      */
     clientMessageId?: string;
     /**
+     * The deliveryId of each "not sent" message this one sends again. Each is sent again once: a repeat answers with the message that did, or 409 ALREADY_RESENT when its text differs
+     * @type {Array<string>}
+     * @memberof SendMessageDto
+     */
+    resends?: Array<string>;
+    /**
      * What a press does about background sub-agents the message would cancel: ask refuses with FOLLOW_UP_CANCELS_SUBAGENTS, cancel sends anyway. Absent, the message is refused RUN_BUSY and stays queued
      * @type {SendMessageDtoFollowUpBackgroundWork}
      * @memberof SendMessageDto
@@ -23724,6 +23730,190 @@ export interface ShellOutputDto {
      */
     unavailableReason: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface SpeechConfigAckDto
+ */
+export interface SpeechConfigAckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechConfigAckDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechConfigAckDto
+     */
+    modelDir: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface SpeechConfigDto
+ */
+export interface SpeechConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechConfigDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechConfigDto
+     */
+    modelDir: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface SpeechPartialDto
+ */
+export interface SpeechPartialDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechPartialDto
+     */
+    settled: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechPartialDto
+     */
+    missed: boolean;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechPartialDto
+     */
+    settledSamples: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechPartialDto
+     */
+    tail: string;
+}
+/**
+ * 
+ * @export
+ * @interface SpeechStatusDto
+ */
+export interface SpeechStatusDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechStatusDto
+     */
+    state: SpeechStatusDtoStateEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechStatusDto
+     */
+    maxSeconds: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechStatusDto
+     */
+    busyModelDir: string | null;
+    /**
+     * 
+     * @type {SpeechStatusDtoProgress}
+     * @memberof SpeechStatusDto
+     */
+    progress: SpeechStatusDtoProgress | null;
+}
+
+
+/**
+ * @export
+ */
+export const SpeechStatusDtoStateEnum = {
+    Off: 'off',
+    NoModel: 'no-model',
+    Ready: 'ready'
+} as const;
+export type SpeechStatusDtoStateEnum = typeof SpeechStatusDtoStateEnum[keyof typeof SpeechStatusDtoStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface SpeechStatusDtoProgress
+ */
+export interface SpeechStatusDtoProgress {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechStatusDtoProgress
+     */
+    step: SpeechStatusDtoProgressStepEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechStatusDtoProgress
+     */
+    seconds: number;
+}
+
+
+/**
+ * @export
+ */
+export const SpeechStatusDtoProgressStepEnum = {
+    Reading: 'reading',
+    Checking: 'checking'
+} as const;
+export type SpeechStatusDtoProgressStepEnum = typeof SpeechStatusDtoProgressStepEnum[keyof typeof SpeechStatusDtoProgressStepEnum];
+
+/**
+ * 
+ * @export
+ * @interface SpeechTranscriptionDto
+ */
+export interface SpeechTranscriptionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechTranscriptionDto
+     */
+    outcome: SpeechTranscriptionDtoOutcomeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechTranscriptionDto
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechTranscriptionDto
+     */
+    language: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechTranscriptionDto
+     */
+    missed: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const SpeechTranscriptionDtoOutcomeEnum = {
+    Text: 'text',
+    NoSpeech: 'no-speech'
+} as const;
+export type SpeechTranscriptionDtoOutcomeEnum = typeof SpeechTranscriptionDtoOutcomeEnum[keyof typeof SpeechTranscriptionDtoOutcomeEnum];
+
 /**
  * @type StageActor
  * 
@@ -28969,6 +29159,43 @@ export interface ToolUse {
      */
     totalMs: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface TranscribeSpeechDto
+ */
+export interface TranscribeSpeechDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TranscribeSpeechDto
+     */
+    pcm: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TranscribeSpeechDto
+     */
+    language: TranscribeSpeechDtoLanguageEnum;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TranscribeSpeechDto
+     */
+    words: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const TranscribeSpeechDtoLanguageEnum = {
+    Auto: 'auto',
+    Ru: 'ru',
+    En: 'en'
+} as const;
+export type TranscribeSpeechDtoLanguageEnum = typeof TranscribeSpeechDtoLanguageEnum[keyof typeof TranscribeSpeechDtoLanguageEnum];
+
 /**
  * 
  * @export

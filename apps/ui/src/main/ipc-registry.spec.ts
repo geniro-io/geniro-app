@@ -91,6 +91,13 @@ const mocks = vi.hoisted(() => {
       checker: null,
     },
     knowledge: { enabled: true, agentWrites: 'review' },
+    voiceInput: {
+      mode: 'offer',
+      language: 'auto',
+      microphoneId: null,
+      microphoneName: null,
+      words: [],
+    },
     semanticSearch: {
       enabled: false,
       sources: { memory: true, knowledge: true, chats: true },
@@ -187,6 +194,7 @@ const BROWSER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'browserStopAgent',
   'browserLabelTab',
   'browserAgentRequest',
+  'browserAgentCancel',
 ];
 
 const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
@@ -223,6 +231,14 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'updateSearchModel',
   'deleteSearchModel',
   'notifySearchModelFailed',
+  'getSpeechModelState',
+  'setVoiceInputEnabled',
+  'downloadSpeechModel',
+  'updateSpeechModel',
+  'cancelSpeechModelDownload',
+  'deleteSpeechModel',
+  'askMicrophoneAccess',
+  'openMicrophoneSettings',
   'terminalCreate',
   'terminalWrite',
   'terminalResize',

@@ -214,7 +214,7 @@ describe('ClaudeAdapter', () => {
 
     expect(events).toEqual([
       { type: 'session_assigned', sessionId: expect.any(String) },
-      { type: 'session', sessionId: 's1' },
+      expect.objectContaining({ type: 'session', sessionId: 's1' }),
       { type: 'text', text: 'hi' },
       {
         type: 'turn_complete',
@@ -256,6 +256,30 @@ describe('ClaudeAdapter', () => {
     expect(JSON.parse(child.stdin.written.trim())).toEqual({
       type: 'user',
       message: { role: 'user', content: [{ type: 'text', text: 'say hi' }] },
+    });
+  });
+
+  it('sends the text beside a slash command before it, so the command stays the last block', () => {
+    const { spawn, child } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: '/qa-cmd now', cwd: '/proj', promptAside: 'beside it' },
+      () => {},
+    );
+
+    expect(JSON.parse(child.stdin.written.trim())).toMatchObject({
+      message: {
+        content: [
+          {
+            type: 'document',
+            source: {
+              type: 'text',
+              media_type: 'text/plain',
+              data: 'beside it',
+            },
+          },
+          { type: 'text', text: '/qa-cmd now' },
+        ],
+      },
     });
   });
 
@@ -588,7 +612,10 @@ describe('ClaudeAdapter', () => {
     child.stdout.emitData(
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
-    expect(events.at(-1)).toEqual({ type: 'session', sessionId: assigned });
+    expect(events.at(-1)).toMatchObject({
+      type: 'session',
+      sessionId: assigned,
+    });
   });
 
   it('assigns no session id to a process that resumes one', () => {
@@ -615,7 +642,9 @@ describe('ClaudeAdapter', () => {
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
     await vi.waitFor(() =>
-      expect(events).toContainEqual({ type: 'session', sessionId: assigned }),
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'session', sessionId: assigned }),
+      ),
     );
 
     expect(events.filter((event) => event.type === 'session_assigned')).toEqual(
@@ -3171,9 +3200,6 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
 
 describe('ClaudeAdapter — models', () => {
   const dirs: string[] = [];
-  const unavailableSpawn = (() => {
-    throw new Error('CLI unavailable');
-  }) as typeof spawn;
 
   afterEach(() => {});
 
@@ -3186,9 +3212,9 @@ describe('ClaudeAdapter — models', () => {
   it('floors the picker with the set its CONFIG declares, not the shipped const', async () => {
     // `config.builtinModels` is documented as THE fallback contract — "what a
     // CLI that cannot be asked answers with so the picker is never empty" — so
-    // it must be what listModels actually reads. An adapter whose config
+    // it must be what fallbackModels actually reads. An adapter whose config
     // carries a different floor answers with THAT floor; hardcoding the alias
-    // list in listModels instead would leave the field write-only, and this
+    // list in fallbackModels instead would leave the field write-only, and this
     // test is the thing that fails when someone does.
     class ConfiguredClaudeAdapter extends ClaudeAdapter {
       override getConfig(): AdapterConfig {
@@ -3205,10 +3231,9 @@ describe('ClaudeAdapter — models', () => {
       }
     }
 
-    const models = await new ConfiguredClaudeAdapter({
+    const models = new ConfiguredClaudeAdapter({
       homeDir: emptyHome(),
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({ configDir: null });
+    }).fallbackModels(null);
 
     expect(models).toEqual([
       {
@@ -3247,12 +3272,7 @@ describe('ClaudeAdapter — models', () => {
       }),
     );
 
-    const models = await new ClaudeAdapter({
-      homeDir,
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({
-      configDir: profile,
-    });
+    const models = new ClaudeAdapter({ homeDir }).fallbackModels(profile);
 
     expect(models.map((model) => model.id)).toContain('this-account-model');
     expect(models.map((model) => model.id)).not.toContain(

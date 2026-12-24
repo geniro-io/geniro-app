@@ -130,6 +130,31 @@ describe('ScriptSandbox', () => {
     });
   });
 
+  it('takes no call the script had already made when it was stopped', async () => {
+    const stop = new AbortController();
+    const taken: unknown[] = [];
+    const { outcome } = run(
+      'await Promise.all([1, 2, 3].map((n) => geniro.echo({ n })));',
+      {
+        signal: stop.signal,
+        onCall: (_name, input) => {
+          taken.push(input);
+          stop.abort();
+          return Promise.resolve({ ok: true, value: null });
+        },
+      },
+    );
+
+    expect(await outcome).toMatchObject({
+      ok: false,
+      error: { kind: 'cancelled' },
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(taken).toEqual([{ n: 1 }]);
+  });
+
   it('fails the call past the call limit', async () => {
     const { outcome, calls } = run(
       'for (let i = 0; i < 4; i++) { await geniro.echo({ i }); } return 1;',
@@ -806,7 +831,7 @@ describe('ScriptSandbox', () => {
         ok: false,
         error: {
           message: expect.stringMatching(
-            /^sleep\(5000\) is longer than the (0\.\d|1) s left for this script to answer in time/,
+            /^sleep\(5000\) is longer than the (0(\.\d)?|1) s left for this script to answer in time/,
           ),
         },
       });

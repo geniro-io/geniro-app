@@ -102,6 +102,43 @@ describe('useMessageQueue — a message the thread has yet to show', () => {
     expect(texts(queue.current.arriving)).toEqual([]);
   });
 
+  it.each(['drain', 'steer'] as const)(
+    'sends the next message itself when a %s was answered without a turn',
+    async (press) => {
+      const queue = mount();
+      const sent: string[] = [];
+      queue.current.handlersRef.current = {
+        activeRunId: () => 'run-1',
+        send: async (_runId, text) => {
+          sent.push(text);
+          return text === 'one' ? 'no-turn' : undefined;
+        },
+        whenShown: () => Promise.resolve(),
+        isWorking: () => false,
+        onHeldForAnswer: () => {},
+        onFailed: () => {},
+      };
+      let first = '';
+      act(() => {
+        first = queue.current.enqueue('run-1', { text: 'one', images: [] });
+        queue.current.enqueue('run-1', { text: 'two', images: [] });
+        queue.current.enqueue('run-1', { text: 'three', images: [] });
+      });
+
+      await act(() =>
+        press === 'drain'
+          ? queue.current.drain('run-1')
+          : queue.current.steer(first),
+      );
+      await act(async () => {});
+
+      expect(sent).toEqual(['one', 'two']);
+      expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
+        'three',
+      ]);
+    },
+  );
+
   it('names a message in flight from its POST until the thread shows it, and has the held row drawn as its strip row leaves', async () => {
     const queue = mount();
     let answer: () => void = () => undefined;
@@ -256,6 +293,27 @@ function handlersSending(
 }
 
 describe('useMessageQueue drain', () => {
+  it('holds one message sent again once, and says which one it is, edited or not', async () => {
+    const queue = mount();
+    const send = vi.fn<MessageQueueHandlers['send']>(() => Promise.resolve());
+    queue.current.handlersRef.current = handlersSending(send);
+    const again = { text: 'one', images: [], resends: ['d-1'] };
+    act(() => {
+      queue.current.enqueue('run-1', again);
+      queue.current.enqueue('run-1', again);
+    });
+    expect(queue.current.queues['run-1']).toHaveLength(1);
+    act(() =>
+      queue.current.edit(queue.current.queues['run-1']![0]!.id, 'changed'),
+    );
+
+    await act(() => queue.current.drain('run-1'));
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![1]).toBe('changed');
+    expect(send.mock.calls[0]![6]).toEqual(['d-1']);
+  });
+
   it('sends a message whose answer timed out again under the same id, once, and clears its row', async () => {
     const queue = mount();
     const ids: string[] = [];
@@ -384,7 +442,7 @@ describe('useMessageQueue drain', () => {
     const send = vi.fn(
       (
         ..._args: Parameters<MessageQueueHandlers['send']>
-      ): Promise<unknown> => {
+      ): ReturnType<MessageQueueHandlers['send']> => {
         const options = _args[4];
         return options !== undefined && 'waitForAnswer' in options
           ? Promise.reject(busy('busy'))

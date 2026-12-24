@@ -37,7 +37,7 @@ async function managerNewsProfile(copied: boolean): Promise<string> {
   dirs.push(userData);
   const work = join(userData, 'work');
   mkdirSync(work);
-  seedProfile(userData, ['waiting-question'], work);
+  await seedProfile(userData, ['waiting-question'], work);
   const now = Date.now();
   await withDb(userData, async (db) => {
     await db

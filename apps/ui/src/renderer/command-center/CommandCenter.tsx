@@ -509,7 +509,8 @@ export function CommandCenter({
   const waitingItems = useWaitingItems(
     apis,
     client,
-    active,
+    // The manager's chat draws them too, and stays mounted behind another page.
+    active || board.manager !== null,
     projects ?? NO_PROJECTS,
     libraryTeams,
   );
@@ -954,7 +955,9 @@ export function CommandCenter({
           projectId: card.run.project?.id ?? null,
           createdAt: card.run.createdAt,
           view:
-            ask === undefined ? view : { ...view, lastMessage: askLineOf(ask) },
+            ask === undefined || ask.refusal?.closed === true
+              ? view
+              : { ...view, lastMessage: askLineOf(ask) },
         };
       }),
     [
@@ -1523,6 +1526,7 @@ export function CommandCenter({
                           onOpenThread={showThreadFromWindow}
                           onOpenMemoryConflicts={onOpenMemoryConflicts}
                           managerNotices={managerNotices}
+                          waitingItems={waitingItems}
                           onTurnSettled={board.reload}
                           onDiscarded={board.reload}
                         />

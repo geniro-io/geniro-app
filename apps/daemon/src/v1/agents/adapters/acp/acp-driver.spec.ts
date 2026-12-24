@@ -159,7 +159,12 @@ function harness(
 /** The reply the agent sends to `initialize`, with the capabilities under test. */
 function initializeReply(
   id: number,
-  capabilities: { loadSession?: boolean; http?: boolean; image?: boolean } = {},
+  capabilities: {
+    loadSession?: boolean;
+    http?: boolean;
+    image?: boolean;
+    embeddedContext?: boolean;
+  } = {},
 ): unknown {
   return {
     id,
@@ -168,7 +173,10 @@ function initializeReply(
       agentCapabilities: {
         loadSession: capabilities.loadSession ?? false,
         mcpCapabilities: { http: capabilities.http ?? false },
-        promptCapabilities: { image: capabilities.image ?? false },
+        promptCapabilities: {
+          image: capabilities.image ?? false,
+          embeddedContext: capabilities.embeddedContext ?? false,
+        },
       },
     },
   };
@@ -202,6 +210,37 @@ describe('AcpSession handshake', () => {
       prompt: [{ type: 'text', text: 'do the thing' }],
     });
   });
+
+  it.each<[string, boolean, boolean, number]>([
+    ['an agent that advertises embedded context', true, false, 2],
+    ['an agent known to read it unadvertised', false, true, 2],
+    ['an agent that does neither', false, false, 1],
+  ])(
+    'sends the text beside the prompt as a resource after the words to %s',
+    (_label, embeddedContext, readsPromptResources, blocks) => {
+      const h = harness({
+        input: { ...BASE_INPUT, prompt: '/qa-cmd', promptAside: 'beside it' },
+        readsPromptResources,
+      });
+      h.feed(initializeReply(1, { embeddedContext }));
+      h.feed({ id: 2, result: { sessionId: 'sess-1' } });
+
+      expect(h.sentMethod('session/prompt')?.params).toEqual({
+        sessionId: 'sess-1',
+        prompt: [
+          { type: 'text', text: '/qa-cmd' },
+          {
+            type: 'resource',
+            resource: {
+              uri: 'geniro://context',
+              mimeType: 'text/plain',
+              text: 'beside it',
+            },
+          },
+        ].slice(0, blocks),
+      });
+    },
+  );
 
   it('reports a failure when the agent returns a session with no id', () => {
     const h = harness();

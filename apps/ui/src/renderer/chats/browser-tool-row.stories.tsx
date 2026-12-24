@@ -94,6 +94,30 @@ export const WaitingForApproval: Story = {
   },
 };
 
+const EVERY_CONDITION = {
+  tab: 't1',
+  text: 'All changes saved and synced to every device of the team, including the phone',
+  gone: 'Loading',
+  expression: 'window.app.ready',
+};
+
+export const WaitingForEveryCondition: Story = {
+  args: {
+    status: 'running',
+    entry: entryOf('browser_wait_for', EVERY_CONDITION, ''),
+  },
+};
+
+export const WaitedInVain: Story = {
+  args: {
+    entry: entryOf(
+      'browser_wait_for',
+      EVERY_CONDITION,
+      'Not met after 15.0 s: the text "Loading" was still on the page.',
+    ),
+  },
+};
+
 export const Failed: Story = {
   args: {
     status: 'error',

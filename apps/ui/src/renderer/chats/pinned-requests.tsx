@@ -1,4 +1,4 @@
-import { KeyRound, MessageCircleQuestion } from 'lucide-react';
+import { KeyRound, MessageCircleQuestion, MessageCircleX } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
@@ -71,6 +71,8 @@ export interface DockCard {
   kind: 'request' | 'recommendations' | 'lessons' | 'sign-ins';
   /** A request's own payload: its questions, its tool. */
   payload?: unknown;
+  /** A request whose question closed before the answer reached it: it holds that answer and waits on nothing. */
+  notSent?: boolean;
   /** The items on a recommendations card; the lessons still undecided on a lessons card; the sign-ins on a sign-ins card. */
   count?: number;
 }
@@ -79,6 +81,9 @@ export interface DockCard {
 export function waitingNoteOf(waiting: DockCard): string {
   if (waiting.kind !== 'request') {
     return '⏳ waiting on you — the card is pinned below';
+  }
+  if (waiting.notSent === true) {
+    return '⚠️ your answer was not sent — the card is pinned below';
   }
   const question = isQuestionRequest(waiting);
   const glyph = question ? '❓' : '🛡';
@@ -96,8 +101,21 @@ function onlySignIns(cards: readonly DockCard[]): boolean {
   return cards.length > 0 && cards.every((card) => card.kind === 'sign-ins');
 }
 
-/** Counts the questions when every docked card asks some, the sign-ins when only sign-ins wait, else the docked cards. */
+const waits = (card: { notSent?: boolean }): boolean => card.notSent !== true;
+
+/** What waits on the user, then the answers that were not sent, which wait on nothing. */
 export function waitingOnYouLabel(cards: readonly DockCard[]): string {
+  const waiting = cards.filter(waits);
+  const notSent = cards.length - waiting.length;
+  if (waiting.length === 0) {
+    return `Not sent · ${notSent} ${notSent === 1 ? 'answer' : 'answers'}`;
+  }
+  const label = waitingLabel(waiting);
+  return notSent === 0 ? label : `${label} · ${notSent} not sent`;
+}
+
+/** Counts the questions when every waiting card asks some, the sign-ins when only sign-ins wait, else the cards. */
+function waitingLabel(cards: readonly DockCard[]): string {
   if (onlySignIns(cards)) {
     const count = cards.reduce((total, card) => total + (card.count ?? 0), 0);
     return `Sign-in needed · ${count}`;
@@ -250,14 +268,24 @@ export function dockTabsOf<T extends DockCard>(
             )
             .join(' · ');
     const first = questions[0]?.question;
+    const asked = typeof first === 'string' ? first : what;
+    const label =
+      askers.size > 1 && asker !== null ? `${asker}: ${what}` : what;
+    if (!waits(request)) {
+      return {
+        id: request.id,
+        label: `Not sent · ${label}`,
+        title: `Your answer was not sent. ${asker ?? 'Agent'} asked: ${asked}`,
+      };
+    }
     return {
       id: request.id,
-      label: askers.size > 1 && asker !== null ? `${asker}: ${what}` : what,
+      label,
       title: [
         asker ?? 'Agent',
         questions.length === 0
           ? `asks to run ${toolNameOf(request)}`
-          : `asks: ${typeof first === 'string' ? first : what}`,
+          : `asks: ${asked}`,
       ].join(' '),
     };
   });
@@ -267,10 +295,11 @@ export function dockTabsOf<T extends DockCard>(
  * Which docked request is on screen. The first one shown is the newest; after
  * that the choice stays where the user put it, so a request that arrives later
  * only adds a tab. When the shown one leaves (answered or expired), the one
- * that took its place in the list is shown, else the last.
+ * that took its place in the list is shown, else the last. Neither pick lands on
+ * an answer that was not sent while a card that waits is docked.
  */
 export function useDockSelection(
-  requests: readonly { id: string }[],
+  requests: readonly { id: string; notSent?: boolean }[],
 ): [string | undefined, (id: string) => void] {
   const [chosen, setChosen] = useState<string | null>(null);
   const lastIndex = useRef<number | null>(null);
@@ -280,6 +309,9 @@ export function useDockSelection(
       lastIndex.current === null
         ? requests.length - 1
         : Math.min(lastIndex.current, requests.length - 1);
+    if (requests[index]?.notSent === true && requests.some(waits)) {
+      index = requests.findLastIndex(waits);
+    }
   }
   const shownId = requests[index]?.id;
   useEffect(() => {
@@ -314,8 +346,10 @@ export function PinnedRequests<T extends DockCard>({
   /** Who raised a request (a team member, else the chat's agent), named on its tab. */
   askerOf: (request: T) => string | null;
 }): React.JSX.Element {
-  const questions = onlyQuestions(requests);
-  const signIns = onlySignIns(requests);
+  const waiting = requests.filter(waits);
+  const nothingWaits = waiting.length === 0;
+  const questions = onlyQuestions(waiting);
+  const signIns = onlySignIns(waiting);
   const newestId = requests.at(-1)?.id ?? '';
   const [folded, setFolded] = useThreadFlag(
     pinnedRequestsFoldedKey(newestId),
@@ -326,9 +360,12 @@ export function PinnedRequests<T extends DockCard>({
   const seenNewest = useRef(newestId);
   // A question or approval that arrives over a card asking nothing is shown at
   // once: the turn now waits on it, and the composer says so.
-  const newestIsRequest = requests.at(-1)?.kind === 'request';
-  const shownIsRequest =
-    requests.find((card) => card.id === shownId)?.kind === 'request';
+  const newest = requests.at(-1);
+  const newestIsRequest =
+    newest !== undefined && newest.kind === 'request' && waits(newest);
+  const shownIsRequest = requests.some(
+    (card) => card.id === shownId && card.kind === 'request' && waits(card),
+  );
   useEffect(() => {
     if (seenNewest.current !== newestId) {
       seenNewest.current = newestId;
@@ -348,13 +385,19 @@ export function PinnedRequests<T extends DockCard>({
   const keepFieldInView = useKeepFieldInView();
   const tabbed = requests.length > 1;
   const action = folded
-    ? questions
-      ? 'Show the question'
-      : signIns
-        ? 'Show the sign-ins'
-        : 'Show the request'
+    ? nothingWaits
+      ? 'Show the answer'
+      : questions
+        ? 'Show the question'
+        : signIns
+          ? 'Show the sign-ins'
+          : 'Show the request'
     : 'Fold to one line';
-  const Glyph = signIns ? KeyRound : MessageCircleQuestion;
+  const Glyph = nothingWaits
+    ? MessageCircleX
+    : signIns
+      ? KeyRound
+      : MessageCircleQuestion;
   return (
     <div
       ref={dockRef}
@@ -364,11 +407,13 @@ export function PinnedRequests<T extends DockCard>({
       // is full of controls, and announcing it on every keystroke is worse.
       role="region"
       aria-label={
-        questions
-          ? 'Question waiting on your answer'
-          : signIns
-            ? 'Sign-in waiting on you'
-            : 'Request waiting on your answer'
+        nothingWaits
+          ? 'Answer that was not sent'
+          : questions
+            ? 'Question waiting on your answer'
+            : signIns
+              ? 'Sign-in waiting on you'
+              : 'Request waiting on your answer'
       }
       style={DOCK_COLUMN_GUTTER}
       onFocus={keepFocus.onFocus}
@@ -389,7 +434,8 @@ export function PinnedRequests<T extends DockCard>({
           title={action}
           onClick={() => setFolded((value) => !value)}
           className={cn(
-            'flex h-[32px] w-full shrink-0 items-center gap-[6px] px-[12px] text-left text-[12.5px] font-medium text-attention is-hover:bg-accent',
+            'flex h-[32px] w-full shrink-0 items-center gap-[6px] px-[12px] text-left text-[12.5px] font-medium is-hover:bg-accent',
+            nothingWaits ? 'text-destructive' : 'text-attention',
             PHONE_TOUCH_ROW_CLASS,
             !folded && 'rounded-lg',
           )}>

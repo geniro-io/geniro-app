@@ -115,10 +115,17 @@ export class ShowArtifactTool extends BaseMcpTool {
     artifact: HostArtifact,
     context: McpCallContext,
   ): Promise<McpToolResult> {
-    const { runId, memberId } = context;
-    const outcome = await context.whileCancellable((signal) =>
-      this.previews.preview(runId, memberId, artifact, signal),
-    );
+    const { runId, memberId, gone } = context;
+    let given: AbortSignal | undefined;
+    const outcome = await context.whileCancellable((cancel) => {
+      given = gone === undefined ? cancel : AbortSignal.any([cancel, gone]);
+      return this.previews.preview(runId, memberId, artifact, given);
+    });
+    if (given?.aborted) {
+      return this.text(
+        'The preview was cancelled: nothing was published and no picture was saved.',
+      );
+    }
     if (outcome.status !== 'previewed') {
       return this.answerTo(
         outcome,

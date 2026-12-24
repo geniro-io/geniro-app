@@ -3,6 +3,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -72,13 +73,8 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import {
-  panelDragging,
-  PanelResizeHandle,
-  usePanelWidth,
-} from '../components/panel-resize';
+import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { ShowAllButton } from '../components/show-all';
-import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
@@ -187,7 +183,11 @@ import {
 } from './analyze-thread-dialog';
 import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
-import { ApprovalCard, imagesAttachedNote } from './approval-card';
+import {
+  ApprovalCard,
+  imagesAttachedNote,
+  questionsOfRelay,
+} from './approval-card';
 import { ArchivedBar } from './archived-bar';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
@@ -248,6 +248,7 @@ import { chatToMarkdown } from './chat-markdown';
 import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
+import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import {
@@ -357,11 +358,14 @@ import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
   notSentDeliveryIds,
+  type ResendState,
+  resentDeliveryIds,
   restoreIntoEmpty,
   stagedFrom,
   unsentMessageContent,
   userDeliveryId,
 } from './not-sent-messages';
+import { skipOffscreenRows } from './offscreen-rows';
 import { OlderMessagesControl } from './older-messages-control';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
@@ -385,6 +389,7 @@ import {
   artifactUrlBuilder,
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
+import { addToHeldAnswer } from './question-draft';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
@@ -484,13 +489,14 @@ import {
   createSendAttempts,
   holdsCopyOfSent,
   isCopyOfSent,
+  isSentAs,
   newestSeqOf,
   type SentDraft,
   startChatFrom,
   transcriptHolds,
   unstampedCopyOf,
 } from './send-attempts';
-import { SendButton } from './send-button';
+import { QueueButton, SendButton } from './send-button';
 import { type SendFailure, sendFailureOf } from './send-failure';
 import {
   daemonSendTracer,
@@ -553,6 +559,7 @@ import {
 import { agentNameOf } from './team-note-author';
 import { teamNoteCount } from './team-note-count';
 import { rootAgentOf } from './team-root';
+import { deliverToThread } from './thread-delivery';
 import {
   doneRowFates,
   newestDoneSeqByRun,
@@ -616,7 +623,6 @@ import {
 } from './transcript-item';
 import {
   JUMP_MARK_CLASS,
-  skipOffscreenRows,
   TRANSCRIPT_SCROLL_CLASS,
   TranscriptRow,
 } from './transcript-row';
@@ -678,7 +684,11 @@ import {
 } from './use-file-attach';
 import { type GitNotice, useGitInfo } from './use-git-info';
 import type { TaskReader } from './use-live-task';
-import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
+import {
+  type QueueSendTerms,
+  type SendAnswer,
+  useMessageQueue,
+} from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
 import {
   type LandingHold,
@@ -726,7 +736,6 @@ import {
   useTranscriptJump,
 } from './use-transcript-jump';
 import { useUnseenRuns, useWindowWatched } from './use-unseen-runs';
-import { useWaitingItems } from './use-waiting-items';
 import { useWaitingMessages } from './use-waiting-messages';
 import { useWhenDrawn } from './use-when-drawn';
 import { useWorktreeOrigin } from './use-worktree-origin';
@@ -1473,7 +1482,8 @@ export function Chats({
   const isHosted = hosted !== null;
   const compactComposer = hosted?.compact === true;
   const drawShelf = !compactComposer || hosted?.shelf === true;
-  const narrowViewport = useNarrowViewport() && !isHosted;
+  const phoneViewport = useNarrowViewport();
+  const narrowViewport = phoneViewport && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
   const [listAutoHidden, setListAutoHidden] = useState(false);
@@ -1579,6 +1589,39 @@ export function Chats({
       });
     },
   });
+  const dictationScope = useId();
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  /** Dictated words for a thread that is not on screen go into its draft; a deleted thread has none. */
+  const rewriteDraft = useLatestCallback(
+    (owner: string, change: (text: string) => string): boolean => {
+      if (!mountedRef.current) {
+        return false;
+      }
+      if (owner === composerOwnerRef.current) {
+        setInput(change(composerText.get()));
+        return true;
+      }
+      if (
+        owner !== NEW_CHAT_DRAFT &&
+        !runsRef.current.some((run) => run.id === owner)
+      ) {
+        return false;
+      }
+      const draft = draftsRef.current.get(owner);
+      draftsRef.current.set(owner, {
+        text: change(draft?.text ?? ''),
+        images: draft?.images ?? [],
+      });
+      return true;
+    },
+    [],
+  );
   /**
    * What the composer holds is not yet what the user gave it — a paste still
    * being read, or a picked file still uploading. Both sends refuse while it
@@ -1892,9 +1935,24 @@ export function Chats({
    * Never over what was written since: text comes back only into an empty box,
    * images only onto an empty stage.
    */
+  /** Per run: the words a drop put back into its composer, and the messages they were. */
+  const restoredUnsentRef = useRef(
+    new Map<string, { text: string; deliveryIds: string[] }>(),
+  );
   const restoreUnsent = useLatestCallback(
-    (runId: string, text: string, staged: StagedAttachment[]): void => {
+    (
+      runId: string,
+      text: string,
+      staged: StagedAttachment[],
+      deliveryIds: string[],
+    ): void => {
       const restored = { text, staged };
+      if (text.trim() !== '') {
+        restoredUnsentRef.current.set(runId, {
+          text: text.trim(),
+          deliveryIds,
+        });
+      }
       if (composerOwnerRef.current === runId) {
         setInput(
           (current) =>
@@ -1923,7 +1981,10 @@ export function Chats({
    * typed or pasted after the press stays, and so does a text edited meanwhile.
    */
   const clearSent = useLatestCallback(
-    (box: string, { typed, sentKeys }: SentDraft): void => {
+    (
+      box: string,
+      { typed, sentKeys }: Pick<SentDraft, 'typed' | 'sentKeys'>,
+    ): void => {
       const left = (current: string): string =>
         current.startsWith(typed)
           ? current.slice(typed.length).trimStart()
@@ -3925,28 +3986,18 @@ export function Chats({
   }, [items, liveText]);
 
   useEffect(() => {
-    let undo: (() => void) | null = null;
-    const off = panelDragging.subscribe(() => {
-      const scroller = transcriptEndRef.current?.parentElement;
-      if (panelDragging.get() && scroller && undo === null) {
-        undo = skipOffscreenRows(scroller);
-      } else if (!panelDragging.get() && undo !== null) {
-        const hold =
-          scroller && !followingRef.current
-            ? holdReadingPlace(scroller, undefined, () =>
+    const scroller = transcriptEndRef.current?.parentElement;
+    return scroller
+      ? skipOffscreenRows(scroller, () =>
+          // The first scroll away from the tail comes before the follow lets go.
+          followingRef.current && isScrolledToBottom(scroller)
+            ? null
+            : holdReadingPlace(scroller, undefined, () =>
                 touchGuardRef.current.active(Date.now()),
-              )
-            : null;
-        undo();
-        undo = null;
-        hold?.release();
-      }
-    });
-    return () => {
-      off();
-      undo?.();
-    };
-  }, []);
+              ),
+        )
+      : undefined;
+  }, [activeRunId]);
 
   // A live row grows with every delta while the screen redraws only when the
   // stream's shape changes, so the tail is followed off the live plane itself.
@@ -5867,7 +5918,8 @@ export function Chats({
       clientMessageId = randomId(),
       queueTerms?: QueueSendTerms,
       pressTrace?: PressTrace,
-    ): Promise<void> => {
+      resends?: string[],
+    ): Promise<SendAnswer> => {
       await runPageGuard(runId);
       const reply = replyTo(runId, clientMessageId);
       // A drain is retried while the thread is busy, so it hides nothing until taken.
@@ -5901,6 +5953,17 @@ export function Chats({
           ),
         );
       }
+      const takeBackRunning = (): void => {
+        if (mirrored && before !== null) {
+          setRuns((prev) =>
+            prev.map((run) =>
+              run.id === runId && run.status === 'running'
+                ? { ...run, status: before }
+                : run,
+            ),
+          );
+        }
+      };
       const sentAfter = sentAfterRef.current;
       if (runId === activeRunIdRef.current && !sentAfter.has(clientMessageId)) {
         if (sentAfter.size >= SENT_AFTER_KEPT) {
@@ -5915,6 +5978,7 @@ export function Chats({
           ...(images?.length ? { images } : {}),
           ...queueTerms,
           ...(pressTrace === undefined ? {} : { pressTrace }),
+          ...(resends?.length ? { resends } : {}),
         };
         const run = runRowOf(runId);
         // A team run's message goes to the agents its trigger feeds,
@@ -5926,6 +5990,19 @@ export function Chats({
         reply.hide();
         sendTracer.delivered(clientMessageId, userItem.id);
         addItem(userItem, true);
+        if (
+          !resends?.length ||
+          isSentAs(userItem, clientMessageId) ||
+          runsOnDaemon(runId)
+        ) {
+          return undefined;
+        }
+        takeBackRunning();
+        if (runId === activeRunIdRef.current) {
+          turnEndReportedRef.current = true;
+          setStreaming(false);
+        }
+        return 'no-turn';
       } catch (err) {
         if (
           transcriptHolds(
@@ -5937,15 +6014,7 @@ export function Chats({
         } else {
           reply.restore();
         }
-        if (mirrored && before !== null) {
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === runId && run.status === 'running'
-                ? { ...run, status: before }
-                : run,
-            ),
-          );
-        }
+        takeBackRunning();
         throw err;
       }
     },
@@ -6172,7 +6241,15 @@ export function Chats({
   useEffect(() => {
     messageQueue.handlersRef.current = {
       activeRunId: () => activeRunIdRef.current,
-      send: (runId, text, images, clientMessageId, terms, pressTrace) =>
+      send: (
+        runId,
+        text,
+        images,
+        clientMessageId,
+        terms,
+        pressTrace,
+        resends,
+      ) =>
         startTurn(
           runId,
           text,
@@ -6181,6 +6258,7 @@ export function Chats({
           clientMessageId,
           terms,
           pressTrace,
+          resends,
         ),
       whenShown,
       releaseHeld: releaseHeldRows,
@@ -6231,6 +6309,7 @@ export function Chats({
         text: string;
         images: SendMessageDtoImagesInner[];
         clientMessageId: string;
+        resends?: string[];
       },
       { now = false, pressedAt }: { now?: boolean; pressedAt?: string } = {},
     ): Promise<boolean> => {
@@ -6281,6 +6360,7 @@ export function Chats({
           message.clientMessageId,
           undefined,
           pressTrace,
+          message.resends,
         );
         await whenShown(runId);
         return true;
@@ -6461,13 +6541,30 @@ export function Chats({
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
       const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
+      // What a drop put back here and is sent from here is that message sent
+      // again, so its own Resend must not send it a second time.
+      const restored = restoredUnsentRef.current.get(runId);
+      const resends = [
+        ...new Set([
+          ...(restored !== undefined && restored.text === typed.trim()
+            ? restored.deliveryIds
+            : []),
+          ...attachments.attachments.flatMap((staged) => staged.resends ?? []),
+        ]),
+      ];
       try {
         const taken = await deliverFollowUp(
           runId,
-          { text, images, clientMessageId: attempt.id },
+          {
+            text,
+            images,
+            clientMessageId: attempt.id,
+            ...(resends.length === 0 ? {} : { resends }),
+          },
           { now, pressedAt: attempt.pressedAt },
         );
         if (taken) {
+          restoredUnsentRef.current.delete(runId);
           confirmSend(runId, attempt.id);
         }
       } finally {
@@ -6536,7 +6633,59 @@ export function Chats({
     [teamApi, setError],
   );
 
+  /** Put one message in the run's queue, and start the queue where nothing else will. */
+  const sendThroughQueue = useLatestCallback(
+    (
+      runId: string,
+      message: {
+        text: string;
+        images: SendMessageDtoImagesInner[];
+        clientMessageId: string;
+        resends?: string[];
+      },
+    ): void => {
+      enqueueMessage(runId, message);
+      // The kick `sendFollowUp` would make for a message typed now: not
+      // while the agent is working, whose turn end drains the queue anyway.
+      const decision = followUpDelivery({
+        streaming: activeRunIdRef.current === runId && streamingRef.current,
+        queued: true,
+        held: holdingRef.current.has(runId),
+        awaitingCalls: awaitingCallsRef.current.has(runId),
+        rootsIdle: rootsIdleRef.current.has(runId),
+        subagentsOut: delegatesOutRef.current.has(runId),
+        shellsOut: shellsOutRef.current.has(runId),
+      });
+      if (decision.action !== 'queue' || decision.kickDrain) {
+        drainQueueRef.current(runId);
+      }
+    },
+    [enqueueMessage],
+  );
+
   const pictureAnswers = usePictureAnswers<ChatItem>(apis);
+  /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
+  const closedAnswerSenderOf = useLatestCallback(
+    (item: ChatItem): SendClosedAnswer | undefined => {
+      const relay = threadQuestionRelayOfRow(item.payload);
+      if (relay === null) {
+        return activeRun === null || (activeRun.archivedAt ?? null) !== null
+          ? undefined
+          : (message) => sendThroughQueue(item.runId, message);
+      }
+      const { threadRunId } = relay;
+      return async (message) => {
+        const thread = await readRunById(chatApi, teamApi, threadRunId);
+        await deliverToThread(
+          { runId: threadRunId, isTeam: (thread?.teamId ?? null) !== null },
+          sendDtoOf(message),
+          apis,
+          client,
+        );
+      };
+    },
+    [activeRun, sendThroughQueue, chatApi, teamApi, apis, client],
+  );
   const respondApproval = useLatestCallback(
     (
       item: ChatItem,
@@ -6576,6 +6725,14 @@ export function Chats({
         ...borrowed.map(({ mediaType, data }) => ({ mediaType, data })),
       ];
       if (allow && sentAnswer !== undefined && pictures.length > 0) {
+        const takeFromComposer = (): void => {
+          if (borrowed.length > 0) {
+            clearSent(item.runId, {
+              typed: '',
+              sentKeys: borrowed.map((image) => image.key),
+            });
+          }
+        };
         return pictureAnswers
           .send({
             runId: item.runId,
@@ -6584,7 +6741,22 @@ export function Chats({
             images: pictures,
             card: item,
           })
-          .then(() => attachments.clear(borrowed.map((image) => image.key)));
+          .then(takeFromComposer, (err: unknown) => {
+            if (
+              relay !== null &&
+              borrowed.length > 0 &&
+              daemonErrorCode(err) === 'QUESTION_CLOSED' &&
+              addToHeldAnswer({
+                runId: relay.threadRunId,
+                requestId: relay.threadRequestId ?? requestId,
+                questions: questionsOfRelay(relay),
+                images: borrowed,
+              })
+            ) {
+              takeFromComposer();
+            }
+            throw err;
+          });
       }
       pictureAnswers.forget(item.runId, requestId);
       const settingsApply =
@@ -6601,7 +6773,7 @@ export function Chats({
         client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
       }
     },
-    [client, attachments, pictureAnswers],
+    [client, clearSent, pictureAnswers],
   );
 
   /**
@@ -6637,13 +6809,7 @@ export function Chats({
         : null,
     [managerChat, managerNotices, threadFinishKeys],
   );
-  const waitingItems = useWaitingItems(
-    apis,
-    client,
-    managerChat,
-    projects,
-    teams,
-  );
+  const waitingItems = hosted?.waitingItems ?? null;
   const verdicts = useMemo(
     () => collectVerdicts(transcriptRows),
     [transcriptRows],
@@ -6714,13 +6880,20 @@ export function Chats({
         verdicts.has(id) ||
         unanswerableIds.has(id) ||
         deadRequestKeys.has(`${item.runId}:${id}`) ||
+        pictureAnswers.closed.has(requestKeyOf(item.runId, id)) ||
         closedOnDaemon.has(item.id)
       ) {
         return null;
       }
       return id;
     },
-    [verdicts, unanswerableIds, deadRequestKeys, closedOnDaemon],
+    [
+      verdicts,
+      unanswerableIds,
+      deadRequestKeys,
+      pictureAnswers.closed,
+      closedOnDaemon,
+    ],
   );
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
@@ -6733,6 +6906,10 @@ export function Chats({
         : pictureAnswers.unsent.get(requestKeyOf(item.runId, id));
     },
     [pictureAnswers.unsent],
+  );
+  const refusedAsClosed = useLatestCallback(
+    (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,
+    [unsentAnswerOf],
   );
   /** Open, or closed over an answer the user still holds on its card. */
   const requestWaitsInDock = useLatestCallback(
@@ -6928,6 +7105,9 @@ export function Chats({
     (item: ChatItem): React.JSX.Element => {
       const requestId = payloadString(item.payload, 'id');
       const unsent = unsentAnswerOf(item);
+      const toldClosed =
+        requestId !== null &&
+        pictureAnswers.closed.has(requestKeyOf(item.runId, requestId));
       const settled =
         requestId !== null && unsent === undefined
           ? (verdicts.get(requestId) ?? null)
@@ -6937,7 +7117,7 @@ export function Chats({
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
             (requestId !== null &&
-            deadRequestKeys.has(`${item.runId}:${requestId}`)
+            (toldClosed || deadRequestKeys.has(`${item.runId}:${requestId}`))
               ? 'closed'
               : 'turn-ended')
           }>
@@ -6972,13 +7152,21 @@ export function Chats({
             onOpenProject={onOpenProject}
             expired={
               requestId !== null &&
-              unsent === undefined &&
-              (unanswerableIds.has(requestId) ||
-                // A DIFFERENT plane, deliberately kept: the live verdict_ack
-                // round-trip, which is what corrects a card the daemon never got
-                // to annotate.
-                deadRequestKeys.has(`${item.runId}:${requestId}`))
+              (toldClosed ||
+                (unsent === undefined &&
+                  (unanswerableIds.has(requestId) ||
+                    // A DIFFERENT plane, deliberately kept: the live verdict_ack
+                    // round-trip, which is what corrects a card the daemon never got
+                    // to annotate.
+                    deadRequestKeys.has(`${item.runId}:${requestId}`))))
             }
+            asker={
+              typeof item.memberId === 'string' &&
+              item.memberId !== wfNodes.rootId
+                ? requesterOf(item)
+                : null
+            }
+            onSendAsMessage={closedAnswerSenderOf(item)}
             onRespond={(allow, answer, images, optionId) =>
               respondApproval(item, allow, answer, images, optionId)
             }
@@ -6996,6 +7184,8 @@ export function Chats({
       unanswerableIds,
       deadRequestKeys,
       unsentAnswerOf,
+      pictureAnswers.closed,
+      closedAnswerSenderOf,
       respondApproval,
       onOpenTeam,
       onOpenProject,
@@ -7358,6 +7548,7 @@ export function Chats({
       text: string,
       images: SendMessageDtoImagesInner[],
       clientMessageId: string,
+      resends?: string,
     ): Promise<void> => {
       const userItem = await teamApi.sendTeamCallMessage({
         runId: target.runId,
@@ -7367,6 +7558,7 @@ export function Chats({
           text,
           clientMessageId,
           ...(images.length > 0 ? { images } : {}),
+          ...(resends === undefined ? {} : { resends: [resends] }),
         },
       });
       addItem(userItem, true);
@@ -7433,27 +7625,18 @@ export function Chats({
               'This message was for a call that is no longer on screen — send it from that call.',
             );
           }
+          const deliveryId = userDeliveryId(item) ?? undefined;
           if (call !== 'run') {
-            callQueues.enqueue(call, text, images);
+            callQueues.enqueue(call, text, images, deliveryId);
             void callQueues.drain(call);
             return;
           }
-          enqueueMessage(runId, { text, images, clientMessageId: randomId() });
-          // The kick `sendFollowUp` would make for a message typed now: not
-          // while the agent is working, whose turn end drains the queue anyway.
-          // Read at this moment, after the pictures loaded, from the refs.
-          const decision = followUpDelivery({
-            streaming: activeRunIdRef.current === runId && streamingRef.current,
-            queued: true,
-            held: holdingRef.current.has(runId),
-            awaitingCalls: awaitingCallsRef.current.has(runId),
-            rootsIdle: rootsIdleRef.current.has(runId),
-            subagentsOut: delegatesOutRef.current.has(runId),
-            shellsOut: shellsOutRef.current.has(runId),
+          sendThroughQueue(runId, {
+            text,
+            images,
+            clientMessageId: randomId(),
+            ...(deliveryId === undefined ? {} : { resends: [deliveryId] }),
           });
-          if (decision.action !== 'queue' || decision.kickDrain) {
-            drainQueueRef.current(runId);
-          }
         })
         .catch((err: unknown) => {
           if (activeRunIdRef.current === runId) {
@@ -7461,11 +7644,21 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, enqueueMessage],
+    [unsentContent, callQueues, sendThroughQueue],
   );
+  const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
   const notSent = useMemo(
-    () => ({ unsent: notSentIds, resend: resendNotSent }),
-    [notSentIds, resendNotSent],
+    () => ({
+      unsent: notSentIds,
+      resend: resendNotSent,
+      again: new Map<string, ResendState>([
+        ...(queuedHere ?? []).flatMap(({ resends = [] }) =>
+          resends.map((id) => [id, 'queued'] as const),
+        ),
+        ...resentDeliveryIds(transcriptRows).map((id) => [id, 'sent'] as const),
+      ]),
+    }),
+    [notSentIds, resendNotSent, queuedHere, transcriptRows],
   );
   // A drop that happens NOW also puts the words back in the composer — only
   // into an empty one, which `restoreUnsent` already guarantees. A message to a
@@ -7515,9 +7708,12 @@ export function Chats({
           restoreUnsent(
             runId,
             contents.map((content) => content.text).join('\n\n'),
-            contents.flatMap((content) =>
-              content.images.map((image) => stagedFrom(image, runId)),
+            contents.flatMap((content, index) =>
+              content.images.map((image) =>
+                stagedFrom(image, runId, userDeliveryId(dropped[index]!)),
+              ),
             ),
+            dropped.flatMap((row) => userDeliveryId(row) ?? []),
           );
         })
         .catch((err: unknown) => {
@@ -9156,6 +9352,7 @@ export function Chats({
       id: row.id,
       kind: 'request',
       payload: row.payload,
+      notSent: refusedAsClosed(row),
       seq: row.seq,
       row,
       entry: null,
@@ -9180,7 +9377,7 @@ export function Chats({
       ];
     });
     return [...requests, ...cards].sort((a, b) => a.seq - b.seq);
-  }, [openRequests, waitingEntries, cardRows]);
+  }, [openRequests, waitingEntries, cardRows, refusedAsClosed]);
   /** The requests the composer and the header speak of; the manager chat answers its own. */
   const awaitingRequests = managerChat
     ? NO_OPEN_REQUESTS
@@ -9276,12 +9473,13 @@ export function Chats({
             id: item.id,
             kind: 'request',
             payload: item.payload,
+            notSent: refusedAsClosed(item),
           })}
         </MessageBubble>
       ) : (
         <div className="w-full">{approvalCardFor(item)}</div>
       ),
-    [approvalCardFor, requestWaitsInDock],
+    [approvalCardFor, requestWaitsInDock, refusedAsClosed],
   );
   // A freshly opened thread lands on its tail in the frame that first draws
   // it on screen — a layout effect, so no frame is painted at the top of the
@@ -9622,7 +9820,7 @@ export function Chats({
       : (INSPECTOR_TABS.find(
           (tab) => readThreadFlag(activeRunId, inspectorTabFlag(tab)) === true,
         ) ?? 'agents');
-  const inspectorPlacement: InspectorPlacement = narrowViewport
+  const inspectorPlacement: InspectorPlacement = phoneViewport
     ? 'page'
     : 'column';
   const inspectorShut =
@@ -13157,6 +13355,15 @@ export function Chats({
   const shownError =
     transcriptError === null ? null : stripMessageOf(transcriptError);
   const composerBox = activeRunId ?? NEW_CHAT_DRAFT;
+  const composerDictation = useMemo(
+    () => ({
+      key: `${dictationScope}:${composerBox}`,
+      rewrite: (change: (text: string) => string) =>
+        rewriteDraft(composerBox, change),
+      thread: true,
+    }),
+    [dictationScope, composerBox, rewriteDraft],
+  );
   const sendPending = pendingSends.boxes.has(composerBox);
   const shownSendFailure =
     sendFailure !== null &&
@@ -13985,6 +14192,7 @@ export function Chats({
                                     onAttachFiles={fileAttach.attach}
                                     onPasteImages={attachments.addFromClipboard}
                                     text={composerText}
+                                    dictation={composerDictation}
                                     textareaProps={{
                                       ref: composerFieldRef,
                                       rows: 2,
@@ -14003,23 +14211,8 @@ export function Chats({
                                       },
                                     }}
                                     actions={
-                                      <Button
-                                        type="button"
-                                        size="icon"
-                                        className={cn(
-                                          'size-[30px] shrink-0 rounded-[9px] p-0 text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
-                                          narrowViewport &&
-                                            'size-[34px] rounded-[17px]',
-                                        )}
-                                        disabled={
-                                          (!hasContent && !attachBusy) ||
-                                          streaming
-                                        }
-                                        aria-disabled={
-                                          attachBusy || sendPending
-                                        }
-                                        aria-busy={sendPending}
-                                        aria-label={
+                                      <SendButton
+                                        label={
                                           sendPending
                                             ? SENDING_LABEL
                                             : teamSlug
@@ -14035,15 +14228,23 @@ export function Chats({
                                                 ? 'Start run'
                                                 : 'Send'
                                         }
-                                        onClick={() => void send()}>
-                                        {attachBusy || sendPending ? (
-                                          <Spinner className="size-4 text-primary-foreground" />
-                                        ) : teamSlug ? (
-                                          <Zap className="size-4 shrink-0" />
-                                        ) : (
-                                          <ArrowUp className="size-4 shrink-0" />
+                                        disabled={
+                                          (!hasContent && !attachBusy) ||
+                                          streaming
+                                        }
+                                        busy={attachBusy || sendPending}
+                                        sending={sendPending}
+                                        icon={
+                                          teamSlug ? (
+                                            <Zap className="size-4 shrink-0" />
+                                          ) : undefined
+                                        }
+                                        className={cn(
+                                          narrowViewport &&
+                                            'size-[34px] rounded-[17px]',
                                         )}
-                                      </Button>
+                                        onClick={() => void send()}
+                                      />
                                     }>
                                     <WhoChip
                                       openRequest={composerSettingsRequest}
@@ -14242,7 +14443,7 @@ export function Chats({
                       ) : (
                         <section
                           className={
-                            narrowViewport && inspectorOpen
+                            phoneViewport && inspectorOpen
                               ? 'hidden'
                               : 'flex min-h-0 flex-col'
                           }>
@@ -14965,6 +15166,7 @@ export function Chats({
                                     ) : null
                                   }
                                   text={composerText}
+                                  dictation={composerDictation}
                                   textareaProps={{
                                     ref: composerFieldRef,
                                     rows: docked || compactComposer ? 1 : 2,
@@ -15010,75 +15212,73 @@ export function Chats({
                                     },
                                   }}
                                   actions={
-                                    <>
-                                      {sendPending ? (
+                                    sendPending ? (
+                                      <SendButton
+                                        label={SENDING_LABEL}
+                                        title={SENDING_LABEL}
+                                        disabled={false}
+                                        busy
+                                        onClick={() => undefined}
+                                      />
+                                    ) : !streaming ||
+                                      hasContent ||
+                                      attachBusy ? (
+                                      composerButton?.label === 'Queue' &&
+                                      !attachBusy ? (
+                                        <QueueButton
+                                          value="queue"
+                                          label="Queue"
+                                          title={composerButton.title}
+                                          menuLabel="More ways to send"
+                                          disabled={!hasContent}
+                                          groups={[
+                                            {
+                                              items: [
+                                                {
+                                                  value: 'send-now',
+                                                  label: 'Send now',
+                                                  icon: <ArrowUp />,
+                                                },
+                                              ],
+                                            },
+                                          ]}
+                                          onClick={() => void sendFollowUp()}
+                                          onSelect={() =>
+                                            void sendFollowUp(true)
+                                          }>
+                                          Queue
+                                        </QueueButton>
+                                      ) : (
                                         <SendButton
-                                          label={SENDING_LABEL}
-                                          title={SENDING_LABEL}
-                                          disabled={false}
-                                          busy
-                                          onClick={() => undefined}
+                                          label={
+                                            composerButton?.label ?? 'Send'
+                                          }
+                                          title={
+                                            attachBusy
+                                              ? attachBusyTitle
+                                              : (composerButton?.title ??
+                                                'Send')
+                                          }
+                                          disabled={!hasContent && !attachBusy}
+                                          busy={attachBusy}
+                                          onClick={() => void sendFollowUp()}
                                         />
-                                      ) : !streaming ||
-                                        hasContent ||
-                                        attachBusy ? (
-                                        composerButton?.label === 'Queue' &&
-                                        !attachBusy ? (
-                                          <SplitButton
-                                            value="queue"
-                                            label="Queue"
-                                            title={composerButton.title}
-                                            menuLabel="More ways to send"
-                                            disabled={!hasContent}
-                                            groups={[
-                                              {
-                                                items: [
-                                                  {
-                                                    value: 'send-now',
-                                                    label: 'Send now',
-                                                    icon: <ArrowUp />,
-                                                  },
-                                                ],
-                                              },
-                                            ]}
-                                            onClick={() => void sendFollowUp()}
-                                            onSelect={() =>
-                                              void sendFollowUp(true)
-                                            }>
-                                            Queue
-                                          </SplitButton>
-                                        ) : (
-                                          <SendButton
-                                            label={
-                                              composerButton?.label ?? 'Send'
-                                            }
-                                            title={
-                                              attachBusy
-                                                ? attachBusyTitle
-                                                : (composerButton?.title ??
-                                                  'Send')
-                                            }
-                                            disabled={
-                                              !hasContent && !attachBusy
-                                            }
-                                            busy={attachBusy}
-                                            onClick={() => void sendFollowUp()}
-                                          />
-                                        )
-                                      ) : null}
-                                      {streaming ? (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
-                                          aria-label="Stop"
-                                          title="Stop the current turn"
-                                          onClick={() => void cancel()}>
-                                          <Square className="size-[12px] shrink-0 fill-current" />
-                                        </Button>
-                                      ) : null}
-                                    </>
+                                      )
+                                    ) : null
+                                  }
+                                  stop={
+                                    streaming ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
+                                        aria-label="Stop"
+                                        title="Stop the current turn"
+                                        onClick={() => void cancel()}>
+                                        <Square className="size-[12px] shrink-0 fill-current" />
+                                      </Button>
+                                    ) : null
                                   }>
                                   {activeRun &&
                                   activeRun.teamId === null &&
@@ -15292,7 +15492,11 @@ export function Chats({
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}
-                          title={runLabel(activeRun, teamNames, identities)}
+                          title={
+                            hosted?.hideHeaderTitle === true
+                              ? ''
+                              : runLabel(activeRun, teamNames, identities)
+                          }
                           onClose={() => toggleInspector(false)}
                           plugins={{
                             blocks: pluginBlocks,

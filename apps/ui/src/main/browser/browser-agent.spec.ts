@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import {
   type BrowserAgentHost,
+  cancelBrowserAgentRequest,
   runBrowserAgentRequest,
   SCREENSHOT_TOO_LARGE,
 } from './browser-agent';
@@ -28,9 +29,47 @@ class FakeDebugger extends EventEmitter {
   });
   isAttached = (): boolean => this.attached;
   sendCommand = vi.fn(
-    async (method: string, params?: Record<string, unknown>) =>
-      this.handlers[method]?.(params) ?? {},
+    async (method: string, params?: Record<string, unknown>) => {
+      this.meanwhile?.(method);
+      if (method === 'Runtime.enable' && this.contexts.size === 0) {
+        this.shows(this.shownAtFirst());
+      }
+      if (method === 'Page.getFrameTree') {
+        return { frameTree: { frame: { id: 'main' } } };
+      }
+      const context = params?.uniqueContextId;
+      if (typeof context === 'string' && !this.contexts.has(context)) {
+        throw new Error('uniqueContextId not found');
+      }
+      return this.handlers[method]?.(params) ?? {};
+    },
   );
+  /** What happens in the page as a command is on its way to it. */
+  meanwhile: ((method: string) => void) | null = null;
+  shownAtFirst = (): string => 'https://good.test';
+  readonly contexts = new Set<string>();
+  private lastContext = 0;
+
+  /** The tab commits a document of this origin, whose script context replaces every other. */
+  shows(origin: string): number {
+    this.contexts.clear();
+    this.emit('message', {}, 'Runtime.executionContextsCleared', {});
+    return this.addContext(origin, 'main');
+  }
+
+  addContext(origin: string, frameId: string): number {
+    const id = ++this.lastContext;
+    this.contexts.add(`context-${id}`);
+    this.emit('message', {}, 'Runtime.executionContextCreated', {
+      context: {
+        id,
+        uniqueId: `context-${id}`,
+        origin,
+        auxData: { isDefault: true, frameId },
+      },
+    });
+    return id;
+  }
 }
 
 interface Rig {
@@ -39,6 +78,9 @@ interface Rig {
     getURL(): string;
     getTitle(): string;
     isLoading(): boolean;
+    /** The origin of the tab's main frame, which a blank window takes from its opener. */
+    origin: string;
+    stop: ReturnType<typeof vi.fn>;
   };
   tab: BrowserTab;
   host: BrowserAgentHost;
@@ -48,7 +90,12 @@ interface Rig {
   userHosts: string[];
   labelTab: ReturnType<typeof vi.fn<() => BrowserTabLabelField[]>>;
   previewArtifact: ReturnType<
-    typeof vi.fn<(pages: ArtifactPreviewPages) => Promise<PreviewShot[]>>
+    typeof vi.fn<
+      (
+        pages: ArtifactPreviewPages,
+        signal: AbortSignal,
+      ) => Promise<PreviewShot[]>
+    >
   >;
 }
 
@@ -62,6 +109,11 @@ function rig(): Rig {
     stop: vi.fn(),
     getURL: () => 'https://good.test/',
     getTitle: () => 'Good',
+    origin: 'null',
+  });
+  Object.defineProperty(contents, 'mainFrame', {
+    configurable: true,
+    get: () => ({ url: contents.getURL(), origin: contents.origin }),
   });
   const cookies: Electron.Cookie[] = [];
   const session = {
@@ -92,8 +144,10 @@ function rig(): Rig {
   const labelTab = vi.fn((): BrowserTabLabelField[] => []);
   const userHosts: string[] = [];
   const previewArtifact = vi.fn(
-    (_pages: ArtifactPreviewPages): Promise<PreviewShot[]> =>
-      Promise.resolve([]),
+    (
+      _pages: ArtifactPreviewPages,
+      _signal: AbortSignal,
+    ): Promise<PreviewShot[]> => Promise.resolve([]),
   );
   const host: BrowserAgentHost = {
     previewArtifact,
@@ -1732,9 +1786,11 @@ describe('a browser operation that runs past its time limit', () => {
 });
 
 describe('artifact previews', () => {
+  const address = (id: string, key: string): string =>
+    `/v1/artifacts/preview/${id}f8fad5b-d9cb-469f-a165-70867728950e?key=${key.repeat(64)}`;
   const PAGES = {
-    light: `/v1/artifacts/preview/0f8fad5b-d9cb-469f-a165-70867728950e?key=${'a'.repeat(64)}`,
-    dark: `/v1/artifacts/preview/1f8fad5b-d9cb-469f-a165-70867728950e?key=${'b'.repeat(64)}`,
+    light: [address('0', 'a'), address('2', 'c')],
+    dark: [address('1', 'b'), address('3', 'd')],
   };
 
   it('answers the pictures main drew for the page the daemon holds', async () => {
@@ -1755,7 +1811,10 @@ describe('artifact previews', () => {
       request({ kind: 'artifactPreview', pages: PAGES }),
     );
 
-    expect(previewArtifact).toHaveBeenCalledWith(PAGES);
+    expect(previewArtifact).toHaveBeenCalledWith(
+      PAGES,
+      expect.any(AbortSignal),
+    );
     expect(reply).toEqual({ id: 'q1', ok: true, text: '', shots: [shot] });
   });
 
@@ -1766,13 +1825,73 @@ describe('artifact previews', () => {
       host,
       request({
         kind: 'artifactPreview',
-        pages: { light: PAGES.light, dark: '/v1/chats/r1/file?path=/etc' },
+        pages: {
+          light: PAGES.light,
+          dark: [address('1', 'b'), '/v1/chats/r1/file?path=/etc'],
+        },
       }),
     );
 
     expect(reply).toMatchObject({ ok: false });
     expect(previewArtifact).not.toHaveBeenCalled();
   });
+
+  /** A preview that runs until it is given up, answering its signal to the test. */
+  function heldPreview(previewArtifact: Rig['previewArtifact']) {
+    const held: { signal?: AbortSignal } = {};
+    previewArtifact.mockImplementation(
+      (_pages, signal) =>
+        new Promise<PreviewShot[]>((_resolve, reject) => {
+          held.signal = signal;
+          signal.addEventListener('abort', () => reject(new Error('given up')));
+        }),
+    );
+    return held;
+  }
+
+  it('ends a preview the daemon gives up on', async () => {
+    const { host, previewArtifact } = rig();
+    const held = heldPreview(previewArtifact);
+
+    const reply = runBrowserAgentRequest(
+      host,
+      request({ kind: 'artifactPreview', pages: PAGES }),
+    );
+    cancelBrowserAgentRequest('q1');
+
+    expect(held.signal?.aborted).toBe(true);
+    await expect(reply).resolves.toMatchObject({ ok: false });
+  });
+
+  it.each([
+    ['reloads', 'did-start-navigation', { isMainFrame: true }],
+    ['is closed', 'destroyed', undefined],
+    ['crashes', 'render-process-gone', undefined],
+  ])(
+    'ends a preview when the window that asked for it %s',
+    async (_case, event, details) => {
+      const { host, previewArtifact } = rig();
+      const held = heldPreview(previewArtifact);
+      const sender = new EventEmitter();
+
+      const reply = runBrowserAgentRequest(
+        host,
+        request({ kind: 'artifactPreview', pages: PAGES }),
+        sender as unknown as Electron.WebContents,
+      );
+      sender.emit('did-start-navigation', {
+        isMainFrame: true,
+        isSameDocument: true,
+      });
+      sender.emit('did-start-navigation', { isMainFrame: false });
+      expect(held.signal?.aborted).toBe(false);
+      sender.emit(event, details);
+
+      expect(held.signal?.aborted).toBe(true);
+      await reply;
+      expect(sender.eventNames()).toEqual([]);
+    },
+  );
 
   it('marks a preview that ran out of time as a timeout', async () => {
     const { host, previewArtifact } = rig();
@@ -1792,6 +1911,586 @@ describe('artifact previews', () => {
       ok: false,
       error: 'The page did not finish drawing in time.',
       failure: 'timeout',
+    });
+  });
+});
+
+describe('waiting on a page', () => {
+  const wait = (
+    condition: { text?: string; gone?: string; expression?: string },
+    timeoutMs = 15_000,
+  ): BrowserOp => ({ kind: 'waitFor', tab: 't1', timeoutMs, ...condition });
+  const AT_GOOD = 'Tab t1 shows https://good.test/ — Good.';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Runs the probe the agent sends against a page whose visible text is `shown`. */
+  const probeOn = (shown: string, expression: unknown): unknown => {
+    const probe = new Function('document', `return ${String(expression)}`) as (
+      page: unknown,
+    ) => unknown;
+    return probe({ readyState: 'complete', body: { innerText: shown } });
+  };
+  const showing = (debug: FakeDebugger, shown: () => string): void => {
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: probeOn(shown(), params?.expression) },
+    });
+  };
+  const probes = (debug: FakeDebugger): number =>
+    debug.sendCommand.mock.calls.filter(
+      ([method]) => method === 'Runtime.evaluate',
+    ).length;
+
+  it('finds a text that appears after 25 s, past the 18 s of any other operation', async () => {
+    const { host, debug, tab } = rig();
+    const started = Date.now();
+    showing(debug, () =>
+      Date.now() - started < 25_000 ? 'Saving' : 'All\n  changes SAVED',
+    );
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Changes saved' }, 60_000)),
+    );
+    await vi.advanceTimersByTimeAsync(25_000);
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: true,
+      text: `Met after 25.0 s. ${AT_GOOD}`,
+      tab: 't1',
+    });
+    expect(tab.op).toBeNull();
+  });
+
+  it('answers not met at its own limit, as an ordinary answer', async () => {
+    const { host, debug } = rig();
+    showing(debug, () => 'Nothing here');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Saved' })),
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: true,
+      text: `Not met after 15.0 s: the text "Saved" was not on the page. ${AT_GOOD}`,
+      tab: 't1',
+    });
+  });
+
+  it('waits for a text to go, and for every condition it was given at once', async () => {
+    const { host, debug } = rig();
+    let shown = 'Loading results';
+    showing(debug, () => shown);
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'results', gone: 'loading' })),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    const before = probes(debug);
+    shown = '12 results';
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(before).toBeGreaterThan(1);
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.3 s. ${AT_GOOD}`,
+    });
+  });
+
+  it('keeps asking while an expression is falsy or throws, and answers once it is true', async () => {
+    const { host, debug } = rig();
+    const answers = [
+      { exceptionDetails: { exception: { description: 'TypeError: x' } } },
+      { result: { type: 'object', subtype: 'null', value: null } },
+      { result: { type: 'number', unserializableValue: 'NaN' } },
+      { result: { type: 'string', value: '' } },
+      { result: { type: 'object' } },
+    ];
+    debug.handlers['Runtime.evaluate'] = () => answers.shift();
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ expression: 'window.app.ready' })),
+    );
+    await vi.advanceTimersByTimeAsync(1_200);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.0 s. ${AT_GOOD}`,
+    });
+    expect(debug.sendCommand).toHaveBeenCalledWith(
+      'Runtime.releaseObjectGroup',
+      { objectGroup: 'geniro-wait' },
+    );
+  });
+
+  it('refuses an expression that does not parse, at once', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.compileScript'] = () => ({
+      exceptionDetails: { exception: { description: 'SyntaxError: x' } },
+    });
+
+    expect(
+      await runBrowserAgentRequest(host, request(wait({ expression: 'a b' }))),
+    ).toMatchObject({
+      ok: false,
+      error: 'The expression does not parse: SyntaxError: x',
+    });
+    expect(probes(debug)).toBe(0);
+  });
+
+  it('asks again when the page was navigating under a check', async () => {
+    const { host, debug } = rig();
+    let calls = 0;
+    debug.handlers['Runtime.evaluate'] = () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error('Execution context was destroyed.');
+      }
+      return { result: { value: 'met' } };
+    };
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' })),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(await pending).toMatchObject({ ok: true });
+    expect(calls).toBe(2);
+  });
+
+  it('answers not met when the page never answers a check', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => new Promise(() => {});
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 2_000)),
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Not met after 3.0 s: the page did not answer. ${AT_GOOD}`,
+    });
+  });
+
+  it('still asks at the limit, so what came just before it is seen', async () => {
+    const { host, debug } = rig();
+    const started = Date.now();
+    showing(debug, () => (Date.now() - started < 1_900 ? '' : 'Done'));
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 2_000)),
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 2.0 s. ${AT_GOOD}`,
+    });
+  });
+
+  it('ends the moment the daemon gives it up, freeing the tab and leaving its load alone', async () => {
+    const { host, debug, tab, contents } = rig();
+    showing(debug, () => 'Nothing here');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Saved' }, 60_000)),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    cancelBrowserAgentRequest('q1');
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: false,
+      error: AGENT_STOP_SENTENCE,
+    });
+    expect(tab.op).toBeNull();
+    expect(contents.stop).not.toHaveBeenCalled();
+    const sent = probes(debug);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(probes(debug)).toBe(sent);
+  });
+
+  /** The tab commits a page of this address. */
+  const goTo = ({ contents, debug }: Rig, url: string): void => {
+    contents.getURL = () => url;
+    debug.shows(new URL(url).origin);
+  };
+
+  it('never reads a page on a host nobody approved, and reads on once the tab is back', async () => {
+    const page = rig();
+    let shown = 'Welcome';
+    showing(page.debug, () => shown);
+
+    const pending = runBrowserAgentRequest(
+      page.host,
+      request(wait({ text: 'Signed in' }, 5_000), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    const before = probes(page.debug);
+    goTo(page, 'https://idp.test/login');
+    shown = 'Signed in';
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(before).toBeGreaterThan(0);
+    expect(probes(page.debug)).toBe(before);
+
+    goTo(page, 'https://good.test/');
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.5 s. ${AT_GOOD}`,
+    });
+  });
+
+  it.each<[string, { text?: string; expression?: string }]>([
+    ['text', { text: 'Secret' }],
+    ['expression', { expression: 'document.body.innerText !== ""' }],
+  ])(
+    'does not run a wait on %s in the page that replaced the one it checked',
+    async (_case, condition) => {
+      const page = rig();
+      const { host, debug } = page;
+      debug.handlers['Runtime.evaluate'] = (params) => ({
+        result: {
+          type: 'boolean',
+          value: params?.awaitPromise === true ? true : 'met',
+        },
+      });
+      debug.meanwhile = (method) => {
+        if (method === 'Runtime.evaluate') {
+          debug.meanwhile = null;
+          goTo(page, 'https://idp.test/login');
+        }
+      };
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait(condition, 2_000), ['good.test']),
+      );
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(await pending).toMatchObject({
+        ok: true,
+        text: "Not met after 2.0 s: the tab was on idp.test. Tab t1 is on idp.test. Navigation to idp.test needs the user's approval — call browser_navigate with that address.",
+      });
+    },
+  );
+
+  it('reads the tab’s own page, never a frame in it', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => ({ result: { value: 'met' } });
+    await runBrowserAgentRequest(host, request({ kind: 'console', tab: 't1' }));
+    debug.contexts.clear();
+    debug.emit('message', {}, 'Runtime.executionContextsCleared', {});
+    debug.addContext('https://good.test', 'frame');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: `Not met after 0.5 s: the page was still loading. ${AT_GOOD}`,
+    });
+    expect(probes(debug)).toBe(0);
+  });
+
+  it('refuses a blank window a page of an unapproved host opened and wrote into', async () => {
+    const { host, contents, debug } = rig();
+    contents.getURL = () => 'about:blank';
+    contents.origin = 'https://evil.test';
+
+    expect(
+      await runBrowserAgentRequest(
+        host,
+        request(wait({ text: 'Secret' }), ['good.test']),
+      ),
+    ).toEqual({
+      id: 'q1',
+      ok: false,
+      error:
+        "Navigation to evil.test needs the user's approval — call browser_navigate with that address",
+    });
+    expect(debug.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, string, string]>([
+    [
+      'reads a sandboxed page by the address it was served from',
+      'https://good.test/boxed',
+      'Met after 0.0 s. Tab t1 shows https://good.test/boxed — Good.',
+    ],
+    [
+      'reads no document whose host is not known',
+      'about:blank',
+      'Not met after 0.5 s: the tab showed no web page. Tab t1 shows no page of a known site, so its address and title are left out.',
+    ],
+  ])('%s', async (_case, url, text) => {
+    const { host, contents, debug } = rig();
+    contents.getURL = () => url;
+    debug.shownAtFirst = () => '://';
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: params?.expression === 'location.href' ? url : 'met' },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({ ok: true, text });
+  });
+
+  it('names no title once the page is gone, which may be of the page before it', async () => {
+    const { host, contents, debug } = rig();
+    showing(debug, () => 'Nothing here');
+    Object.defineProperty(contents, 'mainFrame', {
+      get: () => {
+        throw new Error('Render frame was disposed');
+      },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: 'Not met after 0.5 s: the text "Done" was not on the page. Tab t1 shows https://good.test/ — (untitled).',
+    });
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'a check that threw',
+      {
+        result: { type: 'object', subtype: 'error' },
+        exceptionDetails: { exception: { description: 'TypeError: broken' } },
+      },
+      'reading the page\'s text threw "TypeError: broken"',
+    ],
+    ['an empty answer', {}, "the page's text could not be read"],
+    [
+      'an answer of nothing',
+      { result: { type: 'object', subtype: 'null', value: null } },
+      "the page's text could not be read",
+    ],
+  ])('never takes %s for a text it saw', async (_case, answer, lacking) => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => answer;
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500)),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Not met after 0.5 s: ${lacking}. ${AT_GOOD}`,
+    });
+  });
+
+  it('answers not met on a page with no text at all', async () => {
+    const { host, debug } = rig();
+    showing(debug, () => '');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500)),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: `Not met after 0.5 s: the text "Done" was not on the page. ${AT_GOOD}`,
+    });
+  });
+
+  it.each([
+    ['leaves a load the user began', false, 0],
+    ['stops a load the page began', true, 1],
+  ])(
+    'given up while it runs an expression, %s',
+    async (_case, startedLoad, stops) => {
+      const { host, debug, tab, contents } = rig();
+      debug.handlers['Runtime.evaluate'] = () => ({
+        result: { type: 'boolean', value: false },
+      });
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait({ expression: 'false' }, 60_000)),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      if (tab.op !== null) {
+        tab.op.startedLoad = startedLoad;
+      }
+      cancelBrowserAgentRequest('q1');
+
+      expect(await pending).toMatchObject({ ok: false });
+      expect(contents.stop).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  it('holds its answer for a load its expression began, so a redirect in it is reported', async () => {
+    const { host, debug, tab, contents } = rig();
+    let loading = false;
+    contents.isLoading = () => loading;
+    debug.handlers['Runtime.evaluate'] = () => {
+      loading = true;
+      if (tab.op !== null) {
+        tab.op.startedLoad = true;
+      }
+      setTimeout(() => {
+        tab.op?.permitsNavigation('https://evil.test/');
+        loading = false;
+        contents.emit('did-stop-loading');
+      }, 1_000);
+      return { result: { type: 'boolean', value: true } };
+    };
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ expression: 'go()' }), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await pending).toMatchObject({
+      ok: false,
+      error:
+        "Navigation to evil.test needs the user's approval — call browser_navigate with that address",
+    });
+  });
+
+  it.each([
+    [
+      'reloads',
+      'did-start-navigation',
+      { isMainFrame: true, isSameDocument: false },
+    ],
+    ['is closed', 'destroyed', undefined],
+    ['crashes', 'render-process-gone', undefined],
+  ])(
+    'frees the tab when the window that asked for the wait %s',
+    async (_case, event, details) => {
+      const { host, debug, tab } = rig();
+      showing(debug, () => 'Nothing here');
+      const sender = new EventEmitter();
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait({ text: 'Saved' }, 60_000)),
+        sender as unknown as Electron.WebContents,
+      );
+      await vi.advanceTimersByTimeAsync(250);
+      sender.emit('did-start-navigation', {
+        isMainFrame: true,
+        isSameDocument: true,
+      });
+      sender.emit('did-start-navigation', { isMainFrame: false });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(tab.op).not.toBeNull();
+      sender.emit(event, details);
+
+      expect(await pending).toMatchObject({ ok: false });
+      expect(tab.op).toBeNull();
+      expect(sender.eventNames()).toEqual([]);
+    },
+  );
+
+  it.each<[string, { text?: string; expression?: string }, boolean]>([
+    ['a wait on text holds no navigation', { text: 'x' }, true],
+    [
+      'a wait on an expression is held to the approved hosts',
+      { expression: 'x' },
+      false,
+    ],
+  ])('%s', async (_case, condition, permitted) => {
+    const { host, debug, tab } = rig();
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: params?.awaitPromise === true ? false : 'absent' },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait(condition), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(tab.op?.observes).toBe(permitted);
+    await vi.advanceTimersByTimeAsync(15_200);
+    await pending;
+  });
+});
+
+describe('reading the console', () => {
+  const read = (host: BrowserAgentHost, allowedHosts: string[] | null) =>
+    runBrowserAgentRequest(
+      host,
+      request({ kind: 'console', tab: 't1' }, allowedHosts),
+    );
+  const writes = (debug: FakeDebugger, context: number, line: string): void => {
+    debug.emit('message', {}, 'Runtime.consoleAPICalled', {
+      type: 'log',
+      args: [{ value: line }],
+      executionContextId: context,
+    });
+    debug.emit('message', {}, 'Runtime.exceptionThrown', {
+      exceptionDetails: {
+        exception: { description: `Error: ${line}` },
+        executionContextId: context,
+      },
+    });
+  };
+
+  it('shows what approved pages wrote and only counts the rest, frames included', async () => {
+    const { host, debug, userHosts } = rig();
+    await read(host, ['good.test']);
+    const good = debug.shows('https://good.test');
+    writes(debug, good, 'ours');
+    writes(debug, debug.addContext('https://ads.good.test', 'frame'), 'an ad');
+    writes(debug, debug.shows('https://idp.test'), 'token=secret');
+    writes(debug, good, 'from a page that is gone');
+    writes(debug, debug.shows('https://good.test'), 'ours again');
+
+    expect(await read(host, ['good.test'])).toMatchObject({
+      ok: true,
+      text: '[log] ours\n[exception] Error: ours\n[log] ours again\n[exception] Error: ours again\nNot shown: 6 message(s) from pages or frames of hosts this chat has not approved.',
+    });
+
+    userHosts.push('idp.test');
+    expect(await read(host, ['good.test'])).toMatchObject({
+      text: expect.stringContaining('[log] token=secret') as unknown,
+    });
+  });
+
+  it('shows everything where the chat approved every host', async () => {
+    const { host, debug } = rig();
+    await read(host, null);
+    writes(debug, debug.shows('https://any.test'), 'anything');
+
+    expect(await read(host, null)).toMatchObject({
+      text: '[log] anything\n[exception] Error: anything',
     });
   });
 });

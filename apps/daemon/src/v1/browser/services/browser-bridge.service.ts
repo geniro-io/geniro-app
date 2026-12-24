@@ -4,7 +4,10 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import {
+  ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS,
   BROWSER_REQUEST_TIMEOUT_MS,
+  BROWSER_WAIT_REPLY_MARGIN_MS,
+  type BrowserOp,
   type BrowserOutcome,
   BrowserReplySchema,
   type BrowserRequest,
@@ -14,19 +17,34 @@ export const BROWSER_NO_WINDOW_REASON =
   "No Geniro window on the Mac is connected to the daemon — open or reload Geniro's window, then try again.";
 export const BROWSER_WINDOW_DISCONNECTED_REASON =
   "Geniro's window disconnected before the browser answered — try again.";
-export const BROWSER_TIMEOUT_REASON = `The browser did not answer within ${BROWSER_REQUEST_TIMEOUT_MS / 1000} s.`;
+const timeoutReason = (ms: number): string =>
+  `The browser did not answer within ${ms / 1000} s.`;
+export const BROWSER_TIMEOUT_REASON = timeoutReason(BROWSER_REQUEST_TIMEOUT_MS);
 export const BROWSER_CANCELLED_REASON = 'The call was cancelled.';
+export const BROWSER_STOPPED_REASON = 'The user stopped the turn.';
 
 export type BrowserRequestEmitter = (
   socketId: string,
-  event: 'browser_request',
-  payload: BrowserRequest,
+  event: 'browser_request' | 'browser_cancel',
+  payload: BrowserRequest | { id: string },
 ) => void;
+
+function limitOf(op: BrowserOp): number {
+  switch (op.kind) {
+    case 'waitFor':
+      return op.timeoutMs + BROWSER_WAIT_REPLY_MARGIN_MS;
+    case 'artifactPreview':
+      return ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS;
+    default:
+      return BROWSER_REQUEST_TIMEOUT_MS;
+  }
+}
 
 interface PendingRequest {
   socketId: string;
   runId: string;
-  settle: (outcome: BrowserOutcome) => void;
+  waits: boolean;
+  settle: (outcome: BrowserOutcome, answered?: boolean) => void;
 }
 
 /**
@@ -84,27 +102,34 @@ export class BrowserBridgeService {
       });
     }
     const id = randomUUID();
+    const waits =
+      req.op.kind === 'waitFor' || req.op.kind === 'artifactPreview';
+    const limitMs = limitOf(req.op);
     return new Promise<BrowserOutcome>((resolve) => {
       let timer: AwakeTimer | null = null;
       const onAbort = (): void =>
         settle({ status: 'failed', reason: BROWSER_CANCELLED_REASON });
-      const settle = (outcome: BrowserOutcome): void => {
+      const settle = (outcome: BrowserOutcome, answered = false): void => {
         if (!this.pending.delete(id)) {
           return;
         }
         timer?.clear();
         signal?.removeEventListener('abort', onAbort);
+        // A request given up on here would go on running in the window.
+        if (waits && !answered) {
+          this.cancel(socketId, id);
+        }
         resolve(outcome);
       };
-      this.pending.set(id, { socketId, runId: req.runId, settle });
+      this.pending.set(id, { socketId, runId: req.runId, waits, settle });
       timer = awakeTimeout(
         () =>
           settle({
             status: 'failed',
-            reason: BROWSER_TIMEOUT_REASON,
+            reason: timeoutReason(limitMs),
             failure: 'timeout',
           }),
-        BROWSER_REQUEST_TIMEOUT_MS,
+        limitMs,
       );
       signal?.addEventListener('abort', onAbort, { once: true });
       try {
@@ -137,25 +162,50 @@ export class BrowserBridgeService {
       return;
     }
     if (reply.ok) {
-      entry.settle({
-        status: 'done',
-        text: reply.text,
-        ...(reply.png === undefined ? {} : { png: reply.png }),
-        ...(reply.viewPng === undefined ? {} : { viewPng: reply.viewPng }),
-        ...(reply.tab === undefined ? {} : { tab: reply.tab }),
-        ...(reply.shots === undefined ? {} : { shots: reply.shots }),
-      });
+      entry.settle(
+        {
+          status: 'done',
+          text: reply.text,
+          ...(reply.png === undefined ? {} : { png: reply.png }),
+          ...(reply.viewPng === undefined ? {} : { viewPng: reply.viewPng }),
+          ...(reply.tab === undefined ? {} : { tab: reply.tab }),
+          ...(reply.shots === undefined ? {} : { shots: reply.shots }),
+        },
+        true,
+      );
     } else {
-      entry.settle({
-        status: 'failed',
-        reason: reply.error,
-        ...(reply.failure === undefined ? {} : { failure: reply.failure }),
-      });
+      entry.settle(
+        {
+          status: 'failed',
+          reason: reply.error,
+          ...(reply.failure === undefined ? {} : { failure: reply.failure }),
+        },
+        true,
+      );
     }
   }
 
   rejectRun(runId: string, reason: string): void {
     this.failWhere((entry) => entry.runId === runId, reason);
+  }
+
+  /** The user's Stop ends a run's waits at once; its other operations are short and finish. */
+  stopWaits(runId: string): void {
+    this.failWhere(
+      (entry) => entry.runId === runId && entry.waits,
+      BROWSER_STOPPED_REASON,
+      { stopped: true },
+    );
+  }
+
+  private cancel(socketId: string, id: string): void {
+    try {
+      this.emitter?.(socketId, 'browser_cancel', { id });
+    } catch (err) {
+      this.logger.warn(
+        `failed to send browser_cancel: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   private hostSocketId(): string | null {
@@ -174,10 +224,11 @@ export class BrowserBridgeService {
   private failWhere(
     matches: (entry: PendingRequest) => boolean,
     reason: string,
+    mark: { stopped?: true } = {},
   ): void {
     for (const entry of [...this.pending.values()]) {
       if (matches(entry)) {
-        entry.settle({ status: 'failed', reason });
+        entry.settle({ status: 'failed', reason, ...mark });
       }
     }
   }

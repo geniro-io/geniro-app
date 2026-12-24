@@ -150,6 +150,7 @@ import {
   readCallSeed,
 } from '../utils/call-seed';
 import {
+  abandonedCompactionNotice,
   CarriedCompactionRows,
   withCompactionTurnMark,
 } from '../utils/carried-compaction-rows';
@@ -285,7 +286,7 @@ import { isProjectChat } from '../utils/project-chat';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
-import { awaitsAnswer, runBusy } from '../utils/run-busy';
+import { awaitsAnswer, commandNeedsIdle, runBusy } from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
   mergeRestartContinuations,
@@ -7167,10 +7168,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // and the drain re-sends it when the turn ends — which is also the first
       // moment it can compact what that turn just said.
       if (geniroCommand) {
-        throw new ConflictException(
-          'RUN_BUSY',
-          `/${geniroCommand.name} needs the agent to be idle — wait for this turn to finish`,
-        );
+        throw commandNeedsIdle(geniroCommand.name);
       }
       // A turn holds the run. That used to be the end of it — the message went
       // back as RUN_BUSY and sat in the renderer's queue until the CLI process
@@ -10285,10 +10283,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         'system',
         null,
         {
-          message:
-            settledStatus === 'completed'
-              ? `/${commandName} produced no summary — the conversation was left as it was.`
-              : `/${commandName} did not finish — the conversation was left as it was.`,
+          message: abandonedCompactionNotice(
+            commandName,
+            settledStatus === 'completed',
+          ),
           // A WARNING, and the one of the pair that is: the user asked for
           // something and it did not happen.
           severity: 'warning',

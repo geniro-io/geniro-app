@@ -167,11 +167,12 @@ export class ApprovedFileStore<V> {
 
   /**
    * Rewrite the file with `change` made to it; an approved file stays
-   * approved, because the user made the change.
+   * approved, because the user made the change. `baseHash` undefined takes the
+   * text as it stands in this key's turn, for a change that fits any version.
    */
   update(
     key: string,
-    baseHash: string,
+    baseHash: string | undefined,
     change: (text: string) => string,
   ): Promise<StoredApprovedFile<V>> {
     return this.serialized(key, async () => {

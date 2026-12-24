@@ -1305,6 +1305,64 @@ describe('McpRegistryService', () => {
     expect(keychain.items.has('geniro.mcp|global/notion')).toBe(false);
   });
 
+  it('carries the Keychain value of a secret an edit renames, and keeps nothing under the old name', async () => {
+    const { service, keychain } = harness(home, []);
+    const added = await service.add(null, 'acme', {
+      kind: 'command',
+      command: 'npx',
+      env: {
+        API_KEY: { value: 'acme-secret-0123', secret: true },
+        OTHER_KEY: { value: 'other-secret-4567', secret: true },
+      },
+      auth: 'none',
+    });
+
+    const edited = await service.edit(null, 'acme', added.hash, {
+      kind: 'command',
+      command: 'npx',
+      env: {
+        ACME_API_KEY: { value: null, secret: true, storedAs: 'API_KEY' },
+        OTHER_KEY: { value: null, secret: true },
+      },
+      auth: 'none',
+    });
+
+    expect(bundleOf(keychain, 'global/acme')).toEqual({
+      secrets: {
+        env: {
+          ACME_API_KEY: 'acme-secret-0123',
+          OTHER_KEY: 'other-secret-4567',
+        },
+        headers: {},
+      },
+    });
+    const approved = await service.approve(null, 'acme', edited.hash);
+    expect(approved.secretsMissing).toEqual([]);
+  });
+
+  it('switches off two CLI copies asked for at the same moment, and keeps both', async () => {
+    const { service } = harness(home, []);
+    await service.add(null, 'notion', NOTION);
+    const copy = (cli: 'claude' | 'cursor-agent') => ({
+      cli,
+      profile: null,
+      scope: 'user' as const,
+      name: 'notion',
+    });
+
+    await Promise.all([
+      service.setCopy(null, 'notion', copy('claude'), false),
+      service.setCopy(null, 'notion', copy('cursor-agent'), false),
+    ]);
+
+    const stored = await service.get(null, 'notion');
+    expect(stored.movedFrom.map((from) => from.cli).sort()).toEqual([
+      'claude',
+      'cursor-agent',
+    ]);
+    expect(stored.approval).toBe('approved');
+  });
+
   it('refuses an edit or an approval made on a copy that has moved on', async () => {
     const { service } = harness(home, []);
     await service.add(null, 'notion', NOTION);

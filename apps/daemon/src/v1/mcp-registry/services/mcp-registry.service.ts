@@ -35,6 +35,7 @@ import {
 import {
   mcpServerFileOf,
   mcpServerFileText,
+  readMcpServerText,
   secretNamesOf,
   signInOf,
   targetOf,
@@ -155,7 +156,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const files = this.store.files(projectId);
     const current = await files.getOrThrow(name);
-    const { file, secrets } = mcpServerFileOf(name, input, current.value);
+    const { file, secrets, renamed } = mcpServerFileOf(
+      name,
+      input,
+      current.value,
+    );
     const stored = await files.write(
       name,
       mcpServerFileText(file, current.text),
@@ -165,6 +170,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       mcpServerId(projectId, name),
       secrets,
       secretNamesOf(file),
+      renamed,
     );
     await this.oauth.dropStaleTokens(projectId, name);
     this.disconnectIfOff(projectId, stored);
@@ -281,18 +287,16 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     name: string,
     change: (server: McpServerFile) => McpServerFile,
   ): Promise<StoredMcpServer> {
-    const files = this.store.files(projectId);
-    const stored = await files.getOrThrow(name);
-    const server = stored.value;
-    if (server === null) {
-      throw new BadRequestException(
-        'MCP_SERVER_INVALID',
-        `${name} does not read: fix its file first`,
-      );
-    }
-    return files.update(name, stored.hash, (text) =>
-      mcpServerFileText(change(server), text),
-    );
+    return this.store.files(projectId).update(name, undefined, (text) => {
+      const read = readMcpServerText(text, name);
+      if (!read.ok) {
+        throw new BadRequestException(
+          'MCP_SERVER_INVALID',
+          `${name} does not read: fix its file first`,
+        );
+      }
+      return mcpServerFileText(change(read.value), text);
+    });
   }
 
   private disconnectIfOff(

@@ -175,6 +175,7 @@ describe('the Settings update count and the rows’ dots', () => {
             onToggle={vi.fn()}
             binaryPaths={createLiveValue({})}
             onBinaryPathChange={vi.fn()}
+            onBinaryPathCommit={vi.fn()}
             onBrowse={vi.fn()}
             onUpdate={vi.fn()}
             updating={updating}

@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,9 +19,25 @@ import {
 } from './agent-binary';
 
 describe('resolveAgentBinary', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'agent-binary-pinned-'));
+    vi.stubEnv('PATH', join(root, 'path'));
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
   });
+
+  function program(path: string, mode = 0o755): string {
+    const at = join(root, path);
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, '');
+    chmodSync(at, mode);
+    return at;
+  }
 
   it('falls back to the bare binary name when no override is set', () => {
     vi.stubEnv(CLI_PATHS_ENV, '');
@@ -57,6 +73,30 @@ describe('resolveAgentBinary', () => {
     expect(resolveAgentBinary('claude')).toBe('claude');
     vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ claude: 42 }));
     expect(resolveAgentBinary('claude')).toBe('claude');
+  });
+
+  it('runs the CLI PATH has once the override’s file is gone or no longer runs', () => {
+    const moved = program('path/codex');
+
+    vi.stubEnv(
+      CLI_PATHS_ENV,
+      JSON.stringify({ codex: join(root, 'old-node/bin/codex') }),
+    );
+    expect(resolveAgentBinary('codex')).toBe(moved);
+
+    vi.stubEnv(
+      CLI_PATHS_ENV,
+      JSON.stringify({ codex: program('not-runnable/codex', 0o644) }),
+    );
+    expect(resolveAgentBinary('codex')).toBe(moved);
+  });
+
+  it('prefers an override that runs over the CLI on PATH', () => {
+    program('path/codex');
+    const pinned = program('pinned/codex');
+    vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ codex: pinned }));
+
+    expect(resolveAgentBinary('codex')).toBe(pinned);
   });
 });
 

@@ -30152,6 +30152,7 @@ describe('Chats — one hosted conversation', () => {
       doneDismissedFinish: new Map<string, string | null>(),
       doneDismissedAt: new Map<string, string>(),
       unresolved: 1,
+      reload: vi.fn(),
       dismiss: vi.fn(),
       dismissDone: vi.fn(),
     };
@@ -30233,6 +30234,7 @@ describe('Chats — one hosted conversation', () => {
       doneDismissedFinish: new Map<string, string | null>(),
       doneDismissedAt: new Map<string, string>(),
       unresolved: 0,
+      reload: vi.fn(),
       dismiss: vi.fn(),
       dismissDone,
     };

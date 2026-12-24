@@ -24,7 +24,7 @@ export function goalsSchema(): Record<string, unknown> {
   const schema = toolInputSchema(
     GoalsArgsSchema.extend({
       action: GoalsArgsSchema.shape.action.describe(
-        'list: read the goals. set: replace the open goals with `goals`. add: append `goals`. update: reword goal `id` to `text`. remove: take open goal `id` off the list. complete: close goal `id` with `status` and `evidence`. reopen: put closed goal `id` back to open, its evidence gone, to `complete` it again.',
+        'list: read the goals. set: replace the open goals with `goals`, except those the user wrote, which stay. add: append `goals`. update: reword goal `id` to `text`. remove: take open goal `id` off the list. complete: close goal `id` with `status` and `evidence`. reopen: put closed goal `id` back to open, its evidence gone, to `complete` it again.',
       ),
       goals: GoalsArgsSchema.shape.goals.describe(
         'For set and add. Each goal is one checkable outcome; `source` is user when the user asked for it in so many words, agent when you inferred it.',

@@ -17,6 +17,8 @@ import type { Duplex } from 'node:stream';
 
 export interface EgressProxy {
   port: number;
+  /** Why the last tunnel to an https address could not be opened, or null when it opened. */
+  tunnelFailure(url: string): string | null;
   close(): Promise<void>;
 }
 
@@ -38,15 +40,71 @@ const HOP_BY_HOP_HEADERS: ReadonlySet<string> = new Set([
 /** Opens the reason phrase of the 502 the proxy sends when it could not reach a site; the error follows it. */
 export const PROXY_CONNECT_FAILED = 'Proxy could not connect: ';
 
+const UNKNOWN_CONNECT_ERROR = 'the connection failed';
+
+/** Chromium drops the spaces that end a reason phrase, so the opening is looked for without its own. */
+const opensAsConnectFailure = (reason: string): boolean =>
+  reason.startsWith(PROXY_CONNECT_FAILED.trimEnd());
+
 /** The error behind a load that committed as the proxy's own 502, or null for any other response. */
 export function proxyConnectFailure(
   httpResponseCode: number,
   httpStatusText: string,
 ): string | null {
-  return httpResponseCode === 502 &&
-    httpStatusText.startsWith(PROXY_CONNECT_FAILED)
-    ? httpStatusText.slice(PROXY_CONNECT_FAILED.length)
+  return httpResponseCode === 502 && opensAsConnectFailure(httpStatusText)
+    ? httpStatusText.slice(PROXY_CONNECT_FAILED.length).trim() ||
+        UNKNOWN_CONNECT_ERROR
     : null;
+}
+
+/** A name with several addresses fails with an AggregateError, whose own message is empty. */
+function connectErrorText(error: Error): string {
+  const cause: unknown =
+    error instanceof AggregateError ? (error.errors[0] ?? error) : error;
+  const text = cause instanceof Error ? cause.message : error.message;
+  return text.trim() === '' ? UNKNOWN_CONNECT_ERROR : text;
+}
+
+const MAX_TUNNEL_FAILURES = 200;
+
+/** The last failed tunnel of each target, which Chromium reports to the page without its reason. */
+class TunnelFailures {
+  private readonly reasons = new Map<string, string>();
+
+  private static key(target: ConnectTarget): string {
+    return `${target.host.toLowerCase()}:${target.port}`;
+  }
+
+  failed(target: ConnectTarget, reason: string): void {
+    const key = TunnelFailures.key(target);
+    this.reasons.delete(key);
+    this.reasons.set(key, reason);
+    const [oldest] = this.reasons.keys();
+    if (this.reasons.size > MAX_TUNNEL_FAILURES && oldest !== undefined) {
+      this.reasons.delete(oldest);
+    }
+  }
+
+  opened(target: ConnectTarget): void {
+    this.reasons.delete(TunnelFailures.key(target));
+  }
+
+  of(address: string): string | null {
+    let url: URL;
+    try {
+      url = new URL(address);
+    } catch {
+      return null;
+    }
+    return (
+      this.reasons.get(
+        TunnelFailures.key({
+          host: bareHost(url.hostname),
+          port: url.port === '' ? 443 : Number(url.port),
+        }),
+      ) ?? null
+    );
+  }
 }
 
 const BAD_GATEWAY = 'HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n';
@@ -78,9 +136,14 @@ const bareHost = (hostname: string): string =>
     ? hostname.slice(1, -1)
     : hostname;
 
+interface ConnectTarget {
+  host: string;
+  port: number;
+}
+
 function parseConnectTarget(
   authority: string | undefined,
-): { host: string; port: number } | null {
+): ConnectTarget | null {
   if (authority === undefined) {
     return null;
   }
@@ -128,6 +191,7 @@ function refuseSocket(socket: Duplex, response: string): void {
  */
 export function startEgressProxy(): Promise<EgressProxy> {
   const open = new Set<Socket>();
+  const failures = new TunnelFailures();
   const track = (socket: Socket): Socket => {
     open.add(socket);
     socket.on('close', () => open.delete(socket));
@@ -142,7 +206,7 @@ export function startEgressProxy(): Promise<EgressProxy> {
   );
   server.on('connection', track);
   server.on('connect', (req: IncomingMessage, client: Duplex, head: Buffer) => {
-    tunnel(req, client, head, track);
+    tunnel(req, client, head, track, failures);
   });
   server.on('clientError', (_error: Error, socket: Duplex) => {
     refuseSocket(socket, BAD_REQUEST);
@@ -159,6 +223,7 @@ export function startEgressProxy(): Promise<EgressProxy> {
       }
       resolve({
         port: address.port,
+        tunnelFailure: (url) => failures.of(url),
         close: () =>
           new Promise<void>((done) => {
             server.close(() => done());
@@ -176,6 +241,7 @@ function tunnel(
   client: Duplex,
   head: Buffer,
   track: (socket: Socket) => Socket,
+  failures: TunnelFailures,
 ): void {
   client.on('error', () => client.destroy());
   const target = parseConnectTarget(req.url);
@@ -189,6 +255,7 @@ function tunnel(
   let established = false;
   upstream.once('connect', () => {
     established = true;
+    failures.opened(target);
     client.write(TUNNEL_ESTABLISHED);
     if (head.length > 0) {
       upstream.write(head);
@@ -198,8 +265,9 @@ function tunnel(
     upstream.on('close', () => client.destroy());
     client.on('close', () => upstream.destroy());
   });
-  upstream.once('error', () => {
+  upstream.once('error', (error) => {
     if (!established) {
+      failures.failed(target, connectErrorText(error));
       refuseSocket(client, BAD_GATEWAY);
     }
   });
@@ -235,7 +303,7 @@ function forward(
   upstream.once('response', (answer) => {
     res.writeHead(
       answer.statusCode ?? 502,
-      answer.statusMessage?.startsWith(PROXY_CONNECT_FAILED)
+      opensAsConnectFailure(answer.statusMessage ?? '')
         ? undefined
         : answer.statusMessage,
       forwardedHeaders(answer.headers),
@@ -250,7 +318,7 @@ function forward(
       refuse(
         res,
         502,
-        `${PROXY_CONNECT_FAILED}${error.message.replace(/[^\x20-\x7e]/g, ' ')}`,
+        `${PROXY_CONNECT_FAILED}${connectErrorText(error).replace(/[^\x20-\x7e]/g, ' ')}`,
       );
     }
   });

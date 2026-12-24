@@ -4,6 +4,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { spyOnLogger } from '../../../__tests__/spy-on-logger';
+import type { ShellRunResult } from '../../mcp/code-mode/shell/shell.capability';
 import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind } from '../../runs/runs.types';
@@ -401,6 +402,41 @@ describe('PullRequestCaptureService', () => {
     // Written back onto the row too, so the projection in the same request
     // sees it rather than the previous pass's answer.
     expect(readRunPullRequests(run.pullRequests)).toHaveLength(1);
+  });
+
+  it('captures a pull request a script opened through sh.run, whose result is JSON text', async () => {
+    const answer = (stdout: string, stderr = '') =>
+      JSON.stringify({
+        exitCode: 0,
+        stdout,
+        stderr,
+        truncated: false,
+        timedOut: false,
+      } satisfies ShellRunResult);
+    const { service, captured, writes } = announcing([
+      call(1, 'exec#1', 'git push -u origin feat/x && gh pr create --fill'),
+      result(2, 'exec#1', answer(`Warning: 1 change\n${CREATED}\n`)),
+      call(3, 'exec#2', 'gh pr view 90 --json url -q .url'),
+      result(4, 'exec#2', answer('https://github.com/acme/platform/pull/90\n')),
+      call(5, 'exec#3', 'git push -o merge_request.create origin feat/y'),
+      result(
+        6,
+        'exec#3',
+        answer(
+          '',
+          'remote: View merge request for feat/y:\nremote:   https://gitlab.com/acme/web/-/merge_requests/8\n',
+        ),
+      ),
+    ]);
+
+    await service.sync([chatRun()], em);
+
+    expect(
+      readRunPullRequests(writes[0]?.pullRequests ?? null).map(
+        (row) => row.url,
+      ),
+    ).toEqual([CREATED, 'https://gitlab.com/acme/web/-/merge_requests/8']);
+    expect(captured).toHaveLength(1);
   });
 
   it('captures a pull request CURSOR opened — its result is an object, not a string', async () => {

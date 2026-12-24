@@ -94,6 +94,13 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     );
   }
 
+  listStarted(em: EntityManager): Promise<ScheduleFire[]> {
+    return this.getRepo(em).find(
+      { state: 'started' },
+      { orderBy: { createdAt: 'asc' }, disableIdentityMap: true },
+    );
+  }
+
   claimedOf(
     scheduleId: string,
     em: EntityManager,

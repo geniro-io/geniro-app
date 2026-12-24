@@ -2761,6 +2761,32 @@ describe('ChatService', () => {
         ).toMatchObject({ awaiting: null });
       });
 
+      it('says the chat waits on nothing once Stop closed the card that was up', async () => {
+        const { service, claude, run, userQuestions, statuses } =
+          await answeredTurn();
+        claude.handles[0]!.cancel.mockImplementation(() => undefined);
+        const held = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Another one?', options: [{ label: 'Yes' }] }],
+          null,
+        );
+        await drain();
+        const awaitings = () =>
+          statuses
+            .filter((s) => s.runId === run.id && 'awaiting' in s)
+            .map((s) => s.awaiting);
+        expect(awaitings().at(-1)).toBe('question');
+
+        await service.cancel(run.id);
+        claude.emit({ type: 'turn_cancelled' });
+        claude.finish();
+        await drain();
+
+        expect((await held).status).toBe('unavailable');
+        expect(awaitings().at(-1)).toBeNull();
+      });
+
       it('raises no card when Stop lands while the question’s pages are read', async () => {
         const { service, claude, run, userQuestions, cards, approvals } =
           await answeredTurn();

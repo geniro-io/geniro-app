@@ -8,8 +8,11 @@ import {
 } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 import {
+  delay,
   filter,
   firstValueFrom,
+  from,
+  map,
   merge,
   type Observable,
   race,
@@ -20,6 +23,7 @@ import {
 import {
   type ActionVia,
   HOST_THREAD_QUESTION_CARD,
+  SEND_WITHDRAWN,
   type SendMessageImage,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -43,6 +47,12 @@ export const BUSY_RECHECKS_MS = [300, 600, 1200, 2400, 5000];
  * the daemon (`SHUTDOWN_GRACE_MS`, apps/ui/src/main/daemon-supervisor.ts).
  */
 export const QUIT_WAIT_MS = 1000;
+
+/**
+ * When a stopping daemon takes back a send that has not reached the agent,
+ * which leaves the rest of `QUIT_WAIT_MS` to keep its pictures.
+ */
+export const QUIT_WITHDRAW_MS = 500;
 
 /** How many answers are remembered, so a repeat whose reply was lost is not refused. */
 const ANSWERS_REMEMBERED = 200;
@@ -148,6 +158,29 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     images: SendMessageImage[],
     handedOver: Promise<void>,
   ): Promise<void> {
+    const claim = new PicturesClaim();
+    const sent = this.sendOrKeep(runId, images, handedOver, claim);
+    const withdrawn = await firstValueFrom(
+      race(
+        from(sent).pipe(map(() => false)),
+        this.quitting.pipe(
+          delay(QUIT_WITHDRAW_MS),
+          filter(() => claim.withdraw()),
+          map(() => true),
+        ),
+      ),
+    );
+    if (withdrawn) {
+      await this.keepUnsent(runId, images);
+    }
+  }
+
+  private async sendOrKeep(
+    runId: string,
+    images: SendMessageImage[],
+    handedOver: Promise<void>,
+    claim: PicturesClaim,
+  ): Promise<void> {
     let stopped = false;
     const stops = merge(
       this.quitting,
@@ -163,7 +196,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     });
     try {
       await firstValueFrom(race(handedOver, this.quitting));
-      await this.sendUnless(() => stopped, runId, images);
+      await this.sendUnless(() => stopped, runId, images, claim);
     } finally {
       stops.unsubscribe();
     }
@@ -173,6 +206,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     stopped: () => boolean,
     runId: string,
     images: SendMessageImage[],
+    claim: PicturesClaim,
   ): Promise<void> {
     for (let refusals = 0; ; refusals += 1) {
       const run = await this.runDao.getById(runId, this.em.fork());
@@ -181,6 +215,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       }
       // The pictures would start the stopped thread again, or a turn the quit cuts off.
       if (stopped()) {
+        claim.take();
         await this.keepUnsent(runId, images);
         return;
       }
@@ -188,17 +223,22 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
         if (run.teamId === null) {
           await this.chats.sendMessage(runId, '', images, {
             sparesQuestion: true,
+            beforeHandOff: () => claim.take(),
           });
         } else {
-          await this.executor.sendAnswerImages(runId, images);
+          await this.executor.sendAnswerImages(runId, images, () =>
+            claim.take(),
+          );
         }
         return;
       } catch (err) {
         const code = err instanceof ConflictException ? err.errorCode : null;
         if (code !== 'RUN_BUSY' && code !== 'RUN_AWAITS_ANSWER') {
+          claim.take();
           await this.keepUnsent(runId, images, messageOf(err));
           return;
         }
+        claim.release();
         await this.nextChance(runId, code === 'RUN_BUSY' ? refusals : null);
       }
     }
@@ -244,6 +284,36 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       ),
       reason,
     );
+  }
+}
+
+/**
+ * Whose the pictures are to deal with. Taken right before they reach the agent
+ * or the thread, so a quit takes back only pictures that reached neither.
+ */
+class PicturesClaim {
+  private state: 'open' | 'taken' | 'withdrawn' = 'open';
+
+  take(): void {
+    if (this.state === 'withdrawn') {
+      throw new ConflictException(SEND_WITHDRAWN, 'Geniro is quitting');
+    }
+    this.state = 'taken';
+  }
+
+  release(): void {
+    if (this.state === 'taken') {
+      this.state = 'open';
+    }
+  }
+
+  /** False when they are no longer to be taken back. */
+  withdraw(): boolean {
+    if (this.state === 'taken') {
+      return false;
+    }
+    this.state = 'withdrawn';
+    return true;
   }
 }
 

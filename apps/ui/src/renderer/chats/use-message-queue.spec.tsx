@@ -256,6 +256,27 @@ function handlersSending(
 }
 
 describe('useMessageQueue drain', () => {
+  it('holds one message sent again once, and says which one it is, edited or not', async () => {
+    const queue = mount();
+    const send = vi.fn<MessageQueueHandlers['send']>(() => Promise.resolve());
+    queue.current.handlersRef.current = handlersSending(send);
+    const again = { text: 'one', images: [], resends: ['d-1'] };
+    act(() => {
+      queue.current.enqueue('run-1', again);
+      queue.current.enqueue('run-1', again);
+    });
+    expect(queue.current.queues['run-1']).toHaveLength(1);
+    act(() =>
+      queue.current.edit(queue.current.queues['run-1']![0]!.id, 'changed'),
+    );
+
+    await act(() => queue.current.drain('run-1'));
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![1]).toBe('changed');
+    expect(send.mock.calls[0]![6]).toEqual(['d-1']);
+  });
+
   it('sends a message whose answer timed out again under the same id, once, and clears its row', async () => {
     const queue = mount();
     const ids: string[] = [];

@@ -1157,7 +1157,7 @@ export const SUBAGENT_ENDED_TOOL_RESULT =
  * AcpTurnDriver.sendFollowUp}.
  */
 export const QUEUED_FOR_SUBAGENTS_NOTICE =
-  'Your message waits until the background sub-agents finish — sending it now would cancel them. It goes out as soon as this turn ends.';
+  'Your message was held back: the agent’s background sub-agents were still running, and sending it would have cancelled them.';
 
 /**
  * How long a turn HELD for its background delegates waits with nothing moving

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
-import type { BadRequestException } from '@packages/common';
+import { type BadRequestException, ConflictException } from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -87,6 +87,7 @@ import {
   type RunCreatedEvent,
   type RunDeltaEvent,
   type RunListPage,
+  SEND_WITHDRAWN,
 } from '../../agents/chat.types';
 import {
   CALL_CONTEXT_SNAPSHOT_LIMIT,
@@ -452,6 +453,23 @@ class FakeItemDao {
           item.kind === 'message' &&
           item.role === 'user' &&
           JSON.parse(item.payload).clientMessageId === clientMessageId,
+      ) ?? null
+    );
+  }
+
+  async userMessageResending(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item | null> {
+    return (
+      this.items.find(
+        (item) =>
+          item.runId === runId &&
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          (
+            (JSON.parse(item.payload) as { resends?: string[] }).resends ?? []
+          ).some((id) => deliveryIds.includes(id)),
       ) ?? null
     );
   }
@@ -9099,6 +9117,137 @@ describe('TeamExecutorService — agent calls', () => {
       unsentMessages: [(userRow.payload as { deliveryId: string }).deliveryId],
       callId: 'call-1',
     });
+  });
+
+  it('sends a message marked not sent again once, into a live pass and into a call', async () => {
+    const { service, claude, callBroker } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'work',
+      agent: 'helper',
+      message: 'help me',
+    });
+    await drain();
+    const toLead = (clientId: string, dropped: string) =>
+      service.sendMessage(
+        run.id,
+        'again',
+        [],
+        clientId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        [dropped],
+      );
+    const toCall = (clientId: string) =>
+      service.sendCallMessage(
+        run.id,
+        'helper',
+        'call-1',
+        'again',
+        [],
+        clientId,
+        undefined,
+        ['dropped-call'],
+      );
+
+    const called = await toCall('mac-1');
+    expect((await toCall('phone-1')).id).toBe(called.id);
+    expect(called.payload).toMatchObject({ resends: ['dropped-call'] });
+    expect(claude.starts[1]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    const live = await toLead('mac-2', 'dropped-live');
+    expect((await toLead('phone-2', 'dropped-live')).id).toBe(live.id);
+    expect(live.payload).toMatchObject({ resends: ['dropped-live'] });
+    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    completeTurn(claude.starts[1]!, 'helped');
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('sends a message marked not sent again once as a settled run’s next pass', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const resend = (clientId: string) =>
+      service.sendMessage(
+        run.id,
+        'again',
+        [],
+        clientId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        ['dropped-idle'],
+      );
+
+    const [sent, repeat] = await Promise.all([
+      resend('mac-1'),
+      resend('phone-1'),
+    ]);
+    await drain();
+
+    expect(repeat.id).toBe(sent.id);
+    expect(sent.payload).toMatchObject({ resends: ['dropped-idle'] });
+    expect(claude.starts).toHaveLength(2);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('hands an answer’s pictures to no agent once they are taken back, live or settled', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const takenBack = () =>
+      service.sendAnswerImages(
+        run.id,
+        [{ mediaType: 'image/png', data: 'AAAA' }],
+        () => {
+          throw new ConflictException(SEND_WITHDRAWN, 'taken back');
+        },
+      );
+
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+
+    await service.sendMessage(run.id, 'next');
+    await drain();
+    expect(claude.starts).toHaveLength(2);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
   });
 
   it('hands a message addressed to a RUNNING call to that callee’s turn, filed under the call', async () => {

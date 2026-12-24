@@ -5,6 +5,7 @@ import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import {
   HOST_QUESTION_TOOL,
   HOST_THREAD_QUESTION_CARD,
+  type SendExtras,
   type SendMessageImage,
 } from '../../agents/chat.types';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -17,6 +18,7 @@ import {
   AnswerImagesService,
   BUSY_RECHECKS_MS,
   QUIT_WAIT_MS,
+  QUIT_WITHDRAW_MS,
 } from './answer-images.service';
 import type { TeamExecutorService } from './team-executor.service';
 
@@ -33,12 +35,25 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
   };
   const approvals = new ApprovalRegistry();
   const bus = new AgentEventBus();
-  const sendChat = vi.fn(async () => {
-    log.push('pictures');
-  });
-  const sendTeam = vi.fn(async () => {
-    log.push('pictures');
-  });
+  const sendChat = vi.fn(
+    async (
+      _runId: string,
+      _text: string,
+      _images: SendMessageImage[],
+      _options?: { sparesQuestion?: boolean } & SendExtras,
+    ): Promise<void> => {
+      log.push('pictures');
+    },
+  );
+  const sendTeam = vi.fn(
+    async (
+      _runId: string,
+      _images: SendMessageImage[],
+      _beforeHandOff?: () => void,
+    ): Promise<void> => {
+      log.push('pictures');
+    },
+  );
   const notSent = vi.fn(() => Promise.resolve(true));
   const save = vi.fn((_runId: string, mediaType: string) => ({
     id: 'stored.png',
@@ -117,6 +132,7 @@ describe('AnswerImagesService', () => {
     expect(h.log).toEqual(['answer CSV', 'pictures']);
     expect(h.sendChat).toHaveBeenCalledWith('run-1', '', IMAGES, {
       sparesQuestion: true,
+      beforeHandOff: expect.any(Function),
     });
   });
 
@@ -128,7 +144,11 @@ describe('AnswerImagesService', () => {
     card.handOver();
     await drain();
 
-    expect(h.sendTeam).toHaveBeenCalledWith('run-1', IMAGES);
+    expect(h.sendTeam).toHaveBeenCalledWith(
+      'run-1',
+      IMAGES,
+      expect.any(Function),
+    );
     expect(h.sendChat).not.toHaveBeenCalled();
   });
 
@@ -346,19 +366,76 @@ describe('AnswerImagesService', () => {
       expect(h.notSent).toHaveBeenCalledTimes(1);
     });
 
-    it('never holds the quit past its limit for a send that does not end', async () => {
+    /** A send that hangs, before or after the agent has the pictures. */
+    const hang = (h: ReturnType<typeof harness>, team: boolean) => {
+      let handOff = (): void => undefined;
+      const hung = new Promise<void>(() => {});
+      if (team) {
+        h.sendTeam.mockImplementationOnce((_run, _images, before) => {
+          handOff = before!;
+          return hung;
+        });
+      } else {
+        h.sendChat.mockImplementationOnce((_run, _text, _images, options) => {
+          handOff = options!.beforeHandOff!;
+          return hung;
+        });
+      }
+      return { handOff: () => handOff() };
+    };
+
+    it.each([{ team: false }, { team: true }])(
+      'keeps the pictures of a send that hangs before the agent has them, and lets it hand nothing over later (team: $team)',
+      async ({ team }) => {
+        const h = harness({ teamId: team ? 'team-1' : null });
+        const send = hang(h, team);
+        const card = h.ask();
+        h.answer();
+        card.handOver();
+        await drain();
+
+        const quit = h.service.beforeApplicationShutdown();
+        await vi.advanceTimersByTimeAsync(QUIT_WITHDRAW_MS);
+        await quit;
+
+        expect(h.notSent).toHaveBeenCalledTimes(1);
+        expect(h.notSent).toHaveBeenCalledWith('run-1', STORED, undefined);
+        expect(send.handOff).toThrow(
+          expect.objectContaining({ errorCode: 'SEND_WITHDRAWN' }),
+        );
+      },
+    );
+
+    it('does not call pictures the agent already has not sent, though their send never ends', async () => {
       const h = harness();
-      h.sendChat.mockReturnValueOnce(new Promise<void>(() => {}));
+      const send = hang(h, false);
       const card = h.ask();
       h.answer();
       card.handOver();
       await drain();
+      send.handOff();
 
       const quit = h.service.beforeApplicationShutdown();
       await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS);
       await quit;
 
       expect(h.notSent).not.toHaveBeenCalled();
+    });
+
+    it('keeps them once when their own writing outlasts the time to take them back', async () => {
+      const h = harness();
+      h.sendChat.mockRejectedValueOnce(busy());
+      const card = h.ask();
+      h.answer();
+      card.handOver();
+      await drain();
+      h.notSent.mockReturnValueOnce(new Promise<boolean>(() => {}));
+
+      const quit = h.service.beforeApplicationShutdown();
+      await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS);
+      await quit;
+
+      expect(h.notSent).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -415,6 +492,7 @@ describe('AnswerImagesService', () => {
       expect(h.sendChat).toHaveBeenCalledTimes(1);
       expect(h.sendChat).toHaveBeenCalledWith('thread-9', '', IMAGES, {
         sparesQuestion: true,
+        beforeHandOff: expect.any(Function),
       });
     });
 

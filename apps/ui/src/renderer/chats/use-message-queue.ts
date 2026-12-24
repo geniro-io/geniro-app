@@ -106,6 +106,7 @@ export interface MessageQueueHandlers {
     clientMessageId: string,
     terms: QueueSendTerms,
     pressTrace: SendMessageDtoPressTrace | undefined,
+    resends: string[] | undefined,
   ) => Promise<unknown>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
@@ -345,6 +346,12 @@ export function useMessageQueue({
   // Minted HERE so no caller can enqueue a message without an id.
   const enqueue = useLatestCallback(
     (runId: string, message: Omit<QueuedMessage, 'id'>): string => {
+      const waiting = (queuesRef.current[runId] ?? []).find((queued) =>
+        queued.resends?.some((id) => message.resends?.includes(id)),
+      );
+      if (waiting !== undefined) {
+        return waiting.id;
+      }
       const entry = { ...message, id: randomId() };
       // The REF is written here too, not left to the effect that mirrors the
       // state — a caller may kick the drain in the same tick, and the drain reads
@@ -504,6 +511,7 @@ export function useMessageQueue({
                   current.clientMessageId ?? current.id,
                   { waitForAnswer: true },
                   current.pressTrace,
+                  current.resends,
                 ),
               );
               taken = true;
@@ -754,6 +762,7 @@ export function useMessageQueue({
               message.clientMessageId ?? message.id,
               { backgroundWork },
               message.pressTrace,
+              message.resends,
             ),
           );
           taken = true;

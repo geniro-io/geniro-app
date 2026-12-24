@@ -75,6 +75,7 @@ import {
   type RunCallSeed,
   type RunListPage,
   type RunWire,
+  type SendExtras,
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
@@ -880,6 +881,7 @@ export interface HeldRunMessage {
   images: SendMessageImage[];
   storedText?: string;
   review?: ReviewPayload;
+  resends?: readonly string[];
 }
 
 /** How a continuation's start went, and the user's row when a message started it. */
@@ -907,6 +909,7 @@ interface LiveRunControl {
     backgroundWork?: FollowUpBackgroundWork,
     storedText?: string,
     review?: ReviewDelivery,
+    extras?: SendExtras,
   ): Promise<ItemWire | null>;
   /** Hand the message to the callee of ONE running call — see `deliverToCall`. */
   deliverToCall(
@@ -915,6 +918,7 @@ interface LiveRunControl {
     text: string,
     images: SendMessageImage[],
     storedText?: string,
+    resends?: readonly string[],
   ): Promise<ItemWire>;
   /** Hand a message from another thread to the lead's running turn. */
   joinThreadMessage(join: ThreadMessageJoin): Promise<ThreadMessageJoinAnswer>;
@@ -979,11 +983,18 @@ function messagePayload(
   text: string,
   stored: readonly AttachmentWire[],
   review?: ReviewPayload,
-): { text: string; images?: AttachmentWire[]; review?: ReviewPayload } {
+  resends?: readonly string[],
+): {
+  text: string;
+  images?: AttachmentWire[];
+  review?: ReviewPayload;
+  resends?: readonly string[];
+} {
   return {
     text,
     ...(stored.length > 0 ? { images: [...stored] } : {}),
     ...(review === undefined ? {} : { review }),
+    ...(resends === undefined ? {} : { resends }),
   };
 }
 
@@ -2381,6 +2392,7 @@ export class TeamExecutorService
         { leadTurn: true, afterRegister },
         message.storedText ?? message.text,
         message.review,
+        { resends: message.resends },
       );
       return { outcome: 'continued', item };
     } catch (err) {
@@ -3211,6 +3223,7 @@ export class TeamExecutorService
     pressTrace?: PressTrace,
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
+    resends?: readonly string[],
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
@@ -3242,6 +3255,7 @@ export class TeamExecutorService
             images,
             storedText,
             review: review?.payload,
+            resends,
           });
           if (continued !== null) {
             return continued;
@@ -3255,9 +3269,11 @@ export class TeamExecutorService
           backgroundWork,
           storedText,
           review,
+          { resends },
         );
       },
       pressTrace,
+      resends,
     );
   }
 
@@ -3268,11 +3284,21 @@ export class TeamExecutorService
   async sendAnswerImages(
     runId: string,
     images: SendMessageImage[],
+    beforeHandOff?: () => void,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, '', images);
     this.profiles?.assertOwns(run);
-    return this.deliverOrWalk(em, run, '', images);
+    return this.deliverOrWalk(
+      em,
+      run,
+      '',
+      images,
+      undefined,
+      undefined,
+      undefined,
+      { beforeHandOff },
+    );
   }
 
   private async deliverOrWalk(
@@ -3283,6 +3309,7 @@ export class TeamExecutorService
     backgroundWork?: FollowUpBackgroundWork,
     storedText?: string,
     review?: ReviewDelivery,
+    extras?: SendExtras,
   ): Promise<ItemWire> {
     const driving = this.drivesStarting.get(run.id);
     if (driving !== undefined) {
@@ -3299,6 +3326,7 @@ export class TeamExecutorService
         backgroundWork,
         storedText,
         review,
+        extras,
       );
       if (item !== null) {
         return item;
@@ -3313,6 +3341,7 @@ export class TeamExecutorService
       undefined,
       storedText,
       review?.payload,
+      extras,
     );
   }
 
@@ -3711,6 +3740,7 @@ export class TeamExecutorService
     images: SendMessageImage[] = [],
     clientMessageId?: string,
     storedText?: string,
+    resends?: readonly string[],
   ): Promise<ItemWire> {
     await this.assertRunTakesMessage(this.em.fork(), runId, text, images);
     return this.messageSends.send(
@@ -3722,8 +3752,17 @@ export class TeamExecutorService
         if (!live) {
           throw callNotRunning();
         }
-        return live.deliverToCall(memberId, callId, text, images, storedText);
+        return live.deliverToCall(
+          memberId,
+          callId,
+          text,
+          images,
+          storedText,
+          resends,
+        );
       },
+      undefined,
+      resends,
     );
   }
 
@@ -3783,10 +3822,17 @@ export class TeamExecutorService
       );
     }
     this.sessions.close(nodeSessionKey(runId, lead), 'its folder was trusted');
-    await this.walkAgain(em, run, resend.text, resend.images, null, {
-      leadTurn: true,
-      trustedFolder: folder,
-    });
+    await this.walkAgain(
+      em,
+      run,
+      resend.text,
+      resend.images,
+      null,
+      { leadTurn: true, trustedFolder: folder },
+      undefined,
+      undefined,
+      { resends: resend.resends },
+    );
   }
 
   /**
@@ -3961,6 +4007,7 @@ export class TeamExecutorService
     restart?: RestartPass,
     storedText?: string,
     review?: ReviewPayload,
+    extras?: SendExtras,
   ): Promise<ItemWire> {
     // Every pass of an existing run starts here: a run another profile
     // started never resumes its members' sessions in this one.
@@ -3982,6 +4029,7 @@ export class TeamExecutorService
         restart,
         storedText,
         review,
+        extras,
       );
     } catch (err) {
       this.registry.release(run.id);
@@ -4025,6 +4073,7 @@ export class TeamExecutorService
     restart?: RestartPass,
     storedText?: string,
     review?: ReviewPayload,
+    extras?: SendExtras,
   ): Promise<{
     team: Team;
     dropped: DroppedNodeSetting[];
@@ -4083,6 +4132,7 @@ export class TeamExecutorService
     const callSeed = readCallSeed(
       await this.kindRows.rowsOfView(run.id, CALL_RECORDS, 'fresh'),
     );
+    extras?.beforeHandOff?.();
     // The member a pass starts is pending again, as it was the first time —
     // and so is any member added to the team since, which has no row yet.
     //
@@ -4114,7 +4164,13 @@ export class TeamExecutorService
       await this.seqs.reserve(run.id),
       seedRow === null ? 'message' : 'system',
       seedRow === null ? 'user' : null,
-      seedRow ?? messagePayload(storedText ?? text, storedImages, review),
+      seedRow ??
+        messagePayload(
+          storedText ?? text,
+          storedImages,
+          review,
+          extras?.resends,
+        ),
     );
     if (leadTurn) {
       this.markRootsStarting(run.id, lead);
@@ -12723,6 +12779,7 @@ export class TeamExecutorService
       backgroundWork?: FollowUpBackgroundWork,
       storedText?: string,
       review?: ReviewDelivery,
+      extras?: SendExtras,
     ): Promise<ItemWire | null> => {
       // A pass that is over hands the message back to be walked from the
       // trigger — unless the run is AWAKE for work its own agents started
@@ -12772,6 +12829,7 @@ export class TeamExecutorService
         }
       }
       const { stored, turnImages } = this.storeImages(runId, images);
+      extras?.beforeHandOff?.();
       // TWIN PARSER: the renderer reads the row's `deliveryId` back
       // (`chats/not-sent-messages.ts`). Each root is told under its own id.
       const deliveryId = randomUUID();
@@ -12834,7 +12892,12 @@ export class TeamExecutorService
       let persisted = false;
       try {
         item = await persistUserMessage(null, {
-          ...messagePayload(storedText ?? text, stored, review?.payload),
+          ...messagePayload(
+            storedText ?? text,
+            stored,
+            review?.payload,
+            extras?.resends,
+          ),
           deliveryId,
         });
         persisted = true;
@@ -12883,6 +12946,7 @@ export class TeamExecutorService
       text: string,
       images: SendMessageImage[],
       storedText?: string,
+      resends?: readonly string[],
     ): Promise<ItemWire> => {
       const subTurn = subTurns.get(callId);
       const waiting = waitingCalls.get(callId);
@@ -12908,7 +12972,7 @@ export class TeamExecutorService
         }
         noteCallMessage(callId, storedText ?? text);
         return persistUserMessage(node.id, {
-          ...messagePayload(storedText ?? text, []),
+          ...messagePayload(storedText ?? text, [], undefined, resends),
           nodeId: node.id,
           callId,
         });
@@ -12942,7 +13006,7 @@ export class TeamExecutorService
       // the conversation this call speaks in.
       releaseWaitsFor(callee, conversationId);
       return persistUserMessage(callee.id, {
-        ...messagePayload(storedText ?? text, stored),
+        ...messagePayload(storedText ?? text, stored, undefined, resends),
         nodeId: callee.id,
         callId,
         deliveryId,

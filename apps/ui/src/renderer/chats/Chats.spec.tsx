@@ -13601,6 +13601,89 @@ describe('Chats queued messages', () => {
     expect(composer(container)).toBe('my newer thought');
   });
 
+  const resendButton = (container: HTMLElement) =>
+    [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Resend',
+    );
+  const settled = () =>
+    act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+  it('offers no Resend for a dropped message another client has sent again', async () => {
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitItem(sentIntoTurn(6));
+      emitItem(notSentMarker(7));
+    });
+    expect(resendButton(container)).toBeDefined();
+
+    await act(async () => {
+      emitItem({
+        ...msg(8, 'user', 'do X instead'),
+        payload: { text: 'do X instead', resends: ['d-1'] },
+      });
+    });
+
+    expect(resendButton(container)).toBeUndefined();
+    expect(
+      container.querySelector('[data-slot="not-sent-notice"]')?.textContent,
+    ).toBe('Not sent at first — sent again below');
+  });
+
+  it('sends a dropped message put back into the composer as that message sent again, and a changed one as new', async () => {
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do X instead'));
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitItem(sentIntoTurn(6));
+      emitItem(notSentMarker(7));
+      emitItem(terminal(8));
+    });
+    await settled();
+    const send = async () => {
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
+          .click(),
+      );
+      return api.sendChatMessage.mock.calls.at(-1);
+    };
+
+    await type(container, 'something else');
+    const [changed] = (await send()) as [{ sendMessageDto: object }];
+    expect(changed.sendMessageDto).not.toHaveProperty('resends');
+
+    await act(async () => {
+      emitItem({
+        ...sentIntoTurn(11),
+        payload: { text: 'do Y', deliveryId: 'd-2' },
+      });
+      emitItem({
+        ...notSentMarker(12),
+        payload: { message: 'x', unsentMessages: ['d-2'] },
+      });
+      emitItem(terminal(13));
+    });
+    await settled();
+    expect(composer(container)).toBe('do Y');
+    expect(await send()).toEqual([
+      {
+        runId: 'r1',
+        sendMessageDto: expect.objectContaining({
+          text: 'do Y',
+          resends: ['d-2'],
+        }),
+      },
+    ]);
+  });
+
   it('queues a Resend behind the turn the agent is working on, and sends it when that turn ends', async () => {
     api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do X instead'));
     const { client, emitItem } = makeClient();
@@ -13611,27 +13694,32 @@ describe('Chats queued messages', () => {
       emitItem(notSentMarker(7));
     });
 
-    const resend = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Resend',
-    );
+    const resend = resendButton(container);
     await act(async () => {
       resend!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      resend!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await settled();
 
     expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(resendButton(container)).toBeUndefined();
 
     await act(async () => {
       emitItem(terminal(8));
     });
+    await settled();
+    await act(async () => {
+      emitItem(terminal(11));
+    });
+    await settled();
 
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
-      sendMessageDto: expect.objectContaining({ text: 'do X instead' }),
+      sendMessageDto: expect.objectContaining({
+        text: 'do X instead',
+        resends: ['d-1'],
+      }),
     });
   });
 

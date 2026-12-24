@@ -107,7 +107,7 @@ describe('BottomTabBar held for the keyboard', () => {
         <BottomTabBar view="chats" held onNavigate={() => undefined} />,
       );
     });
-    const bar = container!.querySelector<HTMLElement>(
+    const bar = container.querySelector<HTMLElement>(
       '[data-slot="bottom-tab-bar"]',
     )!;
 

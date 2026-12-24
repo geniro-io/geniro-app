@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
-import type { SendExtras, SendMessageImage } from '../chat.types';
+import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
@@ -33,7 +33,7 @@ export async function messageToResend(
 ): Promise<{
   text: string;
   images: SendMessageImage[];
-  /** {@link SendExtras.resends}, when the message can carry a "not sent" mark. */
+  /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
   resends?: string[];
 } | null> {
   const row = await itemDao.latestUserMessage(runId, em);

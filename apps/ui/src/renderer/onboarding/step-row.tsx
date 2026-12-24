@@ -11,12 +11,9 @@ import { SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Expand } from '../components/ui/expand';
 import { ProgressBar } from '../components/ui/progress-bar';
+import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
-import {
-  megabytes,
-  messageOf,
-  searchModelLine,
-} from '../settings/search-model-state';
+import { messageOf, searchModelLine } from '../settings/search-model-state';
 import type { CatalogEntry } from '../settings/settings-catalog';
 
 /** Runs one write after the ones before it, so two never race in main. */
@@ -108,7 +105,7 @@ export function searchNote(state: SearchModelState | null): React.ReactNode {
   if (state === null) {
     return null;
   }
-  const total = `${megabytes(state.totalBytes)} MB`;
+  const total = formatBytes(state.totalBytes);
   switch (state.phase) {
     case 'unsupported':
     case 'off':
@@ -117,7 +114,7 @@ export function searchNote(state: SearchModelState | null): React.ReactNode {
       return (
         <span className="inline-flex min-w-0 items-center gap-[8px]">
           <span>
-            Downloading the search model · {megabytes(state.receivedBytes)} of{' '}
+            Downloading the search model · {formatBytes(state.receivedBytes)} of{' '}
             {total}
           </span>
           <ProgressBar

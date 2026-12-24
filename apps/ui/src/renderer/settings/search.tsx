@@ -24,10 +24,10 @@ import { Select, type SelectGroup } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient } from '../daemon-client';
+import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { SEARCH_SETTINGS } from './catalog/search';
 import {
-  megabytes,
   messageOf,
   searchModelLine,
   switchReadsOn,
@@ -51,7 +51,7 @@ const STATUS_READ_GAP_MS = 1000;
 
 /** A size on disk as the copy says it: never "0 MB" for something that is there. */
 function sizeOnDisk(bytes: number): string {
-  return bytes < 1_000_000 ? 'under 1 MB' : `${megabytes(bytes)} MB`;
+  return bytes < 1024 * 1024 ? 'under 1 MB' : `${formatBytes(bytes)}`;
 }
 
 /** What the "Model and index" row names: only the parts that are on this Mac. */
@@ -430,8 +430,7 @@ export function SearchSettings({
 
   const phase = state?.phase ?? 'off';
   const unsupported = phase === 'unsupported';
-  const modelMegabytes =
-    state === null ? '' : `${megabytes(state.totalBytes)} MB`;
+  const modelSize = state === null ? '' : formatBytes(state.totalBytes);
   const actionsOff = remote;
 
   const switchLine = (): string | null => {
@@ -460,7 +459,7 @@ export function SearchSettings({
           key="downloading"
           label="Downloading the search model"
           description={withProgress(
-            `${megabytes(state.receivedBytes)} of ${megabytes(state.totalBytes)} MB`,
+            `${formatBytes(state.receivedBytes)} of ${formatBytes(state.totalBytes)}`,
             fractionOf(state.receivedBytes, state.totalBytes),
             'Downloading the search model',
           )}>
@@ -526,7 +525,7 @@ export function SearchSettings({
             }
             hint={
               state.reason === null
-                ? `Search keeps using the current model until the new one is downloaded and indexed. The download is ${modelMegabytes}; the old model is deleted once the new index is complete.`
+                ? `Search keeps using the current model until the new one is downloaded and indexed. The download is ${modelSize}; the old model is deleted once the new index is complete.`
                 : `The update did not finish: ${SEARCH_MODEL_FAILURE_SENTENCES[state.reason]} Search keeps using the current model.`
             }>
             <Button
@@ -548,7 +547,7 @@ export function SearchSettings({
           key="updating"
           label="Downloading the newer model"
           description={withProgress(
-            `${megabytes(state.receivedBytes)} of ${megabytes(state.totalBytes)} MB`,
+            `${formatBytes(state.receivedBytes)} of ${formatBytes(state.totalBytes)}`,
             fractionOf(state.receivedBytes, state.totalBytes),
             'Downloading the newer model',
           )}>

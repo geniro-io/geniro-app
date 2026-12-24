@@ -13,6 +13,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { readVoiceInput } from '../dictation/voice-input';
+import { formatBytes } from '../format-bytes';
 import {
   microphoneOptions,
   microphonesOf,
@@ -150,14 +151,34 @@ describe('the page', () => {
         ({ textContent }) => textContent === name,
       );
     expect(container.textContent).toContain('A new speech model is available');
-    expect(container.textContent).toContain('700 MB. Dictation works');
-    expect(container.textContent).toContain('On this Mac, 600 MB');
+    expect(container.textContent).toContain('668 MB. Dictation works');
+    expect(container.textContent).toContain('On this Mac, 572 MB');
 
     await act(async () => press('Update')!.click());
     expect(updateSpeechModel).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain('70 of 700 MB');
-    expect(container.textContent).toContain('On this Mac, 600 MB');
+    expect(container.textContent).toContain('67 MB of 668 MB');
+    expect(container.textContent).toContain('On this Mac, 572 MB');
     expect(press('Cancel')).toBeDefined();
+  });
+
+  it('names the model with the figure Settings → Storage shows for its folder', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      getSpeechModelState: () =>
+        Promise.resolve<SpeechModelState>({
+          phase: 'ready',
+          receivedBytes: 0,
+          totalBytes: 620_869_152,
+          reason: null,
+          modelBytes: 620_869_152,
+          leftoverBytes: 0,
+          update: null,
+        }),
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    expect(formatBytes(620_869_152)).toBe('592 MB');
+    expect(container.textContent).toContain('On this Mac, 592 MB');
   });
 
   it('names the installed model’s size alone after a damaged update, and frees both with Delete', async () => {
@@ -176,13 +197,13 @@ describe('the page', () => {
     });
     await readVoiceInput();
     const container = mount(<VoiceSettings />);
-    expect(container.textContent).toContain('On this Mac, 621 MB');
-    expect(container.textContent).not.toMatch(/124\d MB/);
+    expect(container.textContent).toContain('On this Mac, 592 MB');
+    expect(container.textContent).not.toContain('1.2 GB');
     const remove = [...container.querySelectorAll('button')].find(
       ({ textContent }) => textContent === 'Delete…',
     )!;
     await act(async () => remove.click());
-    expect(document.body.textContent).toContain('frees 1241 MB');
+    expect(document.body.textContent).toContain('frees 1.2 GB');
   });
 
   it('on a paired phone points at the keyboard’s microphone and offers no setting', () => {

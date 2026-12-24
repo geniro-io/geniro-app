@@ -55,6 +55,18 @@ describe('ARTIFACT_COMPONENT_STYLE', () => {
     expect(shows).toBeGreaterThan(print);
   });
 
+  it('gives running text and lists the same width as the boxes beside them', () => {
+    const capped = ARTIFACT_COMPONENT_STYLE.split('\n').filter(
+      (line) =>
+        /(?<![\w-])(p|ul|ol|blockquote)(?![\w-])[^{]*\{/.test(line) &&
+        /(?<![\w-])(max-width|max-inline-size|width|inline-size)\s*:/.test(
+          line.slice(line.indexOf('{')),
+        ),
+    );
+
+    expect(capped).toEqual([]);
+  });
+
   it('styles every component it lists', () => {
     for (const tag of ARTIFACT_COMPONENT_TAGS) {
       expect(ARTIFACT_COMPONENT_STYLE, tag).toMatch(

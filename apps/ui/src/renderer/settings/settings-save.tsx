@@ -1,22 +1,15 @@
-import { createContext, useContext, useMemo, useRef } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 
+import { type LiveValue, useLiveValue } from '../components/live-value';
+import { SaveState } from '../components/save-state';
 import {
-  type LiveValue,
-  useLiveValue,
-  useOwnLiveValue,
-} from '../components/live-value';
-import { SaveState, type SaveStateKind } from '../components/save-state';
-import { useLatestCallback } from '../components/use-latest-callback';
+  type TrackedSave,
+  type TrackedSaveFacts,
+  useTrackedSave,
+} from '../components/use-tracked-save';
 
-export interface SettingsSave {
-  /**
-   * Runs a settings write and reports it in the page header's save state. A
-   * refused write is retried by `again` when the caller passed one — the
-   * caller's own action with the same new value, so a screen rolled back on
-   * refusal re-applies its change — and by `write` itself otherwise.
-   */
-  track: (write: () => Promise<unknown>, again?: () => void) => Promise<void>;
-}
+/** A settings write reports itself in the page header's save state. */
+export type SettingsSave = Pick<TrackedSave, 'track'>;
 
 const NO_TRACKING: SettingsSave = {
   track: async (write) => {
@@ -30,27 +23,13 @@ export function useSettingsSave(): SettingsSave {
   return useContext(SettingsSaveContext);
 }
 
-export interface SettingsSaveFacts {
-  /** `null` until the first write of this visit. */
-  kind: SaveStateKind | null;
-  message: string | null;
-  /** Why the latest write failed, in words for the save state; `null` when unknown. */
-  reason: string | null;
-  retry: (() => void) | null;
-}
+export type SettingsSaveFacts = TrackedSaveFacts;
 
 export interface SettingsSaveState {
   /** Read by SettingsSaveStateView alone, so a write redraws that line and no other. */
   facts: LiveValue<SettingsSaveFacts>;
   save: SettingsSave;
 }
-
-const NO_FACTS: SettingsSaveFacts = {
-  kind: null,
-  message: null,
-  reason: null,
-  retry: null,
-};
 
 const READ_ONLY_CODE = /\b(?:EACCES|EPERM|EROFS)\b/;
 
@@ -64,46 +43,8 @@ export function saveFailureReason(message: string | null): string | null {
     : null;
 }
 
-/**
- * The page's one save state: the latest write decides it, and a failed write
- * keeps what Retry runs — its `again`, or else the write itself.
- */
 export function useSettingsSaveState(): SettingsSaveState {
-  const facts = useOwnLiveValue<SettingsSaveFacts>(NO_FACTS);
-  const latest = useRef(0);
-  const track = useLatestCallback(
-    async (
-      write: () => Promise<unknown>,
-      again?: () => void,
-    ): Promise<void> => {
-      const ticket = ++latest.current;
-      facts.set((held) => ({
-        ...held,
-        kind: 'saving',
-        message: null,
-        reason: null,
-      }));
-      try {
-        await write();
-        if (ticket === latest.current) {
-          facts.set((held) => ({ ...held, kind: 'saved', retry: null }));
-        }
-      } catch (err) {
-        if (ticket === latest.current) {
-          const message = err instanceof Error ? err.message : String(err);
-          facts.set((held) => ({
-            ...held,
-            kind: 'error',
-            message,
-            reason: saveFailureReason(message),
-            retry: again ?? (() => void track(write).catch(() => undefined)),
-          }));
-        }
-        throw err;
-      }
-    },
-    [],
-  );
+  const { facts, track } = useTrackedSave(saveFailureReason);
   const save = useMemo<SettingsSave>(() => ({ track }), [track]);
   return { facts, save };
 }

@@ -32,8 +32,9 @@ import {
 import type { ProjectTeamInstructions } from './project-team-instructions';
 import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
 
-/** Whether the page's texts are saved: the page's save state reads it. */
-export type InstructionsStatus = 'saving' | 'saved' | 'error' | 'drift';
+/** Whether the page's texts are saved: the page's save state reads it. `unchanged` is what is on screen being the saved copy, with nothing to write. */
+export type InstructionsStatus =
+  'saving' | 'saved' | 'error' | 'drift' | 'unchanged';
 
 /** What the page can do to the form: reload the daemon's copy, write what is held again, or set the description. */
 export interface ProjectInstructionsActions {
@@ -193,6 +194,9 @@ export function ProjectInstructionsForm({
           driftRef.current ||
           sameTexts(next, savedRef.current)
         ) {
+          if (!driftRef.current && sameTexts(value, savedRef.current)) {
+            onStatus('unchanged');
+          }
           return;
         }
         onStatus('saving');

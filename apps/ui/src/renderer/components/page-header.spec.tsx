@@ -103,7 +103,7 @@ describe('PageHeader', () => {
         parents: ['Teams'],
         onBack: () => {},
         phoneSub: '',
-        saveState: <SaveState state="error" />,
+        saveState: <SaveState state="error" onRetry={() => {}} />,
       });
       const retry = [...host.querySelectorAll('button')].find(
         (button) => button.textContent === 'Retry',

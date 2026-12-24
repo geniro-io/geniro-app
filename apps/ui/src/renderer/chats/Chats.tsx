@@ -1935,6 +1935,9 @@ export function Chats({
       setInput(incoming?.text ?? '');
       attachments.restore(incoming?.images ?? []);
       composerOwnerRef.current = to ?? NEW_CHAT_DRAFT;
+      if (from === null) {
+        leaveNewChat();
+      }
     },
     [attachments],
   );
@@ -2023,38 +2026,95 @@ export function Chats({
     [attachments],
   );
 
-  /**
-   * Move the new-chat box's contents to the thread its message started, ahead
-   * of opening it. A box the user has left since the press may hold another
-   * message by now, so only what was `sent` leaves it.
-   */
-  const handDraftTo = useLatestCallback(
-    (
-      runId: string,
-      left: boolean,
-      sent: SentDraft & { staged: StagedAttachment[] },
-    ): void => {
-      if (left) {
-        draftsRef.current.set(runId, { text: sent.typed, images: sent.staged });
-        clearSent(NEW_CHAT_DRAFT, sent);
-        return;
-      }
-      const onScreen = composerOwnerRef.current === NEW_CHAT_DRAFT;
-      const draft = onScreen
-        ? { text: composerText.get(), images: attachmentsRef.current }
-        : draftsRef.current.get(NEW_CHAT_DRAFT);
-      if (draft !== undefined) {
-        draftsRef.current.set(runId, draft);
-      }
-      draftsRef.current.delete(NEW_CHAT_DRAFT);
-      if (onScreen) {
+  /** Move one box's contents, on screen or parked, to another. */
+  const moveDraft = useLatestCallback(
+    (from: string, to: string): void => {
+      const onScreen = composerOwnerRef.current;
+      const draft =
+        onScreen === from
+          ? { text: composerText.get(), images: attachmentsRef.current }
+          : draftsRef.current.get(from);
+      draftsRef.current.delete(from);
+      if (onScreen === from) {
         setInput('');
         attachments.restore([]);
         attachmentsRef.current = [];
       }
+      if (draft === undefined) {
+        return;
+      }
+      if (onScreen === to) {
+        setInput(draft.text);
+        attachments.restore(draft.images);
+        attachmentsRef.current = draft.images;
+      } else {
+        draftsRef.current.set(to, draft);
+      }
     },
     [attachments],
   );
+
+  /**
+   * The send under way from the new-chat box, and the box its message is in:
+   * that one, until the user leaves it, then one of the send's own, then the
+   * thread it made. Never decided by comparing texts: two drafts may read alike.
+   */
+  const newChatSend = useRef<{ box: string } | null>(null);
+  /** The boxes of new chats that failed while another draft held the new-chat box. */
+  const unsentNewChats = useRef<string[]>([]);
+  /**
+   * Counts the new chats begun on the new-chat page. Leaving that page, or
+   * pressing New chat on it, ends the one there: its message still on the way
+   * takes its box along, and what is written next is another chat's.
+   */
+  const newChatVisit = useRef(0);
+  const leaveNewChat = useLatestCallback((): void => {
+    newChatVisit.current += 1;
+    const send = newChatSend.current;
+    if (send === null) {
+      return;
+    }
+    newChatSend.current = null;
+    send.box = `${NEW_CHAT_DRAFT}:${newChatVisit.current}`;
+    moveDraft(NEW_CHAT_DRAFT, send.box);
+    pendingSends.handOver(NEW_CHAT_DRAFT, send.box);
+    sendAttempts.handOver(NEW_CHAT_DRAFT, send.box);
+  }, []);
+  /** Put a new chat's unsent message back into the new-chat box, if nothing else is there. */
+  const returnToNewChat = useLatestCallback((box: string): boolean => {
+    const taken =
+      composerOwnerRef.current === NEW_CHAT_DRAFT
+        ? composerText.get() !== '' || attachmentsRef.current.length > 0
+        : draftsRef.current.has(NEW_CHAT_DRAFT);
+    if (taken || pendingSends.holds(NEW_CHAT_DRAFT)) {
+      return false;
+    }
+    moveDraft(box, NEW_CHAT_DRAFT);
+    sendAttempts.handOver(box, NEW_CHAT_DRAFT);
+    return true;
+  }, []);
+  const returnUnsentNewChat = useLatestCallback((): void => {
+    const [box] = unsentNewChats.current;
+    if (box !== undefined && returnToNewChat(box)) {
+      unsentNewChats.current.shift();
+    }
+  }, []);
+  /**
+   * A new chat was not made: its message goes back to the new-chat box, or
+   * waits for that box to be empty when the user is writing another there.
+   */
+  const newChatNotMade = useLatestCallback((send: { box: string }): void => {
+    const { box } = send;
+    if (!box.startsWith(`${NEW_CHAT_DRAFT}:`)) {
+      return;
+    }
+    pendingSends.end(box);
+    if (returnToNewChat(box)) {
+      send.box = NEW_CHAT_DRAFT;
+    } else if (!unsentNewChats.current.includes(box)) {
+      unsentNewChats.current.push(box);
+    }
+  }, []);
 
   /**
    * The seq the window had reached when each send's POST went out: the row of
@@ -5535,17 +5595,14 @@ export function Chats({
       activeRunIdRef.current ?? (phoneListPage ? null : NEW_CHAT_DRAFT),
     [],
   );
-  /**
-   * Counts the new chats begun on the new-chat page: leaving it, or pressing
-   * New chat on it, ends the one a message was sent from.
-   */
-  const newChatVisit = useRef(0);
-  const onNewChatPage = activeRunId === null && !phoneListPage;
-  useEffect(() => {
-    if (!onNewChatPage) {
-      newChatVisit.current += 1;
+  const onNewChatPage = active && activeRunId === null && !phoneListPage;
+  useLayoutEffect(() => {
+    if (onNewChatPage) {
+      returnUnsentNewChat();
+    } else {
+      leaveNewChat();
     }
-  }, [onNewChatPage]);
+  }, [onNewChatPage, returnUnsentNewChat, leaveNewChat]);
   /**
    * The place a chat is started from. It takes a while to create, and opening
    * it anywhere else would hand it the words the user is typing there.
@@ -5661,7 +5718,7 @@ export function Chats({
   const ensureRun = useLatestCallback(
     async (
       firstMessage: string,
-      from: string,
+      sent: { readonly box: string },
       onCreated: (run: ChatRun) => void,
     ): Promise<{
       runId: string;
@@ -5682,13 +5739,14 @@ export function Chats({
       }
       const run = await startChatFrom(
         sendAttempts,
-        NEW_CHAT_DRAFT,
+        sent,
         ['chat', cwd, composer],
         (runId) => createChatRun(cwd, composer, firstMessage, runId),
       );
       addRun(run);
+      const stayed = sent.box === shownBox();
       onCreated(run);
-      if (shownPlace() === from) {
+      if (stayed) {
         await activateRun(run.id);
       }
       return { runId: run.id, created: run };
@@ -5710,11 +5768,11 @@ export function Chats({
    *  the run (chat or team) is only seeded when the composer sends. The
    *  branch is read here too: pressed on the new-chat page, nothing else is. */
   const newChat = useLatestCallback((): void => {
-    newChatVisit.current += 1;
+    leaveNewChat();
     closeOpenThread();
     refreshRuns();
     void git.refresh();
-  }, [closeOpenThread, refreshRuns]);
+  }, [leaveNewChat, closeOpenThread, refreshRuns]);
 
   useEffect(() => {
     if (!active || firstLaunchAgent === null) {
@@ -6259,14 +6317,20 @@ export function Chats({
     if (pending === null) {
       return;
     }
-    const draft = {
-      typed,
-      text,
-      sentKeys,
-      staged: attachments.attachments,
+    const draft = { typed, text, sentKeys };
+    const sent = { box: NEW_CHAT_DRAFT };
+    newChatSend.current = sent;
+    let started = false;
+    /** The chat is made: its message moves to its own box before it opens. */
+    const made = (runId: string): void => {
+      started = true;
+      if (newChatSend.current === sent) {
+        newChatSend.current = null;
+      }
+      moveDraft(sent.box, runId);
+      pendingSends.handOver(sent.box, runId);
+      sent.box = runId;
     };
-    const from = shownPlace();
-    let box = NEW_CHAT_DRAFT;
     try {
       // A team target ALWAYS seeds a fresh run — never routes the task
       // into whatever run happens to be open (activateRun leaves the old room).
@@ -6286,7 +6350,7 @@ export function Chats({
           // A team run snapshots the instructions exactly as a chat does;
           // every agent node then composes them behind its own role.
           runTeamDto: {
-            runId: sendAttempts.next(NEW_CHAT_DRAFT, draft, [
+            runId: sendAttempts.next(sent.box, draft, [
               'team',
               teamSlug,
               cwd,
@@ -6302,11 +6366,9 @@ export function Chats({
             ...project,
           },
         });
-        sendAttempts.settle(NEW_CHAT_DRAFT);
-        const stayed = shownPlace() === from;
-        handDraftTo(run.id, !stayed, draft);
-        pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
-        box = run.id;
+        sendAttempts.settle(sent.box);
+        const stayed = sent.box === shownBox();
+        made(run.id);
         addRun(run);
         if (stayed) {
           await activateRun(run.id);
@@ -6323,11 +6385,7 @@ export function Chats({
       }
       // The message moves to the new thread's own box before that thread opens,
       // and waits there until the daemon confirms it.
-      const target = await ensureRun(text, from, (run) => {
-        handDraftTo(run.id, shownPlace() !== from, draft);
-        pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
-        box = run.id;
-      });
+      const target = await ensureRun(text, sent, (run) => made(run.id));
       if (!target) {
         return;
       }
@@ -6348,10 +6406,14 @@ export function Chats({
       await whenShown(target.runId);
       confirmSend(target.runId, attempt.id);
     } catch (err) {
+      if (!started) {
+        newChatNotMade(sent);
+      }
+      const { box } = sent;
       if (await confirmedByTranscript(box)) {
         return;
       }
-      if (box === NEW_CHAT_DRAFT) {
+      if (!started) {
         sendAttempts.failed(box, daemonErrorDetail(err) !== null);
       } else if (daemonAnswerLost(err)) {
         answerLost(box);
@@ -6360,7 +6422,7 @@ export function Chats({
       const refused = stripFailureOf(err, { action: 'start the chat' });
       const { message, detail } = lost ?? refused;
       setSendFailure({ box, message, detail, retry: true });
-      if (box !== NEW_CHAT_DRAFT && shownBox() !== box) {
+      if (started && shownBox() !== box) {
         // The user is reading another thread: its strip and its Stop are its
         // own, so this thread says it once it opens.
         lateFailures.current.set(box, { ...refused, message });
@@ -6371,7 +6433,13 @@ export function Chats({
         setStreaming(false);
       }
     } finally {
-      pendingSends.end(box, pending);
+      if (!started) {
+        newChatNotMade(sent);
+      }
+      if (newChatSend.current === sent) {
+        newChatSend.current = null;
+      }
+      pendingSends.end(sent.box, pending);
     }
   }, [
     streaming,
@@ -8303,7 +8371,7 @@ export function Chats({
   // to run a second read for a read-only branch chip beside its own cwd; that
   // chip is gone, and keeping the read alive would mean an IPC call per run
   // whose only surviving effect was an error strip about a control nobody sees.
-  const git = useGitInfo(folder, active && onNewChatPage);
+  const git = useGitInfo(folder, onNewChatPage);
 
   /**
    * Press a fast action: write its description into the message box.

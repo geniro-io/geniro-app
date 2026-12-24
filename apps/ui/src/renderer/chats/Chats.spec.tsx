@@ -13820,6 +13820,152 @@ describe('Chats — where a new chat starts, and with what', () => {
     },
   );
 
+  describe.each(['a chat', 'a team'])('while %s is being created', (kind) => {
+    const SENT = 'run the smoke checks';
+    const start = (): typeof api.createChat =>
+      kind === 'a team' ? teamApi.startTeamRun : api.createChat;
+
+    /** Send `SENT`, whose chat is made, or refused, only when the test says. */
+    async function sendAndHold(): Promise<{
+      container: HTMLElement;
+      opened: (string | null)[];
+      show: (active: boolean) => Promise<void>;
+      answer: () => Promise<void>;
+      refuse: () => Promise<void>;
+    }> {
+      if (kind === 'a team') {
+        teamApi.listTeams.mockResolvedValue([
+          { slug: 'dev', name: 'Dev team', members: [] },
+        ]);
+        stored.lastChatTarget = 'team:dev';
+      }
+      api.listChats.mockResolvedValue([
+        { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+      ]);
+      let answer: (run: ChatRun) => void = () => undefined;
+      let refuse: (err: Error) => void = () => undefined;
+      start().mockReturnValueOnce(
+        new Promise<ChatRun>((resolve, reject) => {
+          answer = resolve;
+          refuse = reject;
+        }),
+      );
+      const opened: (string | null)[] = [];
+      const client = aClient();
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      roots.push(root);
+      const show = async (active: boolean): Promise<void> => {
+        await act(async () => {
+          root.render(
+            <Chats
+              client={client}
+              handle={handle}
+              active={active}
+              onActiveRunChange={(id) => {
+                opened.push(id);
+              }}
+            />,
+          );
+        });
+        await settle();
+      };
+      await show(true);
+      await typeTask(container, SENT);
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(1);
+      return {
+        container,
+        opened,
+        show,
+        answer: async () => {
+          answer({
+            ...run1,
+            id: 'r-new',
+            title: 'Fresh',
+            teamId: kind === 'a team' ? 'dev' : null,
+          });
+          await settle();
+          await settle();
+        },
+        refuse: async () => {
+          refuse(new Error('no room for it'));
+          await settle();
+          await settle();
+        },
+      };
+    }
+    const pressNewChat = async (container: HTMLElement): Promise<void> => {
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await settle();
+    };
+
+    it.each([`${SENT} only in Billing`, SENT])(
+      'leaves the next draft whole when it reads "%s"',
+      async (draft) => {
+        const { container, opened, answer } = await sendAndHold();
+        await pressNewChat(container);
+        await typeTask(container, draft);
+
+        await answer();
+
+        expect(boxText(container)).toBe(draft);
+        expect(opened).not.toContain('r-new');
+        expect(container.querySelector('aside')?.textContent).toContain(
+          'Fresh',
+        );
+        if (kind === 'a chat') {
+          expect(
+            api.sendChatMessage.mock.calls.map(([call]) => [
+              call.runId,
+              call.sendMessageDto.text,
+            ]),
+          ).toEqual([['r-new', SENT]]);
+        }
+      },
+    );
+
+    it('stays on the new chat the user came back to from another section', async () => {
+      const { container, opened, show, answer } = await sendAndHold();
+      await show(false);
+      await show(true);
+
+      await answer();
+
+      expect(opened).not.toContain('r-new');
+      expect(boxText(container)).toBe('');
+      expect(container.querySelector('aside')?.textContent).toContain('Fresh');
+    });
+
+    it('puts a message whose chat was refused back into the empty box', async () => {
+      const { container, refuse } = await sendAndHold();
+      await pressNewChat(container);
+
+      await refuse();
+
+      expect(boxText(container)).toBe(SENT);
+      expect(noticeText(container)).toContain('no room for it');
+      expect(noticeText(container)).toContain('Retry');
+    });
+
+    it('keeps a refused message for the next empty new chat, never over a draft', async () => {
+      const { container, refuse } = await sendAndHold();
+      await pressNewChat(container);
+      await typeTask(container, 'for Billing');
+
+      await refuse();
+      expect(boxText(container)).toBe('for Billing');
+      expect(noticeText(container)).toContain('no room for it');
+
+      start().mockResolvedValueOnce({ ...run1, id: 'r-billing' });
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(2);
+      await pressNewChat(container);
+      expect(boxText(container)).toBe(SENT);
+    });
+  });
+
   it('empties the new-chat box of the message once its chat was made elsewhere', async () => {
     api.listChats.mockResolvedValue([
       { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },

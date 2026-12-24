@@ -34,6 +34,8 @@ export interface SendAttempts {
   failed(box: string, refused: boolean): void;
   /** The box's send was answered: what is written there next is a new one. */
   settle(box: string): void;
+  /** The box's send moved to another box, with its id and its earlier presses. */
+  handOver(from: string, to: string): void;
 }
 
 export function createSendAttempts(): SendAttempts {
@@ -80,6 +82,13 @@ export function createSendAttempts(): SendAttempts {
     settle(box) {
       held.delete(box);
     },
+    handOver(from, to) {
+      const attempt = held.get(from);
+      if (attempt !== undefined) {
+        held.delete(from);
+        held.set(to, attempt);
+      }
+    },
   };
 }
 
@@ -89,21 +98,22 @@ const NOTHING_TYPED: SentDraft = { typed: '', text: '', sentKeys: [] };
  * Start the chat a new-chat box sends into. The start carries no message, so
  * its id holds while only the message changes between presses. A repeat can
  * answer with a chat the user has since written in or filed away: that one is
- * left as it is, and another is started.
+ * left as it is, and another is started. The send may move to another box
+ * while the start is out, so `at` is read again after it.
  */
 export async function startChatFrom(
   attempts: SendAttempts,
-  box: string,
+  at: { readonly box: string },
   terms: unknown,
   start: (runId: string) => Promise<ChatRun>,
 ): Promise<ChatRun> {
-  const heldId = attempts.of(box)?.id;
-  const { id } = attempts.next(box, NOTHING_TYPED, terms);
+  const heldId = attempts.of(at.box)?.id;
+  const { id } = attempts.next(at.box, NOTHING_TYPED, terms);
   const run = await start(id);
-  attempts.settle(box);
+  attempts.settle(at.box);
   const taken = run.status !== 'pending' || run.archivedAt !== null;
   return id === heldId && taken
-    ? startChatFrom(attempts, box, terms, start)
+    ? startChatFrom(attempts, at, terms, start)
     : run;
 }
 

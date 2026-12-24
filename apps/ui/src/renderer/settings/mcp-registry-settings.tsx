@@ -343,8 +343,9 @@ function GlobalServers({
             <EmptyState
               icon={<Plug className="size-[18px]" />}
               heading="No servers yet">
-              Add one, or move one your CLIs already run, and every agent can
-              use it, whatever its CLI.
+              {remote
+                ? 'Add or move servers in Geniro on your Mac, and every agent can use them, whatever its CLI.'
+                : 'Add one, or move one your CLIs already run, and every agent can use it, whatever its CLI.'}
             </EmptyState>
           ) : ready.length === 0 ? null : (
             <SettingsList aria-label="Ready servers">

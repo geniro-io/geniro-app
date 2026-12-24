@@ -173,7 +173,11 @@ import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
-import { UserQuestionBroker } from '../../agents/services/user-question.broker';
+import {
+  ASKED_AFTER_STOP,
+  type HostQuestionAsker,
+  UserQuestionBroker,
+} from '../../agents/services/user-question.broker';
 import { WallWorkService } from '../../agents/services/wall-work.service';
 import { WriteFailureNotices } from '../../agents/services/write-failure.notices';
 import { SPAN_ROW_KINDS } from '../../agents/utils/active-spans';
@@ -2880,7 +2884,7 @@ export class TeamExecutorService
     if (driving !== undefined) {
       driving.stopped = true;
     }
-    this.userQuestions?.forgetAnswers(runId);
+    this.userQuestions?.stopAsking(runId);
     // Before the cancel, which can end a process at once: that ending says it
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
@@ -4998,23 +5002,27 @@ export class TeamExecutorService
     ) {
       return;
     }
+    const asker: HostQuestionAsker = async (
+      questions,
+      title,
+      _signal,
+      artifacts = [],
+      origin,
+    ) =>
+      this.sessions.peek(nodeSessionKey(runId, memberId)) === null
+        ? { status: 'unavailable', reason: 'this run was stopped' }
+        : this.askMemberDeferred(
+            runId,
+            memberId,
+            questions,
+            title,
+            artifacts,
+            origin,
+            () => this.userQuestions?.stopped(asker) === true,
+          );
     this.keptAskers.set(
       nodeSessionKey(runId, memberId),
-      this.userQuestions.register(
-        runId,
-        memberId,
-        async (questions, title, _signal, artifacts = [], origin) =>
-          this.sessions.peek(nodeSessionKey(runId, memberId)) === null
-            ? { status: 'unavailable', reason: 'this run was stopped' }
-            : this.askMemberDeferred(
-                runId,
-                memberId,
-                questions,
-                title,
-                artifacts,
-                origin,
-              ),
-      ),
+      this.userQuestions.register(runId, memberId, asker),
     );
   }
 
@@ -5026,6 +5034,7 @@ export class TeamExecutorService
     title: string | null,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
+    stopped: () => boolean,
   ): Promise<HostQuestionOutcome> {
     return (
       this.memberQuestionCards?.ask(
@@ -5036,6 +5045,7 @@ export class TeamExecutorService
         undefined,
         artifacts,
         origin,
+        stopped,
       ) ??
       Promise.resolve({
         status: 'unavailable',
@@ -8446,6 +8456,40 @@ export class TeamExecutorService
           },
         );
       };
+      /** What the CLI's `ask_user_question` reaches in this turn. */
+      const asker: HostQuestionAsker = (
+        questions,
+        title,
+        signal,
+        artifacts = [],
+        origin,
+      ) =>
+        callContext !== undefined
+          ? askCaller(callContext.callId, questions, title, signal, artifacts)
+          : deferQuestions
+            ? this.askMemberDeferred(
+                runId,
+                node.id,
+                questions,
+                title,
+                artifacts,
+                origin,
+                askingStopped,
+              )
+            : askUser(questions, title, signal, artifacts, origin);
+      const askingStopped = (): boolean =>
+        this.userQuestions?.stopped(asker) === true;
+      /** Turn off the buttons of a card that was drawn and will not be tracked. */
+      const closeUnraisedQuestion = async (
+        cardId: string,
+        toolName: string,
+      ): Promise<void> => {
+        await persistItem(node.id, 'unanswerable', null, {
+          id: cardId,
+          toolName,
+          nodeId: node.id,
+        });
+      };
       /**
        * A member's own question, on a CLI that holds the call open: one card in
        * its flow, closed with the turn like every card this turn raises — unless
@@ -8467,19 +8511,28 @@ export class TeamExecutorService
           async () => {
             const cardId = this.approvals.mintCardId(randomUUID(), sessionKey);
             try {
+              const attached = await this.questionAttachments?.cardFields(
+                runId,
+                hostCardQuestions(questions),
+                artifacts,
+              );
+              if (askingStopped()) {
+                return ASKED_AFTER_STOP;
+              }
               await persistItem(node.id, 'approval_request', null, {
                 id: cardId,
                 toolName: HOST_QUESTION_TOOL,
                 input,
                 questions: hostCardQuestions(questions),
-                ...(await this.questionAttachments?.cardFields(
-                  runId,
-                  hostCardQuestions(questions),
-                  artifacts,
-                )),
+                ...attached,
                 nodeId: node.id,
                 ...originFields(origin),
               });
+              // The turn's own sweep may already be over.
+              if (askingStopped()) {
+                await closeUnraisedQuestion(cardId, HOST_QUESTION_TOOL);
+                return ASKED_AFTER_STOP;
+              }
             } catch (err) {
               return {
                 status: 'unavailable',
@@ -9467,6 +9520,10 @@ export class TeamExecutorService
               );
               return;
             }
+            if (isQuestion && askingStopped()) {
+              handle.respondApproval(event.id, false);
+              return;
+            }
             if (callContext && isQuestion && !asksForSecret(event.questions)) {
               // A call-initiated callee's question goes to its CALLER (the
               // M4 Q&A bridge) — never to a renderer card. The broker parks
@@ -9664,6 +9721,11 @@ export class TeamExecutorService
             }
           }
           if (event.type === 'approval_request' && cardId !== null) {
+            if (isQuestion && askingStopped()) {
+              handle.respondApproval(event.id, false);
+              await closeUnraisedQuestion(cardId, event.toolName);
+              return;
+            }
             // A CALLEE parked on a card is waiting on a person, not wedged —
             // stand its silence window down until the verdict lands, the same
             // carve-out `spawn-cli.ts` makes for its own deadline. A CALLER
@@ -10185,40 +10247,17 @@ export class TeamExecutorService
       this.partials.startTurn(runId, ownerKey);
       const disposeQuestions =
         input.mcpEndpoint !== null && this.userQuestions !== undefined
-          ? this.userQuestions.register(
-              runId,
-              caller,
-              (questions, title, signal, artifacts = [], origin) =>
-                callContext !== undefined
-                  ? askCaller(
-                      callContext.callId,
-                      questions,
-                      title,
-                      signal,
-                      artifacts,
-                    )
-                  : deferQuestions
-                    ? this.askMemberDeferred(
-                        runId,
-                        node.id,
-                        questions,
-                        title,
-                        artifacts,
-                        origin,
-                      )
-                    : askUser(questions, title, signal, artifacts, origin),
-              {
-                answersAtOnce: deferQuestions,
-                noteRepeat: (questions, origin) =>
-                  persistItem(node.id, 'system', null, {
-                    ...repeatedQuestionRow(questions, origin),
-                    nodeId: node.id,
-                    ...(callContext === undefined
-                      ? {}
-                      : { callId: callContext.callId }),
-                  }),
-              },
-            )
+          ? this.userQuestions.register(runId, caller, asker, {
+              answersAtOnce: deferQuestions,
+              noteRepeat: (questions, origin) =>
+                persistItem(node.id, 'system', null, {
+                  ...repeatedQuestionRow(questions, origin),
+                  nodeId: node.id,
+                  ...(callContext === undefined
+                    ? {}
+                    : { callId: callContext.callId }),
+                }),
+            })
           : null;
       this.turnFolders?.oweMoveNote(runId, sessionKey);
       if (sameServers !== null) {
@@ -10268,7 +10307,12 @@ export class TeamExecutorService
       const handOverQuestion = (): void => {
         const cards = this.memberQuestionCards;
         const newest = standingQuestions.newestUnanswered();
-        if (cards === null || outcome !== 'completed' || newest === null) {
+        if (
+          cards === null ||
+          outcome !== 'completed' ||
+          newest === null ||
+          askingStopped()
+        ) {
           return;
         }
         const asked = askedCards.get(newest.requestId);

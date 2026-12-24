@@ -29447,6 +29447,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const raising = { card: false };
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
+    const deferredStops: ((() => boolean) | undefined)[] = [];
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -29456,9 +29457,11 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         onScreen,
         artifacts = [],
         origin,
+        stopped,
       ) => {
         deferredArtifacts.push([...artifacts]);
         deferredOrigins.push(origin);
+        deferredStops.push(stopped);
         deferred.push({
           memberId,
           title,
@@ -29479,6 +29482,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       raising,
       deferredArtifacts,
       deferredOrigins,
+      deferredStops,
     };
   }
 
@@ -30428,9 +30432,236 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
   });
 
-  it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
+  it('raises no card for any member once Stop was pressed, and keeps none standing', async () => {
+    const { service, claude, userQuestions, deferred, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const held = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    await service.cancel(run.id);
+    await drain();
+
+    const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Another');
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    expect((await late).status).toBe('unavailable');
+    expect((await held).status).toBe('unavailable');
+    expect(deferred).toEqual([]);
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(1);
+  });
+
+  it('raises no card when Stop lands while a member’s question pages are read', async () => {
     const { service, claude, userQuestions, approvals, itemDao } =
       questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(
+      QuestionAttachmentsService.prototype,
+      'cardFields',
+    ).mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return {};
+    });
+
+    const asked = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await entered.promise;
+    await service.cancel(run.id);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    release.resolve();
+    await drain();
+
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(0);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect((await asked).status).toBe('unavailable');
+  });
+
+  it('closes a member’s card at once when Stop lands while it is being written', async () => {
+    const { service, claude, userQuestions, approvals, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.answersCancelLater = true;
+    const create = itemDao.create.bind(itemDao);
+    vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+      await service.cancel(run.id);
+      completeTurn(claude.starts[0]!, 'done');
+      return create(...args);
+    });
+
+    const asked = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
+    await drain();
+
+    expect((await asked).status).toBe('unavailable');
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    const idsOf = (kind: string) =>
+      itemDao.items
+        .filter((i) => i.kind === kind)
+        .map((i) => (JSON.parse(i.payload) as { id: string }).id);
+    expect(idsOf('unanswerable')).toEqual(idsOf('approval_request'));
+    expect(idsOf('unanswerable')).toHaveLength(1);
+  });
+
+  const LATE_QUESTION = {
+    type: 'approval_request' as const,
+    id: 'q-late',
+    toolName: 'AskUserQuestion',
+    input: {
+      questions: [
+        {
+          question: 'Which color?',
+          options: [{ label: 'Red' }, { label: 'Blue' }],
+        },
+      ],
+    },
+    requiresUserInteraction: true,
+  };
+
+  it('refuses a member’s own CLI question once Stop was pressed, without a card', async () => {
+    const { service, claude, approvals, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = claude.starts[0]!;
+    turn.answersCancelLater = true;
+    await service.cancel(run.id);
+
+    turn.emit(LATE_QUESTION);
+    await drain();
+
+    expect(turn.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+      false,
+    );
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
+  it('closes a member’s own CLI question at once when Stop lands while its card is being written', async () => {
+    const { service, claude, approvals, itemDao } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = claude.starts[0]!;
+    turn.answersCancelLater = true;
+    const create = itemDao.create.bind(itemDao);
+    vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+      await service.cancel(run.id);
+      return create(...args);
+    });
+
+    turn.emit(LATE_QUESTION);
+    await drain();
+
+    expect(turn.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(approvals.listByRun(run.id)).toHaveLength(0);
+    expect(itemDao.items.filter((i) => i.kind === 'unanswerable')).toHaveLength(
+      1,
+    );
+    completeTurn(turn, 'done');
+    await drain();
+  });
+
+  it('passes no question of a stopped call to its caller, whichever tool asks, and lets the caller ask', async () => {
+    const { service, claude, userQuestions, callBroker, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    callee.answersCancelLater = true;
+    callBroker.cancelAgent(run.id, 'a', { call_id: 'call-1', reason: 'done' });
+
+    const late = userQuestions.ask(
+      run.id,
+      callerKey('callee', 'call-1'),
+      QUESTIONS,
+      null,
+    );
+    callee.emit(LATE_QUESTION);
+    await drain();
+
+    expect((await late).status).toBe('unavailable');
+    expect(callee.respondApproval).toHaveBeenCalledWith('q-late', false);
+    expect(itemDao.items.some((i) => i.kind === 'call_question')).toBe(false);
+
+    void userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+    expect(
+      itemDao.items.filter((i) => i.kind === 'approval_request'),
+    ).toHaveLength(1);
+    completeTurn(callee, 'done');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('tells a standing member card whether Stop reached the turn that asked', async () => {
+    const { service, userQuestions, deferredStops } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([false]);
+
+    await service.cancel(run.id);
+    await drain();
+
+    expect(deferredStops.map((stopped) => stopped?.())).toEqual([true]);
+  });
+
+  it('quotes no old answer after Stop, while the member’s turn is still ending', async () => {
+    const { service, claude, userQuestions, approvals } = questionSetup();
     const run = await service.startRun({
       slug: 'q',
       team: teamOf([member('a')], { name: 'q' }),
@@ -30454,9 +30685,6 @@ describe("TeamExecutorService — geniro's own question tool", () => {
 
     const late = userQuestions.ask(run.id, 'a', QUESTIONS, 'Storage');
     await drain();
-    expect(
-      itemDao.items.filter((i) => i.kind === 'approval_request'),
-    ).toHaveLength(2);
     claude.starts[0]!.finish();
     await drain();
 

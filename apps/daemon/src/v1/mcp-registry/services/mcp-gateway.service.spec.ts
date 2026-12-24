@@ -1406,13 +1406,28 @@ describe('McpGatewayService.tools', () => {
         )
       )?.value.map((tool) => tool.name);
     expect(await names()).toEqual(['echo', 'add']);
+    const launch = await h.runtime.launch(null, 'linear', turnOf().cwd);
+    const saved = () =>
+      (h.runtime.knownList(launch, 'tools') as { name: string }[]).map(
+        (tool) => tool.name,
+      );
 
-    offers.hold = NEVER;
+    let answerNow = (): void => {};
+    offers.hold = new Promise<void>((resolve) => {
+      answerNow = resolve;
+    });
+    offers.tools = ['echo', 'add', 'sum'];
+    const taken = live.toolLists();
     const clock = frozenClock([1_234]);
     expect(await releasedBy(clock, names(1_234), 1, 1_234)).toEqual([
       'echo',
       'add',
     ]);
+
+    await vi.waitFor(() => expect(live.toolLists()).toBe(taken + 1));
+    expect(saved()).toEqual(['echo', 'add']);
+    answerNow();
+    await vi.waitFor(() => expect(saved()).toEqual(['echo', 'add', 'sum']));
   });
 
   it('answers a hidden list at once, without waiting on a server that never answers, and still tries to reach it', async () => {

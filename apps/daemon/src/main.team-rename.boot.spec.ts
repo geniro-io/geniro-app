@@ -11,11 +11,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Kysely } from 'kysely';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
-  NO_CLOCK_LIMIT,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import {
@@ -92,17 +93,17 @@ async function makePreRenameProfile(): Promise<void> {
   );
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   userData = mkdtempSync(join(tmpdir(), 'geniro-team-rename-boot-'));
   await makePreRenameProfile();
   syncAfterRenameAlone = await syncSqlAfter(userData, [workflowToTeamNames]);
   ({ child, info, output } = await bootDaemon(userData));
-}, NO_CLOCK_LIMIT);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   await stopDaemon(child);
   rmSync(userData, { recursive: true, force: true });
-}, NO_CLOCK_LIMIT);
+});
 
 describe('a profile from before the Workflow → Team rename', () => {
   it('renames the database, then moves the library, as one launch', () => {

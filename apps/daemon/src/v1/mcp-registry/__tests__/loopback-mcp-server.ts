@@ -69,6 +69,8 @@ export interface LoopbackMcpServer {
   connects(): number;
   /** The `server/discover` requests answered so far. */
   discovers(): number;
+  /** The `tools/list` requests taken so far, counted as each arrives. */
+  toolLists(): number;
   /** Every `tasks/get` and `tasks/cancel`, in order, as `<method> <taskId>`. */
   taskRequests(): string[];
   /** The `Mcp-Param-Project` header of every `tools/call`, in order; null where none came. */
@@ -86,6 +88,7 @@ export async function startLoopbackMcpServer(
 ): Promise<LoopbackMcpServer> {
   let connects = 0;
   let discovers = 0;
+  let toolLists = 0;
   let unavailable = offers.unavailable ?? 0;
   const projectHeaders: (string | null)[] = [];
   const tasks = new LoopbackTasks(offers.tasks);
@@ -115,6 +118,9 @@ export async function startLoopbackMcpServer(
       .then((body) => {
         if (methodOf(body) === 'server/discover') {
           discovers += 1;
+        }
+        if (methodOf(body) === 'tools/list') {
+          toolLists += 1;
         }
         if (methodOf(body) === 'tools/call') {
           const header = request.headers['mcp-param-project'];
@@ -175,6 +181,7 @@ export async function startLoopbackMcpServer(
     url: `http://127.0.0.1:${port}/mcp`,
     connects: () => connects,
     discovers: () => discovers,
+    toolLists: () => toolLists,
     taskRequests: () => tasks.requests(),
     projectHeaders: () => [...projectHeaders],
     close: () =>
@@ -228,6 +235,7 @@ export async function startLoopbackSseMcpServer(
     url: `http://127.0.0.1:${port}/sse`,
     connects: () => opened,
     discovers: () => 0,
+    toolLists: () => 0,
     taskRequests: () => [],
     projectHeaders: () => [],
     close: () =>

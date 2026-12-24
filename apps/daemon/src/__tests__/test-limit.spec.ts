@@ -6,6 +6,7 @@ import {
   withHeartbeatLimit,
   withinHeartbeats,
 } from '../../../../vitest.test-limit';
+import { frozenClock } from './frozen-clock';
 
 const LIMIT_MS = 200;
 const HEARTBEAT_MS = 10;
@@ -55,6 +56,29 @@ describe('the time limit of a test', () => {
       withHeartbeatLimit(LIMIT_MS, () => new Promise<void>(() => {}))(),
     ).rejects.toThrow('Test timed out');
   });
+
+  it.each([
+    ['faked timers', () => void vi.useFakeTimers()],
+    ['a frozen clock', () => void frozenClock([])],
+  ])(
+    'puts the real clock back under a body it gives up on with %s',
+    async (_kind, fake) => {
+      const real = [globalThis.setTimeout, globalThis.clearTimeout, Date.now];
+
+      await expect(
+        withHeartbeatLimit(LIMIT_MS, () => {
+          fake();
+          return new Promise<void>(() => {});
+        })(),
+      ).rejects.toThrow('Test timed out');
+
+      expect([
+        globalThis.setTimeout,
+        globalThis.clearTimeout,
+        Date.now,
+      ]).toEqual(real);
+    },
+  );
 
   it('hands on what the test itself failed with', async () => {
     await expect(

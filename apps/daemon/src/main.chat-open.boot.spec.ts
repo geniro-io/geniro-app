@@ -10,11 +10,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
-  NO_CLOCK_LIMIT,
   seedProfile,
   stopDaemon,
 } from './__tests__/boot-daemon';
@@ -102,7 +103,7 @@ async function checkWorktrees(): Promise<unknown> {
   ).body;
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   userData = realpathSync(
     mkdtempSync(join(tmpdir(), 'geniro-chat-open-spec-')),
   );
@@ -114,14 +115,14 @@ beforeAll(async () => {
   stopNoteLeftBySeed = existsSync(stopNote);
   rmSync(stopNote, { force: true });
   ({ child, info } = await bootDaemon(userData));
-}, NO_CLOCK_LIMIT);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }
   rmSync(userData, { recursive: true, force: true });
-}, NO_CLOCK_LIMIT);
+});
 
 describe('seeding a profile a planned restart stopped', () => {
   it('drops the stop note, so the boot cannot continue the running fixture chat', () => {

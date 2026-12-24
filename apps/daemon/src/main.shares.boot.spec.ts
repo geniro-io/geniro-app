@@ -3,11 +3,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
-  NO_CLOCK_LIMIT,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import type { DaemonInfo } from './utils/handshake';
@@ -123,19 +124,19 @@ const codeOf = (reply: Reply): unknown =>
 
 const nameOf = (route: Route): string => `${route.method} ${route.path}`;
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-shares-spec-')));
   const userData = join(root, 'user-data');
   mkdirSync(userData);
   ({ child, info } = await bootDaemon(userData));
-}, NO_CLOCK_LIMIT);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }
   rmSync(root, { recursive: true, force: true });
-}, NO_CLOCK_LIMIT);
+});
 
 describe('share links from a paired device', () => {
   it('lets a paired device list, share, read a link and revoke, each reaching the service', async () => {

@@ -13,12 +13,11 @@ import { join } from 'node:path';
 
 import { defineConfig, MikroORM } from '@mikro-orm/sqlite';
 import type { Kysely } from 'kysely';
-import { afterEach } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../db/sqlite.driver';
 import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from '../utils/handshake';
 import { restartContinuationColumn } from '../v1/agents/utils/run-restart-continuation';
-import { NO_CLOCK_LIMIT, seedProfile, stopDaemons } from './boot-daemon';
+import { afterEachDaemon, seedProfile, stopDaemons } from './boot-daemon';
 
 /** The default fixtures' running chat: this profile's own. */
 export const OWN_CHAT = 'seed-fixture-shelf-fan-out';
@@ -262,10 +261,10 @@ export const continuedRows = async (userData: string) =>
 export const dirs: string[] = [];
 
 export function cleanUpAfterEach(): void {
-  afterEach(async () => {
+  afterEachDaemon(async () => {
     await stopDaemons();
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, NO_CLOCK_LIMIT);
+  });
 }

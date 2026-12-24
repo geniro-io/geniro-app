@@ -9,11 +9,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
-  NO_CLOCK_LIMIT,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import type { DaemonInfo } from './utils/handshake';
@@ -208,7 +209,7 @@ function initProjectRepository(path: string): void {
   );
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-schedules-spec-')));
   const userData = join(root, 'user-data');
   mkdirSync(userData);
@@ -221,14 +222,14 @@ beforeAll(async () => {
   });
   expect(created.status).toBe(201);
   projectId = (created.body as { id: string }).id;
-}, NO_CLOCK_LIMIT);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }
   rmSync(root, { recursive: true, force: true });
-}, NO_CLOCK_LIMIT);
+});
 
 describe('scheduled tasks over HTTP', () => {
   it('creates an enabled daily schedule that approves in auto, then pauses, renames and deletes it', async () => {

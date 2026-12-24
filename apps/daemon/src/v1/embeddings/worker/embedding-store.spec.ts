@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cpuMs } from '../../../__tests__/cpu-time';
 import { tempDir } from '../../agents/__tests__/temp-dir';
@@ -13,7 +13,7 @@ const MODEL = 'model-a@rev-1';
 const OTHER = 'model-b@rev-2';
 const CORPUS_RUNS = 40;
 const CORPUS_ITEMS_PER_RUN = 50;
-const LATENCY_BOUND_MS = 500;
+const CPU_BUDGET_MS = 500;
 
 /** A deterministic unit vector: the same seed stores the same numbers on every run. */
 function unit(seed: number): Float32Array {
@@ -653,7 +653,7 @@ describe('EmbeddingStore', () => {
   });
 
   describe('a corpus of 2 000 chat chunks', () => {
-    it('answers a global and a scoped search within the latency bound', async () => {
+    it('answers a global and a scoped search within the CPU budget, waiting on no timer', async () => {
       await storeCorpus(store);
       expect(await store.counts(MODEL)).toEqual({
         memory: 0,
@@ -661,6 +661,7 @@ describe('EmbeddingStore', () => {
         chats: CORPUS_RUNS * CORPUS_ITEMS_PER_RUN,
       });
 
+      const timers = vi.spyOn(globalThis, 'setTimeout');
       let global: Awaited<ReturnType<EmbeddingStore['searchChats']>> = [];
       const globalMs = await cpuMs(async () => {
         global = await store.searchChats(MODEL, unit(1000 + 777), 20, null);
@@ -680,10 +681,13 @@ describe('EmbeddingStore', () => {
         `KNN over 2000 chunks: global ${globalMs.toFixed(1)} CPU ms, scoped ${scopedMs.toFixed(1)} CPU ms\n`,
       );
       expect(global[0]?.itemId).toBe('item-777');
-      expect(globalMs).toBeLessThan(LATENCY_BOUND_MS);
+      expect(globalMs).toBeLessThan(CPU_BUDGET_MS);
       expect(scoped[0]?.itemId).toBe(`item-${7 * CORPUS_ITEMS_PER_RUN + 3}`);
       expect(scoped.every((hit) => hit.runId === runName(7))).toBe(true);
-      expect(scopedMs).toBeLessThan(LATENCY_BOUND_MS);
+      expect(scopedMs).toBeLessThan(CPU_BUDGET_MS);
+      // CPU time does not see a wait, so a search may arm no timer either.
+      expect(timers).not.toHaveBeenCalled();
+      timers.mockRestore();
     }, 60_000);
 
     it('vacuums once deletions pass 10% of the chunks, and the file does not grow', async () => {

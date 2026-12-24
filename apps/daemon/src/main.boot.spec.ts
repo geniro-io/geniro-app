@@ -12,12 +12,18 @@ import { join } from 'node:path';
 
 import { defineConfig, MikroORM } from '@mikro-orm/sqlite';
 import { io, type Socket } from 'socket.io-client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { HEARTBEAT_MS, withinHeartbeats } from '../../../vitest.test-limit';
 import {
+  HEARTBEAT_MS,
+  withHeartbeatLimit,
+  withinHeartbeats,
+} from '../../../vitest.test-limit';
+import {
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
-  NO_CLOCK_LIMIT,
+  STOP_TIMEOUT_MS,
   stopDaemon,
   stopDaemons,
 } from './__tests__/boot-daemon';
@@ -76,17 +82,17 @@ async function within<T>(promise: Promise<T>, step: string): Promise<T> {
   return value as T;
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   userData = mkdtempSync(join(tmpdir(), 'geniro-boot-spec-'));
   // What the UI leaves before it stops a daemon; this boot must consume it.
   writeFileSync(join(userData, DAEMON_STOP_CAUSE_NAME), 'quit');
   ({ child, info, output } = await bootDaemon(userData, {}, { apiDocs: true }));
-}, NO_CLOCK_LIMIT);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   await stopDaemons();
   rmSync(userData, { recursive: true, force: true });
-}, NO_CLOCK_LIMIT);
+});
 
 describe('the daemon boots and serves', () => {
   it("consumes the UI's note of why the previous daemon stopped", () => {
@@ -245,10 +251,9 @@ describe('the daemon boots and serves', () => {
     expect(Object.keys(doc.paths ?? {}).length).toBeGreaterThan(50);
   });
 
-  // Every wait here is a `within`, so the test names no limit of its own.
   it(
     'runs a gateway message handler for an authenticated socket',
-    async () => {
+    withHeartbeatLimit(3 * SOCKET_TIMEOUT_MS, async () => {
       const socket: Socket = io(base(), {
         path: '/ws',
         auth: { token: info.token },
@@ -277,13 +282,13 @@ describe('the daemon boots and serves', () => {
       } finally {
         socket.close();
       }
-    },
+    }),
     Infinity,
   );
 
   it(
     'refuses a socket that presents the wrong token',
-    async () => {
+    withHeartbeatLimit(3 * SOCKET_TIMEOUT_MS, async () => {
       const socket: Socket = io(base(), {
         path: '/ws',
         auth: { token: 'wrong' },
@@ -301,13 +306,13 @@ describe('the daemon boots and serves', () => {
       } finally {
         socket.close();
       }
-    },
+    }),
     Infinity,
   );
 
   it(
     'shuts down on SIGTERM while a request is still open, and clears its pidfile and lock',
-    async () => {
+    withHeartbeatLimit(STOP_TIMEOUT_MS + 2 * SOCKET_TIMEOUT_MS, async () => {
       // A request the daemon is still serving, the way an agent's MCP call
       // waiting on a team callee or a parked card is: its headers are in, its
       // body never ends.
@@ -330,12 +335,16 @@ describe('the daemon boots and serves', () => {
           '{"held":',
         ].join('\r\n'),
       );
-      // A second connection's round trip, so the held request has arrived.
-      expect((await request(`${base()}/health/check`)).status).toBe(200);
-
-      // The held request never ends, so a daemon that waited on it would never
-      // exit, and the stop fails.
       try {
+        // A second connection's round trip, so the held request has arrived.
+        const probe = await within(
+          request(`${base()}/health/check`),
+          'health probe',
+        );
+        expect(probe.status).toBe(200);
+
+        // The held request never ends, so a daemon that waited on it would
+        // never exit, and the stop fails.
         await stopDaemon(child);
       } finally {
         open.destroy();
@@ -343,7 +352,7 @@ describe('the daemon boots and serves', () => {
       expect(child.signalCode).toBe('SIGTERM');
       expect(existsSync(join(userData, 'daemon.json'))).toBe(false);
       expect(existsSync(join(userData, 'daemon.lock'))).toBe(false);
-    },
+    }),
     Infinity,
   );
 });

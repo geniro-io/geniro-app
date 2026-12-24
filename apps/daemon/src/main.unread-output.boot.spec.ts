@@ -8,12 +8,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
   type BootedDaemon,
-  NO_CLOCK_LIMIT,
   stopDaemon,
   stopDaemons,
 } from './__tests__/boot-daemon';
@@ -33,15 +34,15 @@ function debugLogLines(): string[] {
   );
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   userData = mkdtempSync(join(tmpdir(), 'geniro-unread-output-'));
   daemon = await bootDaemon(userData, {}, { unreadOutput: true });
-}, NO_CLOCK_LIMIT);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   await stopDaemons();
   rmSync(userData, { recursive: true, force: true });
-}, NO_CLOCK_LIMIT);
+});
 
 describe('a daemon whose output nobody reads any more', () => {
   it('serves, and notes the lost stream once in its debug log', async () => {

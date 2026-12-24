@@ -2,9 +2,13 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { inject } from 'vitest';
+import { afterAll, afterEach, beforeAll, inject } from 'vitest';
 
-import { HEARTBEAT_MS, withinHeartbeats } from '../../../../vitest.test-limit';
+import {
+  HEARTBEAT_MS,
+  withHeartbeatLimit,
+  withinHeartbeats,
+} from '../../../../vitest.test-limit';
 import type { DaemonInfo } from '../utils/handshake';
 
 /** How long a boot may take, counted in this worker's heartbeats (`withinHeartbeats`). */
@@ -12,8 +16,25 @@ export const BOOT_TIMEOUT_MS = 90_000;
 const OUTPUT_TAIL = 3000;
 /** How long a daemon may take to leave on SIGTERM, counted the same way, before it is killed. */
 export const STOP_TIMEOUT_MS = 20_000;
-/** A hook that boots or stops a daemon: the helper's heartbeat limit ends it, not a clock. */
-export const NO_CLOCK_LIMIT = 0;
+/** How long a killed daemon may take to be gone, counted the same way. */
+const KILL_TIMEOUT_MS = 5_000;
+/** Longer than the waits a hook makes in turn, so each one's own failure is the one reported. */
+const HOOK_TIMEOUT_MS = 2 * (BOOT_TIMEOUT_MS + STOP_TIMEOUT_MS);
+
+type Hook = () => Promise<void>;
+
+/** A hook that boots or stops a daemon: its worker's heartbeats end it, not a clock. */
+const bounded = (hook: Hook): Hook => withHeartbeatLimit(HOOK_TIMEOUT_MS, hook);
+
+export const beforeAllDaemon = (hook: Hook): void => {
+  beforeAll(bounded(hook), 0);
+};
+export const afterAllDaemon = (hook: Hook): void => {
+  afterAll(bounded(hook), 0);
+};
+export const afterEachDaemon = (hook: Hook): void => {
+  afterEach(bounded(hook), 0);
+};
 
 /** Every daemon spawned and not yet gone, so a cleanup reaches one still booting. */
 const running = new Set<ChildProcess>();
@@ -194,7 +215,14 @@ export async function stopDaemon(child: ChildProcess): Promise<void> {
   } catch {
     child.kill('SIGKILL');
     // Gone before the caller removes the profile it runs on.
-    await exited;
+    await withinHeartbeats(
+      () => exited,
+      KILL_TIMEOUT_MS,
+      HEARTBEAT_MS,
+      (error) => {
+        error.message = `daemon ${child.pid} did not leave even on SIGKILL: ${error.message}`;
+      },
+    );
     throw new Error(
       `daemon ${child.pid} was still running ${STOP_TIMEOUT_MS} ms of heartbeats after SIGTERM, and was killed`,
     );

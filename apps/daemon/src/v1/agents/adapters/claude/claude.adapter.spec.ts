@@ -214,7 +214,7 @@ describe('ClaudeAdapter', () => {
 
     expect(events).toEqual([
       { type: 'session_assigned', sessionId: expect.any(String) },
-      { type: 'session', sessionId: 's1' },
+      expect.objectContaining({ type: 'session', sessionId: 's1' }),
       { type: 'text', text: 'hi' },
       {
         type: 'turn_complete',
@@ -256,6 +256,30 @@ describe('ClaudeAdapter', () => {
     expect(JSON.parse(child.stdin.written.trim())).toEqual({
       type: 'user',
       message: { role: 'user', content: [{ type: 'text', text: 'say hi' }] },
+    });
+  });
+
+  it('sends the text beside a slash command before it, so the command stays the last block', () => {
+    const { spawn, child } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: '/qa-cmd now', cwd: '/proj', promptAside: 'beside it' },
+      () => {},
+    );
+
+    expect(JSON.parse(child.stdin.written.trim())).toMatchObject({
+      message: {
+        content: [
+          {
+            type: 'document',
+            source: {
+              type: 'text',
+              media_type: 'text/plain',
+              data: 'beside it',
+            },
+          },
+          { type: 'text', text: '/qa-cmd now' },
+        ],
+      },
     });
   });
 
@@ -588,7 +612,10 @@ describe('ClaudeAdapter', () => {
     child.stdout.emitData(
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
-    expect(events.at(-1)).toEqual({ type: 'session', sessionId: assigned });
+    expect(events.at(-1)).toMatchObject({
+      type: 'session',
+      sessionId: assigned,
+    });
   });
 
   it('assigns no session id to a process that resumes one', () => {
@@ -615,7 +642,9 @@ describe('ClaudeAdapter', () => {
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
     await vi.waitFor(() =>
-      expect(events).toContainEqual({ type: 'session', sessionId: assigned }),
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'session', sessionId: assigned }),
+      ),
     );
 
     expect(events.filter((event) => event.type === 'session_assigned')).toEqual(

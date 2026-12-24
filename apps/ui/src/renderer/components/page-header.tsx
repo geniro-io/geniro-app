@@ -3,7 +3,10 @@ import * as React from 'react';
 
 import { Button } from './ui/button';
 import { TitleLine } from './ui/title-line';
-import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
+import {
+  PHONE_TOUCH_BAR_CLASS,
+  PHONE_TOUCH_SUBLINE_CLASS,
+} from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
@@ -171,7 +174,8 @@ export function PageHeader({
       </div>
       <span
         className={cn(
-          'row-start-2 -mt-px flex min-w-0 items-center gap-[4px] truncate text-[13px] leading-[19px] text-muted-foreground',
+          'row-start-2 -mt-px flex min-w-0 items-center gap-[4px] overflow-x-clip text-ellipsis whitespace-nowrap text-[13px] leading-[19px] text-muted-foreground',
+          PHONE_TOUCH_SUBLINE_CLASS,
           hasLead && 'col-start-2',
         )}>
         {phoneSub}

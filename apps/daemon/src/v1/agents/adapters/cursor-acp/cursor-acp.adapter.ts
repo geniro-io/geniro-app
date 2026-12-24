@@ -3789,6 +3789,10 @@ export class CursorAcpAdapter extends AgentAdapter {
       autoDecide: () => cursorAutoDecision(input.approvalMode),
       preferredModeId:
         input.approvalMode === 'plan' ? CURSOR_PLAN_MODE_ID : null,
+      // Advertises `embeddedContext: false` and still reads them as "Additional
+      // ACP context", apart from the text it looks for a command in (bundle of
+      // 2026.12.15).
+      readsPromptResources: true,
     };
   }
 

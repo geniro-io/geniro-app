@@ -42,6 +42,12 @@ import {
   TOOL_CALL_LOG_RETENTION_MAX_DAYS,
   UPDATE_CHANNELS,
 } from '../shared/contracts';
+import {
+  DICTATION_WORD_MAX_CHARS,
+  DICTATION_WORDS_MAX,
+  VOICE_INPUT_LANGUAGES,
+  VOICE_INPUT_MODES,
+} from '../shared/dictation';
 import { parsePullRequestUrl } from '../shared/pull-request-ref';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
 import { THEME_PREFERENCES } from '../shared/themes';
@@ -396,6 +402,19 @@ export const semanticSearchSchema = z.strictObject({
     .nullable(),
 });
 
+export const voiceInputSchema = z.strictObject({
+  mode: z.enum(VOICE_INPUT_MODES),
+  language: z.enum(VOICE_INPUT_LANGUAGES),
+  microphoneId: z.string().min(1).max(500).nullable(),
+  microphoneName: z.string().max(500).nullable(),
+  words: z
+    .array(z.string().trim().min(1).max(DICTATION_WORD_MAX_CHARS))
+    .max(DICTATION_WORDS_MAX),
+});
+
+/** The one boolean `setVoiceInputEnabled` takes. */
+export const voiceInputEnabledSchema = z.boolean();
+
 /** The one boolean `setSearchByMeaning` takes. */
 export const searchByMeaningSchema = z.boolean();
 
@@ -612,6 +631,7 @@ export const settingsPatchSchema = z.strictObject({
   lessons: lessonsSchema.optional(),
   knowledge: knowledgeSchema.optional(),
   semanticSearch: semanticSearchSchema.optional(),
+  voiceInput: voiceInputSchema.optional(),
   resourceAlerts: resourceAlertsSchema.optional(),
   // The retention window, or null for "keep the archive". Bounded to exactly
   // what the daemon's own schema accepts, so a value this side lets through can

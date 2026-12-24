@@ -49,6 +49,10 @@ interface CardOptions {
   onRespond?: React.ComponentProps<
     typeof ApprovalCardModule.ApprovalCard
   >['onRespond'];
+  onSendAsMessage?: React.ComponentProps<
+    typeof ApprovalCardModule.ApprovalCard
+  >['onSendAsMessage'];
+  asker?: string;
   relayedAs?: string;
 }
 
@@ -123,6 +127,8 @@ async function startApp(): Promise<AppSession> {
                 verdict: card.verdict ?? null,
                 expired: card.expired ?? false,
                 onRespond: card.onRespond ?? vi.fn(),
+                onSendAsMessage: card.onSendAsMessage,
+                asker: card.asker,
               }),
         );
       });
@@ -399,5 +405,173 @@ describe('an unsent answer on a question card', () => {
       'only in the manual form',
     );
     expect(answeredTabs(app.show({}))).toEqual(['false', 'false', 'false']);
+  });
+});
+
+describe('the answer a closed question card still holds', () => {
+  const COLOUR = [
+    {
+      question: 'Which colour?\n\nIt goes on **every** button.',
+      options: [{ label: 'Blue' }, { label: 'Red' }],
+    },
+  ];
+  const sendButton = (el: HTMLElement): HTMLElement | undefined =>
+    controlOf(el, 'Send as a message');
+
+  it('goes out once as a message that quotes its question, picture included', async () => {
+    const app = await startApp();
+    const el = app.show({ questions: COLOUR });
+    await type(app, el, 'the lighter blue');
+    await pastePicture(app, el, 3);
+    const send = vi.fn();
+
+    app.show({ questions: COLOUR, expired: true, onSendAsMessage: send });
+    expect(el.textContent).toContain('the lighter blue');
+    expect(el.querySelectorAll('img')).toHaveLength(1);
+    const button = sendButton(el)!;
+    await app.act(() => {
+      button.click();
+      button.click();
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({
+      text: [
+        'My answer to a question that is no longer open:',
+        '> Which colour?\n>\n> It goes on **every** button.',
+        'the lighter blue\n(1 image attached)',
+      ].join('\n\n'),
+      images: [{ mediaType: 'image/png', data: 'AAAA' }],
+      clientMessageId: expect.any(String),
+    });
+    expect(sendButton(el)).toBeUndefined();
+    const again = await restartApp();
+    expect(
+      sendButton(
+        again.show({
+          questions: COLOUR,
+          expired: true,
+          onSendAsMessage: send,
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('carries each answered question of a card with several, and who asked', async () => {
+    const app = await startApp();
+    await answerTwo(app, app.show({}));
+    const send = vi.fn();
+
+    const el = app.show({
+      expired: true,
+      onSendAsMessage: send,
+      asker: 'Reviewer',
+    });
+    await press(app, sendButton(el)!);
+
+    expect(send.mock.calls[0]![0]).toMatchObject({
+      text: [
+        'My answers to questions from Reviewer that are no longer open:',
+        '> Keep the letter rule?',
+        'Keep it',
+        '> Is the answer date required?',
+        'only in the manual form',
+      ].join('\n\n'),
+      images: [],
+    });
+  });
+
+  it('is the option clicked when that click was the whole answer and came too late', async () => {
+    const app = await startApp();
+    const el = app.show({ questions: COLOUR });
+    await press(app, controlOf(el, 'Red'));
+    const send = vi.fn();
+
+    app.show({ questions: COLOUR, expired: true, onSendAsMessage: send });
+    await press(app, sendButton(el)!);
+
+    expect(send.mock.calls[0]![0].text).toMatch(/\n\nRed$/);
+  });
+
+  it('stays with the reason when it could not be sent, and goes again as the same message', async () => {
+    const app = await startApp();
+    const el = app.show({ questions: COLOUR });
+    await type(app, el, 'blue');
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('the thread is archived'))
+      .mockResolvedValueOnce(undefined);
+    app.show({ questions: COLOUR, expired: true, onSendAsMessage: send });
+
+    await press(app, sendButton(el)!);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'the thread is archived',
+    );
+    await press(app, sendButton(el)!);
+
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+    expect(sendButton(el)).toBeUndefined();
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('Sent');
+  });
+
+  it('is offered on the manager chat card relayed from the thread', async () => {
+    const app = await startApp();
+    await type(app, app.show({ questions: COLOUR }), 'blue');
+    const send = vi.fn();
+
+    const el = app.show({
+      questions: COLOUR,
+      relayedAs: 'manager-request',
+      expired: true,
+      onSendAsMessage: send,
+    });
+    await press(app, sendButton(el)!);
+
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('is never offered twice: not once the same questions are asked again, nor after another window answered', async () => {
+    const app = await startApp();
+    await type(app, app.show({ questions: COLOUR }), 'blue');
+    app.show({ questions: COLOUR, requestId: 'req-2' });
+    const closed = {
+      questions: COLOUR,
+      expired: true,
+      onSendAsMessage: vi.fn(),
+    };
+    expect(sendButton(app.show(closed))).toBeUndefined();
+
+    const el = app.show({ ...closed, requestId: 'req-2' });
+    expect(sendButton(el)).toBeDefined();
+    const oldValue = localStorage.getItem('geniro.questionDrafts');
+    await app.act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'geniro.questionDrafts',
+          oldValue,
+          newValue: '{}',
+        }),
+      );
+    });
+    expect(sendButton(el)).toBeUndefined();
+  });
+
+  it('is not offered on an answered card, one with a secret question, or one that holds no answer', async () => {
+    const app = await startApp();
+    const onSendAsMessage = vi.fn();
+    const secret = [{ question: 'The password?', options: [], secret: true }];
+    await type(app, app.show({ questions: secret }), 'hunter2');
+    const el = app.show({ questions: secret, expired: true, onSendAsMessage });
+    expect(sendButton(el)).toBeUndefined();
+    expect(el.textContent).not.toContain('hunter2');
+
+    app.show({ questions: COLOUR });
+    app.show({ questions: COLOUR, expired: true, onSendAsMessage });
+    expect(sendButton(el)).toBeUndefined();
+
+    await type(app, app.show({ questions: COLOUR }), 'blue');
+    app.show({ questions: COLOUR, verdict: true, onSendAsMessage });
+    app.show({ questions: COLOUR, expired: true, onSendAsMessage });
+    expect(sendButton(el)).toBeUndefined();
   });
 });

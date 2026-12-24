@@ -707,7 +707,7 @@ export function ProjectDetail({
   );
 
   const phoneSave = (
-    <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-hidden">
+    <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-x-clip">
       <ProjectSaveState {...saveStateProps} />
     </span>
   );

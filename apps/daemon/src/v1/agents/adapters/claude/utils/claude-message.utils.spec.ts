@@ -62,6 +62,35 @@ describe('mapClaudeMessage', () => {
     ).toEqual([{ type: 'session', sessionId: 'sess-1' }]);
   });
 
+  it("carries the session's own scratchpad when init names it, and none that is not this session's", () => {
+    const opened = (path: unknown): AgentEvent[] =>
+      mapClaudeMessage(
+        {
+          type: 'system',
+          subtype: 'init',
+          session_id: 'sess-1',
+          scratchpad_path: path,
+        },
+        new ClaudeSessionCostLedger(),
+      );
+    // The path's shape as 2.1.354 sends it.
+    const own = '/private/tmp/claude-501/-Users-a-project/sess-1/scratchpad';
+
+    expect(opened(own)).toEqual([
+      { type: 'session', sessionId: 'sess-1', scratchpad: own },
+    ]);
+    for (const path of [
+      '/private/tmp/claude-501/-Users-a-project/sess-2/scratchpad',
+      '/private/tmp/claude-501/-Users-a-project/sess-1',
+      '/private/tmp/sess-2/../sess-1/scratchpad',
+      'claude-501/-Users-a-project/sess-1/scratchpad',
+      '/',
+      42,
+    ]) {
+      expect(opened(path)).toEqual([{ type: 'session', sessionId: 'sess-1' }]);
+    }
+  });
+
   it('harvests init slash_commands alongside the session id, dropping non-strings', () => {
     expect(
       mapClaudeMessage(

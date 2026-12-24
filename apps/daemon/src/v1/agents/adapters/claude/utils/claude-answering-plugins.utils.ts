@@ -14,16 +14,20 @@ import {
   CLAUDE_PROJECT_SETTINGS_FILES,
 } from '../claude.const';
 
-/** The `CLAUDE_ANSWERING_PLUGINS` that are on for a claude process in `cwd`, read in the CLI's own order, the last file winning. */
-export function answeringPluginsOn(cwd: string, profileDir: string): string[] {
+/** The settings files that switch plugins on and off for a claude process in `cwd`, in the CLI's own order, the last one winning. */
+export function pluginSettingsFiles(cwd: string, profileDir: string): string[] {
   const [, local] = CLAUDE_PROJECT_SETTINGS_FILES;
-  const files = [
+  return [
     join(profileDir, CLAUDE_PROFILE_SETTINGS_FILE),
     ...CLAUDE_PROJECT_SETTINGS_FILES.map((file) => join(cwd, file)),
     join(mainCheckoutOf(cwd), local),
     CLAUDE_MANAGED_SETTINGS_FILE,
   ];
-  const switches = files.map(
+}
+
+/** The `CLAUDE_ANSWERING_PLUGINS` that are on for a claude process in `cwd`, read in the CLI's own order, the last file winning. */
+export function answeringPluginsOn(cwd: string, profileDir: string): string[] {
+  const switches = pluginSettingsFiles(cwd, profileDir).map(
     (file) => asRecord(readJson(file)[CLAUDE_ENABLED_PLUGINS_KEY]) ?? {},
   );
   return Object.keys(CLAUDE_ANSWERING_PLUGINS).filter(

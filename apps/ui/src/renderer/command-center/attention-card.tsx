@@ -20,7 +20,7 @@ function RequestBody({
   onAnswer,
 }: {
   request: OpenRequest;
-  kind: 'question' | 'approval';
+  kind: 'question' | 'approval' | 'unsent';
   onAnswer: AnswerRequest;
 }): React.JSX.Element {
   const known = useThreadIdentity(request.runId);
@@ -91,6 +91,7 @@ export function AttentionCardBody({
   switch (card.kind) {
     case 'question':
     case 'approval':
+    case 'unsent':
       return (
         <RequestBody
           request={card.request}

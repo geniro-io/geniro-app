@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +21,8 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import type { McpCallContext } from '../../mcp/mcp.types';
+import { ReadAnalyzedThreadTool } from '../../mcp/tools/read-analyzed-thread/read-analyzed-thread.tool';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -59,6 +62,7 @@ import type { FailureRetry } from '../utils/failure-retry';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
+import { AnalysisBroker } from './analysis.broker';
 import { checkItems, isProjectFolder } from './analysis-reports.service';
 import { ChatWaterfallService } from './chat-waterfall.service';
 import type { HeldWorkService } from './held-work.service';
@@ -117,6 +121,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
   let orm: MikroORM;
   let reader: ThreadReaderService;
   let itemDao: ItemDao;
+  let runDao: RunDao;
   let wallTurns: WallTurnDao;
 
   beforeAll(async () => {
@@ -156,7 +161,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     const em = orm.em.fork();
     itemDao = new ItemDao(em);
     wallTurns = new WallTurnDao(em);
-    const runDao = new RunDao(em);
+    runDao = new RunDao(em);
     const waterfall = new ChatWaterfallService(
       em,
       itemDao,
@@ -3332,14 +3337,18 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         },
       };
       const start = 1_000_000;
+      // The call began 1 ms before its first fold, so the deadline falls inside
+      // a fold and only the deadline's own timer can end that wait.
+      const called = start - 1;
       const deadline =
-        start + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
+        called + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
       const foldMs = 400;
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'Date'],
         now: start,
       });
       const timeline = ThreadTimelineService.prototype.read;
+      let folding = Promise.withResolvers<void>();
       vi.spyOn(ThreadTimelineService.prototype, 'read').mockImplementation(
         async function (
           this: ThreadTimelineService,
@@ -3347,20 +3356,30 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         ) {
           await new Promise((resolve) => {
             setTimeout(resolve, foldMs);
+            folding.resolve();
           });
           return timeline.apply(this, args);
         },
       );
 
       try {
-        let answeredAt: number | null = null;
-        const first = reader
-          .read(wide, { view: 'runs', offset: 0 })
-          .then((page) => {
-            answeredAt = Date.now();
-            return page;
-          });
-        await vi.advanceTimersByTimeAsync(deadline - start + 10 * foldMs);
+        const first = reader.read(
+          wide,
+          { view: 'runs', offset: 0 },
+          null,
+          null,
+          called,
+        );
+        // Time moves only while a fold waits on it, and stops at the deadline:
+        // the reader's own work takes real turns of the event loop, and an
+        // answer that waited for a later moment never comes.
+        while (Date.now() < deadline) {
+          await Promise.race([folding.promise, first]);
+          folding = Promise.withResolvers<void>();
+          await vi.advanceTimersByTimeAsync(
+            Math.min(foldMs, deadline - Date.now()),
+          );
+        }
         let page = await first;
         let text = '';
         let whole: Record<string, unknown> | null = null;
@@ -3382,8 +3401,6 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         };
         const late = answer.runs.filter((run) => run.notFolded === true);
 
-        expect(answeredAt).not.toBeNull();
-        expect(answeredAt!).toBeLessThanOrEqual(deadline);
         expect(answer.runs).toHaveLength(140);
         expect(late.length).toBe(
           140 - (Math.ceil((deadline - start) / foldMs) - 1),
@@ -4806,6 +4823,34 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       ]);
     });
 
+    /** Enough failed calls and user messages that either view takes several pages. */
+    async function manyRecords(): Promise<void> {
+      for (let n = 0; n < 120; n += 1) {
+        await failedCall(
+          'source',
+          100 + n * 2,
+          `tool_${n}`,
+          `broke ${'w'.repeat(200)}`,
+        );
+        await row(
+          'source',
+          400 + n,
+          'message',
+          { text: 'w'.repeat(300) },
+          'user',
+        );
+      }
+    }
+
+    const WIDE = () =>
+      systemAnalysisTurn('analysis-x', [
+        { runId: 'source', snapshotSeq: 1_000, working: false },
+        { runId: 'second', snapshotSeq: 5, working: false },
+      ])!;
+
+    const cursorOf = (page: Record<string, unknown>): number =>
+      (page.next as { cursor: number }).cursor;
+
     describe("each example's retry", () => {
       async function call(
         seq: number,
@@ -4942,8 +4987,12 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       it('leaves retry out when the read ran out of time, rather than calling it none', async () => {
         await call(12, { a: 1, pr: 2 }, { error: 'refused: too long' });
         await call(14, { a: 1 }, { result: 'ok' });
-        vi.spyOn(itemDao, 'turnEndingsAfter').mockRejectedValueOnce(
-          new ReadTimeSpent(),
+        const rowsAtSeqs = itemDao.rowsAtSeqs.bind(itemDao);
+        vi.spyOn(itemDao, 'rowsAtSeqs').mockImplementation(
+          (runId, seqs, ...rest) =>
+            seqs.includes(12)
+              ? Promise.reject(new ReadTimeSpent())
+              : rowsAtSeqs(runId, seqs, ...rest),
         );
 
         expect((await editGroup()).examples[0]).not.toHaveProperty('retry');
@@ -5085,6 +5134,378 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(narrowed.failedCalls).toBe(2);
     });
 
+    describe('when the call’s time runs out', () => {
+      const THREADS = () =>
+        systemAnalysisTurn('analysis-x', [
+          { runId: 'source', snapshotSeq: 20, working: false },
+          { runId: 'second', snapshotSeq: 5, working: false },
+          { runId: 'third', snapshotSeq: 5, working: false },
+        ])!;
+
+      beforeEach(async () => {
+        const fork = orm.em.fork();
+        fork.persist(
+          Object.assign(new Run(), {
+            id: 'third',
+            status: 'completed',
+            title: 'The third thread',
+            agentKind: 'claude',
+          } as Run),
+        );
+        await fork.flush();
+        await failedCall('third', 1, 'Bash', 'Exit code 9');
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** The second thread's tool rows arrive only once `release` is called. */
+      function slowSecond() {
+        const toolCallTimes = itemDao.toolCallTimes.bind(itemDao);
+        const started = Promise.withResolvers<void>();
+        const released = Promise.withResolvers<void>();
+        const reads = vi
+          .spyOn(itemDao, 'toolCallTimes')
+          .mockImplementation(async (runId, ...rest) => {
+            if (runId === 'second') {
+              started.resolve();
+              await released.promise;
+            }
+            return toolCallTimes(runId, ...rest);
+          });
+        return {
+          started: started.promise,
+          release: () => released.resolve(),
+          read: () => reads.mock.calls.map(([runId]) => runId),
+        };
+      }
+
+      const readUntil = (start: number) =>
+        start + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS - 4_000;
+
+      const countsIn = (answer: Record<string, unknown>) =>
+        (answer.groups as { count: number }[]).reduce(
+          (sum, group) => sum + group.count,
+          0,
+        );
+
+      it('answers the threads read with the others named, and the next read goes on from there', async () => {
+        const slow = slowSecond();
+        const start = Date.now();
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+
+        const first = reader.read(
+          THREADS(),
+          { view: 'failures' },
+          null,
+          null,
+          start,
+        );
+        await slow.started;
+        await vi.advanceTimersByTimeAsync(readUntil(start) - start);
+        const part = await first;
+
+        expect(part).toMatchObject({
+          threadsRead: 1,
+          threadsNotRead: ['second', 'third'],
+          failedCalls: 3,
+          next: { cursor: 0 },
+        });
+        expect(countsIn(part)).toBe(3);
+        expect(slow.read()).toEqual(['source', 'second']);
+
+        slow.release();
+        const whole = await reader.read(
+          THREADS(),
+          { view: 'failures', cursor: 0 },
+          null,
+          null,
+          Date.now(),
+        );
+
+        expect(whole).toMatchObject({
+          threadsRead: 3,
+          failedCalls: 5,
+          next: null,
+        });
+        expect(whole).not.toHaveProperty('threadsNotRead');
+        expect(countsIn(whole)).toBe(5);
+        expect(slow.read()).toEqual(['source', 'second', 'third']);
+      });
+
+      /** view=failures through the tool, its clock run past the call's read time once `stalled` settles. */
+      async function toolFailures(
+        stalled: Promise<void>,
+        query: Record<string, unknown> = {},
+        turn = THREADS(),
+      ): Promise<Record<string, unknown>> {
+        const analysis = new AnalysisBroker();
+        analysis.register('analysis-x', 'agent', {
+          turn,
+          report: () => Promise.reject(new Error('unused')),
+          mark: () => Promise.reject(new Error('unused')),
+        });
+        const tool = new ReadAnalyzedThreadTool(
+          analysis,
+          reader,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        );
+        const start = Date.now();
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+        const answering = tool.call(
+          'read_analyzed_thread',
+          { view: 'failures', ...query },
+          {
+            runId: 'analysis-x',
+            memberId: 'agent',
+            conversationId: null,
+            caller: 'agent',
+            requestId: 1,
+          } as McpCallContext,
+        );
+        await stalled;
+        await vi.advanceTimersByTimeAsync(10_000 + readUntil(start) - start);
+        const text = (await answering).content[0]!.text;
+        expect(text).not.toContain('READ_TIME_SPENT');
+        return JSON.parse(text.slice(text.indexOf('\n') + 1)) as Record<
+          string,
+          unknown
+        >;
+      }
+
+      /** A read that never answers, as one the disk holds; `reached` once it is asked. */
+      function stalledRead() {
+        const reached = Promise.withResolvers<void>();
+        const unanswered = Promise.withResolvers<never>();
+        return {
+          reached: reached.promise,
+          never: (): Promise<never> => {
+            reached.resolve();
+            return unanswered.promise;
+          },
+        };
+      }
+
+      it('answers that part through the tool instead of READ_TIME_SPENT', async () => {
+        const slow = slowSecond();
+
+        const answer = await toolFailures(slow.started);
+        slow.release();
+
+        expect(answer).toMatchObject({
+          threadsNotRead: ['second', 'third'],
+          next: { cursor: 0 },
+        });
+      });
+
+      it('keeps the threads already read when the next one’s metadata read is slow', async () => {
+        const stall = stalledRead();
+        const getById = runDao.getById.bind(runDao);
+        vi.spyOn(runDao, 'getById').mockImplementation((id, ...rest) =>
+          id === 'second' ? stall.never() : getById(id, ...rest),
+        );
+
+        const answer = await toolFailures(stall.reached);
+
+        expect(answer).toMatchObject({
+          threadsRead: 1,
+          failedCalls: 3,
+          threadsNotRead: ['second', 'third'],
+          next: { cursor: 0 },
+        });
+        expect(countsIn(answer)).toBe(3);
+      });
+
+      it('answers every group without a retry when the retry’s inputs do not arrive', async () => {
+        const stall = stalledRead();
+        const rowsAtSeqs = itemDao.rowsAtSeqs.bind(itemDao);
+        vi.spyOn(itemDao, 'rowsAtSeqs').mockImplementation(
+          (runId, seqs, ...rest) =>
+            runId === 'source' && seqs.includes(2)
+              ? stall.never()
+              : rowsAtSeqs(runId, seqs, ...rest),
+        );
+
+        const answer = await toolFailures(stall.reached);
+
+        expect(answer).toMatchObject({ threadsRead: 3, failedCalls: 5 });
+        expect(answer).not.toHaveProperty('threadsNotRead');
+        expect(countsIn(answer)).toBe(5);
+        expect(
+          (answer.groups as { examples: object[] }[])[0]!.examples[0],
+        ).not.toHaveProperty('retry');
+      });
+
+      it('names every thread as not read when it cannot tell which still exist', async () => {
+        const stall = stalledRead();
+        vi.spyOn(runDao, 'existingIds').mockImplementation(stall.never);
+
+        const answer = await toolFailures(stall.reached);
+
+        expect(answer).toMatchObject({
+          threadsRead: 0,
+          threadsNotRead: ['source', 'second', 'third'],
+          next: { cursor: 0 },
+        });
+      });
+
+      it.each([
+        { stalls: 'existingIds', runId: undefined },
+        { stalls: 'getById', runId: 'source' },
+      ] as const)(
+        'answers a later page’s own cursor when $stalls does not answer in time',
+        async ({ stalls, runId }) => {
+          await manyRecords();
+          const query = {
+            view: 'failures' as const,
+            ...(runId === undefined ? {} : { runId }),
+          };
+          const first = await reader.read(WIDE(), query);
+          const cursor = cursorOf(first);
+          const stall = stalledRead();
+          vi.spyOn(runDao, stalls).mockImplementationOnce(stall.never);
+
+          const unchecked = await toolFailures(
+            stall.reached,
+            { ...query, cursor },
+            WIDE(),
+          );
+          vi.useRealTimers();
+
+          expect(unchecked).toMatchObject({ groups: [], next: { cursor } });
+          expect(unchecked.note).toContain('next.cursor');
+          expect(await reader.read(WIDE(), { ...query, cursor })).toMatchObject(
+            { from: (first.groups as unknown[]).length },
+          );
+        },
+      );
+
+      it('reads each thread’s failed calls once, whatever the later reads narrow to', async () => {
+        const reads = vi.spyOn(itemDao, 'toolCallTimes');
+
+        await reader.read(THREADS(), { view: 'failures' });
+        await reader.read(THREADS(), { view: 'failures', tool: 'bash' });
+        await reader.read(THREADS(), { view: 'failures', runId: 'second' });
+
+        expect(reads.mock.calls.map(([runId]) => runId)).toEqual([
+          'source',
+          'second',
+          'third',
+        ]);
+      });
+
+      it('names a thread deleted since its failed calls were read as gone', async () => {
+        await reader.read(THREADS(), { view: 'failures' });
+        await orm.em.fork().nativeDelete(Run, { id: 'second' });
+
+        const answer = await reader.read(THREADS(), { view: 'failures' });
+
+        expect(answer).toMatchObject({
+          threadsRead: 2,
+          threadsGone: ['second'],
+          failedCalls: 4,
+        });
+      });
+    });
+
+    it.each(['failures', 'userMessages'] as const)(
+      'refuses a later page of view=%s once a thread in it is deleted, also after a read afresh',
+      async (view) => {
+        await manyRecords();
+        const cursor = cursorOf(await reader.read(WIDE(), { view }));
+
+        await reader.read(WIDE(), { view });
+        expect(await reader.read(WIDE(), { view, cursor })).not.toHaveProperty(
+          'error',
+        );
+
+        await orm.em.fork().nativeDelete(Run, { id: 'second' });
+        expect(await reader.read(WIDE(), { view, cursor })).toMatchObject({
+          error: 'RUNS_CHANGED',
+        });
+
+        const again = await reader.read(WIDE(), { view });
+        expect(again).toMatchObject({ threadsGone: ['second'] });
+        expect(await reader.read(WIDE(), { view, cursor })).toMatchObject({
+          error: 'RUNS_CHANGED',
+        });
+        expect(
+          await reader.read(WIDE(), { view, cursor: cursorOf(again) }),
+        ).not.toHaveProperty('error');
+      },
+    );
+
+    it('refuses a cursor of another listing whose records’ SHA-256 starts with the same 24 bits', async () => {
+      await manyRecords();
+      await row('source', 600, 'message', { text: 'said ?' }, 'user');
+
+      async function say(text: string): Promise<void> {
+        const fork = orm.em.fork();
+        const said = await fork.findOneOrFail(Item, {
+          runId: 'source',
+          seq: 600,
+        });
+        said.payload = JSON.stringify({ text });
+        await fork.flush();
+      }
+
+      async function listing() {
+        let page = await reader.read(WIDE(), { view: 'userMessages' });
+        const cursor = cursorOf(page);
+        const records = [...(page.messages as unknown[])];
+        while (page.next !== null) {
+          page = await reader.read(WIDE(), {
+            view: 'userMessages',
+            cursor: cursorOf(page),
+          });
+          records.push(...(page.messages as unknown[]));
+        }
+        const json = JSON.stringify(records);
+        return {
+          cursor,
+          json,
+          start: createHash('sha256').update(json).digest('hex').slice(0, 6),
+        };
+      }
+
+      const [before, after] = (await listing()).json.split('said ?');
+      const hashed = createHash('sha256').update(before!);
+      const seen = new Map<string, string>();
+      let pair: [string, string] | null = null;
+      for (let n = 0; pair === null; n += 1) {
+        const text = `said ${n}`;
+        const start = hashed
+          .copy()
+          .update(`${text}${after}`)
+          .digest('hex')
+          .slice(0, 6);
+        const other = seen.get(start);
+        pair = other === undefined ? null : [other, text];
+        seen.set(start, text);
+      }
+
+      await say(pair[0]);
+      const cut = await listing();
+      await say(pair[1]);
+      const fresh = await listing();
+
+      expect(fresh.json).not.toBe(cut.json);
+      expect(fresh.start).toBe(cut.start);
+      expect(
+        await reader.read(WIDE(), { view: 'userMessages', cursor: cut.cursor }),
+      ).toMatchObject({ error: 'RUNS_CHANGED' });
+    });
+
     it('narrows the failures to one tool and to one thread', async () => {
       const geniro = await reader.read(TURN(), {
         view: 'failures',
@@ -5170,36 +5591,36 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     it.each(['failures', 'userMessages'] as const)(
       'cuts every later view=%s page from the answer its first page was cut from, and refuses one that lapsed',
       async (view) => {
+        await manyRecords();
         const now = vi.spyOn(Date, 'now');
         try {
           now.mockReturnValue(1_000_000);
-          expect((await reader.read(TURN(), { view })).total).toBe(
-            view === 'failures' ? 2 : 3,
-          );
-          const fork = orm.em.fork();
-          (await fork.findOneOrFail(Run, { id: 'source' })).deletedAt =
-            new Date();
-          await fork.flush();
+          const first = await reader.read(WIDE(), { view });
+          const cursor = cursorOf(first);
+          // A read afresh of view=userMessages would list this one too.
+          await row('source', 600, 'message', { text: 'said later' }, 'user');
 
           now.mockReturnValue(1_000_000 + 4 * 60_000);
-          const kept = await reader.read(TURN(), { view, cursor: 1 });
+          const kept = await reader.read(WIDE(), { view, cursor });
           expect(kept.error).toBeUndefined();
-          expect(kept.total).toBe(view === 'failures' ? 2 : 3);
+          expect(kept.total).toBe(first.total);
           // The window is counted from the last read, not the first.
           now.mockReturnValue(1_000_000 + 8 * 60_000);
-          expect((await reader.read(TURN(), { view, cursor: 1 })).total).toBe(
-            view === 'failures' ? 2 : 3,
+          expect((await reader.read(WIDE(), { view, cursor })).total).toBe(
+            first.total,
           );
           expect(
-            (await reader.read(TURN(), { view, runId: 'second', cursor: 1 }))
+            (await reader.read(WIDE(), { view, runId: 'second', cursor }))
               .error,
           ).toBe('RUNS_CHANGED');
 
           now.mockReturnValue(1_000_000 + 20 * 60_000);
-          expect((await reader.read(TURN(), { view, cursor: 1 })).error).toBe(
+          expect((await reader.read(WIDE(), { view, cursor })).error).toBe(
             'RUNS_CHANGED',
           );
-          expect((await reader.read(TURN(), { view })).total).toBe(1);
+          expect((await reader.read(WIDE(), { view })).total).toBe(
+            (first.total as number) + (view === 'failures' ? 0 : 1),
+          );
         } finally {
           now.mockRestore();
         }

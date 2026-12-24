@@ -1,4 +1,4 @@
-// Dev only, never shipped. Usage: node scripts/fetch-search-model.mjs [--dir <path>] [--serve [--port <n>]]
+// Dev only, never shipped. Usage: node scripts/fetch-search-model.mjs [--model search|speech] [--dir <path>] [--serve [--port <n>]]
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -12,23 +12,38 @@ import { fileURLToPath } from 'node:url';
 const CHECKSUMS = 'SHA256SUMS.txt';
 const DEFAULT_PORT = 47900;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const manifestPath = join(
-  root,
-  'apps/ui/src/main/search-model/search-model.manifest.json',
-);
+const MODELS = {
+  search: {
+    manifest: 'apps/ui/src/main/search-model/search-model.manifest.json',
+    cacheDir: 'search-model',
+    urlVariable: 'GENIRO_SEARCH_MODEL_URL',
+  },
+  speech: {
+    manifest: 'apps/ui/src/main/speech-model/speech-model.manifest.json',
+    cacheDir: 'speech-model',
+    urlVariable: 'GENIRO_SPEECH_MODEL_URL',
+  },
+};
 
 function parseArgs(argv) {
-  const options = { dir: null, serve: false, port: DEFAULT_PORT };
+  const options = {
+    model: 'search',
+    dir: null,
+    serve: false,
+    port: DEFAULT_PORT,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--serve') {
       options.serve = true;
-    } else if (arg === '--dir' || arg === '--port') {
+    } else if (arg === '--model' || arg === '--dir' || arg === '--port') {
       i += 1;
       if (argv[i] === undefined) {
         throw new Error(`${arg} needs a value`);
       }
-      if (arg === '--dir') {
+      if (arg === '--model') {
+        options.model = argv[i];
+      } else if (arg === '--dir') {
         options.dir = argv[i];
       } else {
         options.port = Number(argv[i]);
@@ -36,6 +51,11 @@ function parseArgs(argv) {
     } else {
       throw new Error(`unknown argument: ${arg}`);
     }
+  }
+  if (!Object.hasOwn(MODELS, options.model)) {
+    throw new Error(
+      `unknown model: ${options.model} (expected ${Object.keys(MODELS).join(' or ')})`,
+    );
   }
   if (
     !Number.isInteger(options.port) ||
@@ -47,13 +67,13 @@ function parseArgs(argv) {
   return options;
 }
 
-function defaultDir(manifest) {
+function defaultDir(model, manifest) {
   return join(
     homedir(),
     'Library',
     'Caches',
     'geniro-dev',
-    'search-model',
+    model.cacheDir,
     `${manifest.id}-${manifest.revision.slice(0, 7)}`,
   );
 }
@@ -105,7 +125,6 @@ async function download(url, file, target) {
 
 async function ensureFiles(manifest, dir) {
   await mkdir(dir, { recursive: true });
-  const base = `https://huggingface.co/${manifest.repo}/resolve/${manifest.revision}`;
   for (const file of manifest.files) {
     const target = join(dir, file.name);
     if (await isCached(target, file)) {
@@ -113,7 +132,10 @@ async function ensureFiles(manifest, dir) {
       continue;
     }
     console.log(`downloading ${file.name} (${file.bytes} bytes)`);
-    await download(`${base}/${file.source}`, file, target);
+    const repo = file.repo ?? manifest.repo;
+    const revision = file.revision ?? manifest.revision;
+    const url = `https://huggingface.co/${repo}/resolve/${revision}/${file.source}`;
+    await download(url, file, target);
     console.log(`verified   ${file.name}`);
   }
   const lines = manifest.files.map((file) => `${file.sha256}  ${file.name}\n`);
@@ -179,7 +201,7 @@ async function respond(dir, served, request, response) {
   await pipeline(createReadStream(path, { start, end }), response);
 }
 
-function serve(dir, names, port) {
+function serve(dir, names, port, urlVariable) {
   const served = new Set([...names, CHECKSUMS]);
   const server = createServer((request, response) => {
     respond(dir, served, request, response).catch((error) => {
@@ -188,21 +210,25 @@ function serve(dir, names, port) {
     });
   });
   server.listen(port, '127.0.0.1', () => {
-    console.log(`GENIRO_SEARCH_MODEL_URL=http://127.0.0.1:${port}/`);
+    console.log(`${urlVariable}=http://127.0.0.1:${port}/`);
   });
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const model = MODELS[options.model];
+  const manifest = JSON.parse(
+    await readFile(join(root, model.manifest), 'utf8'),
+  );
   const dir =
-    options.dir === null ? defaultDir(manifest) : resolve(options.dir);
+    options.dir === null ? defaultDir(model, manifest) : resolve(options.dir);
   await ensureFiles(manifest, dir);
   if (options.serve) {
     serve(
       dir,
       manifest.files.map((file) => file.name),
       options.port,
+      model.urlVariable,
     );
   }
 }

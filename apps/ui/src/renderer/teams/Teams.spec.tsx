@@ -908,6 +908,7 @@ describe('Teams — the library list', () => {
       retry!.click();
     });
     expect(container.textContent).toContain('Dev Team');
+    expect(container.textContent).not.toContain('disk gone');
   });
 
   it('badges a card with its last known problems, never asking for an MCP probe', async () => {
@@ -3313,6 +3314,16 @@ describe('Teams — a team another screen asked to open', () => {
     expect(document.body.textContent).toContain('down');
     expect(document.body.textContent).not.toContain('daemon GET');
     expect(onHandled).toHaveBeenCalledTimes(1);
+
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    const retry = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Retry',
+    );
+    await act(async () => {
+      retry!.click();
+    });
+    expect(document.body.textContent).toContain('Dev Team');
+    expect(document.body.textContent).not.toContain('down');
   });
 });
 

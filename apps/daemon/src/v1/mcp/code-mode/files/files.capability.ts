@@ -17,6 +17,7 @@ import {
 import { SCRIPT_LIMITS } from '../script-sandbox';
 import { askedPath, readablePath } from './readable-path';
 import { findRipgrep } from './ripgrep';
+import { fileRoots } from './scratchpad';
 import {
   globMatches,
   grepFile,
@@ -38,9 +39,12 @@ const GLOB_MAX_RESULTS = 1000;
 const GREP_DEFAULT_RESULTS = 100;
 const GREP_MAX_RESULTS = 1000;
 
+const SCRATCHPAD_NOTE =
+  'the one folder beside them is the scratchpad your CLI gave this session, when it gave one, by its full path.';
+
 const EDITS_INSTRUCTIONS = `\`fs.edit\` and \`fs.write\` change and create files in the same folders, each held to this chat's approval mode, your CLI's own permission rules and its hooks, as your own edit tools are: a refused one throws, one that needs the user waits on their card. \`fs.edit\` replaces text that occurs exactly once (or every occurrence with \`{all: true}\`), as your own edit tool does. Each file is written whole or not at all; a script that throws midway keeps the changes it already made, and \`execute\`'s answer lists them under \`effects\`.`;
 
-const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws. \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. Reads never wait for the user's approval. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
+const FILES_INSTRUCTIONS = `\`fs\` reads the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in — read and search many files in one script rather than one tool call each. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws; ${SCRATCHPAD_NOTE} \`fs.glob\` and \`fs.grep\` skip what the repository's \`.gitignore\` files ignore and its \`.git\` folder. Reads never wait for the user's approval. One script's \`fs\` calls hand back at most ${SCRIPT_LIMITS.readBytes / (1024 * 1024)} MB in all; a call past that throws, so read with \`offset\`/\`limit\` or narrow a search.`;
 
 type Options = Record<string, unknown>;
 
@@ -132,7 +136,10 @@ async function landChange(
   scope: ScriptCallScope,
   edits: boolean,
 ): Promise<string> {
-  const { real, exists } = await writablePath(path, await scope.roots());
+  const { real, exists } = await writablePath(
+    path,
+    await fileRoots(path, scope),
+  );
   if (edits && !exists) {
     throw new ScriptCapabilityError(`${path} does not exist`);
   }
@@ -151,7 +158,7 @@ async function stillLands(
   scope: ScriptCallScope,
   landed: string | null,
 ): Promise<{ real: string; exists: boolean }> {
-  const now = await writablePath(path, await scope.roots());
+  const now = await writablePath(path, await fileRoots(path, scope));
   if (landed === null || now.real !== landed) {
     throw new ScriptCapabilityError(
       `${path} leads somewhere else than when the change was decided; nothing was written`,
@@ -220,7 +227,7 @@ async function folderOf(
   scope: ScriptCallScope,
   name: string,
 ): Promise<string> {
-  const real = await readablePath(path, await scope.roots());
+  const real = await readablePath(path, await fileRoots(path, scope));
   if (!(await stat(real)).isDirectory()) {
     throw new ScriptCapabilityError(
       `${path} is a file, not a folder; fs.${name} reads folders`,
@@ -270,7 +277,7 @@ export class FilesCapability implements ScriptCapability {
   instructions(): string {
     const { files, edits } = this.mode.bridges;
     if (!files) {
-      return `\`fs\` changes the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws. ${EDITS_INSTRUCTIONS}`;
+      return `\`fs\` changes the files of this chat's folder, and of the other worktrees of its repository this chat has already worked in. A relative path is read from the chat's folder; a path outside those folders, or a link leading out of them, throws; ${SCRATCHPAD_NOTE} ${EDITS_INSTRUCTIONS}`;
     }
     return edits === true
       ? `${FILES_INSTRUCTIONS} ${EDITS_INSTRUCTIONS}`
@@ -322,7 +329,7 @@ export class FilesCapability implements ScriptCapability {
           },
           action: { class: 'read', path: askedPath(path, folder) },
           run: async (scope) => {
-            const real = await readablePath(path, await scope.roots());
+            const real = await readablePath(path, await fileRoots(path, scope));
             if ((await scope.readDenied())(real)) {
               throw new ScriptCapabilityError(
                 `${path} is denied by your CLI's permission rules`,
@@ -488,7 +495,7 @@ export class FilesCapability implements ScriptCapability {
           },
           action: { class: 'read', path: askedPath(path, folder) },
           run: async (scope) => {
-            const real = await readablePath(path, await scope.roots());
+            const real = await readablePath(path, await fileRoots(path, scope));
             const denied = await scope.readDenied();
             if ((await stat(real)).isFile()) {
               if (denied(real)) {
@@ -608,7 +615,7 @@ export class FilesCapability implements ScriptCapability {
       summary:
         'writes a whole file, creating it and its missing folders, or replacing what it held.',
       description:
-        "Writes `content` as UTF-8 text, whole or not at all; an existing file keeps its permissions. Resolves with the real path, whether the file is new, and the bytes written. Throws when the path is a folder or outside this chat's folders, and when the write is refused — by the approval mode, your CLI's rules or hooks, or the user. To change part of a file, use fs.edit.",
+        "Writes `content` as UTF-8 text, whole or not at all; an existing file keeps its permissions. Resolves with the real path, whether the file is new, and the bytes written. Throws when the path is a folder or outside the folders `fs` reaches, and when the write is refused — by the approval mode, your CLI's rules or hooks, or the user. To change part of a file, use fs.edit.",
       prepare: (args, folder): PreparedScriptCall => {
         const path = pathArg('write', args[0]);
         const content = textArg('write', 'content', args[1]);

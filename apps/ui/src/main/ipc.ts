@@ -16,6 +16,7 @@ import {
   type DaemonHandle,
   type DaemonStartPhase,
   IPC,
+  type MicrophoneAccess,
   type Settings,
   type SettingsChangeResult,
   type TaskStartPlaceResult,
@@ -31,7 +32,10 @@ import {
 } from './app-settings';
 import { clearBrowserCache, readAppStorage } from './app-storage';
 import { refusingPreviewSenders } from './artifact-preview';
-import { runBrowserAgentRequest } from './browser/browser-agent';
+import {
+  cancelBrowserAgentRequest,
+  runBrowserAgentRequest,
+} from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
 import { lastDetection, readClis } from './cli-detect';
 import { runCliInstall } from './cli-install';
@@ -114,6 +118,7 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  voiceInputEnabledSchema,
   workFolderFlagSchema,
 } from './ipc-schemas';
 import {
@@ -156,6 +161,7 @@ import {
   updateSettingsIfHeld,
 } from './settings';
 import { showInFinder } from './show-in-finder';
+import type { SpeechModelService } from './speech-model/speech-model.service';
 import { readStandLaunch } from './stand-launch';
 import {
   readStartPlace,
@@ -275,6 +281,7 @@ function redactRemoteAccessForRemote(value: unknown): unknown {
 type SettingsWriteFields = Pick<
   Partial<Settings>,
   | 'semanticSearch'
+  | 'voiceInput'
   | 'cliPaths'
   | 'daemonInspect'
   | 'checkForUpdates'
@@ -282,6 +289,13 @@ type SettingsWriteFields = Pick<
   | 'remoteAccessEnabled'
   | 'theme'
 > & { practice?: { sample?: { folder: string | null } } };
+
+/** Voice input as the renderer reaches it: the model, and what macOS says about the microphone. */
+export interface VoiceInputDeps {
+  model: SpeechModelService;
+  askMicrophoneAccess: () => Promise<MicrophoneAccess>;
+  openMicrophoneSettings: () => Promise<void>;
+}
 
 export function registerIpc(
   supervisor: DaemonSupervisor,
@@ -299,6 +313,7 @@ export function registerIpc(
   nudgeSchedules?: () => void,
   /** Sweeps the armed projects now; the window asks on every project change it hears. */
   nudgeAutopilot?: () => void,
+  voiceInput?: VoiceInputDeps,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -627,16 +642,26 @@ export function registerIpc(
         );
       }
       const settings = write(
-        parsed.semanticSearch === undefined
-          ? parsed
-          : {
-              ...parsed,
-              // The switch is setSearchByMeaning's: a failed download turns it off between the page's read and this write.
-              semanticSearch: {
-                ...parsed.semanticSearch,
-                enabled: readSettings().semanticSearch.enabled,
-              },
-            },
+        // Both switches are main's: a download that fails turns one off between the page's read and this write.
+        {
+          ...parsed,
+          ...(parsed.semanticSearch === undefined
+            ? {}
+            : {
+                semanticSearch: {
+                  ...parsed.semanticSearch,
+                  enabled: readSettings().semanticSearch.enabled,
+                },
+              }),
+          ...(parsed.voiceInput === undefined
+            ? {}
+            : {
+                voiceInput: {
+                  ...parsed.voiceInput,
+                  mode: readSettings().voiceInput.mode,
+                },
+              }),
+        },
       );
       // Both are read when the daemon PROCESS is launched — CLI paths ride its
       // env, the inspector is a launch flag — so neither can take effect on the
@@ -830,6 +855,60 @@ export function registerIpc(
       'deletes the search model and its index on the computer running geniro',
     ),
     () => searchModel.deleteModel(),
+  );
+
+  const voice = (): VoiceInputDeps => {
+    if (voiceInput === undefined) {
+      throw new Error('voice input is not set up');
+    }
+    return voiceInput;
+  };
+  handle(
+    IPC.getSpeechModelState,
+    denyRemotely('reads the speech model of the computer running geniro'),
+    () => voice().model.getState(),
+  );
+  handle(
+    IPC.setVoiceInputEnabled,
+    denyRemotely('turns voice input on or off on the computer running geniro'),
+    async (_event, enabled: unknown) => {
+      await voice().model.setEnabled(voiceInputEnabledSchema.parse(enabled));
+      return readSettings();
+    },
+  );
+  handle(
+    IPC.downloadSpeechModel,
+    denyRemotely('downloads the speech model to the computer running geniro'),
+    () => voice().model.download(),
+  );
+  handle(
+    IPC.updateSpeechModel,
+    denyRemotely('updates the speech model on the computer running geniro'),
+    () => voice().model.update(),
+  );
+  handle(
+    IPC.cancelSpeechModelDownload,
+    denyRemotely(
+      'cancels the speech model download on the computer running geniro',
+    ),
+    () => voice().model.cancel(),
+  );
+  handle(
+    IPC.deleteSpeechModel,
+    denyRemotely('deletes the speech model on the computer running geniro'),
+    () => voice().model.deleteModel(),
+  );
+  handle(
+    IPC.askMicrophoneAccess,
+    denyRemotely('asks for the microphone of the computer running geniro'),
+    () => voice().askMicrophoneAccess(),
+  );
+  handle(
+    IPC.openMicrophoneSettings,
+    denyRemotely(
+      'opens the macOS Microphone settings pane on the computer running geniro',
+    ),
+    () => voice().openMicrophoneSettings(),
   );
 
   handle(IPC.getGitInfo, ALLOW_REMOTELY, (_event, dir: unknown) =>
@@ -1488,7 +1567,17 @@ export function registerIpc(
   handle(
     IPC.browserAgentRequest,
     denyRemotely(browserDenial),
-    (_event, request: unknown) => runBrowserAgentRequest(getBrowser(), request),
+    (event, request: unknown) =>
+      runBrowserAgentRequest(getBrowser(), request, event.sender),
+  );
+  handle(
+    IPC.browserAgentCancel,
+    denyRemotely(browserDenial),
+    (_event, id: unknown) => {
+      if (typeof id === 'string') {
+        cancelBrowserAgentRequest(id);
+      }
+    },
   );
 
   handle(

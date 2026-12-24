@@ -74,6 +74,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | Pull requests a thread opened, task lists | `agents/services/pull-request-capture.service.ts` | `daemon-pull-requests.md` | ui `chats/use-thread-pull-requests.ts` |
 | Projects, the board, the autopilot | `projects/services/projects.service.ts`, `projects/services/project-queue.service.ts`, `tasks/services/` | `daemon-projects-tasks.md` | main `autopilot-conductor.ts` |
 | Scheduled tasks | `schedules/` | `daemon-schedules.md` | main `schedule-conductor.ts` |
+| Dictation | `speech/` | `daemon-speech.md` | ui `dictation/`, `chats/message-composer.tsx`, `settings/voice.tsx`; main `speech-model/`, `microphone-access.ts` |
 | Memory, knowledge, lessons, search by meaning | `memory/`, `knowledge/`, `lessons/`, `embeddings/` | `daemon-memory.md`, `daemon-knowledge.md`, `daemon-lessons.md`, `daemon-embeddings.md` | ui `settings/` |
 | Thread, team and system analysis | `system-analysis/`, `mcp/tools/read-analyzed-thread/` | `daemon-thread-analysis.md` | ui `components/recommendations-card.tsx` |
 | Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |

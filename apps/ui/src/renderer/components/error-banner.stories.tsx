@@ -58,6 +58,16 @@ export const WarningWithAction: Story = {
   },
 };
 
+/** It goes only with an answer to it, so it has no close button. */
+export const WithoutDismiss: Story = {
+  args: {
+    message:
+      'Couldn’t finish the text. The recording is kept; discarding it leaves the message as it is.',
+    action: RETRY,
+    onDismiss: undefined,
+  },
+};
+
 /** The message wraps inside the strip; the glyph and the controls stay on its first line. */
 export const LongMessage: Story = {
   args: {

@@ -136,6 +136,59 @@ describe('useThreadArchived', () => {
     });
   });
 
+  it('asks only for the run added while the first read is still out, one request per run', async () => {
+    const answers: ((runs: RunDto[]) => void)[] = [];
+    const listChats = vi.fn(
+      () =>
+        new Promise<RunDto[]>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    const apis = {
+      chats: { listChats },
+      teams: { listTeamRuns: vi.fn(async () => []) },
+    } as unknown as DaemonApis;
+    const { client } = fakeClient();
+    await render(apis, client, ['a']);
+    await render(apis, client, ['a', 'c']);
+
+    expect(listChats).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      answers[0]!([{ id: 'a', archivedAt: null } as RunDto]);
+      answers[1]!([{ id: 'c', archivedAt: null } as RunDto]);
+    });
+    expect([...(latest ?? [])]).toEqual([
+      ['a', null],
+      ['c', null],
+    ]);
+  });
+
+  it('asks once more for a run whose read failed while another run was named', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    const listChats = vi
+      .fn(async ({ runId }: { runId: string }): Answer => [
+        { id: runId, archivedAt: '2026-11-25T00:00:00Z', title: 'T' } as RunDto,
+      ])
+      .mockImplementationOnce(
+        () =>
+          new Promise<RunDto[]>((_, reject) => {
+            fail = reject;
+          }),
+      );
+    const apis = {
+      chats: { listChats },
+      teams: { listTeamRuns: vi.fn(async () => []) },
+    } as unknown as DaemonApis;
+    const { client } = fakeClient();
+    await render(apis, client, ['a']);
+    await render(apis, client, ['a', 'c']);
+
+    await act(async () => fail(new Error('busy')));
+
+    expect(latest?.get('a')?.archivedAt).toBe('2026-11-25T00:00:00Z');
+    expect(listChats).toHaveBeenCalledTimes(3);
+  });
+
   it('follows the archive and unarchive announce of a named run, and ignores other runs', async () => {
     const { apis } = fakeApis({ a: null });
     const { client, announce } = fakeClient();

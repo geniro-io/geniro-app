@@ -1,33 +1,18 @@
-import { Global, Logger, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import {
-  AppBootstrapperConfigService,
-  DefaultLogger,
-  Logger as AppLogger,
-} from '@packages/common';
 import { HttpServerModule } from '@packages/http-server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { HttpBootstrapModule } from '../../../__tests__/http-bootstrap.module';
 import { knowledgeWorld, PROJECT_A } from '../__tests__/knowledge-world';
 import { KnowledgeService } from '../services/knowledge.service';
 import { KnowledgeController } from './knowledge.controller';
 
 const IN_A = `project:${PROJECT_A}`;
-
-@Global()
-@Module({
-  providers: [
-    { provide: DefaultLogger, useValue: new Logger() },
-    { provide: AppLogger, useValue: new Logger() },
-    { provide: AppBootstrapperConfigService, useValue: {} },
-  ],
-  exports: [DefaultLogger, AppLogger, AppBootstrapperConfigService],
-})
-class BootstrapModule {}
 
 /** The approve route over a real server and the app's own validation, as a client that knows only the old route calls it. */
 describe('POST /v1/knowledge/revisions/:revisionId/approve', () => {
@@ -37,7 +22,7 @@ describe('POST /v1/knowledge/revisions/:revisionId/approve', () => {
   beforeEach(async () => {
     world = await knowledgeWorld({ agentWrites: 'review' });
     @Module({
-      imports: [BootstrapModule, HttpServerModule.forRoot({})],
+      imports: [HttpBootstrapModule, HttpServerModule.forRoot({})],
       controllers: [KnowledgeController],
       providers: [{ provide: KnowledgeService, useValue: world.knowledge }],
     })

@@ -130,7 +130,6 @@ describe('the frame wrapper — a link to one of the page’s own pictures', () 
         alt: 'Before',
       },
     ]);
-    expect(ofType('link')).toEqual([]);
   });
 
   it('sends an empty alt for a picture that has none', () => {
@@ -141,51 +140,18 @@ describe('the frame wrapper — a link to one of the page’s own pictures', () 
     ]);
   });
 
-  it('still relays a web link as a link', () => {
-    runWrapper('<a id="go" href="https://example.com/a">site</a>');
-    click(document.getElementById('go')!);
-    expect(ofType('link')).toEqual([
-      {
-        source: ARTIFACT_FRAME_SOURCE,
-        type: 'link',
-        href: 'https://example.com/a',
-      },
-    ]);
-    expect(ofType('picture')).toEqual([]);
-  });
-
-  it('relays no link the page’s script clicked by itself, and one the user’s gesture is behind', () => {
-    let isActive = false;
-    Object.defineProperty(navigator, 'userActivation', {
-      configurable: true,
-      get: () => ({ isActive }),
-    });
-    try {
-      runWrapper('<a id="go" href="https://example.com/a">site</a>');
-      const link = document.getElementById('go')!;
-      expect(click(link).defaultPrevented).toBe(true);
-      expect(ofType('link')).toEqual([]);
-
-      isActive = true;
-      click(link);
-      expect(ofType('link')).toHaveLength(1);
-    } finally {
-      Reflect.deleteProperty(navigator, 'userActivation');
-    }
-  });
-
   it.each([
+    ['a web link', 'https://example.com/a'],
     ['a data address that is no picture', 'data:text/html;base64,PHA+'],
     [
       'an svg, which the store never inlines',
       'data:image/svg+xml;base64,PHN2Zz4=',
     ],
     ['a local path the runtime did not repoint', '/tmp/shots/a.png'],
-  ])('relays %s as a link, which the host refuses', (_, href) => {
+  ])('sends %s as no picture, and stops it navigating the frame', (_, href) => {
     runWrapper(`<a id="go" href="${href}"><img src="${PICTURE}"></a>`);
-    click(document.getElementById('go')!);
-    expect(ofType('picture')).toEqual([]);
-    expect(ofType('link')).toHaveLength(1);
+    expect(click(document.getElementById('go')!).defaultPrevented).toBe(true);
+    expect(posted.map((message) => message.type)).not.toContain('picture');
   });
 
   it('matches exactly what the host accepts', () => {
@@ -331,24 +297,22 @@ describe('the frame wrapper — a button that opens a folder', () => {
     ]);
   });
 
-  it('takes the folder button over a link around it, so the link is not also opened', () => {
+  it('takes the folder button over a link around it', () => {
     runWrapper(
       '<a href="https://example.com"><span id="go" data-geniro-open="/tmp/out">out</span></a>',
     );
     click(document.getElementById('go')!);
 
     expect(ofType('open-path')).toHaveLength(1);
-    expect(ofType('link')).toEqual([]);
   });
 
-  it('relays nothing for an empty path, and lets a link inside it work as a link', () => {
+  it('relays nothing for an empty path', () => {
     runWrapper(
       '<div data-geniro-open="  "><a id="go" href="https://example.com/a">site</a></div>',
     );
     click(document.getElementById('go')!);
 
     expect(ofType('open-path')).toEqual([]);
-    expect(ofType('link')).toHaveLength(1);
   });
 });
 

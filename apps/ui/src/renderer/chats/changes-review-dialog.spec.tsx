@@ -16,10 +16,11 @@ import type {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { createLiveValue } from '../components/live-value';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
-import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { ThreadUiMemoryContext, writeThreadFlag } from './thread-ui-memory';
 import {
   type ChangesPlan,
   changesPlanOf,
@@ -250,6 +251,7 @@ function review(over: Partial<ReviewController> = {}): ReviewController {
     setStatus: vi.fn(async () => undefined),
     send: vi.fn(async () => undefined),
     sending: 'idle',
+    note: createLiveValue(''),
     cancelWaiting: vi.fn(),
     ...over,
   };
@@ -780,6 +782,22 @@ describe('ChangesReviewDialog — Send review', () => {
     expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 
+  it('keeps the note after Send review, for a review that does not go out', async () => {
+    const ctl = review({ comments: [comment()] });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+    const noteField = (): HTMLTextAreaElement =>
+      document.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Review note"]',
+      )!;
+    await press(sendHeader());
+    await typeInto(noteField(), 'A long note');
+    await press(must('Send review'));
+
+    await press(sendHeader());
+
+    expect(noteField().value).toBe('A long note');
+  });
+
   it('disables Send review when there are no drafts', async () => {
     await mount(
       screen({ changes: [FILE_A], review: review({ comments: [] }) }),
@@ -887,6 +905,17 @@ describe('ChangesReviewDialog — more lines', () => {
 });
 
 describe('ChangesReviewDialog — a phone-width screen', () => {
+  const shown: (string | null)[] = [];
+  beforeEach(() => {
+    shown.length = 0;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.textContent);
+    };
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
   it('draws one file at a time, picked from Files, with Previous and Next', async () => {
     stubViewport(true);
     await mount(screen({ changes: [FILE_A, FILE_B] }));
@@ -903,6 +932,30 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
 
     await press(must('Previous file'));
     expect(text()).toContain('@@ -20,3 +20,4 @@');
+  });
+
+  it('brings the file Next picks into view, out of a folded group too, with the arrows outside the scroll', async () => {
+    stubViewport(true);
+    await mount(
+      screen({
+        changes: [FILE_A],
+        elsewhere: [
+          {
+            folder: '/repo/other',
+            changes: [FILE_B],
+            upstreamBase: null,
+            baseSha: null,
+          },
+        ],
+      }),
+    );
+    writeThreadFlag(THREAD, 'changes-fold:folder:/repo/other', true);
+
+    await press(must('Next file'));
+
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toContain('@@ -1,2 +1,2 @@');
+    expect(must('Next file').closest('[data-slot="review-feed"]')).toBeNull();
   });
 
   it('still adds comments and sends the review', async () => {
@@ -934,6 +987,23 @@ describe('ChangesReviewDialog — what the list is measured against', () => {
     expect(text()).toContain('This chat started at ' + 'a'.repeat(12));
     expect(text()).not.toContain('Working tree against ' + 'a'.repeat(12));
     expect(text()).not.toMatch(/pulled/i);
+  });
+
+  it('claims neither a count nor a clean folder when there is no commit to compare with', async () => {
+    await mount(
+      screen({
+        startSha: null,
+        plan: changesPlanOf({
+          folders: [],
+          pullRequests: undefined,
+          byKey: new Map(),
+        }),
+      }),
+    );
+
+    expect(text()).toContain('nothing to compare against');
+    expect(text()).not.toContain('0 files');
+    expect(text()).not.toContain('Nothing has changed');
   });
 
   it('says the checkout moved off the start, which outranks a shared base', async () => {

@@ -16,6 +16,11 @@ export type ReviewTarget =
       start: number;
       end: number;
       quote: string;
+      /** The lines next to the picked ones then, nearest first. */
+      above: string[];
+      below: string[];
+      /** The hash of the diff they were picked in: while it holds, so do the numbers. */
+      diff: number;
     };
 
 /** What closing the review screen would otherwise lose, per thread. */

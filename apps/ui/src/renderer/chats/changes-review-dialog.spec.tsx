@@ -2159,6 +2159,74 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     expect(text()).toContain('Outdated');
   });
 
+  it('does not move a comment onto a copy of its line that took its old number', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      withDiff('+const extra = 4;', '+const extra = 4;\n+const extra = 4;'),
+    );
+
+    expect(rowAbove(editor())).toBe('');
+    expect(text()).toContain('Outdated');
+  });
+
+  it('tells its line from a copy that stands among other lines', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen({
+      ...withDiff(' const a = 1;', '+const extra = 4;\n const a = 1;'),
+      review: review({ add }),
+    });
+
+    await press(must('Add to review'));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ startLine: 23, endLine: 23 }),
+    );
+  });
+
+  it('does not take a copy for its line once that line is rewritten', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      screen({
+        changes: [
+          {
+            ...FILE_A,
+            diff: TS_BODY.replace(
+              '+const extra = 4;',
+              '+const extra = 40;',
+            ).replace(' const a = 1;', '+const extra = 4;\n const a = 1;'),
+          },
+          FILE_B,
+        ],
+      }),
+    );
+
+    expect(rowAbove(editor())).toBe('');
+    expect(text()).toContain('Outdated');
+  });
+
+  it('stays on its line among repeated blocks while the diff is the same', async () => {
+    const block = '+open();\n+read();\n+check();\n+return;';
+    const repeated = (): ScreenInput =>
+      withDiff('+const extra = 4;', `${block}\n+log();\n${block}`);
+    await mount(repeated());
+    await press(must('Comment on new line 25'));
+    await typeInto(editor(), 'Why here?');
+
+    await reopen(repeated());
+
+    expect(rowAbove(editor())).toContain('25');
+    expect(text()).not.toContain('Outdated');
+  });
+
   describe('the place inside a long file', () => {
     const scrolls = new WeakMap<Element, number>();
     // How far whatever loaded above the files has pushed them down.

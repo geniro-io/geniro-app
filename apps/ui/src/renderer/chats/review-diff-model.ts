@@ -270,6 +270,46 @@ export function quoteStarts(
   );
 }
 
+/**
+ * Where a draft's quoted lines stand in a diff that changed since they were
+ * picked; null unless the lines `above` or `below` them then single out one place.
+ */
+export function draftStartIn(
+  draft: {
+    side: 'new' | 'old';
+    quote: string;
+    above: readonly string[];
+    below: readonly string[];
+  },
+  hunks: readonly DiffHunk[],
+  lines: ReadonlyMap<number, string>,
+): number | null {
+  const { side, quote, above = [], below = [] } = draft;
+  const height = quote.split('\n').length;
+  const stillThere = (
+    saved: readonly string[],
+    from: number,
+    step: 1 | -1,
+  ): boolean =>
+    saved.length > 0 &&
+    saved.every((text, at) => {
+      const now = lines.get(from + at * step);
+      return now !== undefined && comparable(now) === comparable(text);
+    });
+  const starts = quoteStarts(quote, side, hunks);
+  const vouched = starts.flatMap((start) => {
+    const sides =
+      Number(stillThere(above, start - 1, -1)) +
+      Number(stillThere(below, start + height, 1));
+    return sides === 0 ? [] : [{ start, sides }];
+  });
+  const [one] = vouched;
+  // Among copies, one side is not enough: the other copy may be the line that was picked.
+  return vouched.length === 1 && (one!.sides === 2 || starts.length === 1)
+    ? one!.start
+    : null;
+}
+
 /** Of `lines`, never empty, the one nearest `target`. */
 export function nearestLine(
   lines: readonly number[],

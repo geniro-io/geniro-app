@@ -21,6 +21,7 @@ import {
   type GitChangeStatus,
   type ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { hashText } from '../../shared/hash-text';
 import { CopyButton } from '../components/copy-button';
 import { DiffFigures } from '../components/diff-figures';
 import { Button } from '../components/ui/button';
@@ -42,10 +43,10 @@ import {
   anchorComment,
   type DiffHunk,
   type DiffRow,
+  draftStartIn,
   pairedWordSpans,
   parseFileDiff,
   quoteMatches,
-  quoteStarts,
   type WordSpan,
 } from './review-diff-model';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
@@ -154,17 +155,8 @@ function lineKey(side: Side, line: number): string {
   return `${side}:${line}`;
 }
 
-/** The line a comment being written now starts on; null where two lines, or none, could be meant. */
-function draftStart(
-  draft: Extract<ReviewTarget, { kind: 'lines' }>,
-  hunks: readonly DiffHunk[],
-): number | null {
-  const starts = quoteStarts(draft.quote, draft.side, hunks);
-  if (starts.includes(draft.start)) {
-    return draft.start;
-  }
-  return starts.length === 1 ? starts[0]! : null;
-}
+/** How many lines each side of a pick are remembered to find it again. */
+const NEIGHBOUR_LINES = 3;
 
 function withMarks(
   text: string,
@@ -414,31 +406,17 @@ function FileBody({
   const [readError, setReadError] = useState<string | null>(null);
   const [onDisk, setOnDisk] = useState<ReadonlyMap<string, boolean>>(new Map());
   const asked = useRef(new Set<string>());
-  const draft = target?.kind === 'lines' ? target : null;
-  const draftId =
-    draft === null
-      ? ''
-      : `draft:${draft.start}:${draft.quote}\0${change.diff ?? ''}`;
-  const unanchored = useMemo(() => {
-    const gone: Pick<
-      ReviewComment,
-      'id' | 'startLine' | 'endLine' | 'quote'
-    >[] = comments.filter(
-      (comment) =>
-        comment.side === 'new' &&
-        comment.startLine !== null &&
-        anchorComment(comment, parsed.hunks).kind === 'outdated',
-    );
-    if (draft?.side === 'new' && draftStart(draft, parsed.hunks) === null) {
-      gone.push({
-        id: draftId,
-        startLine: draft.start,
-        endLine: draft.end,
-        quote: draft.quote,
-      });
-    }
-    return gone;
-  }, [comments, parsed, draft, draftId]);
+  const unanchored = useMemo(
+    () =>
+      comments.filter(
+        (comment) =>
+          comment.side === 'new' &&
+          comment.startLine !== null &&
+          anchorComment(comment, parsed.hunks).kind === 'outdated',
+      ),
+    [comments, parsed],
+  );
+  const diffHash = useMemo(() => hashText(change.diff ?? ''), [change.diff]);
   useEffect(() => {
     if (readFileLines === undefined) {
       return;
@@ -564,12 +542,27 @@ function FileBody({
     return lines.join('\n');
   };
 
+  const neighboursOf = (side: Side, from: number, step: 1 | -1): string[] => {
+    const found: string[] = [];
+    for (let line = from; found.length < NEIGHBOUR_LINES; line += step) {
+      const text = lineText[side].get(line);
+      if (text === undefined) {
+        break;
+      }
+      found.push(text);
+    }
+    return found;
+  };
+
   const lines = (side: Side, start: number, end: number): ReviewTarget => ({
     kind: 'lines',
     side,
     start,
     end,
     quote: quoteOf(side, start, end),
+    above: neighboursOf(side, start - 1, -1),
+    below: neighboursOf(side, end + 1, 1),
+    diff: diffHash,
   });
 
   const rows: { hunkIndex: number; band: boolean; row: PlacedRow }[] = [];
@@ -715,11 +708,13 @@ function FileBody({
   }
 
   // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
+  const draft = target?.kind === 'lines' ? target : null;
   const start =
     draft === null
       ? null
-      : (draftStart(draft, anchorHunks) ??
-        (onDisk.get(draftId) === true ? draft.start : null));
+      : draft.diff === diffHash
+        ? draft.start
+        : draftStartIn(draft, anchorHunks, lineText[draft.side]);
   const draftAt =
     draft === null || start === null
       ? null

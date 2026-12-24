@@ -305,4 +305,19 @@ describe('withSubsetOrder', () => {
     ];
     expect(idsOf(withSubsetOrder(all, subset))).toEqual(['c', 'x', 'a', 'b']);
   });
+
+  it('takes only the order from a copy older than the list', () => {
+    const list = [
+      config({ id: 'a', name: 'Renamed elsewhere' }),
+      config({ id: 'c' }),
+    ];
+    const copy = [
+      config({ id: 'c' }),
+      config({ id: 'deleted elsewhere' }),
+      config({ id: 'a', name: 'Old name' }),
+    ];
+    const next = withSubsetOrder(list, copy);
+    expect(idsOf(next)).toEqual(['c', 'a']);
+    expect(next[1]!.name).toBe('Renamed elsewhere');
+  });
 });

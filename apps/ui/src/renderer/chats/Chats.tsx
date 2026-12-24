@@ -74,6 +74,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
+import { keepIfSame } from '../components/same-read';
 import { ShowAllButton } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
@@ -117,6 +118,7 @@ import {
   type ProjectTargetRef,
   useProjectRefs,
 } from '../projects/use-projects';
+import { rewriteRunConfigs } from '../projects/use-run-config-sources';
 import { randomId } from '../random-id';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -422,6 +424,7 @@ import {
   applyRunConfig,
   captureRunConfig,
   upsertRunConfig,
+  withSubsetOrder,
 } from './run-config';
 import { RunConfigPicker, SavedConfigurations } from './run-config-picker';
 import {
@@ -1769,9 +1772,10 @@ export function Chats({
    * `error`: it is a partial success — the rest of the configuration applied —
    * and it is reported through the composer's notice strip, in amber.
    */
-  const [runConfigBranchNotice, setRunConfigBranchNotice] = useState<
-    string | null
-  >(null);
+  const [runConfigBranchNotice, setRunConfigBranchNotice] = useState<{
+    cwd: string;
+    message: string;
+  } | null>(null);
   /**
    * The user's fast actions — read here rather than in the bar, because the
    * composer is what a press writes into and this screen already owns that
@@ -3804,6 +3808,7 @@ export function Chats({
     const startedAt = picks.started;
     void window.geniro.getSettings().then(
       (s: Settings) => {
+        setRunConfigs((held) => keepIfSame(held, s.runConfigs ?? []));
         if (picks.started !== startedAt || picks.open > 0) {
           return;
         }
@@ -3821,8 +3826,8 @@ export function Chats({
     );
   }, [setError]);
 
-  // The new chat's folder and recents follow settings.json whoever writes it:
-  // the Mac's picker, another window, a paired phone.
+  // The new chat's folder and recents, and the saved configurations, follow
+  // settings.json whoever writes it: the Mac's picker, another window, a phone.
   useEffect(
     () => window.geniro.onSettingsChanged(readFolderSettings),
     [readFolderSettings],
@@ -4870,6 +4875,32 @@ export function Chats({
     },
     [folder, chooseFolder, recentFolders, projectFolder],
   );
+  /** The branch change still under way in a folder, and whether it went through. */
+  const branchMove = useRef<{ cwd: string; done: Promise<boolean> } | null>(
+    null,
+  );
+  const trackBranchMove = useLatestCallback(
+    (cwd: string, done: Promise<boolean>): void => {
+      const move = { cwd, done };
+      branchMove.current = move;
+      void done.finally(() => {
+        if (branchMove.current === move) {
+          branchMove.current = null;
+        }
+      });
+    },
+    [],
+  );
+  /**
+   * Waits for a branch change still under way in `cwd`, so no agent starts on
+   * a branch about to move under it. False when it was refused: the message
+   * stays in its box under the strip that says why.
+   */
+  const branchSettled = useLatestCallback(
+    async (cwd: string): Promise<boolean> =>
+      branchMove.current?.cwd === cwd ? await branchMove.current.done : true,
+    [],
+  );
   const hasStartFolder = Boolean(folder) || projectFolder !== '';
   useEffect(() => {
     if (hasStartFolder) {
@@ -4959,6 +4990,29 @@ export function Chats({
     }
   }, [chooseConfigDir, agentKind]);
 
+  /**
+   * The effort remembered for `kind`, unless its model's own list says it has
+   * no such level: the chip then reads "default", and the run starts there too.
+   * The word stays remembered for a model that does take it.
+   */
+  const offeredEffort = (kind: CliKind): string | undefined => {
+    const effort = efforts[kind];
+    if (
+      effort === undefined ||
+      models[kind] === undefined ||
+      kind !== modelKind ||
+      models[kind] !== effortModel
+    ) {
+      return effort;
+    }
+    const levels = agentEfforts.efforts;
+    const refused =
+      levels.length > 0
+        ? !levels.some((level) => level.id === effort)
+        : agentEfforts.unavailableReason !== null;
+    return refused ? undefined : effort;
+  };
+
   /** The composer's chips as a new chat takes them, read when Send is pressed. */
   const composerChatFields = useLatestCallback(
     () => ({
@@ -4968,7 +5022,7 @@ export function Chats({
       ...(models[agentKind] ? { model: models[agentKind] } : {}),
       // Same rule as the model: omitted entirely on the CLI default. A CLI
       // with no effort control never has an entry, since its chip is absent.
-      ...(efforts[agentKind] ? { effort: efforts[agentKind] } : {}),
+      ...(offeredEffort(agentKind) ? { effort: offeredEffort(agentKind) } : {}),
       // Same rule again. Held true by `changeModel`, which clears the
       // remembered size whenever the model changes — the chip's own
       // rendering does not, since it draws the default sentinel for a size
@@ -5091,8 +5145,8 @@ export function Chats({
     [chatApi],
   );
 
-  /** A refused settings change whose thread was no longer open, by run id: said once that thread opens again. */
-  const lateSettingsFailures = useRef(new Map<string, StripFailure>());
+  /** What failed in a thread that was not open, a settings change or its first message, by run id: said once that thread opens. */
+  const lateFailures = useRef(new Map<string, StripFailure>());
   /** How a settings change of `runId` ended: the strip belongs to the open thread, so another thread's refusal waits for its own. */
   const settleSettingsChange = useLatestCallback(
     (runId: string, source: string, failure: StripFailure | null): void => {
@@ -5100,7 +5154,7 @@ export function Chats({
         setError(failure ?? clearFailureFrom(source));
         return;
       }
-      const late = lateSettingsFailures.current;
+      const late = lateFailures.current;
       if (failure !== null) {
         late.set(runId, failure);
       } else if (late.get(runId)?.source === source) {
@@ -5113,9 +5167,9 @@ export function Chats({
     if (activeRunId === null) {
       return;
     }
-    const late = lateSettingsFailures.current.get(activeRunId);
+    const late = lateFailures.current.get(activeRunId);
     if (late !== undefined) {
-      lateSettingsFailures.current.delete(activeRunId);
+      lateFailures.current.delete(activeRunId);
       setError(late);
     }
   }, [activeRunId, setError]);
@@ -5457,8 +5511,19 @@ export function Chats({
   ]);
 
   /**
+   * What is on screen: an open thread, the new-chat page, or a phone's list. A
+   * chat takes a while to create, and opening it over a screen the user went to
+   * meanwhile would hand it the words they are typing there.
+   */
+  const shownBox = useLatestCallback(
+    (): string | null =>
+      activeRunIdRef.current ?? (phoneListPage ? null : NEW_CHAT_DRAFT),
+    [],
+  );
+
+  /**
    * Take over one of those conversations: create a chat bound to it and open
-   * it.
+   * it, unless the user has gone elsewhere meanwhile.
    *
    * The new run's cwd is the SESSION's, never the composer's — a resumed
    * conversation is about the tree it was reasoning over, and continuing it
@@ -5478,6 +5543,7 @@ export function Chats({
       }
       setResumingSessionId(session.id);
       setSessionsError(null);
+      const from = shownBox();
       try {
         const run = await chatApi.createChat({
           createChatDto: {
@@ -5491,7 +5557,9 @@ export function Chats({
             ...(await chatGitStamp(session.cwd)),
             ...(session.title ? { title: session.title } : {}),
             ...(models[sessionAgent] ? { model: models[sessionAgent] } : {}),
-            ...(efforts[sessionAgent] ? { effort: efforts[sessionAgent] } : {}),
+            ...(offeredEffort(sessionAgent)
+              ? { effort: offeredEffort(sessionAgent) }
+              : {}),
             ...(modelParameters[sessionAgent]
               ? { modelParameters: modelParameters[sessionAgent] }
               : {}),
@@ -5517,7 +5585,9 @@ export function Chats({
         });
         addRun(run);
         setSessionPickerOpen(false);
-        await activateRun(run.id);
+        if (shownBox() === from) {
+          await activateRun(run.id);
+        }
       } catch (err) {
         setSessionsError(daemonErrorDetail(err));
       } finally {
@@ -5570,6 +5640,9 @@ export function Chats({
         return null;
       }
       const cwd = answer.cwd;
+      if (!(await branchSettled(cwd))) {
+        return null;
+      }
       const run = await startChatFrom(
         sendAttempts,
         NEW_CHAT_DRAFT,
@@ -5578,7 +5651,9 @@ export function Chats({
       );
       addRun(run);
       onCreated(run);
-      await activateRun(run.id);
+      if (shownBox() === NEW_CHAT_DRAFT) {
+        await activateRun(run.id);
+      }
       return { runId: run.id, created: run };
     },
     [ensureFolder, composerChatFields, createChatRun, activateRun, addRun],
@@ -6157,6 +6232,9 @@ export function Chats({
         }
         const cwd = answer.cwd;
         const project = projectFieldOf(composerProject);
+        if (!(await branchSettled(cwd))) {
+          return;
+        }
         const run = await teamApi.startTeamRun({
           slug: teamSlug,
           // A team run snapshots the instructions exactly as a chat does;
@@ -6183,12 +6261,14 @@ export function Chats({
         pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
         box = run.id;
         addRun(run);
-        await activateRun(run.id);
-        // A run can fail-fast within the activation window (missing CLI →
-        // instant terminal item in the replayed history); re-arming Stop then
-        // would wedge the composer on a run that will emit nothing more.
-        if (!sawTerminalRef.current) {
-          setStreaming(true);
+        if (shownBox() === NEW_CHAT_DRAFT) {
+          await activateRun(run.id);
+          // A run can fail-fast within the activation window (missing CLI →
+          // instant terminal item in the replayed history); re-arming Stop then
+          // would wedge the composer on a run that will emit nothing more.
+          if (!sawTerminalRef.current) {
+            setStreaming(true);
+          }
         }
         await whenDrawn(run.id);
         clearSent(run.id, draft);
@@ -6232,9 +6312,17 @@ export function Chats({
       const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
       const refused = stripFailureOf(err, { action: 'start the chat' });
       const { message, detail } = lost ?? refused;
-      setError(lost === null ? refused : message);
       setSendFailure({ box, message, detail, retry: true });
-      setStreaming(false);
+      if (box !== NEW_CHAT_DRAFT && shownBox() !== box) {
+        // The user is reading another thread: its strip and its Stop are its
+        // own, so this thread says it once it opens.
+        lateFailures.current.set(box, { ...refused, message });
+        return;
+      }
+      setError(lost === null ? refused : message);
+      if (shownBox() === box) {
+        setStreaming(false);
+      }
     } finally {
       pendingSends.end(box, pending);
     }
@@ -8161,7 +8249,7 @@ export function Chats({
   // to run a second read for a read-only branch chip beside its own cwd; that
   // chip is gone, and keeping the read alive would mean an IPC call per run
   // whose only surviving effect was an error strip about a control nobody sees.
-  const git = useGitInfo(folder);
+  const git = useGitInfo(folder, active && activeRunId === null);
 
   /**
    * Press a fast action: write its description into the message box.
@@ -8204,18 +8292,14 @@ export function Chats({
   }, [fastActionPresses]);
 
   /**
-   * Write the configuration list, rolling back the screen if the write fails.
-   *
-   * Straight to `window.geniro.updateSettings` and NOT through any helper that
-   * swallows a rejection: the whole patch is refused as one, so a screen that
-   * kept showing an entry settings.json does not have would then fail every
-   * later save on that same entry.
+   * Edit the configuration list as settings.json holds it at that moment, never
+   * as this screen last read it: a copy written back whole would erase what
+   * another window or a paired phone saved since. The screen shows the list
+   * once it is stored, so a refused write leaves nothing to take back.
    */
   const persistRunConfigs = useLatestCallback(
-    (next: RunConfig[], previous: RunConfig[]): void => {
-      setRunConfigs(next);
-      void window.geniro.updateSettings({ runConfigs: next }).catch(() => {
-        setRunConfigs(previous);
+    (edit: (current: readonly RunConfig[]) => RunConfig[]): void => {
+      rewriteRunConfigs(edit).then(setRunConfigs, () => {
         setError(
           'Could not save that configuration — your other settings are unchanged. Try a shorter name, or remove one you no longer use.',
         );
@@ -8226,24 +8310,22 @@ export function Chats({
 
   const saveRunConfig = useLatestCallback(
     (draft: RunConfigDraft, id: string | null): void => {
-      persistRunConfigs(upsertRunConfig(runConfigs, draft, id), runConfigs);
+      persistRunConfigs((current) => upsertRunConfig(current, draft, id));
     },
-    [runConfigs, persistRunConfigs],
+    [persistRunConfigs],
   );
 
   const deleteRunConfig = useLatestCallback(
     (id: string): void => {
-      persistRunConfigs(
-        runConfigs.filter((c) => c.id !== id),
-        runConfigs,
-      );
+      persistRunConfigs((current) => current.filter((c) => c.id !== id));
     },
-    [runConfigs, persistRunConfigs],
+    [persistRunConfigs],
   );
 
   const reorderRunConfigs = useLatestCallback(
-    (next: RunConfig[]): void => persistRunConfigs(next, runConfigs),
-    [runConfigs, persistRunConfigs],
+    (next: RunConfig[]): void =>
+      persistRunConfigs((current) => withSubsetOrder(current, next)),
+    [persistRunConfigs],
   );
 
   /**
@@ -8380,6 +8462,55 @@ export function Chats({
     ],
   );
 
+  /** Take a configuration's folder to its branch, or say why it stays: whether it is there. */
+  const switchToConfigBranch = useLatestCallback(
+    async (name: string, cwd: string, branch: string): Promise<boolean> => {
+      const tell = (message: string): void =>
+        setRunConfigBranchNotice({ cwd, message });
+      try {
+        const info = await window.geniro.getGitInfo(cwd);
+        if (!info.isRepo) {
+          tell(
+            `“${name}” names the branch ${branch}, but that folder is not a git repository.`,
+          );
+          return false;
+        }
+        if (info.branch === branch) {
+          return true;
+        }
+        const result = await window.geniro.switchBranch(cwd, branch);
+        // `?? null`, never a bare read: this crosses the IPC boundary, and a
+        // reply without the field would otherwise take the worktree arm and
+        // name the folder `undefined` to the user.
+        const heldBy = result.worktree ?? null;
+        if (result.ok) {
+          if (result.error !== null) {
+            tell(result.error);
+          }
+        } else {
+          tell(
+            // The worktree refusal states the PATH, which the generic wrapping
+            // would not: git's own refusal is not something the user can act on
+            // without knowing where the branch actually is, and this is the one
+            // surface that cannot offer to go there (see `composerNotice`).
+            heldBy === null
+              ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${branch}: ${result.error}`
+              : `“${name}” names ${branch}, which is checked out in the worktree at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
+          );
+        }
+        // Re-read either way: the chip must show the branch the folder is
+        // ACTUALLY on, and a configuration naming the folder already selected
+        // changes nothing the hook would read for.
+        await git.refresh(cwd);
+        return result.ok;
+      } catch (err) {
+        tell(stripFailureOf(err, { action: `switch to ${branch}` }).message);
+        return false;
+      }
+    },
+    [git, setRunConfigBranchNotice],
+  );
+
   /**
    * Start the new-chat screen from a saved configuration: seed every chip it
    * names, then take the folder to its branch.
@@ -8391,7 +8522,7 @@ export function Chats({
    * together is what deleted this feature once already.
    */
   const applyRunConfigToComposer = useLatestCallback(
-    async (config: RunConfig): Promise<void> => {
+    (config: RunConfig): void => {
       const applied = applyRunConfig(config);
       if (applied === null) {
         setError(
@@ -8421,50 +8552,17 @@ export function Chats({
           : { projectId: applied.projectId, source: 'config' },
       );
       seedComposerTarget(applied);
-      if (applied.branch === null) {
-        return;
-      }
-      const info = await window.geniro.getGitInfo(applied.cwd);
-      if (!info.isRepo) {
-        setRunConfigBranchNotice(
-          `“${config.name}” names the branch ${applied.branch}, but that folder is not a git repository.`,
-        );
-        return;
-      }
-      if (info.branch === applied.branch) {
-        return;
-      }
-      const result = await window.geniro.switchBranch(
-        applied.cwd,
-        applied.branch,
-      );
-      if (!result.ok) {
-        // `?? null`, never a bare read: this crosses the IPC boundary, and a
-        // reply without the field would otherwise take the worktree arm and
-        // name the folder `undefined` to the user.
-        const heldBy = result.worktree ?? null;
-        setRunConfigBranchNotice(
-          // The worktree refusal states the PATH, which the generic wrapping
-          // would not: git's own refusal is not something the user can act on
-          // without knowing where the branch actually is, and this is the one
-          // surface that cannot offer to go there (see `composerNotice`).
-          heldBy === null
-            ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${applied.branch}: ${result.error}`
-            : `“${config.name}” names ${applied.branch}, which is checked out in the worktree at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
+      if (applied.branch !== null) {
+        trackBranchMove(
+          applied.cwd,
+          switchToConfigBranch(config.name, applied.cwd, applied.branch),
         );
       }
-      // Re-read either way, and NAME the folder: the chip must show the branch
-      // the folder is ACTUALLY on. The hook's own read fires only when the
-      // folder CHANGES, so a configuration naming the folder already selected
-      // refetches nothing. Passing `applied.cwd` is also what stops this
-      // re-reading the PREVIOUS folder — `chooseFolder` above set React state
-      // this callback cannot see.
-      await git.refresh(applied.cwd);
     },
-    [newChat, seedComposerTarget, chooseFolder, git, setError],
+    [newChat, seedComposerTarget, chooseFolder, git, setError, trackBranchMove],
   );
   const savedConfigurationActions: SavedConfigurationActions = {
-    onApply: (config) => void applyRunConfigToComposer(config),
+    onApply: applyRunConfigToComposer,
     onCreate: () => {
       setRunConfigPickerMode('new');
       setRunConfigPickerOpen(true);
@@ -8511,11 +8609,12 @@ export function Chats({
             useFolder: null,
           }
         : (git.notice ??
-          (runConfigBranchNotice === null
+          (runConfigBranchNotice === null ||
+          runConfigBranchNotice.cwd !== folder
             ? null
             : {
-                message: runConfigBranchNotice,
-                tone: 'error',
+                message: runConfigBranchNotice.message,
+                tone: 'warning',
                 offerPull: false,
                 carryTo: null,
                 // No offer here, deliberately: a configuration names a FOLDER
@@ -14181,6 +14280,9 @@ export function Chats({
                                     );
                                     if (picked !== undefined) {
                                       seedProjectTarget(picked);
+                                      if (picked.folder !== folder) {
+                                        chooseFolder(picked.folder);
+                                      }
                                     }
                                   }}
                                   folder={folder}
@@ -14189,7 +14291,12 @@ export function Chats({
                                   onBrowseFolder={() => void pickFolder()}
                                   git={git.info}
                                   onSwitchBranch={(branch) => {
-                                    void git.switchTo(branch);
+                                    if (folder !== null) {
+                                      trackBranchMove(
+                                        folder,
+                                        git.switchTo(branch),
+                                      );
+                                    }
                                   }}
                                   branchSwitching={git.switching}
                                 />
@@ -14444,10 +14551,20 @@ export function Chats({
                                           pulling={git.pulling}
                                           carrying={git.carrying}
                                           onPull={() => {
-                                            void git.pull();
+                                            if (folder !== null) {
+                                              trackBranchMove(
+                                                folder,
+                                                git.pull(),
+                                              );
+                                            }
                                           }}
                                           onCarry={() => {
-                                            void git.carry();
+                                            if (folder !== null) {
+                                              trackBranchMove(
+                                                folder,
+                                                git.carry(),
+                                              );
+                                            }
                                           }}
                                         />
                                       )

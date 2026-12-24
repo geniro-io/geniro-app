@@ -7,6 +7,7 @@ import { ChipChevron, chipVariants } from '../components/ui/chip';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
 import type { ProjectRef } from '../projects/use-projects';
+import { macDialogRow } from '../remote/on-your-mac';
 import { branchMenuGroups } from './branch-select';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 import {
@@ -29,7 +30,7 @@ export interface WhereProject extends ProjectRef {
  * The new-chat screen's "in ● Project · ⎇ branch" pill, under the heading.
  *
  * It names where the run starts — the project, or the folder when no project
- * applies — and opens three rows: Project, Folder and Branch, each with its own
+ * applies, and both when the folder is not the project's own — and opens three rows: Project, Folder and Branch, each with its own
  * second level. The levels are the project list, the recent folders with Choose
  * folder…, and the branches; their rows and their behaviour are the ones the
  * standalone pickers have (`ProjectSelect`, `DirectorySelect`, `BranchSelect`).
@@ -85,6 +86,15 @@ export function WherePill({
   const placeName =
     project?.name ?? (folder === null ? 'No folder' : folderName(folder));
   const formatPath = homeRelative(homeFolder);
+  const otherFolder =
+    project !== null && folder !== null && folder !== project.folder
+      ? folder
+      : null;
+  const place = [
+    placeName,
+    ...(otherFolder === null ? [] : [formatPath(otherFolder)]),
+    ...(branch === null ? [] : [branch]),
+  ].join(' · ');
   const dot = (color: ProfileColor): React.JSX.Element => (
     <span
       aria-hidden="true"
@@ -147,6 +157,7 @@ export function WherePill({
                     icon: <GitBranch />,
                     hint: branch ?? undefined,
                     disabled: branchSwitching,
+                    ...macDialogRow(),
                     submenu: {
                       value: branch ?? undefined,
                       groups: branchMenuGroups(git),
@@ -172,7 +183,7 @@ export function WherePill({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Where new chats run"
-        title={`Where new chats run — ${placeName}${branch === null ? '' : ` · ${branch}`}`}
+        title={`Where new chats run — ${place}`}
         className={cn(
           chipVariants({ interactive: true, look: 'pill', tone: 'active' }),
           'max-w-full shrink',
@@ -185,6 +196,13 @@ export function WherePill({
         <span className="min-w-0 truncate max-sm:max-w-[160px] max-sm:shrink-0">
           {placeName}
         </span>
+        {otherFolder === null ? null : (
+          <>
+            <span className="text-hint">·</span>
+            <Folder className="size-[14px] shrink-0 text-muted-foreground" />
+            <span className="min-w-0 truncate">{folderName(otherFolder)}</span>
+          </>
+        )}
         {branch === null ? null : (
           <>
             <span className="text-hint">·</span>

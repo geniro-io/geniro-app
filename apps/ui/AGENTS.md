@@ -29,7 +29,7 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 
 - Lists are the daemon's, re-read on their announce and after a reconnect. Pickers read `useProjectRefs`, so an autosave of a project's texts never re-renders Chats.
 - Instruction edits quote `instructionsRevision`; a `409 PROJECT_INSTRUCTIONS_DRIFT` keeps the typed text and offers a reload.
-- The new-chat composer holds its project as `{projectId, source}`: a chosen one outlives a folder change, `folder` sends nothing (the daemon resolves it the same way), a cleared chip sends an explicit null.
+- The new-chat composer holds its project as `{projectId, source}`: picking one by hand moves the folder to that project's, a later folder change keeps the project and the pill names both, `folder` sends nothing (the daemon resolves it the same way), a cleared chip sends an explicit null.
 - Queue figures are the daemon's queue read, one per project, never per card; an unread queue draws no figure and a failed re-read keeps the last one. Nothing announces a hold or a usage limit lapsing, so the board re-reads at the soonest one.
 - Card edits are optimistic (`useBoard.updateTask`): in-flight edits are re-applied over reloads, an answer older than a newer edit is ignored, a refused edit is undone only in fields that still hold it. Never build the panel's fields from the saved card alone.
 - A board error belongs to the project its write named, never to the board on view when the answer lands.

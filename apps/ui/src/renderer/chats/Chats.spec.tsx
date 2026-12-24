@@ -12,13 +12,16 @@ import {
 } from 'vitest';
 
 import {
+  type BranchSwitchResult,
   DEFAULT_VOICE_INPUT,
   type GeniroApi,
+  type GitInfo,
   HISTORY_PAGE_SIZES,
   IPC,
   type NotificationActivation,
   type PullRequestRef,
   type PullRequestRefResult,
+  type RunConfig,
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
@@ -1169,6 +1172,15 @@ async function hasProfileRow(container: HTMLElement): Promise<boolean> {
     await clickEl(modelTrigger(container));
   }
   return options !== undefined;
+}
+
+/** This test draws the Mac's own window, where a branch can be switched. */
+function asOnTheMac(client: DaemonClient): void {
+  runtime.remote = false;
+  onTestFinished(() => {
+    runtime.remote = null;
+  });
+  Object.assign(client, { onUsageRecorded: () => () => undefined });
 }
 
 /** Pick a project, a folder or a branch on the where pill. */
@@ -13442,6 +13454,470 @@ describe('Chats composer memory & suggestions', () => {
   });
 });
 
+describe('Chats — where a new chat starts, and with what', () => {
+  type Stored = Record<string, unknown> & { runConfigs?: RunConfig[] };
+  let stored: Stored;
+  let settingsListeners: Set<() => void>;
+
+  beforeEach(() => {
+    runtime.remote = false;
+    stored = {
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      recentFolders: ['/proj', '/second'],
+      lastChatTarget: null,
+      cliPaths: {},
+      checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
+    };
+    settingsListeners = new Set();
+    window.geniro.getSettings = vi.fn(() =>
+      Promise.resolve({ ...stored } as never),
+    );
+    window.geniro.updateSettings = vi.fn((patch: object) => {
+      stored = { ...stored, ...patch };
+      return Promise.resolve({ ...stored } as never);
+    });
+    window.geniro.onSettingsChanged = vi.fn((listener: () => void) => {
+      settingsListeners.add(listener);
+      return () => settingsListeners.delete(listener);
+    }) as never;
+    window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn('main')));
+    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+  });
+
+  afterEach(() => {
+    runtime.remote = null;
+    projectsApi.listProjects.mockResolvedValue([]);
+    projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+  });
+
+  const aClient = (): DaemonClient =>
+    Object.assign(makeClient().client, {
+      onUsageRecorded: () => () => undefined,
+    });
+  const repoOn = (branch: string): GitInfo => ({
+    isRepo: true,
+    branch,
+    branches: ['main', 'dev'],
+    dirty: false,
+    worktrees: [],
+    worktreeOf: null,
+  });
+  const setup = (over: Partial<RunConfig> = {}): RunConfig => ({
+    id: 'cfg1',
+    name: 'Setup A',
+    cwd: '/proj',
+    branch: null,
+    target: 'claude',
+    model: null,
+    effort: null,
+    contextWindow: null,
+    modelParameters: {},
+    approval: null,
+    configDir: null,
+    projectId: null,
+    ...over,
+  });
+  const settle = (): Promise<void> =>
+    act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  const typeTask = (container: HTMLElement, text: string): Promise<void> =>
+    act(async () => {
+      const field = container.querySelector('textarea')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const pressEnter = async (container: HTMLElement): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector('textarea')!
+        .dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+    });
+    await settle();
+  };
+  const boxText = (container: HTMLElement): string | undefined =>
+    container.querySelector('textarea')?.value;
+  const pillText = (container: HTMLElement): string =>
+    wherePill(container).textContent ?? '';
+  const noticeText = (container: HTMLElement): string =>
+    container.querySelector('[data-slot="new-chat-notice"]')?.textContent ?? '';
+  const applySetup = async (
+    container: HTMLElement,
+    name: string,
+  ): Promise<void> => {
+    await clickEl(
+      container.querySelector('button[aria-label="Saved configurations"]')!,
+    );
+    await clickEl(
+      [...container.querySelectorAll('[role="option"]')].find((option) =>
+        option.textContent?.includes(name),
+      )!,
+    );
+    await settle();
+  };
+  function pending<T>(): { promise: Promise<T>; answer: (value: T) => void } {
+    let answer: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((resolve) => {
+      answer = resolve;
+    });
+    return { promise, answer };
+  }
+
+  it('starts the chat in the folder of the project picked by hand', async () => {
+    const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
+    const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
+    projectsApi.listProjects.mockResolvedValue([shop, billing]);
+    projectsApi.resolveProjectForFolder.mockResolvedValue({ project: shop });
+    const container = await mount(aClient());
+    await settle();
+
+    await pickWhere(container, 'Project', 'Billing');
+    await settle();
+    expect(pillText(container)).toBe('inBilling·main');
+
+    await pickWhere(container, 'Folder', '/second');
+    await settle();
+    expect(pillText(container)).toBe('inBilling·second·main');
+
+    await pickWhere(container, 'Project', 'Billing');
+    await settle();
+    await typeTask(container, 'go');
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledWith({
+      createChatDto: expect.objectContaining({
+        cwd: '/billing',
+        projectId: 'p2',
+      }),
+    });
+  });
+
+  it('shows a configuration saved elsewhere and keeps it through an edit here', async () => {
+    stored.runConfigs = [
+      setup({ id: 'a', name: 'Mine' }),
+      setup({ id: 'b', name: 'Mine two' }),
+    ];
+    const container = await mount(aClient());
+    stored.runConfigs = [
+      ...stored.runConfigs,
+      setup({ id: 'phone', name: 'From phone' }),
+    ];
+    await act(async () => {
+      for (const listener of settingsListeners) {
+        listener();
+      }
+    });
+    await settle();
+    await clickEl(
+      container.querySelector('button[aria-label="Saved configurations"]')!,
+    );
+    const options = [...container.querySelectorAll('[role="option"]')];
+    expect(
+      options.some((option) => option.textContent?.includes('From phone')),
+    ).toBe(true);
+
+    await clickEl(
+      options.find((option) => option.textContent?.includes('Manage'))!,
+    );
+    // Saved elsewhere, and its news has not reached this window yet.
+    stored.runConfigs = [
+      ...stored.runConfigs,
+      setup({ id: 'late', name: 'Later still' }),
+    ];
+    await act(async () => {
+      document
+        .querySelector('[role="dialog"] button[aria-label="Reorder Mine"]')!
+        .dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+        );
+    });
+    await settle();
+
+    expect(stored.runConfigs.map((config) => config.name)).toEqual([
+      'Mine two',
+      'Mine',
+      'From phone',
+      'Later still',
+    ]);
+  });
+
+  it('leaves the user in the thread they went to while the new chat was created', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const made = pending<ChatRun>();
+    api.createChat.mockReturnValue(made.promise);
+    const opened: (string | null)[] = [];
+    const container = await mount(aClient(), undefined, {
+      onActiveRunChange: (id: string | null) => {
+        opened.push(id);
+      },
+    });
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    await clickRun(container, 'Other thread');
+    await typeTask(container, 'half a reply');
+
+    made.answer({ ...run1, id: 'r-new', title: 'Fresh' });
+    await settle();
+    await settle();
+
+    expect(opened.at(-1)).toBe('r2');
+    expect(boxText(container)).toBe('half a reply');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'r-new' }),
+    );
+    expect(container.querySelector('aside')?.textContent).toContain('Fresh');
+  });
+
+  it('waits for the branch and stays put for a team run too', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      { slug: 'dev', name: 'Dev team', members: [] },
+    ]);
+    stored.runConfigs = [setup({ target: 'team:dev', branch: 'dev' })];
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const made = pending<ChatRun>();
+    teamApi.startTeamRun.mockReturnValue(made.promise);
+    const opened: (string | null)[] = [];
+    const container = await mount(aClient(), undefined, {
+      onActiveRunChange: (id: string | null) => {
+        opened.push(id);
+      },
+    });
+    await applySetup(container, 'Setup A');
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    expect(teamApi.startTeamRun).not.toHaveBeenCalled();
+    switched.answer({
+      ok: true,
+      branch: 'dev',
+      error: null,
+      dirty: false,
+      worktree: null,
+    });
+    await settle();
+    await settle();
+    expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
+
+    await clickRun(container, 'Other thread');
+    made.answer({ ...run1, id: 'w9', title: 'Team run', teamId: 'dev' });
+    await settle();
+    await settle();
+    expect(opened.at(-1)).toBe('r2');
+  });
+
+  it('says a first message that failed in its own thread, not in the one being read', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const made = pending<ChatRun>();
+    api.createChat.mockReturnValue(made.promise);
+    api.sendChatMessage.mockRejectedValue(new Error('no such agent'));
+    const container = await mount(aClient());
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    await clickRun(container, 'Other thread');
+    made.answer({ ...run1, id: 'r-new', title: 'Fresh', status: 'completed' });
+    await settle();
+    await settle();
+    expect(container.textContent).not.toContain('no such agent');
+
+    await clickRun(container, 'Fresh');
+    await settle();
+    expect(container.textContent).toContain('no such agent');
+    expect(boxText(container)).toBe('start it');
+  });
+
+  it('starts no agent at an effort its model does not have', async () => {
+    stored.lastChatTarget = 'cursor-agent';
+    agentsApi.listAgentModels.mockResolvedValue(
+      ['opus', 'grok'].map((id) => ({ id, label: id, source: 'builtin' })),
+    );
+    agentsApi.listAgentEfforts.mockImplementation(
+      ({ model }: { model?: string }) =>
+        Promise.resolve({
+          efforts: (model === 'grok' ? ['low'] : ['low', 'max']).map((id) => ({
+            id,
+            label: id,
+          })),
+          unavailableReason: null,
+        }),
+    );
+    const container = await mount(aClient());
+    await pickSetting(container, 'Model', 'opus');
+    await settle();
+    await pickSetting(container, 'Effort', 'Max');
+    await pickSetting(container, 'Model', 'grok');
+    await settle();
+    expect(modelTrigger(container).textContent).not.toContain('Max');
+
+    await typeTask(container, 'go');
+    await pressEnter(container);
+
+    const dto = api.createChat.mock.calls[0]![0].createChatDto;
+    expect(dto.model).toBe('grok');
+    expect(dto.effort).toBeUndefined();
+  });
+
+  it('greys the branch on a phone, and says why a configuration left it alone', async () => {
+    runtime.remote = true;
+    stored.runConfigs = [setup({ branch: 'dev' })];
+    window.geniro.switchBranch = vi.fn(() =>
+      Promise.reject(
+        new RemoteChannelDeniedError({
+          code: 'REMOTE_CHANNEL_DENIED',
+          channel: IPC.switchBranch,
+          reason: 'switches the branch',
+        }),
+      ),
+    );
+    const container = await mount(aClient());
+    await settle();
+    await clickEl(wherePill(container));
+    const row = panelRowLabelled(container, 'Branch') as HTMLButtonElement;
+    expect(row.disabled).toBe(true);
+    expect(row.textContent).toContain('On your Mac');
+    await clickEl(wherePill(container));
+
+    await applySetup(container, 'Setup A');
+
+    expect(noticeText(container)).toContain('can only be done on your Mac');
+    expect(
+      container.querySelector('[data-tone]')?.getAttribute('data-tone'),
+    ).toBe('warning');
+  });
+
+  it('says that a branch could not be switched when the call itself fails', async () => {
+    window.geniro.switchBranch = vi.fn(() =>
+      Promise.reject(new Error('connection lost')),
+    );
+    const container = await mount(aClient());
+    await settle();
+
+    await pickWhere(container, 'Branch', 'dev');
+    await settle();
+
+    expect(noticeText(container)).toContain('connection lost');
+    expect(pillText(container)).toContain('main');
+  });
+
+  it('starts the chat once its configuration has switched the branch', async () => {
+    stored.runConfigs = [setup({ branch: 'dev' })];
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const container = await mount(aClient());
+    await applySetup(container, 'Setup A');
+    await typeTask(container, 'go');
+    await pressEnter(container);
+    expect(window.geniro.switchBranch).toHaveBeenCalledWith('/proj', 'dev');
+    expect(api.createChat).not.toHaveBeenCalled();
+
+    switched.answer({
+      ok: true,
+      branch: 'dev',
+      error: null,
+      dirty: false,
+      worktree: null,
+    });
+    await settle();
+    await settle();
+
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the message in its box when the branch it waited for was refused', async () => {
+    stored.runConfigs = [setup({ branch: 'dev' })];
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const container = await mount(aClient());
+    await applySetup(container, 'Setup A');
+    await typeTask(container, 'go');
+    await pressEnter(container);
+
+    switched.answer({
+      ok: false,
+      branch: 'main',
+      error: 'Uncommitted changes in this folder — the branch stays put',
+      dirty: true,
+      worktree: null,
+    });
+    await settle();
+    await settle();
+    expect(api.createChat).not.toHaveBeenCalled();
+    expect(boxText(container)).toBe('go');
+    expect(noticeText(container)).toContain('Uncommitted changes');
+
+    // The user read why, and sends it to the branch the folder is on.
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the branch again for a new chat and on coming back to the window', async () => {
+    let branch = 'main';
+    window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn(branch)));
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+    const container = await mount(aClient());
+    await clickRun(container, 'My chat');
+    branch = 'dev';
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await settle();
+    expect(pillText(container)).toContain('dev');
+
+    branch = 'main';
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await settle();
+    expect(pillText(container)).toContain('main');
+  });
+
+  it('drops what git answered about a folder the user has left', async () => {
+    window.geniro.getGitInfo = vi.fn((dir: string) =>
+      Promise.resolve(repoOn(dir === '/proj' ? 'main' : 'trunk')),
+    );
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const container = await mount(aClient());
+    await settle();
+    await pickWhere(container, 'Branch', 'dev');
+    await pickWhere(container, 'Folder', '/second');
+    await settle();
+
+    switched.answer({
+      ok: false,
+      branch: 'main',
+      error: 'Uncommitted changes in this folder — the branch stays put',
+      dirty: true,
+      worktree: null,
+    });
+    await settle();
+
+    expect(pillText(container)).toBe('insecond·trunk');
+    expect(noticeText(container)).toBe('');
+    // And that refusal holds back nothing sent to the folder on screen.
+    await typeTask(container, 'go');
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledWith({
+      createChatDto: expect.objectContaining({ cwd: '/second' }),
+    });
+  });
+});
+
 describe('Chats queued messages', () => {
   async function type(container: HTMLElement, text: string): Promise<void> {
     const textarea = container.querySelector('textarea')!;
@@ -22531,6 +23007,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       dirty: true,
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');
@@ -22601,6 +23078,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       worktree: '/proj-worktrees/dev',
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');
@@ -22652,6 +23130,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       dirty: true,
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');
@@ -22695,6 +23174,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       stashLeft: 'stash@{0}',
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');

@@ -425,6 +425,8 @@ export function AttentionGallery({
   };
 
   const split = attentionSplitParts(counts);
+  // Side by side, seven three-digit counts do not fit a 360px phone.
+  const tiled = split.length > 1;
   const position =
     cards.length === 0 ? 'Nothing waiting' : `${index + 1} of ${cards.length}`;
   return (
@@ -459,9 +461,13 @@ export function AttentionGallery({
                     icon={<Icon />}
                     data-group={part.group}
                     title={part.text}
-                    className="font-medium max-sm:gap-[3px] max-sm:px-[4px]">
+                    className={cn(
+                      'font-medium',
+                      tiled &&
+                        'max-sm:h-[36px] max-sm:min-w-[28px] max-sm:flex-col max-sm:justify-center max-sm:gap-[2px] max-sm:px-[3px]',
+                    )}>
                     {part.count}
-                    <span className={cn(split.length > 1 && 'max-sm:sr-only')}>
+                    <span className={cn(tiled && 'max-sm:sr-only')}>
                       {' '}
                       {part.words}
                     </span>

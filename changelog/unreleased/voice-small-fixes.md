@@ -5,4 +5,4 @@
 ### Fixed
 
 - **Settings:** the speech model and the search model show the same size in their own settings as in Storage
-- **Inbox:** on a phone the counters in its header stay on one line
+- **Inbox:** on a phone the counters in its header stay on one line and all stay visible, each number under its icon

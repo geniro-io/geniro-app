@@ -49,7 +49,11 @@ const LISTED_COMPONENTS = 8;
 const MARKS_SCRIPT =
   '[document.documentElement.dataset.previewHeight ?? null, document.documentElement.dataset.previewGround ?? null, document.documentElement.dataset.previewReported ?? null, document.documentElement.dataset.previewChanges ?? null]';
 
-/** What inside the page had not arrived: pictures, libraries and components drawn with no size. */
+/**
+ * What inside the page had not arrived: pictures, libraries and components drawn
+ * with no size, and whether the block the daemon appends to a served page was
+ * parsed, which an unclosed tag or comment of the page's swallows.
+ */
 const DIAGNOSIS_SCRIPT = `(() => {
   const libraries = [...document.querySelectorAll('script[src], link[rel~="stylesheet"][href]')]
     .map((node) => node.src || node.href)
@@ -58,7 +62,8 @@ const DIAGNOSIS_SCRIPT = `(() => {
   const components = [...document.querySelectorAll('*')]
     .filter((node) => node.localName.startsWith('g-') && node.getClientRects().length > 0 && (node.offsetWidth === 0 || node.offsetHeight === 0))
     .map((node) => node.localName);
-  return { images, libraries, components };
+  const wrapped = document.querySelector('style[data-geniro="base"]') !== null;
+  return { images, libraries, components, wrapped };
 })()`;
 
 export class ArtifactPreviewTimeoutError extends Error {}
@@ -209,8 +214,9 @@ async function unsettledShot(
   const shown = Math.min(height, ARTIFACT_PREVIEW_MAX_HEIGHT);
   await resize(win, shown, step()).catch(() => undefined);
   const ground = progress?.ground ?? null;
+  const themed = typeof progress?.reported === 'number';
   const scan =
-    frame === null || inside === null || ground === null
+    frame === null || inside === null || ground === null || !themed
       ? null
       : await contrastScan(frame, ground, step()).catch(() => null);
   let png: string;
@@ -367,13 +373,19 @@ interface Diagnosis {
   images: number;
   libraries: string[];
   components: string[];
+  wrapped: boolean;
 }
 
 /** What the page's frame reported as missing, every field checked: the page could have changed what the script returns. */
 function readDiagnosis(raw: unknown): Diagnosis {
-  const { images, libraries, components } = (
+  const { images, libraries, components, wrapped } = (
     typeof raw === 'object' && raw !== null ? raw : {}
-  ) as { images?: unknown; libraries?: unknown; components?: unknown };
+  ) as {
+    images?: unknown;
+    libraries?: unknown;
+    components?: unknown;
+    wrapped?: unknown;
+  };
   const names = (list: unknown, max: number): string[] =>
     Array.isArray(list)
       ? [...new Set(list.filter((entry) => typeof entry === 'string'))].map(
@@ -384,6 +396,7 @@ function readDiagnosis(raw: unknown): Diagnosis {
     images: typeof images === 'number' && images > 0 ? Math.floor(images) : 0,
     libraries: names(libraries, 120).slice(0, LISTED_LIBRARIES),
     components: names(components, 40).slice(0, LISTED_COMPONENTS),
+    wrapped: wrapped !== false,
   };
 }
 
@@ -409,6 +422,10 @@ function waitingLines(
     if (inside.libraries.length > 0) {
       lines.push(
         `These libraries had not loaded: ${inside.libraries.join(', ')}.`,
+      );
+    } else if (!inside.wrapped) {
+      lines.push(
+        "Geniro's height script at the end of the page did not run: the page's markup swallowed it, such as with an unclosed tag or comment.",
       );
     }
     if (inside.images > 0) {

@@ -357,6 +357,30 @@ describe('renderArtifactPreview when a page misses its deadline', () => {
     ]);
   });
 
+  it('blames the markup, and scores no contrast, when it swallowed the height script', async () => {
+    const unthemed = (): Promise<unknown> =>
+      Promise.resolve([null, '13,13,13', null, null]);
+    const frame = [{ ...NOTHING_PENDING, wrapped: false }, CLEAN_SCAN];
+    const windows = (theme: 'light' | 'dark'): PageWindow[] => [
+      pageWindow(theme, { marks: unthemed, frame }),
+      pageWindow(theme, { marks: unthemed, frame }),
+    ];
+    const result = renderArtifactPreview(
+      depsByTheme({ light: windows('light'), dark: windows('dark') }),
+      PAGES,
+    );
+    const answered = expect(result).resolves.toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(3 * ARTIFACT_PREVIEW_DEADLINE_MS);
+    await answered;
+
+    const [light] = await result;
+    expect(light?.unsettled?.scanned).toBe(false);
+    const waited = light?.unsettled?.waitedFor.join('\n');
+    expect(waited).toContain('unclosed tag or comment');
+    expect(waited).not.toContain('not what failed');
+  });
+
   it('names the waiting in its error when even the picture cannot be taken', async () => {
     const windows = (theme: 'light' | 'dark'): PageWindow[] => [
       pageWindow(theme, { marks: changingMarks, capture: stuck }),

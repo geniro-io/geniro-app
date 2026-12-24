@@ -13,12 +13,15 @@ const USER_MESSAGES_READ = 50;
 export interface UntakenMessage {
   text: string;
   images: SendMessageImage[];
+  /** The agent had worked on it, in a session its CLI did not keep it in. */
+  begun: boolean;
 }
 
 /**
- * The user's message a cut-off turn opened with, when nothing shows its agent
- * read it: the agent said and did nothing after it, or its CLI's own store
- * holds the session without it. Null when a turn since has ended, whose outcome
+ * The user's message a cut-off turn opened with, when its agent does not have
+ * it. The CLI's own store decides: a session holding it never gets it again, one
+ * without it does. Where the store gives no answer, an agent that said and did
+ * nothing after it gets it again. Null when a turn since has ended, whose outcome
  * the user saw. A message sent into a running turn (`deliveryId`) is left to
  * its own "not sent" mark, and Geniro's own command to the user.
  */
@@ -83,21 +86,32 @@ export async function untakenMessage(
     return null;
   }
   const { sessionId } = session;
-  const read =
-    (await itemDao.agentWorkedAfter(runId, memberId, opening.seq, em)) &&
-    (sessionId === null ||
-      (await adapter.sessionResumable({
-        ...session,
-        sessionId,
-        prompts: sent
-          .slice(at)
-          .reverse()
-          .map(({ text }) => text),
-      })) === 'resumable');
-  return read
-    ? null
-    : {
-        text: opening.text,
-        images: storedImages({ attachments }, runId, opening.images),
-      };
+  const kept =
+    sessionId === null
+      ? 'unknown'
+      : await adapter.sessionResumable({
+          ...session,
+          sessionId,
+          prompts: sent
+            .slice(at)
+            .reverse()
+            .map(({ text }) => text),
+        });
+  if (kept === 'resumable' && opening.text.trim() !== '') {
+    return null;
+  }
+  const begun = await itemDao.agentWorkedAfter(
+    runId,
+    memberId,
+    opening.seq,
+    em,
+  );
+  if (begun && (kept === 'unknown' || kept === 'resumable')) {
+    return null;
+  }
+  return {
+    text: opening.text,
+    images: storedImages({ attachments }, runId, opening.images),
+    begun,
+  };
 }

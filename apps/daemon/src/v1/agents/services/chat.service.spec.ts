@@ -8301,7 +8301,7 @@ describe('ChatService', () => {
     });
   });
 
-  it('names the message a stop would cut off before the agent read it, until it has', async () => {
+  it('names the message a stop would cut off while the CLI has not kept it, until its turn ends', async () => {
     const { service, cursor } = setup();
     const run = await service.createChat({
       agentKind: 'cursor-agent',
@@ -8310,16 +8310,20 @@ describe('ChatService', () => {
     await service.sendMessage(run.id, 'rename the release');
     cursor.emit({ type: 'session', sessionId: 'sess-1' });
     await drain();
+    expect(await service.untakenMessage(run.id)).toBeNull();
+    cursor.promptlessSessions.add('sess-1');
+    const untaken = { text: 'rename the release', images: [] };
     expect(await service.untakenMessage(run.id)).toEqual({
-      text: 'rename the release',
-      images: [],
+      ...untaken,
+      begun: false,
     });
 
     cursor.emit({ type: 'text', text: 'on it' });
     await drain();
-    expect(await service.untakenMessage(run.id)).toBeNull();
-    cursor.promptlessSessions.add('sess-1');
-    expect(await service.untakenMessage(run.id)).not.toBeNull();
+    expect(await service.untakenMessage(run.id)).toEqual({
+      ...untaken,
+      begun: true,
+    });
     await finishTurn(cursor);
     expect(await service.untakenMessage(run.id)).toBeNull();
   });

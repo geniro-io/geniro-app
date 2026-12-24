@@ -23778,6 +23778,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
       it('gives the message again, with its pictures, in the session it had', async () => {
         const ctx = await cutOffLead();
+        ctx.claude.briefLessSessions.add('sess-lead');
         await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
         await drain();
 
@@ -23790,17 +23791,24 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         expect(input.images).toHaveLength(1);
       });
 
-      it('gives nothing again once the lead had begun on it', async () => {
-        const ctx = await cutOffLead((turn) =>
-          turn.emit({ type: 'text', text: 'renaming it now' }),
-        );
-        await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
-        await drain();
+      it.each<[string, (turn: FakeTurn) => void]>([
+        ['had not answered yet', () => undefined],
+        [
+          'had begun on it',
+          (turn) => turn.emit({ type: 'text', text: 'renaming it now' }),
+        ],
+      ])(
+        'gives nothing again that its session holds, though the lead %s',
+        async (_state, work) => {
+          const ctx = await cutOffLead(work);
+          await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
+          await drain();
 
-        const { input } = ctx.claude.starts[0]!;
-        expect(input.prompt).not.toContain('rename the release');
-        expect(input.images ?? []).toEqual([]);
-      });
+          const { input } = ctx.claude.starts[0]!;
+          expect(input.prompt).not.toContain('rename the release');
+          expect(input.images ?? []).toEqual([]);
+        },
+      );
     });
 
     it('starts a new session for the message after a lead stopped before its CLI saved one', async () => {

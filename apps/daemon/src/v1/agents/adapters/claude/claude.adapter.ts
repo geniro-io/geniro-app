@@ -86,6 +86,7 @@ import {
   parseMcpFile,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
+import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { readConfigForRewrite } from '../utils/strict-json.utils';
 import { titlePrompt } from '../utils/title-prompt.utils';
 import {
@@ -304,9 +305,9 @@ import {
   carryClaudeSession,
   claudeProjectDirName,
   deleteClaudeSession,
-  findSessionFile,
   listClaudeSessions,
   readClaudeSessionHistory,
+  readClaudeUserTexts,
 } from './utils/claude-sessions.utils';
 import {
   type ClaudeAllowedMcpServer,
@@ -1725,21 +1726,26 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   /**
-   * The transcript file exists in the profile. The CLI writes it only once it
-   * reads the first prompt, so an id assigned at spawn names nothing on disk
-   * when the process died before that (`CLAUDE_SESSION_ID_FLAG`). The asked
-   * prompt is not looked for in it.
+   * The transcript's user messages, against the asked prompt. Measured on
+   * 2.1.354: a prompt is written about 0.1 s after its first request goes out,
+   * so before any answer, and `--resume` then sends it to the model again; a
+   * transcript with no user line, like a missing one, is refused (`No
+   * conversation found`). A prompt not found in a transcript holding others may
+   * only be spelled differently there, so that is `unknown`.
    */
   override async sessionResumable(
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    return (await findSessionFile(
-      this.profileDir(input.configDir),
-      input.sessionId,
-      input.cwd,
-    )) !== null
-      ? 'resumable'
-      : 'unsaved';
+    const texts = await readClaudeUserTexts({
+      profileDir: this.profileDir(input.configDir),
+      sessionId: input.sessionId,
+      cwd: input.cwd,
+    });
+    if (texts === null) {
+      return 'unknown';
+    }
+    const read = sessionResumabilityOf(texts, input.prompts);
+    return read === 'prompt-missing' ? 'unknown' : read;
   }
 
   /** The `pr-link` lines the session's transcript carries. */

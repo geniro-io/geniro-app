@@ -72,15 +72,16 @@ describe('sessionResumabilityOf', () => {
     ).toBe('prompt-missing');
   });
 
-  it('matches the asked prompt as whole words only', () => {
+  it.each([
+    ['a good token', 'prompt-missing'],
+    ['[geniro] The daemon was restarted. Check, then go on.', 'prompt-missing'],
+    ['go', 'resumable'],
+    ['<user_query>\ngo\n</user_query>', 'resumable'],
+    ['<user_query>go</user_query>', 'resumable'],
+    ["[geniro] Given again.\n\nThe user's message:\ngo", 'resumable'],
+  ])('looks for the asked prompt on lines of its own: %j', (saved, read) => {
     expect(
-      sessionResumabilityOf(
-        ['Reply READY', 'a good token'],
-        ['Reply READY', 'go'],
-      ),
-    ).toBe('prompt-missing');
-    expect(
-      sessionResumabilityOf(['Reply READY', 'ok, go.'], ['Reply READY', 'go']),
-    ).toBe('resumable');
+      sessionResumabilityOf(['Reply READY', saved], ['Reply READY', 'go']),
+    ).toBe(read);
   });
 });

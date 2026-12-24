@@ -2200,7 +2200,7 @@ export class TeamExecutorService
         monitors: monitorsOf(memberId, null),
         commands: commandsOf(memberId, null),
         fresh: !sessionOf.get(memberId),
-        userMessage: memberId === lead ? (untaken?.text ?? null) : null,
+        userMessage: memberId === lead ? untaken : null,
       });
       return sessionOf.get(memberId)
         ? prompt
@@ -2360,7 +2360,7 @@ export class TeamExecutorService
         if (untaken !== null) {
           this.sessions.oweKeyNote(
             nodeSessionKey(runId, lead),
-            untakenMessageNote(record.cause, untaken.text),
+            untakenMessageNote(record.cause, untaken),
           );
         }
         owedNews(lead, null);

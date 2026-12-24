@@ -2798,13 +2798,13 @@ describe('CursorAcpAdapter.sessionResumable', () => {
     await expect(resumable(() => {})).resolves.toBe('unsaved');
   });
 
-  it('resumes as before when the store cannot be read', async () => {
+  it('gives no answer when the store cannot be read', async () => {
     await expect(
       resumable((store) => {
         mkdirSync(join(store, 's'));
         writeFileSync(join(store, 's', 'store.db'), 'not a sqlite database');
       }),
-    ).resolves.toBe('resumable');
+    ).resolves.toBe('unknown');
   });
 });
 

@@ -835,6 +835,38 @@ export async function findSessionFile(
 }
 
 /**
+ * What each user line of a session's transcript says, oldest first, a
+ * sub-agent's aside; none for a session this profile does not hold, and null
+ * when its file cannot be read.
+ */
+export async function readClaudeUserTexts(input: {
+  profileDir: string;
+  sessionId: string;
+  cwd: string | null;
+}): Promise<string[] | null> {
+  const texts: string[] = [];
+  try {
+    const path = await findSessionFile(
+      input.profileDir,
+      input.sessionId,
+      input.cwd,
+    );
+    if (path === null) {
+      return texts;
+    }
+    const opened = await eachJsonLine(path, null, (line) => {
+      if (line.type === 'user' && line.isSidechain !== true) {
+        texts.push(userText(line) ?? '');
+      }
+      return true;
+    });
+    return opened ? texts : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The directory the CLI files a folder's sessions under: every character that
  * is not a letter or digit becomes `-` (`/Users/me/.x` → `-Users-me--x`).
  */

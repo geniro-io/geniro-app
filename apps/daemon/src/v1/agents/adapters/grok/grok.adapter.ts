@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+
 import { AgentKind } from '../../../runs/runs.types';
 import type { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import { ModelVocabularyCache } from '../../utils/model-vocabulary-cache';
@@ -37,9 +39,12 @@ import {
   type NO_PLAN_LIMITS,
   type ScriptPermissionRulesReading,
   type ScriptPolicyPlace,
+  type SessionResumability,
+  type SessionResumableInput,
   type TurnDriver,
 } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
+import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { matchSessions } from '../utils/session-search.utils';
 import {
   GROK_ACP_ARGS,
@@ -590,6 +595,29 @@ export class GrokAdapter extends AgentAdapter {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The user messages a load replays, against the asked prompt. Measured on
+   * 2.0.25: a prompt is saved before its first request goes out, and a session
+   * killed before its answer replays it and sends it to the model again. A load
+   * that replays no such prompt, or is refused, is the base's `unknown`.
+   */
+  override async sessionResumable(
+    input: SessionResumableInput,
+  ): Promise<SessionResumability> {
+    const history = await this.readSessionHistory({
+      sessionId: input.sessionId,
+      configDir: input.configDir,
+      cwd: input.cwd ?? homedir(),
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    const texts = (history?.events ?? []).flatMap((event) =>
+      event.type === 'user_message' ? [event.text] : [],
+    );
+    return sessionResumabilityOf(texts, input.prompts) === 'resumable'
+      ? 'resumable'
+      : 'unknown';
   }
 
   /** Each asked-about conversation's charges, from `grok usage <session-id>`. */

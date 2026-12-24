@@ -661,24 +661,50 @@ describe('ClaudeAdapter', () => {
     const written = '11111111-2222-4333-8444-555555555555';
     const project = join(profile, 'projects', '-proj');
     mkdirSync(project, { recursive: true });
-    writeFileSync(join(project, `${written}.jsonl`), '{}\n');
+    const opened = '22222222-2222-4333-8444-555555555555';
+    const queued = (operation: string) => ({
+      type: 'queue-operation',
+      operation,
+    });
+    const save = (id: string, lines: readonly object[]) =>
+      writeFileSync(
+        join(project, `${id}.jsonl`),
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+      );
+    save(opened, [queued('enqueue'), queued('dequeue')]);
+    save(written, [
+      queued('enqueue'),
+      queued('dequeue'),
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'image' }, { type: 'text', text: 'ship it' }],
+        },
+      },
+      {
+        type: 'user',
+        isSidechain: true,
+        message: { role: 'user', content: 'rename it' },
+      },
+    ]);
     const adapter = new ClaudeAdapter({ waitForMcpServers: false });
+    const resumable = (sessionId: string, prompts: readonly string[]) =>
+      adapter.sessionResumable({
+        sessionId,
+        configDir: profile,
+        cwd: '/proj',
+        prompts,
+      });
 
+    await expect(resumable(written, [])).resolves.toBe('resumable');
+    await expect(resumable(written, ['ship it'])).resolves.toBe('resumable');
+    await expect(resumable(written, ['ship it', 'rename it'])).resolves.toBe(
+      'unknown',
+    );
+    await expect(resumable(opened, ['ship it'])).resolves.toBe('unsaved');
     await expect(
-      adapter.sessionResumable({
-        sessionId: written,
-        configDir: profile,
-        cwd: '/proj',
-        prompts: [],
-      }),
-    ).resolves.toBe('resumable');
-    await expect(
-      adapter.sessionResumable({
-        sessionId: '99999999-2222-4333-8444-555555555555',
-        configDir: profile,
-        cwd: '/proj',
-        prompts: [],
-      }),
+      resumable('99999999-2222-4333-8444-555555555555', []),
     ).resolves.toBe('unsaved');
   });
 

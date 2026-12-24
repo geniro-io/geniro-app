@@ -14,6 +14,7 @@ import type {
 import { asArray, asBoolean, asNumber, asRecord, asString } from './json-util';
 import { type StoppedMonitor, stoppedMonitorsText } from './monitor-text';
 import { stoppedCommandsText } from './session-replacement-notes';
+import type { UntakenMessage } from './untaken-message';
 
 /**
  * The run row's continuation record (`Run.restartContinuation`), read back
@@ -253,8 +254,8 @@ export function restartContinuationPrompt(
     fresh?: boolean;
     /** The call's brief, which its resumed session never saved: given again. */
     brief?: string | null;
-    /** The user's message nothing shows it read (`untakenMessage`): given again. */
-    userMessage?: string | null;
+    /** The user's message its session does not hold (`untakenMessage`): given again. */
+    userMessage?: Pick<UntakenMessage, 'text' | 'begun'> | null;
     calls: readonly { callId: string; callee: string }[];
     failedCalls?: readonly { callId: string; callee: string; again: boolean }[];
     monitors: readonly StoppedMonitor[];
@@ -265,12 +266,14 @@ export function restartContinuationPrompt(
   const head = `${clause.charAt(0).toUpperCase()}${clause.slice(1)}`;
   const resume =
     userMessage !== null
-      ? "The user's last message may never have reached you, so it is given again below; it was sent once, so do not do it twice if this conversation already holds it. Check what is already done"
+      ? userMessage.begun
+        ? "You had begun on the user's last message, but this conversation did not keep it, so it is given again below; it was sent once, so do not do again what you had done. Check what is already done"
+        : "The user's last message may never have reached you, so it is given again below; it was sent once, so do not do it twice if this conversation already holds it. Check what is already done"
       : fresh
         ? 'Check what is already done, run the interrupted command again'
         : brief !== null
           ? "Your session holds this conversation up to this call, but this call's brief never reached it: it is given again below. Check what is already done"
-          : 'Your session is intact — check what is already done, run the interrupted command again';
+          : `Your session is intact — check what is already done, ${working === 'turn' ? 'answer the last message in it if you have not yet, ' : ''}run the interrupted command again`;
   const parts = [
     working === 'idle'
       ? `[geniro] ${head} while you were waiting.`
@@ -298,17 +301,20 @@ export function restartContinuationPrompt(
   return [
     parts.join(' '),
     ...(brief === null ? [] : [`This call's brief:\n${brief}`]),
-    ...(userMessage === null ? [] : [untakenMessageText(userMessage)]),
+    ...(userMessage === null ? [] : [untakenMessageText(userMessage.text)]),
   ].join('\n\n');
 }
 
 /** What an agent is told of such a message once a newer turn is already under way. */
 export function untakenMessageNote(
   cause: InterruptCause,
-  text: string,
+  { text, begun }: Pick<UntakenMessage, 'text' | 'begun'>,
 ): string {
   const clause = interruptCauseClause(cause);
-  return `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)} right after the user sent a message, which may never have reached you. ${untakenMessageText(text)}`;
+  const lost = begun
+    ? "while you worked on a message of the user's, which this conversation did not keep. It was sent once, so do not do again what you had done."
+    : 'right after the user sent a message, which may never have reached you. It was sent once, so do not do it twice if this conversation already holds it.';
+  return `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)} ${lost} ${untakenMessageText(text)}`;
 }
 
 /** The user's message an agent may never have read, as it is given again. */

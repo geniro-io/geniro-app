@@ -4558,9 +4558,12 @@ export interface SessionResumableInput {
  * What {@link AgentAdapter.sessionResumable} found in the CLI's own store:
  * `resumable` — it holds the asked prompt, or any prompt when none was asked;
  * `prompt-missing` — it holds earlier prompts but not the asked one;
- * `unsaved` — it was never written, or saved no prompt.
+ * `unsaved` — it was never written, or saved no prompt;
+ * `unknown` — the store gave no answer: resumed as if it held the prompt, and
+ * no proof that it does.
  */
-export type SessionResumability = 'resumable' | 'prompt-missing' | 'unsaved';
+export type SessionResumability =
+  'resumable' | 'prompt-missing' | 'unsaved' | 'unknown';
 
 /**
  * Whether the conversation followed the run to its new profile.

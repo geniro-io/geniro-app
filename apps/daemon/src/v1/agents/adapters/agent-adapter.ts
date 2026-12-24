@@ -681,14 +681,13 @@ export abstract class AgentAdapter {
    * when it saved earlier prompts but not the last of `input.prompts`, as
    * for a call on a thread cut off before the CLI saved its new brief.
    *
-   * The default is `resumable`, which is what every caller did before
-   * asking: a CLI that has not measured where it keeps sessions is resumed as
-   * it always was. Must NEVER throw.
+   * The default is `unknown`: a CLI that has not measured where it keeps
+   * sessions is resumed, and proves nothing. Must NEVER throw.
    */
   sessionResumable(
     _input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    return Promise.resolve('resumable');
+    return Promise.resolve('unknown');
   }
 
   /**

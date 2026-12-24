@@ -109,6 +109,7 @@ describe('untakenMessage', () => {
     ]);
     expect(await answer).toEqual({
       text: 'rename it',
+      begun: false,
       images: [
         {
           mediaType: 'image/png',
@@ -181,7 +182,7 @@ describe('untakenMessage', () => {
         [said('hello'), answered, said('rename it'), answered, cutOff],
         { sessionId: 'sess-1', resumability },
       );
-      expect((await answer)?.text).toBe('rename it');
+      expect(await answer).toMatchObject({ text: 'rename it', begun: true });
       expect(sessionResumable).toHaveBeenCalledWith({
         sessionId: 'sess-1',
         configDir: null,
@@ -190,6 +191,34 @@ describe('untakenMessage', () => {
       });
     },
   );
+
+  it('is nothing once its CLI’s own store holds it, though the agent did nothing yet', async () => {
+    const { answer } = read(
+      [said('hello'), answered, said('rename it'), cutOff],
+      {
+        sessionId: 'sess-1',
+        resumability: 'resumable',
+      },
+    );
+    expect(await answer).toBeNull();
+  });
+
+  it('goes by the agent’s own work when the store gives no answer', async () => {
+    const unknown = { sessionId: 'sess-1', resumability: 'unknown' } as const;
+    expect(
+      await read([said('rename it'), cutOff], unknown).answer,
+    ).toMatchObject({ text: 'rename it', begun: false });
+    expect(
+      await read([said('rename it'), answered, cutOff], unknown).answer,
+    ).toBeNull();
+  });
+
+  it('cannot find a message of pictures alone in the store, so goes by the agent’s work', async () => {
+    const pictures = said('', { images: [{ id: 'pic' }] });
+    const held = { sessionId: 'sess-1', resumability: 'resumable' } as const;
+    expect(await read([pictures, cutOff], held).answer).not.toBeNull();
+    expect(await read([pictures, answered, cutOff], held).answer).toBeNull();
+  });
 
   it('reads a team member’s own work, not another’s', async () => {
     const rows = (memberId: string): Row[] => [

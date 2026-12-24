@@ -835,6 +835,54 @@ describe('GrokAdapter listings', () => {
   });
 });
 
+describe('GrokAdapter.sessionResumable', () => {
+  /** RECORDED (grok 2.0.25): a session killed before its answer, loaded again. */
+  const REPLAY = {
+    jsonrpc: '2.0',
+    method: 'session/update',
+    params: {
+      sessionId: 'a-1',
+      update: {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: 'ship it' },
+      },
+    },
+  };
+  const LOADED = { jsonrpc: '2.0', id: 3, result: {} };
+  const REFUSED = {
+    jsonrpc: '2.0',
+    id: 3,
+    error: { code: -32000, message: 'Authentication required' },
+  };
+
+  it.each([
+    ['holds the asked prompt', [REPLAY, LOADED], 'resumable'],
+    ['replays no prompt', [LOADED], 'unknown'],
+    ['is refused', [REFUSED], 'unknown'],
+  ])(
+    'answers from what session/load replays: %s',
+    async (_case, frames, read) => {
+      const { groupSpawnFn, calls } = fakeListing(
+        [{ jsonrpc: '2.0', id: 1, result: INITIALIZE_RESULT }, ...frames]
+          .map(line)
+          .join(''),
+      );
+      await expect(
+        newAdapter({
+          vocabularyStore: freshVocabularyStore(),
+          groupSpawnFn,
+        }).sessionResumable({
+          sessionId: 'a-1',
+          configDir: '/profiles/second',
+          cwd: '/repo',
+          prompts: ['ship it'],
+        }),
+      ).resolves.toBe(read);
+      expect(calls[0]!.env?.GROK_HOME).toBe('/profiles/second');
+    },
+  );
+});
+
 describe('GrokAdapter MCP sources', () => {
   it("reads no server and says why, since Geniro does not read Grok's MCP configuration", async () => {
     const read = await newAdapter({

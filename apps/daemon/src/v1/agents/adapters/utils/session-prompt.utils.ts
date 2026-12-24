@@ -1,12 +1,11 @@
 import type { SessionResumability } from '../adapter.types';
 
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
-
 /**
  * What a session whose saved user messages are `userTexts` holds of the last
  * of `prompts`, the briefs of a thread's calls oldest first. A CLI may wrap a
  * prompt (host context, its own tags) or re-flow its whitespace, so a saved
- * message that contains it as whole words counts. Each brief is looked for
+ * message counts when it holds the prompt on lines, or between tags, of its
+ * own: a short one inside a sentence is not it. Each brief is looked for
  * after the message holding the one before it, so a CLI's own context message
  * or an earlier identical brief cannot stand in for the last; an earlier brief
  * found nowhere (a call cut off before its CLI saved it) is passed over.
@@ -23,7 +22,7 @@ export function sessionResumabilityOf(
   if (asked === undefined) {
     return 'resumable';
   }
-  const saved = userTexts.map(squashWhitespace);
+  const saved = userTexts.map(squashInlineWhitespace);
   let from = 0;
   for (const earlier of wanted) {
     const at = savedIndexOf(saved, earlier, from);
@@ -42,26 +41,23 @@ function savedIndexOf(
   from: number,
 ): number {
   for (let at = from; at < saved.length; at += 1) {
-    if (holdsWords(saved[at]!, wanted)) {
+    if (holdsLines(saved[at]!, wanted)) {
       return at;
     }
   }
   return -1;
 }
 
-function holdsWords(text: string, wanted: string): boolean {
-  const opensWord = WORD_CHAR.test(wanted[0]!);
-  const closesWord = WORD_CHAR.test(wanted.at(-1)!);
+function holdsLines(text: string, wanted: string): boolean {
+  const flat = text.replaceAll('\n', ' ');
   for (
-    let start = text.indexOf(wanted);
+    let start = flat.indexOf(wanted);
     start !== -1;
-    start = text.indexOf(wanted, start + 1)
+    start = flat.indexOf(wanted, start + 1)
   ) {
-    const end = start + wanted.length;
-    if (
-      (!opensWord || start === 0 || !WORD_CHAR.test(text[start - 1]!)) &&
-      (!closesWord || end === text.length || !WORD_CHAR.test(text[end]!))
-    ) {
+    const before = text[start - 1] ?? '\n';
+    const after = text[start + wanted.length] ?? '\n';
+    if ('\n>'.includes(before) && '\n<'.includes(after)) {
       return true;
     }
   }
@@ -70,4 +66,10 @@ function holdsWords(text: string, wanted: string): boolean {
 
 function squashWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
+}
+
+function squashInlineWhitespace(text: string): string {
+  return text
+    .trim()
+    .replace(/\s+/g, (run) => (run.includes('\n') ? '\n' : ' '));
 }

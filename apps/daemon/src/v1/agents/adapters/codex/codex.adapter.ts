@@ -1610,7 +1610,7 @@ export class CodexAdapter extends AgentAdapter {
    * 0.172.0: a thread killed before its first prompt is refused (`thread not
    * loaded`), and one killed before codex recorded its prompt (1.6–5 s in)
    * reads as one turn with no items — after earlier turns, as those turns
-   * alone. A read that gets no answer keeps the base's `resumable`.
+   * alone. A read that gets no answer is the base's `unknown`.
    */
   override async sessionResumable(
     input: SessionResumableInput,
@@ -1625,17 +1625,17 @@ export class CodexAdapter extends AgentAdapter {
         },
       );
       if (reply === null) {
-        return 'resumable';
+        return 'unknown';
       }
       if (!reply.ok) {
         return 'unsaved';
       }
       const texts = codexThreadUserTexts(reply.result);
       return texts === null
-        ? 'resumable'
+        ? 'unknown'
         : sessionResumabilityOf(texts, input.prompts);
     } catch {
-      return 'resumable';
+      return 'unknown';
     }
   }
 

@@ -281,7 +281,7 @@ export class RestartContinuationService implements OnModuleInit {
       if (untaken !== null) {
         this.sessions.oweKeyNote(
           runId,
-          untakenMessageNote(record.cause, untaken.text),
+          untakenMessageNote(record.cause, untaken),
         );
       }
       if (record.monitors.length > 0 || commands.length > 0) {
@@ -311,7 +311,7 @@ export class RestartContinuationService implements OnModuleInit {
           calls: [],
           monitors: record.monitors,
           commands,
-          userMessage: untaken?.text ?? null,
+          userMessage: untaken,
         }),
         untaken?.images ?? [],
         {

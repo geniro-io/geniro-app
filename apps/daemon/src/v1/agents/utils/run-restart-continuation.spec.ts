@@ -12,6 +12,7 @@ import {
   readRestartContinuation,
   restartContinuationColumn,
   restartContinuationPrompt,
+  untakenMessageNote,
 } from './run-restart-continuation';
 
 const call: RestartContinuationCall = {
@@ -479,6 +480,27 @@ describe('restartContinuationPrompt', () => {
     expect(prompt).toMatch(/\n\nThis call's brief:\nNew task: reply ZEBRA-1$/);
   });
 
+  it.each([
+    [false, 'may never have reached you'],
+    [true, 'this conversation did not keep'],
+  ])(
+    'says a message given again was sent once, begun on before: %s',
+    (begun, why) => {
+      const userMessage = { text: 'rename it', begun };
+      const prompt = restartContinuationPrompt('restart', {
+        working: 'turn',
+        calls: [],
+        monitors: [],
+        userMessage,
+      });
+      for (const told of [prompt, untakenMessageNote('restart', userMessage)]) {
+        expect(told).toContain(why);
+        expect(told.toLowerCase()).toContain('it was sent once, so do not do');
+        expect(told).toMatch(/\n?The user's message:\nrename it$/);
+      }
+    },
+  );
+
   it("tells a conversation that was working that the CLI's stop-and-wait note was geniro's, and to run the interrupted command again", () => {
     const prompt = restartContinuationPrompt('self-update', {
       working: 'turn',
@@ -533,7 +555,7 @@ describe('restartContinuationPrompt', () => {
         monitors: [],
       }),
     ).toBe(
-      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Still open: call-3 (critic), call-4 (writer) continue; each result comes to you when that call finishes.',
+      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, answer the last message in it if you have not yet, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Still open: call-3 (critic), call-4 (writer) continue; each result comes to you when that call finishes.',
     );
   });
 

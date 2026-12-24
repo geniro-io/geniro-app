@@ -2405,24 +2405,24 @@ describe('CodexAdapter.sessionResumable', () => {
   });
 
   it.each(['', '{bad}\n', answered({ thread: null })])(
-    'resumes as before when codex gives no reading: %j',
+    'gives no answer when codex gives no reading: %j',
     async (stdout) => {
       const { groupSpawnFn } = oneshotSpawn(stdout);
 
       await expect(
         adapterWith({ groupSpawnFn }).sessionResumable(input),
-      ).resolves.toBe('resumable');
+      ).resolves.toBe('unknown');
     },
   );
 
-  it('resumes as before when codex cannot be started', async () => {
+  it('gives no answer when codex cannot be started', async () => {
     const spawnFn = (() => {
       throw new Error('codex unavailable');
     }) as typeof spawn;
 
     await expect(
       adapterWith({ groupSpawnFn: spawnFn }).sessionResumable(input),
-    ).resolves.toBe('resumable');
+    ).resolves.toBe('unknown');
   });
 });
 

@@ -1324,3 +1324,46 @@ describe('PartialStreamService — a tool call being WRITTEN', () => {
     expect(last().composingTool).toBeNull();
   });
 });
+
+describe('PartialStreamService — a model change awaits the new measurement', () => {
+  const awaits = (ownerKey: string): boolean =>
+    service.awaitsMeasurement(RUN, ownerKey);
+
+  it('holds from the change until the new turn reports a window', () => {
+    expect(awaits(OWNER)).toBe(false);
+
+    service.dropWindow(RUN, OWNER);
+    service.rememberWindow(RUN, OWNER, 1_000_000);
+    expect(awaits(OWNER)).toBe(true);
+
+    service.resumeWindow(RUN, OWNER);
+    expect(awaits(OWNER)).toBe(true);
+
+    service.rememberWindow(RUN, OWNER, 200_000);
+    expect(awaits(OWNER)).toBe(false);
+  });
+
+  it('covers a conversation of the member it has not streamed yet', () => {
+    service.dropWindow(RUN, OWNER);
+
+    expect(awaits(partialOwnerKey(OWNER, 'call-9'))).toBe(true);
+    expect(awaits('another')).toBe(false);
+  });
+
+  it('holds again after a second change', () => {
+    service.dropWindow(RUN, OWNER);
+    service.resumeWindow(RUN, OWNER);
+    service.rememberWindow(RUN, OWNER, 200_000);
+
+    service.dropWindow(RUN, OWNER);
+
+    expect(awaits(OWNER)).toBe(true);
+  });
+
+  it('forgets the run', () => {
+    service.dropWindow(RUN, OWNER);
+    service.forgetRun(RUN);
+
+    expect(awaits(OWNER)).toBe(false);
+  });
+});

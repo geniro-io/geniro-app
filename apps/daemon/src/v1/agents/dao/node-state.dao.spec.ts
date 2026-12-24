@@ -155,6 +155,25 @@ describe('NodeStateDao (in-memory sqlite)', () => {
       });
     });
 
+    it('drops the old model’s stored breakdown and keeps the plan reading', async () => {
+      await dao.createPending('run-1', 'root');
+      await dao.rememberMetricsReading(
+        'run-1',
+        'root',
+        '{"atSeq":3,"context":{"maxTokens":200000},"plan":{"windows":[]}}',
+      );
+      await dao.forgetWindow('run-1', 'root');
+      const row = await new NodeStateDao(orm.em.fork()).getByRunNode(
+        'run-1',
+        'root',
+      );
+      expect(JSON.parse(row!.lastMetricsReading!)).toEqual({
+        atSeq: 3,
+        context: null,
+        plan: { windows: [] },
+      });
+    });
+
     /** Read back through a FRESH fork, so the answer is the stored row. */
     const stored = (memberId: string): Promise<NodeState | null> =>
       new NodeStateDao(orm.em.fork()).getByRunNode('run-1', memberId);

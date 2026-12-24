@@ -14127,6 +14127,23 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(runDao.runs.get(run.id)?.contextTokens).toBe(350_000);
   });
 
+  it('drops the old model’s stored breakdown when the model changes', async () => {
+    const { service, runDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await runDao.rememberMetricsReading(
+      run.id,
+      '{"atSeq":3,"context":{"maxTokens":200000},"plan":{"windows":[]}}',
+    );
+
+    await service.updateSettings(run.id, { model: 'sonnet' });
+
+    expect(JSON.parse(runDao.runs.get(run.id)!.lastMetricsReading!)).toEqual({
+      atSeq: 3,
+      context: null,
+      plan: { windows: [] },
+    });
+  });
+
   it('tells every client what a settings change left on the row', async () => {
     const { service, changedRuns } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });

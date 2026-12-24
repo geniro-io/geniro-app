@@ -156,6 +156,9 @@ export class PartialStreamService {
   private readonly windows = new Map<string, number>();
   /** Owners whose model or window choice changed since their turn started, which still reports the old window. */
   private readonly droppedWindows = new Set<string>();
+  /** Settings changes per member, and how many each owner's newest window follows. */
+  private readonly settingsChanges = new Map<string, number>();
+  private readonly measuredChanges = new Map<string, number>();
   /**
    * model id -> the window that model reported, learned from any run.
    *
@@ -782,6 +785,7 @@ export class PartialStreamService {
       const dropped = this.droppedWindows.has(owner);
       if (!dropped) {
         this.windows.set(owner, contextWindowTokens);
+        this.measuredChanges.set(owner, this.changesOf(runId, ownerKey));
       }
       if (announced && model !== null) {
         this.windowsByModel.set(announced.key, contextWindowTokens);
@@ -863,6 +867,8 @@ export class PartialStreamService {
    */
   dropWindow(runId: string, ownerKey: string): void {
     try {
+      const member = this.ownerId(runId, ownerOfKey(ownerKey));
+      this.settingsChanges.set(member, this.changesOf(runId, ownerKey) + 1);
       const prefix = this.ownerId(runId, '');
       const keys = new Set(
         [
@@ -898,6 +904,20 @@ export class PartialStreamService {
 
   isWindowDropped(runId: string, ownerKey: string): boolean {
     return this.droppedWindows.has(this.ownerId(runId, ownerKey));
+  }
+
+  /** Whether this owner's model changed and no window of the new one has been reported. */
+  awaitsMeasurement(runId: string, ownerKey: string): boolean {
+    return (
+      this.changesOf(runId, ownerKey) >
+      (this.measuredChanges.get(this.ownerId(runId, ownerKey)) ?? 0)
+    );
+  }
+
+  private changesOf(runId: string, ownerKey: string): number {
+    return (
+      this.settingsChanges.get(this.ownerId(runId, ownerOfKey(ownerKey))) ?? 0
+    );
   }
 
   /** The model this owner's turn last announced, while it still runs on `agent` as `poolMember`. */
@@ -1271,9 +1291,15 @@ export class PartialStreamService {
           this.runModels.delete(key);
         }
       }
-      for (const key of this.droppedWindows) {
-        if (key.startsWith(prefix)) {
-          this.droppedWindows.delete(key);
+      for (const owners of [
+        this.droppedWindows,
+        this.settingsChanges,
+        this.measuredChanges,
+      ]) {
+        for (const key of owners.keys()) {
+          if (key.startsWith(prefix)) {
+            owners.delete(key);
+          }
         }
       }
     } catch (err) {

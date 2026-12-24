@@ -306,6 +306,7 @@ import {
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../utils/standing-questions';
+import { withoutBreakdown } from '../utils/stored-reading';
 import { memberQuestionIds } from '../utils/team-member-questions';
 import {
   teamProjectCardId,
@@ -3353,7 +3354,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // finished a turn on this machine reports none — so the new model's first
       // turn was drawn against the old model's window (`Context 175% full` after
       // moving a 350k conversation from a 1M model to a 200k one).
-      ...(dropsWindow ? { contextWindowTokens: null } : {}),
+      ...(dropsWindow
+        ? {
+            contextWindowTokens: null,
+            lastMetricsReading: withoutBreakdown(
+              run.lastMetricsReading ?? null,
+            ),
+          }
+        : {}),
       ...(patch.autoCompactPercent !== undefined
         ? { autoCompactPercent: patch.autoCompactPercent }
         : {}),

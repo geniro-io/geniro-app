@@ -1339,14 +1339,16 @@ function QuestionCard({
                     ) : (
                       <Button
                         type="button"
-                        disabled={!canSubmit || answerPress.held}
+                        disabled={!canSubmit}
+                        busy={answerPress.held}
+                        title={
+                          answerPress.held
+                            ? 'Sends once the pasted picture is read'
+                            : undefined
+                        }
                         className={gallery ? GALLERY_ACTION_CLASS : undefined}
                         onClick={() => answerPress.press(null)}>
-                        {answerPress.held
-                          ? 'Reading the picture…'
-                          : staged
-                            ? 'Submit answers'
-                            : 'Send answer'}
+                        {staged ? 'Submit answers' : 'Send answer'}
                       </Button>
                     )}
                     {footerNote === null ? null : (

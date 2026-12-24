@@ -1221,7 +1221,9 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     pasteUnread(el);
     act(() => buttonNamed(el, 'A').click());
     expect(onRespond).not.toHaveBeenCalled();
-    expect(buttonNamed(el, 'Reading the picture…').disabled).toBe(true);
+    expect(buttonNamed(el, 'Send answer').getAttribute('aria-busy')).toBe(
+      'true',
+    );
 
     await vi.waitFor(() => expect(onRespond).toHaveBeenCalledTimes(1));
     expect(onRespond).toHaveBeenCalledWith(

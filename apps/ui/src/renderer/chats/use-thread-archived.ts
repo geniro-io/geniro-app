@@ -39,7 +39,7 @@ export function useThreadArchived(
   const key = runIds === null ? null : [...runIds].sort().join('\n');
 
   const read = useLatestCallback(
-    (ids: readonly string[]): void => {
+    (ids: readonly string[], repeats = 1): void => {
       if (apis === null || ids.length === 0) {
         return;
       }
@@ -58,6 +58,15 @@ export function useThreadArchived(
         }),
       ).then((answers) => {
         ids.forEach((id) => asked.current.delete(id));
+        // A run named meanwhile asked for none of these again.
+        if (repeats > 0) {
+          read(
+            ids.filter(
+              (id, index) => answers[index] === null && wanted.current.has(id),
+            ),
+            repeats - 1,
+          );
+        }
         const fresh = answers.filter(
           (answer): answer is [string, ArchivedThread | null] =>
             answer !== null &&
@@ -78,6 +87,11 @@ export function useThreadArchived(
   useEffect(() => {
     if (!active) {
       return;
+    }
+    for (const id of asked.current) {
+      if (!wanted.current.has(id)) {
+        asked.current.delete(id);
+      }
     }
     read(
       [...wanted.current].filter(

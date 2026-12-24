@@ -33,6 +33,15 @@ beforeEach(() => {
   );
 });
 
+beforeEach(() => {
+  vi.spyOn(window, 'getComputedStyle').mockImplementation(
+    (element) =>
+      ({
+        height: `${(element as HTMLElement).dataset.height ?? 0}px`,
+      }) as CSSStyleDeclaration,
+  );
+});
+
 afterEach(() => {
   stop?.();
   stop = null;
@@ -184,7 +193,37 @@ describe('skipOffscreenRows', () => {
 
     expect(holdPlace).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledTimes(1);
-    expect(far.style.height).toBe('220px');
+    expect(far.style.height).toBe('110px');
+  });
+
+  it('holds a row at its own height while a pinch scales the card it is in', () => {
+    const far = rowAt(9000, 200, 'far');
+    far.getBoundingClientRect = () =>
+      ({ top: 12600, bottom: 12880, height: 280 }) as DOMRect;
+    stop = skipOffscreenRows(threadOf(far));
+    vi.runAllTimers();
+
+    expect(far.style.height).toBe('200px');
+  });
+
+  it('holds the reader from the first step of a width drag, not only once it rests', () => {
+    const release = vi.fn();
+    const holdPlace = vi.fn(() => ({ release }));
+    const scroller = threadOf(rowAt(9000, 200, 'far'));
+    let width = 700;
+    vi.spyOn(scroller, 'clientWidth', 'get').mockImplementation(() => width);
+    stop = skipOffscreenRows(scroller, holdPlace);
+    vi.runAllTimers();
+
+    for (width of [690, 680]) {
+      reportSize();
+      vi.advanceTimersByTime(20);
+    }
+    expect(holdPlace).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    vi.runAllTimers();
+
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
   it('gives every row back when it stops', () => {

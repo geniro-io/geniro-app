@@ -29,7 +29,8 @@ function rowOf(target: EventTarget | null): HTMLElement | null {
  * are far off screen, until the returned stop runs. The rows stay in the page,
  * each at the exact height it was drawn with, so scrolling, jumps and whatever
  * reads their places see the thread as if it were all drawn. `holdPlace` holds
- * the reader's place while a new width has every row measured again.
+ * the reader's place from a new width or canvas zoom until every row is measured
+ * again.
  */
 export function skipOffscreenRows(
   scroller: HTMLElement,
@@ -42,6 +43,7 @@ export function skipOffscreenRows(
   const skipped = new Set<HTMLElement>();
   let drawnAt = scroller.scrollTop;
   let zoom = cssZoomOf(scroller);
+  let place: ReturnType<typeof holdPlace> = null;
   let pass: ReturnType<typeof setTimeout> | undefined;
 
   const measure = (rows: Iterable<HTMLElement>) => {
@@ -74,21 +76,23 @@ export function skipOffscreenRows(
       .forEach(({ row }) => draw(row));
   };
   const skipFar = (): void => {
-    const scale = cssZoomOf(scroller);
-    for (const { row, height, far } of measure(drawn)) {
-      if (
-        far &&
-        height > 0 &&
-        // A skipped row that holds rows would take their heights with it.
-        row.querySelector(`${TRANSCRIPT_ROW}, ${LIVE_CONTENT}`) === null
-      ) {
-        // Unrounded, or the thread drifts by every row's rounding.
-        row.style.height = `${height / scale}px`;
-        row.style.flexShrink = '0';
-        row.style.contentVisibility = 'auto';
-        drawn.delete(row);
-        skipped.add(row);
-      }
+    const leaving = measure(drawn)
+      .filter(
+        ({ row, height, far }) =>
+          far &&
+          height > 0 &&
+          // A skipped row that holds rows would take their heights with it.
+          row.querySelector(`${TRANSCRIPT_ROW}, ${LIVE_CONTENT}`) === null,
+      )
+      // The row's own height: its box on screen is scaled while a canvas is
+      // pinched, and a rounded one drifts the thread by every row's rounding.
+      .map(({ row }) => ({ row, height: getComputedStyle(row).height }));
+    for (const { row, height } of leaving) {
+      row.style.height = height;
+      row.style.flexShrink = '0';
+      row.style.contentVisibility = 'auto';
+      drawn.delete(row);
+      skipped.add(row);
     }
   };
   const passSoon = (): void => {
@@ -111,9 +115,7 @@ export function skipOffscreenRows(
         skipped.delete(row);
         drawn.delete(row);
       }
-      for (const row of Array.from(addedNodes).flatMap(rowsIn)) {
-        drawn.add(row);
-      }
+      Array.from(addedNodes).flatMap(rowsIn).forEach(draw);
       const row = rowOf(target);
       if (attributeName !== 'style' || target !== row) {
         drawChanged(row);
@@ -137,9 +139,10 @@ export function skipOffscreenRows(
 
   const measureAgain = (): void => {
     zoom = cssZoomOf(scroller);
-    const place = holdPlace();
+    place ??= holdPlace();
     skipped.forEach(draw);
     place?.release();
+    place = null;
     passSoon();
   };
   let width = scroller.clientWidth;
@@ -149,6 +152,7 @@ export function skipOffscreenRows(
     // Zero while the screen is hidden, which changes no row.
     if (scroller.clientWidth !== 0 && scroller.clientWidth !== width) {
       width = scroller.clientWidth;
+      place ??= holdPlace();
       clearTimeout(settled);
       settled = setTimeout(measureAgain, WIDTH_SETTLE_MS);
     }
@@ -169,6 +173,7 @@ export function skipOffscreenRows(
   return () => {
     clearTimeout(pass);
     clearTimeout(settled);
+    place?.release();
     content.disconnect();
     size.disconnect();
     scroller.removeEventListener('scroll', onScroll);

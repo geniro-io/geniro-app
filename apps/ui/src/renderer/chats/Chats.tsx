@@ -3923,7 +3923,8 @@ export function Chats({
     const scroller = transcriptEndRef.current?.parentElement;
     return scroller
       ? skipOffscreenRows(scroller, () =>
-          followingRef.current
+          // The first scroll away from the tail comes before the follow lets go.
+          followingRef.current && isScrolledToBottom(scroller)
             ? null
             : holdReadingPlace(scroller, undefined, () =>
                 touchGuardRef.current.active(Date.now()),

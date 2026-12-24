@@ -2044,6 +2044,38 @@ describe('McpServerService', () => {
     expect(nextTurn).toHaveBeenCalledTimes(2);
   });
 
+  it('tools/call ask_user_question puts no question of a stopped turn to the turn after it', async () => {
+    const questions = new UserQuestionBroker();
+    questions.register('run-1', 'agent', async () => ({ status: 'posted' }));
+    const nextTurn = vi.fn(async () => ({ status: 'posted' as const }));
+    const endpoint = serviceAskingPages(questions, {
+      unknownPages: async () => {
+        questions.stopAsking('run-1');
+        questions.register('run-1', 'agent', nextTurn);
+        return { unknown: [], published: [] };
+      },
+      namedPagesLeftOut: async () => [],
+    });
+
+    const { json } = await post(
+      endpoint,
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            { question: 'Which database?', options: [{ label: 'Postgres' }] },
+          ],
+          artifacts: ['launch-plan'],
+        },
+      }),
+    );
+
+    expect(nextTurn).not.toHaveBeenCalled();
+    expect(JSON.stringify(json())).toContain('the user pressed Stop');
+  });
+
   it('tools/call ask_user_question refuses an artifacts id the thread never published, naming it, and asks nobody', async () => {
     const questions = new UserQuestionBroker();
     const asked: unknown[] = [];

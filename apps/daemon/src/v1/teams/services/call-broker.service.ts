@@ -3907,7 +3907,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Park a callee's mid-turn question (M4): the executor's capture seam calls
    * this instead of tracking a renderer approval. False when the call is
-   * unknown/settled or already parked — the executor then denies the request
+   * unknown/settled, stopped or already parked — the executor then denies the request
    * so the callee continues instead of hanging.
    */
   parkQuestion(
@@ -3917,7 +3917,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   ): boolean {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
-    if (!state || !call || call.parked) {
+    if (
+      !state ||
+      !call ||
+      call.parked ||
+      call.failReason !== null ||
+      state.capability.isCancelled()
+    ) {
       return false;
     }
     const ttlMs = input.ttlMs ?? QUESTION_TTL_MS;

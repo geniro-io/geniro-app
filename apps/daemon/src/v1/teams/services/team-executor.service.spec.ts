@@ -19126,6 +19126,41 @@ describe('TeamExecutorService — code-mode sinks', () => {
     await drain();
   });
 
+  it("lends each conversation the scratchpad of its own CLI session, a member's calls apart from its own turns", async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'ask',
+      team: ASK_NODE,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    const scratchpads: Record<string, string> = {
+      [nodeSessionKey(run.id, 'a')]: '/tmp/claude-501/-p/own/scratchpad',
+      [callSessionKey(run.id, 'call-7')]: '/tmp/claude-501/-p/call/scratchpad',
+    };
+    const peek = vi.spyOn(ctx.sessions, 'peek').mockImplementation(
+      (key) =>
+        ({
+          scratchpad: scratchpads[key] ?? null,
+        }) as ReturnType<AgentSessionRegistry['peek']>,
+    );
+    const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
+    const lent = ['a', callerKey('a', 'call-7'), callerKey('a', 'call-8')].map(
+      (caller) => sink.scratchpad(caller),
+    );
+    peek.mockRestore();
+
+    expect(lent).toEqual([
+      '/tmp/claude-501/-p/own/scratchpad',
+      '/tmp/claude-501/-p/call/scratchpad',
+      null,
+    ]);
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+
   it("an 'auto' member's sink runs delete_task without a card", async () => {
     const ctx = setup();
     const run = await ctx.service.startRun({

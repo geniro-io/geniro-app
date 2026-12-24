@@ -67,6 +67,28 @@ describe('a run-scoped claude session', () => {
     expect(child.kills).toBe(0);
   });
 
+  it("knows the scratchpad of the session the CLI is in, and forgets it with a new session's init", () => {
+    const { spawn, child } = fakeSpawn();
+    const session = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+    }).startSession(CHAT, { runScoped: true });
+    const init = (id: string, scratchpadPath?: string): void =>
+      child.stdout.emitData(
+        `${JSON.stringify({ type: 'system', subtype: 'init', session_id: id, scratchpad_path: scratchpadPath })}\n`,
+      );
+    session.startTurn(CHAT, () => {});
+    expect(session.scratchpad ?? null).toBeNull();
+
+    init('s1', '/private/tmp/claude-501/-proj/s1/scratchpad');
+    expect(session.scratchpad).toBe(
+      '/private/tmp/claude-501/-proj/s1/scratchpad',
+    );
+
+    init('s2');
+    expect(session.scratchpad ?? null).toBeNull();
+  });
+
   it('refuses a turn whose argv would differ, so the caller spawns afresh', async () => {
     // A model, folder or plugin directory change is baked into argv at spawn.
     // Serving it on the running process would silently run the turn under the

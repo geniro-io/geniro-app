@@ -5233,6 +5233,16 @@ export class TeamExecutorService
             joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
           betweenTurns: (caller) => !turnLive(caller),
           folder: cwdOf,
+          scratchpad: (caller) => {
+            const conversationId = callerConversationOf(caller);
+            return (
+              this.sessions.peek(
+                conversationId === null
+                  ? nodeSessionKey(runId, node.id)
+                  : callSessionKey(runId, conversationId),
+              )?.scratchpad ?? null
+            );
+          },
         }),
       ),
     );

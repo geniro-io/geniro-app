@@ -1345,7 +1345,16 @@ type AgentEventBody =
        */
       startRefused?: StartRefusal;
     }
-  | { type: 'session'; sessionId: string }
+  | {
+      type: 'session';
+      sessionId: string;
+      /**
+       * The folder this CLI tells the agent to keep its temporary files in,
+       * one per session: `<root>/<project>/<session id>/<name>`, as the CLI
+       * itself named it. Absent: it keeps none, or named none.
+       */
+      scratchpad?: string;
+    }
   | {
       /**
        * The id this process's CLI was told to open its new session under, sent
@@ -4051,6 +4060,11 @@ export interface AgentSession {
    * The CLI's own pid — see `CliSession.pid`. Null once the process has ended.
    */
   readonly pid: number | null;
+  /**
+   * The scratchpad of the session this process is in now, as its latest
+   * `session` event named it; null or absent when it named none.
+   */
+  readonly scratchpad?: string | null;
   /**
    * Alive and idle, and yet not free: the CLI is standing still on a verdict
    * only the user can give, raised (or held) between turns.

@@ -16168,6 +16168,29 @@ describe('ChatService — approval modes (parity M1)', () => {
     },
   );
 
+  it("lends a code-mode script the scratchpad of the chat's own CLI session only", async () => {
+    const codeModeSinks = new CodeModeBroker();
+    const { service, sessions } = setup({ codeModeSinks });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+    await drain();
+    const sink = codeModeSinks.sinkFor(run.id, SINGLE_AGENT_NODE)!;
+    const own = '/private/tmp/claude-501/-p/own/scratchpad';
+    const peek = vi.spyOn(sessions, 'peek').mockImplementation(
+      (key) =>
+        ({
+          scratchpad: key === run.id ? own : '/tmp/claude-501/other',
+        }) as ReturnType<AgentSessionRegistry['peek']>,
+    );
+    const lent = sink.scratchpad(SINGLE_AGENT_NODE);
+    peek.mockReturnValue(null);
+    const lentWithNoProcess = sink.scratchpad(SINGLE_AGENT_NODE);
+    peek.mockRestore();
+
+    expect(lent).toBe(own);
+    expect(lentWithNoProcess).toBeNull();
+  });
+
   it("lends a code-mode script the chat's own rule for each call, and never asks about execute itself", async () => {
     const codeModeSinks = new CodeModeBroker();
     const { service, claude, itemDao } = setup({ codeModeSinks });

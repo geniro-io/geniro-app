@@ -1,3 +1,5 @@
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
+
 import { errorDetail } from '../../../utils/error-detail';
 import {
   asArray,
@@ -491,6 +493,25 @@ function readWorkflowAgents(
 }
 
 /**
+ * The scratchpad `init` names for its session (`scratchpad_path`, seen on
+ * 2.1.354), or null when it names none — a build without the field, the
+ * scratchpad switched off — or a folder that is not this session's.
+ */
+function readScratchpadPath(
+  root: Record<string, unknown>,
+  sessionId: string,
+): string | null {
+  const path = asString(root.scratchpad_path);
+  return path !== null &&
+    isAbsolute(path) &&
+    resolve(path) === path &&
+    basename(path) === 'scratchpad' &&
+    basename(dirname(path)) === sessionId
+    ? path
+    : null;
+}
+
+/**
  * The `mcp_servers` rows of a `system/init` line.
  *
  * `target`/`transport`/`detail` are null because init genuinely does not carry
@@ -859,7 +880,12 @@ function mapClaudeLine(
         const events: AgentEvent[] = [];
         const sessionId = asString(root.session_id);
         if (sessionId) {
-          events.push({ type: 'session', sessionId });
+          const scratchpad = readScratchpadPath(root, sessionId);
+          events.push({
+            type: 'session',
+            sessionId,
+            ...(scratchpad === null ? {} : { scratchpad }),
+          });
           // The CLI has restored its running total by now, so the transcript
           // holds the line it restored from — see `expectResume`.
           costLedger.noteInit(sessionId);

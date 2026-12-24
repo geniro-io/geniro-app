@@ -94,6 +94,7 @@ function setup(
     lateResultJoinsTurn: () => false,
     betweenTurns: () => false,
     folder: () => null,
+    scratchpad: () => null,
     policy: () => ({
       mode: 'ask',
       readOnly: false,

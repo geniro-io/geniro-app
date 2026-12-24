@@ -72,6 +72,7 @@ import {
   offeredFunctions,
 } from './api-catalog';
 import { FilesCapability } from './files/files.capability';
+import { standingScratchpad } from './files/scratchpad';
 import { McpCapability } from './mcp/mcp.capability';
 import {
   describeCapabilityFunction,
@@ -592,6 +593,7 @@ export class CodeModeService {
                 )
               ).named,
           )),
+        scratchpad: () => standingScratchpad(sink.scratchpad(context.caller)),
         signal: innerStop.signal,
         charge: readBudget(),
         runId: context.runId,

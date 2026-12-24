@@ -63,6 +63,11 @@ export interface CodeModeSink {
   betweenTurns(caller: string): boolean;
   /** The folder the caller's turn works in — what a script's `fs` calls read from — or null when it has none. */
   folder(caller: string): string | null;
+  /**
+   * The scratchpad the caller's CLI named for the session it is in now — each
+   * conversation's own — or null when it named none or runs no process.
+   */
+  scratchpad(caller: string): string | null;
   /** What this caller's calls beside `geniro` are held to. */
   policy(caller: string): CodeModeCallerPolicy;
 }

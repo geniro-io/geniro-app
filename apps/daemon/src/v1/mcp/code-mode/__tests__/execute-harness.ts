@@ -241,6 +241,8 @@ export interface SinkOptions {
   toolOutputLimitChars?: number;
   toolCallDeadlineMs?: number;
   folder?: string | null;
+  /** The scratchpad the caller's CLI named for its session; none when not given. */
+  scratchpad?: () => string | null;
   /** The run's approval mode for calls beside `geniro`; `ask` when not given. */
   mode?: ChatApprovalMode;
   readOnly?: boolean;
@@ -304,6 +306,7 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     lateResultJoinsTurn: () => options.lateResultJoinsTurn ?? false,
     betweenTurns: () => options.betweenTurns ?? false,
     folder: () => options.folder ?? null,
+    scratchpad: () => options.scratchpad?.() ?? null,
     policy: () => ({
       mode: options.mode ?? 'ask',
       readOnly: options.readOnly ?? false,

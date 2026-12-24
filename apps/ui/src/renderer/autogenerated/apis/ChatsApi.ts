@@ -56,6 +56,7 @@ import type {
   ResourceAlertConfigDto,
   ResourceAlertsDto,
   RetriedDto,
+  RetryChatDto,
   ReviewCommentsDto,
   ReviewSendDto,
   RunArtifactsDto,
@@ -362,6 +363,7 @@ export interface ChatsApiReorderPinnedRunsRequest {
 
 export interface ChatsApiRetryChatRequest {
     runId: string;
+    retryChatDto: RetryChatDto;
 }
 
 export interface ChatsApiSaveArtifactAnswersRequest {
@@ -3349,9 +3351,18 @@ export class ChatsApi extends runtime.BaseAPI {
             );
         }
 
+        if (requestParameters['retryChatDto'] == null) {
+            throw new runtime.RequiredError(
+                'retryChatDto',
+                'Required parameter "retryChatDto" was null or undefined when calling retryChat().'
+            );
+        }
+
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
@@ -3370,6 +3381,7 @@ export class ChatsApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: requestParameters['retryChatDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);

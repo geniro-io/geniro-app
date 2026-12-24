@@ -1140,7 +1140,7 @@ export function CommandCenter({
     async (runId: string): Promise<void> => {
       setRetryError(null);
       try {
-        await apis.chats.retryChat({ runId });
+        await apis.chats.retryChat({ runId, retryChatDto: {} });
         board.reload();
       } catch (err) {
         setRetryError(describeDaemonError(err));

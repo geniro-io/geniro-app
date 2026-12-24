@@ -9,11 +9,11 @@ const meta = {
   args: {
     caption: 'error',
     message:
-      'Run interrupted — the daemon stopped while this turn was running\nThe conversation is kept. Retry carries on from this point.',
+      'Run interrupted — the daemon stopped while this turn was running\nThe conversation is kept. Retry runs this turn again.',
     recovery: {
       label: 'Retry',
       icon: <RotateCw aria-hidden="true" className="size-3.5 shrink-0" />,
-      title: 'Carry on from this failure — the conversation is kept',
+      title: 'Run this failed turn again — the conversation is kept',
       onClick: () => undefined,
     },
   },

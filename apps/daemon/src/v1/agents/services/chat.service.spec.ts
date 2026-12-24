@@ -799,6 +799,26 @@ class FakeItemDao {
       this.items.find((row) => row.runId === runId && row.seq === seq) ?? null
     );
   }
+  async turnEndingsAfter(runId: string, afterSeq: number): Promise<Item[]> {
+    return (
+      await this.rowsOfKinds(runId, [
+        'turn_complete',
+        'turn_cancelled',
+        'error',
+      ])
+    ).filter(
+      (row) =>
+        row.seq > afterSeq && JSON.parse(row.payload).insideTurn !== true,
+    );
+  }
+  async hasRetryOf(runId: string, seq: number): Promise<boolean> {
+    return this.items.some(
+      (row) =>
+        row.runId === runId &&
+        row.seq > seq &&
+        JSON.parse(row.payload).retryOf === seq,
+    );
+  }
   async hasOwnRowAfter(
     runId: string,
     memberId: string | null,
@@ -1411,8 +1431,10 @@ function setup(
     mcpGateway?: McpGatewayDirectory;
     mcpGrants?: ChatGrants;
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
-    heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
-    /** What the chat answered and whether its turn was news, when a case drives it. */
+    heldWork?: Pick<
+      HeldWorkService,
+      'catchUpRun'
+    >; /** What the chat answered and whether its turn was news, when a case drives it. */
     threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
   } = {},
 ) {
@@ -8182,12 +8204,7 @@ describe('ChatService', () => {
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
       nodeDao.preset('sess-1');
       await service.sendMessage(run.id, 'the interrupted ask');
-      claude.emit({
-        type: 'turn_complete',
-        usage: null,
-        stopReason: null,
-        finalText: null,
-      });
+      claude.emit({ type: 'error', message: 'the CLI died' });
       claude.finish();
       await drain();
 
@@ -8219,12 +8236,7 @@ describe('ChatService', () => {
       });
       nodeDao.preset('sess-1');
       await service.sendMessage(run.id, 'the interrupted ask');
-      cursor.emit({
-        type: 'turn_complete',
-        usage: null,
-        stopReason: null,
-        finalText: null,
-      });
+      cursor.emit({ type: 'error', message: 'the CLI died' });
       cursor.finish();
       await drain();
 
@@ -8472,6 +8484,184 @@ describe('ChatService', () => {
       });
       cursor.finish();
       await drain();
+    });
+  });
+
+  describe('retry sends only the message whose turn failed', () => {
+    const chat = async (opts: Parameters<typeof setup>[0] = {}) => {
+      const made = setup(opts);
+      const run = await made.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      made.nodeDao.preset('sess-1');
+      const settle = async (event: AgentEvent): Promise<void> => {
+        made.claude.emit(event);
+        made.claude.finish();
+        await drain();
+      };
+      const done = () =>
+        settle({
+          type: 'turn_complete',
+          usage: null,
+          stopReason: null,
+          finalText: null,
+        });
+      const fail = async (): Promise<number> => {
+        await settle({ type: 'error', message: 'API Error: 529' });
+        return made.itemDao.items.findLast((row) => row.kind === 'error')!.seq;
+      };
+      const prompts = () =>
+        made.claude.start.mock.calls.map(
+          (call) => (call[0] as AgentTurnInput).prompt,
+        );
+      const wake = (prompt: string) =>
+        made.service.sendMessage(run.id, prompt, [], {
+          ownTurn: true,
+          hostRow: {
+            severity: 'info',
+            message: 'The monitor "CI" reported',
+            woke: true,
+          },
+        });
+      return { ...made, run, done, fail, prompts, wake };
+    };
+
+    it('sends a failed message again from its own row, not the newer one that worked', async () => {
+      const { service, run, done, fail, prompts } = await chat();
+      await service.sendMessage(run.id, 'message A');
+      const failed = await fail();
+      await service.sendMessage(run.id, 'message B');
+      await done();
+
+      await service.retry(run.id, failed);
+
+      expect(prompts()).toEqual(['message A', 'message B', 'message A']);
+    });
+
+    it('repeats the turn Geniro started, not the request before it that had worked', async () => {
+      const { service, run, done, fail, prompts, wake, itemDao } = await chat();
+      await service.sendMessage(run.id, 'publish the release');
+      await done();
+      await wake('The monitor says the build is green');
+      const failed = await fail();
+
+      await service.retry(run.id, failed);
+
+      expect(prompts()).toEqual([
+        'publish the release',
+        'The monitor says the build is green',
+        'The monitor says the build is green',
+      ]);
+      expect(
+        itemDao.items.filter(
+          (row) => row.runId === run.id && row.role === 'user',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('sends nothing for a failure that came between turns', async () => {
+      const { service, run, done, prompts, itemDao } = await chat();
+      await service.sendMessage(run.id, 'publish the release');
+      await done();
+      await itemDao.create({
+        runId: run.id,
+        seq: 40,
+        kind: 'error',
+        payload: JSON.stringify({ message: 'the CLI died' }),
+      });
+
+      await expect(service.retry(run.id, 40)).rejects.toThrow(
+        /no message to send again/,
+      );
+      expect(prompts()).toEqual(['publish the release']);
+    });
+
+    it('runs a failed row once: a second press on it sends nothing', async () => {
+      const { service, run, done, fail, prompts } = await chat();
+      await service.sendMessage(run.id, 'message A');
+      const failed = await fail();
+      await service.retry(run.id, failed);
+      await done();
+
+      await expect(service.retry(run.id, failed)).rejects.toMatchObject({
+        errorCode: 'RETRY_STALE',
+      });
+      expect(prompts()).toEqual(['message A', 'message A']);
+    });
+
+    it('refuses a row whose turn finished after all', async () => {
+      const { service, run, done, prompts, claude, itemDao } = await chat();
+      await service.sendMessage(run.id, 'message A');
+      claude.emit({
+        type: 'error',
+        message: 'a background continuation failed',
+        insideTurn: true,
+      });
+      await drain();
+      const inner = itemDao.items.findLast((row) => row.kind === 'error')!.seq;
+      await done();
+
+      await expect(service.retry(run.id, inner)).rejects.toMatchObject({
+        errorCode: 'RETRY_STALE',
+      });
+      expect(prompts()).toEqual(['message A']);
+    });
+
+    it('sends what was added to the failed turn while it ran along with it', async () => {
+      const { service, run, fail, prompts } = await chat();
+      await service.sendMessage(run.id, 'message A');
+      await service.sendMessage(run.id, 'and also the tests');
+      const failed = await fail();
+
+      await service.retry(run.id, failed);
+
+      expect(prompts().at(-1)).toBe('message A\n\nand also the tests');
+    });
+
+    it('with no row named, takes the newest failed turn and none that worked', async () => {
+      const { service, run, done, fail, prompts } = await chat();
+      await service.sendMessage(run.id, 'message A');
+      await fail();
+      await service.retry(run.id);
+      await done();
+
+      await expect(service.retry(run.id)).rejects.toThrow(
+        /no message to send again/,
+      );
+      expect(prompts()).toEqual(['message A', 'message A']);
+    });
+
+    it('asks the original message again once a restart continuation could not start', async () => {
+      const { service, run, prompts, itemDao } = await chat();
+      const rows = [
+        {
+          kind: 'message' as const,
+          role: 'user',
+          payload: { text: 'message A' },
+        },
+        {
+          kind: 'error' as const,
+          payload: { message: 'run interrupted', continues: true },
+        },
+        {
+          kind: 'error' as const,
+          payload: { message: 'run interrupted, could not be continued' },
+        },
+      ];
+      for (const [seq, row] of rows.entries()) {
+        await itemDao.create({
+          runId: run.id,
+          seq,
+          kind: row.kind,
+          role: row.role ?? null,
+          payload: JSON.stringify(row.payload),
+        });
+      }
+
+      await service.retry(run.id, 2);
+
+      expect(prompts()).toEqual(['message A']);
     });
   });
 

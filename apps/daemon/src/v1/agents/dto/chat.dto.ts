@@ -878,6 +878,19 @@ export class RetriedDto extends createZodDto(
   }),
 ) {}
 
+export class RetryChatDto extends createZodDto(
+  z.object({
+    seq: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        'the seq of the error row pressed; absent takes the newest failed turn',
+      ),
+  }),
+) {}
+
 /** Which failed row's folder the user trusts; the folder itself is the row's, never the caller's. */
 export class TrustFolderDto extends createZodDto(
   z.object({

@@ -22,6 +22,7 @@ import { CallAnswerPairsContext, pairCallAnswers } from './call-answers';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
 import { NotSentMessagesContext } from './not-sent-messages';
 import { formatClockTime } from './relative-time';
+import { RetryContext, triedRows } from './retry-context';
 import {
   MemberSettingsContext,
   type MemberSettingsOffer,
@@ -1786,6 +1787,45 @@ describe('errorRecovery — which cure an error row offers', () => {
       label: 'Retry',
       onClick: retry,
     });
+  });
+});
+
+describe('TranscriptItem — Retry on a failed turn', () => {
+  const failed = { ...item('error', { message: 'API Error: 529' }), seq: 7 };
+  const draw = (tried: number[], retry: (seq: number) => void) =>
+    render(
+      <RetryContext.Provider value={{ retry, tried: new Set(tried) }}>
+        <TranscriptItem item={failed} />
+      </RetryContext.Provider>,
+    );
+  const retryButton = () =>
+    [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Retry',
+    );
+
+  it('asks for the turn of its own row to be run again', () => {
+    const retry = vi.fn();
+    draw([], retry);
+
+    act(() => retryButton()!.click());
+
+    expect(retry).toHaveBeenCalledWith(7);
+  });
+
+  it('offers no Retry once that row has been tried', () => {
+    draw([7], vi.fn());
+
+    expect(retryButton()).toBeUndefined();
+  });
+
+  it('reads the tried rows off the rows a retry opened', () => {
+    expect(
+      triedRows([
+        { ...item('message', { text: 'again', retryOf: 7 }), role: 'user' },
+        item('system', { message: 'Running again', woke: true, retryOf: 12 }),
+        item('message', { text: 'hello' }),
+      ]),
+    ).toEqual([7, 12]);
   });
 });
 

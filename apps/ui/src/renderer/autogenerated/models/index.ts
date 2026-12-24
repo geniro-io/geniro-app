@@ -19126,6 +19126,19 @@ export interface RetriedDto {
      */
     retried: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface RetryChatDto
+ */
+export interface RetryChatDto {
+    /**
+     * the seq of the error row pressed; absent takes the newest failed turn
+     * @type {number}
+     * @memberof RetryChatDto
+     */
+    seq?: number;
+}
 
 /**
  * 

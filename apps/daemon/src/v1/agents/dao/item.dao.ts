@@ -2567,6 +2567,26 @@ export class ItemDao extends BaseDao<Item> {
     return row ?? null;
   }
 
+  /** Whether a later row says it ran the failed row at `seq` again. */
+  async hasRetryOf(
+    runId: string,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('seq')
+      .where('run_id', '=', runId)
+      .where('seq', '>', seq)
+      .where('kind', 'in', ['message', 'system'])
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField<number | null>(eb, '$.retryOf'), '=', seq)
+      .limit(1)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
   /**
    * Whether a member's own conversation, or the chat's (null), holds a row of
    * one of `kinds` after `seq`.

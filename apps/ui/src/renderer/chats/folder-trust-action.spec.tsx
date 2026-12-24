@@ -152,7 +152,8 @@ function draw(
 ): void {
   act(() =>
     root.render(
-      <RetryContext.Provider value={() => undefined}>
+      <RetryContext.Provider
+        value={{ retry: () => undefined, tried: new Set() }}>
         <FolderTrustContext.Provider
           value={{ ...readOpenRefusals(rows, null), trust }}>
           {node}

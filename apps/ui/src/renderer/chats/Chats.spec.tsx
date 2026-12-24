@@ -28626,7 +28626,10 @@ describe('Chats — system chats', () => {
       expect(guard).toHaveBeenCalledTimes(1);
       expect(api.retryChat).not.toHaveBeenCalled();
       await savePage();
-      expect(api.retryChat).toHaveBeenCalledWith({ runId: 'builder-1' });
+      expect(api.retryChat).toHaveBeenCalledWith({
+        runId: 'builder-1',
+        retryChatDto: { seq: 1 },
+      });
     });
 
     it('starts an ordinary chat’s turn with no page to wait for', async () => {

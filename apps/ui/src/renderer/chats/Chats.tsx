@@ -411,6 +411,7 @@ import {
   SETTINGS_APPLY_ANSWER,
   settingsApplyOfRow,
 } from './resource-change-card';
+import { triedRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
@@ -12160,11 +12161,11 @@ export function Chats({
     if (runId === undefined || !chatApi || activeRun?.teamId) {
       return null;
     }
-    return () => {
+    return (seq: number) => {
       void (async () => {
         const raised = await startHostedTurn(runId);
         try {
-          await chatApi.retryChat({ runId });
+          await chatApi.retryChat({ runId, retryChatDto: { seq } });
         } catch (err) {
           if (raised) {
             refuseHostedTurn();
@@ -12174,6 +12175,20 @@ export function Chats({
       })();
     };
   }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn]);
+  const triedKey = useMemo(
+    () => JSON.stringify(triedRows(transcriptRows)),
+    [transcriptRows],
+  );
+  const retryOffer = useMemo(
+    () =>
+      retryActiveRun === null
+        ? null
+        : {
+            retry: retryActiveRun,
+            tried: new Set(JSON.parse(triedKey) as number[]),
+          },
+    [retryActiveRun, triedKey],
+  );
 
   // Keyed by what is open rather than by the rows, so a row arriving never
   // redraws every row that reads this.
@@ -13453,7 +13468,7 @@ export function Chats({
           jumpMark={mark}
           queuedMessages={openQueued}
           signIn={resolveSignIn}
-          retry={retryActiveRun}
+          retry={retryOffer}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}
           memberSettings={memberSettingsOffer}
           callContext={resolveCallReading}

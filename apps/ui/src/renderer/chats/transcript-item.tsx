@@ -179,14 +179,7 @@ export function errorRecovery(
     return {
       label: 'Retry',
       icon: <RotateCw aria-hidden="true" className="size-3.5 shrink-0" />,
-      // Says what is true of BOTH CLIs. It used to promise "your message is not
-      // sent again", which is the resume-only turn's behaviour and holds on
-      // cursor alone: claude has no way to reopen a conversation without a
-      // prompt, so its retry re-sends the interrupted message and the reader
-      // watches a second copy of it appear. Naming the per-CLI difference here
-      // would mean branching on the agent, which is the daemon's fact to state
-      // through a capability rather than the renderer's to guess.
-      title: 'Carry on from this failure — the conversation is kept',
+      title: 'Run this failed turn again — the conversation is kept',
       onClick: retry,
     };
   }
@@ -218,7 +211,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   const shownOnCards = useContext(RowsShownOnCardsContext);
   const notSent = useContext(NotSentMessagesContext);
   const resolveSignIn = useContext(CliLoginContext);
-  const retry = useContext(RetryContext);
+  const retryOffer = useContext(RetryContext);
   const openRefusedTurn = useContext(FolderTrustContext)?.turnSeq ?? null;
   const changeMemberSettings = useContext(MemberSettingsContext);
   const nested = useContext(NestedThreadContext);
@@ -438,6 +431,10 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
+      const retry =
+        retryOffer === null || retryOffer.tried.has(item.seq)
+          ? null
+          : () => retryOffer.retry(item.seq);
       return (
         <DisclosureRow
           memoryKey={`disclosure:${item.id}`}

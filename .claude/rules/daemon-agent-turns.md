@@ -14,6 +14,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/command-end-wake*"
   - "apps/daemon/src/v1/agents/**/subagent-recovery*"
   - "apps/daemon/src/v1/agents/**/chat-shells*"
+  - "apps/daemon/src/v1/agents/**/failed-turn*"
   - "apps/daemon/src/v1/agents/**/shell-output*"
   - "apps/daemon/src/v1/agents/adapters/*.ts"
   - "apps/daemon/src/v1/agents/**/agent-session*"
@@ -65,6 +66,10 @@ In `utils/spawn-cli.ts` unless noted.
   - it reports a backgrounded command FINISHED (`unreportedDetachReason`), so `sweepDetachedShells` checks answered execute calls against the CLI's own record, else by text in the table under the CLI, polling only while something is out;
   - it sends nothing while it waits on a command it detached (`silentWaitReason`), so a quiet turn with such a command alive is announced `turn_held` with `unit: 'command'` and takes extra silence windows. Never read the agent's prose for this. Known limit: a model thinking past the window over a dev server reads as waiting;
   - it tells its agent nothing about a command that ends after the turn (`lateEndWakeReason`), so `CommandEndWakeService` gathers the ends into ONE host wake. Never behind a running turn, never once any turn of that conversation started, never for a command the user stopped, a callee conversation or an end that conversation's last turn already covered, never after the user's Stop, an archive or a delete (a wait under way is dropped, `forgetRun`), and never past `MAX_COMMAND_END_WAKES` in a row without the user. The exit code comes only from a record that ended after this call was made, never from an earlier run of the same line.
+
+## Retry
+
+- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`.
 
 ## Delegates (sub-agents)
 

@@ -32,10 +32,22 @@ export async function messageToResend(
   em: EntityManager,
 ): Promise<{ text: string; images: SendMessageImage[] } | null> {
   const row = await itemDao.latestUserMessage(runId, em);
-  const payload = asRecord(parseJsonColumn(row?.payload));
-  const text = asString(payload?.['text']) ?? '';
-  const stored = asArray(payload?.['images']);
-  if (text.trim() === '' && stored.length === 0) {
+  return row === null ? null : resendContent(attachments, runId, [row]);
+}
+
+/** The text and pictures of these user rows as one message; null when they hold neither. */
+export function resendContent(
+  attachments: Pick<AttachmentStoreService, 'read'>,
+  runId: string,
+  rows: readonly { payload: string }[],
+): { text: string; images: SendMessageImage[] } | null {
+  const payloads = rows.map((row) => asRecord(parseJsonColumn(row.payload)));
+  const text = payloads
+    .map((payload) => asString(payload?.['text']) ?? '')
+    .filter((each) => each.trim() !== '')
+    .join('\n\n');
+  const stored = payloads.flatMap((payload) => asArray(payload?.['images']));
+  if (text === '' && stored.length === 0) {
     return null;
   }
   const images: SendMessageImage[] = [];

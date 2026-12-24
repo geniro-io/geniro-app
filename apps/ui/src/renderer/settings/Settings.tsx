@@ -608,6 +608,7 @@ export function Settings({
     section === 'instructions' && movedTexts.length > 0 ? (
       <SaveState
         state="changed-elsewhere"
+        elsewhereLabel={narrowViewport ? 'Changed' : undefined}
         onReload={() => {
           for (const stored of movedTexts) {
             stored.reload();

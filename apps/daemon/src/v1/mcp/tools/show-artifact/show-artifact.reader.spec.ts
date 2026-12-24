@@ -5,6 +5,7 @@ import {
   MAX_ARTIFACT_TITLE_LENGTH,
 } from '../../../agents/chat.types';
 import {
+  artifactPreviewResultText,
   hostArtifactResultText,
   MAX_RECEIPT_WARNINGS,
   readHostArtifact,
@@ -317,6 +318,45 @@ describe('hostArtifactResultText', () => {
     ] as const) {
       expect(hostArtifactResultText(outcome)).not.toContain('<');
     }
+  });
+});
+
+describe('artifactPreviewResultText for a page that never finished drawing', () => {
+  const shot = (scanned: boolean) => ({
+    theme: 'light' as const,
+    png: 'bGlnaHQ=',
+    height: 640,
+    clipped: false,
+    findings: [],
+    more: 0,
+    unscored: { count: 0, examples: [] },
+    unsettled: {
+      waitedFor: [
+        'These libraries had not loaded: https://cdn.jsdelivr.net/npm/x.js.',
+        "The page's height was still changing (57 changes, last 640 px).",
+      ],
+      scanned,
+    },
+  });
+  const text = (scanned: boolean): string =>
+    artifactPreviewResultText(
+      {
+        status: 'previewed',
+        page: { artifactId: 'busy', title: 'Busy', kind: null, markup: null },
+        shots: [shot(scanned)],
+      },
+      ['/attachments/run-1/shot-1.png'],
+    );
+
+  it('says the picture shows a page still changing and names what it waited for', () => {
+    expect(text(true)).toContain('still changing');
+    expect(text(true)).toContain('https://cdn.jsdelivr.net/npm/x.js');
+    expect(text(true)).toContain('57 changes');
+  });
+
+  it('claims no contrast result for a picture whose texts were never scanned', () => {
+    expect(text(false)).not.toContain('No text reads below');
+    expect(text(false)).toContain('not checked');
   });
 });
 

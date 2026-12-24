@@ -143,6 +143,49 @@ describe('BrowserBridgeService', () => {
     });
   });
 
+  it('waits past 20 s for an artifact preview, which may draw its page twice, and hands on what it waited for', async () => {
+    const { bridge, lastId } = setup();
+    bridge.register('mac');
+    const outcome = bridge.request({
+      ...draft,
+      op: {
+        kind: 'artifactPreview',
+        pages: { light: 'light', dark: 'dark' },
+      },
+    });
+    const settled = vi.fn();
+    void outcome.then(settled);
+
+    await vi.advanceTimersByTimeAsync(2 * BROWSER_REQUEST_TIMEOUT_MS);
+    expect(settled).not.toHaveBeenCalled();
+
+    const shot = {
+      theme: 'light' as const,
+      png: 'bGlnaHQ=',
+      height: 640,
+      clipped: false,
+      findings: [],
+      more: 0,
+      unscored: { count: 0, examples: [] },
+      unsettled: {
+        waitedFor: ["The page's height was still changing."],
+        scanned: true,
+      },
+    };
+    bridge.reply('mac', {
+      id: lastId(),
+      ok: true,
+      text: '',
+      shots: [shot],
+    });
+
+    await expect(outcome).resolves.toEqual({
+      status: 'done',
+      text: '',
+      shots: [shot],
+    });
+  });
+
   it('ignores a reply from another socket', async () => {
     const { bridge, lastId } = setup();
     bridge.register('mac');

@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import {
+  ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS,
   BROWSER_REQUEST_TIMEOUT_MS,
   type BrowserOutcome,
   BrowserReplySchema,
@@ -14,7 +15,9 @@ export const BROWSER_NO_WINDOW_REASON =
   "No Geniro window on the Mac is connected to the daemon — open or reload Geniro's window, then try again.";
 export const BROWSER_WINDOW_DISCONNECTED_REASON =
   "Geniro's window disconnected before the browser answered — try again.";
-export const BROWSER_TIMEOUT_REASON = `The browser did not answer within ${BROWSER_REQUEST_TIMEOUT_MS / 1000} s.`;
+const timeoutReason = (ms: number): string =>
+  `The browser did not answer within ${ms / 1000} s.`;
+export const BROWSER_TIMEOUT_REASON = timeoutReason(BROWSER_REQUEST_TIMEOUT_MS);
 export const BROWSER_CANCELLED_REASON = 'The call was cancelled.';
 
 export type BrowserRequestEmitter = (
@@ -97,14 +100,18 @@ export class BrowserBridgeService {
         resolve(outcome);
       };
       this.pending.set(id, { socketId, runId: req.runId, settle });
+      const wait =
+        req.op.kind === 'artifactPreview'
+          ? ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS
+          : BROWSER_REQUEST_TIMEOUT_MS;
       timer = awakeTimeout(
         () =>
           settle({
             status: 'failed',
-            reason: BROWSER_TIMEOUT_REASON,
+            reason: timeoutReason(wait),
             failure: 'timeout',
           }),
-        BROWSER_REQUEST_TIMEOUT_MS,
+        wait,
       );
       signal?.addEventListener('abort', onAbort, { once: true });
       try {

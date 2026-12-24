@@ -10,6 +10,13 @@ import {
 export const BROWSER_REQUEST_TIMEOUT_MS = 20_000;
 
 /**
+ * The longer wait for an artifact preview, whose window draws a page twice and
+ * pictures it as drawn when it never settles; it covers `ARTIFACT_PREVIEW_DEADLINE_MS`
+ * per attempt in `apps/ui/src/main/artifact-preview.ts`.
+ */
+export const ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS = 45_000;
+
+/**
  * The largest socket message the daemon takes, sized for a `browser_reply`
  * carrying a screenshot; socket.io's 1 MB default would drop the connection.
  * TWIN: `BROWSER_SCREENSHOT_MAX_BASE64` in `apps/ui/src/main/browser/browser-agent-wire.ts` stays below it.
@@ -130,6 +137,15 @@ const UnscoredTextsSchema = z.strictObject({
 
 export type UnscoredTexts = z.infer<typeof UnscoredTextsSchema>;
 
+/** The longest line of `unsettled.waitedFor`. TWIN: the same name in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+export const PREVIEW_WAITED_LINE_MAX = 600;
+
+/** TWIN PARSER: `PreviewUnsettled` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+const PreviewUnsettledSchema = z.strictObject({
+  waitedFor: z.array(z.string().max(PREVIEW_WAITED_LINE_MAX)).min(1).max(8),
+  scanned: z.boolean(),
+});
+
 /** A page drawn in one theme by the frame the user sees: its picture, what reads badly in it and what it could not score. */
 const PreviewShotSchema = z.strictObject({
   theme: z.enum(ARTIFACT_PREVIEW_THEMES),
@@ -139,6 +155,7 @@ const PreviewShotSchema = z.strictObject({
   findings: z.array(ContrastFindingSchema).max(100),
   more: z.number().int().nonnegative(),
   unscored: UnscoredTextsSchema,
+  unsettled: PreviewUnsettledSchema.optional(),
 });
 
 export type PreviewShot = z.infer<typeof PreviewShotSchema>;

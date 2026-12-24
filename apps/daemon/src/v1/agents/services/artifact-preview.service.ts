@@ -19,6 +19,9 @@ import {
 /** How long a preview page stays servable if its window never asks for it. */
 export const ARTIFACT_PREVIEW_TTL_MS = 60_000;
 
+/** The reads one key serves: one for each window a theme may be drawn in. TWIN: `ARTIFACT_PREVIEW_ATTEMPTS` in `apps/ui/src/main/artifact-preview.ts`. */
+const ARTIFACT_PREVIEW_READS = 2;
+
 /** The path a preview page is served at, under its one-time key. TWIN: `ARTIFACT_PREVIEW_PATH` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
 export function artifactPreviewPath(previewId: string, key: string): string {
   return `/v1/artifacts/preview/${previewId}?key=${key}`;
@@ -36,6 +39,7 @@ export type ArtifactPreviewOutcome =
 interface HeldPreview {
   html: string;
   key: string;
+  reads: number;
   expiry: ReturnType<typeof setTimeout>;
 }
 
@@ -56,8 +60,8 @@ function shotPerTheme(shots: PreviewShot[]): PreviewShot[] | null {
  * `show_artifact` with `preview`: the page a publish would serve, drawn by the
  * Mac's window in the frame a reader sees, in each theme, and handed back as
  * pictures with the texts that read badly. Nothing is stored and no row is
- * written: the page lives in memory under one key per theme, each good for a
- * single read and only while the window draws it.
+ * written: the page lives in memory under one key per theme, each good for one
+ * read per window that theme may be drawn in, and only while the window draws.
  */
 @Injectable()
 export class ArtifactPreviewService {
@@ -130,13 +134,16 @@ export class ArtifactPreviewService {
     }
   }
 
-  /** The held page, once: the first read with the right key takes it; any other read, before or after, is the one null. */
+  /** The held page, for as many reads as windows it may be drawn in; a wrong key spends none. */
   page(previewId: string, key: string): string | null {
     const held = this.held.get(previewId);
     if (held === undefined || !safeEqual(held.key, key)) {
       return null;
     }
-    this.release(previewId);
+    held.reads -= 1;
+    if (held.reads === 0) {
+      this.release(previewId);
+    }
     return held.html;
   }
 
@@ -149,7 +156,12 @@ export class ArtifactPreviewService {
       ARTIFACT_PREVIEW_TTL_MS,
     );
     expiry.unref();
-    this.held.set(previewId, { html, key, expiry });
+    this.held.set(previewId, {
+      html,
+      key,
+      reads: ARTIFACT_PREVIEW_READS,
+      expiry,
+    });
     return { previewId, path: artifactPreviewPath(previewId, key) };
   }
 

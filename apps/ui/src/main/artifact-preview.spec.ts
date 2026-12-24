@@ -1,7 +1,8 @@
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ARTIFACT_PREVIEW_DEADLINE_MS,
   type ArtifactPreviewDeps,
   isArtifactPreviewSender,
   readScan,
@@ -166,6 +167,209 @@ describe('renderArtifactPreview', () => {
     for (const window of windows) {
       expect(window.destroy).toHaveBeenCalled();
     }
+  });
+});
+
+const PICTURE = {
+  getSize: () => ({ width: 600, height: 400 }),
+  toPNG: () => Buffer.from('png'),
+};
+
+const CLEAN_SCAN = {
+  findings: [],
+  more: 0,
+  unscored: { count: 0, examples: [] },
+};
+
+const NOTHING_PENDING = { images: 0, libraries: [], components: [] };
+
+const stuck = (): Promise<never> =>
+  new Promise<never>(() => {
+    /* never settles */
+  });
+
+interface PageWindow {
+  win: BrowserWindow;
+  destroy: ReturnType<typeof vi.fn>;
+}
+
+/**
+ * A window whose renderer answers each poll for the preview marks
+ * (`[height, ground, reported height, height changes]`) with `marks`, and
+ * whose page frame answers its scripts in order.
+ */
+function pageWindow(
+  theme: 'light' | 'dark',
+  options: {
+    marks: () => Promise<unknown>;
+    frame?: unknown[] | null;
+    capture?: () => Promise<unknown>;
+  },
+): PageWindow {
+  const answers = options.frame === null ? null : [...(options.frame ?? [])];
+  const mainFrame = { framesInSubtree: [] as unknown[] };
+  mainFrame.framesInSubtree.push(mainFrame);
+  if (answers !== null) {
+    mainFrame.framesInSubtree.push({
+      url: `${ORIGIN}${PAGES[theme]}`,
+      executeJavaScript: () => Promise.resolve(answers.shift() ?? null),
+    });
+  }
+  const contents = {
+    on: () => contents,
+    getURL: () => 'file:///app/renderer/index.html',
+    setWindowOpenHandler: () => undefined,
+    executeJavaScript: (script: string) =>
+      script.includes('requestAnimationFrame')
+        ? Promise.resolve(true)
+        : options.marks(),
+    capturePage: options.capture ?? (() => Promise.resolve(PICTURE)),
+    mainFrame,
+  };
+  const win = {
+    webContents: contents,
+    setContentSize: vi.fn(),
+    isDestroyed: () => false,
+    destroy: vi.fn(),
+  };
+  return { win: win as unknown as BrowserWindow, destroy: win.destroy };
+}
+
+function depsByTheme(
+  windows: Record<'light' | 'dark', PageWindow[]>,
+): ArtifactPreviewDeps {
+  return {
+    daemonOrigin: () => ORIGIN,
+    openWindow: (theme) => {
+      const window = windows[theme].shift();
+      if (window === undefined) {
+        throw new Error(`no window left for ${theme}`);
+      }
+      return window.win;
+    },
+    load: () => undefined,
+  };
+}
+
+const drawnMarks = (): Promise<unknown> =>
+  Promise.resolve(['420', '13,13,13', '420', '1']);
+const changingMarks = (): Promise<unknown> =>
+  Promise.resolve([null, '13,13,13', '640', '57']);
+const noMarks = (): Promise<unknown> =>
+  Promise.resolve([null, null, null, null]);
+
+describe('renderArtifactPreview when a page misses its deadline', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('draws it once more in a new window and answers that picture', async () => {
+    const first = {
+      light: pageWindow('light', { marks: stuck }),
+      dark: pageWindow('dark', { marks: stuck }),
+    };
+    const result = renderArtifactPreview(
+      depsByTheme({
+        light: [
+          first.light,
+          pageWindow('light', { marks: drawnMarks, frame: [CLEAN_SCAN] }),
+        ],
+        dark: [
+          first.dark,
+          pageWindow('dark', { marks: drawnMarks, frame: [CLEAN_SCAN] }),
+        ],
+      }),
+      PAGES,
+    );
+    const answered = expect(result).resolves.toMatchObject([
+      { theme: 'light', height: 420 },
+      { theme: 'dark', height: 420 },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(ARTIFACT_PREVIEW_DEADLINE_MS);
+    await answered;
+
+    expect((await result).map((shot) => shot.unsettled)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(first.light.destroy).toHaveBeenCalled();
+    expect(first.dark.destroy).toHaveBeenCalled();
+  });
+
+  it('answers what was drawn, and what it waited for, after the second miss', async () => {
+    const frame = [
+      {
+        images: 2,
+        libraries: [
+          'https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.js',
+        ],
+        components: ['g-chart'],
+      },
+      CLEAN_SCAN,
+    ];
+    const windows = (theme: 'light' | 'dark'): PageWindow[] => [
+      pageWindow(theme, { marks: changingMarks, frame }),
+      pageWindow(theme, { marks: changingMarks, frame }),
+    ];
+    const result = renderArtifactPreview(
+      depsByTheme({ light: windows('light'), dark: windows('dark') }),
+      PAGES,
+    );
+    const answered = expect(result).resolves.toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(3 * ARTIFACT_PREVIEW_DEADLINE_MS);
+    await answered;
+
+    const [light] = await result;
+    expect(light).toMatchObject({
+      theme: 'light',
+      height: 640,
+      unsettled: { scanned: true },
+    });
+    const waited = light?.unsettled?.waitedFor.join('\n');
+    expect(waited).toContain('57');
+    expect(waited).toContain('chart.umd.js');
+    expect(waited).toContain('2 pictures');
+    expect(waited).toContain('g-chart');
+  });
+
+  it('says the page is not at fault when it never reported a height and nothing was loading', async () => {
+    const windows = (theme: 'light' | 'dark'): PageWindow[] => [
+      pageWindow(theme, { marks: noMarks, frame: [NOTHING_PENDING] }),
+      pageWindow(theme, { marks: noMarks, frame: [NOTHING_PENDING] }),
+    ];
+    const result = renderArtifactPreview(
+      depsByTheme({ light: windows('light'), dark: windows('dark') }),
+      PAGES,
+    );
+    const answered = expect(result).resolves.toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(3 * ARTIFACT_PREVIEW_DEADLINE_MS);
+    await answered;
+
+    const [light] = await result;
+    expect(light?.unsettled?.waitedFor).toEqual([
+      expect.stringContaining('not what failed'),
+    ]);
+  });
+
+  it('names the waiting in its error when even the picture cannot be taken', async () => {
+    const windows = (theme: 'light' | 'dark'): PageWindow[] => [
+      pageWindow(theme, { marks: changingMarks, capture: stuck }),
+      pageWindow(theme, { marks: changingMarks, capture: stuck }),
+    ];
+    const result = renderArtifactPreview(
+      depsByTheme({ light: windows('light'), dark: windows('dark') }),
+      PAGES,
+    );
+    const failed = expect(result).rejects.toThrow(/still changing.*57/s);
+
+    await vi.advanceTimersByTimeAsync(3 * ARTIFACT_PREVIEW_DEADLINE_MS);
+    await failed;
   });
 });
 

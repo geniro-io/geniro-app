@@ -194,6 +194,15 @@ export type ArtifactPreviewPages = Record<
   string
 >;
 
+/** The longest line of `PreviewUnsettled.waitedFor`. TWIN: the same name in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export const PREVIEW_WAITED_LINE_MAX = 600;
+
+/** A page pictured before it finished drawing: why, and whether its texts were scanned. TWIN PARSER: `PreviewUnsettledSchema` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export interface PreviewUnsettled {
+  waitedFor: string[];
+  scanned: boolean;
+}
+
 /** A page drawn in one theme. TWIN PARSER: `PreviewShotSchema` in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export interface PreviewShot {
   theme: (typeof ARTIFACT_PREVIEW_THEMES)[number];
@@ -203,6 +212,7 @@ export interface PreviewShot {
   findings: ContrastFinding[];
   more: number;
   unscored: UnscoredTexts;
+  unsettled?: PreviewUnsettled;
 }
 
 export type BrowserReply =

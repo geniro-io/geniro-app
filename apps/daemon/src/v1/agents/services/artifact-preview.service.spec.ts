@@ -136,10 +136,11 @@ describe('ArtifactPreviewService', () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
-  it('gives each theme a key of its own, each good for one read while the window draws', async () => {
+  it('gives each theme a key of its own, good for one read per window the theme is drawn in', async () => {
     let reads: (string | null)[] = [];
     answer = (held) => {
       reads = [
+        previews.page(held.light.id, held.light.key),
         previews.page(held.light.id, held.light.key),
         previews.page(held.light.id, held.light.key),
         previews.page(held.dark.id, held.light.key),
@@ -151,9 +152,10 @@ describe('ArtifactPreviewService', () => {
     await previews.preview(RUN, 'lead', { title: 'Totals', html: PAGE });
 
     expect(reads[0]).toContain('<h2>Totals</h2>');
-    expect(reads[1]).toBeNull();
+    expect(reads[1]).toContain('<h2>Totals</h2>');
     expect(reads[2]).toBeNull();
-    expect(reads[3]).toContain('<h2>Totals</h2>');
+    expect(reads[3]).toBeNull();
+    expect(reads[4]).toContain('<h2>Totals</h2>');
     expect(pages[0]?.light.key).not.toBe(pages[0]?.dark.key);
   });
 

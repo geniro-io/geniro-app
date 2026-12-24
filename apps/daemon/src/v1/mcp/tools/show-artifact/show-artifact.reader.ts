@@ -222,7 +222,9 @@ export function artifactPreviewResultText(
   lines.push(
     unreadable
       ? 'Fix every unreadable text before you publish: colour text inside <g-custom> from the theme tokens (var(--geniro-fg), var(--geniro-bg), var(--geniro-surface)), never a fixed light or dark colour, and preview again.'
-      : 'To publish it, call show_artifact again with the same page and without preview.',
+      : shots.some((shot) => shot.unsettled !== undefined)
+        ? "A page that did not finish drawing may be missing parts: check the pictures. If what is missing is the page's doing, fix it and preview again; otherwise publish it by calling show_artifact again without preview."
+        : 'To publish it, call show_artifact again with the same page and without preview.',
   );
   return lines.join('\n');
 }
@@ -233,12 +235,24 @@ function shotLines(shot: PreviewShot, path: string | null): string[] {
     ? ` The picture shows the first ${shot.height}px of a taller page.`
     : '';
   const head = `${capitalized(shot.theme)} theme${where}.${cut}`;
+  const { unsettled } = shot;
+  const waited =
+    unsettled === undefined
+      ? []
+      : [
+          'The page had not finished drawing (it was still changing or loading) when this picture was taken, so it shows only what had been drawn. It waited for:',
+          ...unsettled.waitedFor.map((line) => `  - ${line}`),
+        ];
+  if (unsettled !== undefined && !unsettled.scanned) {
+    return [head, ...waited, 'Its text contrast was not checked.'];
+  }
   const total = shot.findings.length + shot.more;
   const unscored = unscoredLines(shot.unscored);
   if (total === 0) {
     return [
       `${head} No text${unscored.length === 0 ? '' : ' it scored'} reads below ${UNREADABLE_CONTRAST}:1 against the ground behind it.`,
       ...unscored,
+      ...waited,
     ];
   }
   const lines = [
@@ -251,7 +265,7 @@ function shotLines(shot: PreviewShot, path: string | null): string[] {
   if (unlisted > 0) {
     lines.push(`  …and ${unlisted} more.`);
   }
-  return [...lines, ...unscored];
+  return [...lines, ...unscored, ...waited];
 }
 
 /** The texts the scan could not score, named so the agent checks them on the picture instead of reading the scan as clean. */

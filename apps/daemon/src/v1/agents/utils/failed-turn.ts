@@ -39,9 +39,12 @@ export function withheldMark(
     : { withheld: press ?? null };
 }
 
-/** A press to be typed again: what its button sent, its hidden values masked. */
+/** A press to be typed again, with what its row still says of the values it hid. */
 export interface HiddenPress extends WithheldPress {
+  /** What the button sent as data, hidden values masked. */
   context: Record<string, unknown>;
+  /** Whether a value is masked outside that data, where no field is named. */
+  maskedInText: boolean;
 }
 
 /**
@@ -55,11 +58,23 @@ export function withheldPress(
 ): HiddenPress | null {
   const payload = payloadOf(row);
   const text = asString(payload.text) ?? '';
-  const action = pressedAction(text);
-  const context = asRecord(action?.context) ?? {};
+  const { action, around } = pressedAction(text);
+  const read = {
+    context: asRecord(action?.context) ?? {},
+    maskedInText: around.includes(UI_OBSCURED_MASK),
+  };
   if ('withheld' in payload) {
     const press = pressNamedBy(payload.withheld, 'componentId');
-    return press && { ...press, context };
+    const pointers = asRecord(payload.withheld)?.pointers;
+    return (
+      press && {
+        ...press,
+        ...read,
+        ...(Array.isArray(pointers)
+          ? { pointers: pointers.map((pointer) => asString(pointer) ?? '') }
+          : {}),
+      }
+    );
   }
   return text.includes(UI_OBSCURED_MASK) && text.includes('\n<card-action-')
     ? {
@@ -67,17 +82,23 @@ export function withheldPress(
           surfaceId: '',
           componentId: '',
         }),
-        context,
+        ...read,
       }
     : null;
 }
 
-/** TWIN PARSER: `SurfaceService.pressText`. */
-function pressedAction(text: string): Record<string, unknown> | null {
+/** The press a user row's text encloses, and the text around it. TWIN PARSER: `SurfaceService.pressText`. */
+function pressedAction(text: string): {
+  action: Record<string, unknown> | null;
+  around: string;
+} {
   const envelope = /\n<card-action-[^\n]*>\n(.*)\n<\/card-action-[^\n]*>$/.exec(
     text,
   );
-  return asRecord(asRecord(parseJsonColumn(envelope?.[1]))?.action);
+  return {
+    action: asRecord(asRecord(parseJsonColumn(envelope?.[1]))?.action),
+    around: text.slice(0, envelope?.index),
+  };
 }
 
 function pressNamedBy(

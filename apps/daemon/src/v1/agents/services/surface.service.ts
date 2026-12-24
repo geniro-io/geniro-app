@@ -112,7 +112,13 @@ function obscuredBindings(components: readonly A2uiComponent[]): string[] {
   });
 }
 
-function isObscured(pointer: string, bindings: readonly string[]): boolean {
+interface HiddenValue {
+  pointer: string;
+  value: string;
+}
+
+/** Whether one of these field bindings holds the value at `pointer`. */
+function isBoundTo(pointer: string, bindings: readonly string[]): boolean {
   const segments = pointerSegments(pointer);
   return bindings.some((binding) => {
     if (binding.startsWith('/')) {
@@ -146,20 +152,20 @@ function declaredContext(button: A2uiComponent): Record<string, unknown> {
     : {};
 }
 
-/** The values a button's context binds to an obscured field, as the renderer resolved them. */
+/** The values a button's context binds to an obscured field, as the renderer resolved them, each with its path. */
 function obscuredContext(
   button: A2uiComponent,
   context: Record<string, unknown>,
   bindings: readonly string[],
-): string[] {
+): HiddenValue[] {
   return Object.entries(declaredContext(button)).flatMap(([key, binding]) => {
     const value = context[key];
-    return isRecord(binding) &&
-      typeof binding['@path'] === 'string' &&
+    const pointer = boundPath(binding);
+    return pointer !== null &&
       typeof value === 'string' &&
       value.length > 0 &&
-      isObscured(binding['@path'], bindings)
-      ? [value]
+      isBoundTo(pointer, bindings)
+      ? [{ pointer, value }]
       : [];
   });
 }
@@ -179,25 +185,46 @@ function maskedPointers(
     : [];
 }
 
+/**
+ * Where the card takes every value a press hid, null for one nobody can place.
+ * The row names them itself, and what its button sent is read back beside them:
+ * the button may be bound elsewhere by now. An older row has the second alone,
+ * which places nothing masked in the message's text.
+ */
+function hiddenPointers(
+  button: A2uiComponent,
+  { pointers, context, maskedInText }: HiddenPress,
+): (string | null)[] {
+  const declared = declaredContext(button);
+  const sent = Object.entries(context).flatMap(([key, value]) =>
+    maskedPointers(value, boundPath(declared[key])),
+  );
+  return pointers === undefined
+    ? [...sent, ...(maskedInText ? [null] : [])]
+    : [...pointers, ...sent.filter((pointer) => pointer !== null)];
+}
+
 /** Whether every value the press hid would still be typed into hidden fields only. */
 function stillHides(
   components: readonly A2uiComponent[],
-  { componentId, context }: HiddenPress,
+  press: HiddenPress,
 ): boolean {
-  const button = components.find((component) => component.id === componentId);
-  const declared = button === undefined ? {} : declaredContext(button);
-  const masked = Object.entries(context).flatMap(([key, value]) =>
-    maskedPointers(value, boundPath(declared[key])),
+  const button = components.find(
+    ({ id, component }) => id === press.componentId && component === 'Button',
   );
+  const pointers = button === undefined ? [] : hiddenPointers(button, press);
   return (
-    masked.length > 0 &&
-    masked.every((pointer) => {
-      const fields = components.filter(
-        ({ component, value }) =>
-          component === 'TextField' &&
+    pointers.length > 0 &&
+    pointers.every((pointer) => {
+      const fields = components.filter((component) => {
+        const path = boundPath(component.value);
+        return (
+          component.component === 'TextField' &&
           pointer !== null &&
-          boundPath(value) === pointer,
-      );
+          path !== null &&
+          isBoundTo(pointer, [path])
+        );
+      });
       return (
         fields.length > 0 &&
         fields.every(({ variant }) => variant === 'obscured')
@@ -583,17 +610,17 @@ export class SurfaceService {
         );
       }
       const bindings = obscuredBindings(snapshot.components);
-      const secrets = [
-        ...Object.entries(body.changes)
-          .filter(
-            ([pointer, value]) =>
-              typeof value === 'string' &&
-              value.length > 0 &&
-              isObscured(pointer, bindings),
-          )
-          .map(([, value]) => value as string),
+      const hidden: HiddenValue[] = [
+        ...Object.entries(body.changes).flatMap(([pointer, value]) =>
+          typeof value === 'string' &&
+          value.length > 0 &&
+          isBoundTo(pointer, bindings)
+            ? [{ pointer, value }]
+            : [],
+        ),
         ...obscuredContext(button, body.context, bindings),
       ];
+      const secrets = hidden.map(({ value }) => value);
       for (const secret of secrets) {
         registerSecret(secret, 'card field');
       }
@@ -605,7 +632,21 @@ export class SurfaceService {
         storedText,
         ...(storedText === text
           ? {}
-          : { withheld: { surfaceId, componentId: button.id } }),
+          : {
+              withheld: {
+                surfaceId,
+                componentId: button.id,
+                pointers: [
+                  ...new Set(
+                    hidden
+                      .filter(
+                        ({ value }) => maskSecrets(text, [value]) !== text,
+                      )
+                      .map(({ pointer }) => pointer),
+                  ),
+                ],
+              },
+            }),
         clientMessageId: body.clientMessageId,
         title: surface.title,
         publisher: {
@@ -733,7 +774,7 @@ export class SurfaceService {
           `${pointer} is not a JSON pointer`,
         );
       }
-      if (isObscured(pointer, bindings)) {
+      if (isBoundTo(pointer, bindings)) {
         if (dropSecrets) {
           continue;
         }

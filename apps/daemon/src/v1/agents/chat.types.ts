@@ -7352,6 +7352,8 @@ export type ReviewCommentsOutcome =
 export interface WithheldPress {
   surfaceId: string;
   componentId: string;
+  /** Where the card kept each value the row hides; absent on an older row. */
+  pointers?: string[];
 }
 
 /** What the review message hands its delivery: the agent's text and the user's row. */

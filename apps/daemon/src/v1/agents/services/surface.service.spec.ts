@@ -760,6 +760,7 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(deliver.mock.calls[0]?.[0].withheld).toEqual({
       surfaceId: 'login',
       componentId: 'go',
+      pointers: ['/password'],
     });
     const press = withheldPress({
       payload: JSON.stringify({
@@ -816,6 +817,24 @@ describe('SurfaceService.press — values from a button context', () => {
       ['shown in the open', [{ ...FIELD, variant: 'shortText' }]],
       ['kept elsewhere', [{ ...FIELD, value: { '@path': '/other' } }]],
       [
+        'sent by a button bound to an open field',
+        [
+          {
+            ...FIELD,
+            id: 'open',
+            value: { '@path': '/o' },
+            variant: 'shortText',
+          },
+          {
+            ...ONE_SHOT_LOGIN[2]!,
+            action: {
+              event: { name: 'login', context: { pass: { '@path': '/o' } } },
+            },
+          },
+        ],
+      ],
+      ['sent by no button', [{ id: 'go', component: 'Text', text: 'gone' }]],
+      [
         'also taken by an open field',
         [
           { ...FIELD, id: 'open', variant: 'shortText' },
@@ -842,45 +861,199 @@ describe('SurfaceService.press — values from a button context', () => {
       },
     );
 
-    it('is asked for again when the button sends the whole form', async () => {
-      await draw(
-        [
-          createSurface('form', [
-            { id: 'root', component: 'Column', children: ['pw', 'go'] },
-            { ...FIELD, value: { '@path': '/form/password' } },
-            {
-              ...ONE_SHOT_LOGIN[2]!,
-              action: {
-                event: {
-                  name: 'login',
-                  context: { form: { '@path': '/form' } },
-                },
-              },
-            },
-            TEXT('go_label', 'Log in'),
-          ]),
-        ],
-        countingSink(),
-      );
-
-      await expect(
-        service.rearm(
-          runId,
-          {
-            surfaceId: 'form',
-            componentId: 'go',
-            context: { form: { user: 'Ann', password: UI_OBSCURED_MASK } },
+    /** Each way a hidden value reaches the row, on a card with two hidden fields. */
+    const PASSWORD = { path: '/form/password', value: 'hunter2-secret' };
+    const TOKEN = { path: '/form/token', value: 'tok-"9x' };
+    const WAYS = [
+      {
+        way: 'the data',
+        used: [PASSWORD],
+        declared: { pass: { '@path': PASSWORD.path } },
+        context: { pass: PASSWORD.value },
+        said: 'Log in',
+        readable: true,
+      },
+      {
+        way: 'the text',
+        used: [TOKEN],
+        declared: {},
+        context: {},
+        said: `Log in with ${TOKEN.value}`,
+        readable: false,
+      },
+      {
+        way: 'the text, both',
+        used: [PASSWORD, TOKEN],
+        declared: {},
+        context: {},
+        said: `Log in with ${PASSWORD.value} and ${TOKEN.value}`,
+        readable: false,
+      },
+      {
+        way: 'the data and the text, one each',
+        used: [PASSWORD, TOKEN],
+        declared: { pass: { '@path': PASSWORD.path } },
+        context: { pass: PASSWORD.value },
+        said: `Log in with ${TOKEN.value}`,
+        readable: false,
+      },
+      {
+        way: 'the data and the text, the same one',
+        used: [PASSWORD],
+        declared: { pass: { '@path': PASSWORD.path } },
+        context: { pass: PASSWORD.value },
+        said: `Log in with ${PASSWORD.value}`,
+        readable: false,
+      },
+      {
+        way: 'two entries of the data',
+        used: [PASSWORD, TOKEN],
+        declared: {
+          pass: { '@path': PASSWORD.path },
+          token: { '@path': TOKEN.path },
+        },
+        context: { pass: PASSWORD.value, token: TOKEN.value },
+        said: 'Log in',
+        readable: true,
+      },
+      {
+        way: 'the whole form as data',
+        used: [PASSWORD, TOKEN],
+        declared: { form: { '@path': '/form' } },
+        context: { form: { password: PASSWORD.value, token: TOKEN.value } },
+        said: 'Log in',
+        readable: true,
+      },
+      {
+        way: 'data put together from both',
+        used: [PASSWORD, TOKEN],
+        declared: {
+          line: {
+            '@call': 'formatString',
+            args: { value: '${/form/password}:${/form/token}' },
           },
-          async () => true,
-        ),
-      ).resolves.toEqual({ firstSeq: expect.any(Number) });
+        },
+        context: { line: `${PASSWORD.value}:${TOKEN.value}` },
+        said: 'Log in',
+        readable: false,
+      },
+    ];
+    const field = (id: string, path: string, variant = 'obscured') => ({
+      ...FIELD,
+      id,
+      value: { '@path': path },
+      variant,
+    });
+    const CHANGES = [
+      { change: 'no field', opened: [] },
+      { change: 'the password field', opened: [PASSWORD] },
+      { change: 'the token field', opened: [TOKEN] },
+      { change: 'both fields', opened: [PASSWORD, TOKEN] },
+    ];
+    const ROWS = [
+      { row: 'a row naming its fields', stored: (mark: unknown) => mark },
+      {
+        row: 'a row of a build that named the card alone',
+        stored: () => ({ surfaceId: 'two', componentId: 'go' }),
+      },
+      { row: 'a row of a build without the mark', stored: () => undefined },
+    ];
+
+    describe.each(ROWS)('from $row', ({ row, stored }) => {
+      describe.each(WAYS)(
+        'sent in $way',
+        ({ used, declared, context, said, readable }) => {
+          it.each(CHANGES)(
+            'leads to the card only when every value lands in a hidden field: the agent opened $change',
+            async ({ opened }) => {
+              await draw(
+                [
+                  createSurface('two', [
+                    {
+                      id: 'root',
+                      component: 'Column',
+                      children: ['pw', 'tk', 'go'],
+                    },
+                    field('pw', PASSWORD.path),
+                    field('tk', TOKEN.path),
+                    {
+                      ...ONE_SHOT_LOGIN[2]!,
+                      action: { event: { name: 'login', context: declared } },
+                    },
+                    TEXT('go_label', 'Log in'),
+                  ]),
+                ],
+                countingSink(),
+              );
+              const deliver = vi.fn(
+                async (_message: SurfacePressMessage) => undefined,
+              );
+              await service.press(
+                runId,
+                'two',
+                pressBody({
+                  sourceComponentId: 'go',
+                  changes: {
+                    [PASSWORD.path]: PASSWORD.value,
+                    [TOKEN.path]: TOKEN.value,
+                  },
+                  userMessage: said,
+                  context,
+                  clientMessageId: 'two-1',
+                }),
+                deliver,
+              );
+              const { storedText, withheld } = deliver.mock.calls[0]![0];
+              const press = withheldPress({
+                payload: JSON.stringify({
+                  text: storedText,
+                  withheld: stored(withheld),
+                }),
+              })!;
+              if (opened.length > 0) {
+                await draw(
+                  [
+                    updateComponents(
+                      'two',
+                      opened.map(({ path }) =>
+                        field(
+                          path === PASSWORD.path ? 'pw' : 'tk',
+                          path,
+                          'shortText',
+                        ),
+                      ),
+                    ),
+                  ],
+                  countingSink(),
+                );
+              }
+
+              const card = await service.rearm(runId, press, async () => true);
+
+              const asked =
+                used.every((value) => !opened.includes(value)) &&
+                (readable || row === ROWS[0]!.row);
+              expect(card !== null).toBe(asked);
+              expect((await service.read(runId, 'two')).oneShotPressed).toEqual(
+                asked ? [] : ['go'],
+              );
+            },
+          );
+        },
+      );
     });
 
     it('is not asked for when nothing says which value was hidden', async () => {
-      const press = await pressed();
+      const press = withheldPress({
+        payload: JSON.stringify({
+          text: 'Log in ••••',
+          withheld: { surfaceId: 'login', componentId: 'go' },
+        }),
+      })!;
+      await pressed();
 
       await expect(
-        service.rearm(runId, { ...press, context: {} }, async () => true),
+        service.rearm(runId, press, async () => true),
       ).resolves.toBeNull();
     });
   });

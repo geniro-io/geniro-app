@@ -13,6 +13,7 @@ import { basename, join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -108,6 +109,7 @@ import {
   HOST_TEAM_CHANGE_TOOL,
   HOST_UI_TOOL,
   MAX_ARTIFACT_HTML_BYTES,
+  SEND_WITHDRAWN,
   SINGLE_AGENT_NODE,
 } from '../chat.types';
 import type { CallContextDao } from '../dao/call-context.dao';
@@ -678,6 +680,23 @@ class FakeItemDao {
           item.kind === 'message' &&
           item.role === 'user' &&
           JSON.parse(item.payload).clientMessageId === clientMessageId,
+      ) ?? null
+    );
+  }
+
+  async userMessageResending(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item | null> {
+    return (
+      this.items.find(
+        (item) =>
+          item.runId === runId &&
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          (
+            (JSON.parse(item.payload) as { resends?: string[] }).resends ?? []
+          ).some((id) => deliveryIds.includes(id)),
       ) ?? null
     );
   }
@@ -6885,12 +6904,13 @@ describe('ChatService', () => {
       ]);
     });
 
-    it('ends the run’s browser waits on the user’s Stop', async () => {
+    it('ends the run’s browser waits on the user’s Stop, and holds a direct wait to its CLI’s window', async () => {
       const { service, claude, browser } = browserSetup();
       const stopWaits = vi.spyOn(browser, 'stopWaits').mockReturnValue();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
       await service.sendMessage(run.id, 'hello');
 
+      expect(browser.callCeilingMs(run.id, SINGLE_AGENT_NODE)).toBe(240_000);
       await service.cancel(run.id);
 
       expect(stopWaits).toHaveBeenCalledWith(run.id);
@@ -8205,6 +8225,30 @@ describe('ChatService', () => {
         (row) => row.runId === run.id && row.role === 'user',
       );
       expect(said).toHaveLength(2);
+    });
+
+    it('counts as the Resend of a message marked not sent, so Resend does not deliver it again', async () => {
+      const { service, nodeDao, claude, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      nodeDao.preset('sess-1');
+      await itemDao.create({
+        runId: run.id,
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: 'look', deliveryId: 'dropped-1' }),
+      });
+
+      await service.retry(run.id);
+      claude.finish();
+      await drain();
+      const again = await service.sendMessage(run.id, 'look', [], {
+        clientMessageId: 'mac-1',
+        resends: ['dropped-1'],
+      });
+
+      expect(again.payload).toMatchObject({ resends: ['dropped-1'] });
+      expect(claude.handles).toHaveLength(1);
     });
 
     it('RE-SENDS on a CLI that CAN reopen, too — a reopen that asks nothing is not a retry', async () => {
@@ -10250,6 +10294,79 @@ describe('ChatService', () => {
     await drain();
     expect(await send('first', 'phone-1')).toEqual(first);
     expect(claude.handles).toHaveLength(1);
+  });
+
+  it('sends a message marked not sent again once, whichever client asks, and names it on the row', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const pictures = [{ mediaType: 'image/png' as const, data: 'AAAA' }];
+    const resend = (clientMessageId: string, text = '', id = 'dropped-1') =>
+      service.sendMessage(run.id, text, pictures, {
+        clientMessageId,
+        resends: [id],
+      });
+
+    const [mac, phone] = await Promise.all([
+      resend('mac-1'),
+      resend('phone-1'),
+    ]);
+    expect(phone).toEqual(mac);
+    expect(mac.payload).toMatchObject({ resends: ['dropped-1'] });
+    expect(claude.handles).toHaveLength(1);
+
+    claude.finish();
+    await drain();
+    expect((await resend('phone-2')).id).toBe(mac.id);
+    await expect(resend('phone-3', 'with words')).rejects.toMatchObject({
+      errorCode: 'ALREADY_RESENT',
+      statusCode: 409,
+    });
+    expect(claude.handles).toHaveLength(1);
+
+    const running = await resend('mac-2', 'other', 'dropped-2');
+    const joined = await resend('mac-3', '', 'dropped-3');
+    expect((await resend('phone-4', '', 'dropped-3')).id).toBe(joined.id);
+    expect(joined.payload).toMatchObject({ resends: ['dropped-3'] });
+    expect(running.id).not.toBe(joined.id);
+    expect(claude.handles[1]!.sendUserMessage).toHaveBeenCalledTimes(1);
+    expect(itemDao.items.filter((item) => item.role === 'user')).toHaveLength(
+      3,
+    );
+    claude.finish();
+    await drain();
+  });
+
+  it('hands nothing over once its sender takes the message back, and leaves an idle chat as it was', async () => {
+    const { service, claude, itemDao, runDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'first');
+    const beforeHandOff = (): void => {
+      throw new ConflictException(SEND_WITHDRAWN, 'taken back');
+    };
+    const takenBack = () =>
+      service.sendMessage(run.id, 'late', [], { beforeHandOff });
+
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
+
+    claude.emit({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: null,
+    });
+    claude.finish();
+    await drain();
+    await expect(takenBack()).rejects.toMatchObject({
+      errorCode: SEND_WITHDRAWN,
+    });
+    expect(claude.handles).toHaveLength(1);
+    expect(itemDao.items.filter((item) => item.role === 'user')).toHaveLength(
+      1,
+    );
+    expect((await runDao.getById(run.id))?.status).toBe('completed');
   });
 
   it('stores the press trace on the user row of a new turn and of a delivered follow-up, and nothing without one', async () => {

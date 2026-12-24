@@ -23,3 +23,7 @@ export const StoppedFirst: Story = {};
 export const Refused: Story = {
   args: { reason: 'the model is over its context window' },
 };
+
+export const WaitingInTheQueue: Story = { args: { again: 'queued' } };
+
+export const SentAgain: Story = { args: { again: 'sent' } };

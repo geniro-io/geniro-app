@@ -11,6 +11,8 @@ export interface QueuedMessage {
   clientMessageId?: string;
   text: string;
   images: SendMessageDtoImagesInner[];
+  /** The `deliveryId`s of the "not sent" messages it sends again. */
+  resends?: string[];
   pressTrace?: SendMessageDtoPressTrace;
   /** The queue scope of the surface that queued it and takes it back. */
   origin?: string;
@@ -190,7 +192,8 @@ function isQueuedMessage(value: unknown): value is QueuedMessage {
     (candidate.clientMessageId === undefined ||
       typeof candidate.clientMessageId === 'string') &&
     typeof candidate.text === 'string' &&
-    Array.isArray(candidate.images)
+    Array.isArray(candidate.images) &&
+    (candidate.resends === undefined || Array.isArray(candidate.resends))
   );
 }
 

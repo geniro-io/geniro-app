@@ -6,6 +6,8 @@ import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import {
   ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS,
   BROWSER_REQUEST_TIMEOUT_MS,
+  BROWSER_WAIT_REPLY_MARGIN_MS,
+  type BrowserOp,
   type BrowserOutcome,
   BrowserReplySchema,
   type BrowserRequest,
@@ -26,6 +28,17 @@ export type BrowserRequestEmitter = (
   event: 'browser_request' | 'browser_cancel',
   payload: BrowserRequest | { id: string },
 ) => void;
+
+function limitOf(op: BrowserOp): number {
+  switch (op.kind) {
+    case 'waitFor':
+      return op.timeoutMs + BROWSER_WAIT_REPLY_MARGIN_MS;
+    case 'artifactPreview':
+      return ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS;
+    default:
+      return BROWSER_REQUEST_TIMEOUT_MS;
+  }
+}
 
 interface PendingRequest {
   socketId: string;
@@ -89,7 +102,9 @@ export class BrowserBridgeService {
       });
     }
     const id = randomUUID();
-    const waits = req.op.kind === 'artifactPreview';
+    const waits =
+      req.op.kind === 'waitFor' || req.op.kind === 'artifactPreview';
+    const limitMs = limitOf(req.op);
     return new Promise<BrowserOutcome>((resolve) => {
       let timer: AwakeTimer | null = null;
       const onAbort = (): void =>
@@ -107,18 +122,14 @@ export class BrowserBridgeService {
         resolve(outcome);
       };
       this.pending.set(id, { socketId, runId: req.runId, waits, settle });
-      const wait =
-        req.op.kind === 'artifactPreview'
-          ? ARTIFACT_PREVIEW_REQUEST_TIMEOUT_MS
-          : BROWSER_REQUEST_TIMEOUT_MS;
       timer = awakeTimeout(
         () =>
           settle({
             status: 'failed',
-            reason: timeoutReason(wait),
+            reason: timeoutReason(limitMs),
             failure: 'timeout',
           }),
-        wait,
+        limitMs,
       );
       signal?.addEventListener('abort', onAbort, { once: true });
       try {
@@ -183,6 +194,7 @@ export class BrowserBridgeService {
     this.failWhere(
       (entry) => entry.runId === runId && entry.waits,
       BROWSER_STOPPED_REASON,
+      { stopped: true },
     );
   }
 
@@ -212,10 +224,11 @@ export class BrowserBridgeService {
   private failWhere(
     matches: (entry: PendingRequest) => boolean,
     reason: string,
+    mark: { stopped?: true } = {},
   ): void {
     for (const entry of [...this.pending.values()]) {
       if (matches(entry)) {
-        entry.settle({ status: 'failed', reason });
+        entry.settle({ status: 'failed', reason, ...mark });
       }
     }
   }

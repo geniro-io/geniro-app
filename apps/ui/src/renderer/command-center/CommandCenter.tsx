@@ -816,6 +816,7 @@ export function CommandCenter({
       runId: string,
       restore: { runId: string; title: string } | null = null,
     ): void => {
+      inAppNotice.dismiss(`unarchive:${runId}`);
       void apis.chats
         .unarchiveChat({ runId })
         .then(() => {
@@ -1155,6 +1156,7 @@ export function CommandCenter({
       onRefused: (reason: string) => void = setRetryError,
     ): Promise<void> => {
       setRetryError(null);
+      inAppNotice.dismiss(`thread-retry:${runId}`);
       try {
         await apis.chats.retryChat({ runId });
         board.reload();
@@ -1162,7 +1164,7 @@ export function CommandCenter({
         onRefused(describeDaemonError(err));
       }
     },
-    [apis, board],
+    [apis, board, inAppNotice],
   );
   const retryFromChat = useLatestCallback(
     (runId: string): Promise<void> =>

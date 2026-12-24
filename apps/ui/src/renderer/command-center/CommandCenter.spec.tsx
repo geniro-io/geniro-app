@@ -1254,6 +1254,39 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
     expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 2');
   });
 
+  it('takes a refusal away when the same press is made again, and leaves another action’s notice', async () => {
+    const refusedOnce = (reason: string) =>
+      vi
+        .fn(() => Promise.resolve())
+        .mockImplementationOnce(() => Promise.reject(new Error(reason)));
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: refusedOnce('the chat is busy'),
+        unarchiveChat: refusedOnce('daemon gone'),
+      },
+    };
+    await renderPage();
+    const shown = () =>
+      container.querySelector('[data-slot="action-notice"]')?.textContent ?? '';
+    const press = async (slot: string): Promise<void> => {
+      clickOn(container.querySelector(`[data-slot="${slot}"]`));
+      await settle();
+    };
+
+    await press('stub-chat-retry');
+    expect(shown()).toContain('the chat is busy');
+    await press('stub-chat-retry');
+    await vi.waitFor(() => expect(shown()).toBe(''));
+
+    await press('stub-chat-unarchive');
+    await press('stub-chat-retry');
+    expect(shown()).toContain('daemon gone');
+    expect(container.querySelector('.animate-fade-out')).toBeNull();
+    await press('stub-chat-unarchive');
+    await vi.waitFor(() => expect(shown()).toBe(''));
+  });
+
   it('shows a refusal pressed in the chat over the chat that fills a phone, and on the page once it is closed or left', async () => {
     stubMatchMedia(true);
     fakes.apis = {

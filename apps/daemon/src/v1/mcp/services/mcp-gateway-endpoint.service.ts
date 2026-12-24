@@ -31,6 +31,7 @@ import {
 } from '../../mcp-registry/utils/connection-problem';
 import { callRegistryTool } from '../../mcp-registry/utils/mcp-task-call';
 import { gatewayServerInstructions } from '../code-mode/mcp/mcp.capability';
+import { unknownToolText } from '../code-mode/mcp/tool-refusal';
 import {
   allTools,
   listedToolName,
@@ -185,7 +186,9 @@ export class McpGatewayEndpointService {
           if (tool === null) {
             throw new ProtocolError(
               ProtocolErrorCode.InvalidParams,
-              `${name} has no tool ${request.params.name}`,
+              unknownToolText(name, request.params.name, tools, (entry) =>
+                listedToolName(serverName, entry.name),
+              ),
             );
           }
           return callRegistryTool(

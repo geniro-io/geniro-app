@@ -347,6 +347,7 @@ export const GENIRO_BROWSER_TOOLS = [
   'browser_scroll',
   'browser_console',
   'browser_evaluate',
+  'browser_wait_for',
   'browser_tabs',
   'browser_label_tab',
   'browser_close',

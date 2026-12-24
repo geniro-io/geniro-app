@@ -51,8 +51,9 @@ export function waitStateOf({
     return 'asking';
   }
   // A standing flag outranks work: it stands beside whatever its thread left
-  // running, and only the user's message or Dismiss lowers it.
-  if (board === 'decision' && flagged) {
+  // running, and only the user's message or Dismiss lowers it. A thread held
+  // for a command it left running has ended its turn, so its decision waits too.
+  if (board === 'decision' && (flagged || status === 'held')) {
     return 'deciding';
   }
   // Working outranks an earlier reply nobody read: the turn that reply ended

@@ -240,14 +240,20 @@ export class ApprovalRegistry {
    * silently. Returning the entries rather than void is what lets every settle
    * path close its cards from the same data the sweep acted on.
    */
-  sweepNode(runId: string, memberId: string): PendingApproval[] {
+  sweepNode(
+    runId: string,
+    memberId: string,
+    /** The cards that stand although this turn ended. */
+    keeps: (requestId: string) => boolean = () => false,
+  ): PendingApproval[] {
     const swept: PendingApproval[] = [];
     for (const [key, entry] of this.pending) {
       // A DEFERRED card is not this turn's to retire — see `PendingApproval`.
       if (
         entry.runId === runId &&
         entry.memberId === memberId &&
-        !entry.deferred
+        !entry.deferred &&
+        !keeps(entry.requestId)
       ) {
         this.pending.delete(key);
         swept.push(entry);

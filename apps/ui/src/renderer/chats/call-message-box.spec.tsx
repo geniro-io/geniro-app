@@ -285,6 +285,7 @@ describe('messaging a call’s callee directly', () => {
       'use the rain metaphor',
       [],
       expect.any(String),
+      undefined,
     );
     expect(container.querySelector('textarea')?.value).toBe('');
     expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
@@ -316,6 +317,34 @@ describe('messaging a call’s callee directly', () => {
       'see this',
       [{ mediaType: 'image/png', data: Buffer.from(png).toString('base64') }],
       expect.any(String),
+      undefined,
+    );
+  });
+
+  it('says which dropped message a Resend to the call sends again', async () => {
+    const send = vi.fn<CallMessageSend>(() => Promise.resolve());
+    let queues!: ReturnType<typeof useCallMessageQueues>;
+    const Probe = (): null => {
+      queues = useCallMessageQueues(send);
+      return null;
+    };
+    render(<Probe />);
+    const call = {
+      runId: 'run-1',
+      memberId: 'poet',
+      callId: 'call-1',
+      blockId: 'block-1',
+    };
+
+    act(() => queues.enqueue(call, 'again', [], 'd-1'));
+    await act(() => queues.drain(call));
+
+    expect(send).toHaveBeenCalledWith(
+      call,
+      'again',
+      [],
+      expect.any(String),
+      'd-1',
     );
   });
 
@@ -367,6 +396,7 @@ describe('messaging a call’s callee directly', () => {
       'second',
       [],
       expect.any(String),
+      undefined,
     );
   });
 
@@ -571,6 +601,7 @@ describe('messaging a call’s callee directly', () => {
       'second',
       [],
       expect.any(String),
+      undefined,
     );
   });
 

@@ -30,7 +30,12 @@ export async function messageToResend(
   },
   runId: string,
   em: EntityManager,
-): Promise<{ text: string; images: SendMessageImage[] } | null> {
+): Promise<{
+  text: string;
+  images: SendMessageImage[];
+  /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
+  resends?: string[];
+} | null> {
   const row = await itemDao.latestUserMessage(runId, em);
   const payload = asRecord(parseJsonColumn(row?.payload));
   const text = asString(payload?.['text']) ?? '';
@@ -51,5 +56,10 @@ export async function messageToResend(
       // See the doc block: a missing file costs its image, never the retry.
     }
   }
-  return { text, images };
+  const deliveryId = asString(payload?.['deliveryId']);
+  return {
+    text,
+    images,
+    ...(deliveryId === null ? {} : { resends: [deliveryId] }),
+  };
 }

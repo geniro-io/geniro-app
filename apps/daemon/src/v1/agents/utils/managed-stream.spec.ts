@@ -1,13 +1,11 @@
-import {
-  type ChildProcess,
-  spawn as nodeSpawn,
-} from 'node:child_process';
+import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeReadable } from '../__tests__/fake-child';
 import { ProcessRegistry } from '../services/process-registry';
+import type * as commandShell from './command-shell';
 import { GROUP_KILL_GRACE_MS } from './kill-tree';
 import { startManagedStream } from './managed-stream';
 import type { PlainProcess } from './run-process-scan';
@@ -128,7 +126,8 @@ describe('startManagedStream — the start-up output of the shell', () => {
   it('drops what came before the mark however the chunks split it, and keeps what follows', () => {
     const { shell, data, errMark, outMark } = open();
     expect(outMark).not.toBe(errMark);
-    for (const piece of `startup noise${outMark}real`.match(/[^]{1,3}/g) ?? []) {
+    for (const piece of `startup noise${outMark}real`.match(/[^]{1,3}/g) ??
+      []) {
       shell.stdout.emitData(piece);
     }
     shell.stderr.emitData(`startup noise${errMark.slice(0, 5)}`);
@@ -151,8 +150,7 @@ describe('startManagedStream — the start-up output of the shell', () => {
   it('runs the line as it is under the /bin/sh fallback, with the same options', async () => {
     vi.resetModules();
     vi.doMock('./command-shell', async (importOriginal) => {
-      const actual =
-        await importOriginal<typeof import('./command-shell')>();
+      const actual = await importOriginal<typeof commandShell>();
       return {
         ...actual,
         COMMAND_SHELL: actual.pickCommandShell(() => false),

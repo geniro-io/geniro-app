@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { clearSecrets, registerSecret } from '../../../diagnostics/utils/redact';
-
+import {
+  clearSecrets,
+  registerSecret,
+} from '../../../diagnostics/utils/redact';
 import type { MemoryEntry } from '../../../memory/memory.types';
 import { MEMORY_RESULT_PREFACE } from '../../../memory/memory.types';
 import { memorySaveResultText, readMemorySaveArgs } from './memory-save.reader';

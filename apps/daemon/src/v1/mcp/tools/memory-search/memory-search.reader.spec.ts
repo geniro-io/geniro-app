@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { clearSecrets, registerSecret } from '../../../diagnostics/utils/redact';
-
+import {
+  clearSecrets,
+  registerSecret,
+} from '../../../diagnostics/utils/redact';
 import {
   MEMORY_RESULT_PREFACE,
   MEMORY_SEARCH_DEFAULT,

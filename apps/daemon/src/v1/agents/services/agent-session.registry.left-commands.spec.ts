@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
 import { liveProcesses } from '../../../__tests__/live-processes';
 import type { AgentEvent } from '../adapters/adapter.types';
 import {
@@ -310,24 +311,28 @@ describe('the command groups a CLI recorded, in the child journal', () => {
 });
 
 describe('the doubles this spec starts', () => {
-  it('end on their own when nothing stops them, as after a run killed mid-test', async () => {
-    const lifetime = 15;
-    const seconds = `${lifetime}.${MARK}`;
-    const needles = [`sleep ${seconds}`, `mcp-double ${seconds}`];
-    defaultSpawn(
-      process.execPath,
-      ['-e', fakeCli(`sleep ${seconds}; :`, needles[1]!, lifetime)],
-      { cwd: tmpdir(), env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
-    );
-    try {
-      // The CLI, the shell, its sleep and the MCP server.
-      await waitFor(async () => (await running(...needles)).length === 4);
-      expect(await running(...needles)).toHaveLength(4);
-      await waitFor(async () => (await running(...needles)).length === 0);
+  it(
+    'end on their own when nothing stops them, as after a run killed mid-test',
+    withHeartbeatLimit(60_000, async () => {
+      const lifetime = 15;
+      const seconds = `${lifetime}.${MARK}`;
+      const needles = [`sleep ${seconds}`, `mcp-double ${seconds}`];
+      defaultSpawn(
+        process.execPath,
+        ['-e', fakeCli(`sleep ${seconds}; :`, needles[1]!, lifetime)],
+        { cwd: tmpdir(), env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
+      );
+      try {
+        // The CLI, the shell, its sleep and the MCP server.
+        await waitFor(async () => (await running(...needles)).length === 4);
+        expect(await running(...needles)).toHaveLength(4);
+        await waitFor(async () => (await running(...needles)).length === 0);
 
-      expect(await running(...needles)).toEqual([]);
-    } finally {
-      await killLeftovers(needles);
-    }
-  }, 60_000);
+        expect(await running(...needles)).toEqual([]);
+      } finally {
+        await killLeftovers(needles);
+      }
+    }),
+    Infinity,
+  );
 });

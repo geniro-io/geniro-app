@@ -4,12 +4,16 @@ import { join } from 'node:path';
 
 import { inject } from 'vitest';
 
+import { HEARTBEAT_MS, withinHeartbeats } from '../../../../vitest.test-limit';
 import type { DaemonInfo } from '../utils/handshake';
 
+/** How long a boot may take, counted in this worker's heartbeats (`withinHeartbeats`). */
 export const BOOT_TIMEOUT_MS = 90_000;
 const OUTPUT_TAIL = 3000;
-/** How long a daemon may take to leave on SIGTERM before it is killed. */
+/** How long a daemon may take to leave on SIGTERM, counted the same way, before it is killed. */
 export const STOP_TIMEOUT_MS = 20_000;
+/** A hook that boots or stops a daemon: the helper's heartbeat limit ends it, not a clock. */
+export const NO_CLOCK_LIMIT = 0;
 
 /** Every daemon spawned and not yet gone, so a cleanup reaches one still booting. */
 const running = new Set<ChildProcess>();
@@ -121,43 +125,47 @@ export async function bootDaemon(
       ? existsSync(join(userData, 'daemon.json'))
       : output.includes('GENIRO_DAEMON_READY');
 
-  await new Promise<void>((resolve, reject) => {
-    const settle = (error: Error | null) => {
-      clearInterval(poll);
-      clearTimeout(timer);
-      // Detached once ready, so a case's own stop is not read as a failed boot.
-      child.off('exit', onExit);
-      child.off('error', onError);
-      if (error) {
-        void stopDaemon(child).then(() => reject(error));
-      } else {
+  let poll: NodeJS.Timeout | undefined;
+  let onExit: (code: number | null) => void = () => undefined;
+  let onError: (error: Error) => void = () => undefined;
+  const ready = new Promise<void>((resolve, reject) => {
+    poll = setInterval(() => {
+      if (isReady()) {
         resolve();
       }
-    };
-    const poll = setInterval(() => {
-      if (isReady()) {
-        settle(null);
-      }
     }, 100);
-    const timer = setTimeout(
-      () =>
-        settle(
-          new Error(
-            `daemon never became ready:\n${output.slice(-OUTPUT_TAIL)}`,
-          ),
-        ),
-      BOOT_TIMEOUT_MS,
-    );
-    const onExit = (code: number | null) =>
-      settle(
+    onExit = (code) =>
+      reject(
         new Error(
           `daemon exited (${code}) during boot:\n${output.slice(-OUTPUT_TAIL)}`,
         ),
       );
-    const onError = (error: Error) => settle(error);
+    onError = reject;
     child.once('exit', onExit);
     child.once('error', onError);
   });
+  // Detached once ready, so a case's own stop is not read as a failed boot.
+  const detach = (): void => {
+    clearInterval(poll);
+    child.off('exit', onExit);
+    child.off('error', onError);
+  };
+  try {
+    await withinHeartbeats(
+      () => ready,
+      BOOT_TIMEOUT_MS,
+      HEARTBEAT_MS,
+      (error) => {
+        error.message = `daemon never became ready:\n${output.slice(-OUTPUT_TAIL)}`;
+      },
+    );
+  } catch (error) {
+    detach();
+    // The boot's own failure is the one to report, a stuck daemon or not.
+    await stopDaemon(child).catch(() => undefined);
+    throw error;
+  }
+  detach();
 
   return {
     child,
@@ -168,7 +176,11 @@ export async function bootDaemon(
   };
 }
 
-/** SIGTERMs a daemon and waits for it to exit, killing one that will not. */
+/**
+ * SIGTERMs a daemon and waits for its exit. One still running after
+ * `STOP_TIMEOUT_MS` of this worker's heartbeats is killed and the stop fails:
+ * a slow exit on a busy machine passes, a daemon that never leaves does not.
+ */
 export async function stopDaemon(child: ChildProcess): Promise<void> {
   if (!running.has(child)) {
     return;
@@ -177,12 +189,23 @@ export async function stopDaemon(child: ChildProcess): Promise<void> {
     child.once('exit', () => resolve());
   });
   child.kill('SIGTERM');
-  const kill = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
-  await exited;
-  clearTimeout(kill);
+  try {
+    await withinHeartbeats(() => exited, STOP_TIMEOUT_MS, HEARTBEAT_MS);
+  } catch {
+    child.kill('SIGKILL');
+    // Gone before the caller removes the profile it runs on.
+    await exited;
+    throw new Error(
+      `daemon ${child.pid} was still running ${STOP_TIMEOUT_MS} ms of heartbeats after SIGTERM, and was killed`,
+    );
+  }
 }
 
 /** Stops every daemon this worker spawned and that still runs, one still booting included. */
 export async function stopDaemons(): Promise<void> {
-  await Promise.all([...running].map(stopDaemon));
+  const stopped = await Promise.allSettled([...running].map(stopDaemon));
+  const failed = stopped.find((stop) => stop.status === 'rejected');
+  if (failed !== undefined) {
+    throw failed.reason;
+  }
 }

@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
   bootDaemon,
+  NO_CLOCK_LIMIT,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import type { DaemonInfo } from './utils/handshake';
@@ -221,14 +221,14 @@ beforeAll(async () => {
   });
   expect(created.status).toBe(201);
   projectId = (created.body as { id: string }).id;
-}, BOOT_TIMEOUT_MS + 30_000);
+}, NO_CLOCK_LIMIT);
 
 afterAll(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }
   rmSync(root, { recursive: true, force: true });
-});
+}, NO_CLOCK_LIMIT);
 
 describe('scheduled tasks over HTTP', () => {
   it('creates an enabled daily schedule that approves in auto, then pauses, renames and deletes it', async () => {

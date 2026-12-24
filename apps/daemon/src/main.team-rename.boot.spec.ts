@@ -14,8 +14,8 @@ import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
   bootDaemon,
+  NO_CLOCK_LIMIT,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import {
@@ -92,20 +92,17 @@ async function makePreRenameProfile(): Promise<void> {
   );
 }
 
-beforeAll(
-  async () => {
-    userData = mkdtempSync(join(tmpdir(), 'geniro-team-rename-boot-'));
-    await makePreRenameProfile();
-    syncAfterRenameAlone = await syncSqlAfter(userData, [workflowToTeamNames]);
-    ({ child, info, output } = await bootDaemon(userData));
-  },
-  BOOT_TIMEOUT_MS * 2 + 10_000,
-);
+beforeAll(async () => {
+  userData = mkdtempSync(join(tmpdir(), 'geniro-team-rename-boot-'));
+  await makePreRenameProfile();
+  syncAfterRenameAlone = await syncSqlAfter(userData, [workflowToTeamNames]);
+  ({ child, info, output } = await bootDaemon(userData));
+}, NO_CLOCK_LIMIT);
 
 afterAll(async () => {
   await stopDaemon(child);
   rmSync(userData, { recursive: true, force: true });
-});
+}, NO_CLOCK_LIMIT);
 
 describe('a profile from before the Workflow → Team rename', () => {
   it('renames the database, then moves the library, as one launch', () => {

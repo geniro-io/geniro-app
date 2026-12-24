@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
   bootDaemon,
+  NO_CLOCK_LIMIT,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import type { DaemonInfo } from './utils/handshake';
@@ -128,14 +128,14 @@ beforeAll(async () => {
   const userData = join(root, 'user-data');
   mkdirSync(userData);
   ({ child, info } = await bootDaemon(userData));
-}, BOOT_TIMEOUT_MS + 30_000);
+}, NO_CLOCK_LIMIT);
 
 afterAll(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }
   rmSync(root, { recursive: true, force: true });
-});
+}, NO_CLOCK_LIMIT);
 
 describe('share links from a paired device', () => {
   it('lets a paired device list, share, read a link and revoke, each reaching the service', async () => {

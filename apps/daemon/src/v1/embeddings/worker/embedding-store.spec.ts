@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { cpuMs } from '../../../__tests__/cpu-time';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import { EmbeddingStore, type StoredChatItem } from './embedding-store';
 
@@ -660,21 +661,23 @@ describe('EmbeddingStore', () => {
         chats: CORPUS_RUNS * CORPUS_ITEMS_PER_RUN,
       });
 
-      const globalStarted = performance.now();
-      const global = await store.searchChats(MODEL, unit(1000 + 777), 20, null);
-      const globalMs = performance.now() - globalStarted;
+      let global: Awaited<ReturnType<EmbeddingStore['searchChats']>> = [];
+      const globalMs = await cpuMs(async () => {
+        global = await store.searchChats(MODEL, unit(1000 + 777), 20, null);
+      });
 
-      const scopedStarted = performance.now();
-      const scoped = await store.searchChats(
-        MODEL,
-        unit(1000 + 7 * CORPUS_ITEMS_PER_RUN + 3),
-        20,
-        [runName(7)],
-      );
-      const scopedMs = performance.now() - scopedStarted;
+      let scoped: typeof global = [];
+      const scopedMs = await cpuMs(async () => {
+        scoped = await store.searchChats(
+          MODEL,
+          unit(1000 + 7 * CORPUS_ITEMS_PER_RUN + 3),
+          20,
+          [runName(7)],
+        );
+      });
 
       process.stdout.write(
-        `KNN over 2000 chunks: global ${globalMs.toFixed(1)} ms, scoped ${scopedMs.toFixed(1)} ms\n`,
+        `KNN over 2000 chunks: global ${globalMs.toFixed(1)} CPU ms, scoped ${scopedMs.toFixed(1)} CPU ms\n`,
       );
       expect(global[0]?.itemId).toBe('item-777');
       expect(globalMs).toBeLessThan(LATENCY_BOUND_MS);

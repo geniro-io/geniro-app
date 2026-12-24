@@ -27,8 +27,6 @@ afterEach(async () => {
   );
 });
 
-const STOP_WITHIN_MS = 10_000;
-
 async function script(toolCallDeadlineMs?: number) {
   const root = await mkdtemp(join(tmpdir(), 'run-scripts-stop-'));
   made.push(root);
@@ -52,7 +50,7 @@ async function script(toolCallDeadlineMs?: number) {
 }
 
 describe('an archive or delete stops the run’s scripts', () => {
-  it('ends the sh.run command a handed-back script still waits on within ten seconds', async () => {
+  it('ends the sh.run command a handed-back script still waits on', async () => {
     const { server, deliverLater, runScripts } = await script(250);
 
     const answer = executeAnswerOf(
@@ -60,14 +58,14 @@ describe('an archive or delete stops the run’s scripts', () => {
     );
     expect(answer.error?.kind).toBe('waiting');
 
-    const stoppedAt = Date.now();
     runScripts.abortRun(RUN_ID);
-    await waitFor(
+    const delivered = await waitFor(
       () => deliverLater.mock.calls[0],
       'the stopped command’s late result',
     );
 
-    expect(Date.now() - stoppedAt).toBeLessThan(STOP_WITHIN_MS);
+    // A command that ran out on its own would report exit code 0.
+    expect(delivered[1]).toContain('"exitCode":null');
   });
 
   it('ends the sh.run command of a script still running, and the script answers', async () => {
@@ -81,11 +79,12 @@ describe('an archive or delete stops the run’s scripts', () => {
         ),
       'the command’s row',
     );
-    const stoppedAt = Date.now();
     runScripts.abortRun(RUN_ID);
-    await answering;
 
-    expect(Date.now() - stoppedAt).toBeLessThan(STOP_WITHIN_MS);
+    // A script that waited its command out would answer with a result.
+    expect(executeAnswerOf(await answering).error).toMatchObject({
+      kind: 'cancelled',
+    });
   });
 
   it('leaves another run’s scripts running', async () => {

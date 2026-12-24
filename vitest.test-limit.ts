@@ -2,7 +2,7 @@ import { inspect } from 'node:util';
 
 import { afterAll, aroundEach, expect, vi } from 'vitest';
 
-const HEARTBEAT_MS = 50;
+export const HEARTBEAT_MS = 50;
 const LIMIT_MS = 5_000;
 /** The longest delay a timer takes. */
 const NEVER_MS = 2 ** 31 - 1;
@@ -56,6 +56,17 @@ export async function withinHeartbeats(
   } finally {
     clearInterval(watch);
   }
+}
+
+/**
+ * A test body whose own limit counts heartbeats, for one that needs longer than
+ * {@link limitTestsByHeartbeat} gives. Pass `Infinity` as the test's timeout.
+ */
+export function withHeartbeatLimit(
+  limitMs: number,
+  run: () => Promise<void>,
+): () => Promise<void> {
+  return () => withinHeartbeats(run, limitMs, HEARTBEAT_MS);
 }
 
 const asError = (thrown: unknown): Error =>

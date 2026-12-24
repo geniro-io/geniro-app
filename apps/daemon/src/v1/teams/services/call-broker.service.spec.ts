@@ -2759,7 +2759,7 @@ describe('CallBroker — untilAbandoned / untilDeadline reject propagation', () 
     await expect(
       untilAbandoned(controller.signal, Promise.reject(failure)),
     ).rejects.toBe(failure);
-  }, 2000);
+  });
 
   it('untilDeadline rejects instead of hanging when the wrapped promise rejects', async () => {
     const { untilDeadline } = untilWrappersOf(new CallBroker());
@@ -2772,7 +2772,7 @@ describe('CallBroker — untilAbandoned / untilDeadline reject propagation', () 
     await expect(untilDeadline(60_000, Promise.reject(failure))).rejects.toBe(
       failure,
     );
-  }, 2000);
+  });
 });
 
 describe('CallBroker — a call whose callee goes quiet', () => {

@@ -12,7 +12,12 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { bootDaemon, seedProfile, stopDaemon } from './__tests__/boot-daemon';
+import {
+  bootDaemon,
+  NO_CLOCK_LIMIT,
+  seedProfile,
+  stopDaemon,
+} from './__tests__/boot-daemon';
 import {
   LARGE_TEAM_TRANSCRIPT,
   LARGE_TEAM_WORKTREES,
@@ -109,14 +114,14 @@ beforeAll(async () => {
   stopNoteLeftBySeed = existsSync(stopNote);
   rmSync(stopNote, { force: true });
   ({ child, info } = await bootDaemon(userData));
-}, 180_000);
+}, NO_CLOCK_LIMIT);
 
 afterAll(async () => {
   if (child !== undefined) {
     await stopDaemon(child);
   }
   rmSync(userData, { recursive: true, force: true });
-});
+}, NO_CLOCK_LIMIT);
 
 describe('seeding a profile a planned restart stopped', () => {
   it('drops the stop note, so the boot cannot continue the running fixture chat', () => {

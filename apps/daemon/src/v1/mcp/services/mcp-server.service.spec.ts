@@ -2759,12 +2759,8 @@ describe('McpServerService', () => {
         params: { requestId: 9, reason: 'timed out' },
       });
 
-      const answered = await Promise.race([
-        waiting.then(async (res) => res.text()),
-        new Promise<string>((resolve) => {
-          setTimeout(() => resolve('STILL WAITING'), 3_000).unref();
-        }),
-      ]);
+      // A wait that was not abandoned outlasts the test's own limit.
+      const answered = await (await waiting).text();
       expect(answered).toContain('AWAIT_ABANDONED');
     } finally {
       http.close();

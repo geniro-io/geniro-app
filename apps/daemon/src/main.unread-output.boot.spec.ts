@@ -11,10 +11,9 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
   bootDaemon,
   type BootedDaemon,
-  STOP_TIMEOUT_MS,
+  NO_CLOCK_LIMIT,
   stopDaemon,
   stopDaemons,
 } from './__tests__/boot-daemon';
@@ -37,12 +36,12 @@ function debugLogLines(): string[] {
 beforeAll(async () => {
   userData = mkdtempSync(join(tmpdir(), 'geniro-unread-output-'));
   daemon = await bootDaemon(userData, {}, { unreadOutput: true });
-}, BOOT_TIMEOUT_MS + 5_000);
+}, NO_CLOCK_LIMIT);
 
 afterAll(async () => {
   await stopDaemons();
   rmSync(userData, { recursive: true, force: true });
-}, STOP_TIMEOUT_MS + 5_000);
+}, NO_CLOCK_LIMIT);
 
 describe('a daemon whose output nobody reads any more', () => {
   it('serves, and notes the lost stream once in its debug log', async () => {
@@ -59,6 +58,7 @@ describe('a daemon whose output nobody reads any more', () => {
     expect(daemon.child.exitCode).toBeNull();
   });
 
+  // `stopDaemon` carries the limit, so the test names none of its own.
   it(
     'stops on request without reading as a crash',
     async () => {
@@ -68,6 +68,6 @@ describe('a daemon whose output nobody reads any more', () => {
       expect(existsSync(join(userData, DAEMON_CRASH_MARK_NAME))).toBe(false);
       expect(existsSync(join(userData, DAEMON_LAST_ERROR_NAME))).toBe(false);
     },
-    STOP_TIMEOUT_MS + 5_000,
+    Infinity,
   );
 });

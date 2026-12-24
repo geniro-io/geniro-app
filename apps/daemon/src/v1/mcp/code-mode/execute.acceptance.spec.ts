@@ -1,5 +1,7 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
+import { frozenClock, releasedBy } from '../../../__tests__/frozen-clock';
 import type {
   AutomaticFlagInput,
   GeniroToolsMode,
@@ -10,6 +12,7 @@ import {
   PAGE_BYTES,
   pagedAnswer,
 } from '../../agents/services/thread-reader.service';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type { McpToolResult } from '../mcp.types';
 import type { McpServerService } from '../services/mcp-server.service';
 import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
@@ -423,17 +426,21 @@ describe('execute — the sandbox', () => {
     });
   });
 
-  it('stops a script that never ends with kind timeout', async () => {
-    const { server, codeMode } = build();
-    lendSink(codeMode);
+  it(
+    'stops a script that never ends with kind timeout',
+    withHeartbeatLimit(40_000, async () => {
+      const { server, codeMode } = build();
+      lendSink(codeMode);
 
-    const reply = await executeCall(server, 'while (true) {}');
+      const reply = await executeCall(server, 'while (true) {}');
 
-    expect(executeAnswerOf(reply)).toMatchObject({
-      error: { kind: 'timeout' },
-    });
-    expect(isErrorOf(reply)).toBe(true);
-  }, 40_000);
+      expect(executeAnswerOf(reply)).toMatchObject({
+        error: { kind: 'timeout' },
+      });
+      expect(isErrorOf(reply)).toBe(true);
+    }),
+    Infinity,
+  );
 
   it('fails a call to a function not offered with a GeniroToolError', async () => {
     const { server, codeMode } = build();
@@ -640,19 +647,21 @@ describe('execute — the answer', () => {
   it('answers a call still waiting at the deadline, then hands its result back as the next message', async () => {
     const { server, codeMode, approvals } = build();
     const { rows, deliverLater } = lendSink(codeMode, {
-      toolCallDeadlineMs: 1000,
+      toolCallDeadlineMs: 4_321,
       decide: (name) => (name === toolName('update_task') ? null : true),
     });
 
-    const started = Date.now();
-    const reply = await executeCall(
-      server,
-      "return await geniro.update_task({ id: 't1' });",
+    const wait = toolCallHandBackMs(4_321);
+    const clock = frozenClock([wait]);
+    const reply = await releasedBy(
+      clock,
+      executeCall(server, "return await geniro.update_task({ id: 't1' });"),
+      1,
+      wait,
     );
-    const elapsed = Date.now() - started;
+    vi.restoreAllMocks();
     const card = await cardOf(rows);
 
-    expect(elapsed).toBeLessThan(1500);
     expect(executeAnswerOf(reply)).toMatchObject({
       error: { kind: 'waiting' },
       waiting: { tool: 'update_task', card: card.payload.id },

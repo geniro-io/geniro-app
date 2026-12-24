@@ -54,10 +54,13 @@ function waitUntilZombie(pid: number): void {
   throw new Error(`process ${pid} never became a zombie`);
 }
 
-function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+/** `Date.now`, which the restart wait is read from, held still; the answer moves it. */
+function holdClock(): (ms: number) => void {
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  return (ms) => {
+    now += ms;
+  };
 }
 
 async function crash(service: EmbeddingProcessService): Promise<void> {
@@ -80,6 +83,7 @@ describe('EmbeddingProcessService', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     for (const service of services) {
       const pid = service.pid;
       service.closeAll();
@@ -181,6 +185,7 @@ describe('EmbeddingProcessService', () => {
     const service = start();
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
     const crashedPid = String(service.pid);
+    const passes = holdClock();
     await service
       .request({ op: 'getMeta', key: 'crash' }, 60_000)
       .catch(() => undefined);
@@ -190,9 +195,7 @@ describe('EmbeddingProcessService', () => {
     ).rejects.toBeInstanceOf(EmbeddingUnavailableError);
     expect(service.failure).toBe('the embedding process exited with code 3');
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, RESTART_WAIT_MS);
-    });
+    passes(RESTART_WAIT_MS);
 
     const restarted = await service.request(
       { op: 'getMeta', key: 'pid' },
@@ -204,6 +207,7 @@ describe('EmbeddingProcessService', () => {
   it('forgiveFailures lifts the wait a crash set, so the next request starts the child at once', async () => {
     const service = start();
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+    holdClock();
     await service
       .request({ op: 'getMeta', key: 'crash' }, 60_000)
       .catch(() => undefined);
@@ -300,38 +304,36 @@ describe('EmbeddingProcessService', () => {
   it('waits 5 s after a second crash of a child that did no work, where the first waited 1 s', async () => {
     const service = start();
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+    const passes = holdClock();
     await crash(service);
-    await pause(RESTART_WAIT_MS);
+    passes(RESTART_WAIT_MS);
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
     await crash(service);
 
-    await pause(RESTART_WAIT_MS);
+    passes(RESTART_WAIT_MS);
     await expect(
       service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
     ).rejects.toBeInstanceOf(EmbeddingUnavailableError);
 
-    await vi.waitFor(
-      async () => {
-        expect(
-          await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
-        ).toBe('echo');
-      },
-      { interval: 100 },
-    );
+    passes(5_000 - RESTART_WAIT_MS);
+    expect(
+      await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
+    ).toBe('echo');
   }, 20_000);
 
   it('clears the escalation when a work request is answered, so the next crash waits 1 s again', async () => {
     const service = start();
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+    const passes = holdClock();
     await crash(service);
-    await pause(RESTART_WAIT_MS);
+    passes(RESTART_WAIT_MS);
     await service.request(
       { op: 'score', source: 'memory', query: 'q', sourceIds: null, limit: 1 },
       ANSWER_MS,
     );
     await crash(service);
 
-    await pause(RESTART_WAIT_MS);
+    passes(RESTART_WAIT_MS);
     expect(
       await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
     ).toBe('echo');

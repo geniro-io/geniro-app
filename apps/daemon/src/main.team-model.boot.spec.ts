@@ -15,8 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
 
 import {
-  BOOT_TIMEOUT_MS,
   bootDaemon,
+  NO_CLOCK_LIMIT,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import {
@@ -122,20 +122,17 @@ const authed = async (path: string): Promise<Response> =>
     headers: { authorization: `Bearer ${info.token}` },
   });
 
-beforeAll(
-  async () => {
-    userData = mkdtempSync(join(tmpdir(), 'geniro-team-model-boot-'));
-    await makePreTeamModelProfile();
-    syncAfterColumnsAlone = await syncSqlAfter(userData, [teamMemberColumns]);
-    ({ child, info, output } = await bootDaemon(userData));
-  },
-  BOOT_TIMEOUT_MS * 2 + 10_000,
-);
+beforeAll(async () => {
+  userData = mkdtempSync(join(tmpdir(), 'geniro-team-model-boot-'));
+  await makePreTeamModelProfile();
+  syncAfterColumnsAlone = await syncSqlAfter(userData, [teamMemberColumns]);
+  ({ child, info, output } = await bootDaemon(userData));
+}, NO_CLOCK_LIMIT);
 
 afterAll(async () => {
   await stopDaemon(child);
   rmSync(userData, { recursive: true, force: true });
-});
+}, NO_CLOCK_LIMIT);
 
 describe('a profile from before the Team model', () => {
   it('renames the member columns, then converts the library, as one launch', () => {

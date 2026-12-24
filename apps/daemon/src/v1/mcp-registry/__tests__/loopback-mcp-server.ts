@@ -21,6 +21,8 @@ export interface LoopbackMcpOffers {
   port?: number;
   /** Each answer waits this long; read at every request, so a test can slow a live server down. */
   delayMs?: number;
+  /** Each answer waits for this first; read at every request, so a test says when a server answers. */
+  hold?: Promise<void>;
   /** The answer to connection number `connect` waits for `until`; read at every request. */
   holds?: { connect: number; until: Promise<void> };
   /** A request without `Authorization: Bearer <key>` answers 401. */
@@ -127,7 +129,9 @@ export async function startLoopbackMcpServer(
             return offers.holds.until.then(() => body);
           }
         }
-        return later(offers.delayMs ?? 0).then(() => body);
+        return Promise.resolve(offers.hold)
+          .then(() => later(offers.delayMs ?? 0))
+          .then(() => body);
       })
       .then(async (body) => {
         if (offers.drops !== undefined && methodOf(body) === offers.drops) {

@@ -18,7 +18,7 @@ import { afterEach } from 'vitest';
 import { GENIRO_ORM_RUNTIME } from '../db/sqlite.driver';
 import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from '../utils/handshake';
 import { restartContinuationColumn } from '../v1/agents/utils/run-restart-continuation';
-import { seedProfile, STOP_TIMEOUT_MS, stopDaemons } from './boot-daemon';
+import { NO_CLOCK_LIMIT, seedProfile, stopDaemons } from './boot-daemon';
 
 /** The default fixtures' running chat: this profile's own. */
 export const OWN_CHAT = 'seed-fixture-shelf-fan-out';
@@ -267,5 +267,5 @@ export function cleanUpAfterEach(): void {
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, STOP_TIMEOUT_MS + 10_000);
+  }, NO_CLOCK_LIMIT);
 }

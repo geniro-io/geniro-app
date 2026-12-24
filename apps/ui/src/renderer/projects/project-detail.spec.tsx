@@ -16,6 +16,7 @@ import {
   type PracticeSampleItems,
 } from '../practice/practice-sample-context';
 import { ProjectDetail } from './project-detail';
+import { projectTextDrafts } from './project-instructions-form';
 import { ProjectsLibrary } from './projects-library';
 import type { RunConfigSources } from './use-run-config-sources';
 
@@ -27,6 +28,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
+
+beforeEach(() => {
+  projectTextDrafts.clear();
+});
 
 const REVIEW_CREW = { slug: 'review-crew', name: 'Review crew' };
 

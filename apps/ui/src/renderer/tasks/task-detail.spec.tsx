@@ -11,6 +11,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { aTask } from './__tests__/fixtures';
 import { TaskDetail } from './task-detail';
+import { descriptionDrafts } from './use-description-editor';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -33,6 +34,7 @@ function unmountPrevious(): void {
 
 afterEach(() => {
   unmountPrevious();
+  descriptionDrafts.clear();
 });
 
 const task = (over: Partial<TaskDto> = {}): TaskDto =>
@@ -1700,6 +1702,240 @@ describe('TaskDetail — editing the description in place', () => {
     await focusMovesTo(outsideButton());
 
     expect(onSave).toHaveBeenCalledWith({ description: 'Drafted here' });
+  });
+});
+
+/** Text typed on a card goes away only once the daemon has it. */
+describe('TaskDetail — typed text that is not on the card yet', () => {
+  type Props = React.ComponentProps<typeof TaskDetail>;
+  const show = (over: Partial<TaskDto>, props: Partial<Props> = {}): void => {
+    if (root === null) {
+      ({ root, container } = openRoot());
+    }
+    act(() => {
+      root!.render(
+        <TaskDetail
+          task={task(over)}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          {...props}
+        />,
+      );
+    });
+  };
+  const editor = (): HTMLTextAreaElement | null =>
+    container!.querySelector<HTMLTextAreaElement>('#task-description');
+  const press = async (words: string): Promise<void> => {
+    await act(async () => {
+      [...container!.querySelectorAll('button')]
+        .find((node) => node.textContent?.trim() === words)!
+        .click();
+    });
+  };
+  const openEditor = (): void => {
+    act(() => {
+      container!
+        .querySelector<HTMLElement>('[data-slot="task-description"]')!
+        .click();
+    });
+  };
+  const titleField = (): HTMLInputElement | null =>
+    container!.querySelector<HTMLInputElement>(
+      'input[aria-label="Task title"]',
+    );
+  const openTitle = (): void => {
+    act(() => {
+      container!
+        .querySelector<HTMLButtonElement>('button[aria-label="Edit title"]')!
+        .click();
+    });
+  };
+  const typeInto = (
+    field: HTMLInputElement | HTMLTextAreaElement,
+    text: string,
+  ): void => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        field instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const leaveField = async (): Promise<void> => {
+    await act(async () => {
+      (document.activeElement as HTMLElement).blur();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  };
+  const keyIn = (field: HTMLElement, key: string): void => {
+    act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    });
+  };
+
+  it('opens the title on the name the card has now, and leaving it untouched writes nothing', async () => {
+    const onSave = saveSpy();
+    show({ title: 'Old name' }, { onSave });
+    show({ title: 'Renamed by the agent' }, { onSave });
+    openTitle();
+    expect(titleField()!.value).toBe('Renamed by the agent');
+
+    show({ title: 'Renamed twice' }, { onSave });
+    await leaveField();
+
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('saves the title once on Enter, and abandons it on Escape without closing the card', () => {
+    const onSave = saveSpy();
+    const onClose = vi.fn();
+    show({ title: 'Old name' }, { onSave, onClose });
+    openTitle();
+    typeInto(titleField()!, 'New name');
+    keyIn(titleField()!, 'Enter');
+    expect(onSave.mock.calls).toEqual([[{ title: 'New name' }]]);
+    expect(titleField()).toBeNull();
+
+    openTitle();
+    typeInto(titleField()!, 'Abandoned');
+    keyIn(titleField()!, 'Escape');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(titleField()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves a description somebody else changed alone when nothing was typed', async () => {
+    const onSave = saveSpy();
+    show({ description: 'Old text' }, { onSave });
+    openEditor();
+    show({ description: 'Old text, and the agent’s' }, { onSave });
+
+    await leaveField();
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(editor()).toBeNull();
+  });
+
+  it('holds typed text back when somebody else changed the description, until Save anyway', async () => {
+    const onSave = saveSpy();
+    show({ description: 'Old text' }, { onSave });
+    openEditor();
+    typeInto(editor()!, 'Mine');
+    show({ description: 'The agent’s' }, { onSave });
+    await leaveField();
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(editor()!.value).toBe('Mine');
+
+    await press('Save anyway');
+    expect(onSave.mock.calls).toEqual([[{ description: 'Mine' }]]);
+  });
+
+  it('puts the present description in the field on Reload', async () => {
+    const onSave = saveSpy();
+    show({ description: 'Old text' }, { onSave });
+    openEditor();
+    typeInto(editor()!, 'Mine');
+    show({ description: 'The agent’s' }, { onSave });
+    await leaveField();
+    await press('Reload');
+    expect(editor()!.value).toBe('The agent’s');
+
+    unmountPrevious();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('opens the editor again on a refused description, and Retry sends it', async () => {
+    const onSave = vi
+      .fn<SaveHandler>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    show({ description: 'Old text' }, { onSave });
+    openEditor();
+    typeInto(editor()!, 'Typed on a phone');
+    await leaveField();
+
+    expect(editor()!.value).toBe('Typed on a phone');
+    await press('Retry');
+
+    expect(onSave.mock.calls).toEqual([
+      [{ description: 'Typed on a phone' }],
+      [{ description: 'Typed on a phone' }],
+    ]);
+    expect(editor()).toBeNull();
+    expect(descriptionDrafts.size).toBe(0);
+  });
+
+  it('never sends a description over the limit, and keeps it when the card is closed', async () => {
+    const onSave = saveSpy();
+    const long = 'x'.repeat(20_001);
+    show({ description: 'Old text' }, { onSave });
+    openEditor();
+    typeInto(editor()!, long);
+    await leaveField();
+    expect(editor()!.value).toBe(long);
+
+    unmountPrevious();
+    show({ description: 'Old text' }, { onSave });
+
+    expect(editor()!.value).toBe(long);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('saves the text of a card closed while a pasted picture is stored, then puts the picture where it was pasted', async () => {
+    const saved: string[] = [];
+    const onSave = vi.fn<SaveHandler>(async ({ description }) => {
+      saved.push(description!);
+      return true;
+    });
+    let store: (file: { name: string; path: string }) => void = () => {};
+    const tasksApi = {
+      readTaskWorkplace: async () => ({ cutsWorktrees: true }),
+      readTask: async () => task({ description: saved.at(-1) ?? null }),
+      addTaskAttachment: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            store = resolve;
+          }),
+      ),
+    };
+    show(
+      { description: 'Look here:' },
+      { onSave, tasksApi: tasksApi as unknown as DaemonApis['tasks'] },
+    );
+    openEditor();
+    await act(async () => {
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', {
+        value: {
+          files: [
+            new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' }),
+          ],
+          types: ['Files'],
+        },
+      });
+      editor()!.dispatchEvent(paste);
+      await vi.waitFor(() =>
+        expect(tasksApi.addTaskAttachment).toHaveBeenCalled(),
+      );
+    });
+    typeInto(editor()!, 'Look here: a new paragraph');
+    unmountPrevious();
+    expect(saved).toEqual(['Look here: a new paragraph']);
+
+    store({ name: 'shot.png', path: '/u/shot.png' });
+    await vi.waitFor(() =>
+      expect(saved.at(-1)).toBe(
+        'Look here:![shot.png](/u/shot.png) a new paragraph',
+      ),
+    );
   });
 });
 

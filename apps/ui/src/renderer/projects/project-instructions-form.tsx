@@ -48,6 +48,15 @@ interface Texts {
   blocks: ProjectInstructionBlock[];
 }
 
+/**
+ * Texts the daemon has not taken, by project, with the saved copy and revision
+ * they were typed over: a project left with them opens on them again.
+ */
+export const projectTextDrafts = new Map<
+  string,
+  { texts: Texts; saved: Texts; revision: number }
+>();
+
 const EVERY_RUN = '__every_run__';
 
 const blankToNull = (text: string): string | null => text.trim() || null;
@@ -131,7 +140,7 @@ function LiveBlockCard({
  * change made elsewhere in the meantime is refused rather than overwritten, and
  * the blocks are not written while one holds something the daemon would refuse.
  * Key it by project: leaving it flushes the pending write to the project it
- * was typed for.
+ * was typed for, and keeps what the daemon refused in {@link projectTextDrafts}.
  */
 export function ProjectInstructionsForm({
   project,
@@ -173,12 +182,23 @@ export function ProjectInstructionsForm({
   onSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
 }): React.JSX.Element {
-  const store = useOwnLiveValue<Texts>(() => textsOf(project));
+  const [left] = useState(() => projectTextDrafts.get(project.id) ?? null);
+  const store = useOwnLiveValue<Texts>(() => left?.texts ?? textsOf(project));
   const [drift, setDrift] = useState(false);
-  const savedRef = useRef<Texts>(textsOf(project));
-  const revisionRef = useRef(project.instructionsRevision);
+  const savedRef = useRef<Texts>(left?.saved ?? textsOf(project));
+  const revisionRef = useRef(left?.revision ?? project.instructionsRevision);
   const driftRef = useRef(false);
+  const refusedRef = useRef(left !== null);
+  const mounted = useRef(true);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
+
+  const keep = (texts: Texts): void => {
+    projectTextDrafts.set(project.id, {
+      texts,
+      saved: savedRef.current,
+      revision: revisionRef.current,
+    });
+  };
 
   const markDrift = (next: boolean): void => {
     driftRef.current = next;
@@ -215,9 +235,18 @@ export function ProjectInstructionsForm({
           });
           revisionRef.current = saved.instructionsRevision;
           savedRef.current = next;
+          refusedRef.current = false;
+          const kept = projectTextDrafts.get(projectId);
+          if (kept !== undefined && sameTexts(kept.texts, next)) {
+            projectTextDrafts.delete(projectId);
+          }
           onStatus('saved');
           onSaved?.(saved);
         } catch (err: unknown) {
+          refusedRef.current = true;
+          if (!mounted.current && !projectTextDrafts.has(projectId)) {
+            keep(value);
+          }
           if (isDrift(err)) {
             markDrift(true);
             onStatus('drift');
@@ -248,6 +277,26 @@ export function ProjectInstructionsForm({
     };
   }, [flushRef, persist]);
 
+  const keepUnsaved = useLatestCallback((): void => {
+    const typed = store.get();
+    const owed =
+      refusedRef.current ||
+      driftRef.current ||
+      projectBlockIssues(typed.blocks).size > 0;
+    if (owed && !sameTexts(typed, savedRef.current)) {
+      keep(typed);
+    } else {
+      projectTextDrafts.delete(project.id);
+    }
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      keepUnsaved();
+    };
+  }, [keepUnsaved]);
+
   const edit = (patch: Partial<Texts>): void => {
     store.set((current) => ({ ...current, ...patch }));
     persist.schedule(store.get());
@@ -272,6 +321,7 @@ export function ProjectInstructionsForm({
   const adopt = useLatestCallback((server: Texts, revision: number): void => {
     revisionRef.current = revision;
     savedRef.current = server;
+    refusedRef.current = false;
     store.set(server);
     if (persist.dirtyRef.current) {
       persist.schedule(server);
@@ -287,7 +337,7 @@ export function ProjectInstructionsForm({
     const server = textsOf(project);
     const descriptionClean = local.description === saved.description;
     const blocksClean = sameBlocks(local.blocks, saved.blocks);
-    if (descriptionClean && blocksClean) {
+    if ((descriptionClean && blocksClean) || sameTexts(local, server)) {
       adopt(server, project.instructionsRevision);
       return;
     }
@@ -300,6 +350,14 @@ export function ProjectInstructionsForm({
       blocks: blocksClean ? server.blocks : local.blocks,
     });
   }, [project, adopt]);
+
+  const sendKept = useLatestCallback((): void => {
+    if (left !== null) {
+      persist.schedule(store.get());
+      void persist.flush().catch(() => undefined);
+    }
+  }, []);
+  useEffect(() => sendKept(), [sendKept]);
 
   const reload = useLatestCallback(async (): Promise<void> => {
     if (api === null) {

@@ -193,21 +193,18 @@ export function Projects({
       sample: PracticeProjectPreset | null,
     ): Promise<void> => {
       if (apis === null) {
-        return;
+        throw new Error('not connected to the daemon');
       }
-      try {
-        const project = await apis.projects.createProject({
-          createProjectDto: input,
+      const project = await apis.projects
+        .createProject({ createProjectDto: input })
+        .catch((err: unknown) => {
+          throw sample === null ? err : new Error(SAMPLE_PROJECT_FAILED);
         });
-        sample?.onCreated(project.id);
-        setCreated(project);
-        setOpenId(project.id);
-        listed.reload();
-      } catch (err: unknown) {
-        setActionError(
-          sample === null ? describeDaemonError(err) : SAMPLE_PROJECT_FAILED,
-        );
-      }
+      sample?.onCreated(project.id);
+      setCreated(project);
+      setOpenId(project.id);
+      listed.reload();
+      setCreating(false);
     },
     [apis, listed.reload],
   );
@@ -394,10 +391,9 @@ export function Projects({
         configProfiles={sources.configProfiles}
         preset={practicePreset}
         onClose={() => setCreating(false)}
-        onCreate={(input, fromPreset) => {
-          setCreating(false);
-          void create(input, fromPreset ? practicePreset : null);
-        }}
+        onCreate={(input, fromPreset) =>
+          create(input, fromPreset ? practicePreset : null)
+        }
       />
     </div>
   );

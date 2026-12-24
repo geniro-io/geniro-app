@@ -34,6 +34,7 @@ import { DaemonClient } from '../daemon-client';
 import { PROJECT_MEANING } from '../projects/project-meaning';
 import { announceTeamsChanged } from '../teams/team-write-signals';
 import { aProject, aTask } from './__tests__/fixtures';
+import { descriptionDrafts } from './use-description-editor';
 
 const mocks = vi.hoisted(() => ({
   listProjects: vi.fn(),
@@ -41,6 +42,8 @@ const mocks = vi.hoisted(() => ({
   listTasks: vi.fn(),
   moveTaskStatus: vi.fn(),
   createTask: vi.fn(),
+  updateTask: vi.fn(),
+  createProject: vi.fn(),
   deleteTask: vi.fn(),
   cancelChat: vi.fn(),
   cancelTeamRun: vi.fn(),
@@ -68,6 +71,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
   createDaemonApis: () => ({
     projects: {
       listProjects: mocks.listProjects,
+      createProject: mocks.createProject,
       rearmProjectAutopilot: mocks.rearmProjectAutopilot,
       readProjectQueue: mocks.readProjectQueue,
     },
@@ -76,6 +80,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       readTaskWorkplace: async () => ({ cutsWorktrees: true }),
       moveTaskStatus: mocks.moveTaskStatus,
       createTask: mocks.createTask,
+      updateTask: mocks.updateTask,
       deleteTask: mocks.deleteTask,
       startTaskRun: mocks.startTaskRun,
       readTask: mocks.readTask,
@@ -142,6 +147,7 @@ const project: ProjectDto = aProject();
 const card = (over: Partial<TaskDto> = {}): TaskDto => aTask(over);
 
 beforeEach(() => {
+  descriptionDrafts.clear();
   mocks.listProjects.mockResolvedValue([project]);
   mocks.listTasks.mockResolvedValue([card()]);
   // The board LOADS through reconcile — one call that also settles any run
@@ -829,6 +835,151 @@ const queueIdle = (): void => {
     blocked: [],
   });
 };
+
+describe('typed text the daemon refuses', () => {
+  const type = async (
+    node: HTMLInputElement | HTMLTextAreaElement,
+    value: string,
+  ): Promise<void> => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        node instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(node, value);
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const pressButton = async (
+    words: string,
+    within: ParentNode = document.body,
+  ): Promise<void> => {
+    await act(async () => {
+      [...within.querySelectorAll('button')]
+        .find((node) => (node.textContent ?? '').trim() === words)!
+        .click();
+    });
+  };
+  const input = (id: string): HTMLInputElement =>
+    document.getElementById(id) as HTMLInputElement;
+  const area = (id: string): HTMLTextAreaElement =>
+    document.getElementById(id) as HTMLTextAreaElement;
+  const dialogText = (): string =>
+    document.querySelector('[role="dialog"]')?.textContent ?? '';
+
+  it('keeps a new task in its open dialog with the reason, and closes once a second press files it', async () => {
+    mocks.createTask.mockRejectedValueOnce(new Error('daemon away'));
+    await boardOnProject();
+    await pressButton('New task');
+    await type(input('new-task-title'), 'Long thought');
+    await type(area('new-task-description'), 'A page of text');
+    await pressButton('Add task');
+
+    expect(input('new-task-title').value).toBe('Long thought');
+    expect(area('new-task-description').value).toBe('A page of text');
+    expect(dialogText()).toContain('daemon away');
+
+    await pressButton('Add task');
+    expect(mocks.createTask).toHaveBeenLastCalledWith({
+      createTaskDto: expect.objectContaining({
+        title: 'Long thought',
+        description: 'A page of text',
+      }),
+    });
+    expect(document.getElementById('new-task-title')).toBeNull();
+  });
+
+  it('keeps a new project in its open dialog with the reason', async () => {
+    mocks.createProject.mockRejectedValue(
+      new Error('Atlas already uses that folder'),
+    );
+    const el = await board();
+    await act(async () => {
+      headerTrigger(el).click();
+    });
+    await act(async () => {
+      options(el)
+        .find((node) => (node.textContent ?? '').includes('New project'))!
+        .click();
+    });
+    await type(input('new-project-name'), 'Atlas two');
+    await type(input('new-project-folder'), '/w/atlas');
+    await pressButton('Create project');
+
+    expect(input('new-project-name').value).toBe('Atlas two');
+    expect(input('new-project-folder').value).toBe('/w/atlas');
+    expect(dialogText()).toContain('already uses that folder');
+  });
+
+  it('keeps the words of a refused Run in its open dialog with the reason, and closes once one starts', async () => {
+    window.geniro.startTaskRun = vi
+      .fn(window.geniro.startTaskRun)
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Another thread is working in this folder',
+      });
+    const el = await board();
+    await act(async () => {
+      cardNode(el).click();
+    });
+    await pressButton('Run task', el);
+    await type(area('run-task-prompt'), 'The tests still fail');
+    const dialog = document.querySelector('[data-slot="run-task"]')!;
+    await pressButton('Run task', dialog);
+
+    expect(area('run-task-prompt').value).toBe('The tests still fail');
+    expect(dialog.textContent).toContain('Another thread is working');
+
+    await pressButton('Run task', dialog);
+    expect(window.geniro.startTaskRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ prompt: 'The tests still fail' }),
+    );
+    expect(document.querySelector('[data-slot="run-task"]')).toBeNull();
+  });
+
+  it('opens a card on the description it was closed with when the daemon refused it, and drops the reason once it is saved', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ description: 'Old text' })]);
+    let refuse: (reason: Error) => void = () => {};
+    mocks.updateTask.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const el = await board();
+    await act(async () => {
+      cardNode(el).click();
+    });
+    await act(async () => {
+      el.querySelector<HTMLElement>('[data-slot="task-description"]')!.click();
+    });
+    await type(area('task-description'), 'Typed on a phone');
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="side-sheet"] [aria-label="Close"]',
+      )!.click();
+    });
+    await act(async () => {
+      refuse(new Error('connection lost'));
+    });
+    await act(async () => {
+      cardNode(el).click();
+    });
+
+    expect(area('task-description').value).toBe('Typed on a phone');
+    expect(
+      el.querySelector('[data-slot="save-state"]')?.getAttribute('data-state'),
+    ).toBe('error');
+    expect(el.textContent).toContain('connection lost');
+
+    mocks.updateTask.mockResolvedValue(
+      card({ description: 'Typed on a phone' }),
+    );
+    await pressButton('Retry', el);
+    expect(document.getElementById('task-description')).toBeNull();
+    expect(el.textContent).not.toContain('connection lost');
+  });
+});
 
 describe('the column surface', () => {
   it('files a task into the column whose + was pressed', async () => {

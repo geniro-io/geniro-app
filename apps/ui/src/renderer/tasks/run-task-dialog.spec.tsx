@@ -55,6 +55,54 @@ describe('RunTaskDialog over the on-screen keyboard', () => {
   });
 });
 
+describe('RunTaskDialog after a refused run', () => {
+  it('opens on the words again when the dialog was closed before the refusal came, and for that card alone', async () => {
+    let answer: (started: boolean) => void = () => {};
+    root = openRoot().root;
+    const show = async (task: TaskDto | null): Promise<void> => {
+      await act(async () => {
+        root!.render(
+          <RunTaskDialog
+            open={task !== null}
+            task={task}
+            onClose={() => {}}
+            onRun={() =>
+              new Promise((resolve) => {
+                answer = resolve;
+              })
+            }
+          />,
+        );
+      });
+    };
+    const prompt = (): HTMLTextAreaElement =>
+      document.querySelector<HTMLTextAreaElement>('#run-task-prompt')!;
+    await show(aTask());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(prompt(), 'The tests still fail');
+      prompt().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      [...document.querySelectorAll('button')]
+        .find((node) => node.textContent?.trim() === 'Run task')!
+        .click();
+    });
+    await show(null);
+    await act(async () => {
+      answer(false);
+    });
+
+    await show(aTask({ id: 't2' }));
+    expect(prompt().value).toBe('');
+    await show(null);
+    await show(aTask());
+    expect(prompt().value).toBe('The tests still fail');
+  });
+});
+
 describe('RunTaskDialog when the folder check fails', () => {
   const openWith = async (
     answer: () => Promise<TaskStartPlaceResult>,
@@ -193,6 +241,32 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
       expect(onRun).toHaveBeenCalledWith('', true);
     },
   );
+
+  it('reads the folder again after a refusal, so the next press answers who works there now', async () => {
+    const answers: TaskStartPlace[] = [
+      free,
+      {
+        ...free,
+        workingThreads: [
+          { runId: 'r2', title: 'Fix login', taskIdentifier: 'ACME-2' },
+        ],
+      },
+    ];
+    const { onRun } = await openOn(async () => ({
+      ok: true,
+      place: answers.shift()!,
+    }));
+    onRun.mockResolvedValue(false);
+
+    await act(async () => {
+      button('Run task')!.click();
+    });
+    await act(async () => {
+      button('Run anyway')!.click();
+    });
+
+    expect(onRun).toHaveBeenLastCalledWith('', true);
+  });
 
   it('says that work on a main branch stays uncommitted, without asking for more', async () => {
     const { onRun } = await openOn(async () => ({

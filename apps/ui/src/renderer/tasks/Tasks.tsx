@@ -1019,9 +1019,9 @@ export function Tasks({
           onClose={() => {
             setOpenTaskId(null);
           }}
-          onSave={(patch) => {
-            void board.updateTask(openTask.id, patch);
-          }}
+          onSave={async (patch) =>
+            (await board.updateTask(openTask.id, patch)) !== null
+          }
           onMove={(to) => {
             void board.moveTask(openTask.id, to);
           }}
@@ -1074,12 +1074,23 @@ export function Tasks({
         onClose={() => {
           setRunTaskId(null);
         }}
-        onRun={(prompt, confirmed) => {
+        refusal={
+          runTaskId !== null &&
+          board.errorTaskId === runTaskId &&
+          board.error !== null
+            ? { message: board.error, detail: board.errorDetail }
+            : null
+        }
+        onRun={async (prompt, confirmed) => {
           const taskId = runTaskId;
-          setRunTaskId(null);
-          if (taskId !== null) {
-            void board.runTask(taskId, prompt, confirmed);
+          if (taskId === null) {
+            return false;
           }
+          const started = await board.runTask(taskId, prompt, confirmed);
+          if (started) {
+            setRunTaskId((current) => (current === taskId ? null : current));
+          }
+          return started;
         }}
       />
 
@@ -1107,9 +1118,9 @@ export function Tasks({
         onClose={() => {
           setNewProjectOpen(false);
         }}
-        onCreate={(input) => {
+        onCreate={async (input) => {
+          await board.createProject(input);
           setNewProjectOpen(false);
-          void board.createProject(input);
         }}
       />
       {newTaskProject === null ? null : (
@@ -1152,13 +1163,15 @@ export function Tasks({
           onClose={() => {
             setNewTaskOpen(false);
           }}
-          onCreate={(input, staged) => {
-            setNewTaskOpen(false);
-            void board.createTask(
+          onCreate={(input, staged) =>
+            board.createTask(
               { projectId: newTaskProject.id, ...input },
               staged,
-            );
-          }}
+              () => {
+                setNewTaskOpen(false);
+              },
+            )
+          }
         />
       )}
     </div>

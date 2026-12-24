@@ -187,6 +187,8 @@ interface BoardFailure {
   projectId: string | null;
   /** The card whose own action failed, or null for a failure of the board's. */
   taskId: string | null;
+  /** The card's fields a refused edit named: saving one of them again settles it. */
+  fields: readonly string[];
 }
 
 export interface BoardApi {
@@ -223,15 +225,19 @@ export interface BoardApi {
   /** The card whose own action `error` reports, or null when it is the board's. */
   errorTaskId: string | null;
   selectProject: (projectId: string | null) => void;
-  createProject: (dto: CreateProjectDto) => Promise<ProjectDto | null>;
+  /** Rejects when the daemon refused it: the form that asked shows why and keeps its text. */
+  createProject: (dto: CreateProjectDto) => Promise<ProjectDto>;
   /**
    * Create a card, then write what the New task dialog STAGED for it — the
-   * pictures pasted into its description and the files picked for it.
+   * pictures pasted into its description and the files picked for it. Rejects
+   * when no card was made; `onCreated` runs as soon as one was, before the
+   * staged things are written.
    */
   createTask: (
     dto: CreateTaskDto,
     staged?: NewTaskAttachments,
-  ) => Promise<TaskDto | null>;
+    onCreated?: () => void,
+  ) => Promise<TaskDto>;
   updateTask: (taskId: string, dto: UpdateTaskDto) => Promise<TaskDto | null>;
   /** Bind files to a card by absolute path — the daemon copies nothing. */
   attachFiles: (taskId: string, paths: readonly string[]) => Promise<void>;
@@ -356,8 +362,9 @@ export function useBoard(
       projectId: string | null,
       detail: string | null = null,
       taskId: string | null = null,
+      fields: readonly string[] = [],
     ): void => {
-      setFailure({ message, detail, projectId, taskId });
+      setFailure({ message, detail, projectId, taskId, fields });
     },
     [],
   );
@@ -659,22 +666,16 @@ export function useBoard(
   }, [client]);
 
   const createProject = useLatestCallback(
-    async (dto: CreateProjectDto): Promise<ProjectDto | null> => {
+    async (dto: CreateProjectDto): Promise<ProjectDto> => {
       if (!apis) {
-        return null;
+        throw new Error('not connected to the daemon');
       }
-      const openedOn = selectedRef.current;
-      try {
-        const project = await apis.projects.createProject({
-          createProjectDto: dto,
-        });
-        setProjects((current) => [...current, project]);
-        selectProject(project.id);
-        return project;
-      } catch (err: unknown) {
-        setError(describeDaemonError(err), openedOn);
-        return null;
-      }
+      const project = await apis.projects.createProject({
+        createProjectDto: dto,
+      });
+      setProjects((current) => [...current, project]);
+      selectProject(project.id);
+      return project;
     },
     [apis],
   );
@@ -699,26 +700,22 @@ export function useBoard(
     async (
       dto: CreateTaskDto,
       staged: NewTaskAttachments = NOTHING_STAGED,
-    ): Promise<TaskDto | null> => {
+      onCreated?: () => void,
+    ): Promise<TaskDto> => {
       if (!apis) {
-        return null;
+        throw new Error('not connected to the daemon');
       }
       const { description: typed = '', ...fields } = dto;
       const bare = stripStagedImages(typed).trim();
-      let task: TaskDto;
-      try {
-        task = await apis.tasks.createTask({
-          createTaskDto: {
-            ...fields,
-            ...(bare === '' ? {} : { description: bare }),
-          },
-        });
-      } catch (err: unknown) {
-        setError(describeDaemonError(err), dto.projectId);
-        return null;
-      }
+      let task = await apis.tasks.createTask({
+        createTaskDto: {
+          ...fields,
+          ...(bare === '' ? {} : { description: bare }),
+        },
+      });
       const created = task;
       setTasks((current) => [...current, created]);
+      onCreated?.();
       // Pinned from the create: every call below answers with the whole card,
       // and none of them may be aimed by whatever the previous one answered.
       const taskId = created.id;
@@ -860,6 +857,12 @@ export function useBoard(
         // Every edit sent before this one has been handled by the daemon too,
         // so none of them is laid over its answer any more.
         settle((edit) => edit.id <= id);
+        setFailure((current) =>
+          current?.taskId === taskId &&
+          current.fields.some((field) => field in editedFields(dto))
+            ? null
+            : current,
+        );
         if ((answeredEdit.current.get(taskId) ?? 0) < id) {
           answeredEdit.current.set(taskId, id);
           setTasks((current) =>
@@ -881,7 +884,13 @@ export function useBoard(
               : row,
           ),
         );
-        setError(describeDaemonError(err), cardsProject, null, taskId);
+        setError(
+          describeDaemonError(err),
+          cardsProject,
+          null,
+          taskId,
+          Object.keys(editedFields(dto)),
+        );
         return null;
       }
     },

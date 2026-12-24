@@ -300,6 +300,76 @@ describe('useMessageQueue drain', () => {
     ]);
   });
 
+  describe('after a repeat of a message the daemon had already run', () => {
+    /** `one` failed unanswered in an earlier drain; the next drain repeats it. */
+    async function repeatOne(
+      status: 'completed' | 'cancelled' | 'running' | null,
+    ) {
+      const queue = mount();
+      let reachable = false;
+      const send = vi.fn(
+        (..._args: Parameters<MessageQueueHandlers['send']>) =>
+          reachable ? Promise.resolve() : Promise.reject(timedOut()),
+      );
+      const statusOnDaemon = vi.fn(() => Promise.resolve(status));
+      queue.current.handlersRef.current = {
+        ...handlersSending(send),
+        statusOnDaemon,
+      };
+      act(() => {
+        for (const text of ['one', 'two', 'three']) {
+          queue.current.enqueue('run-1', { text, images: [] });
+        }
+      });
+      await act(() => queue.current.drain('run-1'));
+      send.mockClear();
+      reachable = true;
+      await act(() => queue.current.drain('run-1'));
+      return {
+        queue,
+        statusOnDaemon,
+        sent: send.mock.calls.map((call) => [call[1], call[6]]),
+        left: queue.current.queues['run-1']?.map(({ text }) => text),
+      };
+    }
+
+    it('sends the next one, and only that one, when the run has settled', async () => {
+      const { sent, left, statusOnDaemon } = await repeatOne('completed');
+      expect(sent).toEqual([
+        ['one', true],
+        ['two', false],
+      ]);
+      expect(left).toEqual(['three']);
+      expect(statusOnDaemon).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['running', 'cancelled', null] as const)(
+      'sends nothing more when the daemon says %s',
+      async (status) => {
+        const { sent, left } = await repeatOne(status);
+        expect(sent).toEqual([['one', true]]);
+        expect(left).toEqual(['two', 'three']);
+      },
+    );
+
+    it('is an ordinary message again once its text is edited', async () => {
+      const queue = mount();
+      const send = vi.fn((..._args: Parameters<MessageQueueHandlers['send']>) =>
+        Promise.reject(timedOut()),
+      );
+      queue.current.handlersRef.current = handlersSending(send);
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+      });
+      await act(() => queue.current.drain('run-1'));
+      act(() => queue.current.edit(id, 'one, corrected'));
+      send.mockClear();
+      await act(() => queue.current.drain('run-1'));
+      expect(send.mock.calls[0]?.[6]).toBe(false);
+    });
+  });
+
   it('keeps asking while the daemon still holds the ended turn, then sends exactly once', async () => {
     vi.useFakeTimers();
     const queue = mount();

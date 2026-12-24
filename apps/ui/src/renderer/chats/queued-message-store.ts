@@ -12,6 +12,8 @@ export interface QueuedMessage {
   text: string;
   images: SendMessageDtoImagesInner[];
   pressTrace?: SendMessageDtoPressTrace;
+  /** A send of it went unanswered, so the daemon may have taken it already. */
+  answerLost?: boolean;
 }
 
 /** What a reload hands back: the queues, and which of them must not drain. */
@@ -114,7 +116,9 @@ export function readStoredQueueState(
   }
   if (typeof stored.sending === 'object' && stored.sending !== null) {
     for (const [runId, id] of Object.entries(stored.sending)) {
-      if (queues[runId]?.some((message) => message.id === id)) {
+      const sending = queues[runId]?.find((message) => message.id === id);
+      if (sending !== undefined) {
+        sending.answerLost = true;
         paused.add(runId);
       }
     }

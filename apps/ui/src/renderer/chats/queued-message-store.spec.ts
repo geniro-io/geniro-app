@@ -76,6 +76,20 @@ describe('queued-message-store', () => {
     expect([...readStoredQueueState().paused]).toEqual(['run-1']);
   });
 
+  it('marks the head that was mid-send as one the daemon may have taken', () => {
+    writeStoredQueueState({
+      queues: { 'run-1': [message(), message({ id: 'q2' })] },
+      paused: NONE,
+      sending: { 'run-1': 'q1' },
+    });
+
+    expect(
+      readStoredQueueState().queues['run-1']?.map(
+        ({ answerLost }) => answerLost,
+      ),
+    ).toEqual([true, undefined]);
+  });
+
   it('keeps the WORDS when the images overrun the quota', () => {
     const real = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (

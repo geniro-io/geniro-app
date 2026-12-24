@@ -71,14 +71,17 @@ function busyRetryDelay(
   );
 }
 
-/** Send, and send again under the same id while the daemon's answer is lost. */
+/**
+ * Send, and send again under the same id while the daemon's answer is lost.
+ * Answers how many times it went out again.
+ */
 export async function sendSurvivingLostAnswers(
-  send: () => Promise<unknown>,
-): Promise<void> {
+  send: (resends: number) => Promise<unknown>,
+): Promise<number> {
   for (let resends = 0; ; resends += 1) {
     try {
-      await send();
-      return;
+      await send(resends);
+      return resends;
     } catch (err) {
       if (!daemonAnswerLost(err) || resends >= LOST_ANSWER_RESENDS) {
         throw err;
@@ -106,7 +109,11 @@ export interface MessageQueueHandlers {
     clientMessageId: string,
     terms: QueueSendTerms,
     pressTrace: SendMessageDtoPressTrace | undefined,
+    /** Its answer was lost before, so the daemon may have run it already. */
+    repeated: boolean,
   ) => Promise<unknown>;
+  /** The run's status as the daemon says it now, null when it cannot. */
+  statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
   /** Draws the rows the thread held back for a message it no longer waits on. */
@@ -332,6 +339,7 @@ export function useMessageQueue({
         ...prev,
         [runId]: [...(prev[runId] ?? []), sent],
       }));
+      queuesRef.current = without(queuesRef.current);
       setQueues(without);
       await handlersRef.current.whenShown(runId);
       flushSync(() => {
@@ -444,6 +452,49 @@ export function useMessageQueue({
     };
   }, []);
 
+  /** The daemon's answer to this message was lost: its next send is a repeat. */
+  const markAnswerLost = useLatestCallback(
+    (runId: string, id: string): void => {
+      const marked = (
+        prev: Record<string, QueuedMessage[]>,
+      ): Record<string, QueuedMessage[]> => ({
+        ...prev,
+        [runId]: (prev[runId] ?? []).map((queued) =>
+          queued.id === id ? { ...queued, answerLost: true } : queued,
+        ),
+      });
+      queuesRef.current = marked(queuesRef.current);
+      setQueues(marked);
+    },
+    [],
+  );
+
+  /**
+   * After a repeat the daemon took. One it had already run started no turn, so
+   * no turn end is coming to send the next message: with the run settled it goes
+   * out now. Asked once this drain is over, so a turn end heard meanwhile sends
+   * it instead, and never twice.
+   */
+  const goOnAfterRepeat = useLatestCallback(
+    async (runId: string): Promise<void> => {
+      const next = queuesRef.current[runId]?.[0]?.id;
+      if (next === undefined) {
+        return;
+      }
+      const status =
+        (await handlersRef.current.statusOnDaemon?.(runId)) ?? null;
+      if (
+        status !== null &&
+        status !== 'running' &&
+        (settleReleasesQueue(status) || owedAfterStop(runId)) &&
+        queuesRef.current[runId]?.[0]?.id === next
+      ) {
+        void drain(runId);
+      }
+    },
+    [owedAfterStop],
+  );
+
   /** Send this run's next queued message after a settled turn. One message per
    *  settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}. */
   const drain = useLatestCallback(
@@ -469,6 +520,7 @@ export function useMessageQueue({
       owedAfterStopRef.current.delete(runId);
       awaitingSignInRef.current.delete(runId);
       let signInReason: string | null = null;
+      let repeated = false;
       // The head STAYS in the queue until the send resolves, so it stays visible
       // and removable while in flight. Handed over on success only.
       let busySince: number | null = null;
@@ -496,7 +548,7 @@ export function useMessageQueue({
             flightRef.current.set(current.id, current);
             let taken = false;
             try {
-              await sendSurvivingLostAnswers(() =>
+              const resends = await sendSurvivingLostAnswers((again) =>
                 handlersRef.current.send(
                   runId,
                   current.text,
@@ -504,8 +556,10 @@ export function useMessageQueue({
                   current.clientMessageId ?? current.id,
                   { waitForAnswer: true },
                   current.pressTrace,
+                  current.answerLost === true || again > 0,
                 ),
               );
+              repeated = current.answerLost === true || resends > 0;
               taken = true;
             } finally {
               markPosting(current.id, false);
@@ -530,6 +584,9 @@ export function useMessageQueue({
               signInReason = daemonErrorDetail(err);
               handlersRef.current.onHeldForAnswer(runId);
               return;
+            }
+            if (daemonAnswerLost(err)) {
+              markAnswerLost(runId, current.id);
             }
             if (!isRunBusyError(err)) {
               // A real failure: the message is still at the head for the user to
@@ -587,6 +644,9 @@ export function useMessageQueue({
         if (signInReason !== null) {
           setSteerOutcome(next.id, { state: 'held', reason: signInReason });
         }
+        if (repeated) {
+          void goOnAfterRepeat(runId);
+        }
       }
     },
     [
@@ -596,6 +656,8 @@ export function useMessageQueue({
       store,
       markPosting,
       handOver,
+      markAnswerLost,
+      goOnAfterRepeat,
     ],
   );
 
@@ -618,7 +680,12 @@ export function useMessageQueue({
       ...prev,
       [runId]: (prev[runId] ?? []).map((message) =>
         message.id === id
-          ? { ...message, text, clientMessageId: randomId() }
+          ? {
+              ...message,
+              text,
+              clientMessageId: randomId(),
+              answerLost: false,
+            }
           : message,
       ),
     }));
@@ -745,8 +812,9 @@ export function useMessageQueue({
         markPosting(id, true);
         flightRef.current.set(id, message);
         let taken = false;
+        let repeated = false;
         try {
-          await sendSurvivingLostAnswers(() =>
+          const resends = await sendSurvivingLostAnswers((again) =>
             handlersRef.current.send(
               runId,
               message.text,
@@ -754,8 +822,10 @@ export function useMessageQueue({
               message.clientMessageId ?? message.id,
               { backgroundWork },
               message.pressTrace,
+              message.answerLost === true || again > 0,
             ),
           );
+          repeated = message.answerLost === true || resends > 0;
           taken = true;
         } finally {
           markPosting(id, false);
@@ -766,7 +836,13 @@ export function useMessageQueue({
         void handOver(runId, message);
         clearSteerOutcome(id);
         end = 'sent';
+        if (repeated) {
+          void goOnAfterRepeat(runId);
+        }
       } catch (err) {
+        if (daemonAnswerLost(err)) {
+          markAnswerLost(runId, id);
+        }
         const wouldCancel =
           daemonErrorCode(err) === 'FOLLOW_UP_CANCELS_SUBAGENTS';
         if (wouldCancel) {
@@ -817,6 +893,8 @@ export function useMessageQueue({
       handOver,
       moveToFront,
       drain,
+      markAnswerLost,
+      goOnAfterRepeat,
     ],
   );
 

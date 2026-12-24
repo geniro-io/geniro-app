@@ -1939,3 +1939,458 @@ describe('ChangesReviewDialog — the commits of each group', () => {
     expect(foldHeads()).toEqual(['Commits (2)']);
   });
 });
+
+describe('ChangesReviewDialog — what a reopened review remembers', () => {
+  const reopen = async (props: ScreenInput): Promise<void> => {
+    await unmount();
+    await mount(props);
+  };
+  const fold = (path: string): HTMLElement => must(`Fold ${path}`);
+
+  it('keeps a folded file folded', async () => {
+    await mount(screen());
+    await press(fold('src/a.ts'));
+    expect(text()).not.toContain('@@ -20,3 +20,4 @@');
+
+    await reopen(screen());
+
+    expect(text()).not.toContain('@@ -20,3 +20,4 @@');
+    expect(text()).toContain('@@ -1,2 +1,2 @@');
+  });
+
+  it('shows the file a phone was reading', async () => {
+    stubViewport(true);
+    await mount(screen());
+    await press(must('Next file'));
+    expect(text()).toContain('@@ -1,2 +1,2 @@');
+
+    await reopen(screen());
+
+    expect(text()).toContain('@@ -1,2 +1,2 @@');
+    expect(text()).not.toContain('@@ -20,3 +20,4 @@');
+  });
+
+  it('scrolls a wide screen back to the file that was picked', async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute('data-review-key') ?? '');
+    };
+    await mount(screen());
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (item) => item.textContent?.includes('b.ts'),
+      )!,
+    );
+    scrolled.length = 0;
+
+    await reopen(screen());
+
+    expect(scrolled.at(-1)).toContain('src/b.ts');
+  });
+
+  it('brings back a comment being written, on the same lines', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Half written comment');
+
+    await reopen(screen());
+
+    expect(editor().value).toBe('Half written comment');
+  });
+
+  it('brings back a comment being written on a whole file', async () => {
+    await mount(screen());
+    await press(must('Comment on src/b.ts'));
+    await typeInto(editor(), 'About the whole file');
+
+    await reopen(screen());
+
+    expect(editor().value).toBe('About the whole file');
+  });
+
+  it('closes the field on Escape and keeps the words for the next opening of those lines', async () => {
+    const onClose = vi.fn();
+    await mount(screen({ onClose }));
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Half written comment');
+
+    await keyDown(editor(), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+
+    await reopen(screen());
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+    await press(must('Comment on new line 21'));
+    expect(editor().value).toBe('Half written comment');
+  });
+
+  it('forgets the words on Cancel', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Never mind');
+
+    await press(must('Cancel'));
+    await reopen(screen());
+    await press(must('Comment on new line 21'));
+
+    expect(editor().value).toBe('');
+  });
+
+  it('keeps nothing of a comment that was added', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Sent off');
+    await press(must('Add to review'));
+    expect(add).toHaveBeenCalledTimes(1);
+
+    await reopen(screen());
+
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+    await press(must('Comment on new line 21'));
+    expect(editor().value).toBe('');
+  });
+
+  it('brings back an edit of a comment being rewritten', async () => {
+    const props = screen({ review: review({ comments: [comment()] }) });
+    await mount(props);
+    await press(must('Edit'));
+    await typeInto(editor(), 'Extract it, and test it.');
+
+    await reopen(props);
+
+    expect(editor().value).toBe('Extract it, and test it.');
+  });
+
+  it('quotes the lines that were picked when the diff moved under the comment', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      screen({ changes: [FILE_A_EDITED, FILE_B], review: review({ add }) }),
+    );
+    await press(must('Add to review'));
+
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ quote: 'const extra = 4;', startLine: 22 }),
+    );
+  });
+
+  const withDiff = (from: string, to: string): ScreenInput =>
+    screen({
+      changes: [{ ...FILE_A, diff: TS_BODY.replace(from, to) }, FILE_B],
+    });
+  const rowAbove = (field: HTMLElement): string =>
+    field.closest('[data-slot="review-line-extras"]')?.previousElementSibling
+      ?.textContent ?? '';
+
+  it('moves a comment being written along with its line', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen({
+      ...withDiff(' const a = 1;', ' const a = 1;\n+const before = 0;'),
+      review: review({ add }),
+    });
+
+    expect(editor().value).toBe('Why this?');
+    expect(rowAbove(editor())).toContain('const extra = 4;');
+    await press(must('Add to review'));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startLine: 23,
+        endLine: 23,
+        quote: 'const extra = 4;',
+      }),
+    );
+  });
+
+  it('keeps the moved field when its line is pressed again', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      withDiff(' const a = 1;', ' const a = 1;\n+const before = 0;'),
+    );
+    await press(must('Comment on new line 23'));
+    expect(editor().value).toBe('Why this?');
+    await press(must('Comment on new line 22'));
+    expect(editor().value).toBe('');
+  });
+
+  it('sets a comment apart, with what it quoted, when its line has changed', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(screen({ changes: [FILE_A_EDITED, FILE_B] }));
+
+    expect(editor().value).toBe('Why this?');
+    expect(rowAbove(editor())).toBe('');
+    const field = editor().closest('[data-slot="review-comment-editor"]')!;
+    expect(field.textContent).toContain('Outdated');
+    expect(field.textContent).toContain('const extra = 4;');
+  });
+
+  it('does not guess between two lines that say what a comment quoted', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      withDiff(
+        '+const extra = 4;',
+        '+const extra = 40;\n+const extra = 4;\n+const extra = 4;',
+      ),
+    );
+
+    expect(rowAbove(editor())).toBe('');
+    expect(text()).toContain('Outdated');
+  });
+
+  it('does not move a comment onto a copy of its line that took its old number', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      withDiff('+const extra = 4;', '+const extra = 4;\n+const extra = 4;'),
+    );
+
+    expect(rowAbove(editor())).toBe('');
+    expect(text()).toContain('Outdated');
+  });
+
+  it('tells its line from a copy that stands among other lines', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(screen({ review: review({ add }) }));
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen({
+      ...withDiff(' const a = 1;', '+const extra = 4;\n const a = 1;'),
+      review: review({ add }),
+    });
+
+    await press(must('Add to review'));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ startLine: 23, endLine: 23 }),
+    );
+  });
+
+  it('does not take a copy for its line once that line is rewritten', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Why this?');
+
+    await reopen(
+      screen({
+        changes: [
+          {
+            ...FILE_A,
+            diff: TS_BODY.replace(
+              '+const extra = 4;',
+              '+const extra = 40;',
+            ).replace(' const a = 1;', '+const extra = 4;\n const a = 1;'),
+          },
+          FILE_B,
+        ],
+      }),
+    );
+
+    expect(rowAbove(editor())).toBe('');
+    expect(text()).toContain('Outdated');
+  });
+
+  it('stays on its line among repeated blocks while the diff is the same', async () => {
+    const block = '+open();\n+read();\n+check();\n+return;';
+    const repeated = (): ScreenInput =>
+      withDiff('+const extra = 4;', `${block}\n+log();\n${block}`);
+    await mount(repeated());
+    await press(must('Comment on new line 25'));
+    await typeInto(editor(), 'Why here?');
+
+    await reopen(repeated());
+
+    expect(rowAbove(editor())).toContain('25');
+    expect(text()).not.toContain('Outdated');
+  });
+
+  describe('the place inside a long file', () => {
+    const scrolls = new WeakMap<Element, number>();
+    // How far whatever loaded above the files has pushed them down.
+    let pushed = 0;
+    const feed = (): HTMLElement =>
+      document.querySelector<HTMLElement>('[data-slot="review-feed"]')!;
+    const rect = (top: number, height: number): DOMRect => ({
+      top,
+      bottom: top + height,
+      height,
+      left: 0,
+      right: 0,
+      width: 0,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    });
+
+    beforeEach(() => {
+      pushed = 0;
+      vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+        queueMicrotask(() => run(0));
+        return 1;
+      });
+      vi.stubGlobal('cancelAnimationFrame', () => undefined);
+      Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+        configurable: true,
+        get(this: Element) {
+          return scrolls.get(this) ?? 0;
+        },
+        set(this: Element, value: number) {
+          scrolls.set(this, value);
+        },
+      });
+      // Every line of code is 20px tall, the first 100px down the feed.
+      vi.spyOn(
+        HTMLElement.prototype,
+        'getBoundingClientRect',
+      ).mockImplementation(function (this: HTMLElement) {
+        const rows = [...document.querySelectorAll('[data-review-line]')];
+        const lineTop = (at: number): number =>
+          100 + pushed + at * 20 - feed().scrollTop;
+        const at = rows.indexOf(this);
+        if (at !== -1) {
+          return rect(lineTop(at), 20);
+        }
+        // A file's card starts just above its first line.
+        const first = this.matches('[data-review-key]')
+          ? this.querySelector('[data-review-line]')
+          : null;
+        return first === null
+          ? rect(100, 400)
+          : rect(lineTop(rows.indexOf(first)) - 10, 400);
+      });
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as { scrollTop?: number }).scrollTop;
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const scrollTo = async (top: number): Promise<void> => {
+      await act(async () => {
+        feed().scrollTop = top;
+        feed().dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+    };
+
+    it.each([
+      ['a wide screen', false],
+      ['a phone', true],
+    ])('returns %s to the line being read', async (_client, narrow) => {
+      stubViewport(narrow);
+      await mount(screen());
+      await scrollTo(50);
+
+      await reopen(screen());
+
+      expect(feed().scrollTop).toBe(50);
+    });
+
+    it('follows that line when lines are added above it', async () => {
+      await mount(screen());
+      await scrollTo(50);
+
+      await reopen(
+        withDiff(' const a = 1;', '+const before = 0;\n const a = 1;'),
+      );
+
+      expect(feed().scrollTop).toBe(70);
+    });
+
+    it('keeps the line in view while what loads above it grows, until the reader scrolls', async () => {
+      const watched: { run: () => void; target: Element }[] = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private readonly run: () => void) {}
+          observe(target: Element): void {
+            watched.push({ run: this.run, target });
+          }
+          unobserve(): void {}
+          disconnect(): void {
+            for (let at = watched.length - 1; at >= 0; at -= 1) {
+              if (watched[at]!.run === this.run) {
+                watched.splice(at, 1);
+              }
+            }
+          }
+        },
+      );
+      await mount(screen());
+      await scrollTo(50);
+      await reopen(screen());
+      const grow = async (): Promise<void> => {
+        await act(async () => {
+          for (const one of watched) {
+            if (feed().lastElementChild === one.target) {
+              one.run();
+            }
+          }
+        });
+      };
+
+      pushed = 30;
+      await grow();
+      expect(feed().scrollTop).toBe(80);
+
+      await act(async () => {
+        feed().dispatchEvent(new Event('touchstart'));
+      });
+      pushed = 60;
+      await grow();
+      expect(feed().scrollTop).toBe(80);
+    });
+
+    it('stays at the top of the file once that line is gone', async () => {
+      stubViewport(true);
+      await mount(screen());
+      await scrollTo(50);
+
+      await reopen(withDiff('+const b = 3;', '+const b = 30;'));
+
+      expect(feed().scrollTop).toBe(0);
+    });
+  });
+
+  it('keeps the files on screen while the folder is read again', async () => {
+    await mount(screen({ loading: true }));
+
+    expect(text()).toContain('@@ -20,3 +20,4 @@');
+    expect(text()).not.toContain('Reading the folder');
+  });
+
+  it('keeps one thread’s review apart from another’s', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'Only here');
+
+    await reopen(screen({ threadId: 'run-2' }));
+
+    expect(
+      document.querySelector('textarea[aria-label="Review comment"]'),
+    ).toBeNull();
+  });
+});

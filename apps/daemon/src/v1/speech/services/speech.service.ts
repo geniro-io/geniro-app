@@ -234,10 +234,14 @@ export class SpeechService {
     onProgress: (progress: unknown) => void,
   ): Promise<SpeechWorkerResults[Op]> {
     const cancel = (): void => {
-      if (this.process.alive) {
-        this.process
-          .request({ op: 'cancel' }, CANCEL_TIMEOUT_MS)
-          .catch(() => this.process.stop());
+      const { alive, pid } = this.process;
+      if (alive) {
+        this.process.request({ op: 'cancel' }, CANCEL_TIMEOUT_MS).catch(() => {
+          // The next recording may already have a child of its own.
+          if (this.process.pid === pid) {
+            this.process.stop();
+          }
+        });
       }
     };
     signal.addEventListener('abort', cancel, { once: true });

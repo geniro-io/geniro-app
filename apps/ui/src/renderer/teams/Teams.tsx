@@ -1651,7 +1651,7 @@ export function Teams({
 
   if (team === null) {
     return (
-      <DialogTakesBackContext.Provider value={narrow}>
+      <>
         <LiveTeamsLibrary
           apis={apis}
           client={client}
@@ -1711,7 +1711,7 @@ export function Teams({
             onChange={setKnowledgeFate}
           />
         </ConfirmDialog>
-      </DialogTakesBackContext.Provider>
+      </>
     );
   }
 
@@ -2485,7 +2485,7 @@ export function Teams({
     );
 
   return (
-    <DialogTakesBackContext.Provider value={narrow}>
+    <>
       {memberFixes.dialogs}
       <TeamPage
         title={team.name}
@@ -2691,7 +2691,7 @@ export function Teams({
           </p>
         </ConfirmDialog>
       </DialogTakesBackContext.Provider>
-    </DialogTakesBackContext.Provider>
+    </>
   );
 }
 

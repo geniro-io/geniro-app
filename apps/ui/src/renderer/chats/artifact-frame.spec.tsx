@@ -5,7 +5,15 @@ import { join } from 'node:path';
 import type * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -18,6 +26,10 @@ import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,
+  ANSWERS_SLOW_RETRY_MS,
+  forgetArtifactAnswers,
+} from './artifact-answers-outbox';
+import {
   ArtifactFrame,
   FRAME_READY_GRACE_MS,
   MAX_ANSWER_NAME,
@@ -1038,9 +1050,26 @@ describe('ArtifactFrame — the page answers', () => {
   let kept: Record<string, unknown>;
   let chats: {
     readArtifactAnswers: ReturnType<typeof vi.fn>;
-    saveArtifactAnswers: ReturnType<typeof vi.fn>;
+    saveArtifactAnswers: Mock<typeof savePicks>;
   };
   let store: ArtifactAnswersStore;
+
+  function savePicks({
+    saveArtifactAnswersDto,
+  }: {
+    saveArtifactAnswersDto: { changes: Record<string, unknown> };
+  }): Promise<{ values: Record<string, unknown>; updatedAt: string }> {
+    for (const [name, value] of Object.entries(
+      saveArtifactAnswersDto.changes,
+    )) {
+      if (value === null) {
+        delete kept[name];
+      } else {
+        kept[name] = value;
+      }
+    }
+    return Promise.resolve({ values: { ...kept }, updatedAt: 'now' });
+  }
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -1049,24 +1078,7 @@ describe('ArtifactFrame — the page answers', () => {
       readArtifactAnswers: vi.fn(() =>
         Promise.resolve({ values: { ...kept }, updatedAt: null }),
       ),
-      saveArtifactAnswers: vi.fn(
-        ({
-          saveArtifactAnswersDto,
-        }: {
-          saveArtifactAnswersDto: { changes: Record<string, unknown> };
-        }) => {
-          for (const [name, value] of Object.entries(
-            saveArtifactAnswersDto.changes,
-          )) {
-            if (value === null) {
-              delete kept[name];
-            } else {
-              kept[name] = value;
-            }
-          }
-          return Promise.resolve({ values: { ...kept }, updatedAt: 'now' });
-        },
-      ),
+      saveArtifactAnswers: vi.fn(savePicks),
     };
     store = artifactAnswersStore(
       chats as unknown as Parameters<typeof artifactAnswersStore>[0],
@@ -1075,6 +1087,7 @@ describe('ArtifactFrame — the page answers', () => {
   });
 
   afterEach(() => {
+    forgetArtifactAnswers('run-1');
     vi.useRealTimers();
   });
 
@@ -1181,7 +1194,7 @@ describe('ArtifactFrame — the page answers', () => {
     );
   });
 
-  it('sends a refused batch again, with what changed since, and says so under the page once it gives up', async () => {
+  it('sends a refused batch again, with what changed since, and says so under the page once it keeps failing', async () => {
     chats.saveArtifactAnswers.mockRejectedValueOnce(new Error('daemon gone'));
     await renderWithAnswers();
     focusFrame();
@@ -1210,8 +1223,82 @@ describe('ArtifactFrame — the page answers', () => {
     await settle(ANSWERS_RETRY_MS);
     await settle(ANSWERS_RETRY_MS);
     expect(container.textContent).toContain(
-      'Your picks on this page were not saved: daemon gone',
+      'Your picks on this page are not saved yet',
     );
+  });
+
+  it('keeps the picks made while the connection was down, takes the notice away once they are saved, and saves them all', async () => {
+    chats.saveArtifactAnswers.mockRejectedValue(new Error('daemon gone'));
+    await renderWithAnswers();
+    focusFrame();
+    await post({ type: 'answer', name: 'q1', value: 'A', seq: 1 });
+    await settle(60_000);
+    expect(container.textContent).toContain('not saved yet');
+
+    chats.saveArtifactAnswers.mockImplementation(savePicks);
+    await settle(ANSWERS_SLOW_RETRY_MS);
+
+    expect(kept).toEqual({ 'call-1': 'agree', q1: 'A' });
+    expect(container.textContent).toBe('');
+  });
+
+  it('shows and saves a pick from a page closed during the outage once the page is opened over a restarted daemon', async () => {
+    chats.saveArtifactAnswers.mockRejectedValue(new Error('daemon gone'));
+    await renderWithAnswers();
+    focusFrame();
+    await post({ type: 'answer', name: 'q1', value: 'A', seq: 1 });
+    await settle();
+    act(() => root.render(<p />));
+    await settle(60_000);
+
+    const restarted = {
+      readArtifactAnswers: chats.readArtifactAnswers,
+      saveArtifactAnswers: vi.fn(savePicks),
+    };
+    store = artifactAnswersStore(
+      restarted as unknown as Parameters<typeof artifactAnswersStore>[0],
+      'run-1',
+    );
+    await renderWithAnswers();
+    await settle(ANSWERS_SLOW_RETRY_MS);
+
+    expect(kept).toEqual({ 'call-1': 'agree', q1: 'A' });
+  });
+
+  it('never puts an older pick over a newer one when the older save is slow to arrive', async () => {
+    let arrive!: () => void;
+    chats.saveArtifactAnswers.mockImplementationOnce(
+      (request) =>
+        new Promise((resolve) => {
+          arrive = () => resolve(savePicks(request));
+        }),
+    );
+    await renderWithAnswers();
+    focusFrame();
+    await post({ type: 'answer', name: 'q1', value: 'A', seq: 1 });
+    await settle();
+    await post({ type: 'answer', name: 'q1', value: 'B', seq: 2 });
+    await settle(ANSWERS_RETRY_MS);
+    await act(async () => arrive());
+    await settle();
+
+    expect(kept).toEqual({ 'call-1': 'agree', q1: 'B' });
+  });
+
+  it('does not send a pick the daemon refused again, and keeps saying it was not saved after other picks are', async () => {
+    chats.saveArtifactAnswers.mockRejectedValueOnce(
+      new Error('daemon PUT /v1/x failed (400): too large'),
+    );
+    await renderWithAnswers();
+    focusFrame();
+    await post({ type: 'answer', name: 'essay', value: 'long', seq: 1 });
+    await settle(60_000);
+    await post({ type: 'answer', name: 'q2', value: 'B', seq: 2 });
+    await settle(60_000);
+
+    expect(chats.saveArtifactAnswers).toHaveBeenCalledTimes(2);
+    expect(kept).toEqual({ 'call-1': 'agree', q2: 'B' });
+    expect(container.textContent).toContain('were not saved');
   });
 
   it('hands what one frame of a page saved to its other frames, and not back to the one that saved', async () => {

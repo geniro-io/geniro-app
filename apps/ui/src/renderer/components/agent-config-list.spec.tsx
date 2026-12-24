@@ -115,6 +115,7 @@ describe('AgentConfigList — CLI sign-in control', () => {
     onToggle: vi.fn(),
     binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
+    onBinaryPathCommit: vi.fn(),
     onBrowse: vi.fn(),
   };
 
@@ -270,6 +271,7 @@ describe('AgentConfigList — a saved sign-in macOS did not give', () => {
         onToggle={vi.fn()}
         binaryPaths={createLiveValue({})}
         onBinaryPathChange={vi.fn()}
+        onBinaryPathCommit={vi.fn()}
         onBrowse={vi.fn()}
         onSignIn={vi.fn()}
       />,
@@ -306,6 +308,7 @@ describe('AgentConfigList — the account control matches the reported state', (
     onToggle: vi.fn(),
     binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
+    onBinaryPathCommit: vi.fn(),
     onBrowse: vi.fn(),
   };
 
@@ -591,6 +594,7 @@ describe('AgentConfigList — the update band', () => {
     onToggle: vi.fn(),
     binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
+    onBinaryPathCommit: vi.fn(),
     onBrowse: vi.fn(),
   };
 
@@ -671,6 +675,7 @@ describe('AgentConfigList — the update dot', () => {
     onToggle: vi.fn(),
     binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
+    onBinaryPathCommit: vi.fn(),
     onBrowse: vi.fn(),
   };
   const waiting = {
@@ -712,6 +717,7 @@ describe('AgentConfigList — the install band', () => {
     onToggle: vi.fn(),
     binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
+    onBinaryPathCommit: vi.fn(),
     onBrowse: vi.fn(),
   };
 
@@ -784,6 +790,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
     onToggle: vi.fn(),
     binaryPaths: createLiveValue({}),
     onBinaryPathChange: vi.fn(),
+    onBinaryPathCommit: vi.fn(),
     onBrowse: vi.fn(),
   };
 
@@ -879,6 +886,7 @@ describe('AgentConfigList — the version on a phone', () => {
         onToggle={vi.fn()}
         binaryPaths={createLiveValue({})}
         onBinaryPathChange={vi.fn()}
+        onBinaryPathCommit={vi.fn()}
         onBrowse={vi.fn()}
       />,
     );
@@ -909,6 +917,7 @@ describe('AgentConfigList — an account needing sign-in shows on its agent row'
         onToggle={vi.fn()}
         binaryPaths={createLiveValue({})}
         onBinaryPathChange={vi.fn()}
+        onBinaryPathCommit={vi.fn()}
         onBrowse={vi.fn()}
         agentConfigurations={{ claude: null }}
         {...updates}

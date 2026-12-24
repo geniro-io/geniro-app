@@ -129,6 +129,18 @@ describe('ChangeChatDialog', () => {
     expect(updates.at(-1)?.lastAnalysisConfig?.agent).toBe('codex');
   });
 
+  it('holds its close while the chat is being started', async () => {
+    await render(vi.fn(() => new Promise<RunDto>(() => {})));
+
+    await pressStart();
+
+    expect(
+      document
+        .querySelector('[role="dialog"] button[aria-label="Close"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
   it('keeps the dialog open with the daemon’s sentence when the start is refused', async () => {
     const start = vi
       .fn()

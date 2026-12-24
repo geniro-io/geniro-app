@@ -167,9 +167,10 @@ export function returnTargetOf(element: Element | null): HTMLElement | null {
 
 /**
  * Gives focus back to what held it when an overlay opened, once closing the
- * overlay dropped it to the page. A layout cleanup, so a dialog opened by the
- * pick records the opener and an `autoFocus` field still wins. `holder` is the
- * overlay's own element, for {@link returnTargetOf}.
+ * overlay dropped it to the page; an opener gone with its own overlay hands
+ * over to where that one gives focus back. A layout cleanup, so a dialog opened
+ * by the pick records the opener and an `autoFocus` field still wins.
+ * `holder` is the overlay's own element, for {@link returnTargetOf}.
  */
 export function useReturnFocus(
   open: boolean,
@@ -189,6 +190,7 @@ export function useReturnFocus(
       prior instanceof HTMLElement && !focusOnNothing(prior)
         ? prior
         : (fallbackRef.current?.() ?? null);
+    const openerGone = returnTargetOf(target);
     const overlay: OpenOverlay = {
       holds: (element) => holderRef.current?.()?.contains(element) ?? false,
       target,
@@ -199,8 +201,9 @@ export function useReturnFocus(
       const active = document.activeElement;
       const heldFocus =
         (holderRef.current?.()?.contains(active) ?? false) || active === target;
-      if (target?.isConnected && (focusOnNothing(active) || heldFocus)) {
-        target.focus({ preventScroll: true });
+      const back = target?.isConnected ? target : openerGone;
+      if (back?.isConnected && (focusOnNothing(active) || heldFocus)) {
+        back.focus({ preventScroll: true });
       }
       if (heldFocus) {
         queueMicrotask(focusHomeIfLost);

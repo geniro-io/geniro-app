@@ -31,6 +31,7 @@ import { ProjectsModule } from './v1/projects/projects.module';
 import { RunsModule } from './v1/runs/runs.module';
 import { SchedulesModule } from './v1/schedules/schedules.module';
 import { SharesModule } from './v1/shares/shares.module';
+import { SpeechModule } from './v1/speech/speech.module';
 import { StatsModule } from './v1/stats/stats.module';
 import { StorageModule } from './v1/storage/storage.module';
 import { SystemAnalysisModule } from './v1/system-analysis/system-analysis.module';
@@ -70,6 +71,7 @@ export class AppModule {
         CommandCenterModule,
         SchedulesModule,
         SharesModule,
+        SpeechModule,
         MemoryModule,
         LessonsModule,
         BackgroundJobsModule,

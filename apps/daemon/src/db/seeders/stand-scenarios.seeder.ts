@@ -171,6 +171,7 @@ export const STAND_SCENARIO_NAMES = [
   'waiting-question',
   'waiting-questions',
   'long-transcript',
+  'long-rich-chat',
   'waterfall-figures',
   'large-team-transcript',
   'busy-team-thread',
@@ -443,6 +444,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-question': writeWaitingQuestion,
   'waiting-questions': writeWaitingQuestions,
   'long-transcript': writeLongTranscript,
+  'long-rich-chat': writeLongRichChat,
   'waterfall-figures': writeWaterfallFigures,
   'team-analysis-runs': writeTeamAnalysisRuns,
   'large-team-transcript': writeLargeTeamTranscript,
@@ -3640,6 +3642,59 @@ const LONG_TRANSCRIPT_STEPS = 100;
 /** Longer than a live manager credit (2 h), so the stand keeps showing it. */
 const STAND_REPLY_CREDIT_MS = 24 * 60 * 60_000;
 const LONG_REPLY_EVERY = 25;
+
+const LONG_RICH_ROUNDS = 260;
+
+const RICH_ANSWER = (round: number): string =>
+  [
+    `## Round ${round}`,
+    `The reader in \`src/reader-${round}.ts\` keeps **both shapes** until the next release, so a rollback needs no data copy.`,
+    '- the old column stays readable\n- the new column is written first\n- the check runs on every start',
+    `\`\`\`ts\nexport function read${round}(row: Row): string {\n  return row.note ?? row.legacyNote ?? '';\n}\n\`\`\``,
+    ...(round % 5 === 0
+      ? [
+          '| Check | Before | After |\n| --- | --- | --- |\n| Rows read | 1,204 | 312 |\n| Time | 84 ms | 19 ms |',
+        ]
+      : []),
+  ].join('\n\n');
+
+/** A chat past one page of history, every round a question, a tool step and a formatted answer. */
+function writeLongRichChat(em: EntityManager, cwd: string): void {
+  const items: SeedItem[] = [];
+  for (let round = 1; round <= LONG_RICH_ROUNDS; round += 1) {
+    const callId = `stand-rich-round-${round}`;
+    items.push(
+      say(`Check round ${round} and tell me what changes.`),
+      reply(`Reading the reader of round ${round} first.`),
+      {
+        kind: 'tool_call',
+        payload: {
+          id: callId,
+          name: 'Read',
+          input: { file_path: `src/reader-${round}.ts` },
+        },
+      },
+      {
+        kind: 'tool_result',
+        payload: {
+          id: callId,
+          name: 'Read',
+          result: `export const round = ${round};`,
+          isError: false,
+        },
+      },
+      reply(RICH_ANSWER(round)),
+      turnComplete(),
+    );
+  }
+  writeChat(em, {
+    id: 'stand-long-rich-chat',
+    title: 'Reader migration — every round',
+    minutesAgo: 14,
+    cwd,
+    items,
+  });
+}
 
 /** A chat several hundred rows deep, whose last message fits one screen. */
 function writeLongTranscript(em: EntityManager, cwd: string): void {

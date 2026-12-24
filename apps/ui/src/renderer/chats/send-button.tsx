@@ -1,9 +1,18 @@
 import { ArrowUp } from 'lucide-react';
+import { type ComponentProps, createContext, use } from 'react';
 
+import { SplitButton } from '../components/split-button';
 import { useCardLayout } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+
+/**
+ * True for the moment after dictated text landed: a press to send is still
+ * taken for one more to finish, so the send says it is unavailable. The
+ * composer provides it; `data-sends` marks the presses it is about.
+ */
+export const SendHeldContext = createContext(false);
 
 /** The size of a press beside the composer's field: square, and in a gallery card on a phone the touch size. */
 export function useComposerPressClass(): string {
@@ -25,33 +34,53 @@ export function SendButton({
   title,
   disabled,
   busy,
+  sending = false,
+  icon = <ArrowUp className="size-4 shrink-0" />,
+  className,
   onClick,
 }: {
   label: string;
   title: string;
   disabled: boolean;
   busy: boolean;
+  /** The message is on its way, which assistive tech hears as busy. */
+  sending?: boolean;
+  icon?: React.ReactNode;
+  className?: string;
   onClick: () => void;
 }): React.JSX.Element {
   const press = useComposerPressClass();
+  const held = use(SendHeldContext);
   return (
     <Button
       type="button"
       size="icon"
+      data-sends=""
       className={cn(
         press,
         'text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
+        held &&
+          'aria-disabled:bg-accent aria-disabled:text-hint aria-disabled:opacity-100',
+        className,
       )}
       aria-label={label}
-      aria-disabled={busy}
+      aria-disabled={busy || held}
+      aria-busy={sending || undefined}
       disabled={disabled}
       title={title}
-      onClick={onClick}>
-      {busy ? (
-        <Spinner className="size-4 text-primary-foreground" />
-      ) : (
-        <ArrowUp className="size-4 shrink-0" />
-      )}
+      onClick={held ? undefined : onClick}>
+      {busy ? <Spinner className="size-4 text-primary-foreground" /> : icon}
     </Button>
+  );
+}
+
+/** The send of a thread at work: it queues, and its menu sends at once. */
+export function QueueButton(
+  props: Omit<ComponentProps<typeof SplitButton>, 'held'>,
+): React.JSX.Element {
+  return (
+    <span data-sends="" className="contents">
+      <SplitButton {...props} held={use(SendHeldContext)} />
+    </span>
   );
 }

@@ -13,7 +13,7 @@ A feature module (`apps/daemon/src/v1/<name>/`) keeps only `<name>.module.ts` an
 - `services/` — `@Injectable()` business logic, event buses, registries.
 - `dao/` — extends `BaseDao`, injects `EntityManager` from `@mikro-orm/sqlite`. `entity/` — MikroORM entities. `dto/` — Zod DTOs via `createZodDto()`.
 - `utils/` — pure helpers with no DI, plain kebab names. The `*.utils.ts` suffix is used only inside `adapters/<name>/utils/` and `adapters/utils/`.
-- `adapters/` (`agent-adapters.md`; a CLI's own services live in its adapter directory, not `services/`), `gateways/` (Socket.IO), `tools/` (geniro's MCP tools, `v1/mcp/` only), `worker/` (a child process's code, `v1/embeddings/` only; the Nest graph imports nothing from it but types and the `node:sqlite` dialect).
+- `adapters/` (`agent-adapters.md`; a CLI's own services live in its adapter directory, not `services/`), `gateways/` (Socket.IO), `tools/` (geniro's MCP tools, `v1/mcp/` only), `worker/` (a child process's code, `v1/embeddings/` and `v1/speech/` only; the Nest graph imports nothing from it but types and the `node:sqlite` dialect).
 - `__tests__/` — a fixture, process double, builder or vendored data file several specs share, at the level they share; never the specs themselves. The directory is what keeps test code out of `dist/` (the swc `--ignore` globs and `tsconfig.build.json`), so never use a filename suffix instead. A helper only one spec uses is declared in that spec.
 
 A type used by one file may stay unexported in it; once a second file imports it, it moves to the module's types file (`<name>.types.ts`; `chat.types.ts` in `v1/agents`).

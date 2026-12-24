@@ -70,7 +70,7 @@ export function TeamPage({
           title={inSection ? TEAM_SECTION_TITLE[section] : title}
           saveState={
             saveState === undefined ? undefined : (
-              <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-hidden">
+              <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-x-clip">
                 {saveState}
               </span>
             )

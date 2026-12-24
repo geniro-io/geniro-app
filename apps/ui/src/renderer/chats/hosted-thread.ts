@@ -6,6 +6,7 @@ import type { ThreadIdentity } from '../components/thread-head';
 import type { PullRequestGroup } from './composer-shelf';
 import type { MonitorGroup } from './monitor-list';
 import type { ManagerNotices } from './use-manager-notices';
+import type { WaitingItemsStore } from './waiting-items-context';
 import type { WorkingThread } from './working-threads-card';
 
 /**
@@ -92,4 +93,6 @@ export interface HostedThread {
   onOpenMemoryConflicts?: () => void;
   /** The manager chat's notices and Done dismissals, read by the command center — see `useManagerNotices`. */
   managerNotices?: ManagerNotices;
+  /** What waits on the user's review, read by the command center — see `useWaitingItems`. */
+  waitingItems?: WaitingItemsStore | null;
 }

@@ -3,6 +3,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -72,13 +73,8 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import {
-  panelDragging,
-  PanelResizeHandle,
-  usePanelWidth,
-} from '../components/panel-resize';
+import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { ShowAllButton } from '../components/show-all';
-import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
@@ -364,6 +360,7 @@ import {
   unsentMessageContent,
   userDeliveryId,
 } from './not-sent-messages';
+import { skipOffscreenRows } from './offscreen-rows';
 import { OlderMessagesControl } from './older-messages-control';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
@@ -492,7 +489,7 @@ import {
   transcriptHolds,
   unstampedCopyOf,
 } from './send-attempts';
-import { SendButton } from './send-button';
+import { QueueButton, SendButton } from './send-button';
 import { type SendFailure, sendFailureOf } from './send-failure';
 import {
   daemonSendTracer,
@@ -618,7 +615,6 @@ import {
 } from './transcript-item';
 import {
   JUMP_MARK_CLASS,
-  skipOffscreenRows,
   TRANSCRIPT_SCROLL_CLASS,
   TranscriptRow,
 } from './transcript-row';
@@ -728,7 +724,6 @@ import {
   useTranscriptJump,
 } from './use-transcript-jump';
 import { useUnseenRuns, useWindowWatched } from './use-unseen-runs';
-import { useWaitingItems } from './use-waiting-items';
 import { useWaitingMessages } from './use-waiting-messages';
 import { useWhenDrawn } from './use-when-drawn';
 import { useWorktreeOrigin } from './use-worktree-origin';
@@ -1475,7 +1470,8 @@ export function Chats({
   const isHosted = hosted !== null;
   const compactComposer = hosted?.compact === true;
   const drawShelf = !compactComposer || hosted?.shelf === true;
-  const narrowViewport = useNarrowViewport() && !isHosted;
+  const phoneViewport = useNarrowViewport();
+  const narrowViewport = phoneViewport && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
   const [listAutoHidden, setListAutoHidden] = useState(false);
@@ -1581,6 +1577,39 @@ export function Chats({
       });
     },
   });
+  const dictationScope = useId();
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  /** Dictated words for a thread that is not on screen go into its draft; a deleted thread has none. */
+  const rewriteDraft = useLatestCallback(
+    (owner: string, change: (text: string) => string): boolean => {
+      if (!mountedRef.current) {
+        return false;
+      }
+      if (owner === composerOwnerRef.current) {
+        setInput(change(composerText.get()));
+        return true;
+      }
+      if (
+        owner !== NEW_CHAT_DRAFT &&
+        !runsRef.current.some((run) => run.id === owner)
+      ) {
+        return false;
+      }
+      const draft = draftsRef.current.get(owner);
+      draftsRef.current.set(owner, {
+        text: change(draft?.text ?? ''),
+        images: draft?.images ?? [],
+      });
+      return true;
+    },
+    [],
+  );
   /**
    * What the composer holds is not yet what the user gave it — a paste still
    * being read, or a picked file still uploading. Both sends refuse while it
@@ -3942,28 +3971,18 @@ export function Chats({
   }, [items, liveText]);
 
   useEffect(() => {
-    let undo: (() => void) | null = null;
-    const off = panelDragging.subscribe(() => {
-      const scroller = transcriptEndRef.current?.parentElement;
-      if (panelDragging.get() && scroller && undo === null) {
-        undo = skipOffscreenRows(scroller);
-      } else if (!panelDragging.get() && undo !== null) {
-        const hold =
-          scroller && !followingRef.current
-            ? holdReadingPlace(scroller, undefined, () =>
+    const scroller = transcriptEndRef.current?.parentElement;
+    return scroller
+      ? skipOffscreenRows(scroller, () =>
+          // The first scroll away from the tail comes before the follow lets go.
+          followingRef.current && isScrolledToBottom(scroller)
+            ? null
+            : holdReadingPlace(scroller, undefined, () =>
                 touchGuardRef.current.active(Date.now()),
-              )
-            : null;
-        undo();
-        undo = null;
-        hold?.release();
-      }
-    });
-    return () => {
-      off();
-      undo?.();
-    };
-  }, []);
+              ),
+        )
+      : undefined;
+  }, [activeRunId]);
 
   // A live row grows with every delta while the screen redraws only when the
   // stream's shape changes, so the tail is followed off the live plane itself.
@@ -6684,13 +6703,7 @@ export function Chats({
         : null,
     [managerChat, managerNotices, threadFinishKeys],
   );
-  const waitingItems = useWaitingItems(
-    apis,
-    client,
-    managerChat,
-    projects,
-    teams,
-  );
+  const waitingItems = hosted?.waitingItems ?? null;
   const verdicts = useMemo(
     () => collectVerdicts(transcriptRows),
     [transcriptRows],
@@ -9690,7 +9703,7 @@ export function Chats({
       : (INSPECTOR_TABS.find(
           (tab) => readThreadFlag(activeRunId, inspectorTabFlag(tab)) === true,
         ) ?? 'agents');
-  const inspectorPlacement: InspectorPlacement = narrowViewport
+  const inspectorPlacement: InspectorPlacement = phoneViewport
     ? 'page'
     : 'column';
   const inspectorShut =
@@ -13225,6 +13238,15 @@ export function Chats({
   const shownError =
     transcriptError === null ? null : stripMessageOf(transcriptError);
   const composerBox = activeRunId ?? NEW_CHAT_DRAFT;
+  const composerDictation = useMemo(
+    () => ({
+      key: `${dictationScope}:${composerBox}`,
+      rewrite: (change: (text: string) => string) =>
+        rewriteDraft(composerBox, change),
+      thread: true,
+    }),
+    [dictationScope, composerBox, rewriteDraft],
+  );
   const sendPending = pendingSends.boxes.has(composerBox);
   const shownSendFailure =
     sendFailure !== null &&
@@ -14053,6 +14075,7 @@ export function Chats({
                                     onAttachFiles={fileAttach.attach}
                                     onPasteImages={attachments.addFromClipboard}
                                     text={composerText}
+                                    dictation={composerDictation}
                                     textareaProps={{
                                       ref: composerFieldRef,
                                       rows: 2,
@@ -14071,23 +14094,8 @@ export function Chats({
                                       },
                                     }}
                                     actions={
-                                      <Button
-                                        type="button"
-                                        size="icon"
-                                        className={cn(
-                                          'size-[30px] shrink-0 rounded-[9px] p-0 text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
-                                          narrowViewport &&
-                                            'size-[34px] rounded-[17px]',
-                                        )}
-                                        disabled={
-                                          (!hasContent && !attachBusy) ||
-                                          streaming
-                                        }
-                                        aria-disabled={
-                                          attachBusy || sendPending
-                                        }
-                                        aria-busy={sendPending}
-                                        aria-label={
+                                      <SendButton
+                                        label={
                                           sendPending
                                             ? SENDING_LABEL
                                             : teamSlug
@@ -14103,15 +14111,23 @@ export function Chats({
                                                 ? 'Start run'
                                                 : 'Send'
                                         }
-                                        onClick={() => void send()}>
-                                        {attachBusy || sendPending ? (
-                                          <Spinner className="size-4 text-primary-foreground" />
-                                        ) : teamSlug ? (
-                                          <Zap className="size-4 shrink-0" />
-                                        ) : (
-                                          <ArrowUp className="size-4 shrink-0" />
+                                        disabled={
+                                          (!hasContent && !attachBusy) ||
+                                          streaming
+                                        }
+                                        busy={attachBusy || sendPending}
+                                        sending={sendPending}
+                                        icon={
+                                          teamSlug ? (
+                                            <Zap className="size-4 shrink-0" />
+                                          ) : undefined
+                                        }
+                                        className={cn(
+                                          narrowViewport &&
+                                            'size-[34px] rounded-[17px]',
                                         )}
-                                      </Button>
+                                        onClick={() => void send()}
+                                      />
                                     }>
                                     <WhoChip
                                       openRequest={composerSettingsRequest}
@@ -14310,7 +14326,7 @@ export function Chats({
                       ) : (
                         <section
                           className={
-                            narrowViewport && inspectorOpen
+                            phoneViewport && inspectorOpen
                               ? 'hidden'
                               : 'flex min-h-0 flex-col'
                           }>
@@ -15033,6 +15049,7 @@ export function Chats({
                                     ) : null
                                   }
                                   text={composerText}
+                                  dictation={composerDictation}
                                   textareaProps={{
                                     ref: composerFieldRef,
                                     rows: docked || compactComposer ? 1 : 2,
@@ -15078,75 +15095,73 @@ export function Chats({
                                     },
                                   }}
                                   actions={
-                                    <>
-                                      {sendPending ? (
+                                    sendPending ? (
+                                      <SendButton
+                                        label={SENDING_LABEL}
+                                        title={SENDING_LABEL}
+                                        disabled={false}
+                                        busy
+                                        onClick={() => undefined}
+                                      />
+                                    ) : !streaming ||
+                                      hasContent ||
+                                      attachBusy ? (
+                                      composerButton?.label === 'Queue' &&
+                                      !attachBusy ? (
+                                        <QueueButton
+                                          value="queue"
+                                          label="Queue"
+                                          title={composerButton.title}
+                                          menuLabel="More ways to send"
+                                          disabled={!hasContent}
+                                          groups={[
+                                            {
+                                              items: [
+                                                {
+                                                  value: 'send-now',
+                                                  label: 'Send now',
+                                                  icon: <ArrowUp />,
+                                                },
+                                              ],
+                                            },
+                                          ]}
+                                          onClick={() => void sendFollowUp()}
+                                          onSelect={() =>
+                                            void sendFollowUp(true)
+                                          }>
+                                          Queue
+                                        </QueueButton>
+                                      ) : (
                                         <SendButton
-                                          label={SENDING_LABEL}
-                                          title={SENDING_LABEL}
-                                          disabled={false}
-                                          busy
-                                          onClick={() => undefined}
+                                          label={
+                                            composerButton?.label ?? 'Send'
+                                          }
+                                          title={
+                                            attachBusy
+                                              ? attachBusyTitle
+                                              : (composerButton?.title ??
+                                                'Send')
+                                          }
+                                          disabled={!hasContent && !attachBusy}
+                                          busy={attachBusy}
+                                          onClick={() => void sendFollowUp()}
                                         />
-                                      ) : !streaming ||
-                                        hasContent ||
-                                        attachBusy ? (
-                                        composerButton?.label === 'Queue' &&
-                                        !attachBusy ? (
-                                          <SplitButton
-                                            value="queue"
-                                            label="Queue"
-                                            title={composerButton.title}
-                                            menuLabel="More ways to send"
-                                            disabled={!hasContent}
-                                            groups={[
-                                              {
-                                                items: [
-                                                  {
-                                                    value: 'send-now',
-                                                    label: 'Send now',
-                                                    icon: <ArrowUp />,
-                                                  },
-                                                ],
-                                              },
-                                            ]}
-                                            onClick={() => void sendFollowUp()}
-                                            onSelect={() =>
-                                              void sendFollowUp(true)
-                                            }>
-                                            Queue
-                                          </SplitButton>
-                                        ) : (
-                                          <SendButton
-                                            label={
-                                              composerButton?.label ?? 'Send'
-                                            }
-                                            title={
-                                              attachBusy
-                                                ? attachBusyTitle
-                                                : (composerButton?.title ??
-                                                  'Send')
-                                            }
-                                            disabled={
-                                              !hasContent && !attachBusy
-                                            }
-                                            busy={attachBusy}
-                                            onClick={() => void sendFollowUp()}
-                                          />
-                                        )
-                                      ) : null}
-                                      {streaming ? (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
-                                          aria-label="Stop"
-                                          title="Stop the current turn"
-                                          onClick={() => void cancel()}>
-                                          <Square className="size-[12px] shrink-0 fill-current" />
-                                        </Button>
-                                      ) : null}
-                                    </>
+                                      )
+                                    ) : null
+                                  }
+                                  stop={
+                                    streaming ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
+                                        aria-label="Stop"
+                                        title="Stop the current turn"
+                                        onClick={() => void cancel()}>
+                                        <Square className="size-[12px] shrink-0 fill-current" />
+                                      </Button>
+                                    ) : null
                                   }>
                                   {activeRun &&
                                   activeRun.teamId === null &&
@@ -15360,7 +15375,11 @@ export function Chats({
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}
-                          title={runLabel(activeRun, teamNames, identities)}
+                          title={
+                            hosted?.hideHeaderTitle === true
+                              ? ''
+                              : runLabel(activeRun, teamNames, identities)
+                          }
                           onClose={() => toggleInspector(false)}
                           plugins={{
                             blocks: pluginBlocks,

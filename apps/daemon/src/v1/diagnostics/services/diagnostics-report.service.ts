@@ -10,7 +10,10 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { AgentVersionService } from '../../agents/services/agent-version.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
-import { resolveAgentBinary } from '../../agents/utils/agent-binary';
+import {
+  absentAgentBinary,
+  resolveAgentBinary,
+} from '../../agents/utils/agent-binary';
 import { childProcessHandle } from '../../agents/utils/child-handle';
 import { type DiagnosticsReport } from '../diagnostics.types';
 import { DebugLogService } from './debug-log.service';
@@ -82,6 +85,14 @@ export class DiagnosticsReportService {
     return await Promise.all(
       [...this.adapters.all().keys()].map(async (kind) => {
         const binary = resolveAgentBinary(kind);
+        if (binary === absentAgentBinary(kind)) {
+          return {
+            kind,
+            binary: kind,
+            version: null,
+            unavailableReason: `no ${kind} CLI to run: the only ${kind} found here belongs to another program`,
+          };
+        }
         // `resolve` never throws and never hangs — a CLI that is not installed
         // comes back as null, which is a FACT about this machine and one of the
         // likeliest reasons a report is being read at all. Said as a reason

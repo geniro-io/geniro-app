@@ -6,6 +6,7 @@ import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import type { KeptProcessRoot, KeptSessionState } from '../chat.types';
 import type { MonitorSnapshot } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
+import { commandShellLine } from '../utils/command-shell';
 import type { ProcessUsageRow } from '../utils/process-usage';
 import {
   RUN_ID_ENV,
@@ -327,6 +328,20 @@ describe('RunProcessesService', () => {
     expect(reading.trees[0]?.processes[0]?.args).not.toContain(
       's3cr3t-token-value',
     );
+  });
+
+  it("shows a script's shell with the command the agent wrote, without the options geniro sets before it", async () => {
+    const args = `/bin/zsh -c ${commandShellLine('make; make test', '/bin/zsh')}`;
+    const { service } = build(
+      [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
+      [row(100, 1, 100, { args, rssBytes: 9_000 })],
+    );
+    const reading = await service.read('run-1');
+    expect(reading.trees[0]?.processes[0]?.args).toBe(
+      '/bin/zsh -c make; make test',
+    );
+    const [sample] = (await service.sampleThreads()) ?? [];
+    expect(sample?.heaviest?.label).toBe('/bin/zsh -c make; make test');
   });
 });
 

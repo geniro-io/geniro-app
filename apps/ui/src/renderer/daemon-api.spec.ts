@@ -82,6 +82,55 @@ describe('createDaemonApis', () => {
     ).toHaveLength(1);
   });
 
+  it('sends one request for the same list several screens ask at the same moment, and each reads its own answer', async () => {
+    const fetchMock = vi.fn(async () => Response.json([]));
+    vi.stubGlobal('fetch', fetchMock);
+    const { projects, teams } = createDaemonApis(handle);
+
+    const answers = await Promise.all([
+      projects.listProjects(),
+      projects.listProjects(),
+      teams.listTeams(),
+    ]);
+
+    expect(answers).toEqual([[], [], []]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again for a list wanted while an earlier read of it is still out, since it may follow a change', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { projects } = createDaemonApis(handle);
+
+    const first = projects.listProjects();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    const second = projects.listProjects();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers.forEach((answer) => answer(Response.json([])));
+
+    await expect(Promise.all([first, second])).resolves.toEqual([[], []]);
+  });
+
+  it('never merges two writes', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ id: 'x' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { chats } = createDaemonApis(handle);
+    const createChatDto = { agentKind: 'claude', cwd: '/w' } as const;
+
+    await Promise.all([
+      chats.createChat({ createChatDto }),
+      chats.createChat({ createChatDto }),
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('builds a new client for a new launch token', () => {
     expect(createDaemonApis({ ...handle, token: 'next' })).not.toBe(
       createDaemonApis(handle),

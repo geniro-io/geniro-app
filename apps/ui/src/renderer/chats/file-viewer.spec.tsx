@@ -366,7 +366,7 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
       await open('/repo/report.md', () =>
         Promise.resolve(answer({ text: '# Report' })),
       );
-      expect(renderedClass().split(' ')).toContain('h-[26px]');
+      expect(renderedClass().split(' ')).toContain('min-h-[26px]');
     } finally {
       vi.unstubAllGlobals();
     }

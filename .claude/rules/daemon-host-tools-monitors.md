@@ -3,6 +3,7 @@ description: Host tools — monitor, stop_monitor and list_monitors: the managed
 paths:
   - "apps/daemon/src/v1/agents/**/monitor*"
   - "apps/daemon/src/v1/agents/**/managed-stream*"
+  - "apps/daemon/src/v1/agents/**/command-shell*"
   - "apps/daemon/src/v1/teams/services/monitor-graph-delivery*"
   - "apps/daemon/src/v1/mcp/tools/monitor/**"
   - "apps/daemon/src/v1/mcp/tools/stop-monitor/**"
@@ -13,6 +14,8 @@ paths:
 `monitor` / `stop_monitor` / `list_monitors`: `MonitorBroker` over the leaf `MonitorRegistry`, an agent's shell command whose output wakes it.
 
 - Its command line runs under `COMMAND_SHELL` (`utils/command-shell.ts`: zsh, `/bin/sh` without it), the one `sh.run` uses, so `~/.zshenv` and the kill guard's `kill` reach it; a plugin's command keeps `/bin/sh`, as its description promises.
+- Both lines go through `commandShellLine`, which has zsh read unquoted words as sh does (user decision 2026-12-24): an unmatched or malformed glob stays as written, an unquoted `$var` is split, and `no_multios` keeps `> $file` to one file where the path holds a space. The line sets the options itself, never `zsh -o`: start-up files run by zsh's own rules, or the kill guard's `path=(…)` would split a folder with a space. `$var` holding a pattern is not expanded: a value would then also run zsh's `(e:…:)` qualifiers. `COMMAND_SHELL_TEXT` is what both tools tell a model.
+- Because of the split, `readCommandLine` also reads a command with the words of a variable its line set (`T="5 rm x"; timeout $T ls` meets a deny of `rm`), only where the shell splits it: never inside quotes, an assignment or a redirection. That reading is added to the plain one, so it only makes a verdict stricter.
 - What `~/.zshenv` prints, then or later, is no event of the command: zsh starts with stdout and stderr on /dev/null and the two pipes on fds 7 and 8, and a wrapper, which runs after start-up, moves them to 1 and 2, closes 7 and 8 and `eval`s the command (`launchOf` in `utils/managed-stream.ts`; `/bin/sh` reads no start-up file and gets the bare line). The `eval` is needed: a redirect in the `-c` string would be lost with the command's own syntax error, which zsh finds before it runs any of it. A shell that ends in start-up reports its raw exit code.
 - Spawned by `startManagedStream` (`utils/managed-stream.ts`) as a detached, journaled group under the ProcessRegistry key `monitor:<runId>:<id>`, never the bare run id, which would read as a busy run. The group is ended the moment the shell exits; KILL only while a member seen at the exit still lives in it with its start time.
 - Output is batched and masked by `MonitorBatcher` before lines are cut. Out-of-range arguments are refused, never clamped (a long `description` is the one exception). Refused too: a `tail -f` piped into a reader that stops early (it hangs until the timeout), and a command the same conversation already runs. Stopping one already ended is a normal result; another conversation's is refused.

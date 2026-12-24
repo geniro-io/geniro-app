@@ -96,6 +96,13 @@ const mocks = vi.hoisted(() => {
       checker: null,
     },
     knowledge: { enabled: true, agentWrites: 'review' },
+    voiceInput: {
+      mode: 'offer',
+      language: 'auto',
+      microphoneId: null,
+      microphoneName: null,
+      words: [],
+    },
     semanticSearch: {
       enabled: false,
       sources: { memory: true, knowledge: true, chats: true },
@@ -469,6 +476,19 @@ describe('registerIpc daemon configuration refresh', () => {
       reason: 'invalid',
       message: 'The network connection failed.',
     });
+  });
+
+  it('a page’s settings write never switches voice input: only main’s own switch does', async () => {
+    const held = mocks.readSettings().voiceInput;
+    await handler(IPC.updateSettings)(event, {
+      voiceInput: { ...held, mode: 'on', language: 'ru' },
+    });
+
+    expect(mocks.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        voiceInput: { ...held, language: 'ru' },
+      }),
+    );
   });
 
   it('re-arms automatic update checks the moment the toggle is flipped', async () => {

@@ -32,17 +32,19 @@ export function useThreadArchived(
   const announces = useRef(new Map<string, number>());
   const clock = useRef(0);
   const known = useRef(new Set<string>());
+  const asked = useRef(new Set<string>());
   const wanted = useRef<ReadonlySet<string>>(new Set());
   wanted.current = new Set(runIds ?? []);
   const active = apis !== null && runIds !== null;
   const key = runIds === null ? null : [...runIds].sort().join('\n');
 
   const read = useLatestCallback(
-    (ids: readonly string[]): void => {
+    (ids: readonly string[], repeats = 1): void => {
       if (apis === null || ids.length === 0) {
         return;
       }
       const startedAt = ++clock.current;
+      ids.forEach((id) => asked.current.add(id));
       void Promise.all(
         ids.map(async (id): Promise<[string, ArchivedThread | null] | null> => {
           try {
@@ -55,6 +57,16 @@ export function useThreadArchived(
           }
         }),
       ).then((answers) => {
+        ids.forEach((id) => asked.current.delete(id));
+        // A run named meanwhile asked for none of these again.
+        if (repeats > 0) {
+          read(
+            ids.filter(
+              (id, index) => answers[index] === null && wanted.current.has(id),
+            ),
+            repeats - 1,
+          );
+        }
         const fresh = answers.filter(
           (answer): answer is [string, ArchivedThread | null] =>
             answer !== null &&
@@ -76,7 +88,16 @@ export function useThreadArchived(
     if (!active) {
       return;
     }
-    read([...wanted.current].filter((id) => !known.current.has(id)));
+    for (const id of asked.current) {
+      if (!wanted.current.has(id)) {
+        asked.current.delete(id);
+      }
+    }
+    read(
+      [...wanted.current].filter(
+        (id) => !known.current.has(id) && !asked.current.has(id),
+      ),
+    );
   }, [active, key, read]);
 
   useEffect(() => {

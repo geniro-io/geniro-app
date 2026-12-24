@@ -23,6 +23,7 @@ import {
   ProjectsApi,
   SchedulesApi,
   SharesApi,
+  SpeechApi,
   StatsApi,
   StorageApi,
   SystemAnalysesApi,
@@ -421,6 +422,8 @@ export interface DaemonApis {
   mcpRegistry: McpRegistryApi;
   /** Search by meaning's status and index (`/v1/embeddings`); its writes are desktop only. */
   embeddings: EmbeddingsApi;
+  /** Turning a recording into text on this Mac (`/v1/speech`) — desktop only. */
+  speech: SpeechApi;
   /** Lessons reflections and the user's save or reject of their lessons (`/v1/lessons`). */
   lessons: LessonsApi;
   /** What the data folder holds and its clean-ups (`/v1/storage`) — desktop only. */
@@ -488,6 +491,35 @@ export function createDaemonApis(handle: DaemonHandle): DaemonApis {
   return shared.apis;
 }
 
+type FetchLike = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
+
+/**
+ * `send` with one request for the same `GET` asked by several screens at the
+ * same moment, as they do when a page opens or a change is announced. Only the
+ * same moment: a read asked later may follow a change the earlier one missed.
+ * A read with its own signal is sent alone, so no caller can cut another's.
+ */
+function shareSameMomentReads(send: FetchLike): FetchLike {
+  const asked = new Map<string, Promise<Response>>();
+  return (input, init) => {
+    if ((init?.method ?? 'GET') !== 'GET' || init?.signal) {
+      return send(input, init);
+    }
+    const url = String(input);
+    let answer = asked.get(url);
+    if (answer === undefined) {
+      answer = send(input, init);
+      asked.set(url, answer);
+      queueMicrotask(() => asked.delete(url));
+    }
+    // A body is read once, so each caller reads a copy.
+    return answer.then((response) => response.clone());
+  };
+}
+
 function buildDaemonApis(handle: DaemonHandle): DaemonApis {
   const config = new Configuration({
     basePath: daemonBaseUrl(handle),
@@ -495,7 +527,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     middleware: [uniformErrors],
     // The generated runtime never sets a signal, so this is the one place a
     // bound can be applied; an explicit per-call override still wins.
-    fetchApi: async (input, init) => {
+    fetchApi: shareSameMomentReads(async (input, init) => {
       const send = async (
         url: RequestInfo | URL,
         sent?: RequestInit,
@@ -539,7 +571,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
           Authorization: `Bearer ${current.token}`,
         },
       });
-    },
+    }),
   });
 
   return {
@@ -564,6 +596,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     plugins: new PluginsApi(config),
     mcpRegistry: new McpRegistryApi(config),
     embeddings: new EmbeddingsApi(config),
+    speech: new SpeechApi(config),
     lessons: new LessonsApi(config),
     storage: new StorageApi(config),
     backgroundJobs: new BackgroundJobsApi(config),

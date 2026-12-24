@@ -174,7 +174,11 @@ import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
-import { UserQuestionBroker } from '../../agents/services/user-question.broker';
+import {
+  ASKED_AFTER_STOP,
+  type HostQuestionAsker,
+  UserQuestionBroker,
+} from '../../agents/services/user-question.broker';
 import { WallWorkService } from '../../agents/services/wall-work.service';
 import { WriteFailureNotices } from '../../agents/services/write-failure.notices';
 import { SPAN_ROW_KINDS } from '../../agents/utils/active-spans';
@@ -2892,7 +2896,7 @@ export class TeamExecutorService
     if (driving !== undefined) {
       driving.stopped = true;
     }
-    this.userQuestions?.forgetAnswers(runId);
+    this.userQuestions?.stopAsking(runId);
     // Before the cancel, which can end a process at once: that ending says it
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
@@ -5054,23 +5058,27 @@ export class TeamExecutorService
     ) {
       return;
     }
+    const asker: HostQuestionAsker = async (
+      questions,
+      title,
+      _signal,
+      artifacts = [],
+      origin,
+    ) =>
+      this.sessions.peek(nodeSessionKey(runId, memberId)) === null
+        ? { status: 'unavailable', reason: 'this run was stopped' }
+        : this.askMemberDeferred(
+            runId,
+            memberId,
+            questions,
+            title,
+            artifacts,
+            origin,
+            () => this.userQuestions?.stopped(asker) === true,
+          );
     this.keptAskers.set(
       nodeSessionKey(runId, memberId),
-      this.userQuestions.register(
-        runId,
-        memberId,
-        async (questions, title, _signal, artifacts = [], origin) =>
-          this.sessions.peek(nodeSessionKey(runId, memberId)) === null
-            ? { status: 'unavailable', reason: 'this run was stopped' }
-            : this.askMemberDeferred(
-                runId,
-                memberId,
-                questions,
-                title,
-                artifacts,
-                origin,
-              ),
-      ),
+      this.userQuestions.register(runId, memberId, asker),
     );
   }
 
@@ -5082,6 +5090,7 @@ export class TeamExecutorService
     title: string | null,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
+    stopped: () => boolean,
   ): Promise<HostQuestionOutcome> {
     return (
       this.memberQuestionCards?.ask(
@@ -5092,6 +5101,7 @@ export class TeamExecutorService
         undefined,
         artifacts,
         origin,
+        stopped,
       ) ??
       Promise.resolve({
         status: 'unavailable',
@@ -8169,6 +8179,8 @@ export class TeamExecutorService
         folder?: string;
         /** What the call's own opening attempts carry after its brief — never a wake's. */
         opening?: CallOpeningContext;
+        /** The line naming the calls already in this folder, for the opening attempts. */
+        sharedFolder?: string;
         trustedFolder?: string;
         /** False once the call has used its wakes, so a completed turn cannot hold it. */
         mayHold?: boolean;
@@ -8500,6 +8512,40 @@ export class TeamExecutorService
           },
         );
       };
+      /** What the CLI's `ask_user_question` reaches in this turn. */
+      const asker: HostQuestionAsker = (
+        questions,
+        title,
+        signal,
+        artifacts = [],
+        origin,
+      ) =>
+        callContext !== undefined
+          ? askCaller(callContext.callId, questions, title, signal, artifacts)
+          : deferQuestions
+            ? this.askMemberDeferred(
+                runId,
+                node.id,
+                questions,
+                title,
+                artifacts,
+                origin,
+                askingStopped,
+              )
+            : askUser(questions, title, signal, artifacts, origin);
+      const askingStopped = (): boolean =>
+        this.userQuestions?.stopped(asker) === true;
+      /** Turn off the buttons of a card that was drawn and will not be tracked. */
+      const closeUnraisedQuestion = async (
+        cardId: string,
+        toolName: string,
+      ): Promise<void> => {
+        await persistItem(node.id, 'unanswerable', null, {
+          id: cardId,
+          toolName,
+          nodeId: node.id,
+        });
+      };
       /**
        * A member's own question, on a CLI that holds the call open: one card in
        * its flow, closed with the turn like every card this turn raises — unless
@@ -8521,19 +8567,28 @@ export class TeamExecutorService
           async () => {
             const cardId = this.approvals.mintCardId(randomUUID(), sessionKey);
             try {
+              const attached = await this.questionAttachments?.cardFields(
+                runId,
+                hostCardQuestions(questions),
+                artifacts,
+              );
+              if (askingStopped()) {
+                return ASKED_AFTER_STOP;
+              }
               await persistItem(node.id, 'approval_request', null, {
                 id: cardId,
                 toolName: HOST_QUESTION_TOOL,
                 input,
                 questions: hostCardQuestions(questions),
-                ...(await this.questionAttachments?.cardFields(
-                  runId,
-                  hostCardQuestions(questions),
-                  artifacts,
-                )),
+                ...attached,
                 nodeId: node.id,
                 ...originFields(origin),
               });
+              // The turn's own sweep may already be over.
+              if (askingStopped()) {
+                await closeUnraisedQuestion(cardId, HOST_QUESTION_TOOL);
+                return ASKED_AFTER_STOP;
+              }
             } catch (err) {
               return {
                 status: 'unavailable',
@@ -8776,6 +8831,10 @@ export class TeamExecutorService
       };
       const input: AgentTurnInput = {
         onPromptTaken: notePromptRead,
+        // A slash command reads anything after it as its arguments.
+        ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
+          ? { promptAside: callContext.sharedFolder }
+          : {}),
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
         prompt: withCarriedContext(
@@ -8786,6 +8845,7 @@ export class TeamExecutorService
               : null,
             deliveryNotice?.prompt ?? null,
             prompt,
+            plainTurn ? (callContext?.sharedFolder ?? null) : null,
             openingContext?.text ?? null,
             notesSheet,
             threadMessages.length === 0
@@ -9516,6 +9576,10 @@ export class TeamExecutorService
               );
               return;
             }
+            if (isQuestion && askingStopped()) {
+              handle.respondApproval(event.id, false);
+              return;
+            }
             if (callContext && isQuestion && !asksForSecret(event.questions)) {
               // A call-initiated callee's question goes to its CALLER (the
               // M4 Q&A bridge) — never to a renderer card. The broker parks
@@ -9713,6 +9777,11 @@ export class TeamExecutorService
             }
           }
           if (event.type === 'approval_request' && cardId !== null) {
+            if (isQuestion && askingStopped()) {
+              handle.respondApproval(event.id, false);
+              await closeUnraisedQuestion(cardId, event.toolName);
+              return;
+            }
             // A CALLEE parked on a card is waiting on a person, not wedged —
             // stand its silence window down until the verdict lands, the same
             // carve-out `spawn-cli.ts` makes for its own deadline. A CALLER
@@ -10234,40 +10303,17 @@ export class TeamExecutorService
       this.partials.startTurn(runId, ownerKey);
       const disposeQuestions =
         input.mcpEndpoint !== null && this.userQuestions !== undefined
-          ? this.userQuestions.register(
-              runId,
-              caller,
-              (questions, title, signal, artifacts = [], origin) =>
-                callContext !== undefined
-                  ? askCaller(
-                      callContext.callId,
-                      questions,
-                      title,
-                      signal,
-                      artifacts,
-                    )
-                  : deferQuestions
-                    ? this.askMemberDeferred(
-                        runId,
-                        node.id,
-                        questions,
-                        title,
-                        artifacts,
-                        origin,
-                      )
-                    : askUser(questions, title, signal, artifacts, origin),
-              {
-                answersAtOnce: deferQuestions,
-                noteRepeat: (questions, origin) =>
-                  persistItem(node.id, 'system', null, {
-                    ...repeatedQuestionRow(questions, origin),
-                    nodeId: node.id,
-                    ...(callContext === undefined
-                      ? {}
-                      : { callId: callContext.callId }),
-                  }),
-              },
-            )
+          ? this.userQuestions.register(runId, caller, asker, {
+              answersAtOnce: deferQuestions,
+              noteRepeat: (questions, origin) =>
+                persistItem(node.id, 'system', null, {
+                  ...repeatedQuestionRow(questions, origin),
+                  nodeId: node.id,
+                  ...(callContext === undefined
+                    ? {}
+                    : { callId: callContext.callId }),
+                }),
+            })
           : null;
       this.turnFolders?.oweMoveNote(runId, sessionKey);
       if (sameServers !== null) {
@@ -10317,7 +10363,12 @@ export class TeamExecutorService
       const handOverQuestion = (): void => {
         const cards = this.memberQuestionCards;
         const newest = standingQuestions.newestUnanswered();
-        if (cards === null || outcome !== 'completed' || newest === null) {
+        if (
+          cards === null ||
+          outcome !== 'completed' ||
+          newest === null ||
+          askingStopped()
+        ) {
           return;
         }
         const asked = askedCards.get(newest.requestId);
@@ -11653,6 +11704,8 @@ export class TeamExecutorService
         opening: CallOpeningContext | null = null,
         /** The folder the user trusted for the call's opening turn; a wake's is already trusted. */
         trusted?: string,
+        /** Said after the brief of an opening attempt; null for a wake. */
+        sharedFolder: string | null = null,
       ): Promise<{
         outcome: CalleeTurnOutcome;
         handedOn: boolean;
@@ -11712,6 +11765,7 @@ export class TeamExecutorService
               ...(member !== undefined ? { poolMember: member } : {}),
               ...(folder !== undefined ? { folder } : {}),
               ...(opening !== null ? { opening } : {}),
+              ...(sharedFolder !== null ? { sharedFolder } : {}),
               ...(trusted !== undefined ? { trustedFolder: trusted } : {}),
               mayHold,
             },
@@ -11738,6 +11792,9 @@ export class TeamExecutorService
             stopped || leftForBoot()
               ? false
               : (handsOn?.(outcome, false) ?? false);
+          if (!handedOn) {
+            this.callBroker.noteCalleeTurnEnded(runId, callId);
+          }
           enqueue(async () => {
             await recordSwept?.();
             // An attempt the pool hands on writes no ending: the call has
@@ -12206,6 +12263,13 @@ export class TeamExecutorService
           if (cancelledCalls.has(callId)) {
             return callerCancelledOutcome;
           }
+          // Before any await, so a call starting next already counts this one.
+          const startNote = this.callBroker.noteCalleeStarting(
+            runId,
+            callId,
+            cwd,
+          );
+          const sharedFolder = wake ? null : startNote;
           // The pool plan: the member `callee` already is, then the members a
           // failure another account could get past hands the call to.
           const attempts = [
@@ -12359,6 +12423,7 @@ export class TeamExecutorService
               callWakes < MAX_CALL_WAKES,
               opening,
               trustedFolder,
+              sharedFolder,
             );
             let { outcome } = attempted;
             const { handedOn, hold } = attempted;

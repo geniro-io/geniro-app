@@ -27,6 +27,10 @@ Static CLI facts and the base class: `agent-adapters.md`. codex: `codex-adapter.
   - `answeringPluginsOn` reads the settings in the CLI's measured order, for the notice only to be true. The thread gets the notice once per run (`oncePerRun`), only for a plugin the profile holds, and a warning instead when the CLI still loaded it.
 - Lapsed-account markers are evidence-gated (`[]` until observed).
 
+## Text beside a prompt
+
+`AgentTurnInput.promptAside` is never put inside the prompt, so a slash command keeps its arguments: claude takes it as a document block BEFORE the text block (its CLI reads a command only from the last block), codex as a text item before the words, ACP as a `resource` block after the text, to an agent that advertises `embeddedContext` or is known to read one anyway (cursor).
+
 ## Kept sessions (`agent-session.registry`)
 
 - One kept CLI process per run key, separate from `ProcessRegistry` (turns). It must subscribe to `session.closed`: a dead session is not idle.

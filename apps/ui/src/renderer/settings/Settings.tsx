@@ -102,7 +102,11 @@ import { GENERAL_SETTINGS } from './catalog/general';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { ChangelogPage } from './changelog';
-import { ConfigProfileList, newConfigProfile } from './config-profiles';
+import {
+  ConfigProfileList,
+  hasCliProgram,
+  newConfigProfile,
+} from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
 import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
@@ -153,6 +157,7 @@ import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
 import { UpdateFailureRow } from './update-failure-row';
 import { useCliAttention } from './use-cli-attention';
+import { VoiceSettings } from './voice';
 
 /**
  * The transcript page sizes, as the select offers them — the list itself is
@@ -1652,6 +1657,7 @@ export function Settings({
                             ) : (
                               <ConfigProfileList
                                 agent={kind}
+                                installed={hasCliProgram(clis, kind)}
                                 profiles={configProfiles.filter(
                                   (profile) => profile.agent === kind,
                                 )}
@@ -2385,6 +2391,8 @@ export function Settings({
                   api={apis?.embeddings ?? null}
                   events={client}
                 />
+              ) : section === 'voice' ? (
+                <VoiceSettings />
               ) : section === 'changelog' ? (
                 <ChangelogPage
                   releases={CHANGELOG}

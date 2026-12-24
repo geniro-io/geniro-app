@@ -36,6 +36,7 @@ export const SHORTCUT_IDS = [
   'debug-log',
   'focus-composer',
   'composer-settings',
+  'dictate',
   'send',
   'newline',
   'stop',
@@ -211,6 +212,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
       { code: 'KeyI', meta: true, shift: true },
       { code: 'KeyE', meta: true, shift: true },
     ],
+  },
+  {
+    id: 'dictate',
+    area: 'composer',
+    label: 'Dictate: press to start and stop, or hold to talk',
+    chords: [{ code: 'KeyD', meta: true }],
   },
   {
     id: 'send',

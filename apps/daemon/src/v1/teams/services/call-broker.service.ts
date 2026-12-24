@@ -38,6 +38,7 @@ import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
 import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
+  CallAgentAnswer,
   CalleeActivityWire,
   CalleePoolPlan,
   CalleeTurnOutcome,
@@ -100,6 +101,7 @@ import {
 } from '../utils/prompt-cache-standing';
 import { resetClock, resetInstantFrom } from '../utils/reset-instant';
 import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
+import { sharedFolderNote } from '../utils/shared-folder';
 import { wakeResultsText } from '../utils/wake-results';
 import { PoolCooldowns, type PoolSite } from './pool-cooldowns.store';
 
@@ -309,6 +311,13 @@ export interface OpenToolCall {
 
 interface ActiveCall {
   calleeId: string;
+  /** What a later call sharing its folder is told: who it is, and the run's subfolder. */
+  calleeName: string;
+  folder: string | null;
+  /** Its turn slot is its own and its turn is starting or has run. */
+  started: boolean;
+  /** What it was told at that start about calls already in its checkout. */
+  sharedFolder: string | null;
   /** The caller that started the call — only it may answer or collect. A caller key. */
   owner: string;
   depth: number;
@@ -544,6 +553,13 @@ interface ThreadRecord {
    * for the run's folder: a CLI session belongs to the folder it was opened in.
    */
   folder: string | null;
+}
+
+interface OpenedCall {
+  callId: string;
+  call: ActiveCall;
+  calleeId: string;
+  mode: CallMode;
 }
 
 interface RunCallState {
@@ -1590,7 +1606,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
      * a client that cuts long tool calls off. Absent = cannot be abandoned.
      */
     signal?: AbortSignal,
-  ): Promise<CallEnvelope> {
+  ): Promise<CallAgentAnswer> {
     const state = this.runs.get(runId);
     if (!state) {
       return RUN_NOT_ACTIVE;
@@ -1602,7 +1618,58 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if ('refused' in opened) {
       return opened.refused;
     }
-    const { callId, call, calleeId, mode } = opened;
+    const answer = await this.answerOpened(
+      runId,
+      state,
+      caller,
+      opened,
+      signal,
+    );
+    // Nothing until the callee has started: a queued call's answer claims nothing.
+    const note = opened.call.sharedFolder;
+    return note === null ? answer : { ...answer, shared_folder: note };
+  }
+
+  /**
+   * `callId` holds its turn slot and is starting: mark it at work, and answer
+   * what it is told about the other calls at work in its checkout right now.
+   */
+  noteCalleeStarting(
+    runId: string,
+    callId: string,
+    root: string | null | undefined,
+  ): string | null {
+    const state = this.runs.get(runId);
+    const mine = state?.activeCalls.get(callId);
+    if (!state || !mine) {
+      return null;
+    }
+    mine.started = true;
+    if (!root) {
+      return null;
+    }
+    const others = [...state.activeCalls]
+      .filter(
+        ([id, call]) =>
+          id !== callId && call.started && !isFinishedWork(state, call),
+      )
+      .map(([id, call]) => ({
+        callId: id,
+        name: call.calleeName,
+        folder: call.folder,
+      }));
+    mine.sharedFolder = sharedFolderNote(root, mine.folder, others);
+    return mine.sharedFolder;
+  }
+
+  /** `call_agent`'s reply to an opened call: at once, or the sync outcome. */
+  private async answerOpened(
+    runId: string,
+    state: RunCallState,
+    caller: string,
+    { callId, call, calleeId, mode }: OpenedCall,
+    signal: AbortSignal | undefined,
+  ): Promise<CallEnvelope> {
     if (mode === 'sync') {
       const lease: WaitLease = { release: () => {} };
       // A sync call had no bound of its own, so one longer than the caller
@@ -1858,9 +1925,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       /** {@link callAgain}'s call: the failed one it repeats, its folder trusted. */
       again?: { callId: string; trustedFolder: string };
     },
-  ):
-    | { refused: CallEnvelope }
-    | { callId: string; call: ActiveCall; calleeId: string; mode: CallMode } {
+  ): { refused: CallEnvelope } | OpenedCall {
     const refuse = (error: string): { refused: CallEnvelope } => ({
       refused: { status: 'error', error },
     });
@@ -2009,6 +2074,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const mode: CallMode = args.mode ?? 'sync';
     const call: ActiveCall = {
       calleeId: callee.id,
+      calleeName: callee.name ?? callee.id,
+      folder,
+      started: false,
+      sharedFolder: null,
       owner: caller,
       depth,
       mode,
@@ -3907,7 +3976,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Park a callee's mid-turn question (M4): the executor's capture seam calls
    * this instead of tracking a renderer approval. False when the call is
-   * unknown/settled or already parked — the executor then denies the request
+   * unknown/settled, stopped or already parked — the executor then denies the request
    * so the callee continues instead of hanging.
    */
   parkQuestion(
@@ -3917,7 +3986,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   ): boolean {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
-    if (!state || !call || call.parked) {
+    if (
+      !state ||
+      !call ||
+      call.parked ||
+      call.failReason !== null ||
+      state.capability.isCancelled()
+    ) {
       return false;
     }
     const ttlMs = input.ttlMs ?? QUESTION_TTL_MS;

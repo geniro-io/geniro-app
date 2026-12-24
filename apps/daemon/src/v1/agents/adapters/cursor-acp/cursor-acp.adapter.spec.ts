@@ -690,6 +690,33 @@ describe('CursorAcpAdapter spawn', () => {
     expect(child.stdin.ended).toBe(false);
   });
 
+  it('sends the text beside a slash command as a resource, which its code reads unadvertised', () => {
+    const { spawn, child } = fakeSpawn();
+    new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).start(
+      { ...BASE, prompt: '/qa-cmd now', promptAside: 'beside it' },
+      () => {},
+    );
+    child.stdout.emitData(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { embeddedContext: false } } } })}\n`,
+    );
+    child.stdout.emitData(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 2, result: { sessionId: 'sess-9' } })}\n`,
+    );
+
+    expect(
+      framesOn(child).find((frame) => frame.method === 'session/prompt')
+        ?.params,
+    ).toMatchObject({
+      prompt: [
+        { type: 'text' },
+        { type: 'resource', resource: { text: 'beside it' } },
+      ],
+    });
+  });
+
   it('drives a turn end to end through the ACP handshake', async () => {
     const { spawn, child } = fakeSpawn();
     const events: AgentEvent[] = [];

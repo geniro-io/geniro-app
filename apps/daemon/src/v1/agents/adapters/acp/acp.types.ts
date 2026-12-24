@@ -88,6 +88,8 @@ export interface AcpAgentCapabilities {
    * turn ends up sending content the agent never claimed to read.
    */
   promptImage: boolean;
+  /** `promptCapabilities.embeddedContext` — a `resource` block beside the text. */
+  promptEmbeddedContext: boolean;
   /**
    * `sessionCapabilities.subagents` — whether the agent runs its sub-agents as
    * SESSIONS of their own: announced, streamed under their own session id, and
@@ -110,11 +112,17 @@ export interface AcpImageBlock {
   mimeType: string;
 }
 
+/** An embedded `resource` block: context beside the turn's words, not among them. */
+export interface AcpResourceBlock {
+  type: 'resource';
+  resource: { uri: string; mimeType: string; text: string };
+}
+
 /**
  * The `ContentBlock` variants this client SENDS. ACP defines more (audio,
- * resource, resource_link); we send what a geniro turn actually carries.
+ * resource_link); we send what a geniro turn actually carries.
  */
-export type AcpContentBlock = AcpTextBlock | AcpImageBlock;
+export type AcpContentBlock = AcpTextBlock | AcpImageBlock | AcpResourceBlock;
 
 /** `session/new` params. */
 export interface AcpNewSessionParams {

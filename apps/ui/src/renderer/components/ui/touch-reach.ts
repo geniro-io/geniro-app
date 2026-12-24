@@ -41,6 +41,10 @@ export const PHONE_TOUCH_TILE_CLASS =
 export const PHONE_TOUCH_BAR_CLASS =
   'max-sm:[&_[data-slot=button][data-size=icon]]:size-touch max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=default]]:min-w-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:min-w-touch max-sm:[&_[data-slot=button]:focus-visible]:outline-offset-[-2px]';
 
+/** On a stacked phone header's second line, 19px tall, a button (the save state's Retry) is 24px and takes no height, so it stays clear of the hairline under the line; its 40px press stands on its bottom edge and grows up over the title, since nothing is left below. The line and the wrappers in it clip sideways only. */
+export const PHONE_TOUCH_SUBLINE_CLASS =
+  'max-sm:[&_[data-slot=button]]:-my-[2.5px] max-sm:[&_[data-slot=button]]:h-[24px] max-sm:[&_[data-slot=button]]:px-[8px] max-sm:[&_[data-slot=button]]:text-[12px] max-sm:[&_[data-slot=button]]:after:top-auto max-sm:[&_[data-slot=button]]:after:bottom-0 max-sm:[&_[data-slot=button]]:after:translate-y-0';
+
 /** On a phone a full-width row (a list's section header, its fold) is at least 40px tall, its content centred as before. */
 export const PHONE_TOUCH_ROW_CLASS = 'max-sm:min-h-touch';
 

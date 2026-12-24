@@ -113,6 +113,52 @@ describe('GoalsService', () => {
     expect(reset.kept?.map((goal) => goal.id)).toEqual(['g1', 'g3']);
   });
 
+  it('keeps the goals the user added before an update that marks them, and never takes them on the first set', async () => {
+    const user = { kind: 'user' } as const;
+    ok(
+      await db.service.add('run-1', user, [
+        { text: 'the total matches the export', source: 'user' },
+        { text: 'the old report still opens', source: 'user' },
+      ]),
+    );
+    ok(await db.service.close('run-1', user, 'g2', 'not_achieved', 'red'));
+    ok(
+      await db.service.add('run-1', agent, [
+        { text: 'spec passes', source: 'user' },
+        { text: 'readme updated', source: 'agent' },
+      ]),
+    );
+    const connection = db.em.getConnection();
+    await connection.execute('alter table run_goals drop column by_user');
+    await db.orm.schema.update({ safe: true });
+
+    const reset = ok(
+      await db.service.set('run-1', agent, [
+        { text: 'the export button works', source: 'user' },
+      ]),
+    );
+
+    expect(reset.goals.map((goal) => [goal.id, goal.evidence])).toEqual([
+      ['g1', null],
+      ['g2', 'red'],
+      ['g3', null],
+      ['g5', null],
+    ]);
+    expect(reset.kept?.map((goal) => goal.id)).toEqual(['g1', 'g3']);
+
+    const again = ok(
+      await db.service.set('run-1', agent, [
+        { text: 'the export button is labelled', source: 'user' },
+      ]),
+    );
+    expect(again.goals.map((goal) => goal.id)).toEqual([
+      'g1',
+      'g2',
+      'g3',
+      'g6',
+    ]);
+  });
+
   it('counts the user’s kept goals toward the cap of a set, and changes nothing when it is passed', async () => {
     const texts = (count: number, source: 'user' | 'agent') =>
       Array.from({ length: count }, (_, i) => ({

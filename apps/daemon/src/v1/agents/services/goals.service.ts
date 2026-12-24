@@ -66,7 +66,8 @@ export class GoalsService implements OnModuleInit {
 
   /**
    * Replace the agents' open goals with these; closed goals stay, and so does
-   * every goal the user wrote: a draft in the same words is that goal.
+   * every goal the user wrote (`keptForUser`): a draft in the same words is
+   * that goal.
    */
   set(
     runId: string,
@@ -75,8 +76,8 @@ export class GoalsService implements OnModuleInit {
   ): Promise<GoalsWriteOutcome> {
     return this.write(runId, async (goals, em, run) => {
       const open = goals.filter((goal) => goal.status === 'open');
-      const written = open.filter((goal) => goal.byUser);
-      const replaced = open.filter((goal) => !goal.byUser);
+      const written = open.filter(keptForUser);
+      const replaced = open.filter((goal) => !keptForUser(goal));
       const writtenAs = (draft: GoalDraft): Goal | undefined =>
         written.find((goal) => goal.text === draft.text);
       const fresh = drafts.filter((draft) => writtenAs(draft) === undefined);
@@ -136,7 +137,9 @@ export class GoalsService implements OnModuleInit {
         );
       }
       goal.text = text;
-      goal.byUser ||= actor.kind === 'user';
+      if (actor.kind === 'user') {
+        goal.byUser = true;
+      }
       goal.memberId = memberOf(actor);
       await em.flush();
       return [goal];
@@ -322,6 +325,15 @@ interface Refusal {
 
 interface Unchanged {
   unchanged: string;
+}
+
+/**
+ * Whether an agent's `set` leaves this goal standing. Who wrote a goal older
+ * than `byUser` is unknown, so one marked as the user's counts as theirs:
+ * keeping an agent's goal costs a line, losing the user's costs the goal.
+ */
+function keptForUser(goal: Goal): boolean {
+  return goal.byUser ?? goal.source === 'user';
 }
 
 export function goalIdOf(number: number): string {

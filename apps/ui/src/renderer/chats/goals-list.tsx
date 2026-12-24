@@ -385,7 +385,7 @@ export function GoalsList({
           />
           <LiveInput
             aria-label="New goal"
-            placeholder="Add a goal — one outcome you can check"
+            placeholder="Add a goal you can check"
             text={draft}
             className="border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
           />

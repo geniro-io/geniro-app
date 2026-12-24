@@ -1,6 +1,13 @@
 import { checkoutHeadOf } from '../../agents/utils/repository-root';
 import { callFolderPath } from './call-folder';
 
+/** `JSON.stringify` leaves the line and paragraph separators as they are. */
+function oneLineQuoted(value: string): string {
+  return JSON.stringify(value)
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
+}
+
 /** A call already at work in a run, and the run's subfolder it works in. */
 export interface CallInFolder {
   callId: string;
@@ -38,6 +45,6 @@ export function sharedFolderNote(
     ? ''
     : mine.branch === null
       ? ', on a detached HEAD'
-      : `, on branch ${JSON.stringify(mine.branch)}`;
+      : `, on branch ${oneLineQuoted(mine.branch)}`;
   return `[geniro] Shared folder: ${who} already running in the folder this call works in${branch}. Make your own worktree before switching branches.`;
 }

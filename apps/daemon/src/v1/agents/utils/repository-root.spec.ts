@@ -247,6 +247,15 @@ describe('checkoutHeadOf', () => {
     expect(checkoutHeadOf(link)).toMatchObject({ root: repo });
   });
 
+  it('reads a branch holding a line separator, as git accepts it', async () => {
+    const repo = checkout('repo', 'qa/line\u2028break');
+
+    expect(checkoutHeadOf(repo).branch).toBe('qa/line\u2028break');
+    await expect(checkoutStateOf(repo)).resolves.toMatchObject({
+      branch: 'qa/line\u2028break',
+    });
+  });
+
   it('is its own root for a folder that is not there', () => {
     const gone = join(root, 'gone');
 

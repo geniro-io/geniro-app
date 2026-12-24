@@ -12366,6 +12366,27 @@ describe('CallBroker — a callee started in a folder another call works in', ()
     rmSync(parent, { recursive: true, force: true });
   });
 
+  /**
+   * A run whose launch starts each call as the executor does, unless the call
+   * is `waiting` for a turn slot; `told` is what its callee was opened with.
+   */
+  const executing = () => {
+    const h = harness({ cwd: root, launch: 'defer' });
+    const waiting = new Set<string>();
+    const told = new Map<string, string | null>();
+    const start = (callId: string): void => {
+      told.set(callId, h.broker.noteCalleeStarting('run-1', callId, root));
+    };
+    const launch = h.capability.launchCalleeTurn;
+    h.capability.launchCalleeTurn = (...args) => {
+      if (!waiting.has(args[2])) {
+        start(args[2]);
+      }
+      return launch(...args);
+    };
+    return { ...h, waiting, told, start };
+  };
+
   const call = (
     h: ReturnType<typeof harness>,
     extra: { folder?: string; agent?: string; mode?: 'sync' | 'async' } = {},
@@ -12381,8 +12402,17 @@ describe('CallBroker — a callee started in a folder another call works in', ()
   const sharedOf = (answer: CallAgentAnswer): string | undefined =>
     answer.shared_folder;
 
-  it('tells the second caller who is already working there, the call and the branch', async () => {
-    const h = harness({ cwd: root, launch: 'defer' });
+  const completed = {
+    status: 'completed' as const,
+    finalText: 'done',
+    error: null,
+    failureClass: null,
+    resetsAt: null,
+    sessionId: 'sess-call-2',
+  };
+
+  it('tells the second callee and its caller who is already working there, the call and the branch', async () => {
+    const h = executing();
 
     const first = await call(h);
     const second = await call(h, { agent: 'writer' });
@@ -12391,6 +12421,7 @@ describe('CallBroker — a callee started in a folder another call works in', ()
     expect(sharedOf(second)).toBe(
       '[geniro] Shared folder: Helper (call-1) is already running in the folder this call works in, on branch "feat/card". Make your own worktree before switching branches.',
     );
+    expect(h.told.get('call-2')).toBe(sharedOf(second));
     expect(second).toMatchObject({
       status: 'ok',
       result: { call_id: 'call-2' },
@@ -12398,7 +12429,7 @@ describe('CallBroker — a callee started in a folder another call works in', ()
   });
 
   it('names every call already there, and counts a subfolder of the same checkout', async () => {
-    const h = harness({ cwd: root, launch: 'defer' });
+    const h = executing();
 
     await call(h);
     await call(h, { agent: 'writer', folder: 'src' });
@@ -12410,7 +12441,7 @@ describe('CallBroker — a callee started in a folder another call works in', ()
   });
 
   it('says nothing to a call in its own worktree, and does not count that one for others', async () => {
-    const h = harness({ cwd: root, launch: 'defer' });
+    const h = executing();
 
     await call(h, { folder: 'worktrees/own' });
     const elsewhere = await call(h);
@@ -12422,19 +12453,72 @@ describe('CallBroker — a callee started in a folder another call works in', ()
     expect(sharedOf(own)).not.toContain('call-2');
   });
 
+  it('claims nothing for a call still waiting for a slot, and tells it who is there when it starts', async () => {
+    const h = executing();
+    await call(h);
+    h.waiting.add('call-2');
+
+    const queued = await call(h, { agent: 'writer' });
+
+    expect(queued).not.toHaveProperty('shared_folder');
+    h.start('call-2');
+    expect(h.told.get('call-2')).toContain(
+      'Helper (call-1) is already running',
+    );
+  });
+
+  it('counts a call that has started after a newer one, and not before', async () => {
+    const h = executing();
+    h.waiting.add('call-1');
+    await call(h);
+
+    const beside = await call(h, { agent: 'writer' });
+
+    expect(beside).not.toHaveProperty('shared_folder');
+    h.start('call-1');
+    expect(h.told.get('call-1')).toContain(
+      'writer (call-2) is already running',
+    );
+  });
+
+  it('names no call whose turn has ended, though it is not yet removed', async () => {
+    const h = executing();
+    await call(h);
+    h.broker.noteCalleeTurnEnded('run-1', 'call-1');
+
+    const next = await call(h, { agent: 'writer' });
+
+    expect(next).not.toHaveProperty('shared_folder');
+    expect(h.told.get('call-2')).toBeNull();
+  });
+
   it('says the folder is on a detached HEAD', async () => {
     writeFileSync(join(root, '.git', 'HEAD'), 'a'.repeat(40) + '\n');
-    const h = harness({ cwd: root, launch: 'defer' });
+    const h = executing();
 
     await call(h);
 
     expect(sharedOf(await call(h))).toContain(', on a detached HEAD.');
   });
 
+  it('names a branch holding a line separator on one line', async () => {
+    writeFileSync(
+      join(root, '.git', 'HEAD'),
+      'ref: refs/heads/qa/line\u2028break\n',
+    );
+    const h = executing();
+
+    await call(h);
+
+    const note = sharedOf(await call(h));
+    expect(note).toContain('on branch "qa/line\\u2028break"');
+    expect(note).not.toContain('\u2028');
+  });
+
   it('names no branch in a folder that is no repository', async () => {
     rmSync(join(root, '.git'), { recursive: true });
     rmSync(join(root, 'worktrees'), { recursive: true });
-    const h = harness({ cwd: root, launch: 'defer' });
+    const h = executing();
 
     await call(h);
 
@@ -12443,59 +12527,16 @@ describe('CallBroker — a callee started in a folder another call works in', ()
     );
   });
 
-  it('does not count a call that has not started yet, or one that has ended', async () => {
-    const h = harness({ cwd: root, launch: 'defer' });
-
-    await call(h);
-    h.broker.noteCalleeQueued('run-1', 'call-1', true);
-    const beside = await call(h);
-    expect(sharedOf(beside)).toBeUndefined();
-
-    h.deferred[1]!.resolve({
-      status: 'completed',
-      finalText: 'done',
-      error: null,
-      failureClass: null,
-      resetsAt: null,
-      sessionId: 'sess-call-2',
-    });
-    await vi.waitFor(() =>
-      expect(h.items.some((item) => item.kind === 'call_result')).toBe(true),
-    );
-    h.broker.noteCalleeQueued('run-1', 'call-1', false);
-
-    expect(sharedOf(await call(h))).toContain('Helper (call-1) is already');
-  });
-
   it('puts the note on a sync call’s answer too', async () => {
-    const h = harness({ cwd: root, launch: 'defer' });
+    const h = executing();
     await call(h);
 
     const answer = call(h, { agent: 'writer', mode: 'sync' });
     await vi.waitFor(() => expect(h.deferred).toHaveLength(2));
-    h.deferred[1]!.resolve({
-      status: 'completed',
-      finalText: 'done',
-      error: null,
-      failureClass: null,
-      resetsAt: null,
-      sessionId: 'sess-call-2',
-    });
+    h.deferred[1]!.resolve(completed);
 
     const envelope = await answer;
     expect(envelope.status).toBe('ok');
     expect(sharedOf(envelope)).toContain('Helper (call-1) is already');
-  });
-
-  it('tells a call that starts late about a newer one already running', async () => {
-    const h = harness({ cwd: root, launch: 'defer' });
-    await call(h);
-    h.broker.noteCalleeQueued('run-1', 'call-1', true);
-    await call(h, { agent: 'writer' });
-    h.broker.noteCalleeQueued('run-1', 'call-1', false);
-
-    expect(h.broker.sharedFolderNoteOf('run-1', 'call-1', root)).toContain(
-      'writer (call-2) is already running',
-    );
   });
 });

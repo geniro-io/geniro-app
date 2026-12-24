@@ -8705,6 +8705,10 @@ export class TeamExecutorService
       };
       const input: AgentTurnInput = {
         onPromptTaken: notePromptRead,
+        // A slash command reads anything after it as its arguments.
+        ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
+          ? { promptAside: callContext.sharedFolder }
+          : {}),
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
         prompt: withCarriedContext(
@@ -11667,6 +11671,9 @@ export class TeamExecutorService
             stopped || leftForBoot()
               ? false
               : (handsOn?.(outcome, false) ?? false);
+          if (!handedOn) {
+            this.callBroker.noteCalleeTurnEnded(runId, callId);
+          }
           enqueue(async () => {
             await recordSwept?.();
             // An attempt the pool hands on writes no ending: the call has
@@ -12135,6 +12142,13 @@ export class TeamExecutorService
           if (cancelledCalls.has(callId)) {
             return callerCancelledOutcome;
           }
+          // Before any await, so a call starting next already counts this one.
+          const startNote = this.callBroker.noteCalleeStarting(
+            runId,
+            callId,
+            cwd,
+          );
+          const sharedFolder = wake ? null : startNote;
           // The pool plan: the member `callee` already is, then the members a
           // failure another account could get past hands the call to.
           const attempts = [
@@ -12241,9 +12255,6 @@ export class TeamExecutorService
             );
             attemptPrompt = await transcriptPrompt();
           }
-          const sharedFolder = wake
-            ? null
-            : this.callBroker.sharedFolderNoteOf(runId, callId, cwd);
           // Read once for the call, so an attempt handed on carries the same
           // notes the one before it may already have counted as read.
           const opening = wake

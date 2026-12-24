@@ -250,6 +250,30 @@ describe('ClaudeAdapter', () => {
     });
   });
 
+  it('sends the text beside a slash command before it, so the command stays the last block', () => {
+    const { spawn, child } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: '/qa-cmd now', cwd: '/proj', promptAside: 'beside it' },
+      () => {},
+    );
+
+    expect(JSON.parse(child.stdin.written.trim())).toMatchObject({
+      message: {
+        content: [
+          {
+            type: 'document',
+            source: {
+              type: 'text',
+              media_type: 'text/plain',
+              data: 'beside it',
+            },
+          },
+          { type: 'text', text: '/qa-cmd now' },
+        ],
+      },
+    });
+  });
+
   it('passes --effort only when the turn names a level', () => {
     const withEffort = fakeSpawn();
     new ClaudeAdapter({

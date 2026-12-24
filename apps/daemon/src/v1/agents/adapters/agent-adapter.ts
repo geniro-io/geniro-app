@@ -2839,6 +2839,7 @@ export abstract class AgentAdapter {
   protected buildNextTurnPayload(
     _message: FollowUpMessage,
     _sessionContext: string | null = null,
+    _promptAside?: string,
   ): string | undefined {
     return undefined;
   }
@@ -3420,6 +3421,7 @@ export abstract class AgentAdapter {
           ? this.buildNextTurnPayload(
               { text: opening.prompt, images: turnInput.images },
               opening.context,
+              turnInput.promptAside,
             )
           : this.buildStdinPayload(
               { ...turnInput, prompt: opening.prompt },

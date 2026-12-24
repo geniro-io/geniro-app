@@ -10864,7 +10864,7 @@ describe('TeamExecutorService — agent calls', () => {
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
 
-    async function callingHelper(memoryFails = false) {
+    async function callingHelper(memoryFails = false, team: Team = CALL_WF) {
       const briefs: string[] = [];
       const harness = setup(4870, {
         memory: {
@@ -10886,7 +10886,7 @@ describe('TeamExecutorService — agent calls', () => {
       const { service, teamNotes } = harness;
       const run = await service.startRun({
         slug: 'c',
-        team: CALL_WF,
+        team,
         cwd: dir,
         prompt: 'go',
       });
@@ -10961,6 +10961,67 @@ describe('TeamExecutorService — agent calls', () => {
       expect(second!.input.prompt).toContain(
         'check the stand\n\n[geniro] Shared folder: Helper (call-1) is already running in the folder this call works in, on branch "feat/card". Make your own worktree before switching branches.\n\n[geniro] Team notes',
       );
+    });
+
+    /** `callingHelper` with at most `cap` callee turns at once, and its async call. */
+    async function callingCapped(cap: number) {
+      const harness = await callingHelper(false, {
+        ...CALL_WF,
+        maxActiveTurns: cap,
+      });
+      const call = async (message: string) => {
+        const answer = await harness.callBroker.callAgent(
+          harness.run.id,
+          'orch',
+          { title: 'stand', agent: 'helper', message, mode: 'async' },
+        );
+        await drain();
+        return answer;
+      };
+      return { ...harness, call };
+    }
+
+    it('claims nothing for a queued call, and tells it of no call that has finished', async () => {
+      const { claude, call } = await callingCapped(1);
+      await call('boot the stand');
+      const first = claude.starts.at(-1)!;
+
+      const queued = await call('check the stand');
+
+      expect(queued).not.toHaveProperty('shared_folder');
+      completeTurn(first, 'booted');
+      await drain();
+      const second = claude.starts.at(-1)!;
+      expect(second.input.prompt).toContain('check the stand');
+      expect(second.input.prompt).not.toContain('Shared folder');
+    });
+
+    it('tells a queued call who is still there when it gets a slot', async () => {
+      const { claude, call } = await callingCapped(2);
+      await call('boot the stand');
+      const first = claude.starts.at(-1)!;
+      await call('check the stand');
+
+      const queued = await call('stop the stand');
+
+      expect(queued).not.toHaveProperty('shared_folder');
+      completeTurn(first, 'booted');
+      await drain();
+      expect(claude.starts.at(-1)!.input.prompt).toContain(
+        'stop the stand\n\n[geniro] Shared folder: Helper (call-2) is already running',
+      );
+    });
+
+    it('gives a slash-command brief the line beside it, leaving the command as it was', async () => {
+      const { claude, call } = await callingCapped(2);
+      await call('boot the stand');
+
+      const answer = await call('/qa-cmd now');
+
+      const { prompt, promptAside } = claude.starts.at(-1)!.input;
+      expect(prompt).toBe('/qa-cmd now');
+      expect(promptAside).toContain('Shared folder: Helper (call-1)');
+      expect(answer).toMatchObject({ shared_folder: promptAside });
     });
 
     it('carries the sheet of where things are after the notes, and a later turn of that conversation only after a compaction', async () => {

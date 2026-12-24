@@ -215,7 +215,8 @@ async function gitDirsOf(
   };
 }
 
-const BRANCH_REF = /^ref: refs\/heads\/(.+)$/u;
+// `s`: git accepts a line or paragraph separator in a branch name.
+const BRANCH_REF = /^ref: refs\/heads\/(.+)$/su;
 
 /** The gitdir a `.git` FILE at `root` names, or null for any other content. */
 function gitdirNamed(root: string, pointer: string | null): string | null {

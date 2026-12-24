@@ -314,6 +314,10 @@ interface ActiveCall {
   /** What a later call sharing its folder is told: who it is, and the run's subfolder. */
   calleeName: string;
   folder: string | null;
+  /** Its turn slot is its own and its turn is starting or has run. */
+  started: boolean;
+  /** What it was told at that start about calls already in its checkout. */
+  sharedFolder: string | null;
   /** The caller that started the call — only it may answer or collect. A caller key. */
   owner: string;
   depth: number;
@@ -1614,12 +1618,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if ('refused' in opened) {
       return opened.refused;
     }
-    // Read before any wait, so a sync answer names who was there at the start.
-    const note = this.sharedFolderNoteOf(
-      runId,
-      opened.callId,
-      state.capability.cwd,
-    );
     const answer = await this.answerOpened(
       runId,
       state,
@@ -1627,31 +1625,41 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       opened,
       signal,
     );
+    // Nothing until the callee has started: a queued call's answer claims nothing.
+    const note = opened.call.sharedFolder;
     return note === null ? answer : { ...answer, shared_folder: note };
   }
 
   /**
-   * What `callId` is told about the other calls of the run that have started in
-   * its checkout, as they stand now.
+   * `callId` holds its turn slot and is starting: mark it at work, and answer
+   * what it is told about the other calls at work in its checkout right now.
    */
-  sharedFolderNoteOf(
+  noteCalleeStarting(
     runId: string,
     callId: string,
     root: string | null | undefined,
   ): string | null {
     const state = this.runs.get(runId);
     const mine = state?.activeCalls.get(callId);
-    if (!state || !mine || !root) {
+    if (!state || !mine) {
+      return null;
+    }
+    mine.started = true;
+    if (!root) {
       return null;
     }
     const others = [...state.activeCalls]
-      .filter(([id, call]) => id !== callId && !call.queued)
+      .filter(
+        ([id, call]) =>
+          id !== callId && call.started && !isFinishedWork(state, call),
+      )
       .map(([id, call]) => ({
         callId: id,
         name: call.calleeName,
         folder: call.folder,
       }));
-    return sharedFolderNote(root, mine.folder, others);
+    mine.sharedFolder = sharedFolderNote(root, mine.folder, others);
+    return mine.sharedFolder;
   }
 
   /** `call_agent`'s reply to an opened call: at once, or the sync outcome. */
@@ -2068,6 +2076,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       calleeId: callee.id,
       calleeName: callee.name ?? callee.id,
       folder,
+      started: false,
+      sharedFolder: null,
       owner: caller,
       depth,
       mode,

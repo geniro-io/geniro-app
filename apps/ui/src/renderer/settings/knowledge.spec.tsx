@@ -145,6 +145,16 @@ describe('Knowledge settings', () => {
   });
 });
 
+describe('Knowledge settings — a phone’s width', () => {
+  it('stands the Agent writes choice straight in its row, so it can shrink to the screen', async () => {
+    install(DEFAULT_SETTINGS.knowledge);
+    await render();
+
+    const row = agentWritesGroup().closest('[data-slot="settings-panel-row"]')!;
+    expect(agentWritesGroup().parentElement!.parentElement).toBe(row);
+  });
+});
+
 describe('Knowledge settings — words', () => {
   it('calls listing a document by the name of its switch, never an index', () => {
     const { agentKnowledge, agentWrites } = KNOWLEDGE_SETTINGS;

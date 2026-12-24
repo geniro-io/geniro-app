@@ -12838,8 +12838,8 @@ describe('Chats composer memory & suggestions', () => {
     );
     // …and `max` is not on offer, which is the whole report.
     expect(await settingRows(container, 'Effort')).toEqual([
-      'high',
-      'xhigh',
+      'High',
+      'Xhigh',
       'default effort',
     ]);
 
@@ -12847,7 +12847,7 @@ describe('Chats composer memory & suggestions', () => {
 
     // A different model is a different question: the cached Grok answer must
     // not be served for it, or the map is only ever one model deep.
-    expect(await settingRows(container, 'Effort')).toContain('max');
+    expect(await settingRows(container, 'Effort')).toContain('Max');
   });
 
   it('lists what the DAEMON reports for whichever CLI is selected', async () => {
@@ -12934,12 +12934,12 @@ describe('Chats composer memory & suggestions', () => {
     const container = await mount(client);
 
     expect(await settingRows(container, 'Effort')).toEqual([
-      'low',
-      'high',
-      'ultracode',
+      'Low',
+      'High',
+      'Ultracode',
       'default effort',
     ]);
-    await pickSetting(container, 'Effort', 'ultracode');
+    await pickSetting(container, 'Effort', 'Ultracode');
     expect(window.geniro.updateSettings).toHaveBeenCalledWith({
       lastEfforts: { claude: 'ultracode' },
     });

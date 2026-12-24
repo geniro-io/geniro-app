@@ -4,6 +4,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
 import type { ItemKind } from '../../runs/runs.types';
+import type { AgentEvent } from '../adapters/adapter.types';
 import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
@@ -29,12 +30,20 @@ export class RunNoticeWriter {
 
   /** Never throws; a deleted run gets no row. */
   async warn(runId: string, message: string, caption: string): Promise<void> {
-    const row = mapEventToItem({
+    await this.notice(runId, {
       type: 'notice',
       message,
       severity: 'warning',
       caption,
-    })!;
+    });
+  }
+
+  /** Never throws; a deleted run gets no row. */
+  async notice(
+    runId: string,
+    event: Extract<AgentEvent, { type: 'notice' }>,
+  ): Promise<void> {
+    const row = mapEventToItem(event)!;
     await this.write(runId, row.kind, row.role, row.payload);
   }
 

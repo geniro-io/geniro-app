@@ -252,6 +252,13 @@ export interface OwedNoteSource {
   carried(key: string): void;
 }
 
+/** Writes the notices that are true of a whole run (`oncePerRun`). */
+export interface RunNoticeSink {
+  tellOnce(runId: string, notice: RunNotice): void;
+}
+
+export type RunNotice = Extract<AgentEvent, { type: 'notice' }>;
+
 interface KeptSession {
   key: string;
   agent: string;
@@ -392,6 +399,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   private readonly runUsedAt = new Map<string, number>();
   private shuttingDown = false;
   private owedNotes: OwedNoteSource | null = null;
+  private runNotices: RunNoticeSink | null = null;
   /** Every process {@link closeAll} has signalled, until the daemon is gone. */
   private readonly endingForShutdown = new Set<SessionEntry>();
   /** When {@link closeAll} stops waiting for them; set by its first call. */
@@ -570,6 +578,27 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     this.owedNotes = source;
   }
 
+  tellRunsThrough(sink: RunNoticeSink): void {
+    this.runNotices = sink;
+  }
+
+  private withRunNotices(
+    key: string,
+    onEvent: (event: AgentEvent) => void,
+  ): (event: AgentEvent) => void {
+    return (event) => {
+      if (
+        event.type === 'notice' &&
+        event.oncePerRun === true &&
+        this.runNotices !== null
+      ) {
+        this.runNotices.tellOnce(runIdOfSessionKey(key), event);
+        return;
+      }
+      onEvent(event);
+    };
+  }
+
   /**
    * Start a turn for this run, reusing its process when one fits and spawning
    * a fresh session when none does.
@@ -612,6 +641,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     onRestarted?: (session: AgentSession) => void,
   ): AgentTurnHandle {
     this.noteUsed(runId);
+    onEvent = this.withRunNotices(runId, onEvent);
     const existing = this.entries.get(runId);
     // Asked to work again, replaced or reused: a later close is not the Stop's.
     existing?.session.noteCloseCause?.(null);

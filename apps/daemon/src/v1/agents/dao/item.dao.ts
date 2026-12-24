@@ -3449,6 +3449,26 @@ export class ItemDao extends BaseDao<Item> {
     );
   }
 
+  /** Whether the run's thread already holds a `system` row with exactly this message. */
+  async hasNotice(
+    runId: string,
+    message: string,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const rows = await em
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('id')
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'system')
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadPath(eb, '$.message'), '=', message)
+      .limit(1)
+      .execute();
+    return rows.length > 0;
+  }
+
   /**
    * One run's QUEUED-call rows — the `system` rows the executor writes for a
    * call that waits under the run's active-turn cap. A run holds one per call

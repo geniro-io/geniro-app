@@ -548,6 +548,53 @@ export const CLAUDE_PLUGIN_ROOT_ENV = 'CLAUDE_PLUGIN_ROOT';
 /** The timeout of a hook that names none, in seconds. */
 export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 60;
 
+export const CLAUDE_PERMISSION_REQUEST_EVENT = 'PermissionRequest';
+
+/**
+ * Loads a plugin from a folder for one process. It takes the place of the
+ * installed plugin of the same manifest name, under the id `<name>@inline`.
+ *
+ * A `PermissionRequest` hook runs beside the `can_use_tool` request and
+ * whichever answers first wins, so a plugin's hook can refuse a call before the
+ * user reads Geniro's card. No setting switches off one hook of a plugin.
+ *
+ * MEASURED on 2.1.354 (2026-12-24) in an empty profile against a local stand-in
+ * for the API, with a plugin whose hook denies every request but the newest:
+ * two parallel `Read` calls raised two requests, one was cancelled and its call
+ * failed with the hook's words. With this flag on a copy without that hook both
+ * requests stood, and the plugin's skill, MCP server and `PreToolUse` hook
+ * still loaded; `enabledPlugins: false` in `--settings` lost all three. A copy
+ * loads even when the settings switch the plugin off. A copy under a path with
+ * a space ran no hook whose command left ${CLAUDE_PLUGIN_ROOT} unquoted. A
+ * plugin named in managed settings is never replaced (documented, not measured).
+ */
+export const CLAUDE_PLUGIN_DIR_FLAG = '--plugin-dir';
+export const CLAUDE_INLINE_PLUGIN_SUFFIX = '@inline';
+
+/**
+ * A `PermissionRequest` hook allowed to run longer than this, the CLI's default
+ * hook timeout in seconds, waits for a person and so answers for the user
+ * (GitKraken's asks for a day). One within it is left alone: Warp's only
+ * notifies, and a file cannot say what else a command would print.
+ */
+export const CLAUDE_ANSWERING_HOOK_SECONDS = 600;
+
+export const CLAUDE_PLUGIN_COPY_PREFIX = 'geniro-claude-plugin-';
+/** The copy is made on the daemon's own thread as the process starts. */
+export const CLAUDE_PLUGIN_COPY_MAX_ENTRIES = 500;
+/** What a copy leaves out: a checkout's history and claude's own in-use marks. */
+export const CLAUDE_PLUGIN_COPY_SKIPPED_NAMES: readonly string[] = [
+  '.git',
+  '.in_use',
+];
+
+export const CLAUDE_ANSWERING_HOOK_OFF_MESSAGE =
+  'The plugin %s can answer permission requests instead of you, so Geniro switched off that one hook for its Claude agents in this thread. The rest of the plugin works as before, and your Claude settings are unchanged.';
+export const CLAUDE_ANSWERING_HOOK_OFF_CAPTION = 'plugin hook off';
+export const CLAUDE_ANSWERING_HOOK_KEPT_MESSAGE =
+  'The plugin %s can answer permission requests instead of you, and Geniro could not switch off that hook alone. It may refuse a request before you answer it here. To stop that, turn the plugin off in Claude.';
+export const CLAUDE_ANSWERING_HOOK_KEPT_CAPTION = 'plugin hook still on';
+
 export const CLAUDE_BLOCK_EVERY_TOOL_HOOKS = {
   PreToolUse: [
     { matcher: '*', hooks: [{ type: 'command', command: 'exit 2' }] },
@@ -1493,6 +1540,14 @@ export const CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE = 'mcp-needs-auth-cache.json';
 /** Where claude records the plugins it installed in a profile: under `plugins`, each `<plugin>@<marketplace>` maps to the folders it runs from. */
 export const CLAUDE_INSTALLED_PLUGINS_FILE = 'plugins/installed_plugins.json';
 export const CLAUDE_INSTALLED_PLUGINS_KEY = 'plugins';
+/** Where claude records the marketplaces of a profile, each with its `source`. */
+export const CLAUDE_KNOWN_MARKETPLACES_FILE = 'plugins/known_marketplaces.json';
+/** A marketplace's list of its plugins, relative to its folder. */
+export const CLAUDE_MARKETPLACE_MANIFEST_FILE =
+  '.claude-plugin/marketplace.json';
+export const CLAUDE_PLUGIN_MANIFEST_FILE = '.claude-plugin/plugin.json';
+export const CLAUDE_ENABLED_PLUGINS_KEY = 'enabledPlugins';
+export const CLAUDE_PLUGIN_DATA_ENV = 'CLAUDE_PLUGIN_DATA';
 /** What a plugin's own `.mcp.json` writes for the folder the plugin is installed in. */
 export const CLAUDE_PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
 

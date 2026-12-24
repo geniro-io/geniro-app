@@ -51,7 +51,8 @@ export type DictationNotice =
   RecorderFailure | 'no-speech' | 'failed' | 'lost' | 'full' | 'missed';
 
 export interface DictationState {
-  active: { key: string; phase: DictationPhase } | null;
+  /** `textAtEnd`: the words stopped coming while the recording goes on. */
+  active: { key: string; phase: DictationPhase; textAtEnd?: true } | null;
   notices: Readonly<Record<string, DictationNotice>>;
   /** The draft whose last text landed less than {@link LANDED_MS} ago: nothing sends it yet. */
   landed: string | null;
@@ -519,14 +520,31 @@ export class Dictation {
         hearing.slow += 1;
       }
       if (hearing.slow > 1) {
-        run.hearing = null;
+        this.stopHearing(run);
       }
       this.writePartial(run);
     } catch {
-      run.hearing = null;
+      if (running.signal.aborted) {
+        run.hearing = null;
+      } else {
+        this.stopHearing(run);
+      }
     } finally {
       hearing.running = null;
     }
+  }
+
+  /** No more words until the recording ends, which the field has to say. */
+  private stopHearing(run: Run): void {
+    run.hearing = null;
+    if (this.run !== run) {
+      return;
+    }
+    this.state.set((state) =>
+      state.active === null
+        ? state
+        : { ...state, active: { ...state.active, textAtEnd: true } },
+    );
   }
 
   private writePartial(run: Run): void {

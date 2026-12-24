@@ -393,6 +393,13 @@ jobs:
           if [[ -f release/dist/release.json ]]; then
             FILES+=("release/dist/release.json")
           fi
+          # A beta's run started again may find the beta built and published by
+          # hand meanwhile: users already verified those checksums.
+          if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 && "$V" == *-beta.* ]] &&
+            [[ "$(gh release view "v${V}" --json isDraft -q .isDraft)" != "true" ]]; then
+            echo "::error::v${V} is not a draft any more; its published files stay as they are."
+            exit 1
+          fi
           gh release upload "v${V}" "${FILES[@]}" --clobber
 
       # ONLY now does the release exist as far as every consumer is concerned —

@@ -129,6 +129,13 @@ describe('readOffThread', () => {
         ]),
       ).toEqual([[{ id: 'run-9' }], [], [{ id: 'run-2' }]]);
       expect(await readAllOffThread(orm.em, [])).toEqual([]);
+      expect(
+        await readAllOffThread(
+          orm.em,
+          [1, 2, 3, 4, 5].map((at) => titled(`Title ${at}`)),
+          3,
+        ),
+      ).toEqual([1, 2, 3, 4, 5].map((at) => [{ id: `run-${at}` }]));
     },
   );
 

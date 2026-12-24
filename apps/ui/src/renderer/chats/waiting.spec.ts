@@ -66,6 +66,12 @@ describe('waitStateOf', () => {
     ).toBe('asking');
   });
 
+  it('reads a decision with no flag standing as deciding over a command its thread left running', () => {
+    expect(
+      waitStateOf({ status: 'held', unseen: false, board: 'decision' }),
+    ).toBe('deciding');
+  });
+
   it('reads a decision with no flag standing as working once its thread works again', () => {
     expect(
       waitStateOf({ status: 'running', unseen: false, board: 'decision' }),

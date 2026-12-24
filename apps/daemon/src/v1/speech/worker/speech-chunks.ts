@@ -41,7 +41,7 @@ function pieces({ start, end }: SampleRange): SampleRange[] {
   return found;
 }
 
-/** The detector cuts speech that goes on where its own limit falls: a cut without a pause is none. */
+/** The detector ends a stretch at its own limit too, where nobody paused: such stretches are one. */
 function unbroken(segments: readonly SampleRange[]): SampleRange[] {
   const whole: SampleRange[] = [];
   for (const { start, end } of segments) {

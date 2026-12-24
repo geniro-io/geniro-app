@@ -41,8 +41,8 @@ function fieldIn(root: HTMLElement | null): HTMLTextAreaElement | null {
  * One message field's side of the window's dictation: it offers itself as the
  * place to write, and while it is being dictated into it takes Escape and Enter
  * before anything else on the screen, and for a moment after it, Enter and the
- * send that took the check mark's place. Stop is never held. Null where there is no dictation:
- * on a phone, and with voice input off.
+ * send that took the check mark's place, never Stop. Null where there is no
+ * dictation: on a phone, and with voice input off.
  */
 export function useComposerDictation(
   place: ComposerDictation | undefined,

@@ -60,7 +60,10 @@ import { cn } from './components/ui/utils';
 import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
-import { usePhoneBackEntry } from './components/use-phone-back-entry';
+import {
+  keepsHeldAddress,
+  usePhoneBackEntry,
+} from './components/use-phone-back-entry';
 import { useVisibleViewport } from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
@@ -1320,7 +1323,8 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onHashChange = (): void => {
       const hash = window.location.hash;
-      if (hash === lastWrittenHashRef.current) {
+      const written = lastWrittenHashRef.current;
+      if (hash === written || keepsHeldAddress(written)) {
         return;
       }
       const route = parseRoute(hash);

@@ -2511,6 +2511,96 @@ describe('App — a dialog on a phone', () => {
     expect(location.hash).toBe('#/tasks');
     expect(named('Run task')).toBeDefined();
   });
+
+  it('reads no route from Backs that land under a held dialog, so its screen stays', async () => {
+    stubMatchMedia(true);
+    history.replaceState(null, '', '#/chats');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = answers[new URL(url).pathname];
+        return body === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(body);
+      }),
+    );
+    // jsdom has no Navigation API: one that counts the entries over the first.
+    const push = vi.spyOn(history, 'pushState');
+    let position: number | null = null;
+    const top = (): number => push.mock.calls.length + 1;
+    const here = (): number => position ?? top();
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: {
+        get currentEntry() {
+          return { index: here(), key: `${here()}` };
+        },
+        entries: () =>
+          Array.from({ length: top() + 1 }, (_, i) => ({ key: `${i}` })),
+        // The current entry moves only once a traversal lands, as in a browser.
+        traverseTo: (key: string) => {
+          window.addEventListener(
+            'popstate',
+            () => {
+              position = Number(key) === top() ? null : Number(key);
+            },
+            { once: true, capture: true },
+          );
+          history.go(Number(key) - here());
+          return {};
+        },
+      },
+    });
+    try {
+      await act(async () => {
+        root.render(<App />);
+      });
+      await flush();
+      await act(async () => {
+        location.hash = '#/tasks';
+      });
+      await press('Fix the date picker');
+      await press('More actions');
+      await press('Delete task');
+      await waitUntil(() => dialog() !== null);
+      await press('Delete task');
+      await waitUntil(() => named('Deleting…') !== undefined);
+
+      const tabs = new Set<string | null | undefined>();
+      const watch = new MutationObserver(() => {
+        tabs.add(
+          document.body
+            .querySelector('[data-tab][aria-current="page"]')
+            ?.getAttribute('data-tab'),
+        );
+      });
+      watch.observe(document.body, { subtree: true, attributes: true });
+
+      // Presses that queued while the page was busy arrive as one long step.
+      const jump = top();
+      position = 0;
+      await afterPopstate(() => history.go(-jump), 'the queued platform backs');
+      await act(async () => {
+        await vi.waitFor(() => expect(position).toBeNull());
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 30);
+        });
+      });
+
+      watch.disconnect();
+
+      expect(tabs).not.toContain('chats');
+      expect(location.hash).toBe('#/tasks');
+      expect(dialog()?.textContent).toContain('Delete this task?');
+      expect(named('Deleting…')).toBeDefined();
+    } finally {
+      Reflect.deleteProperty(window, 'navigation');
+      push.mockRestore();
+    }
+  });
 });
 
 describe('App — phone pages and the tab bar', () => {

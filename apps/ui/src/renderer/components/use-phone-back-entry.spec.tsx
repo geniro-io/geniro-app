@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { afterPopstate } from '../__tests__/after-popstate';
 import {
   FRAME_STEP_MS,
-  HELD_BACKS,
+  HELD_SPARES,
   HISTORY_CAP,
+  keepsHeldAddress,
   pushViewOverPage,
   usePhoneBackEntry,
   usePhoneBackHold,
@@ -332,25 +333,6 @@ describe('usePhoneBackEntry', () => {
   });
 });
 
-/** Runs `go` and waits for the popstate it leads to, outside the act that runs it. */
-async function thenPopstate(go: () => Promise<void>): Promise<void> {
-  const popped = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('no popstate')), 2000);
-    window.addEventListener(
-      'popstate',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-  await go();
-  await act(async () => {
-    await popped;
-  });
-}
-
 describe('usePhoneBackHold', () => {
   function Held({ hold, onBack }: { hold: boolean; onBack: () => void }): null {
     back = usePhoneBackEntry('chats', true, onBack);
@@ -364,10 +346,6 @@ describe('usePhoneBackHold', () => {
     });
   }
 
-  /** Ends the hold and waits for its step back over the spares left. */
-  const release = (onBack: () => void): Promise<void> =>
-    thenPopstate(() => drawHeld(false, onBack));
-
   const flushTimers = (): Promise<void> =>
     act(async () => {
       await new Promise<void>((resolve) => {
@@ -378,47 +356,199 @@ describe('usePhoneBackHold', () => {
   const state = (): Record<string, unknown> =>
     (history.state as Record<string, unknown> | null) ?? {};
 
-  it('takes as many platform Backs as it pushed spares while held, closing nothing', async () => {
+  // A hold outlives its component until its step back lands: the next case starts none before that.
+  afterEach(async () => {
+    await act(async () => {
+      root.render(null);
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+    });
+  });
+
+  /** One platform Back under a hold, and the return that answers it. */
+  const heldBack = async (): Promise<void> => {
+    await systemBack();
+    await vi.waitFor(() => expect(state().geniroPhoneHeld).toBeDefined());
+    await vi.waitFor(() => expect(state().place).toBe(HELD_SPARES));
+  };
+
+  /** Waits out the hold's step back over its spares. */
+  const released = (): Promise<void> =>
+    act(async () => {
+      await vi.waitFor(() => {
+        expect(state()).not.toHaveProperty('geniroPhoneHeld');
+        expect(state()).not.toHaveProperty('geniroPhoneHeldUnder');
+      });
+    });
+
+  it('closes nothing however many platform Backs are pressed while held, going forward again each time', async () => {
     const onBack = vi.fn();
     await drawHeld(false, onBack);
     const page = state().geniroPhonePage;
     await drawHeld(true, onBack);
+    const push = vi.spyOn(history, 'pushState');
 
-    for (let taken = 0; taken < HELD_BACKS; taken++) {
-      await systemBack();
+    for (let pressed = 0; pressed < HELD_SPARES * 4; pressed++) {
+      await heldBack();
     }
 
     expect(onBack).not.toHaveBeenCalled();
     expect(state().geniroPhonePage).toBe(page);
+    expect(push).not.toHaveBeenCalled();
   });
 
-  it('closes the page on the Back past the last spare, as without a hold', async () => {
+  it('steps back over the spares once the hold ends, so the next Back closes the page', async () => {
     const onBack = vi.fn();
     await drawHeld(false, onBack);
+    const page = state().geniroPhonePage;
     await drawHeld(true, onBack);
+    await heldBack();
 
-    for (let taken = 0; taken <= HELD_BACKS; taken++) {
-      await systemBack();
-    }
+    await drawHeld(false, onBack);
+    await released();
+    await flushTimers();
 
+    expect(state().geniroPhonePage).toBe(page);
+    await systemBack();
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('steps back over the spares left once the hold ends, so the next Back closes the page', async () => {
+  it('waits for a return under way before stepping back, when the hold ends right after a Back', async () => {
     const onBack = vi.fn();
     await drawHeld(false, onBack);
     const page = state().geniroPhonePage;
     await drawHeld(true, onBack);
     await systemBack();
 
-    await release(onBack);
+    await drawHeld(false, onBack);
+    await released();
     await flushTimers();
 
-    expect(state()).not.toHaveProperty('geniroPhoneHeld');
-    expect(state()).not.toHaveProperty('geniroPhoneHeldUnder');
+    expect(onBack).not.toHaveBeenCalled();
     expect(state().geniroPhonePage).toBe(page);
     await systemBack();
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the address an answer moved to while a return was under way', async () => {
+    const onBack = vi.fn();
+    history.replaceState(null, '', '#/asked');
+    await drawHeld(false, onBack);
+    await drawHeld(true, onBack);
+    // The answer lands between the Back and the return: the shell writes on the entry reached.
+    window.addEventListener(
+      'popstate',
+      () => {
+        history.replaceState(history.state, '', '#/answered');
+        flushSync(() => root.render(<Held hold={false} onBack={onBack} />));
+      },
+      { once: true },
+    );
+
+    await systemBack();
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+
+    expect(location.hash).toBe('#/answered');
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('keeps the shell from routing on a traversal of its own, writing the address back', async () => {
+    const onBack = vi.fn();
+    await drawHeld(false, onBack);
+    expect(keepsHeldAddress('#/thread')).toBe(false);
+    await drawHeld(true, onBack);
+
+    history.replaceState(state(), '', '#/elsewhere');
+
+    expect(keepsHeldAddress('#/thread')).toBe(true);
+    expect(location.hash).toBe('#/thread');
+  });
+
+  it('waits again for a Back that arrives as the hold is ending, before stepping back', async () => {
+    const onBack = vi.fn();
+    await drawHeld(false, onBack);
+    await drawHeld(true, onBack);
+    const go = vi.spyOn(history, 'go').mockImplementation(() => undefined);
+    const landOn = (place: number): void => {
+      history.replaceState({ ...state(), place }, '');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    };
+
+    await act(async () => {
+      landOn(HELD_SPARES - 1);
+    });
+    await drawHeld(false, onBack);
+    await flushTimers();
+    await act(async () => {
+      landOn(HELD_SPARES);
+      landOn(HELD_SPARES - 1);
+    });
+    await flushTimers();
+
+    expect(go.mock.calls).toEqual([[1], [1]]);
+
+    await act(async () => {
+      landOn(HELD_SPARES);
+    });
+    await flushTimers();
+
+    expect(go.mock.calls).toEqual([[1], [1], [-HELD_SPARES]]);
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await flushTimers();
+  });
+
+  it('does not go forward again after the app’s own way back during a hold', async () => {
+    const onBack = vi.fn();
+    await drawHeld(false, onBack);
+    await drawHeld(true, onBack);
+
+    await afterPopstate(() => back(), 'the page’s own Back');
+    await flushTimers();
+    await flushTimers();
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(state()).not.toHaveProperty('geniroPhoneHeld');
+    expect(state()).not.toHaveProperty('geniroPhonePage');
+  });
+
+  it('returns through the Navigation API from under every spare, the page reading nothing of it', async () => {
+    const onBack = vi.fn();
+    await drawHeld(false, onBack);
+    const keys = ['under', 'page', 'spare-1', 'spare-2', 'spare-3'];
+    const currentEntry = { index: keys.length - 1, key: keys.at(-1) };
+    const traverseTo = vi.fn(() => ({}));
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: {
+        currentEntry,
+        entries: () => keys.map((key, index) => ({ key, index })),
+        traverseTo,
+      },
+    });
+    await drawHeld(true, onBack);
+
+    currentEntry.index = 0;
+    history.replaceState(null, '');
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+    expect(traverseTo).toHaveBeenCalledWith('spare-3');
+    expect(onBack).not.toHaveBeenCalled();
+    // Lands the return, or the hold waits for it past this case.
+    Reflect.deleteProperty(window, 'navigation');
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
   });
 
   it('stays on the address an answer moved to as the hold ends, rather than stepping back off it', async () => {
@@ -499,6 +629,62 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
       });
     });
   };
+
+  it('spends no closed sheet’s step on a held dialog’s own traversal', async () => {
+    const onPage = vi.fn();
+    const onSheet = vi.fn();
+    const draw = (sheet: boolean, hold = false): Promise<void> =>
+      drawSheet({ sheet, hold, onPage, onSheet });
+    const settle = (): Promise<void> =>
+      act(async () => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 50);
+        });
+      });
+    await draw(false);
+    await draw(true);
+    await draw(false);
+    await settle();
+    // Under the entry: the one before the page, the page's and the sheet's.
+    const top = 2 + HELD_SPARES;
+    const position = { index: top };
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: {
+        get currentEntry() {
+          return { index: position.index, key: `${position.index}` };
+        },
+        entries: () =>
+          Array.from({ length: top + 1 }, (_, i) => ({
+            key: `${i}`,
+            url: location.href,
+          })),
+        traverseTo: (key: string) => {
+          const to = Number(key);
+          window.addEventListener('popstate', () => (position.index = to), {
+            once: true,
+            capture: true,
+          });
+          history.go(to - position.index);
+          return {};
+        },
+      },
+    });
+    await draw(false, true);
+
+    // Presses that queued land on the entry under the closed sheet's.
+    position.index = 1;
+    await afterPopstate(() => history.go(1 - top), 'the queued platform backs');
+    await settle();
+    await draw(false);
+    await settle();
+    // Back on the entry the sheet was closed over, one press from closing the page.
+    Reflect.deleteProperty(window, 'navigation');
+
+    await backAndSettle();
+
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
 
   it('closes the page under it on the first Back after the pick, rather than spending that Back on its entry', async () => {
     const onPage = vi.fn();

@@ -53,7 +53,7 @@ import { BOARD_CHANGES_GATHER_MS } from '../command-center/use-command-center-bo
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
-import { HELD_BACKS } from '../components/use-phone-back-entry';
+import { HELD_SPARES } from '../components/use-phone-back-entry';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonApis } from '../daemon-api';
@@ -27215,20 +27215,17 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     await clickEl(confirm!);
     expect(teamApi.deleteTeamRun).toHaveBeenCalledTimes(1);
 
-    for (let back = 0; back <= HELD_BACKS; back++) {
+    for (let back = 0; back < HELD_SPARES * 3; back++) {
       await afterPopstate(() => history.back(), 'the platform back');
-    }
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 20);
+      // The return forward lands on a later task.
+      await act(async () => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 20);
+        });
       });
-    });
+    }
 
     expect(listHidden(container)).toBe(true);
-    expect(document.body.textContent).toContain('Delete run');
-
-    await afterPopstate(() => history.back(), 'the next platform back');
-    expect(listHidden(container)).toBe(false);
     expect(document.body.textContent).toContain('Delete run');
 
     await act(async () => {

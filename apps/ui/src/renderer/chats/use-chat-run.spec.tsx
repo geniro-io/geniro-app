@@ -3464,6 +3464,98 @@ describe('useChatRun', () => {
     });
   });
 
+  describe('a look taken while the daemon could not be told', () => {
+    const at = '2026-09-27T10:00:00.000Z';
+    const attentionAt = '2026-09-27T09:59:00.000Z';
+    const unread: ChatRun = { ...run1, updatedAt: at, attentionAt };
+
+    async function looked(refusal: Error = new Error('offline')) {
+      chatApi.listChats.mockResolvedValue([unread, run2]);
+      chatApi.markRunSeen.mockRejectedValueOnce(refusal);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().markRunSeen('r1');
+      });
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      return { harness, reconnect };
+    }
+
+    const told = (): unknown[][] => chatApi.markRunSeen.mock.calls;
+
+    it('tells the daemon again once the reconnect’s list is in', async () => {
+      const { harness, reconnect } = await looked();
+
+      await reconnect();
+
+      expect(told()).toEqual([[{ runId: 'r1' }], [{ runId: 'r1' }]]);
+      expect(harness.state().runs[0]?.seenAt).toBe(attentionAt);
+    });
+
+    it('says nothing of a thread that has finished something newer since', async () => {
+      const { reconnect } = await looked();
+      chatApi.listChats.mockResolvedValue([
+        { ...unread, attentionAt: '2026-09-27T10:05:00.000Z' },
+        run2,
+      ]);
+
+      await reconnect();
+
+      expect(told()).toHaveLength(1);
+    });
+
+    it('waits for a list it could read before telling', async () => {
+      const { reconnect } = await looked();
+      chatApi.listChats.mockRejectedValueOnce(new Error('offline'));
+
+      await reconnect();
+      expect(told()).toHaveLength(1);
+
+      await reconnect();
+      expect(told()).toHaveLength(2);
+    });
+
+    it('keeps the look through a second refusal', async () => {
+      const { reconnect } = await looked();
+      chatApi.markRunSeen.mockRejectedValueOnce(new Error('offline'));
+
+      await reconnect();
+      await reconnect();
+
+      expect(told()).toHaveLength(3);
+    });
+
+    it('reads a thread the list leaves out before telling of it', async () => {
+      const { reconnect } = await looked();
+      chatApi.listChats.mockImplementation((query: { runId?: string }) =>
+        Promise.resolve(
+          query.runId === 'r1' ? [{ ...unread, archivedAt: at }] : [run2],
+        ),
+      );
+
+      await reconnect();
+
+      expect(told()).toEqual([[{ runId: 'r1' }], [{ runId: 'r1' }]]);
+    });
+
+    it('forgets a look at a thread that no longer exists', async () => {
+      const { reconnect } = await looked(
+        new Error(
+          'daemon POST /v1/chats/r1/seen failed (404): {"statusCode":404,"code":"RUN_NOT_FOUND","message":"run r1 not found"}',
+        ),
+      );
+
+      await reconnect();
+
+      expect(told()).toHaveLength(1);
+    });
+  });
+
   // REPORTED from a phone behind a tunnel: `timed out joining run` over a
   // thread whose history was never read, because the open awaited the join
   // and gave up on everything when it rejected.

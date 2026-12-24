@@ -91,7 +91,7 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
-import { laterInstant } from './unread';
+import { isUnread, laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {
   type DelegateConversationLoader,
@@ -2158,6 +2158,62 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   );
 
   /**
+   * Looks the daemon has not taken, each with the finish it was a look at: told
+   * again after a reconnect's listing.
+   */
+  const untoldLooksRef = useRef(new Map<string, string>());
+  const tellSeen = useLatestCallback(
+    (runId: string, lookedAt: string | null): void => {
+      void chatApi.markRunSeen({ runId }).catch((err: unknown) => {
+        if (daemonErrorCode(err) === 'RUN_NOT_FOUND') {
+          return;
+        }
+        if (lookedAt !== null) {
+          untoldLooksRef.current.set(
+            runId,
+            laterInstant(untoldLooksRef.current.get(runId) ?? null, lookedAt),
+          );
+        }
+        // Not surfaced: the mark is cleared HERE already, and only the other
+        // devices miss the news until it is told again.
+        reportRendererIssue('could not report a thread as seen', {
+          kind: 'mark-run-seen',
+          runId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    },
+    [chatApi],
+  );
+  /**
+   * The daemon stamps a look with its own clock, so one retold for a thread that
+   * has finished something since would mark what nobody saw.
+   */
+  const retellLooks = useLatestCallback(
+    async (listed: readonly ChatRun[]): Promise<void> => {
+      for (const [runId, lookedAt] of [...untoldLooksRef.current]) {
+        let row = listed.find((each) => each.id === runId);
+        if (row === undefined) {
+          try {
+            const read = await readOne(runId);
+            if (read.kind === 'unsure') {
+              continue;
+            }
+            row = read.kind === 'placed' ? read.row : undefined;
+          } catch {
+            continue;
+          }
+        }
+        untoldLooksRef.current.delete(runId);
+        if (row !== undefined && !isUnread({ ...row, seenAt: lookedAt })) {
+          tellSeen(runId, lookedAt);
+        }
+      }
+    },
+    [readOne, tellSeen],
+  );
+
+  /**
    * A reconnect's listing is silent about a thread deleted, archived or filtered
    * out unheard. Each one the window still counts as on the desk, and the open
    * one, is asked for by its id; a read that fails is asked again with the next
@@ -2374,6 +2430,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         const missedSince = missedSinceRef.current;
         if (missedSince !== null && askedAfter >= missedSince) {
           missedSinceRef.current = null;
+          void retellLooks(all);
           void checkMissed(
             missedSince,
             all,
@@ -4501,6 +4558,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
 
   const markRunSeen = useLatestCallback(
     (runId: string): void => {
+      const lookedAt = runRowOf(runId)?.attentionAt ?? null;
       // Optimistically caught UP to the mark rather than stamped with this
       // machine's clock: the daemon's own `seenAt` is on its clock, arrives a
       // moment later and is later still, so the row only ever moves forward.
@@ -4512,17 +4570,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         prev.map((run) => (run.id === runId ? caughtUp(run) : run)),
       );
       setOffScopeRuns((prev) => patchKeptRow(prev, runId, caughtUp));
-      void chatApi.markRunSeen({ runId }).catch((err: unknown) => {
-        // Not surfaced: the mark is cleared HERE already, and only the other
-        // devices miss the news — until the next look reports it again.
-        reportRendererIssue('could not report a thread as seen', {
-          kind: 'mark-run-seen',
-          runId,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
+      tellSeen(runId, lookedAt);
     },
-    [chatApi],
+    [runRowOf, tellSeen],
   );
 
   return {

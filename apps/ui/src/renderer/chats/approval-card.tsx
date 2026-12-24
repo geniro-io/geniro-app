@@ -669,7 +669,6 @@ function QuestionCard({
   ) => void | Promise<void>;
 }): React.JSX.Element {
   const refusal = useContext(AnswerRefusalContext);
-  const keptAnswerPanel = useKeptAnswerInView(refusal !== null);
   // Per question, kept independently so every tab stays returnable: switching
   // away and back must show the same picks and the same typed text, and both
   // must remain changeable until the one submission is sent.
@@ -730,6 +729,9 @@ function QuestionCard({
     verdict,
     expired,
     onRespond,
+  );
+  const keptAnswerPanel = useKeptAnswerInView(
+    sending ? 'sending' : refusal === null ? null : 'refused',
   );
   const pending = verdict === null && !expired;
   const settled = verdict !== null;

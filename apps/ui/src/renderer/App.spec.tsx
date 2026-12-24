@@ -2587,7 +2587,7 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('Chats');
   });
 
-  it('steps the tab bar aside while a text field holds the focus, and brings it back on blur', async () => {
+  it('puts the tab bar out of sight while a text field holds the focus, in its place until the window shrinks', async () => {
     // `stubMatchMedia(true)` answers every query, the touch screen's
     // `(pointer: coarse)` among them.
     const field = container.querySelector<HTMLTextAreaElement>(
@@ -2598,13 +2598,97 @@ describe('App — phone pages and the tab bar', () => {
       field.focus();
     });
     await flush();
-    expect(tabBar()).toBeNull();
+    expect(tabBar()?.hasAttribute('data-held')).toBe(true);
+    expect(tabBar()?.querySelector('button')?.classList).toContain('invisible');
 
     await act(async () => {
       field.blur();
     });
     await flush();
-    expect(tabBar()).not.toBeNull();
+    expect(tabBar()?.hasAttribute('data-held')).toBe(false);
+    expect(tabBar()?.querySelector('button')?.classList).not.toContain(
+      'invisible',
+    );
+  });
+
+  it('leaves the tab bar no room once the window is cut for the keyboard, and all of it under a keyboard laid over the window', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 0,
+      height: 677,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(677);
+    const resize = async (window: number): Promise<void> => {
+      windowHeight.mockReturnValue(window);
+      await act(async () => {
+        viewport.height = 342;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      await flush();
+    };
+    await launchAt('#/chats');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="mock field"]',
+    )!;
+    await act(async () => {
+      field.focus();
+    });
+
+    const taken = (): string | undefined =>
+      (tabBar() as HTMLElement | null)?.style.getPropertyValue(
+        '--keyboard-taken',
+      );
+
+    await resize(677);
+    expect(taken()).toBe('0px');
+
+    await resize(342);
+    expect(taken()).toBe('335px');
+    windowHeight.mockRestore();
+  });
+
+  it('gives the keyboard the tab bar’s room a step at a time, so the message box never drops as the window shrinks', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 0,
+      height: 844,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(844);
+    await launchAt('#/chats');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="mock field"]',
+    )!;
+    await act(async () => {
+      field.focus();
+    });
+    const barRoom = (): number => {
+      const taken = (tabBar() as HTMLElement | null)?.style.getPropertyValue(
+        '--keyboard-taken',
+      );
+      return taken === undefined
+        ? 0
+        : Math.max(0, 48 - parseFloat(taken || '0'));
+    };
+
+    const fieldBottoms = [844 - barRoom()];
+    for (const height of [830, 800, 699, 689, 640, 559]) {
+      windowHeight.mockReturnValue(height);
+      await act(async () => {
+        viewport.height = height;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      await flush();
+      fieldBottoms.push(height - barRoom());
+    }
+
+    expect(fieldBottoms).toEqual([796, 796, 796, 699, 689, 640, 559]);
+    windowHeight.mockRestore();
   });
 
   it('brings the tab bar back when the keyboard goes away and the message box keeps the focus', async () => {
@@ -2635,12 +2719,12 @@ describe('App — phone pages and the tab bar', () => {
         setTimeout(resolve, KEYBOARD_RISE_MS);
       });
     });
-    expect(tabBar()).toBeNull();
+    expect(tabBar()?.hasAttribute('data-held')).toBe(true);
 
     await resize(677);
 
     expect(document.activeElement).toBe(field);
-    expect(tabBar()).not.toBeNull();
+    expect(tabBar()?.hasAttribute('data-held')).toBe(false);
   });
 
   it('puts the part of the window the keyboard leaves visible on the root while a field holds the focus', async () => {

@@ -156,6 +156,7 @@ const meta = {
     banner: null,
     onChanged: () => {},
     onError: () => {},
+    onErrorCleared: () => {},
     onOpenBoard: () => {},
     onOpenTeam: () => {},
     onOpenKnowledge: () => {},

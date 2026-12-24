@@ -281,7 +281,15 @@ describe('FloatingWindow', () => {
     ).toBeNull();
   });
 
-  it('reaches the bottom edge on a phone while the keyboard has put the tab bar aside', () => {
+  it('gives the keyboard the tab bar’s room on a phone as the window shrinks, not at the focus', () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: 844,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(844);
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -311,12 +319,31 @@ describe('FloatingWindow', () => {
           '[data-slot="composer"]',
         )!.focus();
       });
-      expect(bounds.classList).toContain('bottom-0');
-      expect(bounds.classList).not.toContain('bottom-tab-bar');
+      const HELD =
+        'bottom-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]';
+      const resize = (height: number): void => {
+        windowHeight.mockReturnValue(height);
+        act(() => {
+          viewport.height = height;
+          viewport.dispatchEvent(new Event('resize'));
+        });
+      };
+      expect(bounds.classList).toContain(HELD);
+      expect(bounds.style.getPropertyValue('--keyboard-taken')).toBe('0px');
+
+      resize(824);
+      expect(bounds.style.getPropertyValue('--keyboard-taken')).toBe('20px');
+      expect(windowOf(el).className).not.toContain(
+        'pb-[env(safe-area-inset-bottom)]',
+      );
+
+      resize(500);
+      expect(bounds.style.getPropertyValue('--keyboard-taken')).toBe('344px');
       expect(windowOf(el).className).toContain(
         'pb-[env(safe-area-inset-bottom)]',
       );
     } finally {
+      windowHeight.mockRestore();
       vi.unstubAllGlobals();
     }
   });

@@ -7,6 +7,7 @@ import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
+import { capRegion } from './question-context-room';
 import { ThreadContextReaderContext } from './thread-question-context';
 
 (
@@ -348,6 +349,35 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.dataset.away).toBe('');
     expect(region.style.maxHeight).toBe('');
     expect(region.className).toContain('data-[away]:hidden');
+  });
+
+  it('leaves the card scrolled where it was, though measuring shortens it', async () => {
+    layOut({ scroller: 300, least: { column: 80, row: 60, pages: 46 } });
+    const region = await draw('pinned-request-cards', ANSWERS);
+    const card = region.closest<HTMLElement>(
+      '[data-slot="pinned-request-cards"]',
+    )!;
+    let scrolled = 67;
+    Object.defineProperty(card, 'scrollTop', {
+      configurable: true,
+      get: () => scrolled,
+      set: (value: number) => {
+        scrolled = value;
+      },
+    });
+    const heights = vi.spyOn(Element.prototype, 'scrollHeight', 'get');
+    const laidOut = heights.getMockImplementation()!;
+    heights.mockImplementation(function (this: Element) {
+      // As a browser does with less to scroll, and never undoes.
+      if ((this as HTMLElement).style.maxHeight === '0px') {
+        scrolled = Math.min(scrolled, 5);
+      }
+      return laidOut.call(this);
+    });
+
+    act(() => capRegion(region));
+
+    expect(scrolled).toBe(67);
   });
 
   it('is not capped in the transcript, where nothing holds the question on screen', async () => {

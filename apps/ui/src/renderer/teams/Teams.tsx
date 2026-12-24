@@ -1908,7 +1908,7 @@ export function Teams({
         void openTeam(activeSlug);
       }
     },
-    onRetry: () => void flushTeam(),
+    ...(invalid ? {} : { onRetry: () => void flushTeam() }),
   };
 
   const banner = (

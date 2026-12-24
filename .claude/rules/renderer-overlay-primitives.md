@@ -50,3 +50,4 @@ paths:
 ## Tab bar
 
 - Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text.
+- A surface holding a chat's field gives the keyboard the bar's height only as the window shrinks (`useHeldTabBar`: `null` in sight, else the px the window has lost). Taking it at the focus, or all at once past a threshold, drops the field and raises it again.

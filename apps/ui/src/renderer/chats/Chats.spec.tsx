@@ -26383,7 +26383,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
       await clickRun(container, 'Second chat');
       expect(marked(container, 'Second chat')).toBe(false);
       // The look is REPORTED, which is what clears the mark on the other device.
-      expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+      expect(api.markRunSeen).toHaveBeenCalledWith({
+        runId: 'r2',
+        attentionAt: T1,
+      });
     } finally {
       hasFocus.mockRestore();
     }
@@ -26452,7 +26455,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
       emitRunStatus({ runId: 'r1', status: null, attentionAt: T1 });
     });
     expect(marked(container, 'My chat')).toBe(false);
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r1',
+      attentionAt: T1,
+    });
     hasFocus.mockRestore();
   });
 
@@ -26484,8 +26490,13 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
     await render({ active: true, openRunId: 'r2', onRunOpened: () => {} });
     await render({ active: true, openRunId: null });
 
-    expect(api.markRunSeen).not.toHaveBeenCalledWith({ runId: 'r1' });
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+    expect(api.markRunSeen).not.toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'r1' }),
+    );
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r2',
+      attentionAt: T1,
+    });
     expect(marked(container, 'My chat')).toBe(true);
     hasFocus.mockRestore();
   });
@@ -26509,7 +26520,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r1',
+      attentionAt: T1,
+    });
     expect(marked(container, 'My chat')).toBe(false);
     hasFocus.mockRestore();
   });

@@ -91,7 +91,7 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
-import { isUnread, laterInstant } from './unread';
+import { laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {
   type DelegateConversationLoader,
@@ -1589,6 +1589,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       refreshRuns();
       missedSinceRef.current = listAskedAtRef.current;
       readReports.flush();
+      retellLooks();
       // What each run is DOING is push-only by design, so a phrase announced
       // before the drop would outlive the turn it named.
       setActivities(new Map());
@@ -2156,59 +2157,39 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
 
   /**
    * Looks the daemon has not taken, each with the finish it was a look at: told
-   * again after a reconnect's listing.
+   * again on reconnect.
    */
   const untoldLooksRef = useRef(new Map<string, string>());
   const tellSeen = useLatestCallback(
-    (runId: string, lookedAt: string | null): void => {
-      void chatApi.markRunSeen({ runId }).catch((err: unknown) => {
-        if (daemonErrorCode(err) === 'RUN_NOT_FOUND') {
-          return;
-        }
-        if (lookedAt !== null) {
+    (runId: string, lookedAt: string): void => {
+      void chatApi
+        .markRunSeen({ runId, attentionAt: lookedAt })
+        .catch((err: unknown) => {
+          if (daemonErrorCode(err) === 'RUN_NOT_FOUND') {
+            return;
+          }
           untoldLooksRef.current.set(
             runId,
             laterInstant(untoldLooksRef.current.get(runId) ?? null, lookedAt),
           );
-        }
-        // Not surfaced: the mark is cleared HERE already, and only the other
-        // devices miss the news until it is told again.
-        reportRendererIssue('could not report a thread as seen', {
-          kind: 'mark-run-seen',
-          runId,
-          error: err instanceof Error ? err.message : String(err),
+          // Not surfaced: the mark is cleared HERE already, and only the other
+          // devices miss the news until it is told again.
+          reportRendererIssue('could not report a thread as seen', {
+            kind: 'mark-run-seen',
+            runId,
+            error: err instanceof Error ? err.message : String(err),
+          });
         });
-      });
     },
     [chatApi],
   );
-  /**
-   * The daemon stamps a look with its own clock, so one retold for a thread that
-   * has finished something since would mark what nobody saw.
-   */
-  const retellLooks = useLatestCallback(
-    async (listed: readonly ChatRun[]): Promise<void> => {
-      for (const [runId, lookedAt] of [...untoldLooksRef.current]) {
-        let row = listed.find((each) => each.id === runId);
-        if (row === undefined) {
-          try {
-            const read = await readOne(runId);
-            if (read.kind === 'unsure') {
-              continue;
-            }
-            row = read.kind === 'placed' ? read.row : undefined;
-          } catch {
-            continue;
-          }
-        }
-        untoldLooksRef.current.delete(runId);
-        if (row !== undefined && !isUnread({ ...row, seenAt: lookedAt })) {
-          tellSeen(runId, lookedAt);
-        }
-      }
-    },
-    [readOne, tellSeen],
-  );
+  const retellLooks = useLatestCallback((): void => {
+    const untold = [...untoldLooksRef.current];
+    untoldLooksRef.current.clear();
+    for (const [runId, lookedAt] of untold) {
+      tellSeen(runId, lookedAt);
+    }
+  }, [tellSeen]);
 
   /** A listing is silent about a thread deleted, archived or filtered out unheard. */
   const checkMissed = useLatestCallback(
@@ -2422,7 +2403,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         const missedSince = missedSinceRef.current;
         if (missedSince !== null && askedAfter >= missedSince) {
           missedSinceRef.current = null;
-          void retellLooks(all);
           void checkMissed(
             missedSince,
             all,
@@ -4550,13 +4530,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const markRunSeen = useLatestCallback(
     (runId: string): void => {
       const lookedAt = runRowOf(runId)?.attentionAt ?? null;
-      // Optimistically caught UP to the mark rather than stamped with this
-      // machine's clock: the daemon's own `seenAt` is on its clock, arrives a
-      // moment later and is later still, so the row only ever moves forward.
-      const caughtUp = (run: ChatRun): ChatRun =>
-        run.attentionAt === null
-          ? run
-          : { ...run, seenAt: laterInstant(run.seenAt, run.attentionAt) };
+      if (lookedAt === null) {
+        return;
+      }
+      // Caught up to the finish seen, which is what the daemon is told too.
+      const caughtUp = (run: ChatRun): ChatRun => ({
+        ...run,
+        seenAt: laterInstant(run.seenAt, lookedAt),
+      });
       setRuns((prev) =>
         prev.map((run) => (run.id === runId ? caughtUp(run) : run)),
       );

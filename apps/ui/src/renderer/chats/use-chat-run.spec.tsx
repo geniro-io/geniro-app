@@ -3593,36 +3593,52 @@ describe('useChatRun', () => {
 
     const told = (): unknown[][] => chatApi.markRunSeen.mock.calls;
 
-    it('tells the daemon again once the reconnect’s list is in', async () => {
+    const look = [{ runId: 'r1', attentionAt }];
+
+    it('tells the daemon again after a reconnect, naming the finish it saw', async () => {
       const { harness, reconnect } = await looked();
 
       await reconnect();
 
-      expect(told()).toEqual([[{ runId: 'r1' }], [{ runId: 'r1' }]]);
+      expect(told()).toEqual([look, look]);
       expect(harness.state().runs[0]?.seenAt).toBe(attentionAt);
     });
 
-    it('says nothing of a thread that has finished something newer since', async () => {
-      const { reconnect } = await looked();
+    it('leaves a newer finish unread when it tells of an old look', async () => {
+      const { harness, reconnect } = await looked();
+      const newer = '2026-09-27T10:05:00.000Z';
       chatApi.listChats.mockResolvedValue([
-        { ...unread, attentionAt: '2026-09-27T10:05:00.000Z' },
+        { ...unread, attentionAt: newer },
         run2,
       ]);
 
       await reconnect();
 
-      expect(told()).toHaveLength(1);
+      expect(told()).toEqual([look, look]);
+      expect(harness.state().runs[0]).toMatchObject({
+        attentionAt: newer,
+        seenAt: attentionAt,
+      });
     });
 
-    it('waits for a list it could read before telling', async () => {
+    it('tells the daemon without waiting for a list', async () => {
       const { reconnect } = await looked();
-      chatApi.listChats.mockRejectedValueOnce(new Error('offline'));
+      chatApi.listChats.mockRejectedValue(new Error('offline'));
 
       await reconnect();
-      expect(told()).toHaveLength(1);
 
-      await reconnect();
-      expect(told()).toHaveLength(2);
+      expect(told()).toEqual([look, look]);
+    });
+
+    it('says nothing of a thread with nothing to see', async () => {
+      chatApi.listChats.mockResolvedValue([unread, run2]);
+      const harness = await mount(makeClient().client);
+
+      await act(async () => {
+        harness.state().markRunSeen('r2');
+      });
+
+      expect(told()).toEqual([]);
     });
 
     it('keeps the look through a second refusal', async () => {
@@ -3633,19 +3649,6 @@ describe('useChatRun', () => {
       await reconnect();
 
       expect(told()).toHaveLength(3);
-    });
-
-    it('reads a thread the list leaves out before telling of it', async () => {
-      const { reconnect } = await looked();
-      chatApi.listChats.mockImplementation((query: { runId?: string }) =>
-        Promise.resolve(
-          query.runId === 'r1' ? [{ ...unread, archivedAt: at }] : [run2],
-        ),
-      );
-
-      await reconnect();
-
-      expect(told()).toEqual([[{ runId: 'r1' }], [{ runId: 'r1' }]]);
     });
 
     it('forgets a look at a thread that no longer exists', async () => {

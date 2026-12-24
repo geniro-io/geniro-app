@@ -73,6 +73,20 @@ describe('/v1/speech', () => {
       payload: { pcm: pcm.toString('base64'), language, words },
     });
 
+  const progress = async () =>
+    (await app.inject({ url: '/v1/speech/status' })).json<{
+      progress: unknown;
+    }>().progress;
+  /** Once a `wait` recording is in the child's hands, which it says by its progress. */
+  const held = () =>
+    vi.waitFor(async () => {
+      expect(await progress()).toEqual({ step: 'checking', seconds: 0.75 });
+    });
+  const release = () =>
+    app
+      .get(SpeechProcessService)
+      .request({ op: 'release' } as never, 5_000);
+
   it('turns a recording into text with the model main pushed, the chosen language and the words', async () => {
     await ready();
 
@@ -140,24 +154,21 @@ describe('/v1/speech', () => {
 
   it('finishes a recording with the model it began with when another takes over', async () => {
     await ready();
-    const speech = app.get(SpeechProcessService);
-    const stopped = vi.spyOn(speech, 'stop');
-    const asked = vi.spyOn(speech, 'request');
+    const stopped = vi.spyOn(app.get(SpeechProcessService), 'stop');
     const busy = async () =>
       (await app.inject({ url: '/v1/speech/status' })).json<{
         busyModelDir: string | null;
       }>().busyModelDir;
 
     const first = transcribe(['wait']);
-    await vi.waitFor(() => {
-      expect(asked).toHaveBeenCalled();
-    });
+    await held();
     stopped.mockClear();
     await configure({ enabled: true, modelDir: '/models/new' });
     await app.inject({ method: 'POST', url: '/v1/speech/prepare' });
     expect(await busy()).toBe(MODEL_DIR);
     expect(stopped).not.toHaveBeenCalled();
 
+    await release();
     const answer = (await first).json<{ text: string }>();
     expect(JSON.parse(answer.text)).toMatchObject({ modelDir: MODEL_DIR });
     expect(await busy()).toBeNull();
@@ -168,18 +179,13 @@ describe('/v1/speech', () => {
 
   it('says how far the recording in hand is, never going back, and nothing once it is done', async () => {
     await ready();
-    const read = async () =>
-      (await app.inject({ url: '/v1/speech/status' })).json<{
-        progress: unknown;
-      }>().progress;
 
-    expect(await read()).toBeNull();
+    expect(await progress()).toBeNull();
     const answer = transcribe(['wait']);
-    await vi.waitFor(async () => {
-      expect(await read()).toEqual({ step: 'checking', seconds: 0.75 });
-    });
+    await held();
+    await release();
     expect((await answer).statusCode).toBe(200);
-    expect(await read()).toBeNull();
+    expect(await progress()).toBeNull();
   });
 
   it('hears a recording that goes on, and lets the finished one take its place', async () => {

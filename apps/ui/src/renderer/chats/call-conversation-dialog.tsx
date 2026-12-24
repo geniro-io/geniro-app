@@ -23,6 +23,7 @@ import {
 import { useDurableTranscript } from './durable-transcript';
 import { mergeAnchorRows } from './history-anchors';
 import { foldsHolding } from './jump-folds';
+import { skipOffscreenRows } from './offscreen-rows';
 import { StoppedBillsContext, useStoppedBills } from './stopped-bill';
 import {
   callBlockOfConversation,
@@ -258,6 +259,11 @@ function ConversationBody({
       ),
     ).then(() => jump.landOn(target.seq, inside[inside.length - 1]!.id));
   }, [target, settled, entries, row, callConversations, jump, readTick]);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    return scroller ? skipOffscreenRows(scroller) : undefined;
+  }, []);
 
   const landedRef = useRef(false);
   useEffect(() => {

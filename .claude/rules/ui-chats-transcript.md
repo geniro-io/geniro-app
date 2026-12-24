@@ -71,4 +71,4 @@ paths:
 - Run-row fields from `run_status` are read by `run-status-row.ts`. The queue persists per surface (`queued-message-store.ts`, `HostedThread.queueScope`).
 - `joinRun` / `leaveRun` live in `use-chat-run.ts`; `DaemonClient` counts joins per run. A hosted screen ignores every other run's announce; the main screen applies one as a transition.
 - `Chats` stays mounted across nav switches: read settings at the moment a run is created (`currentRunSettings()`, the one reader; main's starts use the same `runSettingsOf`), never from cached state.
-- While a resize handle is dragged, only leaf rows are held at their height (`skipOffscreenRows`).
+- Every row stays in the page, but the browser neither lays out nor paints one more than three views away (`skipOffscreenRows`, `offscreen-rows.ts`): a leaf row is held at the exact height it was drawn with, drawn again before a scroll can show it, and measured again when its content, the width or a font changes. Never estimate a height: the reader would drift. A box that scrolls transcript rows and can hold many calls it once.

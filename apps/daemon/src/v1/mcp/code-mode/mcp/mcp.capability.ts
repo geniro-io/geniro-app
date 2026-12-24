@@ -179,6 +179,7 @@ export class McpCapability implements ScriptCapability {
     }
     return {
       functions,
+      sendsLater: true,
       setup: setupScript(servers),
       closingLines: () => calls.logLines(),
     };
@@ -389,7 +390,6 @@ export class McpCapability implements ScriptCapability {
       ...(servers.includes(server)
         ? {}
         : { unavailable: notOffered(servers, server) }),
-      sendsLater: true,
       run: (scope, sent) =>
         calls.inTurn(server, scope.signal, async () => {
           const failed = (err: unknown): never => {
@@ -557,7 +557,6 @@ export class McpCapability implements ScriptCapability {
   ): PreparedScriptCall {
     return {
       row: { name: `mcp__${gatewayServerName(server)}__${action}`, input },
-      sendsLater: true,
       run: (scope, sent) =>
         calls.inTurn(server, scope.signal, () =>
           this.on(caller, server, scope, (client) => {

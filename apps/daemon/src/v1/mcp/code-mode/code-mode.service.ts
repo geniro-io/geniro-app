@@ -229,6 +229,13 @@ interface PendingCall {
   settled: Promise<string | null>;
 }
 
+/** A call that has not gone out, and what keeps it from ever doing so. */
+interface UnsentCall {
+  /** As the agent wrote it. */
+  call: string;
+  drop: AbortController;
+}
+
 /** One `execute` call in flight: what its inner calls share. */
 interface ScriptCall {
   context: McpCallContext;
@@ -248,9 +255,13 @@ interface ScriptCall {
   /** Trips the inner calls: the agent cancelled `execute`, or its request went away, before it answered. */
   innerStop: AbortController;
   pending: Map<number, PendingCall>;
-  /** The calls that {@link PreparedScriptCall.sendsLater} and are not out yet, by index, each with what stops it going out. */
-  unsent: Map<number, AbortController>;
-  /** The acting calls the hand-back kept from going out, as the agent wrote them. */
+  /**
+   * The calls of a namespace that {@link ScriptCapabilityView.sendsLater} and
+   * are not out yet, by index: here from the moment the script made them, but
+   * for one the user is being asked about.
+   */
+  unsent: Map<number, UnsentCall>;
+  /** The calls the hand-back kept from going out, as the agent wrote them. */
   neverSent: string[];
   images: McpToolImage[];
   log: ScriptLog;
@@ -850,14 +861,14 @@ export class CodeModeService {
    * is being asked about, which goes out once they allow it.
    */
   private handBackNow(script: ScriptCall): void {
-    for (const [index, unsent] of script.unsent) {
+    for (const [index, { call, drop }] of script.unsent) {
       const tracked = script.started.get(index);
       if (tracked !== undefined) {
         abandon(tracked);
-        script.neverSent.push(tracked.call);
-        script.pending.delete(index);
       }
-      unsent.abort();
+      script.neverSent.push(call);
+      script.pending.delete(index);
+      drop.abort();
     }
     script.handedBack = true;
     script.stopScript.abort();
@@ -1076,7 +1087,8 @@ export class CodeModeService {
     args: readonly unknown[],
   ): Promise<ScriptCallAnswer> {
     const label = `${namespace}.${name}`;
-    const fn = script.capabilities.get(namespace)?.functions.get(name);
+    const view = script.capabilities.get(namespace);
+    const fn = view?.functions.get(name);
     if (fn === undefined) {
       return {
         ok: false,
@@ -1087,6 +1099,12 @@ export class CodeModeService {
       };
     }
     const index = ++script.calls;
+    const call = capabilityCallLabel(label, args);
+    const unsent: UnsentCall | null =
+      view?.sendsLater === true ? { call, drop: new AbortController() } : null;
+    if (unsent !== null) {
+      script.unsent.set(index, unsent);
+    }
     let prepared: PreparedScriptCall;
     try {
       const [folder] = await script.scope.roots();
@@ -1097,6 +1115,7 @@ export class CodeModeService {
       }
       prepared = fn.prepare(args, folder);
     } catch (err) {
+      script.unsent.delete(index);
       return {
         ok: false,
         error: { kind: 'tool', message: this.failureText(script, label, err) },
@@ -1106,7 +1125,6 @@ export class CodeModeService {
     const tag =
       script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
-    const call = capabilityCallLabel(label, args);
     const tracked: TrackedCall | null =
       prepared.action !== undefined && prepared.action.class !== 'read'
         ? {
@@ -1135,6 +1153,7 @@ export class CodeModeService {
     const outcome = this.holdAndRun(script, index, label, prepared, {
       pending,
       tracked,
+      unsent,
     }).finally(() => script.unsent.delete(index));
     pending.settled = outcome.then(({ answer, text, state }) => {
       if (state !== 'refused' && tracked?.sent === true) {
@@ -1186,7 +1205,15 @@ export class CodeModeService {
     index: number,
     label: string,
     prepared: PreparedScriptCall,
-    { pending, tracked }: { pending: PendingCall; tracked: TrackedCall | null },
+    {
+      pending,
+      tracked,
+      unsent,
+    }: {
+      pending: PendingCall;
+      tracked: TrackedCall | null;
+      unsent: UnsentCall | null;
+    },
   ): Promise<{
     answer: ScriptCallAnswer;
     text: string;
@@ -1200,15 +1227,10 @@ export class CodeModeService {
       text: NOT_SENT,
       state: 'failed' as const,
     };
-    const unsent = new AbortController();
-    const mayBeStopped = (): void => {
-      if (prepared.sendsLater === true && !script.handedBack) {
-        script.unsent.set(index, unsent);
-      }
-    };
-    mayBeStopped();
-    // Settled before it went out: the script stopped, and it never may.
-    const stopped = (): boolean => tracked !== null && tracked.settled !== null;
+    // Dropped or settled before it went out: the script stopped, and it never may.
+    const stopped = (): boolean =>
+      unsent?.drop.signal.aborted === true ||
+      (tracked !== null && tracked.settled !== null);
     if (prepared.unavailable !== undefined) {
       const text = prepared.unavailable;
       return {
@@ -1270,22 +1292,30 @@ export class CodeModeService {
     if (stopped()) {
       return notSent;
     }
-    mayBeStopped();
+    // Allowed by the user while the script still runs: it stops with it again.
+    if (unsent !== null && !script.handedBack) {
+      script.unsent.set(index, unsent);
+    }
     const sent = (): void => {
       script.unsent.delete(index);
       if (tracked !== null) {
         tracked.sent = true;
       }
     };
-    if (prepared.sendsLater !== true) {
+    if (unsent === null) {
       sent();
     }
     try {
       const value = await prepared.run(
-        {
-          ...script.scope,
-          signal: AbortSignal.any([script.scope.signal, unsent.signal]),
-        },
+        unsent === null
+          ? script.scope
+          : {
+              ...script.scope,
+              signal: AbortSignal.any([
+                script.scope.signal,
+                unsent.drop.signal,
+              ]),
+            },
         sent,
       );
       return {

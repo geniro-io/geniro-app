@@ -30,12 +30,28 @@ import {
   executeAnswerOf,
   executeCall,
   lendSink,
+  MEMBER_ID,
   RUN_ID,
   type SinkOptions,
   waitFor,
 } from './__tests__/execute-harness';
 import { McpCapability } from './mcp/mcp.capability';
 import { ScriptSandbox } from './script-sandbox';
+
+/** While set, the folders a script may read are not known yet. */
+const folders = vi.hoisted(() => ({ held: undefined as unknown }));
+vi.mock('../../agents/utils/read-roots', async (original) => {
+  const real = await original<typeof import('../../agents/utils/read-roots')>();
+  return {
+    ...real,
+    scriptReadRoots: async (
+      ...args: Parameters<typeof real.scriptReadRoots>
+    ) => {
+      await folders.held;
+      return real.scriptReadRoots(...args);
+    },
+  };
+});
 
 const sandbox = new ScriptSandbox();
 const folder = mkdtempSync(join(tmpdir(), 'execute-mcp-limits-'));
@@ -135,7 +151,14 @@ function build(service: McpGatewayService, sink: SinkOptions = {}) {
   });
   const execute = (code: string) =>
     executeCall(built.server, code).then(executeAnswerOf);
-  return { capability, waits, execute, approvals: built.approvals, ...lent };
+  return {
+    capability,
+    waits,
+    execute,
+    approvals: built.approvals,
+    sink: built.codeMode.sinkFor(RUN_ID, MEMBER_ID)!,
+    ...lent,
+  };
 }
 
 function inProcess(state: Tracker, sink?: SinkOptions) {
@@ -308,6 +331,78 @@ describe('execute — calls of one server', () => {
       expect(deliverLater).not.toHaveBeenCalled();
     },
   );
+
+  it.each(['its row is written', 'the folders are read'])(
+    'are not sent after the hand-back when one still waits until %s',
+    async (until) => {
+      const state = tracker();
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { execute, sink } = inProcess(state, {
+        toolCallDeadlineMs: 1000,
+        // The card of the other call is what the script is handed back on.
+        decide: (name) => (name.endsWith('update_task') ? null : true),
+      });
+      if (until === 'the folders are read') {
+        folders.held = gate;
+      } else {
+        const persist = sink.persist;
+        sink.persist = async (...row) => {
+          if (String(row[3].name).endsWith('create_issue')) {
+            await gate;
+          }
+          return persist(...row);
+        };
+      }
+
+      const answer = await execute(
+        "await Promise.all([geniro.update_task({ id: 't1' }), mcp.linear.create_issue({})]);",
+      );
+      release();
+      folders.held = undefined;
+      await new Promise((resolve) => {
+        setTimeout(resolve, 150);
+      });
+
+      expect(answer.error?.kind).toBe('waiting');
+      expect(answer.waiting?.tool).toBe('update_task');
+      expect(answer.error?.message).toContain(
+        'make them again if they are still needed:\n- mcp.call("linear","create_issue",{})',
+      );
+      expect(state.received).toEqual([]);
+    },
+  );
+
+  it('are not sent after the hand-back when one the user allowed before it still waits for its place', async () => {
+    const state = tracker();
+    let release = (): void => undefined;
+    state.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { execute, rows, approvals, deliverLater } = inProcess(state, {
+      toolCallDeadlineMs: 1000,
+      decide: (name) => (name.endsWith('create_issue') ? null : true),
+    });
+
+    const answering = execute(
+      'await Promise.all([...Array.from({ length: 6 }, (_, n) => mcp.linear.search_spans({ n })), mcp.linear.create_issue({})]);',
+    );
+    const card = await cardOf(rows);
+    approvals.resolve(RUN_ID, String(card.payload.id), true);
+    const answer = await answering;
+    release();
+    await waitFor(
+      () => (deliverLater.mock.calls.length >= 6 ? true : undefined),
+      'the results of the six calls at the server',
+    );
+
+    expect(answer.error?.message).toContain(
+      'make them again if they are still needed:\n- mcp.call("linear","create_issue",{})',
+    );
+    expect(state.received).not.toContain('create_issue');
+  });
 
   it('are not told as never sent when the user had denied them', async () => {
     const state = tracker();

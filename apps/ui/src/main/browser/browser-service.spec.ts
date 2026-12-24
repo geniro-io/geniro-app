@@ -14,6 +14,7 @@ interface FakeContents extends EventEmitter {
   close: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
   paste: ReturnType<typeof vi.fn>;
+  setBackgroundThrottling: ReturnType<typeof vi.fn>;
   windowOpenHandler: ((details: PopupDetails) => PopupOutcome) | null;
 }
 
@@ -29,7 +30,9 @@ interface PopupDetails {
 }
 
 interface FakeView {
-  options: { webPreferences: { partition: string } };
+  options: {
+    webPreferences: { partition: string; backgroundThrottling?: boolean };
+  };
   webContents: FakeContents;
   /** The view's contents, kept after the view drops them on destroy. */
   ownContents: FakeContents;
@@ -85,6 +88,7 @@ vi.mock('electron', async () => {
     paste = vi.fn();
     selectAll = vi.fn();
     copyImageAt = vi.fn();
+    setBackgroundThrottling = vi.fn();
     windowOpenHandler: ((details: PopupDetails) => PopupOutcome) | null = null;
     loadURL = vi.fn((url: string) => {
       this.url = url;
@@ -417,6 +421,28 @@ describe('BrowserService', () => {
         extraHeaders: 'Content-Type: application/x-www-form-urlencoded',
       },
     );
+  });
+
+  it('keeps the timers of every tab and popup running while it is off screen', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const opener = h.views[0] as FakeView;
+    opener.webContents
+      .windowOpenHandler?.({
+        url: 'https://stand.test/noopener',
+      })
+      .createWindow?.({});
+    const guest = openPopupFrom(opener.webContents, 'https://stand.test/next');
+
+    expect(
+      h.views
+        .slice(0, 2)
+        .map((view) => (view as FakeView).options.webPreferences),
+    ).toEqual([
+      expect.objectContaining({ backgroundThrottling: false }),
+      expect.objectContaining({ backgroundThrottling: false }),
+    ]);
+    expect(guest.setBackgroundThrottling).toHaveBeenCalledWith(false);
   });
 
   it('removes a popup tab once its page closes it, and tells the window', async () => {

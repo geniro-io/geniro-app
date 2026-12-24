@@ -165,6 +165,8 @@ const tabWebPreferences = (partition: string) => ({
   contextIsolation: true,
   nodeIntegration: false,
   partition,
+  // Else a tab off screen for five minutes wakes its chained timers once a minute.
+  backgroundThrottling: false,
 });
 
 /** What `window.open()` and `window.open('')` open before the page sends the window somewhere. */
@@ -406,6 +408,8 @@ export class BrowserService {
     details: HandlerDetails,
     guest: WebContents | undefined,
   ): WebContents {
+    // Electron made a popup's contents before these preferences could reach them.
+    guest?.setBackgroundThrottling(false);
     const chat = this.chatOf(opener.runId);
     const op = this.operationOf(opener);
     chat.counter += 1;

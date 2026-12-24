@@ -2053,6 +2053,48 @@ describe('Chats — searching one conversation', () => {
     expect(rows[0]!.textContent).toContain('sizing the bloom filter');
   });
 
+  const searchField = (): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>(
+      'input[aria-label="Search this conversation"]',
+    )!;
+  const pressEscape = (): Promise<void> =>
+    act(async () => {
+      searchField().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+  it('gives the keyboard back to the field it was in once Escape closes the search', async () => {
+    api.listRunItems.mockResolvedValue([msg(900, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const composer = container.querySelector<HTMLTextAreaElement>('textarea')!;
+    composer.focus();
+
+    await search(container, 'bloom');
+    expect(document.activeElement).toBe(searchField());
+    await pressEscape();
+
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it('gives the keyboard to More actions when the menu row that opened the search has gone', async () => {
+    api.listRunItems.mockResolvedValue([msg(900, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    (document.activeElement as HTMLElement).blur();
+
+    await pickHeaderAction(container, 'Search this conversation');
+    expect(document.activeElement).toBe(searchField());
+    await pressEscape();
+
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-slot="chat-header-menu"]'),
+    );
+  });
+
   it('fetches the window around a hit the loaded page does not hold', async () => {
     // THE milestone's own criterion. Before the fetch-around-seq path a hit
     // older than the newest 1,000 items was an inert row: clicking it scrolled
@@ -2079,6 +2121,43 @@ describe('Chats — searching one conversation', () => {
     expect(api.listRunItems).toHaveBeenCalledWith(
       expect.objectContaining({ runId: 'r1', beforeSeq: 62 }),
     );
+  });
+
+  it('keeps the later hit on screen when the window of an earlier one arrives after it', async () => {
+    let arrive: (rows: ChatItem[]) => void = () => undefined;
+    api.listRunItems.mockImplementation(
+      (args: { beforeSeq?: number; afterSeq?: number }) =>
+        args.beforeSeq === 62
+          ? new Promise<ChatItem[]>((resolve) => {
+              arrive = resolve;
+            })
+          : Promise.resolve(
+              args.afterSeq === undefined
+                ? [msg(900, 'user', 'the newest row')]
+                : [],
+            ),
+    );
+    api.searchChat.mockResolvedValue({
+      hits: [hit(12, 'an older hit'), hit(900, 'the newest row')],
+      partialReason: null,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const rows = await search(container, 'row');
+
+    await act(async () => {
+      rows[0]!.click();
+    });
+    await act(async () => {
+      rows[1]!.click();
+    });
+    await act(async () => {
+      arrive([msg(12, 'assistant', 'the window of the first hit')]);
+    });
+
+    expect(container.textContent).toContain('the newest row');
+    expect(container.textContent).not.toContain('the window of the first hit');
   });
 
   it('opens the tool group and the tool row a hit is inside, and marks that row', async () => {
@@ -25705,6 +25784,21 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(headerOf(container, 'Work')).toBeTruthy();
   });
 
+  it('re-reads the group list after a reconnect', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    groupApi.listRunGroups.mockResolvedValue([]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(headerOf(container, 'Work')).toBeTruthy();
+  });
+
   it('folds a group shut and keeps saying what is inside it', async () => {
     api.listChats.mockResolvedValue([{ ...run1, groupId: 'g1' }]);
     groupApi.listRunGroups.mockResolvedValue([work]);
@@ -26575,7 +26669,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
       await clickRun(container, 'Second chat');
       expect(marked(container, 'Second chat')).toBe(false);
       // The look is REPORTED, which is what clears the mark on the other device.
-      expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+      expect(api.markRunSeen).toHaveBeenCalledWith({
+        runId: 'r2',
+        attentionAt: T1,
+      });
     } finally {
       hasFocus.mockRestore();
     }
@@ -26644,7 +26741,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
       emitRunStatus({ runId: 'r1', status: null, attentionAt: T1 });
     });
     expect(marked(container, 'My chat')).toBe(false);
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r1',
+      attentionAt: T1,
+    });
     hasFocus.mockRestore();
   });
 
@@ -26676,8 +26776,13 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
     await render({ active: true, openRunId: 'r2', onRunOpened: () => {} });
     await render({ active: true, openRunId: null });
 
-    expect(api.markRunSeen).not.toHaveBeenCalledWith({ runId: 'r1' });
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r2' });
+    expect(api.markRunSeen).not.toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'r1' }),
+    );
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r2',
+      attentionAt: T1,
+    });
     expect(marked(container, 'My chat')).toBe(true);
     hasFocus.mockRestore();
   });
@@ -26701,7 +26806,10 @@ describe('Chats — a thread that reported while you were elsewhere stays marked
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
-    expect(api.markRunSeen).toHaveBeenCalledWith({ runId: 'r1' });
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'r1',
+      attentionAt: T1,
+    });
     expect(marked(container, 'My chat')).toBe(false);
     hasFocus.mockRestore();
   });
@@ -26866,6 +26974,39 @@ describe('Chats — the archive filter does not hide a thread from its notificat
 
     expect(notify).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['deleted', undefined],
+    ['archived', { ...run2, archivedAt: '2026-09-24T10:00:00.000Z' }],
+  ])(
+    'closes the open thread and drops its row when a reconnect finds it %s',
+    async (_what, now) => {
+      const listed = (desk: ChatRun[], read: ChatRun[]): void => {
+        api.listChats.mockImplementation((query?: { runId?: string }) =>
+          Promise.resolve(query?.runId === undefined ? desk : read),
+        );
+      };
+      listed([run1, run2], []);
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Second chat');
+
+      listed([run1], now === undefined ? [] : [now]);
+      await act(async () => {
+        fireDisconnect();
+        fireReconnect();
+      });
+      await flushChats();
+
+      expect(
+        [...container.querySelectorAll('aside li[draggable="true"]')].some(
+          (row) => row.textContent?.includes('Second chat'),
+        ),
+      ).toBe(false);
+      expect(client.leaveRun).toHaveBeenCalledWith('r2');
+      expect(container.textContent).toContain('What are we building?');
+    },
+  );
 
   it('forgets the OPEN thread that was deleted, though the re-listing that closes it is silent about it', async () => {
     // Deleting the open thread closes it by re-listing — and that listing's
@@ -27428,6 +27569,39 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
     await pressBack(container);
     expect(listHidden(container)).toBe(false);
+  });
+
+  it('gives the keyboard to More actions once a search opened from the actions sheet closes', async () => {
+    stubNarrowMatchMedia(true);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const more = container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-header-menu"]',
+    )!;
+    more.focus();
+    await clickEl(more);
+    const row = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="bottom-sheet"] button',
+      ),
+    ].find((button) =>
+      button.textContent?.startsWith('Search this conversation'),
+    )!;
+    row.focus();
+    await clickEl(row);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull(),
+    );
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('button[aria-label="Close search"]')!
+        .click();
+    });
+
+    expect(document.activeElement).toBe(more);
   });
 
   it('the phone actions sheet’s Changes row opens the review screen', async () => {

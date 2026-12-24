@@ -12,6 +12,7 @@ import {
   ModelVocabularyCache,
   volatile,
 } from '../../utils/model-vocabulary-cache';
+import { ProbeBackoff } from '../../utils/probe-backoff';
 import type {
   AdapterConfig,
   AdapterDaemonDeps,
@@ -915,6 +916,8 @@ export class CodexAdapter extends AgentAdapter {
     }
   }
 
+  private readonly modelAsks = new ProbeBackoff();
+
   /** `model/list` for one profile, cached per `--version`. */
   private async readModels(
     configDir: string | null,
@@ -928,14 +931,20 @@ export class CodexAdapter extends AgentAdapter {
       configDir,
       version,
       async () => {
-        const result = await this.oneshot(
-          CODEX_METHODS.modelList,
-          {},
-          { ...options, configDir },
+        const models = await this.modelAsks.list(
+          configDir,
+          version,
+          async () => {
+            const result = await this.oneshot(
+              CODEX_METHODS.modelList,
+              {},
+              { ...options, configDir },
+            );
+            return result === null ? [] : readCodexModels(result);
+          },
         );
-        const models = result === null ? [] : readCodexModels(result);
         // An empty answer is a failure to ask, not "this account has no
-        // models" — never cached, so the next listing asks again.
+        // models" — never cached, so a later listing asks again.
         return models.length === 0 ? volatile(models) : models;
       },
       cache,
@@ -1036,6 +1045,7 @@ export class CodexAdapter extends AgentAdapter {
   }
 
   override clearCaches(): number {
+    this.modelAsks.clear();
     return this.modelsCache.clear();
   }
 
@@ -1047,6 +1057,7 @@ export class CodexAdapter extends AgentAdapter {
    * account's models for the rest of the TTL.
    */
   override forgetAccountCaches(): number {
+    this.modelAsks.clear();
     return this.modelsCache.forget(this.getConfig().kind);
   }
 

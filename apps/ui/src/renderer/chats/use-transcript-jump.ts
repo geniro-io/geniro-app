@@ -214,6 +214,8 @@ export interface TranscriptJumpOptions {
   setAboveTail: (above: boolean) => void;
   /** Fetch the window around a row outside the one on screen. */
   loadAround: (seq: number) => Promise<boolean>;
+  /** Drop a window still being read. Absent where there is none to fetch. */
+  dropAround?: () => void;
   /** Fetch the newest page back, re-arming live rows. */
   returnToTail: () => Promise<boolean>;
   /** Absent where the window holds every row of the run. */
@@ -264,6 +266,7 @@ export function useTranscriptJump({
   followingRef,
   setAboveTail,
   loadAround,
+  dropAround,
   returnToTail,
   calls,
   foldsHolding,
@@ -551,10 +554,16 @@ export function useTranscriptJump({
     });
   }, [pendingCall, calls, loadAround, jumpInFlow]);
 
+  /** A newer move of the reader's: whatever was still on its way is not wanted. */
+  const supersede = useLatestCallback((): void => {
+    jumpGenerationRef.current += 1;
+    setPendingCall(null);
+    dropAround?.();
+  }, [dropAround]);
+
   const jumpToSeq = useLatestCallback(
     (seq: number): void => {
-      jumpGenerationRef.current += 1;
-      setPendingCall(null);
+      supersede();
       if (calls === undefined) {
         jumpInFlow(seq);
         return;
@@ -574,10 +583,10 @@ export function useTranscriptJump({
           setPendingCall({ seq, callId, pagedToStart: false, waiting: false });
         });
     },
-    [calls, jumpInFlow],
+    [calls, jumpInFlow, supersede],
   );
 
-  const jumpToLatest = useLatestCallback((): void => {
+  const scrollToLatest = useLatestCallback((): void => {
     const scroller = endRef.current?.parentElement;
     if (!scroller) {
       return;
@@ -586,6 +595,11 @@ export function useTranscriptJump({
     setAboveTail(false);
     jumpToBottom(scroller);
   }, [endRef, followingRef, setAboveTail]);
+
+  const jumpToLatest = useLatestCallback((): void => {
+    supersede();
+    scrollToLatest();
+  }, [supersede, scrollToLatest]);
 
   /**
    * What "Latest" means once a jump has taken the reader OFF the tail.
@@ -599,12 +613,14 @@ export function useTranscriptJump({
    * that is not the bottom.
    */
   const backToTail = useLatestCallback((): void => {
+    supersede();
+    const generation = jumpGenerationRef.current;
     void returnToTail().then((ok) => {
-      if (ok) {
-        jumpToLatest();
+      if (ok && jumpGenerationRef.current === generation) {
+        scrollToLatest();
       }
     });
-  }, [returnToTail, jumpToLatest]);
+  }, [supersede, returnToTail, scrollToLatest]);
 
   const landOn = useLatestCallback(
     (seq: number, cardId: string | null): void =>

@@ -138,6 +138,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     { at: number; read: Promise<StoredSecrets> }
   >();
   private readonly settling = new Map<string, Promise<void>>();
+  /** The question each refused connection led to: its outcome and the check that made it both want the answer. */
+  private readonly offerAsks = new WeakMap<
+    McpConnectionOutcome,
+    Promise<boolean>
+  >();
   /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
   private readonly launchRevisions = new Map<string, string>();
   private readonly folderLists = new McpFolderLists();
@@ -687,10 +692,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * A server set to keys or none that answered 401: ask it whether it offers its own
    * sign-in, so its row offers Sign in instead of a key. True once asked.
    */
-  private async askSignInOfferIfRefused(id: string): Promise<boolean> {
-    if (this.pool.lastOutcome(id)?.unauthorized !== true) {
-      return false;
+  private askSignInOfferIfRefused(id: string): Promise<boolean> {
+    const outcome = this.pool.lastOutcome(id);
+    if (outcome?.unauthorized !== true) {
+      return Promise.resolve(false);
     }
+    const asked = this.offerAsks.get(outcome) ?? this.askSignInOffer(id);
+    this.offerAsks.set(outcome, asked);
+    return asked;
+  }
+
+  private async askSignInOffer(id: string): Promise<boolean> {
     const { projectId, name } = partsOfId(id);
     const server = (await this.store.files(projectId).get(name))?.value;
     if (

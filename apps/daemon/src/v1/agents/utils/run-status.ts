@@ -100,12 +100,9 @@ export async function writeRunStatus(
   announce: RunStatusAnnounce = {},
 ): Promise<void> {
   await deps.runDao.updateById(runId, { status }, em);
-  // Read AFTER the write, because that is what it describes: the row's own
-  // `updatedAt` moved just now, and this is the only announce that can say so
-  // (`RunStatusEvent.at`). Taken from the clock rather than read back off the
-  // entity to keep the write one query — the two differ by the flush's own
-  // latency, which is a sub-millisecond gap in a list ordered by seconds.
-  const at = new Date().toISOString();
+  // The row's own stamp, never the clock: a client holding a later time than
+  // the row's prefers its copy over every listing until the next write.
+  const at = (await deps.runDao.getById(runId, em))?.updatedAt.toISOString();
   // `awaiting` is read from the run's open cards when the write runs: a card
   // can outlive the turn that raised it (a deferred or standing card, a
   // question a team member's script handed back). Every settle path sweeps the
@@ -176,7 +173,7 @@ export async function writeRunStatus(
     status,
     activity,
     awaiting,
-    at,
+    ...(at === undefined ? {} : { at }),
     ...(work === null
       ? {}
       : { workedMs: work.workedMs, toolCalls: work.toolCalls }),

@@ -2888,6 +2888,7 @@ export class TeamExecutorService
     // The run's monitors end with it, waking nobody.
     this.monitors?.stopRun(runId, 'thread-stop');
     this.cacheKeepAlive?.stopRun(runId);
+    this.browser?.stopWaits(runId);
     const cancelled = this.registry.cancel(runId);
     if (this.shuttingDown && run.status === 'running') {
       // The pass leaves its ending to the next boot, which must find a Stop.
@@ -4702,6 +4703,17 @@ export class TeamExecutorService
             members.every(
               (member) =>
                 member !== null && isUnattendedApproval(approvalOf(member)),
+            ),
+          toolCallDeadlineMs: () =>
+            Math.min(
+              ...members.flatMap((member) =>
+                member === null
+                  ? []
+                  : [
+                      this.adapterFor(member.agent).getConfig().mcp
+                        .toolCallDeadlineMs,
+                    ],
+              ),
             ),
           askHost: (ask) =>
             this.raiseBrowserHostCard(broker, runId, node, persistItem, ask),

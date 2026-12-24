@@ -2002,10 +2002,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     broker: BrowserBroker,
     runId: string,
     agentName: string,
+    toolCallDeadlineMs: number,
   ): BrowserSink {
     return {
       memberName: agentName,
       approvesEveryHost: () => isUnattendedApproval(this.runPosture.get(runId)),
+      toolCallDeadlineMs: () => toolCallDeadlineMs,
       askHost: async (ask) => {
         const standing = this.approvals
           .listByRun(runId)
@@ -4761,6 +4763,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.monitors?.stopRun(runId, 'thread-stop');
     this.commandEndWakes?.forgetRun(runId);
     this.notify(this.stopListeners, runId, 'stop');
+    this.browser?.stopWaits(runId);
     const cancelled = this.registry.cancel(runId);
     if (cancelled) {
       // Remembered for the turn's own terminal event, so this Stop still reads
@@ -8433,7 +8436,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           })
         : null;
       if (mcpEndpoint) {
-        this.keepHostTools(runId, adapter.getConfig().identity.displayName);
+        this.keepHostTools(
+          runId,
+          adapter.getConfig().identity.displayName,
+          adapter.getConfig().mcp.toolCallDeadlineMs,
+        );
         dropKeptOnFailedStart = () => this.dropKeptHostTools(runId);
       }
       // A monitor's command runs in no sandbox of its own, so the tools are
@@ -10463,7 +10470,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * past it cannot close over anything of it: each row is written on a fork of
    * its own.
    */
-  private keepHostTools(runId: string, agentName: string): void {
+  private keepHostTools(
+    runId: string,
+    agentName: string,
+    toolCallDeadlineMs: number,
+  ): void {
     this.dropKeptHostTools(runId);
     /**
      * geniro's own chart channel: the tool hands over an already-parsed chart,
@@ -10724,7 +10735,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             this.browser.register(
               runId,
               SINGLE_AGENT_NODE,
-              this.browserSinkOf(this.browser, runId, agentName),
+              this.browserSinkOf(
+                this.browser,
+                runId,
+                agentName,
+                toolCallDeadlineMs,
+              ),
             ),
           ]),
       this.actionSinks.register(runId, SINGLE_AGENT_NODE, {

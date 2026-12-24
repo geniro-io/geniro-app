@@ -127,6 +127,34 @@ describe('a browser tool row', () => {
     expect(openPane).toHaveBeenCalledWith('t3');
   });
 
+  it('names what a wait waits for and how it ended', () => {
+    const waited = (args: object, text: string): string => {
+      draw(pair('browser_wait_for', args, { text }));
+      return line();
+    };
+
+    expect(
+      waited(
+        { tab: 't1', text: 'Saved' },
+        'Page content follows.\nMet after 2.3 s. Tab t1 shows https://a.b/ — A.',
+      ),
+    ).toContain('Waited for “Saved” (2.3 s)');
+    expect(
+      waited(
+        { tab: 't1', gone: 'Loading' },
+        'Page content follows.\nNot met after 15.0 s: the text "Loading" was still on the page.',
+      ),
+    ).toContain('Waited for “Loading” to go (not met in 15.0 s)');
+    expect(
+      waited({ tab: 't1', expression: 'window.ready' }, 'Met after 0.1 s.'),
+    ).toContain('Waited for a condition (0.1 s)');
+
+    draw(pair('browser_wait_for', { tab: 't1', text: 'Saved' }), {
+      status: 'running',
+    });
+    expect(line()).toContain('Waiting for “Saved”');
+  });
+
   it('counts the cookies set and never shows a value or the typed text', () => {
     draw(
       pair(

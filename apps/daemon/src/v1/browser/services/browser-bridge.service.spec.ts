@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BROWSER_REQUEST_TIMEOUT_MS,
+  BROWSER_WAIT_REPLY_MARGIN_MS,
   type BrowserRequest,
 } from '../browser.types';
 import {
   BROWSER_CANCELLED_REASON,
   BROWSER_NO_WINDOW_REASON,
+  BROWSER_STOPPED_REASON,
   BROWSER_TIMEOUT_REASON,
   BROWSER_WINDOW_DISCONNECTED_REASON,
   BrowserBridgeService,
@@ -332,5 +334,94 @@ describe('BrowserBridgeService', () => {
       bridge.request(draft, AbortSignal.abort()),
     ).resolves.toMatchObject({ status: 'failed' });
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  describe('a wait', () => {
+    const waiting: Omit<BrowserRequest, 'id'> = {
+      ...draft,
+      op: { kind: 'waitFor', tab: 't1', text: 'x', timeoutMs: 60_000 },
+    };
+    const cancelled = (emit: ReturnType<typeof vi.fn>): unknown[] =>
+      emit.mock.calls.filter(([, event]) => event === 'browser_cancel');
+
+    it('is given its own limit, past the 20 s of any other operation', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const outcome = bridge.request(waiting);
+      const id = lastId();
+
+      await vi.advanceTimersByTimeAsync(
+        60_000 + BROWSER_WAIT_REPLY_MARGIN_MS - 1,
+      );
+      const settled = vi.fn();
+      void outcome.then(settled);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(outcome).resolves.toEqual({
+        status: 'failed',
+        reason: 'The browser did not answer within 65 s.',
+        failure: 'timeout',
+      });
+      expect(cancelled(emit)).toEqual([['mac', 'browser_cancel', { id }]]);
+    });
+
+    it('tells the window to end it when its call is cancelled', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const stop = new AbortController();
+      const outcome = bridge.request(waiting, stop.signal);
+      const id = lastId();
+
+      stop.abort();
+
+      await expect(outcome).resolves.toEqual({
+        status: 'failed',
+        reason: BROWSER_CANCELLED_REASON,
+      });
+      expect(cancelled(emit)).toEqual([['mac', 'browser_cancel', { id }]]);
+    });
+
+    it('is ended by the user’s Stop of its run, and nothing else is', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const elsewhere = bridge.request({ ...waiting, runId: 'run-2' });
+      const click = bridge.request({
+        ...draft,
+        op: { kind: 'click', tab: 't2', ref: 'e1' },
+      });
+      const clickId = lastId();
+      const outcome = bridge.request(waiting);
+      const waitId = lastId();
+
+      bridge.stopWaits('run-1');
+
+      await expect(outcome).resolves.toEqual({
+        status: 'failed',
+        reason: BROWSER_STOPPED_REASON,
+        stopped: true,
+      });
+      expect(cancelled(emit)).toEqual([
+        ['mac', 'browser_cancel', { id: waitId }],
+      ]);
+      bridge.reply('mac', { id: clickId, ok: true, text: 'clicked' });
+      await expect(click).resolves.toMatchObject({ status: 'done' });
+      const settled = vi.fn();
+      void elsewhere.then(settled);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+    });
+
+    it('is left alone once the window has answered it', async () => {
+      const { bridge, emit, lastId } = setup();
+      bridge.register('mac');
+      const outcome = bridge.request(waiting);
+
+      bridge.reply('mac', { id: lastId(), ok: true, text: 'Met after 1.0 s.' });
+
+      await expect(outcome).resolves.toMatchObject({ status: 'done' });
+      expect(cancelled(emit)).toEqual([]);
+    });
   });
 });

@@ -692,6 +692,7 @@ export function installRemoteBridge(): void {
     browserStopAgent: () => browserOnTheMac(),
     browserLabelTab: () => browserOnTheMac(),
     browserAgentRequest: () => browserOnTheMac(),
+    browserAgentCancel: () => browserOnTheMac(),
     onBrowserState: () => noSubscription(),
     // PRELOAD-LOCAL (`PreloadLocalMethod` in contracts.ts) — the real preload
     // answers this from `webUtils.getPathForFile`, a synchronous RENDERER-side

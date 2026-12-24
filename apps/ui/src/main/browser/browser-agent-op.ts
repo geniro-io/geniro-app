@@ -10,6 +10,11 @@ export interface AgentOpInit {
   allowedHosts: readonly string[] | null;
   /** Hosts the daemon already vetted for this very operation. */
   vettedHosts?: readonly string[];
+  /**
+   * An operation that only watches the page: it causes no navigation, so it
+   * holds none and leaves the page's dialogs to the user.
+   */
+  observes?: boolean;
 }
 
 /**
@@ -18,6 +23,7 @@ export interface AgentOpInit {
  */
 export class AgentOp {
   readonly memberName: string;
+  readonly observes: boolean;
   step = 'starting';
   /** Set once input has left for the page. */
   sent = false;
@@ -33,6 +39,7 @@ export class AgentOp {
 
   constructor(init: AgentOpInit) {
     this.memberName = init.memberName;
+    this.observes = init.observes === true;
     this.allowed =
       init.allowedHosts === null
         ? null
@@ -65,19 +72,28 @@ export class AgentOp {
 
   /** False, and remembers the host, when the navigation reaches one nobody approved. */
   permitsNavigation(url: string): boolean {
-    if (this.allowed === null) {
+    if (this.observes) {
       return true;
+    }
+    const host = this.unapprovedHost(url);
+    if (host === null) {
+      return true;
+    }
+    this.blockedHost = host;
+    return false;
+  }
+
+  /** The address's host when nobody approved it, else null. */
+  unapprovedHost(url: string): string | null {
+    if (this.allowed === null) {
+      return null;
     }
     let host: string;
     try {
       host = new URL(url).hostname.toLowerCase();
     } catch {
-      return true;
+      return null;
     }
-    if (this.allowed.has(host)) {
-      return true;
-    }
-    this.blockedHost = host;
-    return false;
+    return this.allowed.has(host) ? null : host;
   }
 }

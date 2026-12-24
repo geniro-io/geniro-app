@@ -31,7 +31,10 @@ import {
 } from './app-settings';
 import { clearBrowserCache, readAppStorage } from './app-storage';
 import { refusingPreviewSenders } from './artifact-preview';
-import { runBrowserAgentRequest } from './browser/browser-agent';
+import {
+  cancelBrowserAgentRequest,
+  runBrowserAgentRequest,
+} from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
 import { lastDetection, readClis } from './cli-detect';
 import { runCliInstall } from './cli-install';
@@ -1489,6 +1492,15 @@ export function registerIpc(
     IPC.browserAgentRequest,
     denyRemotely(browserDenial),
     (_event, request: unknown) => runBrowserAgentRequest(getBrowser(), request),
+  );
+  handle(
+    IPC.browserAgentCancel,
+    denyRemotely(browserDenial),
+    (_event, id: unknown) => {
+      if (typeof id === 'string') {
+        cancelBrowserAgentRequest(id);
+      }
+    },
   );
 
   handle(

@@ -435,9 +435,7 @@ describe('BrowserService', () => {
     const guest = openPopupFrom(opener.webContents, 'https://stand.test/next');
 
     expect(
-      h.views
-        .slice(0, 2)
-        .map((view) => (view as FakeView).options.webPreferences),
+      h.views.slice(0, 2).map((view) => view.options.webPreferences),
     ).toEqual([
       expect.objectContaining({ backgroundThrottling: false }),
       expect.objectContaining({ backgroundThrottling: false }),
@@ -951,6 +949,29 @@ describe('BrowserService', () => {
 
     expect(userCallback).not.toHaveBeenCalled();
     expect(service.state('run-1').tabs[0]?.authRequest).toEqual(auth);
+  });
+
+  it('leaves a sign-in prompt and a popup to the user while an operation only watches the tab', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const contents = h.views[0]?.webContents as FakeContents;
+    const op = new AgentOp({
+      memberName: 'Agent',
+      allowedHosts: ['stand.test'],
+      observes: true,
+    });
+    service.attachAgentOp(service.getTab('run-1', 't1')!, op);
+    const callback = vi.fn();
+    const auth = { host: 'stand.test', realm: 'stand' };
+
+    contents.emit('login', { preventDefault: vi.fn() }, {}, auth, callback);
+    openPopupFrom(contents, 'https://idp.test/authorize');
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(service.state('run-1').tabs[0]?.authRequest).toEqual(auth);
+    expect(cancels(contents, 'will-navigate', 'https://idp.test/')).toBe(false);
+    expect(service.getTab('run-1', 't2')?.openedBy).toBeNull();
+    op.end();
   });
 
   it('forgets a run: closes tabs and clears its jar', async () => {

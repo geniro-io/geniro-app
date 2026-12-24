@@ -6632,6 +6632,19 @@ describe('ChatService', () => {
       ]);
     });
 
+    it('ends the run’s browser waits on the user’s Stop, and holds a direct wait to its CLI’s window', async () => {
+      const { service, claude, browser } = browserSetup();
+      const stopWaits = vi.spyOn(browser, 'stopWaits').mockReturnValue();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+
+      expect(browser.callCeilingMs(run.id, SINGLE_AGENT_NODE)).toBe(240_000);
+      await service.cancel(run.id);
+
+      expect(stopWaits).toHaveBeenCalledWith(run.id);
+      await settle(claude);
+    });
+
     it('stamps the browser_host card a script call raises with its origin', async () => {
       const { service, browser, itemDao } = browserSetup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });

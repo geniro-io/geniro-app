@@ -9,6 +9,13 @@ import {
 /** How long the daemon waits on the desktop window for one browser operation. */
 export const BROWSER_REQUEST_TIMEOUT_MS = 20_000;
 
+/** How long `browser_wait_for` waits when the call does not say, and the longest it may. */
+export const BROWSER_WAIT_DEFAULT_MS = 15_000;
+export const BROWSER_WAIT_MAX_MS = 60_000;
+
+/** What the daemon allows the window past a wait's own time limit to answer it. */
+export const BROWSER_WAIT_REPLY_MARGIN_MS = 5_000;
+
 /**
  * The largest socket message the daemon takes, sized for a `browser_reply`
  * carrying a screenshot; socket.io's 1 MB default would drop the connection.
@@ -74,6 +81,14 @@ export type BrowserOp =
     }
   | { kind: 'console'; tab: string }
   | { kind: 'evaluate'; tab: string; expression: string }
+  | {
+      kind: 'waitFor';
+      tab: string;
+      text?: string;
+      gone?: string;
+      expression?: string;
+      timeoutMs: number;
+    }
   | { kind: 'tabs' }
   | { kind: 'close'; tab: string }
   | { kind: 'setCookies'; tab?: string; cookies: BrowserCookieInput[] }
@@ -175,4 +190,10 @@ export type BrowserOutcome =
       tab?: string;
       shots?: PreviewShot[];
     }
-  | { status: 'failed'; reason: string; failure?: HostToolFailure };
+  | {
+      status: 'failed';
+      reason: string;
+      failure?: HostToolFailure;
+      /** The user's Stop ended it. */
+      stopped?: true;
+    };

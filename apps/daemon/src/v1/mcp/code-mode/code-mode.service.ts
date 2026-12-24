@@ -846,7 +846,7 @@ export class CodeModeService {
       if (ran) {
         script.ran.set(index, ranLine(label, text));
       }
-      if (result?.answerFollows === true) {
+      if (result?.answerFollows === true || result?.endedByStop === true) {
         return null;
       }
       return ran ? lateResultText(label, text) : lateRefusalText(label, text);

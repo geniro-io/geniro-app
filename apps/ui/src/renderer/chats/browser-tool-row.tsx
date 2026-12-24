@@ -5,6 +5,7 @@ import {
   Cookie,
   FileText,
   Globe,
+  Hourglass,
   Keyboard,
   ListChecks,
   MousePointerClick,
@@ -47,6 +48,10 @@ export interface BrowserToolEntry {
   ownLabel: string | null;
   /** The name a label call gave its tab. */
   name: string | null;
+  /** What `browser_wait_for` waited for, worded. */
+  waitedFor: string | null;
+  /** How that wait ended; null while it runs. */
+  waitOutcome: string | null;
   /** The open was put to the user as a card instead of being run. */
   waitingForApproval: boolean;
   /** The first line of a refusal; null when the call did not fail. */
@@ -57,6 +62,28 @@ const WAITING_FOR_APPROVAL = 'Waiting for the user to approve';
 
 function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+function waitedForOf(args: Record<string, unknown>): string | null {
+  const text = readString(args.text);
+  if (text !== null) {
+    return `“${text}”`;
+  }
+  const gone = readString(args.gone);
+  if (gone !== null) {
+    return `“${gone}” to go`;
+  }
+  return readString(args.expression) === null ? null : 'a condition';
+}
+
+const WAIT_OUTCOME = /(?:^|\n)(Met|Not met) after ([\d.]+) s[.:]/;
+
+function waitOutcomeOf(text: string): string | null {
+  const found = WAIT_OUTCOME.exec(text);
+  if (found === null) {
+    return null;
+  }
+  return found[1] === 'Met' ? `${found[2]} s` : `not met in ${found[2]} s`;
 }
 
 function hostOf(url: string | null): string | null {
@@ -77,7 +104,9 @@ function hostOf(url: string | null): string | null {
  *
  * TWIN PARSER: the argument names of the schemas in
  * `apps/daemon/src/v1/mcp/tools/browser-<tool>/` (`url`, `tab`, `ref`, `key`,
- * `cookies`, `ownCookies.label`) and the `Tab: <id>` line
+ * `cookies`, `ownCookies.label`, `text`, `gone`, `expression`), the `Met after`
+ * and `Not met after` sentences of `waitFor` (`main/browser/browser-agent.ts`)
+ * and the `Tab: <id>` line
  * `browserDoneText` (`browser-shared/browser-outcome.ts`) adds, and the
  * `Waiting for the user to approve <host>` sentence of `browserStoppedText`.
  */
@@ -107,6 +136,8 @@ export function browserToolEntryOf(pair: ToolPair): BrowserToolEntry | null {
     cookies,
     ownLabel: readString(ownCookies?.label),
     name: readString(args.name),
+    waitedFor: tool === 'browser_wait_for' ? waitedForOf(args) : null,
+    waitOutcome: tool === 'browser_wait_for' ? waitOutcomeOf(text) : null,
     waitingForApproval: text.startsWith(WAITING_FOR_APPROVAL),
     failure: failed && text !== '' ? refusalReason(text) : null,
   };
@@ -123,6 +154,7 @@ const TOOL_ICON = {
   browser_scroll: ArrowDownUp,
   browser_console: Terminal,
   browser_evaluate: Code,
+  browser_wait_for: Hourglass,
   browser_tabs: PanelTop,
   browser_label_tab: Tag,
   browser_close: X,
@@ -212,6 +244,12 @@ function wordsOf(
         verb: on('Ran a script in the page', 'Running a script in the page'),
         object: null,
         aside: null,
+      };
+    case 'browser_wait_for':
+      return {
+        verb: on('Waited for', 'Waiting for'),
+        object: entry.waitedFor,
+        aside: entry.waitOutcome,
       };
     case 'browser_tabs':
       return {

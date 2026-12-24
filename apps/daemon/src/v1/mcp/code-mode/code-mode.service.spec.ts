@@ -257,6 +257,37 @@ describe('CodeModeService', () => {
     expect(delivered[0]).toContain('geniro.show_chart');
   });
 
+  it('tells the agent nothing of a handed-back call the user’s Stop ended', async () => {
+    const waits = new ScriptWaits({
+      publishRunStatus: () => {},
+    } as unknown as AgentEventBus);
+    const { service, delivered } = setup(
+      { toolCallDeadlineMs: () => 500 },
+      waits,
+    );
+    let answer: (result: McpToolResult) => void = () => undefined;
+    const wait = new FakeTool(
+      'browser_wait_for',
+      () =>
+        new Promise<McpToolResult>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await service.execute(
+      'const end = Date.now() + 700; while (Date.now() < end) {} await geniro.browser_wait_for({}); return "late";',
+      context(),
+      [wait],
+    );
+    answer({
+      content: [{ type: 'text', text: 'The user stopped the turn.' }],
+      isError: true,
+      endedByStop: true,
+    });
+
+    await expect.poll(() => waits.toolsOf(RUN)).toEqual([]);
+    expect(delivered).toEqual([]);
+  });
+
   it('keeps the logs it returns within the output limit', async () => {
     const { service } = setup({ toolOutputLimitChars: () => 1_000 });
     const result = await service.execute(

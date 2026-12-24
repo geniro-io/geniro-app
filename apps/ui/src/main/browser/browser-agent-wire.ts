@@ -32,6 +32,9 @@ export const BROWSER_VIEWPORT_MIN = 200;
 export const BROWSER_VIEWPORT_MAX_WIDTH = 3840;
 export const BROWSER_VIEWPORT_MAX_HEIGHT = 4320;
 
+/** The longest one wait may last. TWIN: `BROWSER_WAIT_MAX_MS` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export const BROWSER_WAIT_MAX_MS = 60_000;
+
 const tab = z.string().min(1).max(128);
 const tabName = z
   .string()
@@ -133,6 +136,14 @@ export const browserOpSchema = z.discriminatedUnion('kind', [
     kind: z.literal('evaluate'),
     tab,
     expression: z.string().min(1).max(65_536),
+  }),
+  z.strictObject({
+    kind: z.literal('waitFor'),
+    tab,
+    text: z.string().min(1).max(500).optional(),
+    gone: z.string().min(1).max(500).optional(),
+    expression: z.string().min(1).max(65_536).optional(),
+    timeoutMs: z.number().int().min(1).max(BROWSER_WAIT_MAX_MS),
   }),
   z.strictObject({ kind: z.literal('tabs') }),
   z.strictObject({ kind: z.literal('close'), tab }),

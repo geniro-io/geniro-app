@@ -411,7 +411,8 @@ export class BrowserService {
     // Electron made a popup's contents before these preferences could reach them.
     guest?.setBackgroundThrottling(false);
     const chat = this.chatOf(opener.runId);
-    const op = this.operationOf(opener);
+    const running = this.operationOf(opener);
+    const op = running?.observes === true ? null : running;
     chat.counter += 1;
     const tab = this.addTab(
       chat,
@@ -1161,7 +1162,7 @@ export class BrowserService {
     contents.on('will-redirect', guard);
     contents.on('will-frame-navigate', guard);
     contents.on('will-prevent-unload', (event) => {
-      if (tab.op === null) {
+      if (tab.op === null || tab.op.observes) {
         if (this.userLeavesPage(tab)) {
           event.preventDefault();
         }
@@ -1173,7 +1174,7 @@ export class BrowserService {
     });
     contents.on('login', (event, _details, authInfo, callback) => {
       event.preventDefault();
-      if (tab.op !== null) {
+      if (tab.op !== null && !tab.op.observes) {
         tab.op.authBlocked = true;
         callback();
         return;

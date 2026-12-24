@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import {
   type BrowserAgentHost,
+  cancelBrowserAgentRequest,
   runBrowserAgentRequest,
   SCREENSHOT_TOO_LARGE,
 } from './browser-agent';
@@ -1793,5 +1794,266 @@ describe('artifact previews', () => {
       error: 'The page did not finish drawing in time.',
       failure: 'timeout',
     });
+  });
+});
+
+describe('waiting on a page', () => {
+  const wait = (
+    condition: { text?: string; gone?: string; expression?: string },
+    timeoutMs = 15_000,
+  ): BrowserOp => ({ kind: 'waitFor', tab: 't1', timeoutMs, ...condition });
+  const AT_GOOD = 'Tab t1 shows https://good.test/ — Good.';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Runs the probe the agent sends against a page whose visible text is `shown`. */
+  const probeOn = (shown: string, expression: unknown): unknown => {
+    const probe = new Function('document', `return ${String(expression)}`) as (
+      page: unknown,
+    ) => unknown;
+    return probe({ readyState: 'complete', body: { innerText: shown } });
+  };
+  const showing = (debug: FakeDebugger, shown: () => string): void => {
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: probeOn(shown(), params?.expression) },
+    });
+  };
+  const probes = (debug: FakeDebugger): number =>
+    debug.sendCommand.mock.calls.filter(
+      ([method]) => method === 'Runtime.evaluate',
+    ).length;
+
+  it('finds a text that appears after 25 s, past the 18 s of any other operation', async () => {
+    const { host, debug, tab } = rig();
+    const started = Date.now();
+    showing(debug, () =>
+      Date.now() - started < 25_000 ? 'Saving' : 'All\n  changes SAVED',
+    );
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Changes saved' }, 60_000)),
+    );
+    await vi.advanceTimersByTimeAsync(25_000);
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: true,
+      text: `Met after 25.0 s. ${AT_GOOD}`,
+      tab: 't1',
+    });
+    expect(tab.op).toBeNull();
+  });
+
+  it('answers not met at its own limit, as an ordinary answer', async () => {
+    const { host, debug } = rig();
+    showing(debug, () => 'Nothing here');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Saved' })),
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: true,
+      text: `Not met after 15.0 s: the text "Saved" was not on the page. ${AT_GOOD}`,
+      tab: 't1',
+    });
+  });
+
+  it('waits for a text to go, and for every condition it was given at once', async () => {
+    const { host, debug } = rig();
+    let shown = 'Loading results';
+    showing(debug, () => shown);
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'results', gone: 'loading' })),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    const before = probes(debug);
+    shown = '12 results';
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(before).toBeGreaterThan(1);
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.3 s. ${AT_GOOD}`,
+    });
+  });
+
+  it('keeps asking while an expression is falsy or throws, and answers once it is true', async () => {
+    const { host, debug } = rig();
+    const answers = [
+      { exceptionDetails: { exception: { description: 'TypeError: x' } } },
+      { result: { type: 'object', subtype: 'null', value: null } },
+      { result: { type: 'number', unserializableValue: 'NaN' } },
+      { result: { type: 'string', value: '' } },
+      { result: { type: 'object' } },
+    ];
+    debug.handlers['Runtime.evaluate'] = () => answers.shift();
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ expression: 'window.app.ready' })),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.0 s. ${AT_GOOD}`,
+    });
+    expect(debug.sendCommand).toHaveBeenCalledWith(
+      'Runtime.releaseObjectGroup',
+      { objectGroup: 'geniro-wait' },
+    );
+  });
+
+  it('refuses an expression that does not parse, at once', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.compileScript'] = () => ({
+      exceptionDetails: { exception: { description: 'SyntaxError: x' } },
+    });
+
+    expect(
+      await runBrowserAgentRequest(host, request(wait({ expression: 'a b' }))),
+    ).toMatchObject({
+      ok: false,
+      error: 'The expression does not parse: SyntaxError: x',
+    });
+    expect(probes(debug)).toBe(0);
+  });
+
+  it('asks again when the page was navigating under a check', async () => {
+    const { host, debug } = rig();
+    let calls = 0;
+    debug.handlers['Runtime.evaluate'] = () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error('Execution context was destroyed.');
+      }
+      return { result: { value: null } };
+    };
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' })),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(await pending).toMatchObject({ ok: true });
+    expect(calls).toBe(2);
+  });
+
+  it('answers not met when the page never answers a check', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => new Promise(() => {});
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 2_000)),
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Not met after 3.0 s: the page did not answer. ${AT_GOOD}`,
+    });
+  });
+
+  it('still asks at the limit, so what came just before it is seen', async () => {
+    const { host, debug } = rig();
+    const started = Date.now();
+    showing(debug, () => (Date.now() - started < 1_900 ? '' : 'Done'));
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 2_000)),
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 2.0 s. ${AT_GOOD}`,
+    });
+  });
+
+  it('ends the moment the daemon gives it up, freeing the tab and leaving its load alone', async () => {
+    const { host, debug, tab, contents } = rig();
+    showing(debug, () => 'Nothing here');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Saved' }, 60_000)),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    cancelBrowserAgentRequest('q1');
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: false,
+      error: AGENT_STOP_SENTENCE,
+    });
+    expect(tab.op).toBeNull();
+    expect(
+      (contents as unknown as { stop: unknown }).stop,
+    ).not.toHaveBeenCalled();
+    const sent = probes(debug);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(probes(debug)).toBe(sent);
+  });
+
+  it('never reads a page on a host nobody approved, and reads on once the tab is back', async () => {
+    const { host, debug, contents } = rig();
+    let url = 'https://good.test/';
+    (contents as { getURL: () => string }).getURL = () => url;
+    showing(debug, () => 'Welcome');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Signed in' }, 2_000), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    url = 'https://idp.test/login';
+    await vi.advanceTimersByTimeAsync(250);
+    const read = probes(debug);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(probes(debug)).toBe(read);
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: "Not met after 2.0 s: the tab was on idp.test. Tab t1 is on idp.test. Navigation to idp.test needs the user's approval — call browser_navigate with that address.",
+    });
+  });
+
+  it.each<[string, { text?: string; expression?: string }, boolean]>([
+    ['a wait on text holds no navigation', { text: 'x' }, true],
+    [
+      'a wait on an expression is held to the approved hosts',
+      { expression: 'x' },
+      false,
+    ],
+  ])('%s', async (_case, condition, permitted) => {
+    const { host, debug, tab } = rig();
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: params?.awaitPromise === true ? false : 'absent' },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait(condition), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(tab.op?.permitsNavigation('https://other.test/')).toBe(permitted);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await pending;
   });
 });

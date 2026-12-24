@@ -80,7 +80,7 @@ export function executeInstructions(
       : `an awaited \`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
   const marking = answerMarking(lane);
   return [
-    `Run a script against Geniro's API.${marking} Functions and the keys they need. ${GENIRO_PREFIX_RULE} (${describe}):`,
+    `Script Geniro's API.${marking} Functions and their keys. ${GENIRO_PREFIX_RULE} (${describe}):`,
     index,
     '',
     `Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call. Unsure of a call's input? Read its \`describe\` first.`,

@@ -1978,6 +1978,9 @@ export class DaemonClient {
       if (event === 'browser_request') {
         this.relayBrowserRequest(socket, data);
       }
+      if (event === 'browser_cancel') {
+        this.relayBrowserCancel(data);
+      }
       if (event === 'run_deleted') {
         // Carries a runId and nothing else: the run is GONE, so there is no
         // shape to parse beyond the id of what to forget.
@@ -2654,6 +2657,15 @@ export class DaemonClient {
       }
       socket.emit('browser_reply', reply);
     })();
+  }
+
+  /** The daemon gave up on a `browser_request`: main ends it and frees its tab. */
+  private relayBrowserCancel(data: unknown): void {
+    const id = (data as { id?: unknown } | null)?.id;
+    if (isRemoteRuntime() || typeof id !== 'string') {
+      return;
+    }
+    void window.geniro.browserAgentCancel(id).catch(() => undefined);
   }
 
   /**

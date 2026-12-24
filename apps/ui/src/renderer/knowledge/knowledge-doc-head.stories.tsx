@@ -89,6 +89,28 @@ export const ChangedElsewhere: Story = {
   ),
 };
 
+export const PhoneChangedElsewhere: Story = {
+  render: () => (
+    <div className="w-[360px]">
+      <KnowledgeEditHead
+        title="Release checklist"
+        place={undefined}
+        placeKey="global"
+        placeName="Global"
+        phone
+        stale
+        busy={false}
+        formId="f"
+        isNew={false}
+        handle="release-checklist"
+        listToggle={null}
+        onCancel={() => {}}
+        onReload={() => {}}
+      />
+    </div>
+  ),
+};
+
 export const DeletedElsewhere: Story = {
   render: () => (
     <KnowledgeEditHead

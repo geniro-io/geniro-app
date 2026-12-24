@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import type { Client, Tool } from '@modelcontextprotocol/client';
 
+type ListingOptions = Parameters<Client['listTools']>[1];
+
 /** The longest tool name a CLI's model API accepts, `mcp__<server>__<tool>` included. */
 export const MCP_TOOL_NAME_LIMIT = 64;
 
@@ -41,12 +43,16 @@ export function originalToolName(
 const MAX_TOOL_PAGES = 50;
 
 /** Every tool a server offers, across the pages of its listing. */
-export async function allTools(client: Client): Promise<Tool[]> {
+export async function allTools(
+  client: Client,
+  options?: ListingOptions,
+): Promise<Tool[]> {
   const tools: Tool[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
     const listed = await client.listTools(
       cursor === undefined ? undefined : { cursor },
+      options,
     );
     tools.push(...listed.tools);
     cursor = listed.nextCursor;

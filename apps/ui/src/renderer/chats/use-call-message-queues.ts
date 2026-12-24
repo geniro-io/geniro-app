@@ -22,6 +22,8 @@ export interface CallTarget {
 export interface QueuedCallMessage extends QueuedStripMessage {
   clientMessageId?: string;
   images: SendMessageDtoImagesInner[];
+  /** The `deliveryId` of the "not sent" message it sends again. */
+  resends?: string;
 }
 
 /** One call's outgoing messages and where their delivery has got to. */
@@ -64,6 +66,7 @@ export type CallMessageSend = (
   text: string,
   images: SendMessageDtoImagesInner[],
   clientMessageId: string,
+  resends?: string,
 ) => Promise<void>;
 
 export interface CallMessageQueues {
@@ -72,6 +75,7 @@ export interface CallMessageQueues {
     target: CallTarget,
     text: string,
     images: SendMessageDtoImagesInner[],
+    resends?: string,
   ) => void;
   /** Deliver in order until the queue is empty, paused, or refused for good. */
   drain: (target: CallTarget) => Promise<void>;
@@ -154,6 +158,7 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
               head.text,
               head.images,
               head.clientMessageId ?? head.id,
+              head.resends,
             );
             attempt = 0;
             if (head.id === forcedId) {
@@ -214,11 +219,24 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
   );
 
   const enqueue = useLatestCallback(
-    (target: CallTarget, text: string, images: SendMessageDtoImagesInner[]) => {
+    (
+      target: CallTarget,
+      text: string,
+      images: SendMessageDtoImagesInner[],
+      resends?: string,
+    ) => {
       update(target, (s) => ({
         ...s,
         failed: null,
-        messages: [...s.messages, { id: randomId(), text, images }],
+        messages: [
+          ...s.messages,
+          {
+            id: randomId(),
+            text,
+            images,
+            ...(resends === undefined ? {} : { resends }),
+          },
+        ],
       }));
     },
     [update],

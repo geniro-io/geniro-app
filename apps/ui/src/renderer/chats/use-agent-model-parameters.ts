@@ -8,7 +8,11 @@ import {
   requestAgentVocabulary,
   vocabularyPart,
 } from './agent-vocabulary-request';
-import { useAgentVocabulary, vocabularyVariant } from './use-agent-vocabulary';
+import {
+  PICKER_REFRESH_MS,
+  useAgentVocabulary,
+  vocabularyVariant,
+} from './use-agent-vocabulary';
 
 /** The listing plus whether it is still being fetched — see `AgentEffortsState`. */
 export type AgentModelParametersState = AgentModelParameterListing & {
@@ -68,6 +72,7 @@ export function useAgentModelParameters(
     // previous model's parameters from cache — which for this listing is not a
     // stale vocabulary but a different SET of chips.
     vocabularyVariant(model, configDir),
+    PICKER_REFRESH_MS,
   );
   const listing = items[0] ?? NOTHING_YET;
   return useMemo(() => ({ ...listing, loading }), [listing, loading]);

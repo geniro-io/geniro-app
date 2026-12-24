@@ -282,9 +282,9 @@ function withoutHoldMarks(state: EntryState): EntryState {
  * As the hold starts, close to the press that sent the request, it pushes
  * {@link HELD_SPARES} spare entries over the open page's entry; each Back takes
  * one and the hold goes forward again. Once the hold ends it steps back over
- * the spares, so the next Back closes the page as usual. Without the Navigation
- * API, more presses than there are spares, all before the first return lands,
- * close the page as without a hold. Nothing is pushed where no open page holds
+ * the spares, so the next Back closes the page as usual. Presses that queue
+ * before the first return lands can outrun the entries (the spares, without the
+ * Navigation API) and leave the page. Nothing is pushed where no open page holds
  * the entry (the desktop window), and nothing is stepped back once the address
  * changed meanwhile, which would take the app back to the address it left.
  */

@@ -1328,6 +1328,22 @@ describe('Teams — edits made while the chat agent works', () => {
   });
 });
 
+describe('Teams — a save the daemon refused', () => {
+  it('writes the team again on Retry, and says saved once it lands', async () => {
+    saveTeam.mockRejectedValueOnce(new Error('disk full'));
+    await openBuilder();
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('error');
+
+    await press('Retry');
+    await wait(900);
+
+    expect(saveTeam).toHaveBeenCalledTimes(2);
+    expect(saveStateOf()).toBe('saved');
+  });
+});
+
 describe('Teams — leaving the builder', () => {
   it('stays, with the reason on screen, when the last save was refused', async () => {
     saveTeam.mockRejectedValue(
@@ -1950,6 +1966,11 @@ describe('Teams — a team the daemon would refuse', () => {
     expect(saveTeam).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('A member needs a name.');
     expect(saveStateOf()).toBe('error');
+    expect(
+      [...document.querySelectorAll('[data-slot="save-state"] button')].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual([]);
 
     await type(container.querySelector('#member-name'), 'Boss');
     await wait(900);

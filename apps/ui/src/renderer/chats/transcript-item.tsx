@@ -293,6 +293,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           {bubble}
           <NotSentNotice
             reason={notSent.unsent.get(deliveryId) ?? null}
+            again={notSent.again?.get(deliveryId) ?? null}
             onResend={resend === null ? null : () => resend(item)}
           />
         </>

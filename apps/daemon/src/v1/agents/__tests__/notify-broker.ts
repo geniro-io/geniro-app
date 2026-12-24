@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 
 import type { ItemWire, UserFlagPayload } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
+import type { ThreadMessageDao } from '../dao/thread-message.dao';
 import { AgentEventBus } from '../services/agent-events.bus';
 import { NotifyBroker, type NotifySink } from '../services/notify.broker';
 
@@ -18,6 +19,7 @@ export function notifyBrokerForSpecs(
       ...runDao,
     } as unknown as RunDao,
     bus,
+    { listByIds: async () => [] } as unknown as ThreadMessageDao,
   );
 }
 

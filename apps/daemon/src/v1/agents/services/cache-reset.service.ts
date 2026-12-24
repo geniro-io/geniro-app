@@ -16,7 +16,7 @@ import { SkillsService } from './skills.service';
  *
  * The MANUAL escape hatch beside three automatic ones (`ModelVocabularyStore`'s
  * doc block names them: the CLI's version, a sign-in geniro ran, and
- * serve-then-refresh past an hour). Those cover every cause this app can
+ * serve-then-refresh past half an hour). Those cover every cause this app can
  * observe or bound — and the reason a button still has to exist is the case
  * none of them reaches: the user has looked at the screen, believes it is
  * wrong, and would rather pay the handshakes than argue with a cache. ASKED FOR

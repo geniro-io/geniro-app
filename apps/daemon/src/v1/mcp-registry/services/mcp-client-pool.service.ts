@@ -28,6 +28,7 @@ import {
 } from '../utils/connection-problem';
 import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';
 import { npxFromCache } from '../utils/npx-from-cache';
+import { fetchKeepingRetryAfter } from '../utils/rate-limit';
 import {
   type McpServerCommand,
   McpServerProcesses,
@@ -379,15 +380,16 @@ export class McpClientPool implements OnApplicationShutdown {
       throw new Error('the server has neither a URL nor a command');
     }
     const url = new URL(remote.url);
-    const requestInit = { headers: { ...remote.headers } };
+    const transportOptions = {
+      requestInit: { headers: { ...remote.headers } },
+      redirectPolicy: 'same-origin',
+      fetch: fetchKeepingRetryAfter,
+    } as const;
     if (remote.transport !== 'sse') {
       const client = newClient('auto');
       try {
         await client.connect(
-          new StreamableHTTPClientTransport(url, {
-            requestInit,
-            redirectPolicy: 'same-origin',
-          }),
+          new StreamableHTTPClientTransport(url, transportOptions),
           options,
         );
         return client;
@@ -403,10 +405,7 @@ export class McpClientPool implements OnApplicationShutdown {
     }
     const client = newClient('legacy');
     await client.connect(
-      new SSEClientTransport(url, {
-        requestInit,
-        redirectPolicy: 'same-origin',
-      }),
+      new SSEClientTransport(url, transportOptions),
       options,
     );
     return client;

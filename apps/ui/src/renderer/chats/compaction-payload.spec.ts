@@ -211,6 +211,63 @@ describe('compactionOnlyTurnEnds', () => {
     ];
     expect(compactionOnlyTurnEnds(items).size).toBe(0);
   });
+
+  describe('in a team, where the members write the rows and the run writes the ending', () => {
+    const lead = (
+      kind: ChatItem['kind'],
+      payload: object,
+      role: ChatItem['role'] = null,
+    ): ChatItem => ({ ...item(kind, payload, role), memberId: 'lead' });
+    const turn = (rows: ChatItem[]): ChatItem[] => [
+      lead('status', { status: 'running' }),
+      ...rows,
+      lead('turn_complete', { usage: null }),
+      lead('status', { status: 'completed' }),
+      item('turn_complete', { usage: null, stopReason: 'team_completed' }),
+    ];
+    const marked = (extra: object = {}): ChatItem =>
+      lead('system', {
+        message: 'summary',
+        compaction: { preTokens: null, postTokens: null, trigger: 'manual' },
+        compactionTurn: true,
+        ...extra,
+      });
+    const worked = (): ChatItem =>
+      lead('message', { text: 'built' }, 'assistant');
+
+    it.each([
+      ['a summary geniro made', { conversationReplaced: true }],
+      ['the CLI compacting in place', {}],
+    ])('names the run ending after %s and nothing else', (_how, extra) => {
+      const items = [
+        item('message', { text: '/compact' }, 'user'),
+        ...turn([marked(extra)]),
+      ];
+      expect([...compactionOnlyTurnEnds(items)]).toEqual([items.at(-1)!.id]);
+    });
+
+    it('keeps the run ending when a member also worked, a compaction included', () => {
+      const items = [
+        item('message', { text: 'build it' }, 'user'),
+        ...turn([worked(), marked({ conversationReplaced: true })]),
+      ];
+      expect(compactionOnlyTurnEnds(items).size).toBe(0);
+    });
+
+    it('keeps the ending of the run that follows the compaction', () => {
+      const compaction = [
+        item('message', { text: '/compact' }, 'user'),
+        ...turn([marked({ conversationReplaced: true })]),
+      ];
+      const next = [
+        item('message', { text: 'carry on' }, 'user'),
+        ...turn([worked()]),
+      ];
+      expect([...compactionOnlyTurnEnds([...compaction, ...next])]).toEqual([
+        compaction.at(-1)!.id,
+      ]);
+    });
+  });
 });
 
 describe('discardsContextReading', () => {

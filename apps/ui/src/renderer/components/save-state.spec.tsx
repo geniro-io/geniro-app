@@ -49,6 +49,13 @@ describe('SaveState', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('draws no Retry when the page has nothing to send again', () => {
+    const host = mount(<SaveState state="error" />);
+    const active = activeCell(host);
+    expect(active.textContent).toBe('Not saved');
+    expect(active.querySelector('button')).toBeNull();
+  });
+
   it('shows Changed elsewhere with a Reload button that calls onReload', () => {
     const onReload = vi.fn();
     const host = mount(

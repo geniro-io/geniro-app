@@ -7,6 +7,7 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import {
   KEYBOARD_RISE_MS,
   takesTyping,
+  useKeyboardTakenHeight,
   useSoftKeyboardOpen,
 } from './use-soft-keyboard-open';
 
@@ -301,6 +302,50 @@ describe('useSoftKeyboardOpen beside the visible viewport', () => {
     await resize(FULL - 84);
 
     expect(span.textContent).toBe('closed');
+  });
+
+  it('counts what the window gives a keyboard, step by step, and nothing for one laid over it', async () => {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const resize = stubViewport();
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(FULL);
+    const width = vi
+      .spyOn(document.documentElement, 'clientWidth', 'get')
+      .mockReturnValue(390);
+    function TakenProbe(): React.JSX.Element {
+      return <span>{useKeyboardTakenHeight()}</span>;
+    }
+    const probe = openRoot();
+    await act(async () => {
+      probe.root.render(<TakenProbe />);
+    });
+    const span = probe.container.querySelector('span')!;
+    const textarea = document.createElement('textarea');
+    probe.container.appendChild(textarea);
+    // A browser's toolbar takes its share before any field is tapped.
+    windowHeight.mockReturnValue(FULL - 60);
+    await resize(FULL - 60);
+
+    await focus(textarea);
+    await resize(CUT);
+    expect(span.textContent).toBe('0');
+
+    windowHeight.mockReturnValue(FULL - 80);
+    await resize(FULL - 80);
+    expect(span.textContent).toBe('20');
+    windowHeight.mockReturnValue(CUT);
+    await resize(CUT - 1);
+    expect(span.textContent).toBe(String(FULL - 60 - CUT));
+
+    // A turned phone's window is measured afresh, not against the upright one.
+    width.mockReturnValue(844);
+    await resize(CUT);
+    expect(span.textContent).toBe('0');
+
+    width.mockRestore();
+    windowHeight.mockRestore();
   });
 
   it('judges a turned phone by its own height', async () => {

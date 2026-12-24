@@ -129,6 +129,7 @@ import {
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
   CLAUDE_KEYCHAIN_SERVICE,
+  CLAUDE_LOCAL_SETTINGS_FILE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MANAGED_SETTINGS_FILE,
   CLAUDE_MCP_ADD_ARGS,
@@ -210,6 +211,7 @@ import {
 import {
   answeringPluginNotices,
   answeringPluginsOn,
+  mainLocalSettingsPath,
 } from './utils/claude-answering-plugins.utils';
 import {
   codeModeModelRefusal,
@@ -1338,6 +1340,7 @@ export class ClaudeAdapter extends AgentAdapter {
     kind: AgentKind,
     profile: string | null,
     version: string | null,
+    options: { refresh?: boolean } = {},
   ): Promise<ClaudeModelResolutions | null> {
     const failedAt = this.modelResolutionFailedAt.get(profile ?? '');
     if (
@@ -1374,6 +1377,7 @@ export class ClaudeAdapter extends AgentAdapter {
           );
           return fresh;
         },
+        options,
       )
       .catch(() => null);
   }
@@ -1551,15 +1555,20 @@ export class ClaudeAdapter extends AgentAdapter {
   override async listModels({
     configDir,
   }: AgentModelsInput): Promise<AgentModel[]> {
-    // Both sources belong to the run's profile: one binary can serve accounts
-    // with different model access.
-    const resolutions = await this.modelResolutions(configDir);
-    return resolutions !== null
-      ? Object.values(resolutions)
-      : claudeModels(
-          this.getConfig().builtinModels,
-          this.modelCacheDir(configDir),
-        );
+    const resolutions = await this.takeModelResolutions(
+      this.getConfig().kind,
+      this.vocabularyProfile(configDir),
+      await this.resolveBinaryVersion({}),
+      { refresh: true },
+    );
+    return Object.values(resolutions ?? {});
+  }
+
+  override fallbackModels(configDir: string | null): AgentModel[] {
+    return claudeModels(
+      this.getConfig().builtinModels,
+      this.modelCacheDir(configDir),
+    );
   }
 
   /**
@@ -1871,6 +1880,7 @@ export class ClaudeAdapter extends AgentAdapter {
     place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
   ): Omit<ClaudeSettingsFile, 'settings'>[] {
     const home = this.claudeOptions.homeDir ?? homedir();
+    const mainLocal = mainLocalSettingsPath(place.cwd, home);
     return [
       { path: CLAUDE_MANAGED_SETTINGS_FILE, folder: home, managed: true },
       {
@@ -1885,7 +1895,20 @@ export class ClaudeAdapter extends AgentAdapter {
         path: join(place.cwd, relative),
         folder: place.cwd,
         managed: false,
+        ...(relative === CLAUDE_LOCAL_SETTINGS_FILE
+          ? { local: 'own' as const }
+          : {}),
       })),
+      ...(mainLocal === null
+        ? []
+        : [
+            {
+              path: mainLocal,
+              folder: place.cwd,
+              managed: false,
+              local: 'main' as const,
+            },
+          ]),
     ];
   }
 

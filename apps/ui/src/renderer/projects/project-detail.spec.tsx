@@ -69,6 +69,7 @@ function page(
           banner={null}
           onChanged={vi.fn()}
           onError={vi.fn()}
+          onErrorCleared={vi.fn()}
           onOpenBoard={vi.fn()}
           onOpenTeam={vi.fn()}
           onOpenKnowledge={vi.fn()}
@@ -154,6 +155,498 @@ describe('ProjectDetail · worktrees for its cards', () => {
       projectId: 'p1',
       updateProjectDto: { createWorktree: false },
     });
+  });
+});
+
+describe('ProjectDetail · a write that was refused', () => {
+  const saveState = (): HTMLElement =>
+    container!.querySelector<HTMLElement>('[data-slot="save-state"]')!;
+  const state = (): string | undefined => saveState().dataset.state;
+
+  async function retry(): Promise<void> {
+    await act(async () =>
+      [...saveState().querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click(),
+    );
+  }
+
+  async function press(name: string): Promise<void> {
+    await act(async () =>
+      document.body
+        .querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
+        .click(),
+    );
+  }
+
+  beforeEach(() => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+  });
+
+  it('sends the worktree switch again on Retry, and says saved once it lands', async () => {
+    const updateProject = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValue({});
+    const onChanged = vi.fn();
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { onChanged },
+      ),
+    );
+    await press('Worktree for each task');
+    expect(state()).toBe('error');
+
+    await retry();
+
+    expect(updateProject.mock.calls).toEqual([
+      [{ projectId: 'p1', updateProjectDto: { createWorktree: false } }],
+      [{ projectId: 'p1', updateProjectDto: { createWorktree: false } }],
+    ]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(state()).toBe('saved');
+  });
+
+  it('takes back the error message the page showed once the switch is written again', async () => {
+    const onError = vi.fn();
+    const onErrorCleared = vi.fn();
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject: vi
+            .fn()
+            .mockRejectedValueOnce(new Error('disk full'))
+            .mockResolvedValue({}),
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { onError, onErrorCleared },
+      ),
+    );
+    await press('Worktree for each task');
+    expect(onError).toHaveBeenLastCalledWith('disk full');
+    expect(onErrorCleared).not.toHaveBeenCalled();
+
+    await press('Worktree for each task');
+
+    expect(onErrorCleared).toHaveBeenCalledWith('disk full');
+    expect(state()).toBe('saved');
+  });
+
+  type Held = { resolve: () => void; reject: () => void };
+
+  /** Saves a new name and description in one press, each write settled by hand. */
+  async function saveDetails(): Promise<{
+    name: Held;
+    description: Held;
+    updateProject: ReturnType<typeof vi.fn>;
+  }> {
+    const held: Record<string, Held> = {};
+    const updateProject = vi.fn(
+      ({ updateProjectDto }: { updateProjectDto: object }) =>
+        new Promise((resolve, reject) => {
+          held['name' in updateProjectDto ? 'name' : 'description'] = {
+            resolve: () => resolve({ instructionsRevision: 2 }),
+            reject: () => reject(new Error('disk full')),
+          };
+        }),
+    );
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          description: 'Old',
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLInputElement>('#project-name')!,
+      'Shop website',
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+    return { name: held.name!, description: held.description!, updateProject };
+  }
+
+  it('keeps Not saved for a refused description when the name lands after it', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => description.reject());
+
+    await act(async () => name.resolve());
+
+    expect(state()).toBe('error');
+    await retry();
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(3));
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+      }),
+    });
+  });
+
+  it('keeps Not saved for a refused name when the description lands after it', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => name.reject());
+
+    await act(async () => description.resolve());
+
+    expect(state()).toBe('error');
+    await retry();
+    expect(updateProject).toHaveBeenCalledTimes(3);
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { name: 'Shop website' },
+    });
+  });
+
+  it('sends every refused write again on one Retry', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => name.reject());
+    await act(async () => description.reject());
+
+    await retry();
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(4));
+    expect(state()).toBe('saving');
+  });
+
+  it('sends a refused name again on Retry', async () => {
+    const updateProject = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValue({});
+    await draw(
+      page(
+        aProject({ id: 'p1', name: 'Shop' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLInputElement>('#project-name')!,
+      'Shop website',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    expect(state()).toBe('error');
+
+    await retry();
+
+    expect(updateProject).toHaveBeenCalledTimes(2);
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { name: 'Shop website' },
+    });
+    expect(state()).toBe('saved');
+  });
+
+  it('starts a stopped autopilot again on Retry', async () => {
+    const rearmProjectAutopilot = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValue({});
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          autopilotEnabled: true,
+          autopilotFailureStreak: 3,
+        }),
+        apisWith({
+          rearmProjectAutopilot,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startSection: 'autopilot' },
+      ),
+    );
+    await act(async () =>
+      [...container!.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Start it again')!
+        .click(),
+    );
+    expect(state()).toBe('error');
+
+    await retry();
+
+    expect(rearmProjectAutopilot).toHaveBeenCalledTimes(2);
+    expect(state()).toBe('saved');
+  });
+
+  it('never offers to send an older choice over a newer one that landed', async () => {
+    let refuseOlder: (err: Error) => void = () => undefined;
+    const updateProject = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuseOlder = reject;
+          }),
+      )
+      .mockResolvedValue({});
+    const onError = vi.fn();
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { onError },
+      ),
+    );
+    await press('Worktree for each task');
+    await press('Worktree for each task');
+
+    await act(async () => refuseOlder(new Error('late refusal')));
+
+    expect(state()).toBe('saved');
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  async function typeInstruction(text: string): Promise<void> {
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#block-b1-text')!,
+      text,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  }
+
+  async function openInstructions(
+    updateProject: ReturnType<typeof vi.fn>,
+    props: Partial<React.ComponentProps<typeof ProjectDetail>> = {},
+  ): Promise<void> {
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          instructionBlocks: [{ id: 'b1', title: 'Style', text: 'Short' }],
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startSection: 'instructions', ...props },
+      ),
+    );
+    act(() => {
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[data-block-id="b1"] button[aria-expanded="false"]',
+        )!
+        .click();
+    });
+  }
+
+  it('sends refused instructions again on Retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('disk full'))
+        .mockResolvedValue({ instructionsRevision: 2 });
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      expect(state()).toBe('error');
+
+      await retry();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(updateProject).toHaveBeenCalledTimes(2);
+      expect(state()).toBe('saved');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops Not saved once refused instructions are typed back to what is saved', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+      const onErrorCleared = vi.fn();
+      await openInstructions(updateProject, { onErrorCleared });
+      await typeInstruction('Shorter');
+      expect(state()).toBe('error');
+
+      await typeInstruction('Short');
+
+      expect(updateProject).toHaveBeenCalledTimes(1);
+      expect(state()).toBe('saved');
+      expect(onErrorCleared).toHaveBeenCalledWith('disk full');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  async function typeHeading(text: string): Promise<void> {
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#block-b1-title')!,
+      text,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  }
+
+  const offered = (): (string | null)[] =>
+    [...saveState().querySelectorAll('button')].map(
+      (button) => button.textContent,
+    );
+
+  it('draws no Retry while a block to fix is all there is to send, and saves once it is fixed', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('disk full'))
+        .mockResolvedValue({ instructionsRevision: 2 });
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      expect(offered()).toEqual(['Retry']);
+
+      await typeHeading('x'.repeat(81));
+
+      expect(state()).toBe('error');
+      expect(offered()).toEqual([]);
+      expect(updateProject).toHaveBeenCalledTimes(1);
+
+      await typeHeading('Style guide');
+
+      expect(updateProject).toHaveBeenCalledTimes(2);
+      expect(state()).toBe('saved');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps Retry beside a block to fix for another refused write', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      await typeHeading('x'.repeat(81));
+      await act(async () =>
+        [...container!.querySelectorAll('button')]
+          .find((button) => button.textContent === 'Shop')!
+          .click(),
+      );
+      await press('Worktree for each task');
+      expect(offered()).toEqual(['Retry']);
+
+      await retry();
+
+      expect(updateProject).toHaveBeenCalledTimes(3);
+      expect(updateProject).toHaveBeenLastCalledWith({
+        projectId: 'p1',
+        updateProjectDto: { createWorktree: false },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps Retry for a refused description that a block to fix does not hold', async () => {
+    const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          description: 'Old',
+          instructionBlocks: [
+            { id: 'b1', title: 'x'.repeat(200), text: 'Short' },
+          ],
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+
+    await vi.waitFor(() => expect(state()).toBe('error'));
+    expect(offered()).toEqual(['Retry']);
+  });
+
+  it('keeps a refused switch on Retry when the instructions turn out unchanged', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      await act(async () =>
+        [...container!.querySelectorAll('button')]
+          .find((button) => button.textContent === 'Shop')!
+          .click(),
+      );
+      await press('Worktree for each task');
+
+      await typeInstruction('Short');
+      expect(state()).toBe('error');
+      expect(updateProject).toHaveBeenCalledTimes(2);
+      await retry();
+
+      expect(updateProject).toHaveBeenCalledTimes(3);
+      expect(updateProject).toHaveBeenLastCalledWith({
+        projectId: 'p1',
+        updateProjectDto: { createWorktree: false },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

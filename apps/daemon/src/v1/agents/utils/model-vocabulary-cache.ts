@@ -109,6 +109,9 @@ export class ModelVocabularyCache<T> {
    * the real answer could not be obtained is wrapped in {@link volatile}, which
    * serves it without storing it — otherwise one failed probe answers for the
    * whole TTL.
+   *
+   * `refresh` asks even while the entry is fresh, joining an ask already
+   * running: a caller that dates the answer itself must not date a held one.
    */
   async read(
     kind: AgentKind,
@@ -116,10 +119,12 @@ export class ModelVocabularyCache<T> {
     configDir: string | null,
     version: string | null,
     fetch: (previous: T | undefined) => Promise<T | VolatileAnswer<T>>,
+    { refresh = false }: { refresh?: boolean } = {},
   ): Promise<T> {
     const key = keyFor(kind, model, configDir);
     const cached = this.entries.get(key);
     if (
+      !refresh &&
       cached &&
       cached.version === version &&
       this.options.now() - cached.fetchedAt < this.options.ttlMs

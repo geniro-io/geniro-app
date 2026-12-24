@@ -347,6 +347,11 @@ export function Projects({
                   onChanged={listed.reload}
                   onTextsSaved={listed.adopt}
                   onError={setActionError}
+                  onErrorCleared={(message) =>
+                    setActionError((shown) =>
+                      shown === message ? null : shown,
+                    )
+                  }
                   onOpenBoard={onOpenBoard}
                   onOpenTeam={onOpenTeam}
                   onOpenKnowledge={onOpenKnowledge}

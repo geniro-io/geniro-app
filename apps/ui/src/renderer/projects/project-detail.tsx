@@ -50,6 +50,11 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { useSectionFocus } from '../components/use-section-focus';
+import {
+  type SaveAttempt,
+  type TrackedSaveFacts,
+  useTrackedSave,
+} from '../components/use-tracked-save';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { projectPlace } from '../knowledge/knowledge-text';
@@ -107,16 +112,16 @@ const SECTION_TITLE: Record<ProjectSection, string> = {
 
 const NO_TOOLS_READ: readonly string[] = [];
 
-interface ProjectSaveStatus {
-  status: 'saving' | 'saved' | 'error';
-  drifted: boolean;
-}
+const INSTRUCTIONS_KEY = 'instructions';
+const INSTRUCTIONS_KEYS = [INSTRUCTIONS_KEY];
 
 const IDLE_OVERLAY_STATUS = createLiveValue<AutosaveState>('idle');
 
 /** The header's save state, subscribed alone: a save redraws this line, not the page. `onlyTrouble` draws nothing while saves go well. */
 function ProjectSaveState({
   store,
+  drifted: driftedStore,
+  instructionsHeld: heldStore,
   overlayStatus,
   chatWorking,
   elsewhere,
@@ -125,7 +130,9 @@ function ProjectSaveState({
   onOpenChat,
   onlyTrouble = false,
 }: {
-  store: LiveValue<ProjectSaveStatus>;
+  store: LiveValue<TrackedSaveFacts>;
+  drifted: LiveValue<boolean>;
+  instructionsHeld: LiveValue<boolean>;
   /** The default team's overlay save, when the project runs as a team. */
   overlayStatus: LiveValue<AutosaveState> | null;
   chatWorking: boolean;
@@ -135,26 +142,32 @@ function ProjectSaveState({
   onOpenChat: (() => void) | undefined;
   onlyTrouble?: boolean;
 }): React.JSX.Element | null {
-  const { status, drifted } = useLiveValue(store);
+  const { kind, refusedKeys } = useLiveValue(store);
+  const drifted = useLiveValue(driftedStore);
+  const instructionsHeld = useLiveValue(heldStore);
   const overlay = useLiveValue(overlayStatus ?? IDLE_OVERLAY_STATUS);
   const state: SaveStateKind = chatWorking
     ? 'chat-working'
     : drifted || elsewhere
       ? 'changed-elsewhere'
-      : status === 'error' || overlay === 'failed'
+      : kind === 'error' || overlay === 'failed'
         ? 'error'
-        : status === 'saving' || overlay === 'saving'
+        : kind === 'saving' || overlay === 'saving'
           ? 'saving'
           : 'saved';
   if (onlyTrouble && (state === 'saved' || state === 'saving')) {
     return null;
   }
+  const nothingToSend =
+    instructionsHeld &&
+    overlay !== 'failed' &&
+    refusedKeys.every((key) => key === INSTRUCTIONS_KEY);
   return (
     <SaveState
       state={state}
       chatWorkingLabel="The project chat is changing it"
       elsewhereLabel="Changed elsewhere"
-      onRetry={onRetry}
+      onRetry={nothingToSend ? undefined : onRetry}
       onReload={onReload}
       onOpenChat={onOpenChat}
     />
@@ -176,6 +189,7 @@ export function ProjectDetail({
   onChanged,
   onTextsSaved,
   onError,
+  onErrorCleared,
   onOpenBoard,
   onOpenTeam,
   onOpenKnowledge,
@@ -200,6 +214,8 @@ export function ProjectDetail({
   /** The page's own write of the project's texts landed, as the daemon answered it. */
   onTextsSaved?: (project: ProjectDto) => void;
   onError: (message: string) => void;
+  /** A refused write is being sent again or no longer needed: its message is stale. */
+  onErrorCleared: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
   onOpenTeam: (slug: string) => void;
   /** Open Knowledge with this project picked. */
@@ -239,14 +255,13 @@ export function ProjectDetail({
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;
   const sample = useContext(PracticeSampleContext).projectId === project.id;
-  const saveStatus = useOwnLiveValue<ProjectSaveStatus>({
-    status: 'saved',
-    drifted: false,
-  });
-  const setStatus = (status: ProjectSaveStatus['status']): void =>
-    saveStatus.set((held) =>
-      held.status === status ? held : { ...held, status },
-    );
+  const save = useTrackedSave({ onResolved: onErrorCleared });
+  const drifted = useOwnLiveValue(false);
+  const instructionsHeld = useOwnLiveValue(false);
+  const instructionsActions = useRef<ProjectInstructionsActions | null>(null);
+  const retryInstructions = useLatestCallback((): void => {
+    instructionsActions.current?.retry();
+  }, []);
   const [overlayReload, setOverlayReload] = useState<
     (() => Promise<void>) | null
   >(null);
@@ -273,38 +288,54 @@ export function ProjectDetail({
     };
   }, []);
 
-  const formStatus = useLatestCallback((next: InstructionsStatus): void => {
-    if (!mounted.current) {
-      return;
-    }
-    if (next === 'drift') {
-      saveStatus.set((held) =>
-        held.drifted ? held : { ...held, drifted: true },
-      );
-      return;
-    }
-    saveStatus.set((held) => ({
-      status: next,
-      drifted: next === 'saved' ? false : held.drifted,
-    }));
-  }, []);
+  const formWrite = useRef<SaveAttempt | null>(null);
+  const formStatus = useLatestCallback(
+    (next: InstructionsStatus, refusal = ''): void => {
+      if (!mounted.current) {
+        return;
+      }
+      if (next === 'saving') {
+        formWrite.current = save.begin(INSTRUCTIONS_KEYS, retryInstructions);
+        return;
+      }
+      const attempt =
+        formWrite.current ?? save.begin(INSTRUCTIONS_KEYS, retryInstructions);
+      formWrite.current = null;
+      if (next === 'error') {
+        attempt.refused(refusal);
+        return;
+      }
+      attempt.landed();
+      if (next === 'drift') {
+        drifted.set(true);
+      } else if (next === 'saved') {
+        drifted.set(false);
+      }
+    },
+    [],
+  );
 
   const patchProject = useLatestCallback(
     async (patch: UpdateProjectDto): Promise<void> => {
       if (apis === null) {
         return;
       }
-      setStatus('saving');
+      const attempt = save.begin(
+        Object.keys(patch),
+        () => void patchProject(patch),
+      );
       try {
         await apis.projects.updateProject({
           projectId: project.id,
           updateProjectDto: patch,
         });
-        setStatus('saved');
+        attempt.landed();
         onChanged();
       } catch (err: unknown) {
-        setStatus('error');
-        onError(describeDaemonError(err));
+        const message = describeDaemonError(err);
+        if (attempt.refused(message)) {
+          onError(message);
+        }
       }
     },
     [apis, project.id, onChanged, onError],
@@ -314,14 +345,16 @@ export function ProjectDetail({
     if (apis === null) {
       return;
     }
-    setStatus('saving');
+    const attempt = save.begin(['autopilotEnabled'], () => void rearm());
     try {
       await apis.projects.rearmProjectAutopilot({ projectId: project.id });
-      setStatus('saved');
+      attempt.landed();
       onChanged();
     } catch (err: unknown) {
-      setStatus('error');
-      onError(describeDaemonError(err));
+      const message = describeDaemonError(err);
+      if (attempt.refused(message)) {
+        onError(message);
+      }
     }
   }, [apis, project.id, onChanged, onError]);
 
@@ -356,7 +389,6 @@ export function ProjectDetail({
   const chatAwaiting = projectChat.awaiting;
   const [chatTurns, setChatTurns] = useState(0);
   const instructionsFlush = useRef<(() => Promise<unknown>) | null>(null);
-  const instructionsActions = useRef<ProjectInstructionsActions | null>(null);
   const overlayFlush = useRef<(() => Promise<unknown>) | null>(null);
   const beforeChatSend = useLatestCallback(
     (): Promise<unknown> =>
@@ -413,14 +445,14 @@ export function ProjectDetail({
   const autopilotResumes = autopilotResumesAt(project, 'short');
 
   const saveStateProps: React.ComponentProps<typeof ProjectSaveState> = {
-    store: saveStatus,
+    store: save.facts,
+    drifted,
+    instructionsHeld,
     overlayStatus: overlaySave?.status ?? null,
     chatWorking,
     elsewhere: overlayReload !== null,
     onRetry: () => {
-      if (saveStatus.get().status === 'error') {
-        instructionsActions.current?.retry();
-      }
+      save.facts.get().retry?.();
       if (overlaySave?.status.get() === 'failed') {
         void overlaySave.retry();
       }
@@ -429,7 +461,7 @@ export function ProjectDetail({
       if (overlayReload !== null) {
         void overlayReload();
       }
-      if (saveStatus.get().drifted) {
+      if (drifted.get()) {
         void instructionsActions.current?.reload();
       }
     },
@@ -656,7 +688,6 @@ export function ProjectDetail({
             projects={projects}
             agentsApi={apis?.agents ?? null}
             sources={sources}
-            onSaved={() => setStatus('saved')}
             onError={onError}
           />
         );
@@ -690,6 +721,7 @@ export function ProjectDetail({
           actionsRef={instructionsActions}
           onStatus={formStatus}
           onBlocksToFix={setBlocksToFix}
+          onHeld={instructionsHeld.set}
           onSaved={(saved) => {
             instructionSizes.measure();
             onTextsSaved?.(saved);

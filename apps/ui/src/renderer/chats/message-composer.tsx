@@ -11,6 +11,7 @@ import {
 import {
   DictationAlert,
   DictationAnnouncer,
+  DictationAtEndNote,
   DictationButton,
   DictationInsertButton,
   DictationRow,
@@ -175,7 +176,9 @@ export function MessageComposer({
   );
   const presses = (
     <>
-      {voice === null ? null : <DictationAnnouncer phase={phase} />}
+      {voice === null ? null : (
+        <DictationAnnouncer phase={phase} textAtEnd={voice.textAtEnd} />
+      )}
       {phase === null ? (
         <>
           {voice === null ? null : (
@@ -287,6 +290,9 @@ export function MessageComposer({
               {attach}
             </span>
             {field}
+            {voice?.textAtEnd ? (
+              <DictationAtEndNote className="basis-full px-[6px]" />
+            ) : null}
             {phase === null ? null : <DictationRow phase={phase} />}
             <div
               className={cn(
@@ -320,6 +326,9 @@ export function MessageComposer({
             />
             {field}
             {notice}
+            {voice?.textAtEnd ? (
+              <DictationAtEndNote className="mt-[4px]" />
+            ) : null}
             <div className="mt-[4px] flex items-center gap-[2px] max-sm:mt-[5px]">
               {phase === null ? null : (
                 <DictationRow phase={phase} className="-ml-[8px]" />

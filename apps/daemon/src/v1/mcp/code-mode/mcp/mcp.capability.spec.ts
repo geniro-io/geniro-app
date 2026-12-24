@@ -179,7 +179,9 @@ describe('mcp.describe', () => {
             charge: () => undefined,
           } as unknown as ScriptCallScope),
       ).rejects.toEqual(
-        new ScriptCapabilityError('linear has no tool save_issue'),
+        new ScriptCapabilityError(
+          'linear has no tool save_issue. Closest:\n- get_issue — get_issue tool',
+        ),
       );
       expect(pool.lastOutcome('global/linear')).toMatchObject({
         ok: true,

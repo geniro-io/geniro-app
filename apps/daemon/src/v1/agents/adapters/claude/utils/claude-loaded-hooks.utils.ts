@@ -85,14 +85,13 @@ function readHookSettings(
   files: readonly Omit<HookSettingsFile, 'settings'>[],
 ): HookSettingsFile[] | null {
   try {
-    return files.flatMap(({ path, managed }) => {
-      const settings = readRecord(path);
+    return files.flatMap((file) => {
+      const settings = readRecord(file.path);
       return settings === null
         ? []
         : [
             {
-              path,
-              managed,
+              ...file,
               settings: Object.fromEntries(
                 HOOK_SETTING_KEYS.map((key) => [key, settings[key]]),
               ),

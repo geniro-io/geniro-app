@@ -15,10 +15,12 @@ function setup(
   options: {
     everyHost?: boolean;
     ask?: BrowserSink['askHost'];
+    deadline?: number | null;
   } = {},
 ) {
   const requests: Omit<BrowserRequest, 'id'>[] = [];
   const bridge = {
+    stopWaits: vi.fn(),
     request: vi.fn((req: Omit<BrowserRequest, 'id'>) => {
       requests.push(req);
       return Promise.resolve({ status: 'done' as const, text: 'opened' });
@@ -39,6 +41,7 @@ function setup(
   const sink: BrowserSink = {
     memberName: 'Claude',
     approvesEveryHost: () => options.everyHost ?? false,
+    toolCallDeadlineMs: () => options.deadline ?? null,
     askHost,
   };
   broker.register(RUN, MEMBER, sink);
@@ -167,11 +170,30 @@ describe('BrowserBroker', () => {
     });
   });
 
+  it.each([
+    ['a CLI that holds a call 60 s', 60_000, 48_000],
+    ['one that holds it longer', 300_000, 240_000],
+    ['one with no deadline', null, null],
+  ])('gives %s 80%% of it for one call', (_case, deadline, ceiling) => {
+    const { broker } = setup({ deadline });
+
+    expect(broker.callCeilingMs(RUN, MEMBER)).toBe(ceiling);
+  });
+
+  it('passes a Stop on to the bridge', () => {
+    const { broker, bridge } = setup();
+
+    broker.stopWaits(RUN);
+
+    expect(bridge.stopWaits).toHaveBeenCalledWith(RUN);
+  });
+
   it('stops offering the tools once the sink is disposed', () => {
     const { broker } = setup();
     const dispose = broker.register(RUN, 'm2', {
       memberName: 'x',
       approvesEveryHost: () => true,
+      toolCallDeadlineMs: () => null,
       askHost: () => Promise.resolve({ status: 'asked' }),
     });
     expect(broker.canDrive(RUN, 'm2')).toBe(true);

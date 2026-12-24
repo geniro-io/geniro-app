@@ -485,14 +485,14 @@ class FakeRunDao {
       run.pendingContext = context;
     }
   }
-  /** Mirrors the real read-and-clear: the column is consumed exactly once. */
-  async takePendingContext(id: string): Promise<string | null> {
+  async readPendingContext(id: string): Promise<string | null> {
+    return this.runs.get(id)?.pendingContext ?? null;
+  }
+  async clearPendingContext(id: string, context: string): Promise<void> {
     const run = this.runs.get(id);
-    const pending = run?.pendingContext ?? null;
-    if (run) {
+    if (run?.pendingContext === context) {
       run.pendingContext = null;
     }
-    return pending;
   }
   async listRunningChats(): Promise<Run[]> {
     // Mirrors the real query's chat-only scoping (teamId null).
@@ -7729,12 +7729,47 @@ describe('ChatService', () => {
       expect(next.resumeSessionId).toBeNull();
       expect(next.prompt).toContain('we agreed on plan B');
       expect(next.prompt.endsWith('now do it')).toBe(true);
-      expect((await runDao.getById(run.id))?.pendingContext).toBeNull();
       await turn(cursor, 'done');
+      expect((await runDao.getById(run.id))?.pendingContext).toBeNull();
 
       await service.sendMessage(run.id, 'and again');
       const third = cursor.start.mock.calls[2]?.[0] as AgentTurnInput;
       expect(third.prompt).toBe('and again');
+      await turn(cursor, 'ok');
+    });
+
+    it('carries the summary again after a send the agent never took, and drops it once one is answered', async () => {
+      const { service, cursor, runDao } = setup();
+      const run = await service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await service.sendMessage(run.id, '/compact');
+      cursor.emit({ type: 'session', sessionId: 'sess-1' });
+      await turn(cursor, 'we agreed on plan B');
+
+      await service.sendMessage(run.id, 'now do it');
+      cursor.emit({ type: 'session', sessionId: 'sess-2' });
+      cursor.emit({ type: 'error', message: 'Authentication required' });
+      cursor.finish();
+      await drain();
+      expect((await runDao.getById(run.id))?.pendingContext).toBe(
+        'we agreed on plan B',
+      );
+
+      await service.sendMessage(run.id, 'signed in, go on');
+      const again = cursor.start.mock.calls[2]?.[0] as AgentTurnInput;
+      expect(again.prompt).toContain('we agreed on plan B');
+      cursor.emit({ type: 'text_delta', text: 'on it' });
+      await drain();
+      expect((await runDao.getById(run.id))?.pendingContext).toBeNull();
+      cursor.emit({ type: 'error', message: 'the network went away' });
+      cursor.finish();
+      await drain();
+
+      await service.sendMessage(run.id, 'and again');
+      const fourth = cursor.start.mock.calls[3]?.[0] as AgentTurnInput;
+      expect(fourth.prompt).toBe('and again');
       await turn(cursor, 'ok');
     });
 
@@ -8432,10 +8467,6 @@ describe('ChatService', () => {
     });
 
     it('leaves a carried summary standing for the next REAL message', async () => {
-      // `takePendingContext` is read-and-CLEAR, so reaching it on a turn that
-      // sends no prompt consumes the summary a geniro compaction put aside and
-      // delivers it nowhere — leaving the next real message to open on an agent
-      // that has forgotten the conversation it just summarised.
       const { service, nodeDao, cursor, runDao } = setup();
       const run = await service.createChat({
         agentKind: 'cursor-agent',

@@ -772,9 +772,9 @@ export class Run extends TimestampsEntity {
    * held in memory — a daemon restarted between the compaction and the next
    * message would otherwise lose exactly the thing the compaction was for.
    *
-   * Consumed once: the next turn prepends it and clears the column in the same
-   * write, so it cannot ride a second prompt. A CLI that compacts its own
-   * history never touches this, and neither does a team run.
+   * Every turn prepends it until one shows its agent read the prompt, which
+   * clears the column: a send that failed before that leaves it owed. A CLI that
+   * compacts its own history never touches this, and neither does a team run.
    *
    * TEXT so the `safe: true` schema sync adds it additively, no migration.
    */

@@ -303,6 +303,7 @@ import {
   type ConversationSpend,
   readPolledSpendLedger,
 } from '../../agents/utils/polled-spend-ledger';
+import { showsPromptTaken } from '../../agents/utils/prompt-taken';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
@@ -8914,16 +8915,7 @@ export class TeamExecutorService
         });
       };
       const onEvent = (event: AgentEvent): void => {
-        const promptTaken =
-          event.parentToolUseId === undefined &&
-          (event.type === 'text' ||
-            event.type === 'text_delta' ||
-            event.type === 'reasoning' ||
-            event.type === 'reasoning_delta' ||
-            event.type === 'thinking_progress' ||
-            event.type === 'tool_compose' ||
-            event.type === 'tool_call' ||
-            event.type === 'turn_complete');
+        const promptTaken = showsPromptTaken(event);
         if (promptTaken && callContext !== undefined && !extras.compaction) {
           this.callBroker.confirmWakingMessages(runId, callContext.callId);
         }

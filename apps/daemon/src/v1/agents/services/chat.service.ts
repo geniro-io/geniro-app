@@ -282,6 +282,7 @@ import {
 } from '../utils/pending-question';
 import { persistItemAndEmit, runToWire } from '../utils/persist-item';
 import { isProjectChat } from '../utils/project-chat';
+import { showsPromptTaken } from '../utils/prompt-taken';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
@@ -7623,9 +7624,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * agent's session, so without this the next turn opens on an agent that
        * has forgotten the conversation it just summarised. What other threads
        * left waiting follows the text.
-       *
-       * The take is read-and-clear, so the column cannot ride a second prompt —
-       * including this one's own retry.
        */
       const commandCenterSuffix =
         options.resumeOnly === true || !isCommandCenterChat(run)
@@ -7637,14 +7635,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           : `${text}\n\n${commandCenterSuffix}`;
       const turnPrompt =
         options.resumeOnly === true
-          ? // Nothing is composed for a turn that sends no prompt — and the
-            // take is read-and-CLEAR, so reaching it here would consume a
-            // carried summary this turn cannot deliver and leave the next real
-            // message opening on an agent that has forgotten the conversation
-            // it just summarised.
+          ? // Nothing is composed for a turn that sends no prompt, so a carried
+            // summary stays owed to the next real message.
             ''
           : withCarriedContext(
-              (carriedContext = await this.runDao.takePendingContext(
+              (carriedContext = await this.runDao.readPendingContext(
                 runId,
                 em,
               )),
@@ -8826,6 +8821,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // the same single agent the rest of a chat's per-member state is.
         },
         (event) => {
+          if (carriedContext !== null && showsPromptTaken(event)) {
+            const read = carriedContext;
+            carriedContext = null;
+            enqueue(() => this.runDao.clearPendingContext(runId, read, em));
+          }
           // Serialize handling so seq allocation and writes stay ordered even
           // though onEvent is a sync callback firing as stdout arrives.
           enqueue(async () => {
@@ -10063,9 +10063,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         try {
           gone = await this.goneWhileStarting(runId);
           if (gone === null) {
-            if (carriedContext !== null) {
-              await this.runDao.setPendingContext(runId, carriedContext, em);
-            }
             await this.persist(
               em,
               runId,

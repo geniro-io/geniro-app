@@ -77,6 +77,7 @@ import { AgentVersionService } from './services/agent-version.service';
 import { AgentVocabularyService } from './services/agent-vocabulary.service';
 import { AnalysisBroker } from './services/analysis.broker';
 import { AnalysisReportsService } from './services/analysis-reports.service';
+import { AnswerOutbox } from './services/answer-outbox.service';
 import { ApprovalRegistry } from './services/approval-registry';
 import { ArchiveLessonsRegistry } from './services/archive-lessons.registry';
 import { ArtifactBroker } from './services/artifact.broker';
@@ -424,6 +425,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     PullRequestAfterDoneService,
     HostWakeBus,
     HostCallWaits,
+    AnswerOutbox,
     HostWakeChatDelivery,
     {
       provide: CommandEndWakeService,
@@ -842,6 +844,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     HostToolResultLedger,
     // For the same host: a call it holds open pauses its turn's silence deadline.
     HostCallWaits,
+    // For the boot, and the team cards whose answers wait on a member's turn.
+    AnswerOutbox,
     ApprovalRegistry,
     // Exported for `McpModule` (`v1/mcp`): its MCP host serves the
     // `ask_user_question` tool through this broker, and the turn that can

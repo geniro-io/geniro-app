@@ -73,13 +73,14 @@ export class RunNoticeWriter {
   }
 
   /**
-   * Pictures of the user's that reached no agent, kept as a message of theirs
-   * marked "not sent", which offers to send it again.
+   * Pictures or an answer of the user's that reached no agent, kept as a
+   * message of theirs marked "not sent", which offers to send it again.
    */
   async notSent(
     runId: string,
     images: AttachmentWire[],
     reason: string | undefined,
+    text = '',
   ): Promise<void> {
     const deliveryId = randomUUID();
     const mark = mapEventToItem({
@@ -89,8 +90,8 @@ export class RunNoticeWriter {
     })!;
     if (
       await this.write(runId, 'message', 'user', {
-        text: '',
-        images,
+        text,
+        ...(images.length > 0 ? { images } : {}),
         deliveryId,
       })
     ) {

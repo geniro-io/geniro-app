@@ -151,6 +151,7 @@ import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';
 import type { AnalysisReportsService } from './analysis-reports.service';
+import { AnswerOutbox } from './answer-outbox.service';
 import { ApprovalRegistry } from './approval-registry';
 import { ArtifactBroker } from './artifact.broker';
 import { ArtifactStoreService } from './artifact-store.service';
@@ -204,7 +205,7 @@ import { ResourceCardService } from './resource-card.service';
 import { RunContextRegistry } from './run-context.registry';
 import type { RunGroupsService } from './run-groups.service';
 import { RunHoldRegistry } from './run-hold.registry';
-import type { RunNoticeWriter } from './run-notice.writer';
+import { RunNoticeWriter } from './run-notice.writer';
 import { RunOutcomeBroker } from './run-outcome.broker';
 import type { RunProcessReaper } from './run-process-reaper.service';
 import { RunTeardownService } from './run-teardown.service';
@@ -370,6 +371,12 @@ class FakeRunDao {
     const run = this.runs.get(id);
     if (run) {
       run.pendingMemberQuestions = value;
+    }
+  }
+  async setUndeliveredAnswers(id: string, value: string | null): Promise<void> {
+    const run = this.runs.get(id);
+    if (run) {
+      run.undeliveredAnswers = value;
     }
   }
   async listRunsWithPendingQuestion(): Promise<Run[]> {
@@ -1749,6 +1756,18 @@ function setup(
     undefined,
     undefined,
     opts.hostCallWaits,
+    new AnswerOutbox(
+      em,
+      runDao as unknown as RunDao,
+      new RunNoticeWriter(
+        em,
+        runDao as unknown as RunDao,
+        itemDao as unknown as ItemDao,
+        bus,
+        NO_CALL_INDEX,
+        seqs,
+      ),
+    ),
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -5181,6 +5200,207 @@ describe('ChatService', () => {
         // again under the turn it just started.
         expect(approvals.awaitingFor(run.id)).toBeNull();
         expect(runDao.runs.get(run.id)?.pendingQuestion).toBeNull();
+      });
+
+      describe('an answer the agent cannot take yet', () => {
+        const sentMessages = (itemDao: FakeItemDao) =>
+          itemDao.items
+            .filter((item) => item.kind === 'message' && item.role === 'user')
+            .map(
+              (item) =>
+                JSON.parse(item.payload) as {
+                  text: string;
+                  deliveryId?: string;
+                  answersCard?: string;
+                },
+            )
+            .filter((payload) => payload.text !== 'hello');
+        const marks = (itemDao: FakeItemDao) =>
+          itemDao.items
+            .filter((item) => item.kind === 'system')
+            .map(
+              (item) =>
+                JSON.parse(item.payload) as {
+                  unsentMessages?: string[];
+                  unsentReason?: string;
+                },
+            )
+            .filter((payload) => payload.unsentMessages !== undefined);
+        const promptOf = (cursor: {
+          start: { mock: { calls: unknown[][] } };
+        }) => (cursor.start.mock.calls.at(-1)![0] as AgentTurnInput).prompt;
+
+        /** Asked and answered while the agent's sub-agents keep the turn open. */
+        async function answeredWhileBusy(answer: string | null = 'Postgres') {
+          const built = setup();
+          const run = await asking(built.service);
+          await built.userQuestions.ask(
+            run.id,
+            SINGLE_AGENT_NODE,
+            QUESTIONS,
+            null,
+          );
+          await drain();
+          built.cursor.handles[0]!.sendUserMessage.mockReturnValue(false);
+          const [card] = built.approvals.listByRun(run.id);
+          if (answer === null) {
+            built.approvals.resolve(run.id, card!.requestId, false);
+          } else {
+            built.approvals.resolve(run.id, card!.requestId, true, answer);
+          }
+          await drain();
+          return { ...built, run, card: card! };
+        }
+
+        it('reaches it once, as the turn after the one that refused it', async () => {
+          const { cursor, itemDao, runDao, run, card } =
+            await answeredWhileBusy();
+          expect(sentMessages(itemDao)).toEqual([]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain(
+            'Postgres',
+          );
+          let handedOver = false;
+          void card.handedOver!.then(() => {
+            handedOver = true;
+          });
+          await drain();
+          expect(handedOver).toBe(false);
+
+          await settle(cursor);
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(promptOf(cursor)).toContain('Postgres');
+          expect(handedOver).toBe(true);
+          await settle(cursor);
+          await drain();
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(sentMessages(itemDao)).toEqual([
+            { text: 'Postgres', answersCard: card.requestId },
+          ]);
+          expect(marks(itemDao)).toEqual([]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+        });
+
+        it('starts no turn after a Stop, and stays in the thread as not sent', async () => {
+          const { service, cursor, itemDao, runDao, run } =
+            await answeredWhileBusy();
+
+          await service.cancel(run.id);
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          const [message] = sentMessages(itemDao);
+          expect(message!.text).toBe('Postgres');
+          expect(message!.answersCard).toBeUndefined();
+          expect(marks(itemDao).map((mark) => mark.unsentMessages)).toEqual([
+            [message!.deliveryId],
+          ]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+        });
+
+        it('shows nothing as not sent for a dismissed question', async () => {
+          const { service, cursor, itemDao, run } =
+            await answeredWhileBusy(null);
+
+          await service.cancel(run.id);
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao)).toEqual([]);
+          expect(marks(itemDao)).toEqual([]);
+        });
+
+        it('says why when the chat refuses it for good', async () => {
+          const { service, cursor, userQuestions, approvals, itemDao } =
+            setup();
+          const folder = mkdtempSync(join(tmpdir(), 'geniro-gone-'));
+          const run = await service.createChat({
+            agentKind: 'cursor-agent',
+            cwd: folder,
+          });
+          await service.sendMessage(run.id, 'hello');
+          await userQuestions.ask(run.id, SINGLE_AGENT_NODE, QUESTIONS, null);
+          await drain();
+          await settle(cursor);
+          rmSync(folder, { recursive: true });
+
+          const [card] = approvals.listByRun(run.id);
+          approvals.resolve(run.id, card!.requestId, true, 'Postgres');
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao).map(({ text }) => text)).toEqual([
+            'Postgres',
+          ]);
+          const [mark] = marks(itemDao);
+          expect(mark!.unsentMessages).toHaveLength(1);
+          expect(mark!.unsentReason).toBeTruthy();
+        });
+
+        it('never retires the next question, and goes out with its answer', async () => {
+          const { cursor, userQuestions, approvals, itemDao, run } =
+            await answeredWhileBusy();
+          await userQuestions.ask(
+            run.id,
+            SINGLE_AGENT_NODE,
+            [{ question: 'Which cache?', options: [{ label: 'Redis' }] }],
+            null,
+          );
+          await drain();
+          await settle(cursor);
+          await drain();
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          const [second] = approvals.listByRun(run.id);
+
+          approvals.resolve(run.id, second!.requestId, true, 'Redis');
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(sentMessages(itemDao)).toEqual([
+            { text: 'Postgres\n\nRedis' },
+          ]);
+          expect(itemDao.items.some((i) => i.kind === 'unanswerable')).toBe(
+            false,
+          );
+        });
+
+        it('is shown as not sent when its chat is archived first', async () => {
+          const { service, cursor, itemDao, run } = await answeredWhileBusy();
+
+          await service.archive(run.id);
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao).map(({ text }) => text)).toEqual([
+            'Postgres',
+          ]);
+          expect(marks(itemDao)).toHaveLength(1);
+        });
+
+        it('is left for the next launch when the daemon stops', async () => {
+          const { service, cursor, itemDao, runDao, run } =
+            await answeredWhileBusy();
+
+          service.beforeApplicationShutdown();
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao)).toEqual([]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain(
+            'Postgres',
+          );
+        });
       });
 
       it('adopts the card on an identical re-ask rather than raising a second', async () => {

@@ -334,6 +334,7 @@ import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';
 import { AnalysisReportsService } from './analysis-reports.service';
+import { AnswerOutbox } from './answer-outbox.service';
 import { ApprovalRegistry, type PendingApproval } from './approval-registry';
 import { ArtifactBroker } from './artifact.broker';
 import {
@@ -491,6 +492,34 @@ interface RunWireRead {
   projectName: string | null;
   /** Whether the chat holds a CLI session its next turn resumes. */
   sessionStarted: boolean;
+}
+
+/** What a card's press tells the agent as the run's next message. */
+interface CardReply {
+  text: string;
+  /** The cards it answers; none for an owned card's verdict. */
+  answers: readonly string[];
+  /** Several replies in one message, which no single card shows. */
+  joined?: true;
+  /** Called once the agent has it, or nothing will send it any more. */
+  settled?: () => void;
+}
+
+function joinReplies(replies: readonly CardReply[]): CardReply {
+  const [only] = replies;
+  if (only !== undefined && replies.length === 1) {
+    return only;
+  }
+  return {
+    text: replies.map((reply) => reply.text).join('\n\n'),
+    answers: replies.flatMap((reply) => reply.answers),
+    joined: true,
+    settled: () => {
+      for (const reply of replies) {
+        reply.settled?.();
+      }
+    },
+  };
 }
 
 /** What identifies a deferred plan, so an identical re-ask adopts the card. */
@@ -733,12 +762,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly archiving = new Set<string>();
 
   /**
-   * Owned-card verdicts pressed while a turn ran, per run, sent when it ends
-   * ({@link deliverOwnedCardVerdict}). In memory only: the verdict row and
-   * the write are already durable, and a restart in between leaves the agent
-   * unaware of a verdict the transcript still shows.
+   * What a card tells the agent, pressed while a turn ran, per run, sent when
+   * it ends. An owned card's verdict is in memory only: its row and its write
+   * are already durable. An answer is in {@link answerOutbox} as well.
    */
-  private readonly heldVerdicts = new Map<string, string[]>();
+  private readonly heldReplies = new Map<string, CardReply[]>();
   /** Work an owned card's verdict waits to do until the chat's turn ends ({@link whenTurnEnds}). */
   private readonly heldActions = new Map<string, (() => Promise<void>)[]>();
   /** Told each time a chat's turn has ended — how held host turns are released. */
@@ -1131,6 +1159,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly scriptWaits?: ScriptWaits,
     /** The turn a call to geniro's tools keeps waiting. Optional for the positional specs. */
     @Optional() private readonly hostCallWaits?: HostCallWaits,
+    /** The answers no agent has been handed yet. Optional for the positional specs. */
+    @Optional() private readonly answerOutbox?: AnswerOutbox,
   ) {}
 
   /**
@@ -1658,6 +1688,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       allow,
       answer,
     );
+    if (snapshot.kind !== 'question' || allow) {
+      await this.answerOutbox?.accept(
+        runId,
+        snapshot.requestId,
+        delivery.message,
+      );
+    }
     try {
       await this.clearOwnPendingCard(runId, snapshot.requestId, em);
       await this.persist(
@@ -1684,18 +1721,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `run ${runId} deferred verdict write failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    try {
-      await this.sendMessage(runId, delivery.message, [], {
-        answersCard: snapshot.requestId,
+    await new Promise<void>((settled) => {
+      this.replyToAgent(runId, {
+        text: delivery.message,
+        answers: [snapshot.requestId],
+        settled,
       });
-    } catch (err) {
-      // An archived run, a run being deleted, a CLI that refused the send: the
-      // card is answered either way and the transcript says so, so this is the
-      // agent not hearing it rather than the answer being lost.
-      this.logger.error(
-        `run ${runId} could not deliver a deferred answer: ${err instanceof Error ? err.message : String(err)}`,
-      );
+    });
+  }
+
+  /** Send a card's answer now, behind any that already wait for the turn to end. */
+  private replyToAgent(runId: string, reply: CardReply): void {
+    if (this.heldReplies.has(runId)) {
+      this.holdReply(runId, reply);
+      this.releaseHeldReplies(runId);
+      return;
     }
+    void this.sendCardReply(runId, reply);
   }
 
   /**
@@ -1972,11 +2014,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ...(answer === undefined ? {} : { answer }),
       ...(outcome === undefined ? {} : { outcome }),
     });
+    const reply: CardReply = { text: message, answers: [] };
     if (this.mustHoldVerdict(runId)) {
-      this.holdVerdict(runId, message);
+      this.holdReply(runId, reply);
       return;
     }
-    await this.sendOwnedVerdict(runId, message);
+    await this.sendCardReply(runId, reply);
   }
 
   /**
@@ -2197,35 +2240,68 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     );
   }
 
-  private holdVerdict(runId: string, message: string): void {
-    this.heldVerdicts.set(runId, [
-      ...(this.heldVerdicts.get(runId) ?? []),
-      message,
+  private holdReply(runId: string, reply: CardReply): void {
+    this.heldReplies.set(runId, [
+      ...(this.heldReplies.get(runId) ?? []),
+      reply,
     ]);
   }
 
+  /** The answers among `replies` stay in the thread as not sent; the rest is dropped. */
+  private giveUpReplies(
+    runId: string,
+    replies: readonly CardReply[],
+    reason?: string,
+  ): void {
+    const answers = replies.flatMap((reply) => reply.answers);
+    // A deleted chat's rows are going, so none is written for it.
+    const recorded = this.deleting.has(runId)
+      ? this.answerOutbox?.handedOver(runId, answers)
+      : this.answerOutbox?.notSent(runId, answers, reason);
+    void Promise.resolve(recorded).finally(() => {
+      for (const reply of replies) {
+        reply.settled?.();
+      }
+    });
+  }
+
   /**
-   * Send the verdicts held behind a turn, now that it has ended — decided now,
-   * not when they were held: a chat being deleted or archived drops them (it
-   * would refuse the message, after writing a row for it), and a question card
-   * still standing keeps them waiting for the turn its answer starts.
+   * Send what was held behind a turn, now that it has ended — decided now, not
+   * when it was held: a chat being deleted or archived sends nothing (it would
+   * refuse the message, after writing a row for it), and a question card still
+   * standing keeps it waiting for the turn its answer starts. An answer never
+   * starts a chat whose turn the user `stopped`, and one the daemon's own stop
+   * interrupts is left to the next launch ({@link AnswerOutbox}).
    */
-  private releaseHeldVerdicts(runId: string): void {
+  private releaseHeldReplies(runId: string, stopped = false): void {
     this.releaseHeldActions(runId);
-    const held = this.heldVerdicts.get(runId);
-    if (held === undefined) {
+    const held = this.heldReplies.get(runId);
+    if (held === undefined || this.shuttingDown) {
       return;
     }
     if (this.deleting.has(runId) || this.archiving.has(runId)) {
-      this.heldVerdicts.delete(runId);
+      this.heldReplies.delete(runId);
       this.heldActions.delete(runId);
+      this.giveUpReplies(runId, held);
       return;
     }
-    if (this.mustHoldVerdict(runId)) {
+    const kept = stopped
+      ? held.filter((reply) => reply.answers.length === 0)
+      : held;
+    if (kept.length < held.length) {
+      this.giveUpReplies(
+        runId,
+        held.filter((reply) => !kept.includes(reply)),
+      );
+    }
+    if (kept.length > 0 && this.mustHoldVerdict(runId)) {
+      this.heldReplies.set(runId, kept);
       return;
     }
-    this.heldVerdicts.delete(runId);
-    void this.sendOwnedVerdict(runId, held.join('\n\n'));
+    this.heldReplies.delete(runId);
+    if (kept.length > 0) {
+      void this.sendCardReply(runId, joinReplies(kept));
+    }
   }
 
   /**
@@ -2330,34 +2406,49 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   releaseForTeam(runId: string): void {
     this.dropKeptHostTools(runId);
-    this.heldVerdicts.delete(runId);
+    this.heldReplies.delete(runId);
     this.heldActions.delete(runId);
     this.runPosture.delete(runId);
     this.sessions.close(runId, 'the chat became a team');
   }
 
-  private async sendOwnedVerdict(
-    runId: string,
-    message: string,
-  ): Promise<void> {
+  /**
+   * Hand a card's reply to the agent. Refused as busy (a turn whose sub-agents
+   * it would cancel, one claimed in between, a compaction) it is held for that
+   * turn's end; refused for good, an answer stays in the thread as not sent.
+   */
+  private async sendCardReply(runId: string, reply: CardReply): Promise<void> {
     if (this.deleting.has(runId) || this.archiving.has(runId)) {
+      this.giveUpReplies(runId, [reply]);
       return;
     }
+    const [answersCard] = reply.answers;
     try {
-      await this.sendMessage(runId, message, [], { ownTurn: true });
+      await this.sendMessage(runId, reply.text, [], {
+        ...(answersCard === undefined ? { ownTurn: true } : {}),
+        ...(answersCard === undefined || reply.joined === true
+          ? {}
+          : { answersCard }),
+      });
     } catch (err) {
-      // Busy after all (a turn claimed in between, a compaction): held for that
-      // turn's end instead. An archived or deleted run refuses for good — the
-      // card is answered either way and the transcript says so, so this is the
-      // agent not hearing it rather than the answer being lost.
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
-        this.holdVerdict(runId, message);
+        this.holdReply(runId, reply);
+        // The turn that refused it may be over by now, with nothing left to
+        // release it.
+        if (!this.registry.has(runId) && !this.finalizing.has(runId)) {
+          this.releaseHeldReplies(runId);
+        }
         return;
       }
+      const reason = err instanceof Error ? err.message : String(err);
       this.logger.error(
-        `run ${runId} could not deliver an owned-card verdict: ${err instanceof Error ? err.message : String(err)}`,
+        `run ${runId} could not deliver a card's answer: ${reason}`,
       );
+      this.giveUpReplies(runId, [reply], reason);
+      return;
     }
+    await this.answerOutbox?.handedOver(runId, reply.answers);
+    reply.settled?.();
   }
 
   /**
@@ -4686,9 +4777,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // archive IS deleting the thread.
       this.teardown.endProcesses(runId);
       await this.retireStandingCard(runId);
-      // An archived run refuses messages, so a verdict held for it would only
-      // be refused at release.
-      this.heldVerdicts.delete(runId);
+      // An archived run refuses messages, so what is held for it goes no
+      // further: an answer is shown as not sent.
+      this.releaseHeldReplies(runId);
       this.heldActions.delete(runId);
       const archivedAt = new Date();
       // Shelving is not activity: the archive lists threads by when they were
@@ -4992,7 +5083,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // every other sweep's obligation: the transcript it would be written
       // into has just been destroyed.
       this.approvals.sweepDeferred(runId);
-      this.heldVerdicts.delete(runId);
+      this.giveUpReplies(runId, this.heldReplies.get(runId) ?? []);
+      this.heldReplies.delete(runId);
       this.heldActions.delete(runId);
       this.offTurnToolCalls.delete(runId);
       this.holds.forget(runId);
@@ -7321,7 +7413,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.compactingRuns.delete(runId);
       }
     };
-    const endFailedStart = (): void => {
+    const endFailedStart = (stopped = false): void => {
       this.startStops.delete(runId);
       // A Stop pressed while this turn was only CLAIMED has no terminal event
       // left to consume it; dropped here, before the claim is, so it cannot be
@@ -7334,7 +7426,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.announceAwaiting(runId);
       }
       releaseCompaction();
-      this.releaseHeldVerdicts(runId);
+      this.releaseHeldReplies(runId, stopped);
       this.notifyTurnSettled(runId);
     };
     // Whether any window shows this run working — already `running` from an
@@ -10088,7 +10180,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // compaction claim is gone: a verdict held behind this turn starts the
       // next one (`deliverOwnedCardVerdict`).
       void finalized.finally(() => {
-        this.releaseHeldVerdicts(runId);
+        this.releaseHeldReplies(runId, settledStatus === 'cancelled');
         this.notifyTurnSettled(runId);
       });
       // After the finalizer rather than inside it: the claim this turn held
@@ -10137,7 +10229,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               { reason: 'stopped before the agent started' },
             );
             await this.setRunStatus(em, runId, 'cancelled');
-            endFailedStart();
+            endFailedStart(true);
             return openingWire;
           }
         } catch (stopErr) {

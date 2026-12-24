@@ -448,6 +448,14 @@ export class Run extends TimestampsEntity {
   pendingQuestion: string | null = null;
 
   /**
+   * The user's card answers no agent has been handed yet, as JSON
+   * (`AnswerOutbox`), or null. What a launch finds here is shown in the thread
+   * as not sent.
+   */
+  @Property({ type: 'text', nullable: true })
+  undeliveredAnswers: string | null = null;
+
+  /**
    * The standing `propose_team` card, as JSON (`PendingTeamProposal`:
    * the card's id and the team it would write), or null.
    *

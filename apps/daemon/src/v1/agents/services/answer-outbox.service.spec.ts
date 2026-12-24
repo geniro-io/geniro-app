@@ -1,0 +1,81 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { RunDao } from '../dao/run.dao';
+import { AnswerOutbox } from './answer-outbox.service';
+import type { ProfileIdentityService } from './profile-identity.service';
+import type { RunNoticeWriter } from './run-notice.writer';
+
+interface Row {
+  id: string;
+  undeliveredAnswers: string | null;
+}
+
+describe('AnswerOutbox', () => {
+  const em = { fork: () => em } as unknown as EntityManager;
+  let rows: Map<string, Row>;
+  let runDao: RunDao;
+  const notSent = vi.fn(async () => undefined);
+  const notices = { notSent } as unknown as RunNoticeWriter;
+
+  beforeEach(() => {
+    notSent.mockClear();
+    rows = new Map(
+      ['run-1', 'run-2'].map((id) => [id, { id, undeliveredAnswers: null }]),
+    );
+    runDao = {
+      setUndeliveredAnswers: async (id: string, value: string | null) => {
+        rows.get(id)!.undeliveredAnswers = value;
+      },
+      listRunsWithUndeliveredAnswers: async () =>
+        [...rows.values()].filter((row) => row.undeliveredAnswers !== null),
+    } as unknown as RunDao;
+  });
+
+  const outbox = (profiles?: Pick<ProfileIdentityService, 'ownedOf'>) =>
+    new AnswerOutbox(em, runDao, notices, profiles as ProfileIdentityService);
+
+  it('keeps an accepted answer until it is handed over, and shows nothing for it', async () => {
+    const answers = outbox();
+    await answers.accept('run-1', 'card-1', 'Amber');
+    await answers.accept('run-1', 'card-2', 'Indigo');
+    await answers.handedOver('run-1', ['card-1']);
+    expect(rows.get('run-1')!.undeliveredAnswers).not.toContain('Amber');
+    expect(rows.get('run-1')!.undeliveredAnswers).toContain('Indigo');
+
+    await answers.handedOver('run-1', ['card-2']);
+    expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
+    await answers.notSent('run-1', ['card-1', 'card-2']);
+    expect(notSent).not.toHaveBeenCalled();
+  });
+
+  it('shows an answer it gives up on once, with the reason', async () => {
+    const answers = outbox();
+    await answers.accept('run-1', 'card-1', 'Amber');
+
+    await answers.notSent('run-1', ['card-1'], 'the folder is gone');
+    await answers.notSent('run-1', ['card-1'], 'the folder is gone');
+
+    expect(notSent.mock.calls).toEqual([
+      ['run-1', [], 'the folder is gone', 'Amber'],
+    ]);
+    expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
+  });
+
+  it('shows at the next launch what the last one left, once, and only in this profile’s runs', async () => {
+    const before = outbox();
+    await before.accept('run-1', 'card-1', 'Amber');
+    await before.accept('run-2', 'card-2', 'Indigo');
+
+    const profiles = {
+      ownedOf: async <T extends { id: string }>(runs: T[]) =>
+        runs.filter((run) => run.id === 'run-1'),
+    };
+    await outbox(profiles).reportLeftOver();
+    await outbox(profiles).reportLeftOver();
+
+    expect(notSent.mock.calls).toEqual([['run-1', [], undefined, 'Amber']]);
+    expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
+    expect(rows.get('run-2')!.undeliveredAnswers).toContain('Indigo');
+  });
+});

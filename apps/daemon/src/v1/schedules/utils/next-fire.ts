@@ -78,9 +78,9 @@ function wallIn(zone: string, at: Date): number {
   return Date.UTC(
     parts.year!,
     parts.month! - 1,
-    parts.day!,
-    parts.hour!,
-    parts.minute!,
+    parts.day,
+    parts.hour,
+    parts.minute,
   );
 }
 

@@ -859,7 +859,7 @@ describe('CommandCenter — the Inbox gallery', () => {
     };
     await renderPage();
 
-    clickOn(container.querySelector('[data-slot="stub-chat-retry"]')!);
+    clickOn(container.querySelector('[data-slot="stub-chat-retry"]'));
     await settle();
 
     expect(
@@ -886,11 +886,7 @@ describe('CommandCenter — the Inbox gallery', () => {
     clickOn(needsToggle());
 
     expect(gallery()!.textContent).not.toContain('All caught up');
-    clickOn(
-      gallery()!.querySelector<HTMLElement>(
-        '[data-slot="load-failed"] button',
-      )!,
-    );
+    clickOn(gallery()!.querySelector('[data-slot="load-failed"] button'));
     expect(notices.reload).toHaveBeenCalledTimes(1);
   });
 

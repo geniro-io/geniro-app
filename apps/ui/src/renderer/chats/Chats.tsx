@@ -674,6 +674,7 @@ import { useChatChanges } from './use-chat-changes';
 import {
   type ChatListScope,
   findRunRow,
+  type MissedRun,
   REMOTE_HISTORY_PAGE,
   useChatRun,
 } from './use-chat-run';
@@ -1895,6 +1896,9 @@ export function Chats({
     (runId: string, deliveryIds: string[], rowId: string) => void
   >(() => {});
   const onRowRef = useRef<(row: ChatItem, live: boolean) => void>(() => {});
+  const onRunMissedRef = useRef<(runId: string, outcome: MissedRun) => void>(
+    () => {},
+  );
   /** A turn's ending already reported to the hosting surface, since the turn started. */
   const turnEndReportedRef = useRef(false);
   const onTurnEndRef = useRef<(runId: string) => void>(() => {
@@ -2099,6 +2103,7 @@ export function Chats({
     arrivalsBase,
     loadOlder,
     loadAround,
+    dropAround,
     loadNewer,
     returnToTail,
     awayFromTail,
@@ -2167,6 +2172,7 @@ export function Chats({
     onLiveUnsentRef,
     onRowRef,
     onTurnEndRef,
+    onRunMissedRef,
     pinned: hosted === null ? null : { open: hosted.open },
   });
 
@@ -4670,6 +4676,7 @@ export function Chats({
     followingRef,
     setAboveTail,
     loadAround,
+    dropAround,
     returnToTail,
     calls: callJumps,
     foldsHolding: foldsOfRow,
@@ -5845,23 +5852,33 @@ export function Chats({
    * `closeOpenThread` resets the composer as well as leaving the room, and the hook
    * holds neither.
    */
-  useEffect(
-    () =>
-      client.onRunDeleted((runId) => {
-        forgetContextReading(runId);
-        forgetThread(runId);
-        forgetReadMark(runId);
-        dropRun(runId, closeOpenThread);
-        // A deleted thread's analysis went with it (the daemon's cascade), so
-        // its setup dialog has no subject left.
-        setAnalysisSetup((open) =>
-          open?.subject.kind === 'thread' && open.subject.run.id === runId
-            ? null
-            : open,
-        );
-      }),
-    [client, dropRun, closeOpenThread, forgetContextReading],
+  const forgetDeletedRun = useLatestCallback(
+    (runId: string): void => {
+      forgetContextReading(runId);
+      forgetThread(runId);
+      forgetReadMark(runId);
+      dropRun(runId, closeOpenThread);
+      // A deleted thread's analysis went with it (the daemon's cascade), so
+      // its setup dialog has no subject left.
+      setAnalysisSetup((open) =>
+        open?.subject.kind === 'thread' && open.subject.run.id === runId
+          ? null
+          : open,
+      );
+    },
+    [dropRun, closeOpenThread, forgetContextReading],
   );
+  useEffect(
+    () => client.onRunDeleted(forgetDeletedRun),
+    [client, forgetDeletedRun],
+  );
+  onRunMissedRef.current = (runId, outcome): void => {
+    if (outcome === 'deleted') {
+      forgetDeletedRun(runId);
+    } else if (activeRunIdRef.current === runId) {
+      closeOpenThread();
+    }
+  };
 
   /**
    * A run re-filed somewhere else — archived, unarchived, renamed, pinned or
@@ -5891,6 +5908,10 @@ export function Chats({
   useEffect(
     () => client.onGroupsChanged(refreshGroups),
     [client, refreshGroups],
+  );
+  useEffect(
+    () => (isHosted ? undefined : client.onReconnect(() => refreshGroups())),
+    [client, isHosted, refreshGroups],
   );
 
   /**

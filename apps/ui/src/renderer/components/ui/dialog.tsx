@@ -191,8 +191,8 @@ export function Dialog({
    * still focusable and the same size), and Escape, a backdrop press and a
    * press on the phone's tab bar close nothing until it is false again. On a
    * page with its own history entry (an open thread, a Settings section, a
-   * sheet, a viewer) the platform's Back closes nothing either, up to
-   * `HELD_BACKS` times (`usePhoneBackHold`).
+   * sheet, a viewer) the platform's Back closes nothing either
+   * (`usePhoneBackHold`).
    */
   closeHeld?: boolean;
 }): React.JSX.Element | null {

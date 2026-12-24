@@ -482,12 +482,12 @@ describe('Dialog — closeHeld', () => {
     expect(leaveThread).not.toHaveBeenCalled();
     expect(overlay()).not.toBeNull();
 
-    const landed = new Promise<void>((resolve) => {
-      window.addEventListener('popstate', () => resolve(), { once: true });
-    });
     await draw(false);
     await act(async () => {
-      await landed;
+      await vi.waitFor(() => {
+        expect(history.state).not.toHaveProperty('geniroPhoneHeld');
+        expect(history.state).not.toHaveProperty('geniroPhoneHeldUnder');
+      });
     });
     await afterPopstate(() => history.back(), 'the platform back');
 

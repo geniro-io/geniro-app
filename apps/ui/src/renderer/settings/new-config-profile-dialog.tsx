@@ -107,11 +107,8 @@ export function NewConfigProfileDialog({
   return (
     <Dialog
       open={open}
-      onClose={() => {
-        if (!creating) {
-          onClose();
-        }
-      }}
+      onClose={onClose}
+      closeHeld={creating}
       title={`New ${agentName} configuration`}
       className="max-w-lg">
       <form

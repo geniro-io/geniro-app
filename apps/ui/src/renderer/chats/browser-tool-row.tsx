@@ -318,8 +318,9 @@ export function BrowserToolRow({
   const failed = status === 'error';
   const Icon = TOOL_ICON[entry.tool];
   const words = wordsOf(entry, running);
-  // A wait's conditions may take several lines, so its row flows as text and the spinner follows the last word.
+  // A wait's conditions may take several lines, so its row flows as text and the spinner never leaves the last word.
   const flows = entry.waitedFor !== null;
+  const spins = running && flows;
   return (
     <div
       data-role="browser-tool"
@@ -344,7 +345,16 @@ export function BrowserToolRow({
               'min-w-0 font-mono text-primary',
               !flows && 'truncate',
             )}>
-            {words.object}
+            {spins ? (
+              <>
+                {words.object.slice(0, -1)}
+                <span className="whitespace-nowrap">
+                  {words.object.slice(-1)} <Spinner className="align-middle" />
+                </span>
+              </>
+            ) : (
+              words.object
+            )}
           </span>{' '}
         </>
       )}
@@ -360,7 +370,7 @@ export function BrowserToolRow({
           </span>{' '}
         </>
       ) : null}
-      {running ? <Spinner className={cn(flows && 'align-middle')} /> : null}
+      {running && !spins ? <Spinner /> : null}
       {status === 'stopped' ? <span>no result</span> : null}
       {pane === null || running || entry.tool === 'browser_close' ? null : (
         <Button

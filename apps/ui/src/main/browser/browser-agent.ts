@@ -1109,14 +1109,23 @@ async function lackingIn(
  * The page a tab shows, never one still on its way. A blank window belongs to
  * the page that opened it, which may have written into it.
  */
-function shownPage(tab: BrowserTab): { url: string; host: string | null } {
+function shownPage(tab: BrowserTab): {
+  url: string;
+  title: string;
+  host: string | null;
+} {
   const contents = tab.view.webContents;
   try {
     const { url, origin } = contents.mainFrame;
-    return { url, host: webHostOf(url) ?? webHostOf(origin) };
+    return {
+      url,
+      title: contents.getTitle(),
+      host: webHostOf(url) ?? webHostOf(origin),
+    };
   } catch {
+    // With the page gone the address may already be the next one's, the title not.
     const url = contents.getURL();
-    return { url, host: webHostOf(url) };
+    return { url, title: '', host: webHostOf(url) };
   }
 }
 
@@ -1159,12 +1168,15 @@ function waitedOn(ctx: Ctx): string {
   if (unread !== null) {
     return onUnreadHost(ctx.tab, unread);
   }
-  const { url } = shownPage(ctx.tab);
+  const { url, title, host } = shownPage(ctx.tab);
   const failed =
     ctx.tab.error === null
       ? ''
       : ` The page did not load: ${ctx.tab.error.description}.`;
-  return `Tab ${ctx.tab.id} shows ${url || '(blank)'} — ${shortTitle(ctx.tab.view.webContents.getTitle()) || '(untitled)'}.${failed}`;
+  const shown = mayRead(ctx, host)
+    ? `shows ${url || '(blank)'} — ${shortTitle(title) || '(untitled)'}`
+    : 'shows no page of a known site, so its address and title are left out';
+  return `Tab ${ctx.tab.id} ${shown}.${failed}`;
 }
 
 async function refuseUnparsable(

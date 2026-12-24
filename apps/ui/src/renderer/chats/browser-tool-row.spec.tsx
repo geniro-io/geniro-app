@@ -169,7 +169,9 @@ describe('a browser tool row', () => {
     );
     const row = container.querySelector('[data-role="browser-tool"]');
     expect(row?.querySelector('.truncate')).toBeNull();
-    expect(row?.lastElementChild?.getAttribute('data-slot')).toBe('spinner');
+    const tail = row?.querySelector('[data-slot="spinner"]')?.parentElement;
+    expect(tail?.className).toContain('whitespace-nowrap');
+    expect(tail?.textContent?.trim()).toBe('n');
   });
 
   it('keeps a stopped wait’s cause apart from what it waited for', () => {

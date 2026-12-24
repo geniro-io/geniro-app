@@ -1125,14 +1125,9 @@ export class BrowserService {
     );
     contents.on('did-start-navigation', (details) => {
       const op = drivingOp(tab);
-      // The user's address bar, history and reload have no initiator.
-      if (
-        op !== null &&
-        details.isMainFrame &&
-        !details.isSameDocument &&
-        details.initiator
-      ) {
-        op.startedLoad = true;
+      if (op !== null && details.isMainFrame && !details.isSameDocument) {
+        // The user's address bar, history and reload have no initiator.
+        op.startedLoad = Boolean(details.initiator);
       }
     });
     contents.on('did-start-loading', () => {
@@ -1141,6 +1136,9 @@ export class BrowserService {
     });
     contents.on('did-stop-loading', () => {
       tab.loading = false;
+      if (tab.op !== null) {
+        tab.op.startedLoad = false;
+      }
       refresh();
     });
     contents.on(

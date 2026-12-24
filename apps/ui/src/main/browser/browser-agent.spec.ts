@@ -112,6 +112,7 @@ function rig(): Rig {
     origin: 'null',
   });
   Object.defineProperty(contents, 'mainFrame', {
+    configurable: true,
     get: () => ({ url: contents.getURL(), origin: contents.origin }),
   });
   const cookies: Electron.Cookie[] = [];
@@ -2240,7 +2241,7 @@ describe('waiting on a page', () => {
     [
       'reads no document whose host is not known',
       'about:blank',
-      'Not met after 0.5 s: the tab showed no web page. Tab t1 shows about:blank — Good.',
+      'Not met after 0.5 s: the tab showed no web page. Tab t1 shows no page of a known site, so its address and title are left out.',
     ],
   ])('%s', async (_case, url, text) => {
     const { host, contents, debug } = rig();
@@ -2257,6 +2258,26 @@ describe('waiting on a page', () => {
     await vi.advanceTimersByTimeAsync(500);
 
     expect(await pending).toMatchObject({ ok: true, text });
+  });
+
+  it('names no title once the page is gone, which may be of the page before it', async () => {
+    const { host, contents, debug } = rig();
+    showing(debug, () => 'Nothing here');
+    Object.defineProperty(contents, 'mainFrame', {
+      get: () => {
+        throw new Error('Render frame was disposed');
+      },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: 'Not met after 0.5 s: the text "Done" was not on the page. Tab t1 shows https://good.test/ — (untitled).',
+    });
   });
 
   it.each<[string, unknown, string]>([

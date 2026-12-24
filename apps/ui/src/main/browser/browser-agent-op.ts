@@ -34,7 +34,7 @@ export class AgentOp {
   /** Set when the page's beforeunload guard kept it. */
   unloadBlocked = false;
   leavesGuardedPage = false;
-  /** Set once the page itself began to load another while the operation ran. */
+  /** Whether the load under way is one the page itself began while the operation ran. */
   startedLoad = false;
   private readonly waits: boolean;
   private readonly allowed: ReadonlySet<string> | null;

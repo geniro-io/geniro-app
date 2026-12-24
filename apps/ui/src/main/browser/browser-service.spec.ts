@@ -1061,6 +1061,50 @@ describe('BrowserService', () => {
     expect(contents.stop).toHaveBeenCalledTimes(stops);
   });
 
+  it.each<[string, ('page' | 'user' | 'done')[], number]>([
+    [
+      'leaves the user’s load alone once the page’s own is over',
+      ['page', 'done', 'user'],
+      0,
+    ],
+    [
+      'leaves alone the user’s load that took the place of the page’s',
+      ['page', 'user'],
+      0,
+    ],
+    [
+      'ends the page’s load that took the place of the user’s',
+      ['user', 'page'],
+      1,
+    ],
+    ['has nothing to end once the page’s load is over', ['page', 'done'], 0],
+  ])('Stop of a wait %s', async (_case, steps, stops) => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const contents = h.views[0]?.webContents as FakeContents;
+    const op = new AgentOp({
+      memberName: 'Dev',
+      allowedHosts: null,
+      waits: true,
+    });
+    service.attachAgentOp(service.getTab('run-1', 't1')!, op);
+    for (const step of steps) {
+      if (step === 'done') {
+        contents.emit('did-stop-loading');
+      } else {
+        contents.emit('did-start-navigation', {
+          isMainFrame: true,
+          isSameDocument: false,
+          initiator: step === 'page' ? {} : null,
+        });
+      }
+    }
+
+    service.stopAgent('run-1', 't1');
+
+    expect(contents.stop).toHaveBeenCalledTimes(stops);
+  });
+
   it('forgets a run: closes tabs and clears its jar', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });

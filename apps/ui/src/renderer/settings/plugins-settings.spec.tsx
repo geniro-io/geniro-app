@@ -463,6 +463,7 @@ describe('PluginsSettings', () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     api.readPlugin.mockResolvedValue({
       slug: 'deploys',
+      name: 'Prod deploys',
       text: 'name: Prod deploys',
       approvedText: 'name: Prod deploys',
       hash: 'h1',
@@ -510,6 +511,7 @@ describe('PluginsSettings', () => {
     });
     api.readPlugin.mockResolvedValue({
       slug: 'deploys',
+      name: 'Prod deploys',
       text: 'command: echo NEW_COMMAND',
       approvedText: 'command: echo OLD_COMMAND',
       hash: 'h2',
@@ -548,6 +550,7 @@ describe('PluginsSettings', () => {
     });
     api.readPlugin.mockResolvedValue({
       slug: 'deploys',
+      name: 'Prod deploys',
       text: 'command: echo NEW_COMMAND',
       approvedText: 'command: echo OLD_COMMAND',
       hash: 'h3',

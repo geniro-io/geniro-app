@@ -14,6 +14,7 @@ import { type PluginFileApi, PluginFileDialog } from './plugin-file-dialog';
 
 const DETAIL: PluginDetailDto = {
   slug: 'deploys',
+  name: 'Deploys',
   text: 'name: Deploys',
   approvedText: 'name: Deploys',
   hash: 'h1',

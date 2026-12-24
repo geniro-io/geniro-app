@@ -27,6 +27,11 @@ import { SurfaceBody } from './a2ui-components';
 import { pointerGet } from './a2ui-model';
 import type { OpenPluginFile } from './plugin-dialogs';
 import {
+  PluginPressStatus,
+  type PressStatus,
+  pressStatusOf,
+} from './plugin-press-status';
+import {
   opensPluginLink,
   pluginButtonLabel,
   pluginButtonOf,
@@ -115,6 +120,8 @@ interface PressNote {
   buttonId: string;
   text: string;
   lost: boolean;
+  /** The file's state and hash it was pressed on. */
+  version: string;
   /** The button's press on show when it was pressed; a newer one speaks for itself. */
   before: string | null;
 }
@@ -124,6 +131,15 @@ interface Confirming {
   buttonId: string;
   dataAt: string;
   values: [name: string, value: string][];
+}
+
+/** Running presses first, then the ones that ended last. */
+function byNewest(a: PluginPress, b: PluginPress): number {
+  const running = Number(b.finishedAt === null) - Number(a.finishedAt === null);
+  return (
+    running ||
+    (b.finishedAt ?? b.startedAt).localeCompare(a.finishedAt ?? a.startedAt)
+  );
 }
 
 /** The daemon's presses with the one this block saw answered, whichever knows more. */
@@ -143,40 +159,6 @@ function withAnswered(
     return presses;
   }
   return [...presses.filter((press) => press !== held), answered];
-}
-
-function failureText({ error, outputTail }: PluginPress): string {
-  return [error ?? '', outputTail.trim().split('\n').slice(-3).join('\n')]
-    .filter((part) => part !== '')
-    .join(' — ');
-}
-
-function PressLine({
-  press,
-  label,
-}: {
-  press: PluginPress;
-  /** The button's own words, when the block has several. */
-  label: string | null;
-}): React.JSX.Element {
-  const lead = label === null ? '' : `${label}: `;
-  if (press.finishedAt === null) {
-    return (
-      <p className="text-xs break-words text-muted-foreground">
-        {lead}Running… · started {formatRelativeTime(press.startedAt)}
-      </p>
-    );
-  }
-  const when = formatRelativeTime(press.finishedAt);
-  return press.error === null ? (
-    <p className="text-xs break-words text-success">
-      {lead}Done · {when}
-    </p>
-  ) : (
-    <p className="text-xs break-words whitespace-pre-wrap text-destructive">
-      {lead}Failed {when} · {failureText(press)}
-    </p>
-  );
 }
 
 /**
@@ -328,8 +310,9 @@ export function PluginBlockSection({
         buttonId,
         before,
         lost,
+        version,
         text: lost
-          ? 'No answer came back, so the command may still be running on your Mac. Check before you press it again.'
+          ? 'No answer; it may still be running on your Mac. Check before you press it again.'
           : describeDaemonError(err),
       });
       if (!lost) {
@@ -408,10 +391,41 @@ export function PluginBlockSection({
     onOpenFile({ kind, slug: block.slug, name: block.name });
   const buttonLabel = (buttonId: string): string | null =>
     block.buttons.length > 1 ? pluginButtonLabel(block.view, buttonId) : null;
-  const noteShown =
+  // A refusal is about the file it was pressed on: once that is reviewed or
+  // edited, it asks for a step that no longer waits.
+  const note =
     pressNote !== null &&
     pressing === null &&
-    (pressOf(pressNote.buttonId)?.startedAt ?? null) === pressNote.before;
+    (pressNote.lost || pressNote.version === version) &&
+    (pressOf(pressNote.buttonId)?.startedAt ?? null) === pressNote.before
+      ? pressNote
+      : null;
+  const statuses: PressStatus[] = [
+    ...(note === null
+      ? []
+      : [
+          {
+            key: 'note',
+            tone: note.lost ? ('unsure' as const) : ('failed' as const),
+            text: note.text,
+          },
+        ]),
+    ...(sending
+      ? [
+          {
+            key: 'sending',
+            tone: 'running' as const,
+            text: [buttonLabel(pressing), 'Running…']
+              .filter((part) => part !== null)
+              .join(': '),
+          },
+        ]
+      : []),
+    ...presses
+      .filter(({ buttonId }) => !(sending && buttonId === pressing))
+      .sort(byNewest)
+      .map((press) => pressStatusOf(press, buttonLabel(press.buttonId))),
+  ];
 
   return (
     <PanelSection
@@ -584,34 +598,9 @@ export function PluginBlockSection({
               </div>
             )
           ) : null}
-          {sending ? (
-            <p className="text-xs break-words text-muted-foreground">
-              {[buttonLabel(pressing), 'Running…']
-                .filter((part) => part !== null)
-                .join(': ')}
-            </p>
-          ) : null}
-          {presses
-            .filter(
-              ({ buttonId, finishedAt }) =>
-                buttonId !== pressing || finishedAt === null,
-            )
-            .map((press) => (
-              <PressLine
-                key={press.buttonId}
-                press={press}
-                label={buttonLabel(press.buttonId)}
-              />
-            ))}
-          {noteShown ? (
-            <p
-              className={cn(
-                'text-xs break-words whitespace-pre-wrap',
-                pressNote.lost ? 'text-warning' : 'text-destructive',
-              )}>
-              {pressNote.text}
-            </p>
-          ) : null}
+          {block.buttons.length === 0 ? null : (
+            <PluginPressStatus statuses={statuses} />
+          )}
         </div>
       ) : null}
       <ConfirmDialog

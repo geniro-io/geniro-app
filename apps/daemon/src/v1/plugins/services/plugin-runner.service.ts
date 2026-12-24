@@ -254,7 +254,7 @@ export class PluginRunnerService {
     ) {
       throw new BadRequestException(
         'PLUGIN_ROW_BUTTON',
-        'This button repeats in every row of a list, but its command cannot tell which row was pressed, so Geniro did not run it. Ask an agent to move the button out of the list.',
+        'Not run: a button in a list cannot tell which row you pressed. Ask an agent to move it out of the list.',
       );
     }
     const cached = this.cache.get(keyOf(slug, place.folder));
@@ -265,7 +265,7 @@ export class PluginRunnerService {
     ) {
       throw new ConflictException(
         'PLUGIN_DATA_CHANGED',
-        'The plugin refreshed since you saw it; look again and press once more',
+        'Not run: the data changed. Look again and press once more.',
       );
     }
     const env: Record<string, string> = {};

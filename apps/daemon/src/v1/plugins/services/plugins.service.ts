@@ -62,6 +62,7 @@ export class PluginsService implements OnModuleInit {
     const stored = await this.store.getOrThrow(slug);
     return {
       slug,
+      name: stored.plugin?.name ?? null,
       text: stored.text,
       approvedText: stored.approvedText,
       hash: stored.hash,

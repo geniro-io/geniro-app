@@ -51,6 +51,7 @@ const FAILED = resultOf(null, {
 
 const DETAIL: PluginDetailDto = {
   slug: 'weather',
+  name: 'Weather v2',
   text: 'name: Weather v2',
   approvedText: 'name: Weather',
   hash: 'h2',
@@ -569,6 +570,7 @@ describe('PluginBlockSection', () => {
       api.pressPluginButton.mock.calls.map(([call]) => call.buttonId),
     ).toEqual(['publish', 'restart']);
     expect(container.textContent).toContain('Publish: Running…');
+    click(buttonNamed('+1 more'));
     expect(container.textContent).toContain('Restart: Done');
   });
 
@@ -656,6 +658,74 @@ describe('PluginBlockSection', () => {
     click(buttonNamed('Review'));
     await flush();
     expect(document.body.textContent).toContain('Review plugin Weather');
+  });
+
+  it('stops asking for an approval once the file a press was refused for is approved', async () => {
+    const api = fakeApi();
+    api.pressPluginButton.mockRejectedValue(
+      daemonRefusal(
+        'buttons/restart/press',
+        'PLUGIN_NOT_APPROVED',
+        'approve it first',
+      ),
+    );
+    const block = blockOf({ view: BUTTON_VIEW, buttons: [PUBLISH, RESTART] });
+    renderBlock(block, api);
+    await flush();
+    click(buttonNamed('Restart'));
+    await flush();
+    expect(container.textContent).toContain('approve it first');
+
+    renderBlock({ ...block, state: 'changed', hash: 'h2' }, api);
+    await flush();
+    expect(buttonNamed('Review')).toBeDefined();
+    renderBlock({ ...block, hash: 'h2' }, api);
+    await flush();
+
+    expect(container.textContent).not.toContain('approve it first');
+  });
+
+  it('keeps the place of the line that tells how a press went, before any press', async () => {
+    const line = (): Element | null =>
+      container.querySelector('[data-slot="plugin-press-status"]');
+    const api = fakeApi();
+    renderBlock(blockOf({ view: BUTTON_VIEW, buttons: [RESTART] }), api);
+    await flush();
+    expect(line()?.textContent).toBe('');
+
+    click(buttonNamed('Restart'));
+    await flush();
+    expect(line()?.textContent).toContain('Done');
+  });
+
+  it('names the version it shows when the file moved on during a review', async () => {
+    const api = fakeApi();
+    api.approvePlugin.mockRejectedValueOnce(
+      daemonRefusal('approve', 'PLUGIN_CHANGED', 'reload it'),
+    );
+    renderBlock(blockOf({ state: 'changed', name: 'Weather v2' }), api);
+    await flush();
+    click(buttonNamed('Review'));
+    await flush();
+    api.readPlugin.mockResolvedValue({
+      ...DETAIL,
+      name: 'Weather v3',
+      text: 'name: Weather v3',
+      hash: 'h3',
+    });
+    click(buttonNamed('Approve'));
+    await flush();
+
+    const dialog = document.querySelector('[role="dialog"]')?.textContent;
+    expect(dialog).toContain('Review plugin Weather v3');
+    expect(dialog).not.toContain('Weather v2');
+    expect(dialog).toContain('nothing was approved');
+    click(buttonNamed('Approve'));
+    await flush();
+    expect(api.approvePlugin).toHaveBeenLastCalledWith({
+      slug: 'weather',
+      pluginApproveRequestDto: { hash: 'h3' },
+    });
   });
 
   it('keeps the open editor and its text when its block goes away', async () => {

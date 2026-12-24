@@ -17210,6 +17210,12 @@ export interface PluginDetailDto {
      * @type {string}
      * @memberof PluginDetailDto
      */
+    name: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginDetailDto
+     */
     text: string;
     /**
      * 

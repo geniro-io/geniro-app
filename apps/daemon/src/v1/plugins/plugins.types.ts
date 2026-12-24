@@ -240,6 +240,7 @@ export type PluginBlockList = z.infer<typeof PluginBlockListSchema>;
 
 export const PluginDetailSchema = z.object({
   slug: z.string(),
+  name: z.string().nullable().describe('Null when the file does not read'),
   text: z.string(),
   approvedText: z.string().nullable(),
   hash: z.string(),

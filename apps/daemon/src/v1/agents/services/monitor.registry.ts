@@ -461,12 +461,14 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
       return;
     }
     const cause = monitor.cause;
-    if (outcome.spawnError !== undefined) {
+    const startFailure =
+      outcome.spawnError ??
+      (cause === null && !outcome.commandStarted
+        ? 'the shell ended without reaching the command (what its start-up files printed is not shown)'
+        : null);
+    if (startFailure !== null) {
       batch = {
-        lines: [
-          ...(batch?.lines ?? []),
-          `could not start: ${outcome.spawnError}`,
-        ],
+        lines: [...(batch?.lines ?? []), `could not start: ${startFailure}`],
         omitted: batch?.omitted ?? 0,
       };
     }

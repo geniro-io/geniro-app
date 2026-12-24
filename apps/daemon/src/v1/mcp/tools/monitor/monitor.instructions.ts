@@ -51,7 +51,8 @@ export function monitorInstructions(): string {
     `You run at most ${MONITOR_CONVERSATION_MAX} monitors at once, and the whole thread, every conversation in it, at most ${MONITOR_RUN_MAX}. A command one of your monitors already runs ` +
     'is refused. A newer monitor does not end an older one: the answer names your others, so stop the one it ' +
     "replaces. It runs in this conversation's folder under `/bin/zsh` (`/bin/sh` where there is none), which reads your " +
-    '`~/.zshenv`; unlike sh, zsh does not split an unquoted `$var` into words and refuses a glob that matches nothing. ' +
+    '`~/.zshenv` (what that file prints is not delivered); unlike sh, zsh does not split an unquoted `$var` into words ' +
+    "and refuses a glob that matches nothing, so run a POSIX script as `sh -c '…'`. " +
     'Stop one early with stop_monitor; ' +
     `list_monitors names the ones still running. \`description\` is ` +
     `how the user and you will tell its messages apart, e.g. "CI run 4812"; a longer one is cut to its first ${MONITOR_DESCRIPTION_MAX} characters.`

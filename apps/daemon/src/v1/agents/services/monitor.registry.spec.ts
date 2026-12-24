@@ -75,6 +75,10 @@ describe('MonitorRegistry', () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'monitor-registry-'));
+    // The shell reads its start-up files from here, never from the developer's.
+    vi.stubEnv('HOME', dir);
+    vi.stubEnv('ZDOTDIR', dir);
+    vi.stubEnv(KILL_GUARD_USER_ZDOTDIR_ENV, undefined);
     processes = new ProcessRegistry();
     registry = new MonitorRegistry(processes);
   });
@@ -83,6 +87,7 @@ describe('MonitorRegistry', () => {
     registry.stopRun(owner.runId, 'teardown');
     await registry.settled(owner.runId, 5000);
     resetChildJournal();
+    vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -527,8 +532,6 @@ describe('MonitorRegistry', () => {
       join(dir, '.zshenv'),
       'export MONITOR_ZSHENV_PROBE=synthetic\n',
     );
-    vi.stubEnv('ZDOTDIR', dir);
-    vi.stubEnv(KILL_GUARD_USER_ZDOTDIR_ENV, undefined);
     vi.stubEnv('MONITOR_ZSHENV_PROBE', undefined);
     expect(await printed('echo "probe:${MONITOR_ZSHENV_PROBE:+set}"')).toEqual([
       'probe:set',
@@ -544,6 +547,109 @@ describe('MonitorRegistry', () => {
     } finally {
       uninstall();
     }
+  });
+
+  const NOISY_ZSHENV = [
+    'print -r -- synthetic-startup-out',
+    'print -u2 -r -- synthetic-startup-err',
+    '',
+  ].join('\n');
+
+  it('says nothing about a quiet command whose start-up files print, on either pipe', async () => {
+    writeFileSync(join(dir, '.zshenv'), NOISY_ZSHENV);
+    const events: MonitorEvent[] = [];
+    registry.subscribe((event) => {
+      events.push(event);
+    });
+    registry.start({
+      owner,
+      command: FOREVER,
+      description: 'quiet wait',
+      timeoutMs: 10_000,
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1000);
+    });
+    expect(events.map((event) => event.type)).toEqual(['start']);
+  });
+
+  it("carries only the command's own output past a printing start-up file, kill guard included", async () => {
+    writeFileSync(join(dir, '.zshenv'), NOISY_ZSHENV);
+    const uninstall = installChildKillGuard(join(dir, 'kill-guard'));
+    try {
+      expect(await printed('type kill; echo own-err >&2')).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('function'),
+          'own-err',
+        ]),
+      );
+      expect(await printed('echo only')).toEqual(['only']);
+    } finally {
+      uninstall();
+    }
+  });
+
+  it("still delivers the command's own syntax error", async () => {
+    writeFileSync(join(dir, '.zshenv'), NOISY_ZSHENV);
+    const lines = await printed('if true; then');
+    expect(lines).toEqual([expect.stringContaining('parse error')]);
+  });
+
+  it('does not hide the output when a start-up file names functions printf, eval and set', async () => {
+    writeFileSync(
+      join(dir, '.zshenv'),
+      'printf() { echo fn-printf; }\neval() { echo fn-eval; }\nset() { echo fn-set; }\n',
+    );
+    expect(await printed('echo own')).toEqual(['own']);
+  });
+
+  it('ends a monitor whose start-up file exits with a reason and none of its output', async () => {
+    writeFileSync(join(dir, '.zshenv'), `${NOISY_ZSHENV}exit 7\n`);
+    const ended = endOf(registry);
+    registry.start({
+      owner,
+      command: 'echo ran',
+      description: 'broken start',
+      timeoutMs: 10_000,
+    });
+    const end = await ended;
+    expect(end.end).toEqual({ kind: 'exit', code: 7 });
+    expect(end.batch?.lines).toEqual([
+      expect.stringContaining('without reaching the command'),
+    ]);
+    expect(end.batch?.lines.join()).not.toContain('synthetic-startup');
+  });
+
+  it('holds the thread place of a stopped monitor until its process has ended', async () => {
+    fill('lead', MONITOR_CONVERSATION_MAX);
+    fill('builder', MONITOR_CONVERSATION_MAX);
+    fill('reviewer', MONITOR_CONVERSATION_MAX - 1);
+    const stubborn = registry.start({
+      owner: { ...owner, caller: 'tester' },
+      command: `trap '' TERM; ${FOREVER}`,
+      description: 'stubborn',
+      timeoutMs: 10_000,
+    });
+    const id = 'id' in stubborn ? stubborn.id : '';
+    await new Promise((resolve) => {
+      setTimeout(resolve, 500);
+    });
+    const gone = new Promise<void>((resolve) => {
+      registry.subscribe((event) => {
+        if (event.type === 'end' && event.monitor.id === id) {
+          resolve();
+        }
+      });
+    });
+    expect(registry.stop(owner.runId, id, 'agent', 'tester')).toEqual({
+      status: 'stopped',
+    });
+    expect(oneMore('tester')).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('this thread already runs'),
+    });
+    await gone;
+    expect(oneMore('tester').status).toBe('started');
   });
 
   it('never mints an id a previous launch already used in the run', () => {

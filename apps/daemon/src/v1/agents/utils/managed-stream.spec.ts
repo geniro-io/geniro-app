@@ -1,4 +1,7 @@
-import type { ChildProcess } from 'node:child_process';
+import {
+  type ChildProcess,
+  spawn as nodeSpawn,
+} from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,5 +92,99 @@ describe('startManagedStream — the group once the shell has exited', () => {
   it('never signals again when the group was already empty at the exit', async () => {
     await exitWith([[], [member(5002, STARTED)]]);
     expect(signals).toEqual([[-PGID, 'SIGTERM']]);
+  });
+});
+
+describe('startManagedStream — the start-up output of the shell', () => {
+  afterEach(() => {
+    vi.doUnmock('./command-shell');
+    vi.resetModules();
+  });
+
+  /** A stream over a fake shell, and the two marks its command line prints. */
+  function open() {
+    const shell = new FakeShell();
+    const data: string[] = [];
+    let line = '';
+    const stream = startManagedStream({
+      registryKey: 'monitor:run-1:m1',
+      commandLine: 'echo real',
+      timeoutMs: 60_000,
+      processes: new ProcessRegistry(),
+      onData: (chunk) => data.push(chunk),
+      spawn: (_command, args) => {
+        line = args[1] ?? '';
+        return shell as unknown as ChildProcess;
+      },
+      listProcesses: async () => [],
+    });
+    const marks = [...line.matchAll(/\\036([^\\]+)\\036/g)].map(
+      (match) => `\x1e${match[1]}\x1e`,
+    );
+    const [errMark = '', outMark = ''] = marks;
+    return { shell, data, stream, errMark, outMark };
+  }
+
+  it('drops what came before the mark however the chunks split it, and keeps what follows', () => {
+    const { shell, data, errMark, outMark } = open();
+    expect(outMark).not.toBe(errMark);
+    for (const piece of `startup noise${outMark}real`.match(/[^]{1,3}/g) ?? []) {
+      shell.stdout.emitData(piece);
+    }
+    shell.stderr.emitData(`startup noise${errMark.slice(0, 5)}`);
+    shell.stderr.emitData(`${errMark.slice(5)}trouble`);
+    expect(data.join('')).toBe('realtrouble');
+  });
+
+  it('says the command never started when the shell ends before either mark', async () => {
+    const { shell, data, stream } = open();
+    shell.stderr.emitData('startup noise');
+    shell.emit('exit', 7, null);
+    shell.emit('close', 7, null);
+    expect(await stream.ended).toMatchObject({
+      code: 7,
+      commandStarted: false,
+    });
+    expect(data).toEqual([]);
+  });
+
+  it('runs the line as it is under the /bin/sh fallback, with the same options', async () => {
+    vi.resetModules();
+    vi.doMock('./command-shell', async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import('./command-shell')>();
+      return {
+        ...actual,
+        COMMAND_SHELL: actual.pickCommandShell(() => false),
+      };
+    });
+    const { startManagedStream: start } = await import('./managed-stream');
+    const spawn = vi.fn(nodeSpawn);
+    const data: string[] = [];
+    const stream = start({
+      registryKey: 'monitor:run-1:m2',
+      commandLine: 'echo hi; echo there >&2',
+      timeoutMs: 60_000,
+      processes: new ProcessRegistry(),
+      onData: (chunk) => data.push(chunk),
+      spawn,
+    });
+    expect(await stream.ended).toMatchObject({
+      code: 0,
+      commandStarted: true,
+    });
+    expect(spawn).toHaveBeenCalledWith(
+      '/bin/sh',
+      ['-c', 'echo hi; echo there >&2'],
+      {
+        env: expect.any(Object),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+      },
+    );
+    expect(data.join('').split('\n').filter(Boolean).sort()).toEqual([
+      'hi',
+      'there',
+    ]);
   });
 });

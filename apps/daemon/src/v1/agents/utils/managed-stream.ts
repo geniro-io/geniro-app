@@ -13,6 +13,7 @@ import {
 } from './kill-tree';
 import { isGroupAnchored } from './process-descendants';
 import { type PlainProcess, scanPlainTable } from './run-process-scan';
+import { gateStartupOutput } from './startup-gate';
 
 /**
  * How long a shell that has exited may leave its pipes open — a descendant
@@ -34,14 +35,14 @@ type StreamSpawnFn = (
 export interface ManagedStreamOptions {
   /** The whole ProcessRegistry key — never a bare run id, which reads as a busy run. */
   registryKey: string;
-  /** A shell command line, run as `COMMAND_SHELL -c <line>`. */
+  /** A shell command line, run by `COMMAND_SHELL`. */
   commandLine: string;
   cwd?: string;
   /** Set after `buildChildEnv`'s strip — how the run tag reaches the child. */
   env?: Record<string, string>;
   timeoutMs: number;
   processes: ProcessRegistry;
-  /** stdout and stderr, as they arrive, in arrival order. */
+  /** The command's stdout and stderr, as they arrive, in arrival order. */
   onData: (chunk: string) => void;
   spawn?: StreamSpawnFn;
   /** The table the exit path reads the group's members from. */
@@ -53,6 +54,8 @@ export interface ManagedStreamEnd {
   code: number | null;
   signal: NodeJS.Signals | null;
   timedOut: boolean;
+  /** False when the shell ended before reaching the command line. */
+  commandStarted: boolean;
   /** Set when the shell could not be started at all. */
   spawnError?: string;
 }
@@ -74,7 +77,8 @@ export interface ManagedStream {
  * Deliberately a SHELL ({@link COMMAND_SHELL}), unlike `runManagedCommand`'s argv: the
  * line is an agent's own pipeline (`gh run watch … | grep --line-buffered …`),
  * shown to the user by the CLI's permission prompt before it runs. stdin is
- * closed; stdout and stderr are read together.
+ * closed; stdout and stderr are read together, without what the shell's
+ * start-up files print ({@link gateStartupOutput}).
  *
  * The deadline is an `awakeTimeout`, so time the Mac spent asleep is not
  * counted against the command.
@@ -95,9 +99,15 @@ export function startManagedStream(
   const ended = new Promise<ManagedStreamEnd>((resolve) => {
     resolveEnd = resolve;
   });
+  const forward = (chunk: string): void => {
+    if (!settled) {
+      options.onData(chunk);
+    }
+  };
+  const gate = gateStartupOutput(COMMAND_SHELL, options.commandLine, forward);
   let child: ChildProcess;
   try {
-    child = spawnFn(COMMAND_SHELL, ['-c', options.commandLine], {
+    child = spawnFn(COMMAND_SHELL, gate.args, {
       env: buildChildEnv(options.env),
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -108,6 +118,7 @@ export function startManagedStream(
       code: null,
       signal: null,
       timedOut: false,
+      commandStarted: false,
       spawnError: errorText(err),
     });
     return { pid: null, stop: () => undefined, ended };
@@ -122,7 +133,9 @@ export function startManagedStream(
     terminator.terminate();
   }, options.timeoutMs);
   let drain: NodeJS.Timeout | undefined;
-  const settle = (end: Omit<ManagedStreamEnd, 'timedOut'>): void => {
+  const settle = (
+    end: Omit<ManagedStreamEnd, 'timedOut' | 'commandStarted'>,
+  ): void => {
     if (settled) {
       return;
     }
@@ -130,22 +143,17 @@ export function startManagedStream(
     deadline.clear();
     clearTimeout(drain);
     terminator.disarm();
-    resolveEnd({ ...end, timedOut });
+    resolveEnd({ ...end, timedOut, commandStarted: gate.started() });
   };
   trackDetachedChild(child, COMMAND_SHELL);
   options.processes.register(
     options.registryKey,
     childProcessHandle(child, { processGroup: true }),
   );
-  const forward = (chunk: string): void => {
-    if (!settled) {
-      options.onData(chunk);
-    }
-  };
   child.stdout?.setEncoding('utf8');
-  child.stdout?.on('data', forward);
+  child.stdout?.on('data', gate.stdout);
   child.stderr?.setEncoding('utf8');
-  child.stderr?.on('data', forward);
+  child.stderr?.on('data', gate.stderr);
   child.on('error', (err) => {
     if (!exited) {
       terminator.terminate();

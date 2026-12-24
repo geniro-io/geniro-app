@@ -19,8 +19,8 @@ import {
   PluginFileSaveRequestDto,
   PluginListDto,
   PluginPatchRequestDto,
+  PluginPressDto,
   PluginPressRequestDto,
-  PluginPressResultDto,
   PluginRemovedDto,
   PluginRunRequestDto,
   PluginRunResultDto,
@@ -30,7 +30,7 @@ import type {
   PluginBlockList,
   PluginDetail,
   PluginList,
-  PluginPressResult,
+  PluginPress,
   PluginRunResult,
   PluginSummary,
 } from '../plugins.types';
@@ -82,12 +82,12 @@ export class PluginsController {
   @Post(':slug/buttons/:buttonId/press')
   @HttpCode(200)
   @ApiOperation({ operationId: 'pressPluginButton' })
-  @ZodResponse({ status: 200, type: PluginPressResultDto })
+  @ZodResponse({ status: 200, type: PluginPressDto })
   press(
     @Param('slug') slug: string,
     @Param('buttonId') buttonId: string,
     @Body() body: PluginPressRequestDto,
-  ): Promise<PluginPressResult> {
+  ): Promise<PluginPress> {
     return this.plugins.press(slug, buttonId, body.runId, body.dataAt);
   }
 

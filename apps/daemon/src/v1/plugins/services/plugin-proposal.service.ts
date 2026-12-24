@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import type { HostPluginProposal } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
+import { ProjectRootsService } from '../../projects/services/project-roots.service';
 import {
   PLUGIN_SAMPLE_MAX_CHARS,
   PLUGIN_SLUG_RE,
@@ -12,6 +13,7 @@ import {
   pluginFileFields,
   type PluginFileInput,
   pluginFileText,
+  pluginRowButtons,
   readPluginText,
 } from '../utils/plugin-file';
 import { PluginStoreService } from './plugin-store.service';
@@ -35,7 +37,8 @@ export function slugOfName(name: string): string {
  * Turns a `save_plugin` call into the card it raises: the file text Approve
  * would write, checked as the store checks it, and what the card shows. A
  * slug naming an existing plugin is an update quoting the hash it was read
- * at; folders left out are the chat's own folder for a new plugin and the
+ * at; folders left out are the chat's own folder for a new plugin — the
+ * repository for a worktree, which goes when its card is done — and the
  * plugin's own for an update. Nothing is run and nothing is written here.
  */
 @Injectable()
@@ -43,6 +46,7 @@ export class PluginProposalService {
   constructor(
     private readonly store: PluginStoreService,
     private readonly runs: RunDao,
+    private readonly roots: ProjectRootsService,
   ) {}
 
   async prepare(
@@ -69,7 +73,10 @@ export class PluginProposalService {
             '/folders: this chat has no folder; name the folders the block shows in',
         };
       }
-      folders = [folder];
+      const root = (await this.roots.rootsOf([folder])).get(folder);
+      folders = [
+        (root === undefined ? null : existingDirectory(root)) ?? folder,
+      ];
     }
     if (
       input.sample !== undefined &&
@@ -104,6 +111,13 @@ export class PluginProposalService {
       return { ok: false, error: read.error };
     }
     const plugin = read.plugin;
+    const rowButton = pluginRowButtons(plugin.view)[0];
+    if (rowButton !== undefined) {
+      return {
+        ok: false,
+        error: `/view/${rowButton.index}: this Button is inside a list template, so it repeats in every row, but its command cannot tell which row was pressed; put the Button outside the list`,
+      };
+    }
     return {
       ok: true,
       proposal: {

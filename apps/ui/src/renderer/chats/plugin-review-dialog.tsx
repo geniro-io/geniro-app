@@ -27,8 +27,15 @@ export function PluginReviewDialog({
 }): React.JSX.Element {
   const [detail, setDetail] = useState<PluginDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [approveError, setApproveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reads, setReads] = useState(0);
+
+  useEffect(() => {
+    if (open) {
+      setApproveError(null);
+    }
+  }, [open, slug]);
 
   useEffect(() => {
     if (!open) {
@@ -59,7 +66,7 @@ export function PluginReviewDialog({
       return;
     }
     setBusy(true);
-    setError(null);
+    setApproveError(null);
     try {
       await api.approvePlugin({
         slug,
@@ -67,7 +74,7 @@ export function PluginReviewDialog({
       });
       onClose();
     } catch (err) {
-      setError(describeDaemonError(err));
+      setApproveError(describeDaemonError(err));
       setReads((count) => count + 1);
     } finally {
       setBusy(false);
@@ -96,6 +103,7 @@ export function PluginReviewDialog({
           </div>
         )}
         {detail?.error ? <ErrorText>{detail.error}</ErrorText> : null}
+        {approveError === null ? null : <ErrorText>{approveError}</ErrorText>}
         {error === null ? null : <ErrorText>{error}</ErrorText>}
         <div className="flex justify-end gap-2">
           <Button

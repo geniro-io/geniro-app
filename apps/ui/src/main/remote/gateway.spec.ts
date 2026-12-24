@@ -832,7 +832,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
    * the paired cookie to what it sends here. `/ws` refused such a page on its
    * Origin; `/v1` did not ask.
    */
-  it('keeps an MCP Check open past the ordinary window, and still lets go of every other route a silent daemon holds', async () => {
+  it('keeps an MCP Check and a plugin button open past the ordinary window, and still lets go of every other route a silent daemon holds', async () => {
     const daemon = createServer((_req, res) => {
       setTimeout(() => res.writeHead(200).end('{"status":"failed"}'), 500);
     });
@@ -851,7 +851,12 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
     const gateway = new RemoteGateway(
       makeGatewayOptions(staticRoot, {
         deviceRegistry,
-        responseTimeouts: { ordinaryMs: 150, mcpCheckMs: 3_000 },
+        responseTimeouts: {
+          ordinaryMs: 150,
+          mcpCheckMs: 3_000,
+          pluginRunMs: 3_000,
+          pluginPressMs: 3_000,
+        },
         daemonHandle: () => ({
           host: '127.0.0.1',
           port: daemonPort,
@@ -876,6 +881,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       'POST',
       '/v1/mcp-registry/servers/global/linear/check',
     );
+    const press = await ask('POST', '/v1/plugins/deploys/buttons/deploy/press');
     const listing = await ask('GET', '/v1/mcp-registry/servers');
     const move = await ask(
       'POST',
@@ -884,6 +890,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
 
     expect(check.status).toBe(200);
     expect(check.body).toBe('{"status":"failed"}');
+    expect(press.status).toBe(200);
     expect(listing.status).toBe(502);
     expect(move.status).toBe(502);
   });

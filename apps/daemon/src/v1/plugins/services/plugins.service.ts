@@ -10,12 +10,12 @@ import {
   type PluginBlockList,
   type PluginDetail,
   type PluginList,
-  type PluginPressResult,
+  type PluginPress,
   type PluginRunResult,
   type PluginSummary,
   type StoredPlugin,
 } from '../plugins.types';
-import { withPluginSettings } from '../utils/plugin-file';
+import { pluginButtonWire, withPluginSettings } from '../utils/plugin-file';
 import { PluginRunnerService } from './plugin-runner.service';
 import { PluginStoreService } from './plugin-store.service';
 
@@ -84,7 +84,7 @@ export class PluginsService implements OnModuleInit {
     buttonId: string,
     runId: string,
     dataAt: string,
-  ): Promise<PluginPressResult> {
+  ): Promise<PluginPress> {
     return this.runner.press(slug, buttonId, runId, dataAt);
   }
 
@@ -140,11 +140,7 @@ export class PluginsService implements OnModuleInit {
       folders: plugin?.folders ?? [],
       refreshMinutes: plugin?.refresh_minutes ?? 0,
       command: plugin?.command ?? null,
-      buttons: (plugin?.buttons ?? []).map(({ id, command, confirm }) => ({
-        id,
-        command,
-        confirm,
-      })),
+      buttons: (plugin?.buttons ?? []).map(pluginButtonWire),
       state: stored.state,
       error: stored.error,
       hash: stored.hash,

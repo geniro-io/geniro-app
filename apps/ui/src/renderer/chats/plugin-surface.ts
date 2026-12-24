@@ -49,6 +49,18 @@ export function pluginButtonOf(
   return typeof name === 'string' ? name : null;
 }
 
+/** What the view Button of plugin button `buttonId` says, or the id when its text is no plain string. */
+export function pluginButtonLabel(
+  view: readonly ViewComponent[],
+  buttonId: string,
+): string {
+  const button = view.find(
+    ({ id }) => pluginButtonOf(view, String(id)) === buttonId,
+  );
+  const text = view.find(({ id }) => id === button?.child)?.text;
+  return typeof text === 'string' && text !== '' ? text : buttonId;
+}
+
 /** Whether a link from command output may open: the web only, never a local path. */
 export function opensPluginLink(url: string): boolean {
   return /^https?:\/\//i.test(url.trim());

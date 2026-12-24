@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { app } from 'electron';
 
 import type { WorktreeRemoval } from '../shared/contracts';
+import { gitFailureLine } from './git-failure';
 import {
   gitReadEnv,
   IGNORE_SUBMODULE_WORKTREES,
@@ -1325,7 +1326,9 @@ async function removeStandingWorktree(
   } catch (error) {
     return {
       removed: false,
-      reason: `git refused: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
+      reason: `git refused: ${gitFailureLine(error, 'it did not say why')
+        .replace(/^(fatal|error): /, '')
+        .replace(/;$/, '')}`,
     };
   }
   return { removed: true, reason: null };

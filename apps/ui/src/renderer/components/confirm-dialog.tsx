@@ -3,7 +3,6 @@ import { useRef } from 'react';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
-import { cn } from './ui/utils';
 
 /**
  * The one modal confirmation for a destructive action — a title, what is about
@@ -40,9 +39,9 @@ export function ConfirmDialog({
   busy?: boolean;
   error?: string | null;
   /**
-   * The error stands in the description's place, over the room it held, so the
-   * buttons stay where they are. For an expected refusal under a description
-   * that is longer than it.
+   * The error stands in the description's place and takes exactly its room, a
+   * longer one scrolling there, so the buttons never move. For an expected
+   * refusal under a description of several lines.
    */
   errorInPlace?: boolean;
   title: string;
@@ -88,17 +87,19 @@ export function ConfirmDialog({
       title={<span className="wrap-anywhere">{title}</span>}
       className={className}>
       <div className="flex flex-col">
-        <div className="grid grid-cols-1">
+        <div className="relative">
           <div
-            className={cn(
-              'col-start-1 row-start-1 text-[13px] leading-[1.5] text-muted-foreground',
-              error && errorInPlace && 'invisible',
-            )}>
+            className={
+              'text-[13px] leading-[1.5] text-muted-foreground' +
+              (error && errorInPlace ? ' invisible' : '')
+            }>
             {children}
           </div>
           {error ? (
             <ErrorText
-              className={errorInPlace ? 'col-start-1 row-start-1' : 'mt-[8px]'}>
+              className={
+                errorInPlace ? 'absolute inset-0 overflow-y-auto' : 'mt-[8px]'
+              }>
               {error}
             </ErrorText>
           ) : null}

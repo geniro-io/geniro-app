@@ -16,7 +16,7 @@ import {
   pushViewOverPage,
 } from './use-phone-back-entry';
 import {
-  useKeyboardCutsWindow,
+  useKeyboardTakenHeight,
   useSoftKeyboardOpen,
 } from './use-soft-keyboard-open';
 
@@ -30,11 +30,24 @@ export function useBottomTabBarShown(): boolean {
   return !useSoftKeyboardOpen();
 }
 
-/** `held` keeps the bar's height, out of sight, so a tapped field does not drop before the window shrinks. */
-export function useBottomTabBarPlace(): 'shown' | 'held' | 'gone' {
+/**
+ * `null` while the bar is in sight; else the px the window has given the
+ * keyboard. The bar, out of sight, keeps the rest of its height, so a field
+ * above it never drops as the window shrinks.
+ */
+export function useHeldTabBar(): number | null {
   const shown = useBottomTabBarShown();
-  const cut = useKeyboardCutsWindow();
-  return shown ? 'shown' : cut ? 'gone' : 'held';
+  const taken = useKeyboardTakenHeight();
+  return shown ? null : taken;
+}
+
+/** Carries `useHeldTabBar` to the classes that size what is left of the bar. */
+export function heldTabBarStyle(
+  held: number | null,
+): React.CSSProperties | undefined {
+  return held === null
+    ? undefined
+    : ({ '--keyboard-taken': `${held}px` } as React.CSSProperties);
 }
 
 /**
@@ -74,15 +87,15 @@ export function BottomTabBar({
   view,
   onNavigate,
   className,
-  held = false,
+  held = null,
   counts = {},
   details = {},
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
   className?: string;
-  /** Out of sight and out of reach, still taking its height. */
-  held?: boolean;
+  /** From `useHeldTabBar`: out of sight and out of reach. */
+  held?: number | null;
   /** What waits on the user, by destination; More sums the views it lists. */
   counts?: Partial<Record<AppView, number>>;
   /** What a count is made of, by destination; More joins those of the views it lists. */
@@ -142,11 +155,13 @@ export function BottomTabBar({
       <nav
         aria-label="Main"
         data-slot="bottom-tab-bar"
-        data-held={held ? '' : undefined}
+        data-held={held === null ? undefined : ''}
+        style={heldTabBarStyle(held)}
         className={cn(
           'flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar sm:hidden',
           // Seen until the keyboard covers it, so it reads as the page's ground.
-          held && 'border-transparent bg-background',
+          held !== null &&
+            'h-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))] overflow-hidden border-t-0 bg-background',
           className,
         )}>
         {PHONE_TABS.map((item) => {
@@ -176,7 +191,7 @@ export function BottomTabBar({
               className={cn(
                 'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
                 active ? 'text-foreground' : 'text-hint',
-                held && 'invisible',
+                held !== null && 'invisible',
               )}>
               <Icon
                 aria-hidden="true"

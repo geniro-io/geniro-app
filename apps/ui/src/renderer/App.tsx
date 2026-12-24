@@ -40,10 +40,7 @@ import { AppUsageButton } from './components/app-usage-button';
 import { AvatarPicturesProvider } from './components/avatar-images';
 import { BackgroundJobsButton } from './components/background-jobs-button';
 import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
-import {
-  BottomTabBar,
-  useBottomTabBarPlace,
-} from './components/bottom-tab-bar';
+import { BottomTabBar, useHeldTabBar } from './components/bottom-tab-bar';
 import { watchHardwareKeyboard } from './components/hardware-keyboard';
 import { LoadingState } from './components/load-state';
 import {
@@ -384,7 +381,7 @@ export function App(): React.JSX.Element {
    */
   const [updateEngaged, setUpdateEngaged] = useState(false);
   const narrowViewport = useNarrowViewport();
-  const tabBarPlace = useBottomTabBarPlace();
+  const heldTabBar = useHeldTabBar();
   useVisibleViewport();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
@@ -1947,31 +1944,29 @@ export function App(): React.JSX.Element {
                     {/* The phone's navigation on every page, a chat page included;
               it steps aside while the on-screen keyboard is up, so the
               composer sits on the keyboard. */}
-                    {tabBarPlace === 'gone' ? null : (
-                      <BottomTabBar
-                        held={tabBarPlace === 'held'}
-                        view={view}
-                        counts={navCounts}
-                        details={navDetails}
-                        onNavigate={(next) => {
-                          // Pressing the tab already on show goes back to its first
-                          // page, the way a phone's tab bar does.
-                          // More is the first page of the views it lists; leaving a
-                          // Settings section this way does not pop its entry (see
-                          // `usePhoneBackEntry`).
-                          if (next === 'more' && view === 'settings') {
-                            setSettingsSectionOpen(false);
-                          }
-                          if (next === view) {
-                            setHomeSignals((signals) => ({
-                              ...signals,
-                              [next]: (signals[next] ?? 0) + 1,
-                            }));
-                          }
-                          setView(next);
-                        }}
-                      />
-                    )}
+                    <BottomTabBar
+                      held={heldTabBar}
+                      view={view}
+                      counts={navCounts}
+                      details={navDetails}
+                      onNavigate={(next) => {
+                        // Pressing the tab already on show goes back to its first
+                        // page, the way a phone's tab bar does.
+                        // More is the first page of the views it lists; leaving a
+                        // Settings section this way does not pop its entry (see
+                        // `usePhoneBackEntry`).
+                        if (next === 'more' && view === 'settings') {
+                          setSettingsSectionOpen(false);
+                        }
+                        if (next === view) {
+                          setHomeSignals((signals) => ({
+                            ...signals,
+                            [next]: (signals[next] ?? 0) + 1,
+                          }));
+                        }
+                        setView(next);
+                      }}
+                    />
                   </div>
                   <WhatsNewDialog
                     open={whatsNew.releases.length > 0}

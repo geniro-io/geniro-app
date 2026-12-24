@@ -2611,7 +2611,7 @@ describe('App — phone pages and the tab bar', () => {
     );
   });
 
-  it('takes the tab bar out in the step that shrinks the window for the keyboard, and keeps its place under a keyboard laid over the window', async () => {
+  it('leaves the tab bar no room once the window is cut for the keyboard, and all of it under a keyboard laid over the window', async () => {
     const viewport = Object.assign(new EventTarget(), {
       offsetTop: 0,
       height: 677,
@@ -2637,11 +2637,57 @@ describe('App — phone pages and the tab bar', () => {
       field.focus();
     });
 
+    const taken = (): string | undefined =>
+      (tabBar() as HTMLElement | null)?.style.getPropertyValue(
+        '--keyboard-taken',
+      );
+
     await resize(677);
-    expect(tabBar()?.hasAttribute('data-held')).toBe(true);
+    expect(taken()).toBe('0px');
 
     await resize(342);
-    expect(tabBar()).toBeNull();
+    expect(taken()).toBe('335px');
+    windowHeight.mockRestore();
+  });
+
+  it('gives the keyboard the tab bar’s room a step at a time, so the message box never drops as the window shrinks', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 0,
+      height: 844,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(844);
+    await launchAt('#/chats');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="mock field"]',
+    )!;
+    await act(async () => {
+      field.focus();
+    });
+    const barRoom = (): number => {
+      const taken = (tabBar() as HTMLElement | null)?.style.getPropertyValue(
+        '--keyboard-taken',
+      );
+      return taken === undefined
+        ? 0
+        : Math.max(0, 48 - parseFloat(taken || '0'));
+    };
+
+    const fieldBottoms = [844 - barRoom()];
+    for (const height of [830, 800, 699, 689, 640, 559]) {
+      windowHeight.mockReturnValue(height);
+      await act(async () => {
+        viewport.height = height;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      await flush();
+      fieldBottoms.push(height - barRoom());
+    }
+
+    expect(fieldBottoms).toEqual([796, 796, 796, 699, 689, 640, 559]);
     windowHeight.mockRestore();
   });
 

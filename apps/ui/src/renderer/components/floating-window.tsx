@@ -3,12 +3,13 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { CoveredConnectionStrip } from './alert-strip';
-import { useBottomTabBarPlace } from './bottom-tab-bar';
+import { heldTabBarStyle, useHeldTabBar } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { hasEscapeLayer } from './ui/escape-layers';
 import { cn } from './ui/utils';
 import { useElementSize } from './use-element-size';
 import { type GesturePress, usePointerGesture } from './use-pointer-gesture';
+import { KEYBOARD_MIN_PX } from './use-soft-keyboard-open';
 
 export interface WindowRect {
   x: number;
@@ -252,7 +253,7 @@ export function FloatingWindow({
     setPlaced(null);
     setMaximised(false);
   }
-  const tabBarGone = useBottomTabBarPlace() === 'gone';
+  const heldTabBar = useHeldTabBar();
   const measured = bounds.width > 0 && bounds.height > 0;
   const start =
     placed ??
@@ -315,13 +316,18 @@ export function FloatingWindow({
       ref={measure}
       hidden={!open}
       data-slot={`${slot}-bounds`}
-      style={zIndex === undefined ? undefined : { zIndex }}
+      style={{
+        ...(phone ? heldTabBarStyle(heldTabBar) : undefined),
+        zIndex,
+      }}
       className={cn(
         'pointer-events-none overflow-hidden',
         phone
           ? cn(
               'fixed inset-x-0 top-0 z-50',
-              tabBarGone ? 'bottom-0' : 'bottom-tab-bar',
+              heldTabBar === null
+                ? 'bottom-tab-bar'
+                : 'bottom-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]',
             )
           : 'absolute inset-0 z-30',
       )}>
@@ -347,7 +353,9 @@ export function FloatingWindow({
           phone
             ? 'absolute inset-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]'
             : 'absolute rounded-card border border-border shadow-panel-lg',
-          phone && tabBarGone && 'pb-[env(safe-area-inset-bottom)]',
+          phone &&
+            (heldTabBar ?? 0) >= KEYBOARD_MIN_PX &&
+            'pb-[env(safe-area-inset-bottom)]',
           !phone && shown === null && 'invisible',
           // Only while moving: a layer of its own makes the window the containing block of the fixed menus and dialogs inside it.
           moving && 'will-change-transform',

@@ -166,6 +166,27 @@ describe('skipOffscreenRows', () => {
     expect(far.style.height).toBe('260px');
   });
 
+  it('measures every row again on the first scroll after the canvas is zoomed, since text wraps anew', () => {
+    const release = vi.fn();
+    const holdPlace = vi.fn(() => ({ release }));
+    const far = rowAt(9000, 200, 'far');
+    const scroller = threadOf(far);
+    let zoom = 1;
+    Object.defineProperty(scroller, 'currentCSSZoom', { get: () => zoom });
+    stop = skipOffscreenRows(scroller, holdPlace);
+    vi.runAllTimers();
+    expect(far.style.height).toBe('200px');
+
+    zoom = 0.5;
+    far.dataset.height = '110';
+    scroller.dispatchEvent(new Event('scroll'));
+    vi.runAllTimers();
+
+    expect(holdPlace).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(far.style.height).toBe('220px');
+  });
+
   it('gives every row back when it stops', () => {
     const far = rowAt(9000, 200, 'far');
     const end = skipOffscreenRows(threadOf(far));

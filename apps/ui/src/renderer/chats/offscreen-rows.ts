@@ -41,6 +41,7 @@ export function skipOffscreenRows(
   const drawn = new Set(rowsIn(scroller));
   const skipped = new Set<HTMLElement>();
   let drawnAt = scroller.scrollTop;
+  let zoom = cssZoomOf(scroller);
   let pass: ReturnType<typeof setTimeout> | undefined;
 
   const measure = (rows: Iterable<HTMLElement>) => {
@@ -73,7 +74,7 @@ export function skipOffscreenRows(
       .forEach(({ row }) => draw(row));
   };
   const skipFar = (): void => {
-    const zoom = cssZoomOf(scroller);
+    const scale = cssZoomOf(scroller);
     for (const { row, height, far } of measure(drawn)) {
       if (
         far &&
@@ -82,7 +83,7 @@ export function skipOffscreenRows(
         row.querySelector(`${TRANSCRIPT_ROW}, ${LIVE_CONTENT}`) === null
       ) {
         // Unrounded, or the thread drifts by every row's rounding.
-        row.style.height = `${height / zoom}px`;
+        row.style.height = `${height / scale}px`;
         row.style.flexShrink = '0';
         row.style.contentVisibility = 'auto';
         drawn.delete(row);
@@ -123,13 +124,19 @@ export function skipOffscreenRows(
   const onLoad = ({ target }: Event): void => drawChanged(rowOf(target));
   // Before the frame is painted, so a far jump never shows a blank view.
   const onScroll = (): void => {
-    if (Math.abs(scroller.scrollTop - drawnAt) >= scroller.clientHeight) {
+    // A canvas zoom wraps some text anew at the same width, and nothing tells of it.
+    if (cssZoomOf(scroller) !== zoom) {
+      measureAgain();
+    } else if (
+      Math.abs(scroller.scrollTop - drawnAt) >= scroller.clientHeight
+    ) {
       drawNear();
       passSoon();
     }
   };
 
   const measureAgain = (): void => {
+    zoom = cssZoomOf(scroller);
     const place = holdPlace();
     skipped.forEach(draw);
     place?.release();

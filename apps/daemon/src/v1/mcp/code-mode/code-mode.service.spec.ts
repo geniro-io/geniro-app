@@ -93,7 +93,9 @@ function setup(
     },
     lateResultJoinsTurn: () => false,
     betweenTurns: () => false,
+    turnOf: () => null,
     folder: () => null,
+    scratchpad: () => null,
     policy: () => ({
       mode: 'ask',
       readOnly: false,
@@ -260,7 +262,7 @@ describe('CodeModeService', () => {
   it('keeps the logs it returns within the output limit', async () => {
     const { service } = setup({ toolOutputLimitChars: () => 1_000 });
     const result = await service.execute(
-      "for (let i = 0; i < 500; i++) console.log('x'.repeat(100)); return 1;",
+      "for (let i = 0; i < 500; i++) console.log(i + 'x'.repeat(100)); return 1;",
       context(),
       [new FakeTool('noop', ok('{}'))],
     );

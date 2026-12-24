@@ -480,31 +480,27 @@ describe('restartContinuationPrompt', () => {
     expect(prompt).toMatch(/\n\nThis call's brief:\nNew task: reply ZEBRA-1$/);
   });
 
-  it.each([
-    [false, 'may never have reached you'],
-    [true, 'this conversation did not keep'],
-  ])(
-    'says a message given again was sent once, begun on before: %s',
-    (begun, why) => {
-      const userMessage = { text: 'rename it', begun, images: [] };
-      const prompt = restartContinuationPrompt('restart', {
-        working: 'turn',
-        calls: [],
-        monitors: [],
-        userMessage,
-      });
-      for (const told of [prompt, untakenMessageNote('restart', userMessage)]) {
-        expect(told).toContain(why);
-        expect(told.toLowerCase()).toContain('it was sent once, so do not do');
-        expect(told).toMatch(/\n?The user's message:\nrename it$/);
-      }
-    },
-  );
+  it('says a message given again was sent once and may be known already', () => {
+    const userMessage = { text: 'rename it', images: [] };
+    const prompt = restartContinuationPrompt('restart', {
+      working: 'turn',
+      calls: [],
+      monitors: [],
+      userMessage,
+    });
+    expect(prompt).toContain('run the interrupted command again');
+    for (const told of [prompt, untakenMessageNote('restart', userMessage)]) {
+      expect(told).toContain('may not hold');
+      expect(told.toLowerCase()).toContain(
+        'it was sent once, so do not do again what you have already done for it',
+      );
+      expect(told).toMatch(/The user's message:\nrename it$/);
+    }
+  });
 
   it('says of pictures whether they are attached to what gives them again', () => {
     const userMessage = {
       text: '',
-      begun: false,
       images: [{ mediaType: 'image/png' as const, data: 'cGlj' }],
     };
     expect(

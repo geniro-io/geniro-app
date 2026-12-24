@@ -9,7 +9,6 @@ import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from '../claude/claude.adapter';
-import { pictureDigest } from '../utils/session-prompt.utils';
 import { withheldCommandIn } from '../utils/withheld-command.utils';
 import { GrokAdapter } from './grok.adapter';
 import { GROK_SCRIPT_PERMISSION_RULES_REASON } from './grok.const';
@@ -835,108 +834,6 @@ describe('GrokAdapter listings', () => {
     expect(listing.sessions.map((session) => session.id)).toEqual(['a-1']);
     expect(calls[0]!.env?.GROK_HOME).toBe('/profiles/second');
   });
-});
-
-describe('GrokAdapter.sessionResumable', () => {
-  it('finds a picture sent alone, though nothing answered it before the next prompt', async () => {
-    const { groupSpawnFn } = fakeListing(
-      [
-        { jsonrpc: '2.0', id: 1, result: INITIALIZE_RESULT },
-        PICTURE_REPLAY,
-        NEXT_REPLAY,
-        LOADED,
-      ]
-        .map(line)
-        .join(''),
-    );
-    const adapter = newAdapter({
-      vocabularyStore: freshVocabularyStore(),
-      groupSpawnFn,
-    });
-    const asked = (bytes: Buffer) =>
-      adapter.sessionResumable({
-        sessionId: 'a-1',
-        configDir: null,
-        cwd: '/repo',
-        prompts: [{ id: 'row-1', text: '', images: [pictureDigest(bytes)] }],
-      });
-    await expect(asked(picture)).resolves.toBe('resumable');
-    await expect(asked(Buffer.from('other'))).resolves.toBe('unknown');
-  });
-
-  /** RECORDED (grok 2.0.25): a session killed before its answer, loaded again. */
-  const picture = Buffer.from('picture');
-  const PICTURE_REPLAY = {
-    jsonrpc: '2.0',
-    method: 'session/update',
-    params: {
-      sessionId: 'a-1',
-      update: {
-        sessionUpdate: 'user_message_chunk',
-        content: {
-          type: 'image',
-          mimeType: 'image/png',
-          data: picture.toString('base64'),
-        },
-        _meta: { imageCount: 1, messageId: 'grok-own', promptIndex: 0 },
-      },
-    },
-  };
-  const NEXT_REPLAY = {
-    ...PICTURE_REPLAY,
-    params: {
-      sessionId: 'a-1',
-      update: {
-        sessionUpdate: 'user_message_chunk',
-        content: { type: 'text', text: '[geniro] Restarted.' },
-        _meta: { imageCount: 0, promptIndex: 1 },
-      },
-    },
-  };
-  const REPLAY = {
-    jsonrpc: '2.0',
-    method: 'session/update',
-    params: {
-      sessionId: 'a-1',
-      update: {
-        sessionUpdate: 'user_message_chunk',
-        content: { type: 'text', text: 'ship it' },
-      },
-    },
-  };
-  const LOADED = { jsonrpc: '2.0', id: 3, result: {} };
-  const REFUSED = {
-    jsonrpc: '2.0',
-    id: 3,
-    error: { code: -32000, message: 'Authentication required' },
-  };
-
-  it.each([
-    ['holds the asked prompt', [REPLAY, LOADED], 'resumable'],
-    ['replays no prompt', [LOADED], 'unknown'],
-    ['is refused', [REFUSED], 'unknown'],
-  ])(
-    'answers from what session/load replays: %s',
-    async (_case, frames, read) => {
-      const { groupSpawnFn, calls } = fakeListing(
-        [{ jsonrpc: '2.0', id: 1, result: INITIALIZE_RESULT }, ...frames]
-          .map(line)
-          .join(''),
-      );
-      await expect(
-        newAdapter({
-          vocabularyStore: freshVocabularyStore(),
-          groupSpawnFn,
-        }).sessionResumable({
-          sessionId: 'a-1',
-          configDir: '/profiles/second',
-          cwd: '/repo',
-          prompts: [{ text: 'ship it' }],
-        }),
-      ).resolves.toBe(read);
-      expect(calls[0]!.env?.GROK_HOME).toBe('/profiles/second');
-    },
-  );
 });
 
 describe('GrokAdapter MCP sources', () => {

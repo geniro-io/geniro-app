@@ -2637,7 +2637,7 @@ export class TeamExecutorService
         sessionId,
         configDir: runner.configDir ?? null,
         cwd,
-        prompts: briefs.map((text) => ({ text })),
+        prompts: briefs,
       })
       .catch(() => 'resumable' as const);
     return {

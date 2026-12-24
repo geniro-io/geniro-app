@@ -53,6 +53,7 @@ import type {
   InstalledApprovalSupport,
   LiveStreamSupport,
   SessionCloseCause,
+  SessionHoldsMessageInput,
   SessionResumability,
   SessionResumableInput,
   TurnInstructionInput,
@@ -1142,6 +1143,11 @@ class FakeAdapter {
       this.briefLessSessions.has(input.sessionId)
       ? 'prompt-missing'
       : 'resumable';
+  }
+  /** Session ids nothing proves hold a message: `sessionHoldsMessage` answers false. */
+  readonly messageLessSessions = new Set<string>();
+  async sessionHoldsMessage(input: SessionHoldsMessageInput): Promise<boolean> {
+    return !this.messageLessSessions.has(input.sessionId);
   }
 
   /**
@@ -24059,10 +24065,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
           sessionId: 'sess-callee',
           configDir: null,
           cwd: dir,
-          prompts: [
-            { text: 'Reply READY' },
-            { text: 'New task: reply ZEBRA-1' },
-          ],
+          prompts: ['Reply READY', 'New task: reply ZEBRA-1'],
         },
       ]);
       expect(callee!.input.resumeSessionId).toBe('sess-callee');
@@ -24162,7 +24165,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
       it('gives the message again, with its pictures, in the session it had', async () => {
         const ctx = await cutOffLead();
-        ctx.claude.briefLessSessions.add('sess-lead');
+        ctx.claude.messageLessSessions.add('sess-lead');
         await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
         await drain();
 
@@ -24551,7 +24554,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       );
       const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
       expect(lead!.input.prompt).toMatch(
-        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; its result comes to you when it finishes\.\n\nYour earlier session could not be resumed after the restart/,
+        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; its result comes to you when it finishes\.\n\nThe user's message:\ngo\n\nYour earlier session could not be resumed after the restart/,
       );
       expect(callee!.input.resumeSessionId).toBe('sess-callee');
       const rows = ctx.itemDao.items.filter((i) => i.runId === ctx.run.id);

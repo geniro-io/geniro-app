@@ -3,11 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Item } from '../../runs/entity/item.entity';
 import type { ItemKind } from '../../runs/runs.types';
-import type {
-  SessionResumability,
-  SessionResumableInput,
-} from '../adapters/adapter.types';
-import { pictureDigest } from '../adapters/utils/session-prompt.utils';
+import type { SessionHoldsMessageInput } from '../adapters/adapter.types';
 import { untakenMessage } from './untaken-message';
 
 interface Row {
@@ -32,11 +28,11 @@ function read(
   rows: readonly Row[],
   {
     sessionId = null,
-    resumability = 'resumable',
+    holds = false,
     memberId = null,
   }: {
     sessionId?: string | null;
-    resumability?: SessionResumability;
+    holds?: boolean;
     memberId?: string | null;
   } = {},
 ) {
@@ -51,8 +47,8 @@ function read(
         payload: JSON.stringify(row.payload ?? {}),
       }) as Item,
   );
-  const sessionResumable = vi.fn(
-    async (_input: SessionResumableInput) => resumability,
+  const sessionHoldsMessage = vi.fn(
+    async (_input: SessionHoldsMessageInput) => holds,
   );
   const answer = untakenMessage(
     {
@@ -67,13 +63,6 @@ function read(
             ({ kind, seq }) =>
               kinds.includes(kind) && seq > (range as { after: number }).after,
           ),
-        agentWorkedAfter: async (_run, member, after) =>
-          items.some(
-            (item) =>
-              item.seq > after &&
-              item.memberId === member &&
-              (item.role === 'assistant' || item.kind === 'tool_call'),
-          ),
       },
       attachments: {
         read: (_run, id) => {
@@ -83,21 +72,21 @@ function read(
           return {
             id,
             mediaType: 'image/png',
-            bytes: Buffer.from(id.replace(/-copy$/, '')),
+            bytes: Buffer.from(id),
           } as never;
         },
       },
       adapter: {
         geniroCommandFor: (text) =>
           text === '/compact' ? ({ name: 'compact' } as never) : null,
-        sessionResumable,
+        sessionHoldsMessage,
       },
     },
     { runId: 'run-1', memberId },
     { sessionId, configDir: null, cwd: '/work' },
     {} as EntityManager,
   );
-  return { answer, sessionResumable };
+  return { answer, sessionHoldsMessage };
 }
 
 describe('untakenMessage', () => {
@@ -112,7 +101,6 @@ describe('untakenMessage', () => {
     expect(await answer).toEqual({
       id: 'row-3',
       text: 'rename it',
-      begun: false,
       images: [
         {
           mediaType: 'image/png',
@@ -149,7 +137,6 @@ describe('untakenMessage', () => {
   });
 
   it.each<[string, Row[]]>([
-    ['the agent worked on', [said('rename it'), { kind: 'tool_call' }, cutOff]],
     [
       'the agent had answered, whose turn a monitor then followed',
       [said('rename it'), { kind: 'turn_complete' }, cutOff],
@@ -173,13 +160,9 @@ describe('untakenMessage', () => {
     expect((await read([said('rename it'), joined, cutOff]).answer)?.text).toBe(
       'rename it',
     );
-    expect(
-      await read([said('rename it'), answered, joined, cutOff]).answer,
-    ).toBeNull();
   });
 
   describe('beside a message shown as not sent', () => {
-    const answer = said('Use Amber', { answersCard: 'card-1' });
     const notSent = (
       text: string,
       id: string,
@@ -200,71 +183,14 @@ describe('untakenMessage', () => {
       expect(await untaken).toBeNull();
     });
 
-    it.each([
-      ['its own copy', answer, notSent('Use Amber', 'd1')],
-      [
-        'copies of the answers it joined',
-        said('Use Amber\n\nShip on Friday'),
-        [...notSent('Use Amber', 'd1'), ...notSent('Ship on Friday', 'd2')],
-      ],
-      [
-        'its own copy, pictures included',
-        said('Use Amber', { images: [{ id: 'pic' }] }),
-        notSent('Use Amber', 'd1', [{ id: 'pic-copy' }]),
-      ],
-      [
-        'its own copy of pictures alone',
-        said('', { images: [{ id: 'pic' }] }),
-        notSent('', 'd1', [{ id: 'pic-copy' }]),
-      ],
-    ])(
-      'is nothing when the stop left %s shown as not sent',
-      async (_which, opening, copy) => {
-        expect(await read([opening, cutOff, ...copy]).answer).toBeNull();
-      },
-    );
-
-    it.each(['and the tests', 'Amber'])(
-      'is still given when the one not sent is another message: %s',
-      async (text) => {
-        const { answer: untaken } = read([
-          answer,
-          cutOff,
-          ...notSent(text, 'd1'),
-        ]);
-        expect((await untaken)?.text).toBe('Use Amber');
-      },
-    );
-
-    it.each<[string, Row, Row[]]>([
-      [
-        'the same words with another picture',
+    it('leaves the user’s own message of the same words and picture to be given', async () => {
+      const { answer: untaken } = read([
         said('Use it', { images: [{ id: 'pic' }] }),
-        notSent('Use it', 'd1', [{ id: 'other' }]),
-      ],
-      [
-        'the same words with no picture',
-        said('Use it', { images: [{ id: 'pic' }] }),
-        notSent('Use it', 'd1'),
-      ],
-      [
-        'another picture alone',
-        said('', { images: [{ id: 'pic' }] }),
-        notSent('', 'd1', [{ id: 'other' }]),
-      ],
-      [
-        'one paragraph of it',
-        said('Rename it\n\nRun the tests'),
-        notSent('Run the tests', 'd1'),
-      ],
-    ])(
-      'is still given when the one not sent holds %s',
-      async (_what, opening, other) => {
-        expect(await read([opening, ...other, cutOff]).answer).toMatchObject({
-          id: 'row-0',
-        });
-      },
-    );
+        ...notSent('Use it', 'd1', [{ id: 'pic-copy' }]),
+        cutOff,
+      ]);
+      expect((await untaken)?.id).toBe('row-0');
+    });
 
     it('is still given when the same words joined the turn and were not dropped', async () => {
       const { answer: untaken } = read([
@@ -276,74 +202,49 @@ describe('untakenMessage', () => {
     });
   });
 
-  it.each(['prompt-missing', 'unsaved'] as const)(
-    'is given again though the agent began on it when its session reads %s',
-    async (resumability) => {
-      const { answer, sessionResumable } = read(
-        [said('hello'), answered, said('rename it'), answered, cutOff],
-        { sessionId: 'sess-1', resumability },
-      );
-      expect(await answer).toMatchObject({ text: 'rename it', begun: true });
-      expect(sessionResumable).toHaveBeenCalledWith({
-        sessionId: 'sess-1',
-        configDir: null,
-        cwd: '/work',
-        prompts: [
-          { id: 'row-0', text: 'hello', images: [] },
-          { id: 'row-2', text: 'rename it', images: [] },
-        ],
-      });
-    },
-  );
-
-  it('is nothing once its CLI’s own store holds it, though the agent did nothing yet', async () => {
-    const { answer } = read(
-      [said('hello'), answered, said('rename it'), cutOff],
-      {
-        sessionId: 'sess-1',
-        resumability: 'resumable',
-      },
+  it('is nothing once its CLI’s own store holds it by its id', async () => {
+    const { answer, sessionHoldsMessage } = read(
+      [said('hello'), answered, said('rename it'), answered, cutOff],
+      { sessionId: 'sess-1', holds: true },
     );
     expect(await answer).toBeNull();
-  });
-
-  it('goes by the agent’s own work when the store gives no answer', async () => {
-    const unknown = { sessionId: 'sess-1', resumability: 'unknown' } as const;
-    expect(
-      await read([said('rename it'), cutOff], unknown).answer,
-    ).toMatchObject({ text: 'rename it', begun: false });
-    expect(
-      await read([said('rename it'), answered, cutOff], unknown).answer,
-    ).toBeNull();
-  });
-
-  it('is nothing for a message of pictures alone that the store holds, and asks with their digests', async () => {
-    const pictures = said('', { images: [{ id: 'pic' }] });
-    const { answer, sessionResumable } = read([pictures, cutOff], {
+    expect(sessionHoldsMessage).toHaveBeenCalledWith({
       sessionId: 'sess-1',
-      resumability: 'resumable',
+      configDir: null,
+      cwd: '/work',
+      messageId: 'row-2',
     });
-    expect(await answer).toBeNull();
-    expect(sessionResumable.mock.calls[0]![0].prompts).toEqual([
-      { id: 'row-0', text: '', images: [pictureDigest(Buffer.from('pic'))] },
-    ]);
-    expect(
-      await read([pictures, cutOff], {
-        sessionId: 'sess-1',
-        resumability: 'unknown',
-      }).answer,
-    ).toMatchObject({ id: 'row-0', text: '', begun: false });
   });
 
-  it('reads a team member’s own work, not another’s', async () => {
-    const rows = (memberId: string): Row[] => [
+  it.each<[string, Row[]]>([
+    ['the agent did nothing after', [said('rename it'), cutOff]],
+    ['the agent began on', [said('rename it'), answered, cutOff]],
+    ['is pictures alone', [said('', { images: [{ id: 'pic' }] }), cutOff]],
+    [
+      'repeats an earlier one',
+      [
+        said('rename it'),
+        { kind: 'turn_cancelled' },
+        said('rename it', { images: [{ id: 'pic' }] }),
+        cutOff,
+      ],
+    ],
+  ])('is given again unproven, though %s', async (_which, rows) => {
+    const at = rows.findLastIndex(({ role }) => role === 'user');
+    expect(await read(rows, { sessionId: 'sess-1' }).answer).toMatchObject({
+      id: `row-${at}`,
+    });
+  });
+
+  it('is nothing once a turn of its own member ended, not another’s', async () => {
+    const rows: Row[] = [
       said('rename it'),
-      { ...answered, memberId },
+      { kind: 'turn_complete', memberId: 'lead' },
       cutOff,
     ];
-    expect(await read(rows('lead'), { memberId: 'lead' }).answer).toBeNull();
-    expect(
-      (await read(rows('builder'), { memberId: 'lead' }).answer)?.text,
-    ).toBe('rename it');
+    expect(await read(rows, { memberId: 'lead' }).answer).toBeNull();
+    expect((await read(rows, { memberId: 'builder' }).answer)?.text).toBe(
+      'rename it',
+    );
   });
 });

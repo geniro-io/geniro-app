@@ -2968,7 +2968,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * has no `store.db`, and one killed before its first checkpoint (3 s in)
    * loads with no prompt in it; a prompt is saved only at a checkpoint, so one
    * cut off sooner is missing from a store holding earlier ones. A store that
-   * cannot be read is the base's `unknown`.
+   * cannot be read keeps the base's `resumable`.
    */
   override sessionResumable(
     input: SessionResumableInput,
@@ -2976,11 +2976,8 @@ export class CursorAcpAdapter extends AgentAdapter {
     const reading = this.readSessionConversation(input.sessionId, 0);
     return Promise.resolve(
       reading === null
-        ? 'unknown'
-        : sessionResumabilityOf(
-            reading.userTexts.map((text) => ({ text })),
-            input.prompts,
-          ),
+        ? 'resumable'
+        : sessionResumabilityOf(reading.userTexts, input.prompts),
     );
   }
 

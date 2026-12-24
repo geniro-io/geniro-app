@@ -1,15 +1,10 @@
 import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
-import type {
-  AgentEvent,
-  AgentSessionRecord,
-  SessionPrompt,
-} from '../adapter.types';
+import type { AgentEvent, AgentSessionRecord } from '../adapter.types';
 import {
   classifyMessage,
   encodeRequest,
   type IncomingMessage,
 } from '../utils/json-rpc.utils';
-import { pictureDigest } from '../utils/session-prompt.utils';
 import {
   ACP_AGENT_METHODS,
   ACP_CLIENT_METHODS,
@@ -278,43 +273,6 @@ export function readAcpSessionReplay(stdout: string): AgentEvent[] {
   }
   flush();
   return events;
-}
-
-/**
- * The user's messages a completed load replayed, oldest first, each with its
- * pictures. Two that nothing answered come one after the other, told apart by
- * the `promptIndex` grok 2.0.25 puts in each chunk's `_meta`.
- */
-export function readAcpSessionPrompts(stdout: string): SessionPrompt[] {
-  const prompts: { text: string; images: string[] }[] = [];
-  let open: unknown = null;
-  for (const message of eachMessage(stdout)) {
-    if (
-      message.kind !== 'notification' ||
-      message.method !== ACP_CLIENT_METHODS.sessionUpdate
-    ) {
-      continue;
-    }
-    const update = asRecord(asRecord(message.params)?.update);
-    if (asString(update?.sessionUpdate) !== 'user_message_chunk') {
-      open = null;
-      continue;
-    }
-    const index =
-      asNumber(asRecord(update?._meta)?.promptIndex) ?? 'unnumbered';
-    if (index !== open) {
-      open = index;
-      prompts.push({ text: '', images: [] });
-    }
-    const prompt = prompts.at(-1)!;
-    const content = asRecord(update?.content);
-    prompt.text += textOfContent(content);
-    const data = asString(content?.data);
-    if (asString(content?.type) === 'image' && data !== null) {
-      prompt.images.push(pictureDigest(Buffer.from(data, 'base64')));
-    }
-  }
-  return prompts;
 }
 
 /** The event an open run of replayed chunks becomes when it closes. */

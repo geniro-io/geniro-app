@@ -67,6 +67,7 @@ import type {
   ScriptHookedAction,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -87,7 +88,6 @@ import {
   parseMcpFile,
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
-import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { readConfigForRewrite } from '../utils/strict-json.utils';
 import { titlePrompt } from '../utils/title-prompt.utils';
 import {
@@ -309,8 +309,8 @@ import {
   claudeProjectDirName,
   deleteClaudeSession,
   listClaudeSessions,
+  readClaudeMessageIds,
   readClaudeSessionHistory,
-  readClaudeUserPrompts,
 } from './utils/claude-sessions.utils';
 import {
   type ClaudeAllowedMcpServer,
@@ -1736,26 +1736,36 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   /**
-   * The transcript's user messages, against the asked prompt. Measured on
-   * 2.1.354: a prompt is written about 0.1 s after its first request goes out,
-   * so before any answer, and `--resume` then sends it to the model again; a
-   * transcript with no user line, like a missing one, is refused (`No
-   * conversation found`). A prompt not found in a transcript holding others may
-   * only be spelled differently there, so that is `unknown`.
+   * The transcript holds a user line. The CLI writes one about 0.1 s after the
+   * prompt's first request goes out (2.1.354), so an id assigned at spawn names
+   * no conversation when the process died before that: with no transcript, or
+   * one with no user line, `--resume` is refused (`No conversation found`).
+   * The asked prompt is not looked for in it.
    */
   override async sessionResumable(
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    const saved = await readClaudeUserPrompts({
+    const ids = await this.savedMessageIds(input);
+    return ids?.length === 0 ? 'unsaved' : 'resumable';
+  }
+
+  /** The transcript keeps the `uuid` each prompt was sent under. */
+  override async sessionHoldsMessage(
+    input: SessionHoldsMessageInput,
+  ): Promise<boolean> {
+    return (
+      (await this.savedMessageIds(input))?.includes(input.messageId) ?? false
+    );
+  }
+
+  private savedMessageIds(
+    input: Omit<SessionResumableInput, 'prompts'>,
+  ): Promise<string[] | null> {
+    return readClaudeMessageIds({
       profileDir: this.profileDir(input.configDir),
       sessionId: input.sessionId,
       cwd: input.cwd,
     });
-    if (saved === null) {
-      return 'unknown';
-    }
-    const read = sessionResumabilityOf(saved, input.prompts);
-    return read === 'prompt-missing' ? 'unknown' : read;
   }
 
   /** The `pr-link` lines the session's transcript carries. */

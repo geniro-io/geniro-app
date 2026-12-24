@@ -254,8 +254,8 @@ export function restartContinuationPrompt(
     fresh?: boolean;
     /** The call's brief, which its resumed session never saved: given again. */
     brief?: string | null;
-    /** The user's message its session does not hold (`untakenMessage`): given again. */
-    userMessage?: Pick<UntakenMessage, 'text' | 'begun'> | null;
+    /** The user's message nothing proves its session holds (`untakenMessage`): given again. */
+    userMessage?: Pick<UntakenMessage, 'text'> | null;
     calls: readonly { callId: string; callee: string }[];
     failedCalls?: readonly { callId: string; callee: string; again: boolean }[];
     monitors: readonly StoppedMonitor[];
@@ -266,9 +266,7 @@ export function restartContinuationPrompt(
   const head = `${clause.charAt(0).toUpperCase()}${clause.slice(1)}`;
   const resume =
     userMessage !== null
-      ? userMessage.begun
-        ? "You had begun on the user's last message, but this conversation did not keep it, so it is given again below; it was sent once, so do not do again what you had done. Check what is already done"
-        : "The user's last message may never have reached you, so it is given again below; it was sent once, so do not do it twice if this conversation already holds it. Check what is already done"
+      ? "This conversation may not hold the user's last message, so it is given again below; it was sent once, so do not do again what you have already done for it. Check what is already done, run the interrupted command again"
       : fresh
         ? 'Check what is already done, run the interrupted command again'
         : brief !== null
@@ -308,13 +306,10 @@ export function restartContinuationPrompt(
 /** What an agent is told of such a message once a newer turn is already under way. */
 export function untakenMessageNote(
   cause: InterruptCause,
-  { text, begun, images }: Pick<UntakenMessage, 'text' | 'begun' | 'images'>,
+  { text, images }: Pick<UntakenMessage, 'text' | 'images'>,
 ): string {
   const clause = interruptCauseClause(cause);
-  const lost = begun
-    ? "while you worked on a message of the user's, which this conversation did not keep. It was sent once, so do not do again what you had done."
-    : 'right after the user sent a message, which may never have reached you. It was sent once, so do not do it twice if this conversation already holds it.';
-  return `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)} ${lost}${images.length === 0 ? '' : ' Its pictures cannot be shown here: ask the user for them if you need them.'} ${untakenMessageText(text, 'not shown')}`;
+  return `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)} before you finished with the user's message below, which this conversation may not hold. It was sent once, so do not do again what you have already done for it.${images.length === 0 ? '' : ' Its pictures cannot be shown here: ask the user for them if you need them.'} ${untakenMessageText(text, 'not shown')}`;
 }
 
 /** The user's message an agent may never have read, as it is given again. */

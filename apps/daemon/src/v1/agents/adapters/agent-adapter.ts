@@ -117,6 +117,7 @@ import type {
   ScriptHookedAction,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -682,13 +683,24 @@ export abstract class AgentAdapter {
    * when it saved earlier prompts but not the last of `input.prompts`, as
    * for a call on a thread cut off before the CLI saved its new brief.
    *
-   * The default is `unknown`: a CLI that has not measured where it keeps
-   * sessions is resumed, and proves nothing. Must NEVER throw.
+   * The default is `resumable`, which is what every caller did before
+   * asking: a CLI that has not measured where it keeps sessions is resumed as
+   * it always was. Must NEVER throw.
    */
   sessionResumable(
     _input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    return Promise.resolve('unknown');
+    return Promise.resolve('resumable');
+  }
+
+  /**
+   * Whether the CLI's own store proves this conversation holds the user's
+   * message, by the id its turn was given. False when it does not, when the
+   * store cannot be read, and for a CLI that keeps no id: the default. Must
+   * NEVER throw.
+   */
+  sessionHoldsMessage(_input: SessionHoldsMessageInput): Promise<boolean> {
+    return Promise.resolve(false);
   }
 
   /**

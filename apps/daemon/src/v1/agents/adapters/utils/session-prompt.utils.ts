@@ -1,109 +1,67 @@
-import { createHash } from 'node:crypto';
+import type { SessionResumability } from '../adapter.types';
 
-import type { SessionPrompt, SessionResumability } from '../adapter.types';
-
-/** What two copies of one picture share, wherever each is kept. */
-export function pictureDigest(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
-}
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
 
 /**
- * What a session holds of the last of `prompts`, oldest first, by the user
- * messages it `saved`. A saved message carrying a prompt's id is that prompt.
- * Otherwise a CLI may wrap a prompt (host context, its own tags) or re-flow its
- * whitespace, so a saved message counts when it holds the prompt on lines, or
- * between tags, of its own: a short one inside a sentence is not it. Pictures
- * must be the same ones by their digests, so one its CLI re-encoded proves
- * nothing without the id. Each prompt is looked for after the message holding
- * the one before it, so a CLI's own context message or an earlier identical
- * prompt cannot stand in for the last; an earlier prompt found nowhere (cut off
- * before its CLI saved it) is passed over, and one with no picture goes by its
- * words, since an imported message's row does not name its pictures.
+ * What a session whose saved user messages are `userTexts` holds of the last
+ * of `prompts`, the briefs of a thread's calls oldest first. A CLI may wrap a
+ * prompt (host context, its own tags) or re-flow its whitespace, so a saved
+ * message that contains it as whole words counts. Each brief is looked for
+ * after the message holding the one before it, so a CLI's own context message
+ * or an earlier identical brief cannot stand in for the last; an earlier brief
+ * found nowhere (a call cut off before its CLI saved it) is passed over.
  */
 export function sessionResumabilityOf(
-  saved: readonly SessionPrompt[],
-  prompts: readonly SessionPrompt[],
+  userTexts: readonly string[],
+  prompts: readonly string[],
 ): SessionResumability {
-  if (saved.length === 0) {
+  if (userTexts.length === 0) {
     return 'unsaved';
   }
-  const wanted = prompts
-    .map((prompt) => ({ ...prompt, text: squashWhitespace(prompt.text) }))
-    .filter(({ text, images = [] }) => text !== '' || images.length > 0);
+  const wanted = prompts.map(squashWhitespace).filter((text) => text !== '');
   const asked = wanted.pop();
   if (asked === undefined) {
     return 'resumable';
   }
-  const ids = new Set([asked, ...wanted].flatMap(({ id }) => id ?? []));
-  const kept = saved.map((prompt) => ({
-    ...prompt,
-    text: squashInlineWhitespace(prompt.text),
-    id: ids.has(prompt.id ?? '') ? prompt.id : null,
-  }));
+  const saved = userTexts.map(squashWhitespace);
   let from = 0;
   for (const earlier of wanted) {
-    const at = savedIndexOf(
-      kept,
-      earlier.images?.length === 0
-        ? { ...earlier, images: undefined }
-        : earlier,
-      from,
-    );
+    const at = savedIndexOf(saved, earlier, from);
     if (at !== -1) {
       from = at + 1;
     }
   }
-  if (savedIndexOf(kept, asked, from) !== -1) {
-    return 'resumable';
-  }
-  return asked.text === '' ? 'unknown' : 'prompt-missing';
+  return savedIndexOf(saved, asked, from) === -1
+    ? 'prompt-missing'
+    : 'resumable';
 }
 
 function savedIndexOf(
-  saved: readonly SessionPrompt[],
-  wanted: SessionPrompt,
+  saved: readonly string[],
+  wanted: string,
   from: number,
 ): number {
-  const byId = saved.findIndex(
-    ({ id }) => typeof id === 'string' && id === wanted.id,
-  );
-  return byId !== -1
-    ? byId
-    : saved.findIndex(
-        (prompt, at) =>
-          at >= from && prompt.id === null && holdsContent(prompt, wanted),
-      );
+  for (let at = from; at < saved.length; at += 1) {
+    if (holdsWords(saved[at]!, wanted)) {
+      return at;
+    }
+  }
+  return -1;
 }
 
-function holdsContent(saved: SessionPrompt, wanted: SessionPrompt): boolean {
-  return wanted.text === ''
-    ? sameDigests(saved.images, wanted.images)
-    : holdsLines(saved.text, wanted.text) &&
-        (saved.images === undefined ||
-          wanted.images === undefined ||
-          sameDigests(saved.images, wanted.images));
-}
-
-function sameDigests(
-  one: readonly string[] | undefined,
-  other: readonly string[] | undefined,
-): boolean {
-  return (
-    one?.length === other?.length &&
-    (one ?? []).every((digest, at) => digest === other?.[at])
-  );
-}
-
-function holdsLines(text: string, wanted: string): boolean {
-  const flat = text.replaceAll('\n', ' ');
+function holdsWords(text: string, wanted: string): boolean {
+  const opensWord = WORD_CHAR.test(wanted[0]!);
+  const closesWord = WORD_CHAR.test(wanted.at(-1)!);
   for (
-    let start = flat.indexOf(wanted);
+    let start = text.indexOf(wanted);
     start !== -1;
-    start = flat.indexOf(wanted, start + 1)
+    start = text.indexOf(wanted, start + 1)
   ) {
-    const before = text[start - 1] ?? '\n';
-    const after = text[start + wanted.length] ?? '\n';
-    if ('\n>'.includes(before) && '\n<'.includes(after)) {
+    const end = start + wanted.length;
+    if (
+      (!opensWord || start === 0 || !WORD_CHAR.test(text[start - 1]!)) &&
+      (!closesWord || end === text.length || !WORD_CHAR.test(text[end]!))
+    ) {
       return true;
     }
   }
@@ -112,10 +70,4 @@ function holdsLines(text: string, wanted: string): boolean {
 
 function squashWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
-}
-
-function squashInlineWhitespace(text: string): string {
-  return text
-    .trim()
-    .replace(/\s+/g, (run) => (run.includes('\n') ? '\n' : ' '));
 }

@@ -297,7 +297,6 @@ describe('RestartContinuationService', () => {
     const untaken = {
       id: 'row-7',
       text: 'rename the release',
-      begun: false,
       images: [{ mediaType: 'image/png', data: 'cGlj' }],
     } as UntakenMessage;
     const ctx = chat();
@@ -308,7 +307,7 @@ describe('RestartContinuationService', () => {
     expect(ctx.chats.sendMessage).toHaveBeenCalledWith(
       'chat-1',
       expect.stringMatching(
-        /may never have reached you.*\n\nThe user's message:\nrename the release$/,
+        /may not hold the user's last message.*\n\nThe user's message:\nrename the release$/,
       ),
       untaken.images,
       expect.objectContaining({ ownTurn: true, messageId: 'row-7' }),

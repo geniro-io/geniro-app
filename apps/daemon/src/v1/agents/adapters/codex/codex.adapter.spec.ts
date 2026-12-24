@@ -2398,7 +2398,7 @@ describe('CodexAdapter.sessionResumable', () => {
     await expect(
       adapterWith({ groupSpawnFn }).sessionResumable({
         ...input,
-        prompts: [{ text: 'the brief' }],
+        prompts: ['the brief'],
       }),
     ).resolves.toBe('resumable');
   });
@@ -2411,7 +2411,7 @@ describe('CodexAdapter.sessionResumable', () => {
     await expect(
       adapterWith({ groupSpawnFn }).sessionResumable({
         ...input,
-        prompts: [{ text: 'the brief' }, { text: 'the new brief' }],
+        prompts: ['the brief', 'the new brief'],
       }),
     ).resolves.toBe('prompt-missing');
   });
@@ -2427,24 +2427,73 @@ describe('CodexAdapter.sessionResumable', () => {
   });
 
   it.each(['', '{bad}\n', answered({ thread: null })])(
-    'gives no answer when codex gives no reading: %j',
+    'resumes as before when codex gives no reading: %j',
     async (stdout) => {
       const { groupSpawnFn } = oneshotSpawn(stdout);
 
       await expect(
         adapterWith({ groupSpawnFn }).sessionResumable(input),
-      ).resolves.toBe('unknown');
+      ).resolves.toBe('resumable');
     },
   );
 
-  it('gives no answer when codex cannot be started', async () => {
+  it('resumes as before when codex cannot be started', async () => {
     const spawnFn = (() => {
       throw new Error('codex unavailable');
     }) as typeof spawn;
 
     await expect(
       adapterWith({ groupSpawnFn: spawnFn }).sessionResumable(input),
-    ).resolves.toBe('unknown');
+    ).resolves.toBe('resumable');
+  });
+});
+
+describe('CodexAdapter.sessionHoldsMessage', () => {
+  const asked = {
+    sessionId: THREAD,
+    configDir: '/profiles/codex',
+    cwd: '/repo',
+    messageId: 'row-2',
+  };
+  const holding = (clientId: string | null) =>
+    answered({
+      thread: {
+        id: THREAD,
+        turns: [
+          {
+            id: 'u1',
+            items: [
+              {
+                type: 'userMessage',
+                id: 'um',
+                clientId,
+                content: [{ type: 'text', text: 'go', text_elements: [] }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+  it.each<[string, string, boolean]>([
+    ['its id', holding('row-2'), true],
+    ['another id', holding('row-1'), false],
+    ['no id', holding(null), false],
+    ['no reading', '', false],
+  ])('goes by the id its turn was started with: %s', async (_w, out, holds) => {
+    const { groupSpawnFn } = oneshotSpawn(out);
+    await expect(
+      adapterWith({ groupSpawnFn }).sessionHoldsMessage(asked),
+    ).resolves.toBe(holds);
+  });
+
+  it('proves nothing when codex cannot be started', async () => {
+    const spawnFn = (() => {
+      throw new Error('codex unavailable');
+    }) as typeof spawn;
+    await expect(
+      adapterWith({ groupSpawnFn: spawnFn }).sessionHoldsMessage(asked),
+    ).resolves.toBe(false);
   });
 });
 

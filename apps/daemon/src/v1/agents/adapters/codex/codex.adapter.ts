@@ -53,6 +53,7 @@ import type {
   RecoveredSubagentOutcome,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionResumability,
   SessionResumableInput,
   SubagentRecoveryRef,
@@ -179,7 +180,8 @@ import {
 } from './utils/codex-subagent-recovery.utils';
 import {
   codexThreadHistory,
-  codexThreadUserPrompts,
+  codexThreadMessageIds,
+  codexThreadUserTexts,
   readCodexThreads,
 } from './utils/codex-threads.utils';
 
@@ -1625,33 +1627,54 @@ export class CodexAdapter extends AgentAdapter {
    * 0.172.0: a thread killed before its first prompt is refused (`thread not
    * loaded`), and one killed before codex recorded its prompt (1.6–5 s in)
    * reads as one turn with no items — after earlier turns, as those turns
-   * alone. A read that gets no answer is the base's `unknown`.
+   * alone. A read that gets no answer keeps the base's `resumable`.
    */
   override async sessionResumable(
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
     try {
-      const reply = await this.oneshotReply(
-        CODEX_METHODS.threadRead,
-        { threadId: input.sessionId, includeTurns: true },
-        {
-          configDir: input.configDir,
-          cwd: this.codexOptions.homeDir ?? homedir(),
-        },
-      );
+      const reply = await this.readThread(input);
       if (reply === null) {
-        return 'unknown';
+        return 'resumable';
       }
       if (!reply.ok) {
         return 'unsaved';
       }
-      const saved = codexThreadUserPrompts(reply.result);
-      return saved === null
-        ? 'unknown'
-        : sessionResumabilityOf(saved, input.prompts);
+      const texts = codexThreadUserTexts(reply.result);
+      return texts === null
+        ? 'resumable'
+        : sessionResumabilityOf(texts, input.prompts);
     } catch {
-      return 'unknown';
+      return 'resumable';
     }
+  }
+
+  /** A thread keeps the `clientUserMessageId` each turn was started with. */
+  override async sessionHoldsMessage(
+    input: SessionHoldsMessageInput,
+  ): Promise<boolean> {
+    try {
+      const reply = await this.readThread(input);
+      return (
+        reply?.ok === true &&
+        codexThreadMessageIds(reply.result).includes(input.messageId)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private readThread({
+    sessionId,
+    configDir,
+  }: Pick<SessionResumableInput, 'sessionId' | 'configDir'>): ReturnType<
+    CodexAdapter['oneshotReply']
+  > {
+    return this.oneshotReply(
+      CODEX_METHODS.threadRead,
+      { threadId: sessionId, includeTurns: true },
+      { configDir, cwd: this.codexOptions.homeDir ?? homedir() },
+    );
   }
 
   /**

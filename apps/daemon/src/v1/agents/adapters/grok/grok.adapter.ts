@@ -1,5 +1,3 @@
-import { homedir } from 'node:os';
-
 import { AgentKind } from '../../../runs/runs.types';
 import type { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import { ModelVocabularyCache } from '../../utils/model-vocabulary-cache';
@@ -16,7 +14,6 @@ import {
   acpSessionLoadFrames,
   acpSessionLoadSettled,
   readAcpSessionList,
-  readAcpSessionPrompts,
   readAcpSessionReplay,
 } from '../acp/acp-sessions';
 import type { ACCOUNT_SIGNED_OUT } from '../adapter.types';
@@ -40,12 +37,9 @@ import {
   type NO_PLAN_LIMITS,
   type ScriptPermissionRulesReading,
   type ScriptPolicyPlace,
-  type SessionResumability,
-  type SessionResumableInput,
   type TurnDriver,
 } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
-import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { matchSessions } from '../utils/session-search.utils';
 import {
   GROK_ACP_ARGS,
@@ -574,21 +568,8 @@ export class GrokAdapter extends AgentAdapter {
   override async readSessionHistory(
     input: AgentSessionImportInput & { limit: number },
   ): Promise<AgentSessionHistory | null> {
-    const stdout = await this.loadedSession(input);
-    if (stdout === null) {
-      return null;
-    }
-    const events = readAcpSessionReplay(stdout);
-    const droppedBefore = Math.max(0, events.length - input.limit);
-    return { events: events.slice(droppedBefore), droppedBefore };
-  }
-
-  /** What loading a conversation puts on stdout, or null when it cannot be loaded. */
-  private async loadedSession(
-    input: AgentSessionImportInput,
-  ): Promise<string | null> {
     try {
-      return await this.runCommand([...GROK_ACP_ARGS], {
+      const stdout = await this.runCommand([...GROK_ACP_ARGS], {
         cwd: input.cwd,
         stdinWrites: acpSessionLoadFrames({
           sessionId: input.sessionId,
@@ -600,29 +581,15 @@ export class GrokAdapter extends AgentAdapter {
         env: this.agentEnv(input.configDir),
         timeoutMs: GROK_SESSION_LOAD_TIMEOUT_MS,
       });
+      if (stdout === null) {
+        return null;
+      }
+      const events = readAcpSessionReplay(stdout);
+      const droppedBefore = Math.max(0, events.length - input.limit);
+      return { events: events.slice(droppedBefore), droppedBefore };
     } catch {
       return null;
     }
-  }
-
-  /**
-   * The user messages a load replays, against the asked prompt. Measured on
-   * 2.0.25: a prompt is saved before its first request goes out, and a session
-   * killed before its answer replays it and sends it to the model again. A load
-   * that replays no such prompt, or is refused, is the base's `unknown`.
-   */
-  override async sessionResumable(
-    input: SessionResumableInput,
-  ): Promise<SessionResumability> {
-    const stdout = await this.loadedSession({
-      sessionId: input.sessionId,
-      configDir: input.configDir,
-      cwd: input.cwd ?? homedir(),
-    });
-    const saved = stdout === null ? [] : readAcpSessionPrompts(stdout);
-    return sessionResumabilityOf(saved, input.prompts) === 'resumable'
-      ? 'resumable'
-      : 'unknown';
   }
 
   /** Each asked-about conversation's charges, from `grok usage <session-id>`. */

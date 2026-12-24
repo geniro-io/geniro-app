@@ -61,6 +61,7 @@ import type {
   CarrySessionInput,
   DelegateFigures,
   InstalledApprovalSupport,
+  SessionHoldsMessageInput,
   SessionResumability,
   SessionResumableInput,
 } from '../adapters/adapter.types';
@@ -1094,7 +1095,7 @@ function fakeAdapter(
   }[];
   /** Sessions this CLI never saved: `sessionResumable` answers `unsaved`. */
   unsavedSessions: Set<string>;
-  /** Sessions that saved earlier prompts but not the asked one. */
+  /** Sessions nothing proves hold a message: `sessionHoldsMessage` answers false. */
   promptlessSessions: Set<string>;
 } {
   const unsavedSessions = new Set<string>();
@@ -1319,13 +1320,10 @@ function fakeAdapter(
         real.vocabularyProfile(configDir),
       sessionResumable: async ({
         sessionId,
-        prompts,
       }: SessionResumableInput): Promise<SessionResumability> =>
-        unsavedSessions.has(sessionId)
-          ? 'unsaved'
-          : prompts.length > 0 && promptlessSessions.has(sessionId)
-            ? 'prompt-missing'
-            : 'resumable',
+        unsavedSessions.has(sessionId) ? 'unsaved' : 'resumable',
+      sessionHoldsMessage: async ({ sessionId }: SessionHoldsMessageInput) =>
+        !promptlessSessions.has(sessionId),
     } as unknown as ClaudeAdapter,
     unsavedSessions,
     promptlessSessions,
@@ -8329,7 +8327,7 @@ describe('ChatService', () => {
     });
   });
 
-  it('names the message a stop would cut off while the CLI has not kept it, until its turn ends', async () => {
+  it('names the message a stop would cut off while nothing proves the CLI kept it, until its turn ends', async () => {
     const { service, cursor, itemDao } = setup();
     const run = await service.createChat({
       agentKind: 'cursor-agent',
@@ -8343,17 +8341,11 @@ describe('ChatService', () => {
     const { id } = itemDao.items.find(({ role }) => role === 'user')!;
     expect(cursor.start.mock.lastCall![0]).toMatchObject({ messageId: id });
     const untaken = { id, text: 'rename the release', images: [] };
-    expect(await service.untakenMessage(run.id)).toEqual({
-      ...untaken,
-      begun: false,
-    });
+    expect(await service.untakenMessage(run.id)).toEqual(untaken);
 
     cursor.emit({ type: 'text', text: 'on it' });
     await drain();
-    expect(await service.untakenMessage(run.id)).toEqual({
-      ...untaken,
-      begun: true,
-    });
+    expect(await service.untakenMessage(run.id)).toEqual(untaken);
     await finishTurn(cursor);
     expect(await service.untakenMessage(run.id)).toBeNull();
   });

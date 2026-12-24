@@ -2114,6 +2114,9 @@ export function Settings({
                       lands under this row's description, never under an unrelated one. */}
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.delivery)}
+                        hint={
+                          remote ? undefined : GENERAL_SETTINGS.delivery.hint
+                        }
                         description={
                           remote ? (
                             'Check delivery in Geniro on your Mac.'

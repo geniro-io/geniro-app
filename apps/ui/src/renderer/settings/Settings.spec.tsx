@@ -528,7 +528,7 @@ describe('Settings notifications section', () => {
       });
     });
 
-    it('offers no notification test on a paired phone, which cannot run one, and says where to', async () => {
+    it('offers a paired phone no notification test nor its hint, and says where to check', async () => {
       runtime.remote = true;
       try {
         await mount('general');
@@ -536,7 +536,7 @@ describe('Settings notifications section', () => {
         const delivery = container.querySelector(
           `[data-setting-id="${GENERAL_SETTINGS.delivery.id}"]`,
         )!;
-        expect(delivery.querySelector('button[title]')).toBeNull();
+        expect(delivery.querySelector('button')).toBeNull();
         expect(delivery.textContent).toContain('on your Mac');
       } finally {
         runtime.remote = false;
@@ -1424,6 +1424,30 @@ describe('Settings — custom instructions', () => {
 
     expect(chatsApi.forgetCustomInstructions).toHaveBeenCalledOnce();
     expect(container.textContent).toContain('Removed from 3 existing runs');
+  });
+
+  it('keeps the question open with the reason when the removal is refused, and removes on the next press', async () => {
+    chatsApi.forgetCustomInstructions
+      .mockReset()
+      .mockRejectedValueOnce(new Error('the disk is full'))
+      .mockResolvedValue({ cleared: 2 });
+    await mount('instructions');
+
+    await pressForget();
+    await pressInQuestion('Remove');
+
+    const question = document.querySelector(
+      '[data-slot="confirm-dialog-footer"]',
+    )!.parentElement!;
+    expect(question.textContent).toContain('the disk is full');
+    expect(container.textContent).not.toContain('Removed from');
+
+    await pressInQuestion('Remove');
+
+    expect(
+      document.querySelector('[data-slot="confirm-dialog-footer"]'),
+    ).toBeNull();
+    expect(container.textContent).toContain('Removed from 2 existing runs');
   });
 
   it('keeps every run’s instructions when the question is cancelled', async () => {

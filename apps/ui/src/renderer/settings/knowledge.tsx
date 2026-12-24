@@ -19,6 +19,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { KNOWLEDGE_AGENT_WRITES } from './setting-choices';
 import { settingRow } from './settings-catalog';
@@ -49,6 +50,8 @@ export function Knowledge({
   const save = useSettingsSave();
   const counts = useKnowledgeCounts(apis, client);
   const narrow = useNarrowViewport();
+  // A zoomed Mac window is narrow too, and keeps its segments.
+  const phone = isRemoteRuntime() && narrow;
 
   const readSettings = useLatestCallback((): void => {
     void window.geniro
@@ -127,7 +130,7 @@ export function Knowledge({
                 {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
                 layout="choice"
                 description="Wait for my review: a new document or change waits for you first.">
-                {narrow ? (
+                {phone ? (
                   <Select
                     aria-label="Agent writes"
                     className={PHONE_TOUCH_REACH_TALL_CLASS}
@@ -149,6 +152,7 @@ export function Knowledge({
                     options={KNOWLEDGE_AGENT_WRITES}
                     value={current.agentWrites}
                     disabled={agentWritesLocked}
+                    size={narrow ? 'touch' : 'default'}
                     onSelect={pickAgentWrites}
                   />
                 )}

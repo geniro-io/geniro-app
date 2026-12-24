@@ -1091,7 +1091,11 @@ export function Onboarding({
                   </Card>
                 ) : null}
                 {progress.step === 'start' ? (
-                  <p className="flex min-h-[28px] items-center gap-[8px] text-[12.5px] text-hint">
+                  <p
+                    className={cn(
+                      'flex min-h-[28px] items-center gap-[8px] text-[12.5px]',
+                      remote ? 'text-muted-foreground' : 'text-hint',
+                    )}>
                     <Sparkles
                       aria-hidden="true"
                       className="size-3.5 shrink-0"

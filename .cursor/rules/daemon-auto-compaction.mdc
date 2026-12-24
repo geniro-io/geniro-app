@@ -27,7 +27,7 @@ One number, `autoCompactPercent` (10–95, null = never), per chat or member. As
 - The turn's own messages are held: a completed one writes the summary as ONE `system` row (`compaction` marker, `conversationReplaced`) and settles as housekeeping (no unread mark, banner or summary); any other ending writes what was held as the messages they were.
 - Every row written meanwhile carries `compactionTurn: true` (`withCompactionTurnMark`, applied in each service's one `persist`), but the user's message, the ending, an `approval_request` and a failure. Twin: `writtenByCompaction` in the renderer. `record_outcome` records nothing while it runs.
 - Team members compact right after the filling turn, inside the unit owning the session key, never before a resume and never inside `enqueue`.
-- A team lead's typed `/compact` is its own turn on the member holding the conversation (`beginTypedCompaction`: no pool hand-on, refused while the lead is in a turn). A CLI compacting in place that owes history after an account move takes the ordinary path, which carries the session first.
+- A team lead's typed `/compact` is its own turn on the member holding the conversation (`beginTypedCompaction`: no pool hand-on, refused while the lead is in a turn). A CLI compacting in place that owes history after an account move takes the ordinary path, which carries the session first. The threshold baseline moves only when something was compacted: a CLI that answers in prose leaves automatic compaction armed.
 
 ## A CLI's own compaction
 

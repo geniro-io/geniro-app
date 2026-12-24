@@ -10770,8 +10770,8 @@ export class TeamExecutorService
         commitSummary(node.id, turn.sessionKey, null, summary);
         await summarised();
       }
-      this.compactionBaselines.set(turn.sessionKey, 'pending');
       if (command.replacesSession || compacted) {
+        this.compactionBaselines.set(turn.sessionKey, 'pending');
         compactedLeads.add(node.id);
       }
     };

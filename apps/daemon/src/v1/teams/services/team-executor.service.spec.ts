@@ -27214,6 +27214,37 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     ).toHaveLength(2);
   });
 
+  it('leaves automatic compaction armed after a /compact that compacted nothing', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'two',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    fillAndComplete(turnsOf(claude, 'role-a')[0]!, 30_000, 'First answer');
+    await drain();
+
+    await service.sendMessage(run.id, '/compact');
+    await drain();
+    expect(turnsOf(claude, 'role-a')[1]!.input.prompt).toBe('/compact');
+    fillAndComplete(
+      turnsOf(claude, 'role-a')[1]!,
+      40_000,
+      'State at compaction',
+    );
+    await drain();
+
+    await service.sendMessage(run.id, 'Next work');
+    await drain();
+    fillAndComplete(turnsOf(claude, 'role-a')[2]!, 172_000, 'Next answer');
+    await drain();
+    expect(
+      promptsOf(claude).filter((prompt) => prompt === '/compact'),
+    ).toHaveLength(2);
+  });
+
   it('compacts again when the turn after a compaction regrows past the threshold', async () => {
     // The baseline is what the compaction LEFT — the next turn's opening
     // reading — not the size that turn grew to by its end.

@@ -33,12 +33,15 @@ import { sendFailureOf } from './send-failure';
 import {
   dismissUnsentReply,
   failUnsentReply,
+  forgetThreadUnsentReplies,
   forgetUnsentReply,
   keepUnsentPictures,
   onUnsentReplies,
   pressUnsentReply,
   unsentReasons,
+  type UnsentReply,
   unsentReplyOf,
+  unsentRunIds,
 } from './unsent-replies';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
@@ -139,6 +142,23 @@ export function useFailedReplies(): ReadonlyMap<string, string> {
   return useSyncExternalStore(onUnsentReplies, unsentReasons);
 }
 
+/** Every thread this device keeps a Reply or its draft for. */
+export function storedReplyRunIds(): string[] {
+  return [
+    ...new Set([
+      ...unsentRunIds(),
+      ...Object.keys(readRunRecords(DRAFTS_KEY, isText)),
+    ]),
+  ];
+}
+
+/** The thread is gone: keep nothing of its Reply. */
+export function forgetThreadReply(runId: string): void {
+  forgetThreadUnsentReplies(runId);
+  writeReplyDraft(runId, '');
+  stagedReplies.delete(runId);
+}
+
 function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
   const held = stagedReplies.get(runId);
   if (held !== undefined) {
@@ -163,16 +183,39 @@ function useFailedSend(runId: string): string | null {
   );
 }
 
-function useLostPictures(runId: string): number {
-  return useSyncExternalStore(
-    onUnsentReplies,
-    () => unsentReplyOf(runId)?.picturesNotKept ?? 0,
-  );
+function useUnsentReply(runId: string): UnsentReply | null {
+  return useSyncExternalStore(onUnsentReplies, () => unsentReplyOf(runId));
 }
 
-function lostPicturesLine(count: number): string {
-  const [noun, them] = count === 1 ? ['picture', 'it'] : ['pictures', 'them'];
-  return `${count} ${noun} could not be kept through the reload. Attach ${them} again before you retry.`;
+const picturesOf = (count: number): [string, string] =>
+  count === 1 ? ['1 picture', 'it'] : [`${count} pictures`, 'them'];
+
+/** What of a listed reply this device does not keep, or null. */
+function notKeptLine(
+  reply: UnsentReply,
+  attached: number,
+): { slot: 'unsaved' | 'lost-pictures'; text: string } | null {
+  if (reply.unsaved === 'reply') {
+    return {
+      slot: 'unsaved',
+      text: 'This reply could not be saved on this device. A reload will lose it.',
+    };
+  }
+  if (reply.unsaved === 'pictures') {
+    const [pictures, them] = picturesOf(reply.pictures.length);
+    return {
+      slot: 'unsaved',
+      text: `${pictures} could not be saved on this device. A reload will lose ${them}.`,
+    };
+  }
+  if (attached === 0 && reply.picturesNotKept > 0) {
+    const [pictures, them] = picturesOf(reply.picturesNotKept);
+    return {
+      slot: 'lost-pictures',
+      text: `${pictures} could not be kept through the reload. Attach ${them} again before you retry.`,
+    };
+  }
+  return null;
 }
 
 /**
@@ -221,7 +264,7 @@ export function useThreadReplyParts({
       title={title}
       slot={slot}
       onSent={() => {
-        setOpen(readReplyDraft(runId) !== '');
+        setOpen(readReplyDraft(runId) !== '' || unsentReasons().has(runId));
         setSent(true);
       }}
       onClose={closable ? () => setOpen(false) : undefined}
@@ -341,7 +384,7 @@ export function ThreadReplyComposer({
   }, []);
   const sending = usePendingSend(runId);
   const failure = useFailedSend(runId);
-  const lostPictures = useLostPictures(runId);
+  const reply = useUnsentReply(runId);
   const attachments = useAttachments(
     undefined,
     undefined,
@@ -377,6 +420,26 @@ export function ThreadReplyComposer({
     },
     [],
   );
+  /** The listed reply this box was last filled with, which a send from it rewrites. */
+  const held = useRef<{ id: string; text: string } | null>(null);
+  const listedId =
+    reply !== null && reply.reason !== null ? reply.clientMessageId : null;
+  useEffect(() => {
+    const listed = unsentReplyOf(runId);
+    if (listedId === null || listed === null || pendingSends.has(runId)) {
+      return;
+    }
+    const now = text.get();
+    if (now === '' || now === held.current?.text) {
+      text.set(listed.text);
+      if (listed.pictures.length > 0) {
+        stagedReplyOf(runId).set(() => listed.pictures);
+      }
+    }
+    if (text.get() === listed.text) {
+      held.current = { id: listed.clientMessageId, text: listed.text };
+    }
+  }, [listedId, runId, text]);
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const busy = attachments.reading || fileAttach.uploading;
   const hasContent = hasText || attachments.attachments.length > 0;
@@ -389,7 +452,12 @@ export function ThreadReplyComposer({
     const keys = attachments.attachments.map((staged) => staged.key);
     const pictures = attachments.attachments;
     setPendingSend(runId, true);
-    const clientMessageId = pressUnsentReply(runId, sent, pictures);
+    const clientMessageId = pressUnsentReply(
+      runId,
+      sent,
+      pictures,
+      held.current?.id ?? null,
+    );
     try {
       await sender.send(runId, {
         text: sent,
@@ -417,8 +485,11 @@ export function ThreadReplyComposer({
   if (sender === null) {
     return null;
   }
-  const unattached = attachments.attachments.length === 0 ? lostPictures : 0;
+  const attached = attachments.attachments.length;
+  const unattached = attached === 0 ? (reply?.picturesNotKept ?? 0) : 0;
   const error = (hasContent || unattached > 0) && !sending ? failure : null;
+  const notKept =
+    error === null || reply === null ? null : notKeptLine(reply, attached);
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
     <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">
@@ -470,11 +541,11 @@ export function ThreadReplyComposer({
         }>
         {null}
       </MessageComposer>
-      {error === null || unattached === 0 ? null : (
+      {notKept === null ? null : (
         <ErrorText
-          data-slot={`${slot}-reply-lost-pictures`}
+          data-slot={`${slot}-reply-${notKept.slot}`}
           className="text-xs">
-          {lostPicturesLine(unattached)}
+          {notKept.text}
         </ErrorText>
       )}
       {shownError === null ? null : (

@@ -639,9 +639,18 @@ describe('Reply on a finished thread card', () => {
 describe('a reply that did not go out, after the page is reloaded', () => {
   type Modules = Awaited<ReturnType<typeof reload>>;
 
-  /** A page reload: the modules are evaluated anew and only storage carries over. */
-  async function reload() {
+  /**
+   * A page reload: the modules are evaluated anew and only storage carries over.
+   * A restarted app sends no `pagehide` that would hand the tab's name on.
+   */
+  async function reload({ restarted = false } = {}) {
     act(() => root.render(<div />));
+    if (!restarted) {
+      window.dispatchEvent(new Event('pagehide'));
+    }
+    if (restarted) {
+      sessionStorage.clear();
+    }
     vi.resetModules();
     return {
       ...(await import('./thread-reply')),
@@ -880,5 +889,99 @@ describe('a reply that did not go out, after the page is reloaded', () => {
     act(() => root.render(<After />));
 
     expect(listed.at(-1)).toContain('r-reload-out');
+  });
+
+  const unsaved = (): string =>
+    slot('thread-event-reply-unsaved')?.textContent ?? '';
+
+  it('says at once that a reply could not be saved on this device', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    act(() => root.render(card(fakeSender(refused), null, 'r-unsaved')));
+    openReply();
+    type('Look');
+    await send();
+
+    expect(unsaved()).toBe(
+      'This reply could not be saved on this device. A reload will lose it.',
+    );
+  });
+
+  it('says at once that a picture could not be saved on this device', async () => {
+    refusePictures();
+    act(() => root.render(card(fakeSender(refused), null, 'r-unsaved-shot')));
+    openReply();
+    type('Look');
+    await attach('x'.repeat(4000));
+    await send();
+
+    expect(unsaved()).toBe(
+      '1 picture could not be saved on this device. A reload will lose it.',
+    );
+  });
+
+  it('lists a send from before the app restarted as unconfirmed, and Retry sends the same message', async () => {
+    const before = fakeSender(never);
+    act(() => root.render(card(before, null, 'r-restart-cut')));
+    openReply();
+    type('Ship it');
+    await send();
+
+    const modules = await reload({ restarted: true });
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-restart-cut')));
+
+    expect(reason()).toContain('not been confirmed');
+
+    await retry();
+
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+  });
+
+  it('does not list the first text again once a restarted app sends it reworded', async () => {
+    act(() =>
+      root.render(card(fakeSender(refused), null, 'r-restart-reworded')),
+    );
+    openReply();
+    type('First');
+    await send();
+
+    const modules = await reload({ restarted: true });
+    act(() =>
+      root.render(reloadedCard(modules, fakeSender(), 'r-restart-reworded')),
+    );
+    type('First, reworded');
+    await retry();
+
+    await reload({ restarted: true });
+    const store = await import('./unsent-replies');
+
+    expect(store.unsentReplyOf('r-restart-reworded')).toBeNull();
+  });
+
+  it('brings the other unsent reply of a thread back into the box once one is sent', async () => {
+    const stop = async (text: string): Promise<void> => {
+      await reload({ restarted: true });
+      const store = await import('./unsent-replies');
+      store.pressUnsentReply('r-two', text, []);
+      store.failUnsentReply('r-two', 'the thread was stopped');
+    };
+    await stop('the older one');
+    await stop('the newer one');
+
+    const modules = await reload({ restarted: true });
+    const sender = fakeSender();
+    act(() => root.render(reloadedCard(modules, sender, 'r-two')));
+
+    expect(field()?.value).toBe('the newer one');
+
+    await retry();
+
+    expect(field()?.value).toBe('the older one');
+    expect(slot('thread-event-reply-retry')).not.toBeNull();
+    expect(sender.send.mock.calls.map(([, message]) => message.text)).toEqual([
+      'the newer one',
+    ]);
   });
 });

@@ -1726,7 +1726,11 @@ export interface CliAccount {
   plan: string | null;
 }
 
-/** A CLI's own words on why it reads as not installed, in place of the plain label. */
+/**
+ * Said in place of "Not installed" of an installed CLI whose command another
+ * program now answers to, so its row offers a reinstall. Backticks in `text`
+ * mark code.
+ */
 export interface CliNotice {
   label: string;
   text: string;
@@ -1739,7 +1743,7 @@ export interface CliDetection {
   found: boolean;
   /** Set only while `found` is false and there is more to say than that. */
   notice?: CliNotice;
-  /** Absolute path to the resolved binary, when found. */
+  /** Absolute path of the program, kept when it reported no version; null when this Mac has none. */
   path: string | null;
   /** Version string the binary reported, when found. */
   version: string | null;

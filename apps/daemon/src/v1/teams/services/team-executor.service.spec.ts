@@ -30349,7 +30349,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const idsOf = (kind: string) =>
       itemDao.items
         .filter((i) => i.kind === kind)
-        .map((i) => JSON.parse(i.payload).id);
+        .map((i) => (JSON.parse(i.payload) as { id: string }).id);
     expect(idsOf('unanswerable')).toEqual(idsOf('approval_request'));
     expect(idsOf('unanswerable')).toHaveLength(1);
   });

@@ -5016,9 +5016,9 @@ describe('ChatService', () => {
           (i) => i.kind === 'approval_request',
         );
         const closed = itemDao.items.filter((i) => i.kind === 'unanswerable');
-        expect(closed.map((i) => JSON.parse(i.payload).id)).toEqual([
-          JSON.parse(card!.payload).id,
-        ]);
+        expect(
+          closed.map((i) => (JSON.parse(i.payload) as { id: unknown }).id),
+        ).toEqual([JSON.parse(card!.payload).id]);
         await settle(cursor);
       });
 

@@ -170,6 +170,7 @@ describe('ArtifactDialog — a picture the page shows, then the page', () => {
 describe('ArtifactDialog — the footer', () => {
   function storeHolding(values: Record<string, unknown>): ArtifactAnswersStore {
     return {
+      runId: 'run-1',
       read: () => Promise.resolve(values),
       save: (_artifactId, changes) => Promise.resolve(changes),
       subscribe: () => () => undefined,

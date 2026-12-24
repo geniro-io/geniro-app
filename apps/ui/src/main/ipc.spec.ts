@@ -503,7 +503,7 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(updateStart).toHaveBeenCalledWith(false);
 
     // An unrelated setting must not restart the schedule — that would reset
-    // the interval on every keystroke-debounced binary-path save.
+    // the interval on every saved binary path.
     updateStart.mockClear();
     await handler(IPC.updateSettings)(event, { notificationsEnabled: false });
     expect(updateStart).not.toHaveBeenCalled();
@@ -533,7 +533,7 @@ describe('registerIpc daemon configuration refresh', () => {
     );
 
     await handler(IPC.updateSettings)(event, {
-      cliPaths: { claude: '/opt/claude' },
+      cliPaths: { claude: '/bin/sh' },
     });
 
     expect(afterRestart).toHaveBeenCalledWith(
@@ -543,7 +543,7 @@ describe('registerIpc daemon configuration refresh', () => {
 
   it('restarts after CLI path settings change, but not unrelated settings', async () => {
     await handler(IPC.updateSettings)(event, {
-      cliPaths: { claude: '/opt/claude' },
+      cliPaths: { claude: '/bin/sh' },
     });
     expect(restart).toHaveBeenCalledOnce();
     expect(mocks.sendToWindow).toHaveBeenCalledWith(
@@ -554,6 +554,33 @@ describe('registerIpc daemon configuration refresh', () => {
     restart.mockClear();
     await handler(IPC.updateSettings)(event, { checkForUpdates: false });
     expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('refuses a path no program runs at before it writes or restarts anything', async () => {
+    mocks.updateSettings.mockClear();
+    restart.mockClear();
+
+    await expect(
+      handler(IPC.updateSettings)(event, {
+        cliPaths: { claude: '/opt/cla' },
+      }),
+    ).rejects.toThrow('/opt/cla is not a program Geniro can run');
+
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('saves one agent’s path while another’s saved program is gone', async () => {
+    mocks.readSettings.mockReturnValueOnce({
+      ...mocks.settings,
+      cliPaths: { codex: '/gone/codex' },
+    });
+
+    await handler(IPC.updateSettings)(event, {
+      cliPaths: { codex: '/gone/codex', claude: '/bin/sh' },
+    });
+
+    expect(restart).toHaveBeenCalledOnce();
   });
 
   it('keeps the search-by-meaning switch as main holds it when the page saves the sources or the window', async () => {

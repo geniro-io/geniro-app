@@ -296,6 +296,39 @@ describe('the editor of a server in Geniro', () => {
     expect(editBodyOf(body!, 'h-1')).not.toHaveProperty('name');
   });
 
+  it('sends the name a renamed key is stored under, so the Keychain value goes with it', () => {
+    const draft = draftOfServer(command);
+    const [token, ...rest] = draft.env;
+    const { body } = checkDraft(
+      { ...draft, env: [editEnvRow(token!, { name: 'GH_TOKEN' }), ...rest] },
+      new Set(),
+      command.secretNames,
+    );
+    expect(body?.env).toEqual({
+      GH_TOKEN: { value: null, secret: true, storedAs: 'GITHUB_TOKEN' },
+      MODE: { value: 'dev', secret: false },
+    });
+  });
+
+  it('makes a key typed over a variable reference a Secret', () => {
+    const [row] = draftOfServer(
+      aRegistryServer({
+        name: 'gh',
+        kind: 'command',
+        definition: {
+          kind: 'command',
+          command: 'npx',
+          env: { GITHUB_TOKEN: '${GITHUB_TOKEN}' as never },
+          auth: 'none',
+        },
+      }),
+    ).env;
+    expect(row).toMatchObject({ value: '${GITHUB_TOKEN}', secret: false });
+    expect(editEnvRow(row!, { value: 'ghp_0123456789abcdef' }).secret).toBe(
+      true,
+    );
+  });
+
   it('still asks for a key a new server has none of', () => {
     const { errors } = checkDraft(
       { ...draftOfServer(keyed), headerName: 'X-Other' },

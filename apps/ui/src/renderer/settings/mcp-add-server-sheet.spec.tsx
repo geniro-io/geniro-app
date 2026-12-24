@@ -110,6 +110,32 @@ describe('McpAddServerSheet — its container', () => {
     expect(buttonNamed('Add server')).toBeDefined();
   });
 
+  it('holds the dialog’s close while the server is being added', async () => {
+    api.addMcpRegistryServer.mockReturnValue(new Promise(() => {}));
+    await renderSheet();
+    await typeIn('#mcp-server-name', 'notion');
+    await press(buttonNamed('Command'));
+    await typeIn('#mcp-server-command', 'npx notion-mcp');
+    // Add waits for the look for matching copies to answer.
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
+      });
+      expect(buttonNamed('Add server')?.disabled).toBe(false);
+    });
+
+    await press(buttonNamed('Add server'));
+
+    expect(api.addMcpRegistryServer).toHaveBeenCalled();
+    expect(
+      document
+        .querySelector('[role="dialog"] button[aria-label="Close"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
   it('edits in the side sheet, not a dialog', async () => {
     await act(async () => {
       root?.render(

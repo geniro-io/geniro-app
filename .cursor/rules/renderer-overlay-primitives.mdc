@@ -37,14 +37,14 @@ alwaysApply: false
 
 ## Phone history
 
-- A full-screen or `viewer` dialog and a bottom sheet each hold a browser history entry while open (`usePhoneBackEntry`): Back closes the top one, every other way out pops the entry, and `onClose` runs once. So does any other dismissible dialog opened inside one of them, or on a page that provides `DialogTakesBackContext` (Teams and Projects on a phone); one that opens by itself after a Back is left out, as "Leave without saving?" is.
-- During a hold, `HELD_BACKS` spare entries absorb the platform's Back (`usePhoneBackHold`); they are stepped back when the hold ends, unless the address changed. Never push an entry after a Back with no press since: a browser's own Back skips it, so the next one leaves the app.
-- A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) is withdrawn when Back or ‹ leaves that thread, unless its request is already on its way.
+- A full-screen or `viewer` dialog and a bottom sheet each hold a browser history entry while open (`usePhoneBackEntry`): Back closes the top one, every other way out pops the entry, and `onClose` runs once. So does any other dismissible dialog opened inside one of them, or on any screen of a phone: `App` provides `DialogTakesBackContext` once around the screens, and a screen's own spec draws it in `__tests__/in-the-shell.tsx`. Left out: what the shell opens by itself (What's new, the guide, held runs, the MCP migration) and a question a Back opens ("Leave without saving?" in Teams and Knowledge, the plugin editor's discard question).
+- During a hold the platform's Back closes nothing, however often it is pressed (`usePhoneBackHold`; a burst that queues while the page is stalled can still get past it): each takes one of `HELD_SPARES` spare entries and the hold goes forward again, and the shell reads no route from that traversal (`keepsHeldAddress`). The spares are stepped back when the hold ends, a task later, unless the address changed by then. Never push an entry after a Back with no press since: a browser's own Back skips every entry of the page from then on.
+- A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) takes the first Back itself; a Back or ‹ that leaves that thread withdraws it, unless its request is already on its way.
 - A pick that closes a sheet leaves its entry in place (`passWhenClosed`): popping it would race whatever the pick opens.
 - Check a change here with a browser-initiated Back (`chrome.tabs.goBack`), never `history.back()` alone.
 - With no press at all a Back leaves the app, and no history entry can prevent it.
 
 ## Tab bar
 
-- Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text.
+- Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text, and takes a Back as Keep editing.
 - A surface holding a chat's field gives the keyboard the bar's height only as the window shrinks (`useHeldTabBar`: `null` in sight, else the px the window has lost). Taking it at the focus, or all at once past a threshold, drops the field and raises it again.

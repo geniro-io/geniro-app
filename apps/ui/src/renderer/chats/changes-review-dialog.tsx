@@ -71,6 +71,16 @@ import {
 } from './review-comment-thread';
 import { anchorComment, parseFileDiff } from './review-diff-model';
 import { ReviewFileCard, STATUS_META } from './review-file-card';
+import {
+  readReviewMemory,
+  ReviewThreadContext,
+  writeReviewMemory,
+} from './review-memory';
+import {
+  type ReadingPlace,
+  readingPlaceOf,
+  returnToReadingPlace,
+} from './review-reading-place';
 import { TreeLine, TreeMarkSlot } from './review-tree-row';
 import { useThreadFlags } from './thread-ui-memory';
 import {
@@ -91,6 +101,8 @@ type HostName = ReturnType<typeof hostNameOf>;
 const OPEN_ROW_BUDGET = 2_000;
 
 const FOLD_FLAG = 'changes-fold:';
+/** Whether a file's card is open, where the reader chose it. */
+const FILE_OPEN_FLAG = 'changes-file-open:';
 
 interface ReviewFile {
   key: string;
@@ -347,7 +359,17 @@ function baseLine({
  * on lines, ranges and whole files that go to the thread's agent as one review.
  * Read-only toward the tree: nothing here stages, reverts or touches git.
  */
-export function ChangesReviewDialog({
+export function ChangesReviewDialog(
+  props: Parameters<typeof ReviewScreen>[0],
+): React.JSX.Element {
+  return (
+    <ReviewThreadContext.Provider value={props.threadId}>
+      <ReviewScreen {...props} />
+    </ReviewThreadContext.Provider>
+  );
+}
+
+function ReviewScreen({
   open,
   folder,
   startSha,
@@ -359,6 +381,7 @@ export function ChangesReviewDialog({
   error,
   loading,
   review,
+  threadId,
   readFileLines,
   focusComment = null,
   archived = false,
@@ -425,14 +448,22 @@ export function ChangesReviewDialog({
   const fromHost = usePullRequestChanges(hostRefs);
 
   const narrow = useNarrowViewport();
-  const flags = useThreadFlags();
+  const flags = useThreadFlags(threadId);
   const filter = useOwnLiveValue('');
-  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [current, setCurrent] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string | null>(
+    () => readReviewMemory(threadId).current,
+  );
+  /** The file to scroll back to once it is listed. */
+  const [resume] = useState(() => (focusComment === null ? current : null));
+  const [resumePlace] = useState(() =>
+    focusComment === null ? readReviewMemory(threadId).place : null,
+  );
+  /** The line kept in view while what loads above it settles. */
+  const [heldPlace, setHeldPlace] = useState<ReadingPlace | null>(null);
+  const resumed = useRef(false);
   const [finishing, setFinishing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
-  const note = useOwnLiveValue('');
   const scroller = useRef<HTMLDivElement | null>(null);
   const [bodyRef, body] = useElementSize();
   const navMax =
@@ -476,11 +507,7 @@ export function ChangesReviewDialog({
   const setViewed = (file: ReviewFile, viewed: boolean): void => {
     flags.set(file.bodyKey, viewed);
     flags.set(file.anyKey, viewed);
-    setFolds((was) => {
-      const next = new Map(was);
-      next.delete(file.key);
-      return next;
-    });
+    flags.set(`${FILE_OPEN_FLAG}${file.key}`, null);
   };
   const viewedCount = files.filter(viewedOf).length;
 
@@ -628,6 +655,92 @@ export function ChangesReviewDialog({
   }, [open, narrow]);
 
   useEffect(() => {
+    if (current !== null) {
+      writeReviewMemory(threadId, (was) => ({ ...was, current }));
+    }
+  }, [current, threadId]);
+
+  useEffect(() => {
+    const pane = scroller.current;
+    if (!open || pane === null) {
+      return;
+    }
+    let frame: number | null = null;
+    const keep = (): void => {
+      frame = null;
+      const place = readingPlaceOf(pane);
+      writeReviewMemory(threadId, (was) => ({ ...was, place }));
+    };
+    const onScroll = (): void => {
+      frame ??= requestAnimationFrame(keep);
+    };
+    pane.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      pane.removeEventListener('scroll', onScroll);
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [open, threadId]);
+
+  useEffect(() => {
+    const pane = scroller.current;
+    // A phone that never paged has no current file, only the line it stood at.
+    const wanted = resume ?? resumePlace?.key ?? null;
+    if (
+      !open ||
+      resumed.current ||
+      wanted === null ||
+      pane === null ||
+      !files.some((file) => file.key === wanted)
+    ) {
+      return;
+    }
+    resumed.current = true;
+    if (
+      resumePlace?.key === wanted &&
+      returnToReadingPlace(pane, resumePlace)
+    ) {
+      pinned.current = narrow ? null : wanted;
+      setHeldPlace(resumePlace);
+      return;
+    }
+    // The top of the pane shows the first file and what stands above it.
+    if (!narrow && files[0]?.key !== wanted) {
+      pinned.current = wanted;
+      setScrollTo(wanted);
+    }
+  }, [open, narrow, resume, resumePlace, files]);
+
+  useEffect(() => {
+    const pane = scroller.current;
+    const content = pane?.lastElementChild;
+    if (
+      heldPlace === null ||
+      pane === null ||
+      !content ||
+      typeof ResizeObserver === 'undefined'
+    ) {
+      return;
+    }
+    // Commits and a host's files load after the rows and push them down where the browser does not anchor the scroll.
+    const observer = new ResizeObserver(() =>
+      returnToReadingPlace(pane, heldPlace),
+    );
+    observer.observe(content);
+    const release = (): void => setHeldPlace(null);
+    for (const intent of USER_SCROLL_INTENTS) {
+      pane.addEventListener(intent, release, { passive: true });
+    }
+    return () => {
+      observer.disconnect();
+      for (const intent of USER_SCROLL_INTENTS) {
+        pane.removeEventListener(intent, release);
+      }
+    };
+  }, [heldPlace]);
+
+  useEffect(() => {
     if (scrollTo === null) {
       return;
     }
@@ -654,6 +767,13 @@ export function ChangesReviewDialog({
       : group.root.local !== null
         ? group.root.local.folder
         : `${PULL_REQUEST_PLACE}${pullRequestKey(group.root.result.ref)}`;
+  // A phone opens on the file it names; what has no file to show stands under it.
+  const drawnGroups = narrow
+    ? [
+        ...groups.filter((group) => group.files.length > 0),
+        ...groups.filter((group) => group.files.length === 0),
+      ]
+    : groups;
   const shownGroupKeys = new Set(
     groups
       .filter(
@@ -712,12 +832,10 @@ export function ChangesReviewDialog({
         readFileLines={file.host === null ? readFileLines : undefined}
         host={file.host}
         open={
-          folds.get(file.key) ??
+          flags.get(`${FILE_OPEN_FLAG}${file.key}`) ??
           (!viewed && (narrow || startsOpen.has(file.key)))
         }
-        onToggleOpen={(next) =>
-          setFolds((was) => new Map(was).set(file.key, next))
-        }
+        onToggleOpen={(next) => flags.set(`${FILE_OPEN_FLAG}${file.key}`, next)}
         viewed={viewed}
         changedSinceViewed={!viewed && flags.get(file.anyKey) === true}
         onViewedChange={(next) => setViewed(file, next)}
@@ -726,19 +844,19 @@ export function ChangesReviewDialog({
   };
 
   const jumpTo = (file: ReviewFile): void => {
+    setHeldPlace(null);
     pinned.current = file.key;
     setCurrent(file.key);
     setSheetOpen(false);
-    if (!narrow) {
-      const group = groups.find((one) => one.key === file.group);
-      if (group !== undefined && !groupOpen(group)) {
-        setFold(group.key, true);
-      }
-      setScrollTo(file.key);
+    const group = groups.find((one) => one.key === file.group);
+    if (group !== undefined && !groupOpen(group)) {
+      setFold(group.key, true);
     }
+    setScrollTo(file.key);
   };
 
   const jumpToGroup = (key: string): void => {
+    setHeldPlace(null);
     setSheetOpen(false);
     setScrollTo(key);
   };
@@ -751,6 +869,7 @@ export function ChangesReviewDialog({
     (sum, file) => sum + (file.change.removed ?? 0),
     0,
   );
+  const nothingToCompare = startSha === null && plan.roots.length === 0;
   const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
   const refresh = (): void => {
     onRefresh();
@@ -782,7 +901,8 @@ export function ChangesReviewDialog({
     <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
       <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
       <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
-        {plan.hasPullRequests && files.length === 0 ? null : (
+        {(plan.hasPullRequests && files.length === 0) ||
+        nothingToCompare ? null : (
           <>
             {`${files.length}${floor ? '+' : ''} ${files.length === 1 ? 'file' : 'files'}`}
             {measured ? (
@@ -798,7 +918,11 @@ export function ChangesReviewDialog({
       <span
         data-slot="review-scope"
         className="shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink">
-        {plan.hasPullRequests ? scopeLine(plan) : 'since the thread started'}
+        {plan.hasPullRequests
+          ? scopeLine(plan)
+          : nothingToCompare
+            ? null
+            : 'since the thread started'}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
         <Button
@@ -872,12 +996,11 @@ export function ChangesReviewDialog({
                   ? null
                   : folderName(draft.folder)
             }
-            note={note}
+            note={review.note}
             onClose={() => setFinishing(false)}
             onSend={() => {
-              const text = note.get().trim();
+              const text = review.note.get().trim();
               setFinishing(false);
-              note.set('');
               void review.send(text === '' ? null : text, outdatedDrafts());
             }}
           />
@@ -888,7 +1011,9 @@ export function ChangesReviewDialog({
             {`Comment #${focusComment} was deleted.`}
           </p>
         ) : null}
-        <div ref={bodyRef} className="flex min-h-0 flex-1">
+        <div
+          ref={bodyRef}
+          className={cn('flex min-h-0 flex-1', narrow && 'flex-col')}>
           {narrow ? null : (
             <div
               data-slot="review-files-pane"
@@ -909,50 +1034,53 @@ export function ChangesReviewDialog({
               />
             </div>
           )}
+          {narrow && files.length > 0 && selected !== null ? (
+            <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Previous file"
+                disabled={selectedIndex <= 0}
+                onClick={() => jumpTo(files[selectedIndex - 1]!)}>
+                <ChevronLeft className="size-4" aria-hidden />
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                data-slot="review-files-button"
+                aria-haspopup="dialog"
+                aria-expanded={sheetOpen}
+                title={selected.change.path}
+                className="min-w-0 flex-1 justify-start"
+                onClick={() => setSheetOpen(true)}>
+                <FolderTree className="size-4 shrink-0" aria-hidden />
+                <span className="shrink-0">Files</span>
+                <RowText className="font-mono text-[12px] text-muted-foreground">
+                  {`${selectedIndex + 1}/${files.length} · ${selected.change.path.split('/').pop()}`}
+                </RowText>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Next file"
+                disabled={selectedIndex >= files.length - 1}
+                onClick={() => jumpTo(files[selectedIndex + 1]!)}>
+                <ChevronRight className="size-4" aria-hidden />
+              </Button>
+            </div>
+          ) : null}
           <div
             ref={scroller}
             data-slot="review-feed"
-            className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
-            {narrow && files.length > 0 && selected !== null ? (
-              <div className="mb-3 flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Previous file"
-                  disabled={selectedIndex <= 0}
-                  onClick={() => setCurrent(files[selectedIndex - 1]!.key)}>
-                  <ChevronLeft className="size-4" aria-hidden />
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  data-slot="review-files-button"
-                  aria-haspopup="dialog"
-                  aria-expanded={sheetOpen}
-                  title={selected.change.path}
-                  className="min-w-0 flex-1 justify-start"
-                  onClick={() => setSheetOpen(true)}>
-                  <FolderTree className="size-4 shrink-0" aria-hidden />
-                  <span className="shrink-0">Files</span>
-                  <RowText className="font-mono text-[12px] text-muted-foreground">
-                    {`${selectedIndex + 1}/${files.length} · ${selected.change.path.split('/').pop()}`}
-                  </RowText>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Next file"
-                  disabled={selectedIndex >= files.length - 1}
-                  onClick={() => setCurrent(files[selectedIndex + 1]!.key)}>
-                  <ChevronRight className="size-4" aria-hidden />
-                </Button>
-              </div>
-            ) : null}
+            className={cn(
+              'min-h-0 flex-1 overflow-y-auto p-3 sm:p-4',
+              narrow && files.length > 0 && 'pt-1',
+            )}>
             <SearchResultList
               className={cn('overflow-clip', framed && 'rounded-none border-0')}
-              loading={!plan.hasPullRequests && loading}
+              loading={!plan.hasPullRequests && loading && files.length === 0}
               loadingLabel="Reading the folder…"
               unavailableReason={
                 plan.hasPullRequests || plan.roots.length > 1 ? null : reason
@@ -967,14 +1095,16 @@ export function ChangesReviewDialog({
               }
               empty={
                 <EmptyState>
-                  Nothing has changed in this folder since the chat started.
+                  {nothingToCompare
+                    ? 'Geniro cannot tell what changed in this folder. Look at it in your own git.'
+                    : 'Nothing has changed in this folder since the chat started.'}
                 </EmptyState>
               }>
               <div className="flex flex-col gap-3">
                 {!plan.hasPullRequests && reason && plan.roots.length > 1 ? (
                   <EmptyState>{reason}</EmptyState>
                 ) : null}
-                {groups.map((group) => {
+                {drawnGroups.map((group) => {
                   if (narrow && framed && group.files.length === 0) {
                     return (
                       <GroupFrame

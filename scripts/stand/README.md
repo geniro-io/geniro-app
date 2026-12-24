@@ -43,7 +43,7 @@ No list writes the default fixtures; `all` is every scenario but `readme` and `t
 | Scenario | For |
 | --- | --- |
 | `rich-thread` | every transcript element in one thread |
-| `long-transcript`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list |
+| `long-transcript`, `long-rich-chat`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list; `long-rich-chat` is past one page of formatted answers |
 | `long-lists` | the lists that fold |
 | `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards` | cards that wait, the dock above the composer |
 | `chat-cards`, `artifact-looks`, `file-links` | cards, published pages, the file viewer |

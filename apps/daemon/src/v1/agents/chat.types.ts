@@ -7151,7 +7151,13 @@ export type GoalActor =
 
 /** A goals write as its service answers it. */
 export type GoalsWriteOutcome =
-  | { status: 'ok'; goals: RunGoal[]; changed: RunGoal[] }
+  | {
+      status: 'ok';
+      goals: RunGoal[];
+      changed: RunGoal[];
+      /** On `set`: the open goals the user wrote or may have, left standing beside `changed`. */
+      kept?: RunGoal[];
+    }
   | { status: 'unchanged'; goals: RunGoal[]; reason: string }
   | { status: 'refused'; code: GoalRefusalCode; reason: string };
 

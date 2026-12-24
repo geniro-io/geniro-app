@@ -16,7 +16,7 @@ paths:
 
 - They are read from its own transcript (`pull-request-capture`), never keyed by branch. One ref model for GitHub and GitLab (`utils/pull-request-ref.ts`, twin `apps/ui/src/shared/pull-request-ref.ts`).
 - `Run.pullRequests` holds the ones it OPENED: only these end a card on merge, count in Stats and stand as a card's result. `Run.touchedPullRequests` holds the ones its CLI's record names, shown on chat surfaces only.
-- Opened means a URL that ENDS a line of a `tool_result` whose paired call opened one in command position (`gh pr create`, `glab mr create`, or a `git push` carrying `merge_request.create`): a GitHub URL only after `gh`, a GitLab one only after `glab` or, for a push, right under its `View merge request for …` line. A URL mid-line is a quotation; GitLab's `…/merge_requests/new` hint never counts.
+- Opened means a URL that ENDS a line of a `tool_result` whose paired call opened one in command position (`gh pr create`, `glab mr create`, or a `git push` carrying `merge_request.create`): a GitHub URL only after `gh`, a GitLab one only after `glab` or, for a push, right under its `View merge request for …` line. A URL mid-line is a quotation; GitLab's `…/merge_requests/new` hint never counts. A result that is an object with `stdout` and `stderr`, or the JSON text of one (`sh.run`), is read stream by stream.
 - A CLI record counts only when the run opened that pull request or its own rows name it: in a shared checkout the record names whatever pull request the folder's branch has.
 - Store identity only, never title or state. Merged or open state is read only for an analysis (`PullRequestLifecycleService`), in memory.
 

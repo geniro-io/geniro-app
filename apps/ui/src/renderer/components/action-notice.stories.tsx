@@ -1,15 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { RotateCcw } from 'lucide-react';
+import { CircleAlert, RotateCcw } from 'lucide-react';
 import { type JSX, useEffect } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
 import {
   ActionNotice,
   type ActionNoticeInput,
+  CoveringNoticeHost,
   NoticeHost,
   NoticeHostProvider,
   useNotice,
 } from './action-notice';
+import { FloatingWindow } from './floating-window';
 
 /** Long enough that the notice stays for the screenshot; setTimeout tops out near 24.8 days. */
 const STAYS_OPEN_MS = 2_000_000_000;
@@ -74,5 +76,53 @@ export const OverPage: Story = {
         <NoticeOverPage />
       </NoticeHostProvider>
     </ThemePair>
+  ),
+};
+
+const CHAT_NOTICE: ActionNoticeInput = {
+  icon: <CircleAlert />,
+  title: 'Could not run the thread again',
+  detail: 'The chat is still working on another message.',
+  durationMs: STAYS_OPEN_MS,
+};
+
+function NoticeOverPhoneChat({ held }: { held: boolean }): JSX.Element {
+  const notices = useNotice();
+  useEffect(() => {
+    notices.show(CHAT_NOTICE);
+  }, [notices]);
+  return (
+    <div className="relative h-[calc(100vh-var(--tab-bar-height))] w-full bg-background text-foreground">
+      <NoticeHost />
+      <FloatingWindow
+        label="Manager chat"
+        title="Manager"
+        open
+        phone
+        onClose={() => undefined}>
+        <div className="flex-1 overflow-y-auto p-4 text-sm">
+          {Array.from({ length: 30 }, (_, index) => (
+            <p key={index} className="py-1">
+              Message {index + 1} of the conversation.
+            </p>
+          ))}
+        </div>
+        <div className="m-3 rounded-lg border border-border bg-background p-3 text-sm text-muted-foreground">
+          What should your threads do?
+        </div>
+        {held ? <CoveringNoticeHost /> : null}
+      </FloatingWindow>
+    </div>
+  );
+}
+
+/** A window that fills a phone holds the notice itself, clear of its message box. */
+export const OverPhoneChat: StoryObj<{ held: boolean }> = {
+  args: { held: true },
+  parameters: { layout: 'fullscreen' },
+  render: ({ held }) => (
+    <NoticeHostProvider>
+      <NoticeOverPhoneChat held={held} />
+    </NoticeHostProvider>
   ),
 };

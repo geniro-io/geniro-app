@@ -92,7 +92,7 @@ function untrustedFilterDrivers(listing: string): string[] | null {
 }
 
 /** The numeric exit status an `execFile` rejection carries, if any. */
-function exitStatus(error: unknown): number | null {
+export function exitStatus(error: unknown): number | null {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? (error as { code?: unknown }).code

@@ -1263,8 +1263,12 @@ function WorktreeItem({
         </span>
         <span className="truncate text-xs text-muted-foreground">
           {formatBytes(worktree.bytes)} · {worktreeState(worktree)}
-          {note === null ? null : ` · ${note}`}
         </span>
+        {note === null ? null : (
+          <span className="text-xs break-words text-muted-foreground">
+            {note}
+          </span>
+        )}
       </div>
       {worktree.kind === 'worktree' ? (
         <ConfirmActionButton

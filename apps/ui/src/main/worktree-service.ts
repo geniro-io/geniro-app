@@ -10,13 +10,14 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 import { app } from 'electron';
 
 import type { WorktreeRemoval } from '../shared/contracts';
 import {
+  exitStatus,
   IGNORE_SUBMODULE_WORKTREES,
   readSafeConfig,
   SAFE_CONFIG,
@@ -293,6 +294,18 @@ export async function removeWorktree(record: WorktreeRecord): Promise<void> {
  * because the alternative is deleting on a question nobody could answer.
  */
 async function isDirty(path: string): Promise<boolean | null> {
+  const unsaved = await hasUnsavedFiles(path);
+  if (unsaved !== false) {
+    return unsaved;
+  }
+  // The status does not look INSIDE another repository (that look runs its own
+  // config), so a clean answer says nothing about work in one. A worktree
+  // holding one is unconfirmable, which every caller reads as "keep it".
+  return (await holdsAnotherRepository(path)) === false ? false : null;
+}
+
+/** Whether git's own status names a file in `path`; null when it cannot say. */
+async function hasUnsavedFiles(path: string): Promise<boolean | null> {
   const config = await readSafeConfig(path, GIT_TIMEOUT_MS);
   if (config === null) {
     return null;
@@ -311,73 +324,125 @@ async function isDirty(path: string): Promise<boolean | null> {
       ],
       { cwd: path, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
     );
-    if (stdout.trim() !== '') {
-      return true;
-    }
-    // The status above does not look INSIDE another repository (that look runs
-    // its own config), so a clean answer says nothing about work in one. A
-    // worktree holding one is unconfirmable, which every caller reads as
-    // "keep it".
-    return (await holdsAnotherRepository(path)) === false ? false : null;
+    return stdout.trim() !== '';
   } catch {
     return null;
   }
 }
 
-/** Room for the index of a very large repository, one line per file. */
-const LISTING_MAX_BUFFER = 256 * 1024 * 1024;
+/**
+ * A read inside a repository somebody put in the worktree. It never fetches: a
+ * partial clone would do it through a program that repository's config names.
+ */
+async function readInside(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', [...SAFE_CONFIG, ...args], {
+    cwd,
+    env: {
+      ...process.env,
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: 'none',
+    },
+    timeout: GIT_TIMEOUT_MS,
+  });
+  return stdout.trim();
+}
 
 /**
- * Whether this worktree holds a repository of its own inside it: a checked-out
- * submodule, or one the agent cloned or started there. Removing the worktree
- * deletes that repository with its commits, and no commit here saves them: git
- * records only a link to it. Null when git cannot say.
+ * Whether this worktree holds a repository of its own inside it, whose commits
+ * its removal would delete: a checked-out submodule, or one the agent cloned or
+ * started there. No commit here saves them, since git records a link at most.
+ * Null when that cannot be told.
  *
- * Three places, since none covers the others: a submodule's git directory under
- * `<git-dir>/modules` (per worktree), a link in the index whose folder has a
- * `.git`, and an untracked repository, which `ls-files` lists as a folder. A
- * submodule never initialised has none of them and is not counted: merely
- * HAVING submodules must not make a repository's worktrees uncollectable. One
- * in a folder `.gitignore` excludes is not counted either, like everything
- * else ignored.
+ * Looked for on DISK, by its `.git`: the worktree's own git says nothing of a
+ * repository started in a folder it already tracks. A submodule's git directory
+ * may outlive its checkout, so that one is asked for too; one never initialised
+ * has neither and is not counted.
+ *
+ * In a folder `.gitignore` excludes, only a repository with work of its own
+ * counts ({@link holdsOwnWork}): package managers clone their dependencies into
+ * such folders, and those must not make every worktree uncollectable.
  */
 async function holdsAnotherRepository(path: string): Promise<boolean | null> {
-  const read = async (args: string[]): Promise<string> => {
-    const { stdout } = await execFileAsync('git', [...SAFE_CONFIG, ...args], {
-      cwd: path,
-      timeout: GIT_TIMEOUT_MS,
-      maxBuffer: LISTING_MAX_BUFFER,
-    });
-    return stdout;
-  };
   try {
     const modules = resolve(
       path,
-      (await read(['rev-parse', '--git-path', 'modules'])).trim(),
+      await readInside(path, ['rev-parse', '--git-path', 'modules']),
     );
     if (existsSync(modules) && readdirSync(modules).length > 0) {
       return true;
     }
-    const tracked = (await read(['ls-files', '--stage', '-z'])).split('\0');
-    if (
-      tracked.some(
-        (entry) =>
-          entry.startsWith('160000 ') &&
-          existsSync(join(path, entry.slice(entry.indexOf('\t') + 1), '.git')),
-      )
-    ) {
-      return true;
+    const { stdout } = await execFileAsync(
+      '/usr/bin/find',
+      ['.', '-mindepth', '2', '-name', '.git', '-prune', '-print0'],
+      { cwd: path, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+    );
+    for (const found of stdout.split('\0').filter((entry) => entry !== '')) {
+      const inner = dirname(found);
+      if (
+        !(await isIgnored(path, inner)) ||
+        (await holdsOwnWork(join(path, inner), path))
+      ) {
+        return true;
+      }
     }
-    const untracked = await read([
-      'ls-files',
-      '--others',
-      '--exclude-standard',
-      '-z',
-    ]);
-    return untracked.split('\0').some((entry) => entry.endsWith('/'));
+    return false;
   } catch {
     return null;
   }
+}
+
+/** False also when git cannot say, which counts the repository in `inner`. */
+function isIgnored(path: string, inner: string): Promise<boolean> {
+  return readInside(path, ['check-ignore', '-q', '--', inner]).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * Whether the repository at `dir` holds what a fresh clone would not give back:
+ * unsaved files, or commits its remote does not have. A clone's tags say
+ * nothing by themselves; only on a detached HEAD, which is how a dependency is
+ * checked out, does a tag count as the remote's.
+ *
+ * A linked worktree of a repository OUTSIDE this one leaves its branches there,
+ * so only a commit on no branch goes with it. A `.git` that leads nowhere, as
+ * some published packages carry, holds nothing.
+ */
+async function holdsOwnWork(dir: string, worktree: string): Promise<boolean> {
+  const dotGit = join(dir, '.git');
+  try {
+    await readInside(dir, ['rev-parse', '--resolve-git-dir', dotGit]);
+  } catch (error) {
+    if (exitStatus(error) !== 128) {
+      throw error;
+    }
+    return existsSync(join(dotGit, 'objects'));
+  }
+  const common = realpathSync(
+    await readInside(dir, [
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-common-dir',
+    ]),
+  );
+  const goesWithIt = common.startsWith(realpathSync(worktree) + sep);
+  const cloned = (await readInside(dir, ['remote'])) !== '';
+  const detached = (await readInside(dir, ['branch', '--show-current'])) === '';
+  const own = await readInside(dir, [
+    'rev-list',
+    '--max-count=1',
+    ...(goesWithIt
+      ? [
+          ...(cloned ? ['--exclude=refs/tags/*'] : []),
+          '--all',
+          '--not',
+          '--remotes',
+          ...(cloned && detached ? ['--tags'] : []),
+        ]
+      : ['HEAD', '--not', '--branches', '--tags', '--remotes']),
+  ]);
+  return own !== '' || (await hasUnsavedFiles(dir)) !== false;
 }
 
 /** Where a worktree's HEAD stands, as far as collecting it is concerned. */

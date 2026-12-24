@@ -421,26 +421,34 @@ describe('settleWorktreeForTask', () => {
 });
 
 describe('a repository the agent made inside its worktree', () => {
-  /** What `git clone` or `git init` plus a commit leaves in a subfolder. */
-  const nestedIn = (worktree: string): string => {
-    const inner = join(worktree, 'services', 'new-service');
-    cleanRepoAt(inner, 'server.txt');
-    return join(inner, 'server.txt');
+  const settled = { removed: true, committed: false };
+  const kept = { removed: false, committed: false };
+
+  /** The card's worktree, cut from a repository that tracks `package/` and ignores `cache/`. */
+  const worktreeOf = async (): Promise<string> => {
+    mkdirSync(join(repo, 'package'));
+    writeFileSync(join(repo, 'package', 'part.txt'), 'tracked\n');
+    writeFileSync(join(repo, '.gitignore'), 'cache/\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'a package and an ignored folder');
+    return (await prepareWorktree({ taskId: 't1', folder: repo })).path;
   };
 
-  it(
-    'is KEPT with the worktree of a finished card, not committed as a bare link',
-    async () => {
-      const made = await prepareWorktree({ taskId: 't1', folder: repo });
-      const work = nestedIn(made.path);
+  it.each([
+    ['a new folder', 'services/new-service'],
+    ['a folder the card’s repository already tracks', 'package'],
+    ['a folder .gitignore excludes', 'cache/tool'],
+  ])(
+    'is KEPT with the worktree of a finished card, commits and all, in %s',
+    async (_where, folder) => {
+      const inner = join(await worktreeOf(), folder);
+      cleanRepoAt(inner, 'part.txt');
+      const commit = git(inner, 'rev-parse', 'HEAD').trim();
       const before = git(repo, 'rev-parse', 'geniro/task-t1').trim();
 
-      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
-        removed: false,
-        committed: false,
-      });
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
 
-      expect(existsSync(work)).toBe(true);
+      expect(git(inner, 'cat-file', '-t', commit).trim()).toBe('commit');
       expect(git(repo, 'rev-parse', 'geniro/task-t1').trim()).toBe(before);
     },
     TIMEOUT_MS,
@@ -449,18 +457,59 @@ describe('a repository the agent made inside its worktree', () => {
   it(
     'is KEPT when the agent committed the link itself and the tree is clean',
     async () => {
-      const made = await prepareWorktree({ taskId: 't1', folder: repo });
-      const work = nestedIn(made.path);
-      git(made.path, '-c', 'advice.addEmbeddedRepo=false', 'add', '.');
-      git(made.path, 'commit', '-q', '-m', 'add the service');
-      expect(git(made.path, 'status', '--porcelain')).toBe('');
+      const path = await worktreeOf();
+      const inner = join(path, 'new-service');
+      cleanRepoAt(inner, 'server.txt');
+      git(path, '-c', 'advice.addEmbeddedRepo=false', 'add', '.');
+      git(path, 'commit', '-q', '-m', 'add the service');
 
-      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
-        removed: false,
-        committed: false,
-      });
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
 
-      expect(existsSync(work)).toBe(true);
+      expect(existsSync(join(inner, 'server.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is KEPT when it is a clone in an ignored folder with unsaved files or a commit nobody pushed',
+    async () => {
+      const inner = join(await worktreeOf(), 'cache', 'tool');
+      git(repo, 'clone', '-q', repo, inner);
+      writeFileSync(join(inner, 'draft.txt'), 'unsaved\n');
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+
+      git(inner, 'config', 'user.email', 'spec@example.com');
+      git(inner, 'config', 'user.name', 'Spec');
+      git(inner, 'add', '.');
+      git(inner, 'commit', '-q', '-m', 'not pushed');
+      git(inner, 'tag', 'v2');
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'does not hold the worktree back when an ignored folder has only what an install leaves',
+    async () => {
+      const path = await worktreeOf();
+      const cache = join(path, 'cache');
+      // A release tag on a commit no branch holds, as a dependency is pinned.
+      const release = ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'v1'];
+      git(repo, 'tag', 'v1', git(repo, ...release).trim());
+      git(repo, 'clone', '-q', repo, join(cache, 'cloned'));
+      git(join(cache, 'cloned'), 'checkout', '-q', 'v1');
+      mkdirSync(join(cache, 'published'));
+      writeFileSync(
+        join(cache, 'published', '.git'),
+        'gitdir: ../../.git/modules/published\n',
+      );
+      git(path, 'worktree', 'add', '-q', '-b', 'side', join(cache, 'linked'));
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(settled);
+
+      expect(existsSync(path)).toBe(false);
+      expect(git(repo, 'branch', '--list', 'side')).toContain('side');
     },
     TIMEOUT_MS,
   );

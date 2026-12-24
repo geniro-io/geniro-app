@@ -89,7 +89,7 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
                     working-team starts a team run of that stub whose builder and reviewer work until release)
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)
-  --no-build        skip building the daemon
+  --no-build        skip the build: the daemon, and the app with --built
   --no-stand-mode   run the seed and the daemon without GENIRO_STAND, as on a real profile: every boot stamps
                     the unstamped runs it finds as its own, runs continue after a restart, the autopilot and
                     schedules run; the profile must still be a scratch one under ${STANDS_ROOT}, never a real
@@ -105,7 +105,8 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
                     CLIs stay signed in. A CLI writes through those links into the real stores, as it would under
                     your own home (a refreshed token has to land there); the agents still run as you, so this
                     hides config, it is no sandbox. The links go when the boot fails and when stop.mjs runs
-  --built           run the built app (electron-vite preview of apps/ui/out, built first unless --no-build)
+  --built           run the built app (electron-vite preview of apps/ui/out, built first, with the daemon,
+                    unless --no-build)
                     instead of the vite dev server: the paired phone client loads only from a built app
   --app <Geniro.app>  run this packaged app bundle (built with build:mac, never one under /Applications) on the
                     stand's profile; a packaged app ignores headless, so its window shows
@@ -732,14 +733,15 @@ async function main() {
         join(worktree, 'node_modules', 'turbo', 'bin', 'turbo'),
         'run',
         'build',
-        mode === 'built' ? '--filter=@geniro/ui' : '--filter=@geniro/daemon',
+        '--filter=@geniro/daemon',
+        ...(mode === 'built' ? ['--filter=@geniro/ui'] : []),
         '--output-logs=errors-only',
       ],
       {
         cwd: worktree,
         env,
         log: join(profile, 'build.log'),
-        what: mode === 'built' ? 'the app build' : 'the daemon build',
+        what: mode === 'built' ? 'the daemon and app build' : 'the daemon build',
       },
     );
   }

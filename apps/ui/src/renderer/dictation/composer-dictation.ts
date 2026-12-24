@@ -27,6 +27,7 @@ export interface ComposerDictationView {
   /** Its last text has only just landed: the presses that send read as unavailable, and are. */
   landed: boolean;
   offered: boolean;
+  focusField: () => void;
 }
 
 function fieldIn(root: HTMLElement | null): HTMLTextAreaElement | null {
@@ -191,5 +192,13 @@ export function useComposerDictation(
   if (!available || key === null || rewrite === undefined) {
     return null;
   }
-  return { place: { key, rewrite }, phase, elsewhere, notice, landed, offered };
+  return {
+    place: { key, rewrite },
+    phase,
+    elsewhere,
+    notice,
+    landed,
+    offered,
+    focusField: () => fieldIn(root.current)?.focus(),
+  };
 }

@@ -167,7 +167,7 @@ export function DictationButton({
   disabled: boolean;
 }): React.JSX.Element {
   const ref = useRef<HTMLButtonElement>(null);
-  const { place, elsewhere, notice } = view;
+  const { place, elsewhere, notice, focusField } = view;
   const title = elsewhere
     ? 'Dictating into another field'
     : notice === 'failed'
@@ -188,6 +188,9 @@ export function DictationButton({
         onMouseDown={keepFocus}
         onPointerDown={(event) => {
           if (event.button === 0 && isVoiceInputReady()) {
+            // This button leaves on the way down: the rest of the press would take the focus to whatever comes under the pointer.
+            event.preventDefault();
+            focusField();
             pressDictation(place, event.timeStamp);
           }
         }}

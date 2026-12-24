@@ -763,6 +763,42 @@ describe('while the recording goes on', () => {
     expect(field.draft.text).toBe('draft one two.');
   });
 
+  /** jsdom has no `:focus-visible`, which tells a focus of the keyboard from one of the mouse. */
+  const controlBeside = (byKeyboard: boolean): HTMLButtonElement => {
+    const control = document.createElement('button');
+    vi.spyOn(control, 'matches').mockImplementation(
+      (selector) => selector === ':focus-visible' && byKeyboard,
+    );
+    field.root()!.append(control);
+    return control;
+  };
+
+  it('leaves the focus on a control the user tabbed to, and the words catch up when it is back', async () => {
+    await start();
+    const cancel = controlBeside(true);
+    cancel.focus();
+    await says(heard('one', ''));
+    expect(document.activeElement).toBe(cancel);
+    field.area.focus();
+    await says(heard('two', ''));
+    expect(field.area.value).toBe('one two');
+
+    cancel.focus();
+    await says(heard('three', ''));
+    dictation.finish();
+    await settle();
+    expect(field.area.value).toBe(`one two three ${SPOKEN}`);
+    expect(document.activeElement).toBe(field.area);
+  });
+
+  it('a control pressed with the mouse gives the focus back with the next words', async () => {
+    await start();
+    controlBeside(false).focus();
+    await says(heard('one', ''));
+    expect(document.activeElement).toBe(field.area);
+    expect(field.area.value).toBe('one');
+  });
+
   it('writes nothing while an input method is in the middle of a word', async () => {
     await start();
     dictation.composing = true;

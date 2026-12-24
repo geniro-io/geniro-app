@@ -150,6 +150,37 @@ const press = async (
 };
 const COMMAND_D = { key: 'd', code: 'KeyD', metaKey: true };
 
+/** A mouse press as the browser makes it: what is under the pointer by then takes the focus, unless the press was kept from it. */
+const clickWithMouse = async (pressed: HTMLElement): Promise<void> => {
+  const under: Element[] = [];
+  for (let at: Element | null = pressed; at !== null; at = at.parentElement) {
+    under.push(at);
+  }
+  const there = (): Element => under.find((one) => one.isConnected)!;
+  const mouse = (type: string): boolean => {
+    let goesOn = true;
+    act(() => {
+      goesOn = there().dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1 }),
+      );
+    });
+    return goesOn;
+  };
+  if (mouse('pointerdown') && mouse('mousedown')) {
+    const takes = there().closest<HTMLElement>('button, textarea, [tabindex]');
+    act(() => {
+      if (takes === null) {
+        (document.activeElement as HTMLElement).blur();
+      } else {
+        takes.focus();
+      }
+    });
+  }
+  mouse('pointerup');
+  mouse('click');
+  await flush();
+};
+
 function onThisMac(
   mode: 'offer' | 'on' | 'off',
   phase: SpeechModelState['phase'] = 'ready',
@@ -280,6 +311,52 @@ describe('dictating into a message field', () => {
     await flush();
     expect(dictation.state.get().active?.phase).toBe('recording');
     expect(fakes.start).toHaveBeenCalledTimes(1);
+  });
+
+  describe('in a region that takes the focus of a press inside it', () => {
+    const region = (): HTMLElement =>
+      container.querySelector<HTMLElement>('[role="region"]')!;
+    const showInRegion = (): Promise<void> =>
+      show(
+        <div key="cards" role="region" aria-label="Cards" tabIndex={-1}>
+          <Field id="a" />
+        </div>,
+      );
+
+    it('a click on the microphone keeps the focus in the field until the words are there', async () => {
+      await showInRegion();
+      field('a').focus();
+      await clickWithMouse(button('Dictate (⌘D)')!);
+      expect(dictation.state.get().active?.phase).toBe('recording');
+      expect(document.activeElement).toBe(field('a'));
+
+      await press(document.activeElement!, { key: 'Enter', code: 'Enter' });
+      expect(field('a').value).toBe('сделай commit');
+      expect(document.activeElement).toBe(field('a'));
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('a click on the microphone brings the focus into the field from the region', async () => {
+      await showInRegion();
+      region().focus();
+      await clickWithMouse(button('Dictate (⌘D)')!);
+      expect(document.activeElement).toBe(field('a'));
+    });
+
+    it('a click on the check mark or on Cancel leaves the focus in the field', async () => {
+      await showInRegion();
+      for (const name of [
+        'Finish dictation (Enter)',
+        'Cancel dictation (Esc)',
+      ]) {
+        field('a').focus();
+        await press(field('a'), COMMAND_D);
+        await press(field('a'), { key: 'd', code: 'KeyD' }, 'keyup');
+        await clickWithMouse(button(name)!);
+        expect(dictation.state.get().active).toBeNull();
+        expect(document.activeElement).toBe(field('a'));
+      }
+    });
   });
 
   it('the microphone pressed with the keyboard goes on recording through a later click elsewhere', async () => {

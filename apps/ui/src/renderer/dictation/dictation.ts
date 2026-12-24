@@ -144,6 +144,17 @@ const SILENT: DictationMeter = {
   seconds: 0,
 };
 
+/** The user has tabbed to a control beside the field: a write would pull the focus from under the key. */
+function isTabbedBeside(target: DictationField | null): boolean {
+  const focused = document.activeElement;
+  return (
+    focused !== null &&
+    focused !== target?.field() &&
+    target?.root()?.contains(focused) === true &&
+    focused.matches(':focus-visible')
+  );
+}
+
 /** The field to write into, focused unless the user is somewhere else on the screen. */
 function writable(target: DictationField | null): HTMLTextAreaElement | null {
   const field = target?.field() ?? null;
@@ -504,9 +515,13 @@ export class Dictation {
 
   private writePartial(run: Run): void {
     const { words } = run.heard;
-    const field = writable(this.shownAt(run.place));
     const { written } = run;
-    if (field === null || written === null || this.composing) {
+    const target = this.shownAt(run.place);
+    if (written === null || this.composing || isTabbedBeside(target)) {
+      return;
+    }
+    const field = writable(target);
+    if (field === null) {
       return;
     }
     this.follow(run);

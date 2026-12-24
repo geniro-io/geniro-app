@@ -70,6 +70,7 @@ import type {
   HostWake,
   MemberTurnReading,
   RunStatusEvent,
+  RunWire,
   SurfacePublisher,
 } from '../../agents/chat.types';
 import {
@@ -31687,6 +31688,74 @@ describe('TeamExecutorService — chat teams', () => {
     expect(called.input.prompt).toBe('check it');
     expect(called.input.instructionBlocks).toBe('HOUSE RULES');
     expect(called.input.answeringACallPrompt).not.toBeNull();
+  });
+
+  it('announces a promoted chat with the question it waits on', async () => {
+    const { service, runDao, approvals, bus } = setup();
+    const chat = await runDao.create({
+      teamId: null,
+      status: 'running',
+      agentKind: 'claude',
+      cwd: dir,
+    });
+    const announced: RunWire[] = [];
+    bus.allChanged().subscribe((rows) => announced.push(...rows));
+    approvals.track({
+      runId: chat.id,
+      memberId: 'agent',
+      requestId: 'card-1',
+      toolName: 'AskUserQuestion',
+      input: {},
+      question: true,
+      respond: () => true,
+    });
+
+    await service.promoteChat(
+      chat.id,
+      teamOf([member('agent'), member('dev')], { name: 'Chat team' }),
+    );
+
+    expect(announced.map((row) => [row.id, row.awaiting])).toEqual([
+      [chat.id, 'question'],
+    ]);
+  });
+
+  it('announces a changed team with the same row the list answers, its open question included', async () => {
+    const { service, claude, runDao, bus } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a'), member('b')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({
+      type: 'approval_request',
+      id: 'q-1',
+      toolName: 'AskUserQuestion',
+      input: { questions: [{ question: 'Which color?' }] },
+      requiresUserInteraction: true,
+    });
+    await drain();
+    const announced: RunWire[] = [];
+    bus.allChanged().subscribe((rows) => announced.push(...rows));
+
+    await service.changeRunTeam(
+      run.id,
+      teamOf([member('a'), member('b', { model: 'haiku' })], { name: 'one' }),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      [],
+    );
+
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatchObject({
+      id: run.id,
+      awaiting: 'question',
+      rootsWorking: 1,
+    });
+    expect(announced).toEqual(
+      (await service.listRuns()).filter((row) => row.id === run.id),
+    );
   });
 
   it('refuses a second promotion of the same chat', async () => {

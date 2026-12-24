@@ -3438,11 +3438,7 @@ export class TeamExecutorService
       return false;
     }
     this.departedMembers.set(runId, []);
-    const run = assertTeamRun(
-      await this.runDao.getById(runId, this.em.fork()),
-      runId,
-    );
-    this.bus.publishRunsChanged([runToWire(run)]);
+    await this.announceRun(runId);
     return true;
   }
 
@@ -3661,10 +3657,7 @@ export class TeamExecutorService
         await this.setOwnPoolMember(runId, now.id, 1);
       }
     }
-    const fresh = await this.runDao.getById(runId, this.em.fork());
-    if (fresh !== null) {
-      this.bus.publishRunsChanged([runToWire(fresh)]);
-    }
+    await this.announceRun(runId);
     return {
       status: 'changed',
       reaches,
@@ -5327,6 +5320,11 @@ export class TeamExecutorService
     // before a team run was captured at all, since those runs carry a null
     // marker and are read once from the beginning.
     await this.pullRequests.sync(runs, em);
+    return this.wiresOf(runs, em);
+  }
+
+  /** Each run as every client reads it: its row and all it is doing right now. */
+  private async wiresOf(runs: Run[], em: EntityManager): Promise<RunWire[]> {
     const [previews, projectNames] = await Promise.all([
       this.itemDao.runPreviews(
         runs.map((run) => run.id),
@@ -5365,6 +5363,15 @@ export class TeamExecutorService
         this.scriptWaits?.toolsOf(run.id) ?? [],
       ),
     );
+  }
+
+  /** Send every client this run's row as the list answers it. */
+  async announceRun(runId: string): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run !== null) {
+      this.bus.publishRunsChanged(await this.wiresOf([run], em));
+    }
   }
 
   /**

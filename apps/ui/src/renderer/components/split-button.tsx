@@ -17,6 +17,7 @@ export function SplitButton({
   menuLabel,
   disabled = false,
   busy = false,
+  held = false,
   menuDisabled = disabled,
   onClick,
   onSelect,
@@ -35,6 +36,8 @@ export function SplitButton({
   disabled?: boolean;
   /** The labelled half is working on its press: it spins, keeping its width and its focus. */
   busy?: boolean;
+  /** Unavailable for a moment: both halves are dimmed and take no press, yet keep their focus. */
+  held?: boolean;
   menuDisabled?: boolean;
   onClick: () => void;
   onSelect: (value: string) => void;
@@ -63,9 +66,10 @@ export function SplitButton({
         className="min-w-0 rounded-r-none pr-[10px]"
         busy={busy}
         disabled={disabled}
+        aria-disabled={held || undefined}
         aria-label={label}
         title={title}
-        onClick={onClick}>
+        onClick={held ? undefined : onClick}>
         <span className="truncate">{children}</span>
       </Button>
       <Button
@@ -84,11 +88,14 @@ export function SplitButton({
             : 'before:bg-primary-foreground/25',
         )}
         disabled={menuHeld}
+        aria-disabled={held || undefined}
         onPointerDown={onMenuOpen}
         onFocus={onMenuOpen}
         onClick={() => {
-          onMenuOpen?.();
-          setOpen((current) => !current);
+          if (!held) {
+            onMenuOpen?.();
+            setOpen((current) => !current);
+          }
         }}>
         <ChevronDown aria-hidden="true" className="size-[12px]" />
       </Button>

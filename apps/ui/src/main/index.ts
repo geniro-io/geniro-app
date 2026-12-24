@@ -9,6 +9,7 @@ import {
   powerSaveBlocker,
   session,
   shell,
+  systemPreferences,
 } from 'electron';
 
 import { browserWindowHash } from '../shared/browser-window-route';
@@ -18,6 +19,7 @@ import {
   type Settings,
   TRAFFIC_LIGHT_INSET,
 } from '../shared/contracts';
+import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { type ThemeId, themeWindowBackground } from '../shared/themes';
@@ -69,6 +71,13 @@ import { LessonsConfigPush } from './lessons-config-push';
 import { flushWindowsThen } from './line-measurement-flush';
 import { memoryConfigOf, MemoryConfigPush } from './memory-config-push';
 import {
+  applyFakeMicrophone,
+  askMicrophoneAccess,
+  installMicrophonePermission,
+  MICROPHONE_SETTINGS_URL,
+  readFakeMicrophone,
+} from './microphone-access';
+import {
   applyTheme,
   resolvedTheme,
   watchSystemAppearance,
@@ -104,6 +113,13 @@ import {
   type SettingsWrittenEffect,
 } from './settings-written';
 import { ShareConfigPush } from './share-config-push';
+import {
+  type SpeechConfig,
+  speechConfigOf,
+  SpeechConfigPush,
+} from './speech-config-push';
+import speechModelManifest from './speech-model/speech-model.manifest.json';
+import { SpeechModelService } from './speech-model/speech-model.service';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
@@ -185,6 +201,8 @@ if (headless && process.platform === 'darwin') {
  * See `network-lockdown.ts` for what each piece was measured to stop.
  */
 applyNetworkLockdownSwitches(app.commandLine);
+const fakeMicrophone = readFakeMicrophone(process.env, app.isPackaged);
+applyFakeMicrophone(app.commandLine, fakeMicrophone);
 installWebContentsLockdown(app);
 
 /** Absolute path to the app icon (the lightbulb-robot mascot). */
@@ -290,6 +308,11 @@ const searchConfigPush = new SearchConfigPush((message) => {
     source: 'search-config',
   });
 });
+const speechConfigPush = new SpeechConfigPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'speech-config',
+  });
+});
 const lessonsConfigPush = new LessonsConfigPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'lessons-config',
@@ -388,6 +411,37 @@ const searchModel = new SearchModelService({
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onSearchModelState, state);
+      }
+    }
+  },
+  log: (level, message, context) => {
+    void reportMainLog(supervisor.getHandle(), level, message, context);
+  },
+});
+
+/** Voice input: the model on disk, its download and the mode that follows them. */
+const speechModel = new SpeechModelService({
+  manifest: speechModelManifest,
+  modelsDir: () => join(app.getPath('userData'), SPEECH_MODEL_DIR_NAME),
+  readMode: () => readSettings().voiceInput.mode,
+  writeMode: (mode) => {
+    updateSettings({ voiceInput: { ...readSettings().voiceInput, mode } });
+  },
+  download: (manifest, input) =>
+    new SearchModelDownloader({
+      baseUrl: releaseBaseUrl(manifest, {
+        isPackaged: app.isPackaged,
+        override: process.env.GENIRO_SPEECH_MODEL_URL ?? null,
+      }),
+      modelsDir: join(app.getPath('userData'), SPEECH_MODEL_DIR_NAME),
+    }).download(manifest, input),
+  pushConfig: () =>
+    speechConfigPush.pushIfChanged(supervisor.getHandle(), speechConfigNow()),
+  busyModelDir: () => speechConfigPush.busyModelDir(supervisor.getHandle()),
+  broadcast: (state) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC.onSpeechModelState, state);
       }
     }
   },
@@ -991,6 +1045,10 @@ function pushSearchConfig(): Promise<boolean> {
   );
 }
 
+function speechConfigNow(): SpeechConfig {
+  return speechConfigOf(readSettings().voiceInput.mode, speechModel.modelDir());
+}
+
 /** Hand a daemon that just came up every setting it holds in memory only. */
 function pushDaemonConfig(handle: DaemonHandle): void {
   const settings = readSettings();
@@ -1009,6 +1067,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   });
   void memoryConfigPush.push(handle, memoryConfigOf(settings));
   void searchConfigPush.push(handle, searchConfigNow());
+  void speechConfigPush.push(handle, speechConfigNow());
   void lessonsConfigPush.push(handle, settings.lessons);
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
@@ -1224,6 +1283,13 @@ function main(): void {
       runStartDeps,
       () => void schedules.tick(),
       () => autopilot.nudge(),
+      {
+        model: speechModel,
+        askMicrophoneAccess: () =>
+          askMicrophoneAccess(systemPreferences, fakeMicrophone),
+        openMicrophoneSettings: () =>
+          shell.openExternal(MICROPHONE_SETTINGS_URL),
+      },
     );
     const access = new RemoteAccess({
       ipcRegistry,
@@ -1252,6 +1318,14 @@ function main(): void {
         { source: 'search-model' },
       );
     });
+    speechModel.start().catch((err: unknown) => {
+      void reportMainLog(
+        supervisor.getHandle(),
+        'error',
+        `the speech model could not be read: ${err instanceof Error ? err.message : String(err)}`,
+        { source: 'speech-model' },
+      );
+    });
     // Debris from previous updates, cleared at the one moment nothing here is
     // running. Not gated on the auto-check setting: a user who switched checks
     // off still has whatever the last update left on their disk.
@@ -1265,6 +1339,10 @@ function main(): void {
     schedules.start();
     mergeWatcher.start();
     stateWatcher.start();
+    installMicrophonePermission(
+      session.defaultSession,
+      () => mainWindow?.webContents ?? null,
+    );
     // Before the window exists, so no page it loads ever runs without it. A
     // failure is logged and does not hold the window: the resolver rules were
     // measured to refuse a TCP connect to an address literal as well, so this

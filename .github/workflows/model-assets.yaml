@@ -1,9 +1,9 @@
 name: Model assets
 
-# Publishes the search model's files to the pre-release tag the manifest names;
-# the app downloads the model from that tag. Runs by itself when a push to
+# Publishes each on-device model's files to the pre-release tag its manifest
+# names; the app downloads the model from that tag. Runs by itself when a push to
 # develop (where changes land first, so a beta never names a tag nobody
-# published) changes the manifest or this file, and by hand from develop. Only files missing
+# published) changes a manifest or this file, and by hand from develop. Only files missing
 # or not fully uploaded are published; a file already uploaded whole is never
 # replaced, since installed apps pin its hash, so a different one fails the run.
 on:
@@ -12,21 +12,43 @@ on:
       - develop
     paths:
       - apps/ui/src/main/search-model/search-model.manifest.json
+      - apps/ui/src/main/speech-model/speech-model.manifest.json
       - .github/workflows/model-assets.yaml
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: model-assets
-  cancel-in-progress: false
-
 jobs:
   publish:
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: search
+            manifest: apps/ui/src/main/search-model/search-model.manifest.json
+            title: 'Search model: EmbeddingGemma 2'
+            notes: |-
+              EmbeddingGemma 2 (text part) for Geniro's "Search by meaning", ONNX export by onnx-community from google/embeddinggemma-2 at revision {revision}.
+              Model card: https://huggingface.co/google/embeddinggemma-2
+              Licence: Apache-2.0
+              Deployments must adhere to the Gemma Prohibited Use Policy: https://ai.google.dev/gemma/prohibited_use_policy
+              The app checks each file against SHA256SUMS.txt before it uses it.
+          - model: speech
+            manifest: apps/ui/src/main/speech-model/speech-model.manifest.json
+            title: 'Speech model: Whisper large-v3-turbo'
+            notes: |-
+              Whisper large-v3-turbo (Q5_K_M) and the Silero VAD v6.2 speech detector for Geniro's "Voice input", GGUF conversions by handy-computer:
+              {sources}
+              Original models: https://huggingface.co/openai/whisper-large-v3-turbo and https://github.com/snakers4/silero-vad
+              Licence: MIT
+              The app checks each file against SHA256SUMS.txt before it uses it.
+    concurrency:
+      group: model-assets-${{ matrix.model }}
+      cancel-in-progress: false
     steps:
       - name: Check out the repository
         uses: actions/checkout@v5
@@ -36,11 +58,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_SLUG: ${{ github.repository }}
-          MANIFEST: apps/ui/src/main/search-model/search-model.manifest.json
+          MANIFEST: ${{ matrix.manifest }}
         run: |
           set -euo pipefail
           tag="$(jq -er '.tag' "$MANIFEST")"
-          jq -er '.files | if type == "array" and length > 0 then .[] | [.name, .source, (.bytes | tostring), .sha256] | @tsv else error("the manifest lists no files") end' "$MANIFEST" > "$RUNNER_TEMP/files.tsv"
+          jq -er '. as $manifest | .files | if type == "array" and length > 0 then .[] | [.name, .source, (.bytes | tostring), .sha256, (.repo // $manifest.repo // error("\(.name) has no repo")), (.revision // $manifest.revision // error("\(.name) has no revision"))] | @tsv else error("the manifest lists no files") end' "$MANIFEST" > "$RUNNER_TEMP/files.tsv"
           jq -er '.files[] | "\(.sha256)  \(.name)"' "$MANIFEST" > "$RUNNER_TEMP/SHA256SUMS.txt"
           sums_digest="sha256:$(shasum -a 256 "$RUNNER_TEMP/SHA256SUMS.txt" | cut -d' ' -f1)"
           plan="$RUNNER_TEMP/upload.tsv"
@@ -72,7 +94,7 @@ jobs:
           }
           conflicts=()
           reasons=()
-          while IFS=$'\t' read -r name _ bytes sha256; do
+          while IFS=$'\t' read -r name _ bytes sha256 _ _; do
             asset="$(asset_of "$name")"
             IFS=$'\t' read -r state size id digest <<< "$asset"
             if [[ "$state" == "absent" ]]; then
@@ -115,15 +137,13 @@ jobs:
       - name: Download the files and check them against the manifest
         if: steps.published.outputs.publish == 'true'
         env:
-          MANIFEST: apps/ui/src/main/search-model/search-model.manifest.json
+          MANIFEST: ${{ matrix.manifest }}
         run: |
           set -euo pipefail
-          repo="$(jq -er '.repo' "$MANIFEST")"
-          revision="$(jq -er '.revision' "$MANIFEST")"
           cut -f1 "$RUNNER_TEMP/upload.tsv" > "$RUNNER_TEMP/upload.names"
           mkdir dist
           cp "$RUNNER_TEMP/SHA256SUMS.txt" dist/SHA256SUMS.txt
-          while IFS=$'\t' read -r name source bytes sha256; do
+          while IFS=$'\t' read -r name source bytes sha256 repo revision; do
             if ! grep -qxF -- "$name" "$RUNNER_TEMP/upload.names"; then
               continue
             fi
@@ -146,13 +166,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_SLUG: ${{ github.repository }}
-          MANIFEST: apps/ui/src/main/search-model/search-model.manifest.json
+          MANIFEST: ${{ matrix.manifest }}
           CREATE: ${{ steps.published.outputs.create }}
+          TITLE: ${{ matrix.title }}
+          NOTES: ${{ matrix.notes }}
         run: |
           set -euo pipefail
           tag="$(jq -er '.tag' "$MANIFEST")"
           revision="$(jq -er '.revision' "$MANIFEST")"
-          title="Search model: EmbeddingGemma 2 (${revision:0:7})"
+          title="$TITLE (${revision:0:7})"
           if [[ "$CREATE" != "true" ]]; then
             while IFS=$'\t' read -r -u 3 name id; do
               if [[ -n "$id" ]]; then
@@ -167,9 +189,7 @@ jobs:
           while IFS=$'\t' read -r name _; do
             assets+=("dist/$name")
           done < "$RUNNER_TEMP/upload.tsv"
-          notes="EmbeddingGemma 2 (text part) for Geniro's \"Search by meaning\", ONNX export by onnx-community from google/embeddinggemma-2 at revision ${revision}.
-          Model card: https://huggingface.co/google/embeddinggemma-2
-          Licence: Apache-2.0
-          Deployments must adhere to the Gemma Prohibited Use Policy: https://ai.google.dev/gemma/prohibited_use_policy
-          The app checks each file against SHA256SUMS.txt before it uses it."
+          sources="$(jq -er '. as $manifest | [.files[] | "https://huggingface.co/\(.repo // $manifest.repo)/tree/\(.revision // $manifest.revision)"] | reduce .[] as $url ([]; if index($url) then . else . + [$url] end) | join("\n")' "$MANIFEST")"
+          notes="${NOTES//\{revision\}/$revision}"
+          notes="${notes//\{sources\}/$sources}"
           gh release create "$tag" "${assets[@]}" -R "$REPO_SLUG" --target "$GITHUB_SHA" --prerelease --title "$title" --notes "$notes"

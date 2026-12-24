@@ -12,6 +12,7 @@ import {
 } from 'vitest';
 
 import {
+  DEFAULT_VOICE_INPUT,
   type GeniroApi,
   HISTORY_PAGE_SIZES,
   IPC,
@@ -52,6 +53,7 @@ import { BOARD_CHANGES_GATHER_MS } from '../command-center/use-command-center-bo
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
+import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import { HELD_BACKS } from '../components/use-phone-back-entry';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
@@ -391,6 +393,7 @@ function openAtSmallestPage(): void {
     lastChatTarget: null,
     cliPaths: {},
     checkForUpdates: true,
+    voiceInput: DEFAULT_VOICE_INPUT,
     historyPageSize: SMALL_PAGE,
   });
 }
@@ -1217,6 +1220,7 @@ beforeEach(() => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
     }),
     updateSettings: vi.fn().mockResolvedValue({}),
     openInTerminal: vi.fn().mockResolvedValue(undefined),
@@ -2264,6 +2268,7 @@ describe('Chats — searching one conversation', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       historyPageSize: 250,
     });
     api.listRunItems.mockImplementation(
@@ -2321,6 +2326,7 @@ describe('Chats — searching one conversation', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       historyPageSize: 250,
     });
     let newest = (): Promise<unknown[]> =>
@@ -10778,6 +10784,7 @@ describe('Chats team runs', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       customInstructions: 'Always answer in British English.',
     });
 
@@ -11872,6 +11879,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       ...overrides,
     });
   }
@@ -12337,6 +12345,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       runConfigs: [
         {
           id: 'cfg1',
@@ -12518,6 +12527,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       customInstructions: 'Always answer in British English.',
     });
     await sendTask(container);
@@ -12568,6 +12578,7 @@ describe('Chats composer memory & suggestions', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       replyLanguage: ' Russian ',
     });
     await sendTask(container);
@@ -13367,7 +13378,11 @@ describe('Chats composer memory & suggestions', () => {
       .mockReturnValueOnce(
         new Promise((resolve) => {
           answerStale = () =>
-            resolve({ projectFolder: null, recentFolders: ['/proj'] });
+            resolve({
+              projectFolder: null,
+              recentFolders: ['/proj'],
+              voiceInput: DEFAULT_VOICE_INPUT,
+            });
         }),
       )
       .mockReturnValue(new Promise(() => {}));
@@ -14202,6 +14217,7 @@ describe('Chats queued messages', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       collapseToolSteps: true,
     });
     const second = await mount(makeClient().client);
@@ -14249,7 +14265,9 @@ describe('Chats queued messages', () => {
     const container = await mount(client);
 
     const send = composerButton(container, 'Send')!;
-    const actions = send.parentElement!;
+    const actions = send.closest(
+      '[data-slot="composer-actions"]',
+    )!.parentElement!;
     const chipBox = actions.previousElementSibling!;
 
     expect(classesOf(chipBox)).not.toContain('flex-wrap');
@@ -22667,6 +22685,7 @@ describe('Chats — what the status badge says the run is doing', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       historyPageSize: 250,
     });
     api.listRunItems.mockImplementation(
@@ -26734,6 +26753,7 @@ describe('Chats — a fast action writes into the composer', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       fastActions: actions,
     });
   }
@@ -26909,6 +26929,7 @@ describe('Chats — the new-chat screen is drawn once the settings are read', ()
     lastChatTarget: null,
     cliPaths: {},
     checkForUpdates: true,
+    voiceInput: DEFAULT_VOICE_INPUT,
     fastActions: [
       { id: 'fa-1', name: 'Review', description: 'Review what changed.' },
     ],
@@ -27377,6 +27398,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       runConfigs: [
         {
           id: 'cfg1',
@@ -27706,6 +27728,7 @@ describe('Chats — sweeping the archive on the user’s own clock', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       archiveRetentionDays: days,
     });
   }
@@ -29918,6 +29941,54 @@ describe('Chats — one hosted conversation', () => {
     ).toBeNull();
   });
 
+  describe('on a phone', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('opens the side panel of a hosted chat as a page of its own, the conversation out of the way', async () => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: query === narrowViewportQuery(),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        })),
+      );
+      const { client } = makeClient();
+      const container = await mount(client, undefined, {
+        hosted: hostedThread({
+          compact: true,
+          hideHeaderTitle: true,
+          open: vi.fn(async () => ({ ...HOSTED, id: 'h-phone' })),
+        }),
+      });
+      const inspector = (): HTMLElement | null =>
+        container.querySelector('[data-slot="thread-inspector"]');
+      const conversation = (): HTMLElement =>
+        container
+          .querySelector('[data-slot="chat-header"]')!
+          .closest('section')!;
+
+      await clickEl(
+        container.querySelector(
+          '[data-slot="chat-header"] button[aria-label="Agents"]',
+        )!,
+      );
+
+      expect(inspector()?.dataset.placement).toBe('page');
+      expect(conversation().classList.contains('hidden')).toBe(true);
+      expect(inspector()?.textContent).not.toContain(HOSTED.title);
+
+      await clickEl(
+        container.querySelector('button[aria-label="Back to the thread"]')!,
+      );
+      expect(inspector()).toBeNull();
+      expect(conversation().classList.contains('hidden')).toBe(false);
+    });
+  });
+
   it('keeps the agents panel and the composer shelf on a hosted conversation that is not compact', async () => {
     const { client } = makeClient();
 
@@ -30039,6 +30110,7 @@ describe('Chats — one hosted conversation', () => {
       lastChatTarget: null,
       cliPaths: {},
       checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
       archiveRetentionDays: 30,
     });
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);

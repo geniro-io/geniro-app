@@ -23,30 +23,45 @@ import {
   parseChecksums,
 } from '../download';
 
-/** One file of the pinned model. `source` names its path in the model repository; it is never fetched. */
+/**
+ * One file of the pinned model. `source` names its path in the model
+ * repository (the manifest's, unless it names its own); it is never fetched.
+ */
 export interface SearchModelFile {
   name: string;
   source: string;
+  repo?: string;
+  revision?: string;
   bytes: number;
   sha256: string;
 }
 
-/** The model this build pins: its release tag, its files and their digests. */
-export interface SearchModelManifest {
+/** A model this build pins: its release tag, its files and their digests. */
+export interface ModelManifest {
   id: string;
   repo: string;
   revision: string;
   tag: string;
-  dim: number;
+  /** The length of the search model's vectors; no other model has one. */
+  dim?: number;
   files: SearchModelFile[];
 }
 
-/** A model folder that has every file verified, as the daemon takes it (`EmbeddingModelRef`). */
-export interface ReadyModel {
+export interface SearchModelManifest extends ModelManifest {
+  dim: number;
+}
+
+/** A model folder that has every file verified. */
+export interface ModelFolder {
   id: string;
   revision: string;
-  dim: number;
+  dim?: number;
   dir: string;
+}
+
+/** The search model's folder, as the daemon takes it (`EmbeddingModelRef`). */
+export interface ReadyModel extends ModelFolder {
+  dim: number;
 }
 
 export type SearchModelProgress = {
@@ -75,7 +90,7 @@ const SPACE_MARGIN = 1.1;
 const readyRecordSchema = z.object({
   id: z.string(),
   revision: z.string(),
-  dim: z.number().int().positive(),
+  dim: z.number().int().positive().optional(),
   files: z.array(z.string()),
 });
 
@@ -89,11 +104,11 @@ export class SearchModelFailure extends Error {
   }
 }
 
-export function modelFolderName(manifest: SearchModelManifest): string {
+export function modelFolderName(manifest: ModelManifest): string {
   return `${manifest.id}-${manifest.revision.slice(0, 7)}`;
 }
 
-export function totalBytesOf(manifest: SearchModelManifest): number {
+export function totalBytesOf(manifest: ModelManifest): number {
   return manifest.files.reduce((sum, file) => sum + file.bytes, 0);
 }
 
@@ -103,7 +118,7 @@ export function totalBytesOf(manifest: SearchModelManifest): number {
  * exercising the download against `scripts/fetch-search-model.mjs --serve`.
  */
 export function releaseBaseUrl(
-  manifest: SearchModelManifest,
+  manifest: ModelManifest,
   options: { isPackaged: boolean; override: string | null },
 ): string {
   const base =
@@ -129,20 +144,35 @@ export function failureReasonOf(err: unknown): SearchModelFailureReason {
   return 'unknown';
 }
 
-/** The folders under `modelsDir` that hold a complete copy of `id`, each with its revision. */
+/** The folders under `modelsDir` that hold a complete model, of `id` alone when it is given. */
+export async function readyFolders(
+  modelsDir: string,
+  id?: string,
+): Promise<ModelFolder[]> {
+  const found: ModelFolder[] = [];
+  for (const name of await listDir(modelsDir)) {
+    const dir = join(modelsDir, name);
+    const record = await readReadyRecord(dir);
+    if (record !== null && (id === undefined || record.id === id)) {
+      found.push({
+        id: record.id,
+        revision: record.revision,
+        dim: record.dim,
+        dir,
+      });
+    }
+  }
+  return found;
+}
+
+/** {@link readyFolders} of the search model, whose vectors have a length. */
 export async function readyModels(
   modelsDir: string,
   id: string,
 ): Promise<ReadyModel[]> {
-  const found: ReadyModel[] = [];
-  for (const name of await listDir(modelsDir)) {
-    const dir = join(modelsDir, name);
-    const record = await readReadyRecord(dir);
-    if (record !== null && record.id === id) {
-      found.push({ id, revision: record.revision, dim: record.dim, dir });
-    }
-  }
-  return found;
+  return (await readyFolders(modelsDir, id)).flatMap((folder) =>
+    folder.dim === undefined ? [] : [{ ...folder, dim: folder.dim }],
+  );
 }
 
 /** Bytes of everything under `dir`; 0 when it does not exist. */
@@ -158,7 +188,7 @@ export async function dirBytes(dir: string): Promise<number> {
 export interface SearchModelDownloaderOptions {
   /** The release base, ending in a slash. */
   baseUrl: string;
-  /** `<userData>/models`. */
+  /** `<userData>/models` for search, `<userData>/speech-models` for dictation. */
   modelsDir: string;
   /** Free bytes on the volume holding `dir`. Defaults to `statfs`. */
   availableBytes?: (dir: string) => Promise<number>;
@@ -174,7 +204,7 @@ export class SearchModelDownloader {
   constructor(private readonly options: SearchModelDownloaderOptions) {}
 
   async download(
-    manifest: SearchModelManifest,
+    manifest: ModelManifest,
     { signal, onProgress }: SearchModelDownload,
   ): Promise<string> {
     const dir = join(this.options.modelsDir, modelFolderName(manifest));
@@ -190,7 +220,7 @@ export class SearchModelDownloader {
   }
 
   private async fetchAll(
-    manifest: SearchModelManifest,
+    manifest: ModelManifest,
     dir: string,
     signal: AbortSignal,
     onProgress: (progress: SearchModelProgress) => void,
@@ -299,7 +329,7 @@ async function readReadyRecord(dir: string) {
 
 async function writeReadyRecord(
   dir: string,
-  manifest: SearchModelManifest,
+  manifest: ModelManifest,
 ): Promise<void> {
   const record = {
     id: manifest.id,

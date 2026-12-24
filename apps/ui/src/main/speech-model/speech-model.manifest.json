@@ -1,0 +1,22 @@
+{
+  "id": "whisper-large-v3-turbo-q5",
+  "repo": "handy-computer/whisper-large-v3-turbo-gguf",
+  "revision": "18ada752005f5fddef499256f9a458d0b37a203a",
+  "tag": "model-whisper-large-v3-turbo-q5-18ada75",
+  "files": [
+    {
+      "name": "whisper-large-v3-turbo-Q5_K_M.gguf",
+      "source": "whisper-large-v3-turbo-Q5_K_M.gguf",
+      "bytes": 619628096,
+      "sha256": "06fc9923c09fb3ae878ea12c34d1be3ed18fad039ab14b4b045c7b6c40af56b2"
+    },
+    {
+      "name": "silero-vad-v6.2-F32.gguf",
+      "source": "silero-vad-v6.2-F32.gguf",
+      "repo": "handy-computer/silero-vad-v6.2-gguf",
+      "revision": "a9b2d61c20ae4ddf3644edb34969e8185a485448",
+      "bytes": 1241056,
+      "sha256": "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6"
+    }
+  ]
+}

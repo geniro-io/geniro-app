@@ -48,6 +48,7 @@ import {
 import { readCommandsChanged } from './claude-commands.utils';
 import { claudePermissionOptions } from './claude-permission-options.utils';
 import { claudeCardQuestions } from './claude-question.utils';
+import { readScratchpadPath } from './claude-scratchpad.utils';
 import { readClaudeStartRefusal } from './claude-start-refusal.utils';
 import {
   claudeTaskEventFromToolResult,
@@ -859,7 +860,12 @@ function mapClaudeLine(
         const events: AgentEvent[] = [];
         const sessionId = asString(root.session_id);
         if (sessionId) {
-          events.push({ type: 'session', sessionId });
+          const scratchpad = readScratchpadPath(root, sessionId);
+          events.push({
+            type: 'session',
+            sessionId,
+            ...(scratchpad === null ? {} : { scratchpad }),
+          });
           // The CLI has restored its running total by now, so the transcript
           // holds the line it restored from — see `expectResume`.
           costLedger.noteInit(sessionId);

@@ -23,6 +23,7 @@ import {
   ProjectsApi,
   SchedulesApi,
   SharesApi,
+  SpeechApi,
   StatsApi,
   StorageApi,
   SystemAnalysesApi,
@@ -421,6 +422,8 @@ export interface DaemonApis {
   mcpRegistry: McpRegistryApi;
   /** Search by meaning's status and index (`/v1/embeddings`); its writes are desktop only. */
   embeddings: EmbeddingsApi;
+  /** Turning a recording into text on this Mac (`/v1/speech`) — desktop only. */
+  speech: SpeechApi;
   /** Lessons reflections and the user's save or reject of their lessons (`/v1/lessons`). */
   lessons: LessonsApi;
   /** What the data folder holds and its clean-ups (`/v1/storage`) — desktop only. */
@@ -564,6 +567,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     plugins: new PluginsApi(config),
     mcpRegistry: new McpRegistryApi(config),
     embeddings: new EmbeddingsApi(config),
+    speech: new SpeechApi(config),
     lessons: new LessonsApi(config),
     storage: new StorageApi(config),
     backgroundJobs: new BackgroundJobsApi(config),

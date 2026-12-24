@@ -87,6 +87,7 @@ async function harness(
   const charge = vi.fn<(bytes: number) => void>();
   const scope: ScriptCallScope = {
     roots: () => Promise.resolve([root]),
+    scratchpad: () => Promise.resolve(null),
     signal: new AbortController().signal,
     charge,
     runId: 'run-1',

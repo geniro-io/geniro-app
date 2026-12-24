@@ -153,6 +153,7 @@ import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
 import { UpdateFailureRow } from './update-failure-row';
 import { useCliAttention } from './use-cli-attention';
+import { VoiceSettings } from './voice';
 
 /**
  * The transcript page sizes, as the select offers them — the list itself is
@@ -2385,6 +2386,8 @@ export function Settings({
                   api={apis?.embeddings ?? null}
                   events={client}
                 />
+              ) : section === 'voice' ? (
+                <VoiceSettings />
               ) : section === 'changelog' ? (
                 <ChangelogPage
                   releases={CHANGELOG}

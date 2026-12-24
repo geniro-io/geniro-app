@@ -47,8 +47,15 @@ export const QUEUED_BUSY_RECHECK_FOR_MS = 120_000;
  */
 export const LOST_ANSWER_RESENDS = 2;
 
+/**
+ * How the surface's send ended. `no-turn`: the daemon had already taken this
+ * message from another client and nothing runs, so no turn end will fire the
+ * drain for what is still queued.
+ */
+export type SendAnswer = 'no-turn' | void;
+
 /** How a Send now that took the head over from a sleeping drain ended. */
-type SteerEnd = 'sent' | 'held' | 'failed';
+type SteerEnd = 'sent' | 'no-turn' | 'held' | 'failed';
 
 /** A drain asleep between RUN_BUSY rechecks of the head it holds. */
 interface DrainSleep {
@@ -72,13 +79,12 @@ function busyRetryDelay(
 }
 
 /** Send, and send again under the same id while the daemon's answer is lost. */
-export async function sendSurvivingLostAnswers(
-  send: () => Promise<unknown>,
-): Promise<void> {
+export async function sendSurvivingLostAnswers<T>(
+  send: () => Promise<T>,
+): Promise<T> {
   for (let resends = 0; ; resends += 1) {
     try {
-      await send();
-      return;
+      return await send();
     } catch (err) {
       if (!daemonAnswerLost(err) || resends >= LOST_ANSWER_RESENDS) {
         throw err;
@@ -107,7 +113,7 @@ export interface MessageQueueHandlers {
     terms: QueueSendTerms,
     pressTrace: SendMessageDtoPressTrace | undefined,
     resends: string[] | undefined,
-  ) => Promise<unknown>;
+  ) => Promise<SendAnswer>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
   /** Draws the rows the thread held back for a message it no longer waits on. */
@@ -333,6 +339,7 @@ export function useMessageQueue({
         ...prev,
         [runId]: [...(prev[runId] ?? []), sent],
       }));
+      queuesRef.current = without(queuesRef.current);
       setQueues(without);
       await handlersRef.current.whenShown(runId);
       flushSync(() => {
@@ -479,6 +486,7 @@ export function useMessageQueue({
       // The head STAYS in the queue until the send resolves, so it stays visible
       // and removable while in flight. Handed over on success only.
       let busySince: number | null = null;
+      let drainsOn = false;
       try {
         for (let attempt = 0; ; attempt += 1) {
           if (!mountedRef.current || pausedRef.current.has(runId)) {
@@ -503,7 +511,7 @@ export function useMessageQueue({
             flightRef.current.set(current.id, current);
             let taken = false;
             try {
-              await sendSurvivingLostAnswers(() =>
+              const answer = await sendSurvivingLostAnswers(() =>
                 handlersRef.current.send(
                   runId,
                   current.text,
@@ -515,6 +523,7 @@ export function useMessageQueue({
                 ),
               );
               taken = true;
+              drainsOn = answer === 'no-turn';
             } finally {
               markPosting(current.id, false);
               if (!taken) {
@@ -573,7 +582,9 @@ export function useMessageQueue({
               },
             );
             drainSleepsRef.current.delete(runId);
-            if (takenOver !== null && (await takenOver) !== 'held') {
+            const end = await takenOver;
+            if (end !== null && end !== 'held') {
+              drainsOn = end === 'no-turn';
               return;
             }
             // Not abandoned when the user switches away mid-retry: queueing IS
@@ -594,6 +605,9 @@ export function useMessageQueue({
         clearSteerOutcome(next.id);
         if (signInReason !== null) {
           setSteerOutcome(next.id, { state: 'held', reason: signInReason });
+        }
+        if (drainsOn) {
+          void drain(runId);
         }
       }
     },
@@ -754,7 +768,7 @@ export function useMessageQueue({
         flightRef.current.set(id, message);
         let taken = false;
         try {
-          await sendSurvivingLostAnswers(() =>
+          const answer = await sendSurvivingLostAnswers(() =>
             handlersRef.current.send(
               runId,
               message.text,
@@ -766,6 +780,7 @@ export function useMessageQueue({
             ),
           );
           taken = true;
+          end = answer === 'no-turn' ? answer : 'sent';
         } finally {
           markPosting(id, false);
           if (!taken) {
@@ -774,7 +789,9 @@ export function useMessageQueue({
         }
         void handOver(runId, message);
         clearSteerOutcome(id);
-        end = 'sent';
+        if (end === 'no-turn' && handover.end === undefined) {
+          void drain(runId);
+        }
       } catch (err) {
         const wouldCancel =
           daemonErrorCode(err) === 'FOLLOW_UP_CANCELS_SUBAGENTS';

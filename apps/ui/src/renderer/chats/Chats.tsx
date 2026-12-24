@@ -489,6 +489,7 @@ import {
   createSendAttempts,
   holdsCopyOfSent,
   isCopyOfSent,
+  isSentAs,
   newestSeqOf,
   type SentDraft,
   startChatFrom,
@@ -683,7 +684,11 @@ import {
 } from './use-file-attach';
 import { type GitNotice, useGitInfo } from './use-git-info';
 import type { TaskReader } from './use-live-task';
-import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
+import {
+  type QueueSendTerms,
+  type SendAnswer,
+  useMessageQueue,
+} from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
 import {
   type LandingHold,
@@ -5914,7 +5919,7 @@ export function Chats({
       queueTerms?: QueueSendTerms,
       pressTrace?: PressTrace,
       resends?: string[],
-    ): Promise<void> => {
+    ): Promise<SendAnswer> => {
       await runPageGuard(runId);
       const reply = replyTo(runId, clientMessageId);
       // A drain is retried while the thread is busy, so it hides nothing until taken.
@@ -5948,6 +5953,17 @@ export function Chats({
           ),
         );
       }
+      const takeBackRunning = (): void => {
+        if (mirrored && before !== null) {
+          setRuns((prev) =>
+            prev.map((run) =>
+              run.id === runId && run.status === 'running'
+                ? { ...run, status: before }
+                : run,
+            ),
+          );
+        }
+      };
       const sentAfter = sentAfterRef.current;
       if (runId === activeRunIdRef.current && !sentAfter.has(clientMessageId)) {
         if (sentAfter.size >= SENT_AFTER_KEPT) {
@@ -5974,6 +5990,19 @@ export function Chats({
         reply.hide();
         sendTracer.delivered(clientMessageId, userItem.id);
         addItem(userItem, true);
+        if (
+          !resends?.length ||
+          isSentAs(userItem, clientMessageId) ||
+          runsOnDaemon(runId)
+        ) {
+          return undefined;
+        }
+        takeBackRunning();
+        if (runId === activeRunIdRef.current) {
+          turnEndReportedRef.current = true;
+          setStreaming(false);
+        }
+        return 'no-turn';
       } catch (err) {
         if (
           transcriptHolds(
@@ -5985,15 +6014,7 @@ export function Chats({
         } else {
           reply.restore();
         }
-        if (mirrored && before !== null) {
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === runId && run.status === 'running'
-                ? { ...run, status: before }
-                : run,
-            ),
-          );
-        }
+        takeBackRunning();
         throw err;
       }
     },

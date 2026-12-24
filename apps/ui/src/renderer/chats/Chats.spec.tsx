@@ -13699,6 +13699,115 @@ describe('Chats queued messages', () => {
     ]);
   });
 
+  /** What the daemon answers a repeat with: the message another client already sent again. */
+  const sentElsewhere = (seq: number): ChatItem => ({
+    ...msg(seq, 'user', 'do X instead'),
+    payload: {
+      text: 'do X instead',
+      resends: ['d-1'],
+      clientMessageId: 'from-another-client',
+    },
+  });
+  const press = (container: HTMLElement, label: string) =>
+    act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+        .click(),
+    );
+  const sentTexts = (): string[] =>
+    api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { text: string } }).sendMessageDto.text,
+    );
+
+  it('stays done when the copy left in the composer was already sent by another client, and sends the next message at once', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitItem(sentIntoTurn(6));
+      emitItem(notSentMarker(7));
+      emitItem(terminal(8));
+    });
+    await settled();
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running' });
+      emitItem(sentElsewhere(9));
+      emitItem(terminal(10));
+      emitRunStatus({ runId: 'r1', status: 'completed' });
+    });
+    await settled();
+    expect(composer(container)).toBe('do X instead');
+
+    api.sendChatMessage.mockResolvedValue(sentElsewhere(9));
+    await press(container, 'Send');
+    await settled();
+
+    expect(composer(container)).toBe('');
+    expect(container.querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Queue"]')).toBeNull();
+
+    api.sendChatMessage.mockResolvedValue(msg(11, 'user', 'next one'));
+    await type(container, 'next one');
+    await press(container, 'Send');
+    await settled();
+
+    expect(sentTexts()).toEqual(['do X instead', 'next one']);
+  });
+
+  it('keeps working when the copy another client sent is what the agent is on', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitItem(sentIntoTurn(6));
+      emitItem(notSentMarker(7));
+      emitItem(terminal(8));
+      emitRunStatus({ runId: 'r1', status: 'cancelled' });
+    });
+    await settled();
+
+    api.sendChatMessage.mockImplementationOnce(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running' });
+      emitItem(sentElsewhere(9));
+      return sentElsewhere(9);
+    });
+    await press(container, 'Send');
+    await settled();
+
+    expect(container.querySelector('[aria-label="Stop"]')).not.toBeNull();
+  });
+
+  it('lets the rest of the queue out when its head was already sent by another client', async () => {
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running' });
+      emitItem(sentIntoTurn(6));
+      emitItem(notSentMarker(7));
+    });
+    await act(async () => resendButton(container)!.click());
+    await settled();
+    await type(container, 'next one');
+    await press(container, 'Queue');
+    await settled();
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+    api.sendChatMessage.mockResolvedValueOnce(sentElsewhere(9));
+    api.sendChatMessage.mockResolvedValueOnce(msg(11, 'user', 'next one'));
+    await act(async () => {
+      emitItem(terminal(8));
+      emitRunStatus({ runId: 'r1', status: 'completed' });
+    });
+    await settled();
+    await settled();
+
+    expect(sentTexts()).toEqual(['do X instead', 'next one']);
+  });
+
   it('queues a Resend behind the turn the agent is working on, and sends it when that turn ends', async () => {
     api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do X instead'));
     const { client, emitItem } = makeClient();

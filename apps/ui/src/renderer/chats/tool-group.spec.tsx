@@ -641,6 +641,14 @@ describe('a newly written file', () => {
   const counts = (): string | undefined =>
     container.querySelector('[data-slot="tool-row-result"]')?.textContent;
 
+  it('counts the lines it added and none removed', () => {
+    render(
+      makeGroup([write, toolItem('tool_result', { id: 'w', result: 'ok' })]),
+      true,
+    );
+    expect(counts()).toBe('+1 −0');
+  });
+
   it('states no counts when the write was stopped before it happened', () => {
     render(makeGroup([write]), true);
     expect(container.querySelector('[data-slot="tool-row"]')).not.toBeNull();

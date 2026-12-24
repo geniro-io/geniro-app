@@ -72,7 +72,8 @@ function lineChanges(
   newText: string,
 ): { added: number; removed: number } {
   const before = new Map<string, number>();
-  for (const line of (oldText ?? '').split('\n')) {
+  // A new file has no line to remove, not one empty line.
+  for (const line of oldText ? oldText.split('\n') : []) {
     before.set(line, (before.get(line) ?? 0) + 1);
   }
   let added = 0;

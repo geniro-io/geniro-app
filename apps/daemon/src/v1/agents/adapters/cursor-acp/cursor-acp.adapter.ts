@@ -18,6 +18,7 @@ import { adapterQuestionOf } from '../../utils/card-questions';
 import { asNumber, asRecord, asString } from '../../utils/json-util';
 import { ModelVocabularyCache } from '../../utils/model-vocabulary-cache';
 import { isOwnWorkFolder } from '../../utils/own-work-folders';
+import { ProbeBackoff } from '../../utils/probe-backoff';
 import {
   isPlainSessionId,
   SESSION_ID_INVALID_MESSAGE,
@@ -1360,6 +1361,18 @@ export class CursorAcpAdapter extends AgentAdapter {
     };
   }
 
+  private readonly modelAsks = new ProbeBackoff();
+
+  override async listModels(
+    input: AgentModelsInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentModel[]> {
+    const version = await this.resolveBinaryVersion(options);
+    return this.modelAsks.list(input.configDir, version, () =>
+      this.probeModels(input, options),
+    );
+  }
+
   /**
    * The models this account can run, read from an ACP handshake.
    *
@@ -1382,9 +1395,9 @@ export class CursorAcpAdapter extends AgentAdapter {
    * CLI that stays alive, so the read owns terminating it. It cannot be an
    * `execFile` either way — the answer requires WRITING two frames first.
    */
-  override async listModels(
+  private async probeModels(
     input: AgentModelsInput,
-    options: AgentCommandOptions = {},
+    options: AgentCommandOptions,
   ): Promise<AgentModel[]> {
     // A DISPOSABLE folder, never the daemon's own cwd. A model vocabulary is an
     // ACCOUNT fact — `ModelsService` caches it per CLI version with no cwd in
@@ -3809,6 +3822,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * store, and clearing it here would leave the models listing's copy standing.
    */
   override clearCaches(): number {
+    this.modelAsks.clear();
     const scans = this.pluginScans.size;
     this.pluginScans.clear();
     return this.handshakeProbeCache.clear() + scans;
@@ -3821,6 +3835,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * write is refused by the store's own epoch, read at the probe's start.
    */
   override forgetAccountCaches(): number {
+    this.modelAsks.clear();
     return this.handshakeProbeCache.forget(this.getConfig().kind);
   }
 

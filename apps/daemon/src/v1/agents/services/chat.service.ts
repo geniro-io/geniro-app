@@ -4402,26 +4402,28 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * A device OPENED this run — the clearing half of the unread mark.
    *
-   * Stamps `Run.seenAt` with the daemon's own clock (so it compares against
-   * `attentionAt` on one clock, whatever the phone's says) and announces it on
-   * `run_status`, which is what takes the mark off every OTHER device too.
-   * Kind-blind like {@link setNotes}: the sidebar marks team runs as well.
-   * Written without bumping `updatedAt` — reading a thread is not activity in
-   * it, and must not move it up the sidebar.
+   * Moves `Run.seenAt` forward to the finish the reader saw (`attentionAt`, the
+   * daemon's own earlier announce; now when the look names none), so a finish
+   * newer than that stays unread however late the look arrives. Announced on
+   * `run_status`, which takes the mark off every OTHER device too. Kind-blind
+   * like {@link setNotes}: the sidebar marks team runs as well. Written without
+   * bumping `updatedAt` — reading a thread is not activity in it.
    */
-  async markSeen(runId: string): Promise<RunSeenWire> {
+  async markSeen(runId: string, attentionAt?: string): Promise<RunSeenWire> {
     const em = this.em.fork();
+    const now = Date.now();
+    const at = new Date(
+      attentionAt === undefined ? now : Math.min(Date.parse(attentionAt), now),
+    );
+    const moved = await this.runDao.advanceSeenAt(runId, at, em);
     const run = await this.runDao.getById(runId, em);
     if (!run) {
       throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
     }
-    const seenAt = new Date().toISOString();
-    await this.runDao.updateWithoutActivity(
-      runId,
-      { seenAt: new Date(seenAt) },
-      em,
-    );
-    this.bus.publishRunStatus({ runId, status: null, seenAt });
+    const seenAt = (run.seenAt ?? at).toISOString();
+    if (moved) {
+      this.bus.publishRunStatus({ runId, status: null, seenAt });
+    }
     return {
       runId,
       attentionAt: run.attentionAt?.toISOString() ?? null,

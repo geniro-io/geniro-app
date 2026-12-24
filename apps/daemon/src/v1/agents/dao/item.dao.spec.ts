@@ -2013,6 +2013,28 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(await dao.searchByText('run-a', ['bloom'], 50)).toHaveLength(1);
     });
+
+    it('reads % and _ as the characters typed', async () => {
+      await indexed('run-a', 0, 'check step 100.');
+      await indexed('run-a', 1, 'progress 100% done');
+      await indexed('run-a', 2, 'stepx100.ts');
+      await indexed('run-a', 3, 'step_100.ts');
+
+      const percent = await dao.searchByText('run-a', ['100%'], 50);
+      const underscore = await dao.searchByText('run-a', ['step_100'], 50);
+
+      expect(percent.map((hit) => hit.seq)).toEqual([1]);
+      expect(underscore.map((hit) => hit.seq)).toEqual([3]);
+    });
+
+    it('reads a backslash as itself', async () => {
+      await indexed('run-a', 0, 'open c:\\temp\\notes');
+      await indexed('run-a', 1, 'open c:temp notes');
+
+      const hits = await dao.searchByText('run-a', ['c:\\temp'], 50);
+
+      expect(hits.map((hit) => hit.seq)).toEqual([0]);
+    });
   });
 
   describe('the timeline pair', () => {

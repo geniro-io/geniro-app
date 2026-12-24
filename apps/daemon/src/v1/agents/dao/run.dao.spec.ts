@@ -1430,6 +1430,21 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
     });
 
+    it('advanceSeenAt moves the look forward only, to the millisecond, and never dates the thread', async () => {
+      const run = await dao.create({ updatedAt: LAST_WORKED });
+      const earlier = new Date('2026-01-02T10:00:00.000Z');
+      const later = new Date('2026-01-02T10:00:00.001Z');
+
+      expect(await dao.advanceSeenAt(run.id, earlier)).toBe(true);
+      expect(await dao.advanceSeenAt(run.id, later)).toBe(true);
+      expect(await dao.advanceSeenAt(run.id, later)).toBe(false);
+      expect(await dao.advanceSeenAt(run.id, earlier)).toBe(false);
+
+      const stored = await readBack(run.id);
+      expect(stored?.seenAt?.getTime()).toBe(later.getTime());
+      expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
+    });
+
     it('is a real difference from updateById, which does stamp it', async () => {
       // The control: without it, a harness that never stamped `updatedAt` at
       // all would pass the case above for free.

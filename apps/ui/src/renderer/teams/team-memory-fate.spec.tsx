@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonApis } from '../daemon-api';
 import {
-  TeamHeldPick,
+  countTeamMemories,
   type TeamMemoryFate,
-  useTeamMemoriesHeld,
+  TeamMemoryFatePick,
 } from './team-memory-fate';
 
 (
@@ -47,36 +47,19 @@ function apisListing(
   };
 }
 
-function Asked({
-  apis,
-  onChange,
-}: {
-  apis: DaemonApis;
-  onChange: (fate: TeamMemoryFate) => void;
-}): React.JSX.Element {
-  const held = useTeamMemoriesHeld(apis, 'dev');
-  return (
-    <TeamHeldPick
-      memories={held}
-      knowledge={{ count: 0, settled: true }}
-      memoryFate="forget"
-      knowledgeFate="global"
-      onMemoryFate={onChange}
-      onKnowledgeFate={() => undefined}
-    />
-  );
-}
-
 async function draw(
   apis: DaemonApis,
   onChange: (fate: TeamMemoryFate) => void = () => undefined,
 ): Promise<void> {
-  await act(async () => {
-    root.render(<Asked apis={apis} onChange={onChange} />);
+  const total = await countTeamMemories(apis.memories, 'dev');
+  act(() => {
+    root.render(
+      <TeamMemoryFatePick total={total} value="forget" onChange={onChange} />,
+    );
   });
 }
 
-describe('TeamHeldPick', () => {
+describe('TeamMemoryFatePick', () => {
   it('asks nothing when the team keeps no memories', async () => {
     const { apis, listMemories } = apisListing(0);
     await draw(apis);

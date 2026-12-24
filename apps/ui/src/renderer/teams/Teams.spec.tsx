@@ -2973,6 +2973,14 @@ describe('Teams — the builder header', () => {
   });
 });
 
+function menuRowText(label: string): string | null {
+  return (
+    [...document.body.querySelectorAll('[role="option"]')].find((row) =>
+      row.textContent?.includes(label),
+    )?.textContent ?? null
+  );
+}
+
 describe('Teams — deleting a team that keeps memories', () => {
   it('asks what happens to the team’s memories and deletes with the fate picked', async () => {
     listMemories.mockImplementation(async (request: { teamSlug?: string }) => ({
@@ -2995,20 +3003,16 @@ describe('Teams — deleting a team that keeps memories', () => {
     });
   });
 
-  it('waits for the count, and keeps the memories it could not count', async () => {
+  it('opens the question once it is counted, and keeps the memories it could not count', async () => {
     const count = deferred<never>();
     listMemories.mockImplementation(() => count.promise);
     await openBuilder();
     await press('Team actions');
     await press('Delete team');
-    expect(confirmInDialog('Delete').disabled).toBe(true);
-    expect(
-      document.body.querySelector('[data-slot="team-held-status"]')
-        ?.textContent,
-    ).toContain('Counting');
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(menuRowText('Delete team')).toContain('Checking…');
 
     await act(async () => count.reject(new Error('daemon failed (500)')));
-    expect(confirmInDialog('Delete').disabled).toBe(false);
     expect(document.body.textContent).toContain('could not be counted');
     await press('Delete');
 
@@ -3030,7 +3034,38 @@ describe('Teams — deleting a team that keeps memories', () => {
     await press('Team actions');
     await press('Delete team');
 
-    expect(confirmInDialog('Delete').disabled).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('keeps the question open with the reason when the delete is refused', async () => {
+    deleteTeam.mockRejectedValueOnce(
+      new Error('daemon DELETE /v1/teams/dev-team failed (500): boom'),
+    );
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
+      'boom',
+    );
+    expect(confirmInDialog('Delete').disabled).toBe(false);
+    expect(inBuilder()).toBe(true);
+  });
+
+  it('asks nothing once the menu was closed while it counted', async () => {
+    const count = deferred<{ memories: never[]; next: null }>();
+    listMemories.mockImplementation(() => count.promise);
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Team actions');
+    expect(menuRowText('Delete team')).toBeNull();
+
+    await act(async () => count.resolve({ memories: [], next: null }));
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 });
 
@@ -3047,17 +3082,7 @@ describe('Teams — the knowledge question of a delete', () => {
     await press('Delete team');
   }
 
-  function deleteConfirm(): HTMLButtonElement {
-    const control = [
-      ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.trim() === 'Delete');
-    if (control === undefined) {
-      throw new Error('no Delete button');
-    }
-    return control;
-  }
-
-  it('holds the builder’s Delete until the count answered', async () => {
+  it('asks from the team’s page once the count answered', async () => {
     let answer: (counts: typeof countOfDev) => void = () => undefined;
     knowledgeCounts.mockReturnValue(
       new Promise((resolve) => {
@@ -3066,16 +3091,16 @@ describe('Teams — the knowledge question of a delete', () => {
     );
     await openDeleteFromBuilder();
 
-    expect(deleteConfirm().disabled).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(menuRowText('Delete team')).toContain('Checking…');
     await act(async () => {
       answer(countOfDev);
     });
 
-    expect(deleteConfirm().disabled).toBe(false);
     expect(document.body.textContent).toContain('Its 2 knowledge documents:');
   });
 
-  it('holds the library’s Delete until the count answered', async () => {
+  it('asks from the library once the count answered', async () => {
     let answer: (counts: typeof countOfDev) => void = () => undefined;
     knowledgeCounts.mockReturnValue(
       new Promise((resolve) => {
@@ -3087,12 +3112,13 @@ describe('Teams — the knowledge question of a delete', () => {
     await press('Actions for Dev Team');
     await press('Delete team');
 
-    expect(deleteConfirm().disabled).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(menuRowText('Delete team')).toContain('Checking…');
     await act(async () => {
       answer(countOfDev);
     });
 
-    expect(deleteConfirm().disabled).toBe(false);
+    expect(document.body.textContent).toContain('Its 2 knowledge documents:');
   });
 
   it('says the count of the team’s documents failed, and deletes on Global', async () => {

@@ -71,7 +71,7 @@ import { SaveState } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
 import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
-import { Menu, type MenuGroup } from '../components/ui/menu';
+import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
@@ -86,11 +86,7 @@ import {
   describeSaveFailure,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import {
-  type KnowledgeFate,
-  useKnowledgeHeld,
-} from '../knowledge/knowledge-fate';
-import { renamedNotice, teamPlace } from '../knowledge/knowledge-text';
+import { renamedNotice } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { plural } from '../plural';
 import { useProjectRefs } from '../projects/use-projects';
@@ -132,6 +128,12 @@ import { stageTitle, validateStageFields } from './stage-validate';
 import { StagesDialog } from './stages-dialog';
 import { TeamAnalysisChooser } from './team-analysis-chooser';
 import {
+  checkingItem,
+  TeamDeleteDialog,
+  type TeamDeleteQuestion,
+  useTeamDelete,
+} from './team-delete';
+import {
   defaultMemberAgent,
   newMember,
   nextBlockId,
@@ -146,17 +148,10 @@ import {
 } from './team-doc';
 import { TeamFreshSessionBases } from './team-fresh-session-bases';
 import { TeamStatsTab } from './team-insights';
-import {
-  TeamHeldPick,
-  type TeamMemoriesHeld,
-  type TeamMemoryFate,
-  teamMemoryFateFor,
-  useTeamMemoriesHeld,
-} from './team-memory-fate';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
 import { TeamOpening, TeamPage, type TeamSection } from './team-page';
-import { TeamDeleteProjects, TeamUsedBy } from './team-used-by';
+import { TeamUsedBy } from './team-used-by';
 import { validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
 import { teamLibraryWrites } from './team-write-signals';
@@ -402,31 +397,16 @@ export function Teams({
     active,
   );
   const [renaming, setRenaming] = useState(false);
-  // A delete in flight — suspends autosave (see `remove`).
+  // A delete in flight — suspends autosave (see `confirmDelete`).
   const [deleting, setDeleting] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<TeamSummary | null>(null);
-  const [memoryFate, setMemoryFate] = useState<TeamMemoryFate>('forget');
-  const [knowledgeFate, setKnowledgeFate] = useState<KnowledgeFate>('global');
   // A menu row cannot arm itself, so the builder's delete confirms in a dialog.
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement | null>(null);
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const libraryKnowledgeHeld = useKnowledgeHeld(
+  const teamDelete = useTeamDelete({
     apis,
-    pendingDelete ? teamPlace(pendingDelete.slug) : null,
-  );
-  const builderKnowledgeHeld = useKnowledgeHeld(
-    apis,
-    removeOpen && activeSlug ? teamPlace(activeSlug) : null,
-  );
-  const libraryMemoriesHeld = useTeamMemoriesHeld(
-    apis,
-    pendingDelete?.slug ?? null,
-  );
-  const builderMemoriesHeld = useTeamMemoriesHeld(
-    apis,
-    removeOpen ? activeSlug : null,
-  );
+    active,
+    scope: `${activeSlug ?? ''}/${opening?.slug ?? ''}`,
+  });
   // The team's builder chat, drawn on the Chats screen and followed here:
   // while its agent is mid-turn autosave is suspended, since the agent writes
   // the same file, and each turn's end reads the team back.
@@ -1036,16 +1016,16 @@ export function Teams({
 
   /** Delete one team from the library; true on success. The ONE delete path. */
   const deleteTeam = useLatestCallback(
-    async (slug: string, memoriesHeld: TeamMemoriesHeld): Promise<boolean> => {
+    async (question: TeamDeleteQuestion): Promise<boolean> => {
       if (!api) {
         return false;
       }
       setError(null);
       try {
         const { knowledgeRenamed } = await api.deleteTeam({
-          slug,
-          memories: teamMemoryFateFor(memoriesHeld, memoryFate),
-          knowledge: knowledgeFate,
+          slug: question.slug,
+          memories: question.memories === null ? 'keep' : question.memoryFate,
+          knowledge: question.knowledgeFate,
         });
         await refreshList();
         setError(renamedNotice(knowledgeRenamed));
@@ -1055,43 +1035,29 @@ export function Teams({
         return false;
       }
     },
-    [api, refreshList, memoryFate, knowledgeFate],
+    [api, refreshList],
   );
 
   const confirmDelete = useLatestCallback(async (): Promise<void> => {
-    if (!pendingDelete) {
+    const { question } = teamDelete;
+    if (question === null) {
       return;
     }
-    setDeleting(true);
-    try {
-      if (await deleteTeam(pendingDelete.slug, libraryMemoriesHeld)) {
-        setPendingDelete(null);
-      }
-    } finally {
-      setDeleting(false);
-    }
-  }, [pendingDelete, deleteTeam, libraryMemoriesHeld]);
-
-  /** The builder's own delete; answers whether it happened. */
-  const remove = useLatestCallback(async (): Promise<boolean> => {
-    if (!activeSlug) {
-      return false;
-    }
-    setDeleting(true);
+    const onItsPage = activeSlug !== null;
     const generation = openGeneration.current;
+    setDeleting(true);
     try {
-      if (await deleteTeam(activeSlug, builderMemoriesHeld)) {
-        if (openGeneration.current !== generation) {
-          return true;
-        }
-        backToLibrary();
-        return true;
+      if (!(await deleteTeam(question))) {
+        return;
       }
-      return false;
+      teamDelete.close();
+      if (onItsPage && openGeneration.current === generation) {
+        backToLibrary();
+      }
     } finally {
       setDeleting(false);
     }
-  }, [activeSlug, deleteTeam, backToLibrary, builderMemoriesHeld]);
+  }, [activeSlug, deleteTeam, backToLibrary]);
 
   // An analysis belongs to the team it was opened on.
   useEffect(() => {
@@ -1169,6 +1135,13 @@ export function Teams({
     if (!activeSlug) {
       return [];
     }
+    const deleteItem: MenuItem = {
+      value: 'delete',
+      label: 'Delete team',
+      icon: <Trash2 />,
+      action: true,
+      tone: 'destructive',
+    };
     return [
       {
         items: [
@@ -1201,17 +1174,11 @@ export function Teams({
       },
       {
         items: [
-          {
-            value: 'delete',
-            label: 'Delete team',
-            icon: <Trash2 />,
-            action: true,
-            tone: 'destructive' as const,
-          },
+          teamDelete.asking === null ? deleteItem : checkingItem(deleteItem),
         ],
       },
     ];
-  }, [activeSlug]);
+  }, [activeSlug, teamDelete.asking]);
 
   const importTeam = useLatestCallback(async (): Promise<void> => {
     if (!api) {
@@ -1662,6 +1629,17 @@ export function Teams({
     );
   }
 
+  const deleteDialog = (
+    <TeamDeleteDialog
+      question={teamDelete.question}
+      busy={deleting}
+      error={error}
+      onPick={teamDelete.pick}
+      onCancel={teamDelete.close}
+      onConfirm={() => void confirmDelete()}
+    />
+  );
+
   if (team === null) {
     return (
       <DialogTakesBackContext.Provider value={narrow}>
@@ -1669,15 +1647,15 @@ export function Teams({
           apis={apis}
           client={client}
           summaries={summaries}
-          error={createOpen || pendingDelete ? null : error}
+          error={createOpen || teamDelete.question !== null ? null : error}
           onRetry={() => void refreshList()}
           onOpen={(slug) => void openTeam(slug)}
           onDelete={(summary) => {
-            setMemoryFate('forget');
-            setKnowledgeFate('global');
             setError(null);
-            setPendingDelete(summary);
+            void teamDelete.ask(summary);
           }}
+          deleteAsking={teamDelete.asking}
+          onDeleteDropped={teamDelete.drop}
           onNew={newTeam}
           onImport={() => void importTeam()}
         />
@@ -1693,36 +1671,7 @@ export function Teams({
           onSubmit={(meta) => void createTeam(meta)}
         />
 
-        <ConfirmDialog
-          open={pendingDelete !== null}
-          busy={deleting}
-          error={pendingDelete ? error : null}
-          confirmDisabled={
-            !libraryKnowledgeHeld.settled || !libraryMemoriesHeld.settled
-          }
-          title="Delete team"
-          confirmLabel="Delete"
-          busyLabel="Deleting…"
-          onCancel={() => setPendingDelete(null)}
-          onConfirm={() => void confirmDelete()}>
-          <p>
-            Delete{' '}
-            <span className="font-medium text-foreground">
-              {pendingDelete?.name}
-            </span>{' '}
-            permanently? Its file is removed from the library. Past runs of it
-            are kept.
-          </p>
-          <TeamDeleteProjects api={api} slug={pendingDelete?.slug ?? null} />
-          <TeamHeldPick
-            memories={libraryMemoriesHeld}
-            knowledge={libraryKnowledgeHeld}
-            memoryFate={memoryFate}
-            knowledgeFate={knowledgeFate}
-            onMemoryFate={setMemoryFate}
-            onKnowledgeFate={setKnowledgeFate}
-          />
-        </ConfirmDialog>
+        {deleteDialog}
       </DialogTakesBackContext.Provider>
     );
   }
@@ -1862,15 +1811,21 @@ export function Teams({
             size="icon"
             data-menu-trigger
             aria-haspopup="listbox"
-            aria-expanded={moreOpen}
+            aria-expanded={moreOpen || teamDelete.asking !== null}
             aria-label="Team actions"
             title="Team actions"
             className="rounded-control"
-            onClick={() => setMoreOpen((wasOpen) => !wasOpen)}>
+            onClick={() => {
+              if (teamDelete.asking === null) {
+                setMoreOpen((wasOpen) => !wasOpen);
+              } else {
+                teamDelete.drop();
+              }
+            }}>
             <MoreHorizontal className="shrink-0" />
           </Button>
           <Menu
-            open={moreOpen}
+            open={moreOpen || teamDelete.asking !== null}
             side="bottom"
             align="end"
             anchor="viewport"
@@ -1878,6 +1833,7 @@ export function Teams({
             groups={builderActions}
             onSelect={(value) => {
               setMoreOpen(false);
+              teamDelete.drop();
               if (value === 'export') {
                 void exportTeam();
               } else if (value === 'rename') {
@@ -1886,14 +1842,18 @@ export function Teams({
                 setVersionsOpen(true);
               } else if (value === 'analyze') {
                 void openAnalysis();
-              } else if (value === 'delete') {
-                setMemoryFate('forget');
-                setKnowledgeFate('global');
+              } else if (value === 'delete' && activeSlug !== null) {
                 setError(null);
-                setRemoveOpen(true);
+                void teamDelete.ask({ slug: activeSlug, name: team.name });
               }
             }}
-            onClose={() => setMoreOpen(false)}
+            onClose={() => {
+              setMoreOpen(false);
+              // The close that follows the pick itself still reads null here.
+              if (teamDelete.asking !== null) {
+                teamDelete.drop();
+              }
+            }}
           />
         </span>
       ) : null}
@@ -2638,40 +2598,7 @@ export function Teams({
         </>
       )}
 
-      <ConfirmDialog
-        open={removeOpen}
-        busy={deleting}
-        error={removeOpen ? error : null}
-        confirmDisabled={
-          !builderKnowledgeHeld.settled || !builderMemoriesHeld.settled
-        }
-        title="Delete team"
-        confirmLabel="Delete"
-        busyLabel="Deleting…"
-        onCancel={() => setRemoveOpen(false)}
-        onConfirm={() => {
-          void remove().then((removed) => {
-            if (removed) {
-              setRemoveOpen(false);
-            }
-          });
-        }}>
-        <p>
-          Delete{' '}
-          <span className="font-medium text-foreground">{team.name}</span>{' '}
-          permanently? Its file is removed from the library. Past runs of it are
-          kept.
-        </p>
-        <TeamDeleteProjects api={api} slug={removeOpen ? activeSlug : null} />
-        <TeamHeldPick
-          memories={builderMemoriesHeld}
-          knowledge={builderKnowledgeHeld}
-          memoryFate={memoryFate}
-          knowledgeFate={knowledgeFate}
-          onMemoryFate={setMemoryFate}
-          onKnowledgeFate={setKnowledgeFate}
-        />
-      </ConfirmDialog>
+      {deleteDialog}
 
       <DialogTakesBackContext.Provider value={false}>
         <ConfirmDialog

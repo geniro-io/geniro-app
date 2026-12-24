@@ -83,9 +83,7 @@ describe('/v1/speech', () => {
       expect(await progress()).toEqual({ step: 'checking', seconds: 0.75 });
     });
   const release = () =>
-    app
-      .get(SpeechProcessService)
-      .request({ op: 'release' } as never, 5_000);
+    app.get(SpeechProcessService).request({ op: 'release' } as never, 5_000);
 
   it('turns a recording into text with the model main pushed, the chosen language and the words', async () => {
     await ready();

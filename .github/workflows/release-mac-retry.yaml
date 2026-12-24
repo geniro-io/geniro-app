@@ -1,0 +1,51 @@
+name: Release mac retry
+
+# Temporary, while GitHub is short of Macs: a beta whose macOS job got no
+# machine stays a draft without files, so its release run is started again.
+# To remove it, delete this file, scripts/release/mac-retry.mjs with its test,
+# and its paragraph in docs/development.md; nothing else refers to them.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [develop]
+
+permissions:
+  actions: write # start the run again
+  checks: read # why the macOS job ended is an annotation of its check run
+  contents: read
+
+jobs:
+  retry:
+    runs-on: ubuntu-22.04
+    name: Retry the macOS build
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'push' }}
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          # No pnpm in this job: without this, setup-node reads `packageManager`
+          # and tries to cache pnpm's store, failing on the missing executable.
+          package-manager-cache: false
+
+      - name: Decide
+        id: decide
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/mac-retry.mjs "$RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Give GitHub time to free a Mac
+        if: ${{ steps.decide.outputs.retry == 'true' }}
+        run: sleep 1200
+
+      # Decided again first: a run started again joins the Release queue, where
+      # it would push out a newer run that waits.
+      - name: Start the release run again
+        if: ${{ steps.decide.outputs.retry == 'true' }}
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/mac-retry.mjs "$RUN_ID" --rerun

@@ -85,6 +85,7 @@ import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
+import { writeReplyDraft } from './thread-reply';
 import {
   forgetThread,
   readThreadFlag,
@@ -19401,6 +19402,68 @@ describe('Chats sidebar list', () => {
     });
 
     expect(unsentReplyOf('r1')).toBeNull();
+  });
+
+  describe('what this device keeps for a thread deleted unheard', () => {
+    const keep = (runId: string): void => {
+      pressUnsentReply(runId, `words for ${runId}`, []);
+      failUnsentReply(runId, 'the thread was stopped');
+      writeReplyDraft(runId, `words for ${runId}`);
+    };
+    const onDevice = (): string => Object.values({ ...localStorage }).join();
+    const listing = (rows: ChatRun[]): void => {
+      api.listChats.mockImplementation((query?: { runId?: string }) =>
+        query?.runId === 'unread'
+          ? Promise.reject(new Error('offline'))
+          : Promise.resolve(
+              rows.filter(
+                (row) => query?.runId === undefined || row.id === query.runId,
+              ),
+            ),
+      );
+    };
+    const other = { ...run1, id: 'gone', title: 'Other chat' };
+
+    it('is forgotten once the page is loaded again', async () => {
+      listing([run1]);
+      keep('gone');
+
+      await mount(makeClient().client);
+      await flushChats();
+
+      expect(unsentReplyOf('gone')).toBeNull();
+      expect(onDevice()).not.toContain('words for gone');
+    });
+
+    it('is forgotten after a reconnect', async () => {
+      listing([run1, other]);
+      keep('gone');
+      const { client, fireReconnect } = makeClient();
+      await mount(client);
+      await flushChats();
+      expect(onDevice()).toContain('words for gone');
+
+      listing([run1]);
+      await act(async () => {
+        fireReconnect();
+      });
+      await flushChats();
+
+      expect(unsentReplyOf('gone')).toBeNull();
+      expect(onDevice()).not.toContain('words for gone');
+    });
+
+    it('is kept for a thread that is archived, or could not be read', async () => {
+      listing([run1, { ...other, archivedAt: '2026-09-24T10:00:00.000Z' }]);
+      keep('gone');
+      keep('unread');
+
+      await mount(makeClient().client);
+      await flushChats();
+
+      expect(unsentReplyOf('gone')).not.toBeNull();
+      expect(unsentReplyOf('unread')).not.toBeNull();
+    });
   });
 
   /** The sidebar row whose text includes `title`, if any. */

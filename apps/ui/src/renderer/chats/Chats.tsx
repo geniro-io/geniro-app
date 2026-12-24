@@ -574,6 +574,7 @@ import {
 } from './thread-inspector';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
+import { forgetThreadReply, storedReplyRunIds } from './thread-reply';
 import { runLabel } from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
 import { threadStateOf } from './thread-state';
@@ -636,7 +637,6 @@ import {
   withDurableChatTurn,
   withDurableOpenTurns,
 } from './turn-duration';
-import { forgetUnsentReply } from './unsent-replies';
 import { useAgentContextWindows } from './use-agent-context-windows';
 import { useAgentEfforts } from './use-agent-efforts';
 import { type AgentMcpScope, mcpScopeKey, useAgentMcp } from './use-agent-mcp';
@@ -5838,7 +5838,7 @@ export function Chats({
       forgetContextReading(deleting.id);
       forgetThread(deleting.id);
       forgetReadMark(deleting.id);
-      forgetUnsentReply(deleting.id);
+      forgetThreadReply(deleting.id);
       setDeleting(null);
       // The open transcript belongs to a run that no longer exists: leave its
       // room and fall back to the composer, rather than leaving a dead
@@ -5880,7 +5880,7 @@ export function Chats({
       forgetContextReading(runId);
       forgetThread(runId);
       forgetReadMark(runId);
-      forgetUnsentReply(runId);
+      forgetThreadReply(runId);
       dropRun(runId, closeOpenThread);
       // A deleted thread's analysis went with it (the daemon's cascade), so
       // its setup dialog has no subject left.
@@ -5903,6 +5903,28 @@ export function Chats({
       closeOpenThread();
     }
   };
+  /** A thread deleted while this page was closed or cut off leaves its Reply here, with no announce to say so. */
+  const forgetRepliesOfDeletedRuns = useLatestCallback(async () => {
+    for (const runId of storedReplyRunIds()) {
+      try {
+        const run = await readRunById(chatApi, teamApi, runId, {
+          includeSystem: true,
+        });
+        if (run === undefined) {
+          forgetDeletedRun(runId);
+        }
+      } catch {
+        // Unread: kept until the next load or reconnect asks again.
+      }
+    }
+  }, []);
+  useEffect(() => {
+    if (isHosted) {
+      return undefined;
+    }
+    void forgetRepliesOfDeletedRuns();
+    return client.onReconnect(() => void forgetRepliesOfDeletedRuns());
+  }, [client, isHosted, forgetRepliesOfDeletedRuns]);
 
   /**
    * A run re-filed somewhere else — archived, unarchived, renamed, pinned or

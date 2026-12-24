@@ -57,7 +57,6 @@ import {
   budgetedReads,
   outsideReadBudget,
   pastDeadline,
-  ReadTimeSpent,
   RUN_OUT_OF_TIME,
 } from '../utils/before-deadline';
 import { callWorkedMsByStart } from '../utils/call-worked';
@@ -194,10 +193,11 @@ interface HeldFailure extends FailedCall {
   retry: { seq: number; failed: boolean } | null;
 }
 
-/** One run's failed calls, read or being read; `settled` once the read is done. */
+/** One run's failed calls, read or being read; `failures` once the read is done. */
 interface FailureRead {
-  settled: HeldFailure[] | null;
-  pending: Promise<HeldFailure[]>;
+  failures?: HeldFailure[];
+  /** Null when the run turned out to be deleted. */
+  pending: Promise<HeldFailure[] | null>;
 }
 
 /** How many runs' failed calls are held: two analyses of the most runs. */
@@ -2147,7 +2147,7 @@ export class ThreadReaderService {
     const key = JSON.stringify([args.view, runs, args.tool ?? null]);
     const cursor = args.cursor ?? 0;
     const kept = cursor > 0 ? this.keptRuns(key) : null;
-    if (cursor > 0 && kept === null) {
+    if (cursor > 0 && (kept === null || (await this.lostARun(runs, kept)))) {
       return {
         error: 'RUNS_CHANGED',
         message: `That answer is no longer held — read view=${args.view} again without cursor.`,
@@ -2162,7 +2162,7 @@ export class ThreadReaderService {
         ? await this.failures(
             runs,
             args.tool,
-            this.lifecycleDeadline(startedAt) - FAILURES_ASSEMBLY_MS,
+            this.lifecycleDeadline(startedAt),
           )
         : await this.userMessages(runs),
     );
@@ -2170,6 +2170,19 @@ export class ThreadReaderService {
     return answer.threadsNotRead === undefined
       ? recordsPage(this.keepAnswer(key, answer), listKey, cursor)
       : { ...recordsPage(answer, listKey, 0), next: { cursor: 0 } };
+  }
+
+  /** Whether a run the kept answer was built from has been deleted since. */
+  private async lostARun(
+    runs: readonly AnalysedRun[],
+    kept: Answer,
+  ): Promise<boolean> {
+    const alive = await this.runDao.existingIds(
+      runs.map(({ runId }) => runId),
+      this.em.fork(),
+    );
+    const gone = new Set(kept.threadsGone as string[] | undefined);
+    return runs.some(({ runId }) => !alive.has(runId) && !gone.has(runId));
   }
 
   /** The runs a cross-run view reads: the one `runId` names, else every analysed run. */
@@ -2203,17 +2216,17 @@ export class ThreadReaderService {
 
   /**
    * Every failed tool call of `runs`, grouped by tool and error signature; a
-   * run not read by `readUntil` is named in `threadsNotRead`.
+   * run not read in the call's time is named in `threadsNotRead`.
    */
   private async failures(
     runs: readonly AnalysedRun[],
     tool: string | undefined,
-    readUntil: number,
+    deadline: number,
   ): Promise<Answer> {
     const { calls, groups, gone, notRead } = await this.failureGroups(
       runs,
       tool,
-      readUntil,
+      deadline,
     );
     const byTool = new Map<string, { failed: number; groups: number }>();
     for (const group of groups) {
@@ -2304,10 +2317,15 @@ export class ThreadReaderService {
       : `the call at seq ${laterSeq} did not send ${missing.join(', ')} either`;
   }
 
+  /**
+   * The failed calls of `runs` and their groups. With a `deadline`, no read
+   * can outlast it: a run whose reads did not end in time is in `notRead`,
+   * what was read before it is kept.
+   */
   private async failureGroups(
     runs: readonly AnalysedRun[],
     tool: string | undefined,
-    readUntil?: number,
+    deadline?: number,
   ): Promise<{
     calls: HeldFailure[];
     groups: FailureGroup[];
@@ -2319,15 +2337,27 @@ export class ThreadReaderService {
     const gone: string[] = [];
     const notRead: string[] = [];
     const snapshots = new Map<string, number>();
+    const readUntil =
+      deadline === undefined ? undefined : deadline - FAILURES_ASSEMBLY_MS;
+    const alive = await beforeDeadline(
+      () =>
+        this.runDao.existingIds(
+          runs.map(({ runId }) => runId),
+          this.em.fork(),
+        ),
+      readUntil,
+    );
     for (const analysed of runs) {
-      const run = await outsideReadBudget(() =>
-        this.runDao.getById(analysed.runId, this.em.fork()),
-      );
-      if (run === null) {
+      const failures =
+        alive === RUN_OUT_OF_TIME
+          ? alive
+          : alive.has(analysed.runId)
+            ? await this.failedCallsBy(analysed, readUntil)
+            : null;
+      if (failures === null) {
         gone.push(analysed.runId);
         continue;
       }
-      const failures = await this.failedCallsBy(run, analysed, readUntil);
       if (failures === RUN_OUT_OF_TIME) {
         notRead.push(analysed.runId);
         continue;
@@ -2343,20 +2373,19 @@ export class ThreadReaderService {
     await yieldTurn();
     const grouped = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
     await yieldTurn();
-    const groups = await this.withRetries(grouped, calls, snapshots);
+    const groups = await this.withRetries(grouped, calls, snapshots, deadline);
     return { calls, groups, gone, notRead };
   }
 
   /**
-   * A run's failed calls, read once for the analysis, or RUN_OUT_OF_TIME. A
-   * read still going at `readUntil` goes on, so the next call finds it done;
-   * none is started past it.
+   * A run's failed calls, read once for the analysis; null when it is gone, or
+   * RUN_OUT_OF_TIME. A read still going at `readUntil` goes on, so the next
+   * call finds it done; none is started past it.
    */
   private async failedCallsBy(
-    run: Run,
     analysed: AnalysedRun,
     readUntil: number | undefined,
-  ): Promise<HeldFailure[] | typeof RUN_OUT_OF_TIME> {
+  ): Promise<HeldFailure[] | null | typeof RUN_OUT_OF_TIME> {
     const key = outsideReadBudget(() =>
       this.timelines.snapshotKey(analysed.runId, analysed.snapshotSeq),
     );
@@ -2364,28 +2393,24 @@ export class ThreadReaderService {
     if (read === undefined && pastDeadline(readUntil)) {
       return RUN_OUT_OF_TIME;
     }
-    read ??= this.startFailureRead(key, run, analysed);
+    read ??= this.startFailureRead(key, analysed);
     this.failureReads.delete(key);
     this.failureReads.set(key, read);
-    if (read.settled !== null) {
-      return read.settled;
-    }
-    const { pending } = read;
-    return beforeDeadline(() => pending, readUntil);
+    const { failures, pending } = read;
+    return failures ?? beforeDeadline(() => pending, readUntil);
   }
 
-  private startFailureRead(
-    key: string,
-    run: Run,
-    analysed: AnalysedRun,
-  ): FailureRead {
+  private startFailureRead(key: string, analysed: AnalysedRun): FailureRead {
     const read: FailureRead = {
-      settled: null,
-      pending: outsideReadBudget(() => this.readFailedCalls(run, analysed)),
+      pending: outsideReadBudget(() => this.readFailedCalls(analysed)),
     };
     read.pending.then(
       (failures) => {
-        read.settled = failures;
+        if (failures === null) {
+          this.failureReads.delete(key);
+        } else {
+          read.failures = failures;
+        }
       },
       () => this.failureReads.delete(key),
     );
@@ -2400,10 +2425,13 @@ export class ThreadReaderService {
 
   /** Every failed call of one run up to its snapshot, from its tool calls alone. */
   private async readFailedCalls(
-    run: Run,
     analysed: AnalysedRun,
-  ): Promise<HeldFailure[]> {
+  ): Promise<HeldFailure[] | null> {
     const em = this.em.fork();
+    const run = await this.runDao.getById(analysed.runId, em);
+    if (run === null) {
+      return null;
+    }
     const yieldTurn = eventLoopSlicer();
     const spans = await this.timelines.toolSpans(
       analysed.runId,
@@ -2496,13 +2524,14 @@ export class ThreadReaderService {
   /**
    * `groups` with each example's `retry`, its two inputs read through
    * `rowsAtSeqs`; a script's wrapper group carries none, its tool's own group
-   * does, and a run whose inputs the call's time ran out before leaves its
+   * does, and a run whose inputs did not arrive by `deadline` leaves its
    * examples that retried without one.
    */
   private async withRetries(
     groups: readonly FailureGroup[],
     calls: readonly HeldFailure[],
     snapshots: ReadonlyMap<string, number>,
+    deadline: number | undefined,
   ): Promise<FailureGroup[]> {
     const wrapper = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_EXECUTE_TOOL}`;
     const takesRetry = (group: FailureGroup): boolean =>
@@ -2526,21 +2555,16 @@ export class ThreadReaderService {
     const inputs = new Map<string, Map<number, string[]>>();
     const em = this.em.fork();
     for (const [runId, seqs] of wanted) {
-      try {
-        const rows = await this.itemDao.rowsAtSeqs(
-          runId,
-          [...seqs],
-          snapshots.get(runId)!,
-          em,
-        );
+      const rows = await beforeDeadline(
+        () =>
+          this.itemDao.rowsAtSeqs(runId, [...seqs], snapshots.get(runId)!, em),
+        deadline,
+      );
+      if (rows !== RUN_OUT_OF_TIME) {
         inputs.set(
           runId,
           new Map(rows.map((row) => [row.seq, inputKeysOf(row.payload)])),
         );
-      } catch (error) {
-        if (!(error instanceof ReadTimeSpent)) {
-          throw error;
-        }
       }
     }
     const retryOf = (

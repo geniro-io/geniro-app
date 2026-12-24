@@ -10,6 +10,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
+import { InTheShell } from '../__tests__/in-the-shell';
 import {
   modelChip,
   openModelChip,
@@ -549,20 +550,22 @@ async function paint(
 ): Promise<void> {
   await act(async () => {
     root.render(
-      <BeforeSendGuardsContext.Provider value={guards}>
-        <Teams
-          handle={HANDLE}
-          client={client}
-          active={active}
-          firstLaunch={firstLaunch}
-          onFirstLaunchHandled={onFirstLaunchHandled}
-          openRequest={open?.request ?? null}
-          onOpenRequestHandled={open?.onHandled}
-          onOpenProject={openProject}
-          onOpenThread={onOpenThread}
-          phoneHomeSignal={phoneHomeSignal}
-        />
-      </BeforeSendGuardsContext.Provider>,
+      <InTheShell>
+        <BeforeSendGuardsContext.Provider value={guards}>
+          <Teams
+            handle={HANDLE}
+            client={client}
+            active={active}
+            firstLaunch={firstLaunch}
+            onFirstLaunchHandled={onFirstLaunchHandled}
+            openRequest={open?.request ?? null}
+            onOpenRequestHandled={open?.onHandled}
+            onOpenProject={openProject}
+            onOpenThread={onOpenThread}
+            phoneHomeSignal={phoneHomeSignal}
+          />
+        </BeforeSendGuardsContext.Provider>
+      </InTheShell>,
     );
   });
 }

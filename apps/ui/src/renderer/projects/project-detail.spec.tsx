@@ -187,7 +187,9 @@ describe('ProjectDetail · saving the instructions', () => {
         getProjectChat: vi.fn(async () => ({ chat: null })),
       });
       await draw(
-        page(project, api, [REVIEW_CREW], { startSection: 'instructions' }),
+        page(project, api, [REVIEW_CREW], {
+          sectionAsk: { section: 'instructions' },
+        }),
       );
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);

@@ -256,26 +256,36 @@ export function usePhoneBackHold(active: boolean): void {
       if (token === null || holding !== token) {
         return;
       }
-      const current = entryState();
-      const place = current?.[HELD] === token ? current.place : 0;
-      if (location.href !== hrefRef.current) {
-        holding = null;
-        return;
-      }
-      if (typeof place === 'number' && place > 0) {
-        const landed = (): void => {
-          clearTimeout(fallback);
-          window.removeEventListener('popstate', landed);
-          setTimeout(() => endHold(token), 0);
-        };
-        window.addEventListener('popstate', landed);
-        const fallback = setTimeout(landed, HOLD_STEP_MS);
-        goBack(place);
-        return;
-      }
-      endHold(token);
+      // A task later: an answer that ends the hold and moves the app has not
+      // written its address yet, and a step back now would undo the move.
+      const href = hrefRef.current;
+      setTimeout(() => stepOverSpares(token, href), 0);
     };
   }, [active]);
+}
+
+function stepOverSpares(token: string, href: string): void {
+  if (holding !== token) {
+    return;
+  }
+  const current = entryState();
+  const place = current?.[HELD] === token ? current.place : 0;
+  if (location.href !== href) {
+    holding = null;
+    return;
+  }
+  if (typeof place === 'number' && place > 0) {
+    const landed = (): void => {
+      clearTimeout(fallback);
+      window.removeEventListener('popstate', landed);
+      setTimeout(() => endHold(token), 0);
+    };
+    window.addEventListener('popstate', landed);
+    const fallback = setTimeout(landed, HOLD_STEP_MS);
+    goBack(place);
+    return;
+  }
+  endHold(token);
 }
 
 /** How long the step back over a hold's spares is waited for before the hold is let go regardless. */

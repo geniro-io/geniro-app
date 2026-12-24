@@ -421,6 +421,31 @@ describe('usePhoneBackHold', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('stays on the address an answer moved to as the hold ends, rather than stepping back off it', async () => {
+    function Moving({ done }: { done: boolean }): null {
+      usePhoneBackEntry('chats', true, vi.fn());
+      usePhoneBackHold(!done);
+      useEffect(() => {
+        if (done) {
+          history.replaceState(history.state, '', '#/answered');
+        }
+      }, [done]);
+      return null;
+    }
+    history.replaceState(history.state, '', '#/asked');
+    await act(async () => {
+      root.render(<Moving done={false} />);
+    });
+
+    await act(async () => {
+      root.render(<Moving done />);
+    });
+    await flushTimers();
+    await flushTimers();
+
+    expect(location.hash).toBe('#/answered');
+  });
+
   it('pushes nothing where no open page holds the entry, as in the desktop window', async () => {
     function Bare({ hold }: { hold: boolean }): null {
       usePhoneBackHold(hold);

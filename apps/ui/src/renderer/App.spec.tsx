@@ -283,6 +283,7 @@ import {
 } from '../shared/contracts';
 import type { MenuCommand } from '../shared/shortcuts';
 import { createPreloadStub } from './__fixtures__/preload-stub';
+import { aProject } from './__fixtures__/projects';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
 import { App } from './App';
@@ -300,6 +301,7 @@ import {
 import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
+import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
 import { teamLibraryWrites } from './teams/team-write-signals';
 
@@ -2448,6 +2450,66 @@ describe('App — the phone’s navigation', () => {
     await flush();
     expect(usage()).toBeNull();
     expect(background()).toBeNull();
+  });
+});
+
+describe('App — a dialog on a phone', () => {
+  const answers: Record<string, unknown> = {
+    '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+    '/v1/tasks/reconcile': [aTask({ title: 'Fix the date picker' })],
+  };
+  const named = (label: string): HTMLButtonElement | undefined =>
+    [...document.body.querySelectorAll('button')].find(
+      (node) =>
+        node.textContent?.trim() === label ||
+        node.getAttribute('aria-label')?.startsWith(label),
+    );
+  const dialog = (): Element | null =>
+    document.body.querySelector('[role="dialog"]');
+  const press = async (label: string): Promise<void> => {
+    await waitUntil(() => named(label) !== undefined);
+    await act(async () => {
+      named(label)!.click();
+    });
+    await flush();
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('closes on the first Back, leaving its card on the board it was opened from', async () => {
+    stubMatchMedia(true);
+    history.replaceState(null, '', '#/chats');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = answers[new URL(url).pathname];
+        return body === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(body);
+      }),
+    );
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await act(async () => {
+      location.hash = '#/tasks';
+    });
+    await press('Fix the date picker');
+    await press('Run task');
+    await waitUntil(() => dialog() !== null);
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await flush();
+
+    expect(dialog()).toBeNull();
+    expect(location.hash).toBe('#/tasks');
+    expect(named('Run task')).toBeDefined();
   });
 });
 

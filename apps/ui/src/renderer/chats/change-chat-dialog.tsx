@@ -176,11 +176,8 @@ export function ChangeChatDialog({
   return (
     <Dialog
       open={open}
-      onClose={() => {
-        if (!starting) {
-          onClose();
-        }
-      }}
+      onClose={onClose}
+      closeHeld={starting}
       initialFocus={cancelRef}
       title={open ? `New chat about ${subjectName}` : 'New chat'}
       className="max-w-[480px]">

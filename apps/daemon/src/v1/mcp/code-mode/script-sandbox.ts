@@ -620,14 +620,17 @@ export class ScriptSandbox implements OnModuleDestroy {
             request.onDescribe(message.ns, message.name);
             return;
           case 'woke': {
+            if (settled) {
+              return;
+            }
             const refusal = request.onWake();
-            if (refusal !== null) {
+            if (refusal === null) {
+              worker.postMessage({ t: 'result', id: message.id, ok: true });
+            } else {
               end({
                 ok: false,
                 error: { kind: 'cancelled', message: refusal },
               });
-            } else if (!settled) {
-              worker.postMessage({ t: 'result', id: message.id, ok: true });
             }
             return;
           }

@@ -5144,6 +5144,7 @@ export class TeamExecutorService
     hostToolNodes: readonly TeamMember[],
     cwdOf: () => string | null,
     approvalOf: (node: TeamMember) => ChatApprovalMode,
+    turnLive: (caller: string) => boolean,
     turnOf: (caller: string) => object | null,
     persistItem: (
       memberId: string | null,
@@ -5231,7 +5232,7 @@ export class TeamExecutorService
           },
           lateResultJoinsTurn: () =>
             joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
-          betweenTurns: (caller) => turnOf(caller) === null,
+          betweenTurns: (caller) => !turnLive(caller),
           turnOf,
           folder: cwdOf,
           scratchpad: (caller) => {
@@ -6902,17 +6903,17 @@ export class TeamExecutorService
      * context.
      */
     const liveConversations = new Map<string, number>();
-    /** Which turn each of them runs now, a new object for each. */
-    const conversationTurns = new Map<string, object>();
+    /**
+     * The turn each conversation's CLI runs now, gone the moment it ends there:
+     * one is live above for longer, its automatic compaction included.
+     */
+    const conversationTurns = new Map<string, AgentTurnHandle>();
     const cardsBeingKept = new Set<string>();
     const parkedLeadTurns = new Map<string, ParkedLeadTurn>();
     const retainConversation = (caller: string): void => {
       this.cacheKeepAlive?.stop(runId, caller);
       parkedLeadTurns.delete(caller);
       liveConversations.set(caller, (liveConversations.get(caller) ?? 0) + 1);
-      if (!conversationTurns.has(caller)) {
-        conversationTurns.set(caller, {});
-      }
       if (callerConversationOf(caller) === null) {
         this.commandEndWakes?.turnStarted(memberWakeOwner(runId, caller));
       }
@@ -6926,11 +6927,9 @@ export class TeamExecutorService
       const next = (liveConversations.get(caller) ?? 1) - 1;
       if (next > 0) {
         liveConversations.set(caller, next);
-        conversationTurns.set(caller, {});
         return;
       }
       liveConversations.delete(caller);
-      conversationTurns.delete(caller);
       if (callerConversationOf(caller) === null) {
         this.commandEndWakes?.turnEnded(memberWakeOwner(runId, caller));
       }
@@ -10362,9 +10361,13 @@ export class TeamExecutorService
         calls.add(callContext.callId);
         callsBySessionKey.set(sessionKey, calls);
       }
+      conversationTurns.set(caller, handle);
       let turnEnded = false;
       const endTurn = (): void => {
         turnEnded = true;
+        if (conversationTurns.get(caller) === handle) {
+          conversationTurns.delete(caller);
+        }
       };
       void handle.done.then(endTurn, endTurn);
       this.sessionClosers.set(sessionKey, (cause) => {
@@ -13034,6 +13037,7 @@ export class TeamExecutorService
         hostToolNodes,
         () => cwd,
         (node) => resolveApproval(node).mode,
+        (caller) => liveConversations.has(caller),
         (caller) => conversationTurns.get(caller) ?? null,
         persistItem,
       );

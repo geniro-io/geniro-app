@@ -26800,6 +26800,31 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
   });
 
+  it("tells a member's script its turn is over while the compaction after it runs", async () => {
+    const { service, claude, codeModeSinks } = setup();
+    const run = await service.startRun({
+      slug: 'chain',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sink = codeModeSinks.sinkFor(run.id, 'a')!;
+    const worked = sink.turnOf('a');
+    expect(worked).not.toBeNull();
+
+    fillAndComplete(turnsOf(claude, 'role-a')[0]!, 170_000, 'A done');
+    await drain();
+    const compaction = turnsOf(claude, 'role-a')[1]!;
+    expect(compaction.input.prompt).toBe('/compact');
+    expect(sink.turnOf('a')).not.toBe(worked);
+    expect(sink.betweenTurns('a')).toBe(false);
+
+    fillAndComplete(compaction, 20_000, 'compacted.');
+    await drain();
+    expect(sink.turnOf('a')).toBeNull();
+  });
+
   it('keeps a root that is COMPACTING counted as working, even if the compaction turn is held', async () => {
     const { service, claude, rootsEvents } = setup();
     const run = await service.startRun({

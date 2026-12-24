@@ -1,4 +1,8 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
@@ -106,6 +110,35 @@ describe('execute — repeated log lines', () => {
     expect(answer.started?.calls.map(({ times }) => times ?? 1)).toEqual([
       1, 2,
     ]);
+  });
+
+  it('keeps writes to two files as two, though their long paths are cut to the same text', async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'two-files-')));
+    onTestFinished(() => rm(base, { recursive: true, force: true }));
+    const folder = join(base, 'a'.repeat(200), 'b'.repeat(200));
+    await mkdir(folder, { recursive: true });
+    const modes = new GeniroToolsModeService();
+    modes.set('code', { files: true, shell: false, edits: true });
+    const { server, codeMode } = buildExecuteServer(sandbox, modes);
+    lendSink(codeMode, { mode: 'auto', folder });
+    const north = join(folder, 'north.txt');
+    const south = join(folder, 'south.txt');
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        `for (const path of ${JSON.stringify([north, south])}) { await fs.write(path, 'same'); }
+        throw new Error('boom');`,
+      ),
+    );
+
+    expect(answer.effects?.filesChanged).toEqual([north, south]);
+    const calls = answer.started?.calls ?? [];
+    expect(calls.map(({ state, times }) => [state, times ?? 1])).toEqual([
+      ['done', 1],
+      ['done', 1],
+    ]);
+    expect(calls[0]?.call).toBe(calls[1]?.call);
   });
 
   it('leaves room for later lines: a repeat takes none of the limit', async () => {

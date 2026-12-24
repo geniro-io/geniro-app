@@ -210,9 +210,11 @@ export function withMediaRoute(
  * The message `source` tags on this channel.
  *
  * TWIN PARSER: apps/ui/src/renderer/chats/artifact-frame.tsx — the host half of
- * the same channel. The frame sends `ready`, `height`, `link`, `picture`,
- * `escape`, `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`,
- * `wheel-up`) and `traversed`; the host sends `theme` and `answers`.
+ * the same channel. The frame sends `links` (with a port, on which each clicked
+ * link's address follows: {@link ARTIFACT_LINK_SCRIPT} and the host's
+ * `use-frame-links.ts`), `ready`, `height`, `picture`, `escape`, `open-path`,
+ * `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`) and
+ * `traversed`; the host sends `theme` and `answers`.
  * There is no generated type for a
  * `postMessage` payload, so these two files are the whole contract; a message or
  * field added to one must be added to the other.
@@ -302,7 +304,8 @@ export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
  * is how the page runtime (`artifact-runtime.ts`) knows to re-theme the charts
  * and diagrams it drew with the previous values.
  *
- * And it RELAYS a link click to the host, which opens it on a click it saw. The
+ * And it STOPS a link from navigating the frame; the link itself reaches the host
+ * through {@link ARTIFACT_LINK_SCRIPT}. The
  * sandbox grants the page no popups, so this is the only way a link leaves the
  * frame. A link to one of the page's own pictures ({@link ARTIFACT_PICTURE_SOURCE})
  * is sent as `picture` instead, which the host opens in its image viewer: no
@@ -479,9 +482,8 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     event.stopImmediatePropagation();
     post({ type: 'picture', src: src, alt: node.getAttribute('alt') || '' });
   }, true);
-  // A link never navigates the frame, which has no history to come back to. The
-  // host opens it, and only for a click it saw. A same-page anchor keeps
-  // scrolling as it always did.
+  // A link never navigates the frame, which has no history to come back to. A
+  // same-page anchor keeps scrolling as it always did.
   document.addEventListener('click', function (event) {
     var node = event.target;
     var opener = node && node.closest ? node.closest('[data-geniro-open]') : null;
@@ -499,9 +501,7 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     if (picture.test(href)) {
       var shown = anchor.querySelector('img');
       post({ type: 'picture', src: href, alt: shown ? shown.getAttribute('alt') || '' : '' });
-      return;
     }
-    post({ type: 'link', href: href });
   }, true);
   window.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape' || typeof MutationObserver !== 'function') return;
@@ -650,6 +650,55 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   post({ type: 'ready' });
 })();
 `.trim();
+
+/**
+ * The one way a link leaves the frame: the address of a link the reader clicked,
+ * on a port only this script holds.
+ *
+ * An address can carry the page's data out, and a message says nothing of who
+ * sent it: the page's script shares the window with geniro's. So this runs
+ * before any of it ({@link beforeEverything}), hands the host one end of a
+ * channel and keeps the other in its closure. It sends once per click the
+ * browser itself marks as the reader's (`isTrusted`), never for one a script
+ * made. What it calls later is kept from the start, since a page may replace any
+ * built-in, and strict mode keeps a replaced one from reaching this function
+ * through `caller`.
+ */
+export const ARTIFACT_LINK_SCRIPT = `
+(function () {
+  'use strict';
+  var channel = new MessageChannel();
+  var port = channel.port1;
+  var send = port.postMessage;
+  var apply = Reflect.apply;
+  parent.postMessage({ source: ${JSON.stringify(ARTIFACT_FRAME_SOURCE)}, type: 'links' }, '*', [channel.port2]);
+  window.addEventListener('click', function (event) {
+    var node = event.target;
+    if (!event.isTrusted || event.button !== 0 || !node || !node.closest) return;
+    var opener = node.closest('[data-geniro-open]');
+    if (opener && opener.getAttribute('data-geniro-open').trim()) return;
+    var anchor = node.closest('a[href], area[href]');
+    if (anchor) apply(send, port, [String(anchor.getAttribute('href')).trim()]);
+  }, true);
+})();
+`.trim();
+
+const HTML5_DOCTYPE = /^\s*<!doctype html\s*>/i;
+const ANY_DOCTYPE = /<!doctype/i;
+
+/**
+ * `block` ahead of everything in the document that could run, whatever the
+ * document is made to look like. Only a plain doctype at the very start is
+ * trusted to stand before it; any other start gets the block, under a doctype of
+ * its own when the document has one, or the page would fall into quirks mode.
+ */
+function beforeEverything(html: string, block: string): string {
+  const doctype = HTML5_DOCTYPE.exec(html)?.[0];
+  if (doctype !== undefined) {
+    return `${doctype}${block}${html.slice(doctype.length)}`;
+  }
+  return `${ANY_DOCTYPE.test(html) ? '<!doctype html>' : ''}${block}${html}`;
+}
 
 const BODY_FONT_SIZE = '14px';
 const BODY_LINE_HEIGHT = '1.55';
@@ -953,7 +1002,8 @@ function appendBlock(html: string, block: string): string {
  * everything the page, the kit or Tailwind writes.
  *
  * The page RUNTIME is the exception and goes in FRONT (`withArtifactRuntime`):
- * it defines helpers the page's own script calls, so it has to exist first.
+ * it defines helpers the page's own script calls, so it has to exist first. The
+ * link script goes ahead of even that ({@link ARTIFACT_LINK_SCRIPT}).
  *
  * `kind` is the one the page was published under: a `prototype` (a mockup of
  * another product) keeps its own type and ground; every other page gets the
@@ -965,9 +1015,12 @@ export function renderArtifactPage(
   kind: ArtifactKind | null = null,
   format: ArtifactFormat = 'legacy',
 ): string {
-  return appendBlock(
-    withArtifactRuntime(html, kind, componentsOf(format)),
-    `${geniroStyle(kind, FRAME_GROUND, 'transparent', format)}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
+  return beforeEverything(
+    appendBlock(
+      withArtifactRuntime(html, kind, componentsOf(format)),
+      `${geniroStyle(kind, FRAME_GROUND, 'transparent', format)}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
+    ),
+    `<script data-geniro="links">${ARTIFACT_LINK_SCRIPT}</script>`,
   );
 }
 

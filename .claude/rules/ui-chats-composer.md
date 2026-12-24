@@ -46,7 +46,7 @@ paths:
 
 - A git answer belongs to the folder it was asked about (`use-git-info.ts`): one that lands after a folder change is dropped with its offers.
 - Send waits for a branch change under way in its folder (`trackBranchMove`); a refused one keeps the message in its box, under the strip that says why.
-- A chat takes a while to create: it opens only while the user stays on the new chat it was sent from (`shownPlace`), else it is only listed. Leaving that page or pressing New chat on it begins another, whose draft stays in the box: only the sent message moves to its thread.
+- A chat takes a while to create: it opens only while the user stays on the new chat it was sent from, else it is only listed. Leaving that page (another thread, another section, a phone's list) or pressing New chat on it begins another: at that moment the message on its way moves, with its pending mark and its attempt, to a box of its own (`leaveNewChat`), so no late answer touches the next draft. Never tell the two apart by comparing texts. A refused message returns to the new-chat box, once that is empty.
 - Pressing New chat reads the branch again, on the new-chat page too.
 
 ## Fast actions (`Settings.fastActions`)

@@ -8,7 +8,7 @@ import {
   COMMITS_MAX,
   type CommitSignature,
 } from '../shared/contracts';
-import { readSafeConfig } from './git-safe-config';
+import { gitReadEnv, readSafeConfig } from './git-safe-config';
 
 const execFileAsync = promisify(execFile);
 
@@ -45,7 +45,7 @@ async function repositoryNamesSigner(
         '--get-regexp',
         '^gpg\\..*program$',
       ],
-      { cwd: dir, timeout: GIT_TIMEOUT_MS },
+      { cwd: dir, env: gitReadEnv(), timeout: GIT_TIMEOUT_MS },
     );
     const fields = stdout.split('\0');
     for (let at = 0; at + 1 < fields.length; at += 2) {
@@ -120,7 +120,12 @@ export async function readCommits(
         `${baseSha}..HEAD`,
         '--',
       ],
-      { cwd: dir, timeout: GIT_TIMEOUT_MS, maxBuffer: LOG_MAX_BUFFER },
+      {
+        cwd: dir,
+        env: gitReadEnv(),
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: LOG_MAX_BUFFER,
+      },
     );
     const commits = parseCommitLog(stdout, checked);
     return {

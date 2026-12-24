@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { TASK_ATTACHMENTS_DIR_NAME } from '../../tasks/utils/task-attachments';
@@ -31,8 +31,9 @@ const NOT_OWN_DATA_FOLDERS = [
  * token, `settings.json`, the database, the logs, the plugins. Such a file is
  * never shown, asked or not. The folders a thread works in that live under the
  * data folder stay readable too; the data folder itself never counts as one.
- * Every path is judged as written and on its real path (`/var` is
- * `/private/var` on macOS), so a different spelling of the same folder agrees.
+ * Every path is judged as written, on its real path (`/var` is `/private/var`
+ * on macOS) and by the folders it opens through, so a different spelling of the
+ * same folder agrees.
  */
 export function isGeniroOwnData(
   path: string,
@@ -50,13 +51,44 @@ export function isGeniroOwnData(
     ),
     ...workFolders
       .flatMap(spellingsOf)
-      .filter((folder) => !data.includes(folder) && within(folder, data)),
+      .filter(
+        (folder) =>
+          !data.includes(folder) &&
+          placeOf(folder) !== placeOf(dataFolder) &&
+          within(folder, data),
+      ),
   ];
   return !target.some((spelling) => within(spelling, notOwn));
 }
 
 function within(path: string, folders: readonly string[]): boolean {
-  return folders.some((folder) => isWithinDirectory(path, folder));
+  if (folders.some((folder) => isWithinDirectory(path, folder))) {
+    return true;
+  }
+  const places = new Set(folders.map(placeOf));
+  places.delete(null);
+  for (let at = path; ; at = dirname(at)) {
+    if (places.has(placeOf(at))) {
+      return true;
+    }
+    if (dirname(at) === at) {
+      return false;
+    }
+  }
+}
+
+/**
+ * Which folder or file a path opens, whatever it is called. macOS opens one
+ * folder under several names that `realpath` keeps apart: another letter case,
+ * `/System/Volumes/Data` in front, `/.nofollow` in front.
+ */
+function placeOf(path: string): string | null {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return null;
+  }
 }
 
 /** A path as written and on its real path (its folder's, when it does not exist yet). */

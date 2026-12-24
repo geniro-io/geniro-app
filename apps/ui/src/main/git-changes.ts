@@ -14,7 +14,11 @@ import type {
 } from '../shared/contracts';
 import { GITHUB_HOST } from '../shared/pull-request-ref';
 import { createLimit, mapLimited } from './concurrency-limit';
-import { IGNORE_SUBMODULE_WORKTREES, readSafeConfig } from './git-safe-config';
+import {
+  gitReadEnv,
+  IGNORE_SUBMODULE_WORKTREES,
+  readSafeConfig,
+} from './git-safe-config';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -143,6 +147,7 @@ export async function git(
   try {
     const { stdout } = await execFileAsync('git', [...config, ...args], {
       cwd: dir,
+      env: gitReadEnv(),
       timeout: DIFF_TIMEOUT_MS,
       maxBuffer: DIFF_MAX_BYTES,
     });
@@ -180,6 +185,7 @@ async function gitExitCode(
   try {
     await execFileAsync('git', [...config, ...args], {
       cwd: dir,
+      env: gitReadEnv(),
       timeout: DIFF_TIMEOUT_MS,
       maxBuffer: DIFF_MAX_BYTES,
     });

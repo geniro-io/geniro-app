@@ -13,7 +13,9 @@ import type {
 } from '../shared/contracts';
 import { gitFailureLine } from './git-failure';
 import {
+  gitReadEnv,
   IGNORE_SUBMODULE_WORKTREES,
+  READ_CONFIG,
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
@@ -43,10 +45,9 @@ const GIT_TREE_TIMEOUT_MS = 5 * 60_000;
  * Every git call here is made under `git-safe-config.ts`'s config: the reads
  * a folder being OPENED triggers (`readGitInfo`, `readGitStamp`) under the
  * per-repository {@link readSafeConfig}, and the ACTIONS the user pressed for
- * (`switch`, `pull`, `stash`, and the stash-tip ref reads inside one) under the
- * plain {@link SAFE_CONFIG} — see `readSafeConfig` for why the line falls
- * there. The stash-tip reads touch refs alone, so no filter could run in them
- * anyway.
+ * (`switch`, `pull`, `stash`) under the plain {@link SAFE_CONFIG} — see
+ * `readSafeConfig` for why the line falls there. The stash and upstream reads touch refs
+ * and config alone, so no filter can run in them and {@link READ_CONFIG} is enough.
  */
 const NOT_A_REPO: GitInfo = {
   isRepo: false,
@@ -73,6 +74,7 @@ async function git(
   try {
     const { stdout } = await execFileAsync('git', [...config, ...args], {
       cwd,
+      env: gitReadEnv(),
       timeout,
       maxBuffer,
     });
@@ -305,7 +307,7 @@ async function readStash(
   const list = await git(
     dir,
     ['stash', 'list', '--format=%H %s'],
-    SAFE_CONFIG,
+    READ_CONFIG,
     undefined,
     GIT_PULL_TIMEOUT_MS,
   );
@@ -405,7 +407,7 @@ async function dropStash(dir: string, oid: string): Promise<void> {
   const subject = await git(
     dir,
     ['log', '-1', '--format=%s', dropped],
-    SAFE_CONFIG,
+    READ_CONFIG,
   );
   await runGit(dir, ['stash', 'store', '--message', subject ?? 'WIP', dropped]);
 }
@@ -454,7 +456,7 @@ export async function pullBranch(dir: string): Promise<BranchPullResult> {
   const upstream = await git(
     dir,
     ['config', '--get', `branch.${branch}.merge`],
-    SAFE_CONFIG,
+    READ_CONFIG,
   );
   if (upstream === null) {
     return {
@@ -673,7 +675,7 @@ export async function countChangedFiles(dir: string): Promise<number | null> {
  *
  * Its own read rather than {@link readGitStamp}, which also runs `git status` over the whole
  * tree — a cost the line measurement pays after every turn and has no use for. ONE process,
- * and under {@link SAFE_CONFIG} alone: `rev-parse` reads no index and runs no filter, so the
+ * and under {@link READ_CONFIG} alone: `rev-parse` reads no index and runs no filter, so the
  * repository's drivers need no neutralising pass first.
  *
  * Null for a folder that is not a repository or whose repository has no commit yet, since
@@ -685,7 +687,7 @@ export async function readGitHead(dir: string): Promise<GitHead | null> {
   const out = await git(
     dir,
     ['rev-parse', '--show-toplevel', 'HEAD', '--abbrev-ref', 'HEAD'],
-    SAFE_CONFIG,
+    READ_CONFIG,
   );
   // Read from the END: the top level is printed unquoted, so a path holding a newline is
   // several lines, while the commit and the branch are one line each.

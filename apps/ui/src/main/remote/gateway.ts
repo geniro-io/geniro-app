@@ -104,6 +104,19 @@ function cacheControlFor(pathname: string, filePath: string): string {
   return 'no-cache';
 }
 
+/**
+ * The request line's address, or null when it is none: `//` alone makes
+ * `new URL` throw, and a throw in a `request` or `upgrade` listener takes the
+ * whole gateway down for every device.
+ */
+function requestUrl(req: IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? '/', 'http://internal');
+  } catch {
+    return null;
+  }
+}
+
 function isoOrNull(epochMs: number | null): string | null {
   return epochMs === null ? null : new Date(epochMs).toISOString();
 }
@@ -355,7 +368,12 @@ export class RemoteGateway {
       res.end('forbidden host');
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://internal');
+    const url = requestUrl(req);
+    if (url === null) {
+      res.writeHead(400, { 'content-type': 'text/plain' });
+      res.end('bad request');
+      return;
+    }
     void this.route(req, res, url);
   }
 
@@ -371,7 +389,11 @@ export class RemoteGateway {
       socket.destroy();
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://internal');
+    const url = requestUrl(req);
+    if (url === null) {
+      socket.destroy();
+      return;
+    }
     // `/ws` AND `/ws/…`, because engine.io asks for the trailing-slash form
     // and the daemon answers only that form. Matching `'/ws'` exactly dropped
     // every real handshake at the gateway while still looking correct: the

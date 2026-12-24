@@ -403,7 +403,7 @@ function liveReadingKey(runId: string, reading: LiveReading): string {
  * which is the same defect the live path has, just deferred to the next time
  * the chat is opened.
  */
-function queueMayDrainAfterReplay(
+export function queueMayDrainAfterReplay(
   run: ChatRun | undefined,
   lastItem: ChatItem | undefined,
   owedAfterStop: boolean,

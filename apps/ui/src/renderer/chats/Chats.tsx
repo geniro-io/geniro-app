@@ -251,6 +251,7 @@ import { ChatScopeFilter } from './chat-scope-filter';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
+import { composerMemoryOf, type SentListener } from './composer-memory';
 import {
   followUpPlaceholder,
   questionWaitingPlaceholder,
@@ -271,7 +272,6 @@ import {
   UnarchiveChip,
   WaitingMessagesChip,
 } from './composer-shelf';
-import { composerMemoryOf, type SentListener } from './composer-memory';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import {
   isChatApprovalMode,
@@ -699,6 +699,7 @@ import {
   usePictureAnswers,
 } from './use-picture-answers';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
+import { useQueueHandover } from './use-queue-handover';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { useRunOutcomes } from './use-run-outcomes';
@@ -1859,6 +1860,7 @@ export function Chats({
   const messageQueue = useMessageQueue({
     persist: true,
     scope: hosted?.queueScope ?? null,
+    origin: hosted?.queueRunId === undefined ? undefined : hosted.queueScope,
   });
   const {
     queues,
@@ -5922,6 +5924,8 @@ export function Chats({
       clientMessageId = randomId(),
       queueTerms?: QueueSendTerms,
       pressTrace?: PressTrace,
+      /** The run's row where the list does not hold it, for its message route. */
+      row?: ChatRun,
     ): Promise<void> => {
       await runPageGuard(runId);
       const reply = replyTo(runId, clientMessageId);
@@ -5971,7 +5975,7 @@ export function Chats({
           ...queueTerms,
           ...(pressTrace === undefined ? {} : { pressTrace }),
         };
-        const run = runRowOf(runId);
+        const run = runRowOf(runId) ?? row;
         // A team run's message goes to the agents its trigger feeds,
         // which only the executor knows — the chat route refuses one.
         const userItem =
@@ -6005,6 +6009,21 @@ export function Chats({
       }
     },
     [chatApi, teamApi, addItem, sendTracer],
+  );
+
+  /** A queued message can belong to a thread the list has not paged in. */
+  const readUnlistedRun = useLatestCallback(
+    async (runId: string): Promise<ChatRun> => {
+      const run = await readRunById(chatApi, teamApi, runId, {
+        includeSystem: true,
+      });
+      if (run === undefined) {
+        messageQueue.forgetRun(runId);
+        throw new Error('This thread no longer exists.');
+      }
+      return run;
+    },
+    [chatApi, teamApi],
   );
 
   /**
@@ -6227,7 +6246,7 @@ export function Chats({
   useEffect(() => {
     messageQueue.handlersRef.current = {
       activeRunId: () => activeRunIdRef.current,
-      send: (runId, text, images, clientMessageId, terms, pressTrace) =>
+      send: async (runId, text, images, clientMessageId, terms, pressTrace) =>
         startTurn(
           runId,
           text,
@@ -6236,6 +6255,7 @@ export function Chats({
           clientMessageId,
           terms,
           pressTrace,
+          runRowOf(runId) ?? (await readUnlistedRun(runId)),
         ),
       whenShown,
       releaseHeld: releaseHeldRows,
@@ -6264,6 +6284,18 @@ export function Chats({
       },
     };
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
+  });
+
+  useQueueHandover({
+    client,
+    chatApi,
+    teamApi,
+    queue: messageQueue,
+    keeps: hosted === null,
+    lends:
+      hosted?.queueRunId === undefined
+        ? null
+        : { runId: hosted.queueRunId, origin: hosted.queueScope },
   });
 
   useEffect(() => {

@@ -1198,6 +1198,7 @@ beforeEach(() => {
   // behind would be drained into the next one's run.
   localStorage.removeItem('geniro.queuedMessages');
   localStorage.removeItem('geniro.queuedMessages:team-chat:dev-team');
+  localStorage.removeItem('geniro.queuedMessages:command-center-thread:h1');
   forgetThread('w1');
   forgetThread('r1');
   forgetThread('r2');
@@ -31405,6 +31406,7 @@ describe('Chats — a Command center card’s thread', () => {
   const card = (run: ChatRun = HELD): HostedThread => ({
     open: async () => run,
     queueScope: 'command-center-thread:h1',
+    queueRunId: 'h1',
     hideHeader: true,
     compact: true,
     emptyText: 'Nothing has been said in this thread yet.',
@@ -31415,10 +31417,7 @@ describe('Chats — a Command center card’s thread', () => {
     container.querySelector<HTMLTextAreaElement>(
       'textarea[aria-label="Message this thread"]',
     )!;
-  const write = async (
-    container: HTMLElement,
-    text: string,
-  ): Promise<void> => {
+  const write = async (container: HTMLElement, text: string): Promise<void> => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         HTMLTextAreaElement.prototype,
@@ -31523,5 +31522,333 @@ describe('Chats — a Command center card’s thread', () => {
     });
 
     expect(field(second).value).toBe('');
+  });
+
+  describe('its queued messages', () => {
+    const RUNNING: ChatRun = { ...HELD, status: 'running' };
+    const CARD_STORE = 'geniro.queuedMessages:command-center-thread:h1';
+    const sentTexts = (): string[] =>
+      api.sendChatMessage.mock.calls.map(
+        ([request]) =>
+          (request as { sendMessageDto: { text: string } }).sendMessageDto.text,
+      );
+    const sentIds = (): string[] =>
+      api.sendChatMessage.mock.calls.map(
+        ([request]) =>
+          (request as { sendMessageDto: { clientMessageId: string } })
+            .sendMessageDto.clientMessageId,
+      );
+    const answerSends = (): void => {
+      api.sendChatMessage.mockImplementation(
+        async (request: {
+          sendMessageDto: { text: string; clientMessageId: string };
+        }) => ({
+          ...msg(5, 'user', request.sendMessageDto.text),
+          runId: 'h1',
+          payload: {
+            text: request.sendMessageDto.text,
+            clientMessageId: request.sendMessageDto.clientMessageId,
+          },
+        }),
+      );
+    };
+    let stored: ChatRun;
+    beforeEach(() => {
+      stored = RUNNING;
+      api.listChats.mockImplementation(async () => [stored]);
+      answerSends();
+    });
+
+    async function app(): Promise<{
+      main: HTMLElement;
+      card: HTMLElement;
+      h: ReturnType<typeof makeClient>;
+    }> {
+      const h = makeClient();
+      const main = await mount(h.client);
+      const opened = await mount(h.client, undefined, {
+        hosted: card(stored),
+      });
+      return { main, card: opened, h };
+    }
+    const queue = async (
+      container: HTMLElement,
+      text: string,
+    ): Promise<void> => {
+      await write(container, text);
+      await press(container, 'Queue');
+    };
+    const settle = async (
+      h: ReturnType<typeof makeClient>,
+      status: 'completed' | 'cancelled' = 'completed',
+    ): Promise<void> => {
+      stored = { ...stored, status };
+      await act(async () => {
+        h.emitItem({ ...terminal(4), runId: 'h1' });
+        h.emitRunStatus({ runId: 'h1', status });
+      });
+    };
+    const rows = (container: HTMLElement): number =>
+      container.querySelectorAll('[data-slot="queued-message"]').length;
+    const reopen = async (
+      h: ReturnType<typeof makeClient>,
+    ): Promise<HTMLElement> =>
+      mount(h.client, undefined, { hosted: card(stored) });
+
+    it('sends what was queued exactly once at the turn’s end, with the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      expect(queueText(opened)).toContain('then run the tests');
+      await close();
+      expect(sentTexts()).toEqual([]);
+
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('shows the queued row in Chats after the card closes', async () => {
+      const { main, card: opened } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await clickRun(main, 'Fix the login redirect');
+
+      expect(queueText(main)).toContain('then run the tests');
+    });
+
+    it('sends once when Chats has the same thread open', async () => {
+      const { main, card: opened, h } = await app();
+      await clickRun(main, 'Fix the login redirect');
+      await queue(opened, 'then run the tests');
+      await close();
+      expect(sentTexts()).toEqual([]);
+
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(rows(main)).toBe(0);
+    });
+
+    it('gives the row back to a reopened card and sends it once', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      const again = await reopen(h);
+      expect(queueText(again)).toContain('then run the tests');
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(queueText(again)).not.toContain('then run the tests');
+    });
+
+    it('keeps one row and one id through a remount of the card', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      let again!: HTMLElement;
+      await act(async () => {
+        roots.pop()!.unmount();
+        again = document.createElement('div');
+        document.body.appendChild(again);
+        const root = createRoot(again);
+        roots.push(root);
+        root.render(
+          <Chats client={h.client} handle={handle} hosted={card(stored)} />,
+        );
+      });
+
+      expect(rows(again)).toBe(1);
+      await settle(h);
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('holds a message queued before a Stop', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await press(opened, 'Stop');
+      await close();
+
+      await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    const pauseButton = (container: HTMLElement): HTMLButtonElement =>
+      [...container.querySelectorAll('button')].find((button) =>
+        ['Pause', 'Resume'].includes(button.textContent?.trim() ?? ''),
+      )!;
+
+    it('keeps a paused queue paused through a close', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await clickEl(pauseButton(opened));
+      await close();
+
+      await settle(h);
+
+      expect(sentTexts()).toEqual([]);
+      const again = await reopen(h);
+      expect(pauseButton(again).textContent?.trim()).toBe('Resume');
+    });
+
+    it('sends once a queued message refused as busy after the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      let refuse: () => void = () => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () =>
+              reject(
+                new Error(
+                  'daemon POST /v1/chats/h1/messages failed (409): ' +
+                    '{"statusCode":409,"code":"RUN_BUSY","message":"busy"}',
+                ),
+              );
+          }),
+      );
+      await settle(h);
+      await close();
+
+      await act(async () => {
+        refuse();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests', 'then run the tests']);
+      expect(new Set(sentIds()).size).toBe(1);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('sends a message written after a Stop once the turn has stopped', async () => {
+      const { card: opened, h } = await app();
+      await press(opened, 'Stop');
+      await queue(opened, 'do it the other way');
+      await close();
+
+      await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual(['do it the other way']);
+    });
+
+    it('sends only the head when the turn ended unheard before the card closed', async () => {
+      const { card: opened } = await app();
+      await queue(opened, 'first');
+      await queue(opened, 'second');
+      stored = { ...stored, status: 'completed' };
+
+      await close();
+
+      expect(sentTexts()).toEqual(['first']);
+    });
+
+    it('does not lose a message whose direct send was refused after the card closed', async () => {
+      stored = HELD;
+      let refuse: () => void = () => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () =>
+              reject(
+                new Error(
+                  'daemon POST /v1/chats/h1/messages failed (409): ' +
+                    '{"statusCode":409,"code":"RUN_BUSY","message":"busy"}',
+                ),
+              );
+          }),
+      );
+      const { card: opened } = await app();
+      await write(opened, 'ship it');
+      await press(opened, 'Send');
+      await close();
+
+      await act(async () => {
+        refuse();
+      });
+
+      expect(sentTexts()).toEqual(['ship it', 'ship it']);
+      expect(new Set(sentIds()).size).toBe(1);
+    });
+
+    it('drops a message the daemon took after the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      let land: () => void = () => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            land = () =>
+              resolve({ ...msg(5, 'user', 'then run the tests'), runId: 'h1' });
+          }),
+      );
+      await act(async () => {
+        h.emitItem({ ...terminal(4), runId: 'h1' });
+      });
+      await close();
+      await act(async () => {
+        land();
+      });
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('sends a team thread the list has not paged in by the team route', async () => {
+      stored = { ...RUNNING, teamId: 'team-1', rootsWorking: 1 };
+      api.listChats.mockImplementation(async (request?: { runId?: string }) =>
+        request?.runId === 'h1' ? [stored] : [run1],
+      );
+      teamApi.sendTeamRunMessage.mockResolvedValue({
+        ...msg(5, 'user', 'then run the tests'),
+        runId: 'h1',
+      });
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await settle(h);
+
+      expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(1);
+      expect(sentTexts()).toEqual([]);
+    });
+
+    it('sends nothing to a thread that was deleted', async () => {
+      const { card: opened } = await app();
+      await queue(opened, 'then run the tests');
+      api.listChats.mockResolvedValue([run1]);
+
+      await close();
+
+      expect(sentTexts()).toEqual([]);
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('takes over a queue left in storage without starting a turn', async () => {
+      stored = HELD;
+      localStorage.setItem(
+        CARD_STORE,
+        JSON.stringify({
+          queues: {
+            h1: [{ id: 'q-1', text: 'left behind', images: [] }],
+          },
+          paused: [],
+          sending: {},
+        }),
+      );
+      const h = makeClient();
+
+      await mount(h.client);
+
+      expect(sentTexts()).toEqual([]);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toContain(
+        'left behind',
+      );
+    });
   });
 });

@@ -12,6 +12,8 @@ export interface QueuedMessage {
   text: string;
   images: SendMessageDtoImagesInner[];
   pressTrace?: SendMessageDtoPressTrace;
+  /** The queue scope of the surface that queued it and takes it back. */
+  origin?: string;
 }
 
 /** What a reload hands back: the queues, and which of them must not drain. */
@@ -44,6 +46,20 @@ const STORAGE_KEY = 'geniro.queuedMessages';
  */
 function storageKeyOf(scope: string | null): string {
   return scope === null ? STORAGE_KEY : `${STORAGE_KEY}:${scope}`;
+}
+
+/** The stored queue scopes that start with `prefix`. */
+export function storedQueueScopes(prefix: string): string[] {
+  const head = storageKeyOf(prefix);
+  try {
+    return Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.key(index),
+    )
+      .filter((key): key is string => key?.startsWith(head) === true)
+      .map((key) => key.slice(STORAGE_KEY.length + 1));
+  } catch {
+    return [];
+  }
 }
 
 /**

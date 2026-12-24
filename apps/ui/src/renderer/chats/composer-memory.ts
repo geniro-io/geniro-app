@@ -1,5 +1,9 @@
 import type { DaemonClient } from '../daemon-client';
-import { createSendAttempts, type SendAttempts, type SentDraft } from './send-attempts';
+import {
+  createSendAttempts,
+  type SendAttempts,
+  type SentDraft,
+} from './send-attempts';
 import type { StagedAttachment } from './use-attachments';
 
 export interface ParkedDraft {

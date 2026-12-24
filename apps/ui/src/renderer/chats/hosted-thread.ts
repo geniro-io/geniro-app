@@ -65,9 +65,16 @@ export interface HostedThread {
   hideRunSettings?: boolean;
   /**
    * Which stored queue is this surface's, stable across closing and reopening
-   * it, so a message queued before it closed goes out once it is back.
+   * it. A queue of a surface without {@link queueRunId} goes out only once
+   * the surface is back.
    */
   queueScope: string;
+  /**
+   * The thread this surface writes to, when what it queued must go out though
+   * the surface is closed: the chat screen takes the queue over and gives it
+   * back on return.
+   */
+  queueRunId?: string;
   /** The surface's own controls, drawn at the end of the thread's header. */
   headerActions?: (controls: { discard: (() => void) | null }) => ReactNode;
   /** What an empty conversation says it is for. */

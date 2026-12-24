@@ -113,7 +113,7 @@ describe('GoalsService', () => {
     expect(reset.kept?.map((goal) => goal.id)).toEqual(['g1', 'g3']);
   });
 
-  it('keeps the goals the user added before an update that marks them, and never takes them on the first set', async () => {
+  it('keeps every open goal from before an update that marks the user’s, those they reworded included', async () => {
     const user = { kind: 'user' } as const;
     ok(
       await db.service.add('run-1', user, [
@@ -124,37 +124,42 @@ describe('GoalsService', () => {
     ok(await db.service.close('run-1', user, 'g2', 'not_achieved', 'red'));
     ok(
       await db.service.add('run-1', agent, [
-        { text: 'spec passes', source: 'user' },
+        { text: 'spec passes', source: 'agent' },
         { text: 'readme updated', source: 'agent' },
       ]),
     );
+    ok(await db.service.update('run-1', user, 'g3', 'every spec passes'));
     const connection = db.em.getConnection();
     await connection.execute('alter table run_goals drop column by_user');
     await db.orm.schema.update({ safe: true });
 
-    const reset = ok(
+    const first = ok(
       await db.service.set('run-1', agent, [
         { text: 'the export button works', source: 'user' },
       ]),
     );
 
-    expect(reset.goals.map((goal) => [goal.id, goal.evidence])).toEqual([
-      ['g1', null],
-      ['g2', 'red'],
-      ['g3', null],
-      ['g5', null],
+    expect(
+      first.goals.map((goal) => [goal.id, goal.text, goal.evidence]),
+    ).toEqual([
+      ['g1', 'the total matches the export', null],
+      ['g2', 'the old report still opens', 'red'],
+      ['g3', 'every spec passes', null],
+      ['g4', 'readme updated', null],
+      ['g5', 'the export button works', null],
     ]);
-    expect(reset.kept?.map((goal) => goal.id)).toEqual(['g1', 'g3']);
+    expect(first.kept?.map((goal) => goal.id)).toEqual(['g1', 'g3', 'g4']);
 
-    const again = ok(
+    const second = ok(
       await db.service.set('run-1', agent, [
         { text: 'the export button is labelled', source: 'user' },
       ]),
     );
-    expect(again.goals.map((goal) => goal.id)).toEqual([
+    expect(second.goals.map((goal) => goal.id)).toEqual([
       'g1',
       'g2',
       'g3',
+      'g4',
       'g6',
     ]);
   });

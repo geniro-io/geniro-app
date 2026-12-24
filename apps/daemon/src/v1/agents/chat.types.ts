@@ -7152,7 +7152,7 @@ export type GoalsWriteOutcome =
       status: 'ok';
       goals: RunGoal[];
       changed: RunGoal[];
-      /** On `set`: the user's own open goals it left standing, beside `changed`. */
+      /** On `set`: the open goals the user wrote or may have, left standing beside `changed`. */
       kept?: RunGoal[];
     }
   | { status: 'unchanged'; goals: RunGoal[]; reason: string }

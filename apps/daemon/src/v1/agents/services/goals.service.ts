@@ -66,8 +66,8 @@ export class GoalsService implements OnModuleInit {
 
   /**
    * Replace the agents' open goals with these; closed goals stay, and so does
-   * every goal the user wrote (`keptForUser`): a draft in the same words is
-   * that goal.
+   * every goal the user wrote or may have (`keptForUser`): a draft in the same
+   * words is that goal.
    */
   set(
     runId: string,
@@ -329,11 +329,12 @@ interface Unchanged {
 
 /**
  * Whether an agent's `set` leaves this goal standing. Who wrote a goal older
- * than `byUser` is unknown, so one marked as the user's counts as theirs:
- * keeping an agent's goal costs a line, losing the user's costs the goal.
+ * than `byUser` is unknown, and `source` stays `agent` on one the user
+ * reworded, so every such goal does: keeping an agent's goal costs a line,
+ * losing the user's costs the goal.
  */
 function keptForUser(goal: Goal): boolean {
-  return goal.byUser ?? goal.source === 'user';
+  return goal.byUser !== false;
 }
 
 export function goalIdOf(number: number): string {

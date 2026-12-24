@@ -247,11 +247,11 @@ function unsourcedLine(
     : `\nNo source was sent for ${ids.join(', ')}, so ${ids.length === 1 ? 'it is' : 'they are'} recorded as agent — a goal the user asked for in so many words is source "user".`;
 }
 
-/** The goals a `set` left on the list as the user's, which the agent must still close. */
+/** The goals a `set` left on the list because the user wrote them or may have, which the agent must still close. */
 function keptLine(kept: readonly RunGoal[]): string {
   return kept.length === 0
     ? ''
-    : `\nKept ${kept.map((goal) => goal.id).join(', ')} as the user's: meet ${kept.length === 1 ? 'it' : 'each'} too, and close it with evidence.`;
+    : `\nKept ${kept.map((goal) => goal.id).join(', ')}, which the user wrote or may have written: meet ${kept.length === 1 ? 'it' : 'each'} too, and close it with evidence — as dropped, with the reason, when it no longer belongs to the task.`;
 }
 
 /** The receipt for a write. */

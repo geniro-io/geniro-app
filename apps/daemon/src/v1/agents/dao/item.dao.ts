@@ -2675,7 +2675,7 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     limit: number,
     txEm?: EntityManager,
-  ): Promise<Pick<Item, 'seq' | 'payload'>[]> {
+  ): Promise<Pick<Item, 'id' | 'seq' | 'payload'>[]> {
     return this.getRepo(txEm).find(
       {
         runId,
@@ -2687,7 +2687,7 @@ export class ItemDao extends BaseDao<Item> {
       {
         orderBy: { seq: 'desc' },
         limit,
-        fields: ['seq', 'payload'],
+        fields: ['id', 'seq', 'payload'],
         disableIdentityMap: true,
       },
     );

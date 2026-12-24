@@ -8322,7 +8322,7 @@ describe('ChatService', () => {
   });
 
   it('names the message a stop would cut off while the CLI has not kept it, until its turn ends', async () => {
-    const { service, cursor } = setup();
+    const { service, cursor, itemDao } = setup();
     const run = await service.createChat({
       agentKind: 'cursor-agent',
       cwd: dir,
@@ -8332,7 +8332,9 @@ describe('ChatService', () => {
     await drain();
     expect(await service.untakenMessage(run.id)).toBeNull();
     cursor.promptlessSessions.add('sess-1');
-    const untaken = { text: 'rename the release', images: [] };
+    const { id } = itemDao.items.find(({ role }) => role === 'user')!;
+    expect(cursor.start.mock.lastCall![0]).toMatchObject({ messageId: id });
+    const untaken = { id, text: 'rename the release', images: [] };
     expect(await service.untakenMessage(run.id)).toEqual({
       ...untaken,
       begun: false,

@@ -7073,6 +7073,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       /** The deferred card this message answers, kept on the user's row: the card shows the answer. */
       answersCard?: string;
+      /** {@link AgentTurnInput.messageId} of a message a host turn gives again; else the row this writes. */
+      messageId?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
       trustedFolder?: string;
     } & SendExtras = {},
@@ -7157,6 +7159,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       storedText?: string;
       review?: ReviewPayload;
       answersCard?: string;
+      messageId?: string;
       trustedFolder?: string;
     } & SendExtras,
   ): Promise<ItemWire> {
@@ -7638,6 +7641,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               );
 
       openingWire = sentWire;
+      const turnMessageId =
+        options.messageId ??
+        (sentWire.role === 'user' ? sentWire.id : undefined);
 
       const adapter: AgentAdapter = this.adapterFor(agentKind);
       await adapter.validateModel(model);
@@ -8846,6 +8852,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         adapter,
         {
           prompt: turnPrompt,
+          ...(turnMessageId === undefined ? {} : { messageId: turnMessageId }),
           cwd,
           model,
           effort,

@@ -414,6 +414,9 @@ export class CodexTurnDriver {
       CODEX_METHODS.turnStart,
       {
         threadId,
+        ...(this.input.messageId
+          ? { clientUserMessageId: this.input.messageId }
+          : {}),
         input: codexUserInput(
           this.input.prompt,
           this.input.images,

@@ -21,7 +21,9 @@ import type {
   AgentEvent,
   AgentSessionHistory,
   AgentSessionRecord,
+  SessionPrompt,
 } from '../../adapter.types';
+import { pictureDigest } from '../../utils/session-prompt.utils';
 import {
   searchTerms,
   snippetAround,
@@ -835,16 +837,17 @@ export async function findSessionFile(
 }
 
 /**
- * What each user line of a session's transcript says, oldest first, a
+ * What each user line of a session's transcript holds, oldest first, a
  * sub-agent's aside; none for a session this profile does not hold, and null
- * when its file cannot be read.
+ * when its file cannot be read. A line keeps the `uuid` its prompt was sent
+ * under; a picture past the CLI's own limits is saved re-encoded (2.1.354).
  */
-export async function readClaudeUserTexts(input: {
+export async function readClaudeUserPrompts(input: {
   profileDir: string;
   sessionId: string;
   cwd: string | null;
-}): Promise<string[] | null> {
-  const texts: string[] = [];
+}): Promise<SessionPrompt[] | null> {
+  const prompts: SessionPrompt[] = [];
   try {
     const path = await findSessionFile(
       input.profileDir,
@@ -852,18 +855,29 @@ export async function readClaudeUserTexts(input: {
       input.cwd,
     );
     if (path === null) {
-      return texts;
+      return prompts;
     }
     const opened = await eachJsonLine(path, null, (line) => {
       if (line.type === 'user' && line.isSidechain !== true) {
-        texts.push(userText(line) ?? '');
+        prompts.push({
+          id: typeof line.uuid === 'string' ? line.uuid : null,
+          text: userText(line) ?? '',
+          images: contentBlocks(line).flatMap(pictureDigestOf),
+        });
       }
       return true;
     });
-    return opened ? texts : null;
+    return opened ? prompts : null;
   } catch {
     return null;
   }
+}
+
+function pictureDigestOf(block: Record<string, unknown>): string[] {
+  const source = block.source as Record<string, unknown> | null | undefined;
+  return block.type === 'image' && typeof source?.data === 'string'
+    ? [pictureDigest(Buffer.from(source.data, 'base64'))]
+    : [];
 }
 
 /**

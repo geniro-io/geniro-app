@@ -2265,6 +2265,9 @@ export interface TurnImage {
   mediaType: string;
 }
 
+/** What a later turn on a kept process says beside its message. */
+export type NextTurnExtras = Pick<AgentTurnInput, 'promptAside' | 'messageId'>;
+
 /**
  * A message the user sent while a turn was ALREADY running, for delivery into
  * that running turn rather than the next one.
@@ -3554,6 +3557,12 @@ export interface AgentTurnInput {
   /** The user's message text for this turn. */
   prompt: string;
   /**
+   * The id of the user's row this turn hands over, given to a CLI that keeps it
+   * beside the saved prompt, where {@link AgentAdapter.sessionResumable} finds
+   * the very message again: a CLI may re-encode a picture it saves.
+   */
+  messageId?: string;
+  /**
    * Text the agent reads beside `prompt`, never inside it, for a prompt that
    * must stay as written: a slash command takes what follows it as arguments.
    */
@@ -4538,6 +4547,15 @@ export interface CarrySessionInput {
   readonly to: string | null;
 }
 
+/** A prompt given to a CLI, or one its store holds. */
+export interface SessionPrompt {
+  /** {@link AgentTurnInput.messageId}; null or absent when nothing says it. */
+  readonly id?: string | null;
+  readonly text: string;
+  /** `pictureDigest` of each picture; absent when the store does not say. */
+  readonly images?: readonly string[];
+}
+
 /**
  * Which conversation {@link AgentAdapter.sessionResumable} is asked about.
  */
@@ -4545,11 +4563,11 @@ export interface SessionResumableInput {
   /** The conversation, in the CLI's own id namespace. */
   readonly sessionId: string;
   /**
-   * The briefs of the calls a thread's session served, oldest first, ending
-   * with the one the resume must find saved in it. Empty asks only whether it
-   * saved any prompt.
+   * The user's messages, or the briefs of the calls a thread's session served,
+   * oldest first, ending with the one the resume must find saved in it. Empty
+   * asks only whether it saved any prompt.
    */
-  readonly prompts: readonly string[];
+  readonly prompts: readonly SessionPrompt[];
   /** The profile that would resume it — null for the CLI's own default. */
   readonly configDir: string | null;
   /** The folder it ran in, a hint for a CLI that files sessions by folder. */

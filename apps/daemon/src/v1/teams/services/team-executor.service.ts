@@ -880,6 +880,8 @@ interface RunContext {
    * the walk starts, because the route answers with that row.
    */
   seedPersisted: boolean;
+  /** {@link AgentTurnInput.messageId} of the seed; absent when no message of the user's opens the pass. */
+  seedMessageId?: string;
   /** Pictures that came with the seed — for the agents a trigger feeds. */
   seedImages: TurnImage[];
   /** The same pictures as the seed row's attachments, when this pass writes it. */
@@ -904,8 +906,8 @@ interface RestartPass {
   afterRegister?: () => void;
   /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
   trustedFolder?: string;
-  /** Pictures of a message given to the lead again, kept off the pass's own row. */
-  againImages?: SendMessageImage[];
+  /** A message given to the lead again, its pictures kept off the pass's own row. */
+  again?: Pick<UntakenMessage, 'id' | 'images'> | null;
 }
 
 /** A user's message into a run a crash holds, carried by the pass that continues it. */
@@ -2433,7 +2435,7 @@ export class TeamExecutorService
         await this.walkAgain(em, run, leadNote ?? '', [], continuing, {
           leadTurn,
           afterRegister,
-          againImages: untaken?.images ?? [],
+          again: untaken,
         });
         return { outcome: 'continued', item: null };
       }
@@ -2458,7 +2460,7 @@ export class TeamExecutorService
         {
           leadTurn: true,
           afterRegister,
-          againImages: untaken?.images ?? [],
+          again: untaken,
         },
         message.storedText ?? message.text,
         message.review,
@@ -2635,7 +2637,7 @@ export class TeamExecutorService
         sessionId,
         configDir: runner.configDir ?? null,
         cwd,
-        prompts: briefs,
+        prompts: briefs.map((text) => ({ text })),
       })
       .catch(() => 'resumable' as const);
     return {
@@ -2984,6 +2986,7 @@ export class TeamExecutorService
         nodeWindows: new Map(),
         callSeed: null,
         seedPersisted: false,
+        seedMessageId: randomUUID(),
         seedImages: seed.turnImages,
         seedAttachments: seed.stored,
       },
@@ -4338,8 +4341,9 @@ export class TeamExecutorService
         nodeWindows,
         callSeed,
         seedPersisted: true,
+        seedMessageId: seedRow === null ? item.id : restart?.again?.id,
         seedImages: [
-          ...this.storeImages(run.id, restart?.againImages ?? []).turnImages,
+          ...this.storeImages(run.id, restart?.again?.images ?? []).turnImages,
           ...turnImages,
         ],
         seedAttachments: [],
@@ -7290,6 +7294,7 @@ export class TeamExecutorService
       kind: ItemKind,
       role: string | null,
       payload: unknown,
+      id?: string,
     ): Promise<ItemWire> =>
       this.persist(
         em,
@@ -7299,6 +7304,8 @@ export class TeamExecutorService
         kind,
         role,
         payload,
+        undefined,
+        id,
       );
 
     /**
@@ -8378,6 +8385,8 @@ export class TeamExecutorService
       extras: {
         resumeSessionId?: string | null;
         images?: TurnImage[];
+        /** {@link AgentTurnInput.messageId} of the user's message it opens with. */
+        messageId?: string;
         poolMember?: number;
         compaction?: boolean;
         /** The user's own `/compact`, when `compaction` carries it out. */
@@ -9186,6 +9195,9 @@ export class TeamExecutorService
             .join('\n\n'),
         ),
         ...(extras.images?.length ? { images: extras.images } : {}),
+        ...(extras.messageId === undefined
+          ? {}
+          : { messageId: extras.messageId }),
         ...(trustedFolder !== undefined ? { trustedFolder } : {}),
         cwd: turnCwd,
         model: node.model ?? null,
@@ -11353,6 +11365,7 @@ export class TeamExecutorService
       extras: {
         resumeSessionId?: string | null;
         images?: TurnImage[];
+        messageId?: string;
         trustedFolder?: string;
         carried?: ReadonlySet<string>;
       },
@@ -11423,6 +11436,7 @@ export class TeamExecutorService
       extras: {
         resumeSessionId?: string | null;
         images?: TurnImage[];
+        messageId?: string;
         trustedFolder?: string;
         onPromptTaken?: () => void;
         /** The results `prompt` hands over, as `WakeResults` names them. */
@@ -11809,7 +11823,9 @@ export class TeamExecutorService
           // An earlier pass of this run left this member a conversation; a
           // follow-up's pass carries it on rather than starting it over.
           resumeSessionId: resumeSessions.get(node.id) ?? null,
-          images: node.id === run.lead ? run.seedImages : [],
+          ...(node.id === run.lead
+            ? { images: run.seedImages, messageId: run.seedMessageId }
+            : {}),
           ...(run.restart?.trustedFolder !== undefined
             ? { trustedFolder: run.restart.trustedFolder }
             : {}),
@@ -14107,6 +14123,7 @@ export class TeamExecutorService
           'message',
           'user',
           messagePayload(seedPrompt, run.seedAttachments),
+          run.seedMessageId,
         );
       });
     }
@@ -14214,6 +14231,7 @@ export class TeamExecutorService
     role: string | null,
     payload: unknown,
     createdAt?: Date,
+    id?: string,
   ): Promise<ItemWire> {
     return persistItemAndEmit(
       {
@@ -14233,6 +14251,7 @@ export class TeamExecutorService
           ? withCompactionTurnMark(kind, role, payload)
           : payload,
         createdAt,
+        ...(id === undefined ? {} : { id }),
       },
     );
   }

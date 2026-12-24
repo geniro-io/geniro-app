@@ -308,18 +308,21 @@ export function restartContinuationPrompt(
 /** What an agent is told of such a message once a newer turn is already under way. */
 export function untakenMessageNote(
   cause: InterruptCause,
-  { text, begun }: Pick<UntakenMessage, 'text' | 'begun'>,
+  { text, begun, images }: Pick<UntakenMessage, 'text' | 'begun' | 'images'>,
 ): string {
   const clause = interruptCauseClause(cause);
   const lost = begun
     ? "while you worked on a message of the user's, which this conversation did not keep. It was sent once, so do not do again what you had done."
     : 'right after the user sent a message, which may never have reached you. It was sent once, so do not do it twice if this conversation already holds it.';
-  return `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)} ${lost} ${untakenMessageText(text)}`;
+  return `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)} ${lost}${images.length === 0 ? '' : ' Its pictures cannot be shown here: ask the user for them if you need them.'} ${untakenMessageText(text, 'not shown')}`;
 }
 
 /** The user's message an agent may never have read, as it is given again. */
-function untakenMessageText(text: string): string {
-  return `The user's message:\n${text.trim() === '' ? '(only the pictures attached here)' : text}`;
+function untakenMessageText(
+  text: string,
+  pictures: 'attached here' | 'not shown' = 'attached here',
+): string {
+  return `The user's message:\n${text.trim() === '' ? `(only pictures, ${pictures})` : text}`;
 }
 
 /** What a caller is told of its calls the boot closed failed. */

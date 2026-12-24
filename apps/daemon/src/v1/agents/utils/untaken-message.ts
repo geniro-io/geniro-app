@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
 import type { AgentAdapter } from '../adapters/agent-adapter';
+import { pictureDigest } from '../adapters/utils/session-prompt.utils';
 import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
@@ -11,6 +12,8 @@ import { storedImages } from './message-to-resend';
 const USER_MESSAGES_READ = 50;
 
 export interface UntakenMessage {
+  /** The user's row, for `AgentTurnInput.messageId` when it is given again. */
+  id: string;
   text: string;
   images: SendMessageImage[];
   /** The agent had worked on it, in a session its CLI did not keep it in. */
@@ -49,12 +52,15 @@ export async function untakenMessage(
 ): Promise<UntakenMessage | null> {
   const sent = (
     await itemDao.newestUserMessages(runId, USER_MESSAGES_READ, em)
-  ).map(({ seq, payload }) => {
+  ).map(({ id, seq, payload }) => {
     const fields = asRecord(parseJsonColumn(payload));
+    const images = asArray(fields?.images);
     return {
+      id,
       seq,
       text: asString(fields?.text) ?? '',
-      images: asArray(fields?.images),
+      images,
+      digests: () => digestsOf(attachments, runId, images),
       deliveryId: asString(fields?.deliveryId),
     };
   });
@@ -78,14 +84,17 @@ export async function untakenMessage(
       asArray(asRecord(parseJsonColumn(row.payload))?.unsentMessages),
     ),
   );
-  const shownNotSent = sent
+  const notSent = sent
     .slice(0, at)
-    .some(
-      ({ deliveryId, text }) =>
-        dropped.has(deliveryId) &&
-        text.trim() !== '' &&
-        paragraphs(opening.text).includes(paragraphs(text)),
-    );
+    .reverse()
+    .filter(({ deliveryId }) => dropped.has(deliveryId));
+  // Several answers go out as one message, a paragraph each.
+  const joined = notSent.filter(({ text }) =>
+    `\n\n${opening.text.trim()}\n\n`.includes(`\n\n${text.trim()}\n\n`),
+  );
+  const shownNotSent =
+    notSent.some((message) => sameContent(opening, [message])) ||
+    sameContent(opening, joined);
   const ended = since.some((row) => {
     const fields = asRecord(parseJsonColumn(row.payload));
     return (
@@ -110,9 +119,9 @@ export async function untakenMessage(
           prompts: sent
             .slice(at)
             .reverse()
-            .map(({ text }) => text),
+            .map(({ id, text, digests }) => ({ id, text, images: digests() })),
         });
-  if (kept === 'resumable' && opening.text.trim() !== '') {
+  if (kept === 'resumable') {
     return null;
   }
   const begun = await itemDao.agentWorkedAfter(
@@ -121,17 +130,48 @@ export async function untakenMessage(
     opening.seq,
     em,
   );
-  if (begun && (kept === 'unknown' || kept === 'resumable')) {
+  if (begun && kept === 'unknown') {
     return null;
   }
   return {
+    id: opening.id,
     text: opening.text,
     images: storedImages({ attachments }, runId, opening.images),
     begun,
   };
 }
 
-/** Several answers go out as one message, a paragraph each: bounds to find one of them whole. */
-function paragraphs(text: string): string {
-  return `\n\n${text.trim()}\n\n`;
+interface SentMessage {
+  text: string;
+  digests: () => string[];
+}
+
+/** Whether these messages together are `message` again: its words and its pictures. */
+function sameContent(
+  message: SentMessage,
+  copies: readonly SentMessage[],
+): boolean {
+  return (
+    copies.length > 0 &&
+    copies.map(({ text }) => text.trim()).join('\n\n') ===
+      message.text.trim() &&
+    copies.flatMap(({ digests }) => digests()).join() ===
+      message.digests().join()
+  );
+}
+
+/** Each picture by its bytes: every send saves its own copy. One whose file has gone is like no other. */
+function digestsOf(
+  attachments: Pick<AttachmentStoreService, 'read'>,
+  runId: string,
+  images: readonly unknown[],
+): string[] {
+  return images.map((image) => {
+    const id = asString(asRecord(image)?.id) ?? '';
+    try {
+      return pictureDigest(attachments.read(runId, id).bytes);
+    } catch {
+      return id;
+    }
+  });
 }

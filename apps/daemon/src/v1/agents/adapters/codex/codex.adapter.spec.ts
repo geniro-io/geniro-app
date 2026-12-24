@@ -2390,7 +2390,7 @@ describe('CodexAdapter.sessionResumable', () => {
     await expect(
       adapterWith({ groupSpawnFn }).sessionResumable({
         ...input,
-        prompts: ['the brief'],
+        prompts: [{ text: 'the brief' }],
       }),
     ).resolves.toBe('resumable');
   });
@@ -2403,7 +2403,7 @@ describe('CodexAdapter.sessionResumable', () => {
     await expect(
       adapterWith({ groupSpawnFn }).sessionResumable({
         ...input,
-        prompts: ['the brief', 'the new brief'],
+        prompts: [{ text: 'the brief' }, { text: 'the new brief' }],
       }),
     ).resolves.toBe('prompt-missing');
   });

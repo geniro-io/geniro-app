@@ -110,6 +110,7 @@ import type {
   LiveStreamSupport,
   LoadedHooks,
   NativeMemoryReading,
+  NextTurnExtras,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptHook,
@@ -2845,7 +2846,7 @@ export abstract class AgentAdapter {
   protected buildNextTurnPayload(
     _message: FollowUpMessage,
     _sessionContext: string | null = null,
-    _promptAside?: string,
+    _extras: NextTurnExtras = {},
   ): string | undefined {
     return undefined;
   }
@@ -3431,7 +3432,7 @@ export abstract class AgentAdapter {
           ? this.buildNextTurnPayload(
               { text: opening.prompt, images: turnInput.images },
               opening.context,
-              turnInput.promptAside,
+              turnInput,
             )
           : this.buildStdinPayload(
               { ...turnInput, prompt: opening.prompt },

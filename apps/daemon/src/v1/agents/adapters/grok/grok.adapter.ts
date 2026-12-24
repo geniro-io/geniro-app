@@ -16,6 +16,7 @@ import {
   acpSessionLoadFrames,
   acpSessionLoadSettled,
   readAcpSessionList,
+  readAcpSessionPrompts,
   readAcpSessionReplay,
 } from '../acp/acp-sessions';
 import type { ACCOUNT_SIGNED_OUT } from '../adapter.types';
@@ -573,8 +574,21 @@ export class GrokAdapter extends AgentAdapter {
   override async readSessionHistory(
     input: AgentSessionImportInput & { limit: number },
   ): Promise<AgentSessionHistory | null> {
+    const stdout = await this.loadedSession(input);
+    if (stdout === null) {
+      return null;
+    }
+    const events = readAcpSessionReplay(stdout);
+    const droppedBefore = Math.max(0, events.length - input.limit);
+    return { events: events.slice(droppedBefore), droppedBefore };
+  }
+
+  /** What loading a conversation puts on stdout, or null when it cannot be loaded. */
+  private async loadedSession(
+    input: AgentSessionImportInput,
+  ): Promise<string | null> {
     try {
-      const stdout = await this.runCommand([...GROK_ACP_ARGS], {
+      return await this.runCommand([...GROK_ACP_ARGS], {
         cwd: input.cwd,
         stdinWrites: acpSessionLoadFrames({
           sessionId: input.sessionId,
@@ -586,12 +600,6 @@ export class GrokAdapter extends AgentAdapter {
         env: this.agentEnv(input.configDir),
         timeoutMs: GROK_SESSION_LOAD_TIMEOUT_MS,
       });
-      if (stdout === null) {
-        return null;
-      }
-      const events = readAcpSessionReplay(stdout);
-      const droppedBefore = Math.max(0, events.length - input.limit);
-      return { events: events.slice(droppedBefore), droppedBefore };
     } catch {
       return null;
     }
@@ -606,16 +614,13 @@ export class GrokAdapter extends AgentAdapter {
   override async sessionResumable(
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    const history = await this.readSessionHistory({
+    const stdout = await this.loadedSession({
       sessionId: input.sessionId,
       configDir: input.configDir,
       cwd: input.cwd ?? homedir(),
-      limit: Number.MAX_SAFE_INTEGER,
     });
-    const texts = (history?.events ?? []).flatMap((event) =>
-      event.type === 'user_message' ? [event.text] : [],
-    );
-    return sessionResumabilityOf(texts, input.prompts) === 'resumable'
+    const saved = stdout === null ? [] : readAcpSessionPrompts(stdout);
+    return sessionResumabilityOf(saved, input.prompts) === 'resumable'
       ? 'resumable'
       : 'unknown';
   }

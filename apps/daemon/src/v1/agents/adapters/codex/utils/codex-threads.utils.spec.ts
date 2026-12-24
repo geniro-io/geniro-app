@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   codexThreadHistory,
-  codexThreadUserTexts,
+  codexThreadUserPrompts,
   readCodexThreads,
 } from './codex-threads.utils';
 
@@ -156,7 +156,7 @@ describe('codexThreadHistory', () => {
   });
 });
 
-describe('codexThreadUserTexts', () => {
+describe('codexThreadUserPrompts', () => {
   const userMessage = (text: string) => ({
     type: 'userMessage',
     id: 'um',
@@ -165,7 +165,7 @@ describe('codexThreadUserTexts', () => {
 
   it('reads the user’s words of every turn, oldest first', () => {
     expect(
-      codexThreadUserTexts({
+      codexThreadUserPrompts({
         thread: {
           id: 't',
           turns: [
@@ -180,7 +180,27 @@ describe('codexThreadUserTexts', () => {
           ],
         },
       }),
-    ).toEqual(['go', 'again']);
+    ).toEqual([
+      { id: null, text: 'go' },
+      { id: null, text: 'again' },
+    ]);
+  });
+
+  it('names a message of a picture alone by the id its turn was started with (recorded 0.177.4)', () => {
+    const items = [
+      {
+        type: 'userMessage',
+        id: 'um',
+        clientId: 'row-1',
+        content: [
+          { type: 'localImage', detail: null, path: '/att/pic.png' },
+          { type: 'text', text: '', text_elements: [] },
+        ],
+      },
+    ];
+    expect(
+      codexThreadUserPrompts({ thread: { id: 't', turns: [{ items }] } }),
+    ).toEqual([{ id: 'row-1', text: '' }]);
   });
 
   it.each([
@@ -197,10 +217,10 @@ describe('codexThreadUserTexts', () => {
       turns: [{ id: 'u1', items: [userMessage('')] }],
     },
   ])('holds none with $name', ({ turns }) => {
-    expect(codexThreadUserTexts({ thread: { id: 't', turns } })).toEqual([]);
+    expect(codexThreadUserPrompts({ thread: { id: 't', turns } })).toEqual([]);
   });
 
   it('answers null for a reply carrying no thread', () => {
-    expect(codexThreadUserTexts({})).toBeNull();
+    expect(codexThreadUserPrompts({})).toBeNull();
   });
 });

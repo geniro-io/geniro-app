@@ -1,51 +1,89 @@
-import type { SessionResumability } from '../adapter.types';
+import { createHash } from 'node:crypto';
+
+import type { SessionPrompt, SessionResumability } from '../adapter.types';
+
+/** What two copies of one picture share, wherever each is kept. */
+export function pictureDigest(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
 
 /**
- * What a session whose saved user messages are `userTexts` holds of the last
- * of `prompts`, the briefs of a thread's calls oldest first. A CLI may wrap a
- * prompt (host context, its own tags) or re-flow its whitespace, so a saved
- * message counts when it holds the prompt on lines, or between tags, of its
- * own: a short one inside a sentence is not it. Each brief is looked for
- * after the message holding the one before it, so a CLI's own context message
- * or an earlier identical brief cannot stand in for the last; an earlier brief
- * found nowhere (a call cut off before its CLI saved it) is passed over.
+ * What a session holds of the last of `prompts`, oldest first, by the user
+ * messages it `saved`. A saved message carrying a prompt's id is that prompt.
+ * Otherwise a CLI may wrap a prompt (host context, its own tags) or re-flow its
+ * whitespace, so a saved message counts when it holds the prompt on lines, or
+ * between tags, of its own: a short one inside a sentence is not it. Pictures
+ * alone are known only by their digests. Each prompt is looked for after the
+ * message holding the one before it, so a CLI's own context message or an
+ * earlier identical prompt cannot stand in for the last; an earlier prompt
+ * found nowhere (cut off before its CLI saved it) is passed over.
  */
 export function sessionResumabilityOf(
-  userTexts: readonly string[],
-  prompts: readonly string[],
+  saved: readonly SessionPrompt[],
+  prompts: readonly SessionPrompt[],
 ): SessionResumability {
-  if (userTexts.length === 0) {
+  if (saved.length === 0) {
     return 'unsaved';
   }
-  const wanted = prompts.map(squashWhitespace).filter((text) => text !== '');
+  const wanted = prompts
+    .map((prompt) => ({ ...prompt, text: squashWhitespace(prompt.text) }))
+    .filter(({ text, images = [] }) => text !== '' || images.length > 0);
   const asked = wanted.pop();
   if (asked === undefined) {
     return 'resumable';
   }
-  const saved = userTexts.map(squashInlineWhitespace);
+  const ids = new Set([asked, ...wanted].flatMap(({ id }) => id ?? []));
+  const kept = saved.map((prompt) => ({
+    ...prompt,
+    text: squashInlineWhitespace(prompt.text),
+    id: ids.has(prompt.id ?? '') ? prompt.id : null,
+  }));
   let from = 0;
   for (const earlier of wanted) {
-    const at = savedIndexOf(saved, earlier, from);
+    const at = savedIndexOf(kept, earlier, from);
     if (at !== -1) {
       from = at + 1;
     }
   }
-  return savedIndexOf(saved, asked, from) === -1
-    ? 'prompt-missing'
-    : 'resumable';
+  if (savedIndexOf(kept, asked, from) !== -1) {
+    return 'resumable';
+  }
+  return asked.text === '' ? 'unknown' : 'prompt-missing';
 }
 
 function savedIndexOf(
-  saved: readonly string[],
-  wanted: string,
+  saved: readonly SessionPrompt[],
+  wanted: SessionPrompt,
   from: number,
 ): number {
-  for (let at = from; at < saved.length; at += 1) {
-    if (holdsLines(saved[at]!, wanted)) {
-      return at;
-    }
-  }
-  return -1;
+  const byId = saved.findIndex(
+    ({ id }) => typeof id === 'string' && id === wanted.id,
+  );
+  return byId !== -1
+    ? byId
+    : saved.findIndex(
+        (prompt, at) =>
+          at >= from && prompt.id === null && holdsContent(prompt, wanted),
+      );
+}
+
+function holdsContent(saved: SessionPrompt, wanted: SessionPrompt): boolean {
+  return wanted.text === ''
+    ? sameDigests(saved.images, wanted.images)
+    : holdsLines(saved.text, wanted.text) &&
+        (saved.images === undefined ||
+          wanted.images === undefined ||
+          saved.images.length === wanted.images.length);
+}
+
+function sameDigests(
+  one: readonly string[] | undefined,
+  other: readonly string[] | undefined,
+): boolean {
+  return (
+    one?.length === other?.length &&
+    (one ?? []).every((digest, at) => digest === other?.[at])
+  );
 }
 
 function holdsLines(text: string, wanted: string): boolean {

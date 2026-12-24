@@ -316,6 +316,7 @@ export class RestartContinuationService implements OnModuleInit {
         untaken?.images ?? [],
         {
           ownTurn: true,
+          ...(untaken === null ? {} : { messageId: untaken.id }),
           hostRow: {
             severity: 'info',
             message: `${clause.charAt(0).toUpperCase()}${clause.slice(1)} — continuing this chat.`,

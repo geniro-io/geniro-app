@@ -2964,7 +2964,10 @@ export class CursorAcpAdapter extends AgentAdapter {
     return Promise.resolve(
       reading === null
         ? 'unknown'
-        : sessionResumabilityOf(reading.userTexts, input.prompts),
+        : sessionResumabilityOf(
+            reading.userTexts.map((text) => ({ text })),
+            input.prompts,
+          ),
     );
   }
 

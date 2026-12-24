@@ -72,6 +72,25 @@ describe('a run-scoped claude session', () => {
     expect(child.kills).toBe(0);
   });
 
+  it('names each of the user’s messages on its line, which the transcript keeps', async () => {
+    const { spawn, child } = fakeSpawn();
+    const session = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+    }).startSession(CHAT, { runScoped: true });
+    const first = session.startTurn({ ...CHAT, messageId: 'row-1' }, () => {});
+    endTurn(child);
+    await first?.done;
+    session.startTurn({ ...CHAT, messageId: 'row-2' }, () => {});
+
+    expect(
+      child.stdin.written
+        .trim()
+        .split('\n')
+        .map((sent) => (JSON.parse(sent) as { uuid?: string }).uuid),
+    ).toEqual(['row-1', 'row-2']);
+  });
+
   it('names the plugins its process loaded, as the latest init listed them', async () => {
     const { spawn, child } = fakeSpawn();
     const session = new ClaudeAdapter({

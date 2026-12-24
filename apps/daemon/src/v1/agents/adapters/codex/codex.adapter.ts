@@ -178,7 +178,7 @@ import {
 } from './utils/codex-subagent-recovery.utils';
 import {
   codexThreadHistory,
-  codexThreadUserTexts,
+  codexThreadUserPrompts,
   readCodexThreads,
 } from './utils/codex-threads.utils';
 
@@ -1634,10 +1634,10 @@ export class CodexAdapter extends AgentAdapter {
       if (!reply.ok) {
         return 'unsaved';
       }
-      const texts = codexThreadUserTexts(reply.result);
-      return texts === null
+      const saved = codexThreadUserPrompts(reply.result);
+      return saved === null
         ? 'unknown'
-        : sessionResumabilityOf(texts, input.prompts);
+        : sessionResumabilityOf(saved, input.prompts);
     } catch {
       return 'unknown';
     }

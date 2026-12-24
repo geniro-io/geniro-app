@@ -60,6 +60,7 @@ import type {
   InstalledApprovalSupport,
   LoadedPlugin,
   NativeMemoryReading,
+  NextTurnExtras,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptHook,
@@ -309,7 +310,7 @@ import {
   deleteClaudeSession,
   listClaudeSessions,
   readClaudeSessionHistory,
-  readClaudeUserTexts,
+  readClaudeUserPrompts,
 } from './utils/claude-sessions.utils';
 import {
   type ClaudeAllowedMcpServer,
@@ -1745,15 +1746,15 @@ export class ClaudeAdapter extends AgentAdapter {
   override async sessionResumable(
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    const texts = await readClaudeUserTexts({
+    const saved = await readClaudeUserPrompts({
       profileDir: this.profileDir(input.configDir),
       sessionId: input.sessionId,
       cwd: input.cwd,
     });
-    if (texts === null) {
+    if (saved === null) {
       return 'unknown';
     }
-    const read = sessionResumabilityOf(texts, input.prompts);
+    const read = sessionResumabilityOf(saved, input.prompts);
     return read === 'prompt-missing' ? 'unknown' : read;
   }
 
@@ -2901,6 +2902,7 @@ export class ClaudeAdapter extends AgentAdapter {
       input.images,
       sessionContext,
       input.promptAside,
+      input.messageId,
     );
   }
 
@@ -3083,13 +3085,14 @@ export class ClaudeAdapter extends AgentAdapter {
   protected override buildNextTurnPayload(
     message: FollowUpMessage,
     sessionContext: string | null = null,
-    promptAside?: string,
+    { promptAside, messageId }: NextTurnExtras = {},
   ): string {
     return this.userMessageLine(
       message.text,
       message.images,
       sessionContext,
       promptAside,
+      messageId,
     );
   }
 
@@ -3129,9 +3132,11 @@ export class ClaudeAdapter extends AgentAdapter {
     images: TurnImage[] | undefined,
     sessionContext: string | null = null,
     promptAside?: string,
+    messageId?: string,
   ): string {
     return `${JSON.stringify({
       type: 'user',
+      ...(messageId === undefined ? {} : { uuid: messageId }),
       message: {
         role: 'user',
         // Attached images ride as real base64 content blocks — the CLI's

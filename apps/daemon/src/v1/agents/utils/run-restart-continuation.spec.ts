@@ -486,7 +486,7 @@ describe('restartContinuationPrompt', () => {
   ])(
     'says a message given again was sent once, begun on before: %s',
     (begun, why) => {
-      const userMessage = { text: 'rename it', begun };
+      const userMessage = { text: 'rename it', begun, images: [] };
       const prompt = restartContinuationPrompt('restart', {
         working: 'turn',
         calls: [],
@@ -500,6 +500,25 @@ describe('restartContinuationPrompt', () => {
       }
     },
   );
+
+  it('says of pictures whether they are attached to what gives them again', () => {
+    const userMessage = {
+      text: '',
+      begun: false,
+      images: [{ mediaType: 'image/png' as const, data: 'cGlj' }],
+    };
+    expect(
+      restartContinuationPrompt('restart', {
+        working: 'turn',
+        calls: [],
+        monitors: [],
+        userMessage,
+      }),
+    ).toMatch(/\(only pictures, attached here\)$/);
+    expect(untakenMessageNote('restart', userMessage)).toMatch(
+      /ask the user for them if you need them\..*\n\(only pictures, not shown\)$/s,
+    );
+  });
 
   it("tells a conversation that was working that the CLI's stop-and-wait note was geniro's, and to run the interrupted command again", () => {
     const prompt = restartContinuationPrompt('self-update', {

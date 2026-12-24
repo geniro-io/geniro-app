@@ -253,6 +253,13 @@ describe('opening a conversation', () => {
     });
   });
 
+  it('names the user’s message the turn starts with', () => {
+    openSession(turnInput({ messageId: 'row-1' }));
+    expect(frameFor('turn/start').params).toMatchObject({
+      clientUserMessageId: 'row-1',
+    });
+  });
+
   it('sends pasted images as local image inputs ahead of the words', () => {
     openSession(
       turnInput({

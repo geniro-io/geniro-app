@@ -24059,7 +24059,10 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
           sessionId: 'sess-callee',
           configDir: null,
           cwd: dir,
-          prompts: ['Reply READY', 'New task: reply ZEBRA-1'],
+          prompts: [
+            { text: 'Reply READY' },
+            { text: 'New task: reply ZEBRA-1' },
+          ],
         },
       ]);
       expect(callee!.input.resumeSessionId).toBe('sess-callee');
@@ -24170,6 +24173,31 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
           /The user's message:\nrename the release$/,
         );
         expect(input.images).toHaveLength(1);
+        const row = ctx.itemDao.items.find(({ payload }) =>
+          payload.includes('rename the release'),
+        )!;
+        expect(input.messageId).toBe(row.id);
+      });
+
+      it('names each of the user’s messages by the row it is kept in, the first one too', async () => {
+        const ctx = setup();
+        const run = await ctx.service.startRun({
+          slug: 'bg',
+          team: CALL_TEAM,
+          cwd: dir,
+          prompt: 'hello',
+        });
+        await drain();
+        completeTurn(ctx.claude.starts[0]!, 'hi');
+        await drain();
+        await ctx.service.sendMessage(run.id, 'rename the release');
+        await drain();
+
+        const rows = ctx.itemDao.items.filter(({ role }) => role === 'user');
+        expect(rows).toHaveLength(2);
+        expect(ctx.claude.starts.map(({ input }) => input.messageId)).toEqual(
+          rows.map(({ id }) => id),
+        );
       });
 
       it.each<[string, (turn: FakeTurn) => void]>([

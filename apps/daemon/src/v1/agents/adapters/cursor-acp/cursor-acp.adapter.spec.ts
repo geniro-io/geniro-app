@@ -2748,7 +2748,7 @@ describe('CursorAcpAdapter.sessionResumable', () => {
       sessionId: 's',
       configDir: null,
       cwd: '/proj',
-      prompts,
+      prompts: prompts.map((text) => ({ text })),
     });
   }
 

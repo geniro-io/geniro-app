@@ -48,10 +48,12 @@ import type {
   AgentMcpAllowedServer,
   AgentTurnHandle,
   AgentTurnInput,
+  SessionPrompt,
   TurnDriver,
   TurnIo,
 } from '../adapter.types';
 import type { AgentModelParameter, AgentSkillsInput } from '../adapter.types';
+import { pictureDigest } from '../utils/session-prompt.utils';
 import { ClaudeAdapter } from './claude.adapter';
 import {
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
@@ -671,15 +673,32 @@ describe('ClaudeAdapter', () => {
         join(project, `${id}.jsonl`),
         lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
       );
+    const picture = (bytes: string) => ({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: 'image/png',
+        data: Buffer.from(bytes).toString('base64'),
+      },
+    });
     save(opened, [queued('enqueue'), queued('dequeue')]);
     save(written, [
       queued('enqueue'),
       queued('dequeue'),
       {
         type: 'user',
+        uuid: 'm-1',
+        message: { role: 'user', content: [picture('re-encoded')] },
+      },
+      {
+        type: 'user',
+        message: { role: 'user', content: [picture('small')] },
+      },
+      {
+        type: 'user',
         message: {
           role: 'user',
-          content: [{ type: 'image' }, { type: 'text', text: 'ship it' }],
+          content: [picture('small'), { type: 'text', text: 'ship it' }],
         },
       },
       {
@@ -689,19 +708,38 @@ describe('ClaudeAdapter', () => {
       },
     ]);
     const adapter = new ClaudeAdapter({ waitForMcpServers: false });
-    const resumable = (sessionId: string, prompts: readonly string[]) =>
+    const resumable = (
+      sessionId: string,
+      prompts: readonly (string | SessionPrompt)[],
+    ) =>
       adapter.sessionResumable({
         sessionId,
         configDir: profile,
         cwd: '/proj',
-        prompts,
+        prompts: prompts.map((prompt) =>
+          typeof prompt === 'string' ? { text: prompt } : prompt,
+        ),
       });
+    const pictures = (id: string, bytes: string) => ({
+      id,
+      text: '',
+      images: [pictureDigest(Buffer.from(bytes))],
+    });
 
     await expect(resumable(written, [])).resolves.toBe('resumable');
     await expect(resumable(written, ['ship it'])).resolves.toBe('resumable');
     await expect(resumable(written, ['ship it', 'rename it'])).resolves.toBe(
       'unknown',
     );
+    await expect(
+      resumable(written, [pictures('m-1', 'as it was sent')]),
+    ).resolves.toBe('resumable');
+    await expect(resumable(written, [pictures('m-2', 'small')])).resolves.toBe(
+      'resumable',
+    );
+    await expect(
+      resumable(written, [pictures('m-2', 'never sent')]),
+    ).resolves.toBe('unknown');
     await expect(resumable(opened, ['ship it'])).resolves.toBe('unsaved');
     await expect(
       resumable('99999999-2222-4333-8444-555555555555', []),

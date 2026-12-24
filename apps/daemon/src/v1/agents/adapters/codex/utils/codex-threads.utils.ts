@@ -8,6 +8,7 @@ import type {
   AgentEvent,
   AgentSessionHistory,
   AgentSessionRecord,
+  SessionPrompt,
 } from '../../adapter.types';
 import {
   firstLine,
@@ -93,10 +94,14 @@ export function codexThreadHistory(
 }
 
 /**
- * The text of every user message a `thread/read` result read with its turns
- * holds, oldest first, or null when it names no thread.
+ * Every user message a `thread/read` result read with its turns holds, oldest
+ * first, or null when it names no thread. `clientId` is the
+ * `clientUserMessageId` its turn was started with (0.177.4). A picture is only
+ * a path there, so none is described.
  */
-export function codexThreadUserTexts(result: unknown): string[] | null {
+export function codexThreadUserPrompts(
+  result: unknown,
+): SessionPrompt[] | null {
   const thread = asRecord(asRecord(result)?.thread);
   if (thread === null) {
     return null;
@@ -104,9 +109,16 @@ export function codexThreadUserTexts(result: unknown): string[] | null {
   return asArray(thread.turns).flatMap((turn) =>
     asArray(asRecord(turn)?.items).flatMap((entry) => {
       const item = readCodexItem(entry);
-      const text =
-        item?.type === 'userMessage' ? userMessageText(item.record) : '';
-      return text === '' ? [] : [text];
+      if (item?.type !== 'userMessage') {
+        return [];
+      }
+      const text = userMessageText(item.record);
+      const hasPicture = asArray(item.record.content).some(
+        (input) => asString(asRecord(input)?.type) === 'localImage',
+      );
+      return text === '' && !hasPicture
+        ? []
+        : [{ id: asString(item.record.clientId), text }];
     }),
   );
 }

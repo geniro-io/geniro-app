@@ -20013,12 +20013,16 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       return realGetById(id);
     };
 
-    for (const text of ['one ', 'two ', 'three ']) {
+    const delta = async (text: string): Promise<void> => {
       claude.sessions[0]?.onBetweenTurnEvent?.({ type: 'text_delta', text });
       await drain();
-    }
+    };
+    await delta('one ');
+    const readsOfTheFlip = reads;
+    await delta('two ');
+    await delta('three ');
 
-    expect(reads).toBe(1);
+    expect(reads).toBe(readsOfTheFlip);
     expect((await realGetById(run.id))?.status).toBe('running');
     expect(statuses).toHaveLength(1);
   });

@@ -420,6 +420,7 @@ function makeClient(): {
 const chatApi = vi.hoisted(() => ({
   listChats: vi.fn(),
   listRunItems: vi.fn(),
+  markRunSeen: vi.fn(),
 }));
 const teamApi = vi.hoisted(() => ({ listTeamRuns: vi.fn() }));
 /** The route answers pages; the spies above stay what each case configures. */
@@ -430,6 +431,7 @@ let root: Root | null = null;
 beforeEach(() => {
   chatApi.listChats.mockReset().mockResolvedValue([run1, run2]);
   chatApi.listRunItems.mockReset().mockResolvedValue([]);
+  chatApi.markRunSeen.mockReset().mockResolvedValue({});
   teamApi.listTeamRuns.mockReset().mockResolvedValue([]);
 });
 
@@ -3157,6 +3159,124 @@ describe('useChatRun', () => {
       awaiting: 'question',
       monitorsOpen: 0,
       monitorsStopped: 1,
+    });
+  });
+
+  describe('a reconnect’s listing and the window’s own copy', () => {
+    const at = '2026-09-27T10:00:00.000Z';
+    const attentionAt = '2026-09-27T09:59:00.000Z';
+    const held: ChatRun = {
+      ...run1,
+      title: 'Old name',
+      updatedAt: at,
+      attentionAt,
+    };
+    const rowOf = (harness: Harness): ChatRun | undefined =>
+      harness.state().runs.find((r) => r.id === 'r1');
+
+    /** A window listing `held`, with the listing after its reconnect held back. */
+    async function reconnecting() {
+      chatApi.listChats.mockResolvedValue([held, run2]);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      let land: (runs: ChatRun[]) => void = () => undefined;
+      chatApi.listChats.mockReturnValue(
+        new Promise<ChatRun[]>((resolve) => {
+          land = resolve;
+        }),
+      );
+      const drop = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+        });
+      const landWith = (row: ChatRun): Promise<void> =>
+        act(async () => {
+          land([row, run2]);
+          await Promise.resolve();
+        });
+      return { harness, socket, drop, landWith };
+    }
+
+    it('takes a rename, notes, a read and a flag made elsewhere even when its own copy is dated later', async () => {
+      const { harness, socket, drop, landWith } = await reconnecting();
+      await act(async () => {
+        socket.emitRunStatus({
+          runId: 'r1',
+          status: 'completed',
+          at: '2026-09-27T10:00:00.001Z',
+        });
+      });
+      await drop();
+      await landWith({
+        ...held,
+        status: 'completed',
+        title: 'New name',
+        notes: 'written on the phone',
+        seenAt: '2026-09-27T10:00:01.000Z',
+        flag: {
+          message: 'Look',
+          seq: 3,
+          at: '2026-09-27T10:00:00.500Z',
+          memberId: null,
+        },
+      });
+
+      expect(rowOf(harness)).toMatchObject({
+        title: 'New name',
+        notes: 'written on the phone',
+        seenAt: '2026-09-27T10:00:01.000Z',
+        flag: { message: 'Look' },
+      });
+    });
+
+    it('keeps what was announced while the listing was in flight over a row dated the same', async () => {
+      const { harness, socket, drop, landWith } = await reconnecting();
+      await drop();
+      await act(async () => {
+        socket.emitRunStatus({
+          runId: 'r1',
+          status: null,
+          awaiting: 'question',
+          title: 'Named meanwhile',
+        });
+      });
+      await landWith(held);
+
+      expect(rowOf(harness)).toMatchObject({
+        awaiting: 'question',
+        title: 'Named meanwhile',
+      });
+    });
+
+    it('keeps a rename and notes another device made while the listing was in flight', async () => {
+      const { harness, drop, landWith } = await reconnecting();
+      await drop();
+      await act(async () => {
+        harness
+          .state()
+          .refileChangedRuns(
+            [{ ...held, title: 'Renamed', notes: 'fresh' }],
+            vi.fn(),
+          );
+      });
+      await landWith(held);
+
+      expect(rowOf(harness)).toMatchObject({
+        title: 'Renamed',
+        notes: 'fresh',
+      });
+    });
+
+    it('keeps its own look over a listing that has not heard of it', async () => {
+      const { harness, drop, landWith } = await reconnecting();
+      await act(async () => {
+        harness.state().markRunSeen('r1');
+      });
+      await drop();
+      await landWith(held);
+
+      expect(rowOf(harness)?.seenAt).toBe(attentionAt);
     });
   });
 

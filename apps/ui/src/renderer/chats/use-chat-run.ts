@@ -233,39 +233,17 @@ function replayedEnding(
 }
 
 /**
- * The listing, with every row this window holds that the daemon wrote LATER
- * than the listing read it kept in place of the listed copy.
+ * The listing, folded with the window's copy of each row it already holds.
  *
- * The chat listing reads its rows and then runs the pull-request capture pass,
- * which takes seconds, so a status the daemon announced in between — a turn
- * settling, a hold ending — was applied here and then overwritten by the older
- * copy the listing carried. Each of those is announced once, on its
- * transition, so the row stayed wrong: `running` over a finished thread, or a
- * stale hold that let the composer send straight into a live turn. Compared on
- * `updatedAt`, which is the daemon's own write time on both sides.
- *
- * Except for the row's ARRANGEMENT — its pin, its group, its archive stamp, its colour —
- * which the LISTING always decides. The daemon writes those without moving
- * `updatedAt` (they are not activity in the thread), so the comparison above
- * says nothing about them: a held copy dated later by any status announce
- * kept a pin position the daemon had since renumbered, beside rows the
- * listing did renumber, and two pinned threads came to share a slot.
- *
- * And except, when `listedReading` says so, for the row's LIVE READINGS
- * ({@link liveReadingsOf}): what the run is parked on and what it still has
- * out. The daemon reads those from its in-memory registries as it answers, and
- * no database write stamps them, so `updatedAt` cannot say which copy is newer.
- * It said the HELD one, nearly always: an announce stamps `at` from the clock
- * just AFTER the write it describes, so one announce witnessed live is enough
- * for the held copy to win every later listing until the row is written again.
- * REPORTED from a phone as team threads reading `running · Working…` while
- * each sat on a question: Safari had slept through the question's announce,
- * and the reconnect's listing that said `needs more info` was thrown away.
+ * `updatedAt` is the daemon's own stamp on both sides, so the later dated copy
+ * keeps the row's activity fields. The rest is written without moving it: the
+ * listing states it, except a field announced after the listing was asked
+ * (`listedReading` false), and the forward-only marks take the later of the two.
  */
 function keepFresherRows(
   listed: readonly ChatRun[],
   held: readonly ChatRun[],
-  listedReading: (runId: string, reading: LiveReading) => boolean = () => false,
+  listedReading?: (runId: string, field: UnstampedField) => boolean,
 ): ChatRun[] {
   const heldById = new Map(held.map((run) => [run.id, run] as const));
   return listed.map((row) => {
@@ -273,34 +251,31 @@ function keepFresherRows(
     if (mine === undefined) {
       return row;
     }
-    const stages = laterStages(mine.stages, row.stages);
-    const bumpedAt = laterBump(mine.bumpedAt, row.bumpedAt);
-    const lastReadRootSeq = laterReadFrom(
-      mine.lastReadRootSeq,
-      row.lastReadRootSeq,
-    );
-    if (Date.parse(mine.updatedAt) > Date.parse(row.updatedAt)) {
-      const outcome = laterOutcome(mine.outcome, row.outcome);
-      return {
-        ...mine,
-        ...liveReadingsOf(row, (reading) => listedReading(row.id, reading)),
-        pinnedPosition: row.pinnedPosition,
-        groupId: row.groupId,
-        archivedAt: row.archivedAt,
-        color: row.color,
-        stages,
-        bumpedAt,
-        lastReadRootSeq,
-        outcome,
-      };
-    }
-    const outcome = laterOutcome(row.outcome, mine.outcome);
-    return stages === row.stages &&
-      bumpedAt === row.bumpedAt &&
-      lastReadRootSeq === row.lastReadRootSeq &&
-      outcome === row.outcome
-      ? row
-      : { ...row, stages, bumpedAt, lastReadRootSeq, outcome };
+    const copy =
+      Date.parse(mine.updatedAt) > Date.parse(row.updatedAt)
+        ? {
+            ...mine,
+            pinnedPosition: row.pinnedPosition,
+            groupId: row.groupId,
+            archivedAt: row.archivedAt,
+            color: row.color,
+            notes: row.notes,
+            outcome: laterOutcome(mine.outcome, row.outcome),
+          }
+        : { ...row, outcome: laterOutcome(row.outcome, mine.outcome) };
+    return {
+      ...copy,
+      ...(listedReading === undefined
+        ? {}
+        : unstampedFieldsOf(row, mine, (field) =>
+            listedReading(row.id, field),
+          )),
+      stages: laterStages(mine.stages, row.stages),
+      bumpedAt: laterMoment(mine.bumpedAt, row.bumpedAt),
+      lastReadRootSeq: laterReadFrom(mine.lastReadRootSeq, row.lastReadRootSeq),
+      attentionAt: laterMoment(mine.attentionAt, row.attentionAt),
+      seenAt: laterMoment(mine.seenAt, row.seenAt),
+    };
   });
 }
 
@@ -338,19 +313,19 @@ function laterStages(
   return (held?.rev ?? -1) > (listed?.rev ?? -1) ? held : listed;
 }
 
-/** A bump announce moves no `updatedAt`; the later of the two copies stands. */
-function laterBump(
-  held: ChatRun['bumpedAt'],
-  listed: ChatRun['bumpedAt'],
-): ChatRun['bumpedAt'] {
+/** A forward-only moment, which no write stamps on `updatedAt`. */
+function laterMoment(
+  held: string | null,
+  listed: string | null,
+): string | null {
   return listed === null ? held : laterInstant(held, listed);
 }
 
 /**
- * The run-row fields the daemon reads from its live registries rather than
- * the run's own row — every one also carried by a `run_status` announce.
+ * The run-row fields no write stamps on `updatedAt`, every one also carried by
+ * a `run_status` announce.
  */
-const LIVE_READINGS = [
+const UNSTAMPED_FIELDS = [
   'awaiting',
   'holdingFor',
   'shellsOpen',
@@ -361,21 +336,30 @@ const LIVE_READINGS = [
   'callsWaiting',
   'awaitingCalls',
   'rootsWorking',
+  'title',
+  'flag',
+  'taskList',
+  'goals',
+  'pullRequests',
 ] as const satisfies readonly (keyof ChatRun & keyof RunStatusEvent)[];
 
-type LiveReading = (typeof LIVE_READINGS)[number];
+type UnstampedField = (typeof UNSTAMPED_FIELDS)[number];
 
-function liveReadingsOf(
-  run: ChatRun,
-  taken: (reading: LiveReading) => boolean,
-): Partial<Pick<ChatRun, LiveReading>> {
+function unstampedFieldsOf(
+  listed: ChatRun,
+  mine: ChatRun,
+  fromListing: (field: UnstampedField) => boolean,
+): Partial<Pick<ChatRun, UnstampedField>> {
   return Object.fromEntries(
-    LIVE_READINGS.filter(taken).map((reading) => [reading, run[reading]]),
+    UNSTAMPED_FIELDS.map((field) => [
+      field,
+      (fromListing(field) ? listed : mine)[field],
+    ]),
   );
 }
 
-function liveReadingKey(runId: string, reading: LiveReading): string {
-  return `${runId} ${reading}`;
+function unstampedFieldKey(runId: string, field: UnstampedField): string {
+  return `${runId} ${field}`;
 }
 
 /**
@@ -915,9 +899,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const refreshGenerationRef = useRef(0);
   /**
-   * Which announce last told this window each of a run's live readings, as a
+   * Which announce last told this window each of a run's unstamped fields, as a
    * count of such announces — read by {@link refreshRuns} to decide whose copy
-   * of that reading to keep (`keepFresherRows`). Kept per reading: an announce
+   * of that field to keep (`keepFresherRows`). Kept per field: an announce
    * of one says nothing about the others, whose held copy may be older than the
    * daemon itself (a monitor a restart ended).
    *
@@ -932,14 +916,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const listAskedAtRef = useRef(0);
   const listedSince =
     (askedAfter: number) =>
-    (runId: string, reading: LiveReading): boolean =>
-      (liveAnnouncedAtRef.current.get(liveReadingKey(runId, reading)) ?? 0) <=
+    (runId: string, field: UnstampedField): boolean =>
+      (liveAnnouncedAtRef.current.get(unstampedFieldKey(runId, field)) ?? 0) <=
       askedAfter;
   /** Re-files kept only while a read or a press asked before them is open. */
   const refiledRef = useRef(
     new Map<
       string,
-      Pick<ChatRun, 'archivedAt' | 'pinnedPosition'> & { count: number }
+      Pick<ChatRun, 'archivedAt' | 'pinnedPosition' | 'title' | 'notes'> & {
+        count: number;
+      }
     >(),
   );
   const openAsksRef = useRef(new Set<{ askedAfter: number }>());
@@ -962,23 +948,31 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       },
     };
   };
-  const noteRefile = ({ id, archivedAt, pinnedPosition }: ChatRun): void => {
+  const noteRefile = ({
+    id,
+    archivedAt,
+    pinnedPosition,
+    title,
+    notes,
+  }: ChatRun): void => {
     if (openAsksRef.current.size > 0) {
       refiledRef.current.set(id, {
         count: ++liveAnnounceCountRef.current,
         archivedAt,
         pinnedPosition,
+        title,
+        notes,
       });
     }
   };
-  /** A read asked for before a row was re-filed says where it was filed before. */
+  /** A read asked for before a row was re-filed states what it was before. */
   const filedAsNow = (row: ChatRun, askedAfter: number): ChatRun => {
     const refiled = refiledRef.current.get(row.id);
     if (refiled === undefined || refiled.count <= askedAfter) {
       return row;
     }
-    const { archivedAt, pinnedPosition } = refiled;
-    return { ...row, archivedAt, pinnedPosition };
+    const { archivedAt, pinnedPosition, title, notes } = refiled;
+    return { ...row, archivedAt, pinnedPosition, title, notes };
   };
   /** A listing's rows as filed now, those re-filed out of its scope left out. */
   const stillListed = (
@@ -2038,7 +2032,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
 
   const refreshPinned = (pin: PinnedRun): void => {
     const generation = ++refreshGenerationRef.current;
-    const askedAfter = liveAnnounceCountRef.current;
+    const ask = openAsk();
+    const { askedAfter } = ask;
     void pin
       .open()
       .then((opened) => {
@@ -2046,7 +2041,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           return;
         }
         const [row] = keepFresherRows(
-          [opened],
+          [filedAsNow(opened, askedAfter)],
           runsRef.current,
           listedSince(askedAfter),
         );
@@ -2074,6 +2069,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
       })
       .finally(() => {
+        ask.close();
         if (generation === refreshGenerationRef.current) {
           setRunsLoaded(true);
         }
@@ -2523,7 +2519,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               return row;
             }
             const stages = laterStages(row.stages, run.stages);
-            const bumpedAt = laterBump(row.bumpedAt, run.bumpedAt);
+            const bumpedAt = laterMoment(row.bumpedAt, run.bumpedAt);
             return keepLiveCounts
               ? {
                   ...run,
@@ -3343,14 +3339,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (event.status !== null || event.activity !== undefined) {
         void adoptUnknownRun(event.runId);
       }
-      const announced = LIVE_READINGS.filter(
-        (reading) => event[reading] !== undefined,
+      const announced = UNSTAMPED_FIELDS.filter(
+        (field) => event[field] !== undefined,
       );
       if (announced.length > 0) {
         const count = ++liveAnnounceCountRef.current;
-        for (const reading of announced) {
+        for (const field of announced) {
           liveAnnouncedAtRef.current.set(
-            liveReadingKey(event.runId, reading),
+            unstampedFieldKey(event.runId, field),
             count,
           );
         }

@@ -2375,6 +2375,46 @@ describe('ChatService', () => {
       expect((await service.unarchive(a.id)).pinnedPosition).toBeNull();
     });
 
+    it('unarchives a thread back into the pin slot an Undo names, and tells every window the band', async () => {
+      const { service, runDao, changedRuns } = setup();
+      const a = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const b = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const c = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await pinAll(service, [a.id, b.id, c.id]);
+      await service.archive(b.id);
+
+      expect((await service.unarchive(b.id, 1)).pinnedPosition).toBe(1);
+
+      const band = [
+        [a.id, 0],
+        [b.id, 1],
+        [c.id, 2],
+      ];
+      expect(
+        (await runDao.pinnedInScope(null)).map((run) => [
+          run.id,
+          run.pinnedPosition,
+        ]),
+      ).toEqual(band);
+      expect(
+        changedRuns
+          .at(-1)
+          ?.map((run) => [run.id, run.pinnedPosition])
+          .sort((x, y) => Number(x[1]) - Number(y[1])),
+      ).toEqual(band);
+    });
+
+    it('unarchives a thread at the end of a band that has since shrunk', async () => {
+      const { service } = setup();
+      const a = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const b = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await pinAll(service, [a.id, b.id]);
+      await service.archive(b.id);
+      await service.setPinned(a.id, false);
+
+      expect((await service.unarchive(b.id, 1)).pinnedPosition).toBe(0);
+    });
+
     it('announces the band an archived pin left, renumbered', async () => {
       // REPORTED as a pinned thread jumping above the other pins when it asked
       // a question: archiving the second pin renumbered the rows after it, the

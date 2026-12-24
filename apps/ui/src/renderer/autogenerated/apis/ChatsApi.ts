@@ -452,6 +452,7 @@ export interface ChatsApiTrustChatFolderRequest {
 
 export interface ChatsApiUnarchiveChatRequest {
     runId: string;
+    pinnedPosition?: number;
 }
 
 export interface ChatsApiUpdateChatSettingsRequest {
@@ -4286,6 +4287,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['pinnedPosition'] != null) {
+            queryParameters['pinnedPosition'] = requestParameters['pinnedPosition'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

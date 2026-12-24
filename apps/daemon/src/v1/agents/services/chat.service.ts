@@ -4772,8 +4772,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.registry.cancel(run.id);
   }
 
-  /** Put an archived run back on the desk. Nothing else about it changed. */
-  async unarchive(runId: string): Promise<RunWire> {
+  /**
+   * Put an archived run back on the desk. `pinnedPosition` is the pin slot it
+   * held before its archive cleared it, for an Undo; without one it comes back
+   * unpinned.
+   */
+  async unarchive(
+    runId: string,
+    pinnedPosition: number | null = null,
+  ): Promise<RunWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
@@ -4782,8 +4789,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     await this.runDao.updateWithoutActivity(runId, { archivedAt: null }, em);
     run.archivedAt = null;
     this.teardown.resumeProcesses(runId);
+    if (pinnedPosition !== null) {
+      const band = await this.runDao.pinnedInScope(run.groupId, em);
+      await this.runDao.applyPinnedOrder(
+        band
+          .filter((row) => row.id !== runId)
+          .toSpliced(pinnedPosition, 0, run),
+        em,
+      );
+    }
     const previews = await this.wireReads([run], em);
-    return this.announceRefiled(this.toRunWire(run, previews.of(runId)));
+    const answer = this.toRunWire(run, previews.of(runId));
+    await this.announceBands(
+      pinnedPosition === null ? [] : [run.groupId],
+      [answer],
+      em,
+    );
+    return answer;
   }
 
   async getHistory(

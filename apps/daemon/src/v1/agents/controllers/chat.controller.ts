@@ -125,6 +125,7 @@ import {
   ThreadOverviewQueryDto,
   ToldMonitorStopDto,
   TrustFolderDto,
+  UnarchiveRunQueryDto,
   UpdateChatSettingsDto,
   UploadChatFileDto,
 } from '../dto/chat.dto';
@@ -984,8 +985,11 @@ export class ChatController {
   @Post(':runId/unarchive')
   @ApiOperation({ operationId: 'unarchiveChat' })
   @ZodResponse({ status: 200, type: RunDto })
-  unarchive(@Param('runId') runId: string): Promise<RunWire> {
-    return this.chatService.unarchive(runId);
+  unarchive(
+    @Param('runId') runId: string,
+    @Query() query: UnarchiveRunQueryDto,
+  ): Promise<RunWire> {
+    return this.chatService.unarchive(runId, query.pinnedPosition);
   }
 
   @Delete(':runId')

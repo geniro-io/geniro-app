@@ -633,6 +633,20 @@ export const archiveRunQuerySchema = z.object({
 });
 export class ArchiveRunQueryDto extends createZodDto(archiveRunQuerySchema) {}
 
+export const unarchiveRunQuerySchema = z.object({
+  pinnedPosition: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'The slot the thread held in its pinned band before the archive, for an Undo; without it the thread comes back unpinned',
+    ),
+});
+export class UnarchiveRunQueryDto extends createZodDto(
+  unarchiveRunQuerySchema,
+) {}
+
 export const searchChatQuerySchema = z.object({
   /**
    * What to look for. Split into terms by `searchTerms`, ALL of which a row

@@ -17,6 +17,7 @@ import {
   listChatsQuerySchema,
   searchChatQuerySchema,
   setRunNotesSchema,
+  unarchiveRunQuerySchema,
   updateChatSettingsSchema,
 } from './chat.dto';
 
@@ -59,6 +60,18 @@ describe('callMessagesQuerySchema', () => {
     ).toBe('true');
     expect(
       callMessagesQuerySchema.safeParse({ limit: '3', steps: '1' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('unarchiveRunQuerySchema', () => {
+  it('reads the pin slot off the query string, and refuses one that is no slot', () => {
+    expect(unarchiveRunQuerySchema.parse({ pinnedPosition: '2' })).toEqual({
+      pinnedPosition: 2,
+    });
+    expect(unarchiveRunQuerySchema.parse({})).toEqual({});
+    expect(
+      unarchiveRunQuerySchema.safeParse({ pinnedPosition: '-1' }).success,
     ).toBe(false);
   });
 });

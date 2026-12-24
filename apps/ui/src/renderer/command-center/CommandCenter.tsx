@@ -388,11 +388,13 @@ export function CommandCenter({
   const focusSeq = useRef(0);
   const [offBoard, setOffBoard] = useState<string | null>(null);
   const [archived, setArchived] = useState<ArchivedThread | null>(null);
-  // The thread whose place on the map is kept while Undo can still put it back.
-  const [undoable, setUndoable] = useState<{
-    runId: string;
-    blockId: string;
-  } | null>(null);
+  // Threads whose place on the map is kept while an archive is under way or Undo can still put them back.
+  const [keptPlaces, setKeptPlaces] = useState<
+    readonly { runId: string; blockId: string }[]
+  >([]);
+  const releasePlace = useLatestCallback((runId: string): void => {
+    setKeptPlaces((kept) => kept.filter((place) => place.runId !== runId));
+  }, []);
   const undoing = useRef<string | null>(null);
   const [undoError, setUndoError] = useState<string | null>(null);
   const timeline = useCommandCenterTimeline(
@@ -481,14 +483,16 @@ export function CommandCenter({
       const onBoard = new Set(boardRunIds === '' ? [] : boardRunIds.split(','));
       cards.keepOnly(onBoard);
       threadWindows.keepOnly(onBoard);
-      const placed =
-        undoable === null ? onBoard : new Set([...onBoard, undoable.runId]);
+      const placed = new Set([
+        ...onBoard,
+        ...keptPlaces.map((place) => place.runId),
+      ]);
       nodePositions.keepOnly(placed);
       blockOrders.keepOnly(placed);
     }
   }, [
     boardRunIds,
-    undoable,
+    keptPlaces,
     cards.keepOnly,
     threadWindows.keepOnly,
     nodePositions.keepOnly,
@@ -511,18 +515,18 @@ export function CommandCenter({
       blockPlaces.keepOnly(
         new Set([
           ...(boardBlockIds === '' ? [] : boardBlockIds.split(',')),
-          ...(undoable === null ? [] : [undoable.blockId]),
+          ...keptPlaces.map((place) => place.blockId),
         ]),
       );
     }
-  }, [boardBlockIds, undoable, blockPlaces.keepOnly]);
+  }, [boardBlockIds, keptPlaces, blockPlaces.keepOnly]);
   useEffect(() => {
     const back = undoing.current;
     if (back !== null && boardRunIds?.split(',').includes(back)) {
       undoing.current = null;
-      setUndoable((kept) => (kept?.runId === back ? null : kept));
+      releasePlace(back);
     }
-  }, [boardRunIds]);
+  }, [boardRunIds, releasePlace]);
   const resetLayout = useLatestCallback((): void => {
     nodePositions.reset();
     blockPlaces.reset();
@@ -804,12 +808,17 @@ export function CommandCenter({
     archive: async (target, lessons) => {
       const run = board.cards?.find((card) => card.run.id === target.id)?.run;
       // Before the request: the board drops the card ahead of its answer.
-      undoing.current = null;
-      setUndoable({
+      const place = {
         runId: target.id,
         blockId: blockIdOf({ projectId: run?.project?.id ?? null }),
-      });
-      await apis.chats.archiveChat({ runId: target.id, lessons });
+      };
+      setKeptPlaces((kept) => [...kept, place]);
+      try {
+        await apis.chats.archiveChat({ runId: target.id, lessons });
+      } catch (err) {
+        releasePlace(target.id);
+        throw err;
+      }
       setOffBoard(null);
       setUndoError(null);
       setArchived({
@@ -902,6 +911,16 @@ export function CommandCenter({
 
   const archivedRunId = archived?.runId ?? null;
   useEffect(() => {
+    if (archivedRunId === null) {
+      return;
+    }
+    return () => {
+      if (undoing.current !== archivedRunId) {
+        releasePlace(archivedRunId);
+      }
+    };
+  }, [archivedRunId, releasePlace]);
+  useEffect(() => {
     if (archivedRunId === null || !active) {
       return;
     }
@@ -924,9 +943,6 @@ export function CommandCenter({
       onClose: () => {
         setArchived(null);
         setUndoError(null);
-        if (undoing.current !== archived.runId) {
-          setUndoable(null);
-        }
       },
     });
   }, [inAppNotice, archived, undoError, undoArchive, active]);

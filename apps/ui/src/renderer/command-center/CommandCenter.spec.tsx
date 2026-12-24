@@ -1396,6 +1396,7 @@ describe('CommandCenter — archiving a finished thread', () => {
       return { ...card, run: { ...card.run, pinnedPosition: 1 } };
     };
     let unarchiveChat: ReturnType<typeof vi.fn>;
+    let archiveChat: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
     beforeEach(async () => {
       vi.useFakeTimers();
@@ -1411,7 +1412,7 @@ describe('CommandCenter — archiving a finished thread', () => {
         'commandCenter.blockOrders',
         JSON.stringify({ 'block:p2': ['run-d'] }),
       );
-      const archiveChat = vi.fn(() => Promise.resolve());
+      archiveChat = vi.fn<() => Promise<void>>(() => Promise.resolve());
       unarchiveChat = vi.fn(() => Promise.resolve());
       fakes.board = boardOf([cardOf('run-a', 'p1'), pinned()]);
       fakes.apis = {
@@ -1487,6 +1488,55 @@ describe('CommandCenter — archiving a finished thread', () => {
 
       expect(unarchiveChat).toHaveBeenCalledTimes(2);
       expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    async function archiveNeighbour(): Promise<void> {
+      board(cardOf('run-a', 'p1'), cardOf('run-e', 'p1', 'done'));
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="thread-card-archive"]',
+          )!
+          .click();
+      });
+      await settle();
+      await act(async () => {
+        dialogButton('Archive').click();
+      });
+      await settle();
+    }
+
+    it('also when another thread failed to archive in between', async () => {
+      archiveChat.mockRejectedValueOnce(new Error('daemon gone'));
+      await archiveNeighbour();
+      expect(archiveChat).toHaveBeenLastCalledWith({
+        runId: 'run-e',
+        lessons: undefined,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      board(cardOf('run-a', 'p1'), pinned());
+      await settle();
+      expect(unarchiveChat).toHaveBeenCalledWith({
+        runId: 'run-d',
+        pinnedPosition: 1,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    it('and forgets the place once another archive takes its notice', async () => {
+      archiveChat.mockImplementation(() => Promise.resolve());
+      await archiveNeighbour();
+      expect(container.textContent).toContain('Archived Thread run-e');
+      expect(places()).toEqual({
+        node: undefined,
+        block: undefined,
+        order: undefined,
+      });
     });
 
     it('and forgets the place once Undo is no longer offered', async () => {

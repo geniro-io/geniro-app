@@ -122,6 +122,7 @@ async function answer(
   args: unknown[],
 ): Promise<unknown> {
   const prepared = functionNamed(h.capability, name).prepare(args, h.root);
+  await prepared.land?.(h.scope);
   return prepared.run(h.scope);
 }
 

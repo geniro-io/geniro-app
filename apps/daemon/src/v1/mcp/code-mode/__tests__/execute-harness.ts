@@ -263,6 +263,7 @@ const HOOKED_TOOL_NAMES: Record<ScriptHookedAction, string> = {
   command: 'Bash',
   edit: 'Edit',
   write: 'Write',
+  read: 'Read',
 };
 
 /** A CLI as the policy reads it: its rules, its hooks (each for the tool it names), its word on commands. */

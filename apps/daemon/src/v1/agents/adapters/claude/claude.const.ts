@@ -534,6 +534,7 @@ export const CLAUDE_HOOKED_TOOL_NAMES = {
   command: CLAUDE_SHELL_TOOL_NAME,
   edit: CLAUDE_FILE_EDIT_TOOL_NAME,
   write: CLAUDE_FILE_WRITE_TOOL_NAME,
+  read: CLAUDE_FILE_READ_TOOL_NAME,
 } as const;
 
 /** The administrator's settings file on macOS; absent on a machine without one. */

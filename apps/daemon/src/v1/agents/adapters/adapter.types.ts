@@ -2204,12 +2204,12 @@ export interface ScriptPolicyPlace {
 }
 
 /** A script's call that the CLI's own hooks are run for, as before its own tool for the same action. */
-export type ScriptHookedAction = 'command' | 'edit' | 'write';
+export type ScriptHookedAction = 'command' | 'edit' | 'write' | 'read';
 
 /**
  * One hook the CLI runs before one of its own tools
  * (`AgentAdapter.readScriptHooks`), run by Geniro before a script's call
- * for the same action — `sh.run`, `fs.edit`, `fs.write` — the same way.
+ * for the same action — `sh.run`, `fs.edit`, `fs.write`, `fs.read` — the same way.
  */
 export interface ScriptHook {
   /** The command line, run through a shell as the CLI runs it. */

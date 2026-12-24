@@ -99,6 +99,28 @@ describe("the main checkout's settings.local.json", () => {
     },
   );
 
+  it('guards a read by the hooks that match Read', async () => {
+    put(`repo/${LOCAL}`, {
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Read',
+            hooks: [{ type: 'command', command: 'secrets.sh' }],
+          },
+          {
+            matcher: 'Grep|Glob',
+            hooks: [{ type: 'command', command: 'search.sh' }],
+          },
+        ],
+      },
+    });
+
+    const hooks = await adapter().readScriptHooks(placeOf('tree'), 'read');
+    expect(hooks.map(({ command, toolName }) => [command, toolName])).toEqual([
+      ['secrets.sh', 'Read'],
+    ]);
+  });
+
   it('reads its paths against the folder of the chat, as claude does', async () => {
     put(`repo/${LOCAL}`, {
       permissions: { deny: ['Edit(/generated/**)', 'Read(secrets/**)'] },

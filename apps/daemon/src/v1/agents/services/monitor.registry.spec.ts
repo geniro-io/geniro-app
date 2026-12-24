@@ -4,8 +4,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { MonitorEvent, MonitorOwner } from '../chat.types';
-import { MONITOR_RUN_MAX } from '../chat.types';
+import type {
+  MonitorEvent,
+  MonitorOwner,
+  MonitorStartOutcome,
+} from '../chat.types';
+import { MONITOR_CONVERSATION_MAX, MONITOR_RUN_MAX } from '../chat.types';
 import {
   configureChildJournal,
   resetChildJournal,
@@ -129,28 +133,86 @@ describe('MonitorRegistry', () => {
     expect(journal.live().map((child) => child.pid)).toContain(listed?.pid);
   });
 
-  it(`refuses a monitor past ${MONITOR_RUN_MAX} in one run`, () => {
-    for (let i = 0; i < MONITOR_RUN_MAX; i += 1) {
-      expect(
-        registry.start({
-          owner,
-          command: `${FOREVER} # ${i}`,
-          description: `m${i}`,
-          timeoutMs: 10_000,
-        }).status,
-      ).toBe('started');
-    }
-    expect(
-      registry.start({
-        owner,
-        command: `${FOREVER} # one more`,
-        description: 'one more',
+  /** Start `count` loops as `caller`, each a command of its own. */
+  function fill(caller: string, count: number): string[] {
+    return Array.from({ length: count }, (_, i) => {
+      const outcome = registry.start({
+        owner: { ...owner, caller },
+        command: `${FOREVER} # ${caller} ${i}`,
+        description: `${caller} ${i + 1}`,
         timeoutMs: 10_000,
-      }),
-    ).toEqual({
-      status: 'refused',
-      reason: expect.stringContaining(`already runs ${MONITOR_RUN_MAX}`),
+      });
+      return outcome.status;
     });
+  }
+
+  const oneMore = (caller: string): MonitorStartOutcome =>
+    registry.start({
+      owner: { ...owner, caller },
+      command: `${FOREVER} # ${caller} one more`,
+      description: 'one more',
+      timeoutMs: 10_000,
+    });
+
+  it('counts the limit per conversation: a full lead leaves a builder its own room', () => {
+    expect(new Set(fill('lead', MONITOR_CONVERSATION_MAX))).toEqual(
+      new Set(['started']),
+    );
+    expect(oneMore('builder').status).toBe('started');
+  });
+
+  it("refuses a conversation's monitor past its own limit, naming the ones it can stop and counting the others", () => {
+    fill('lead', MONITOR_CONVERSATION_MAX);
+    fill('builder', 2);
+    const refused = oneMore('lead');
+    expect(refused).toEqual({
+      status: 'refused',
+      reason: expect.stringContaining(
+        `this conversation already runs ${MONITOR_CONVERSATION_MAX} monitors`,
+      ),
+    });
+    const reason = 'reason' in refused ? refused.reason : '';
+    expect(reason).toContain('m1 (lead 1)');
+    expect(reason).toContain('m8 (lead 8)');
+    expect(reason).not.toContain('builder 1');
+    expect(reason).toContain('2 more belong to other conversations');
+  });
+
+  it('frees a slot of the conversation as soon as it stops one', () => {
+    fill('lead', MONITOR_CONVERSATION_MAX);
+    registry.stop(owner.runId, 'm3', 'agent', 'lead');
+    expect(oneMore('lead').status).toBe('started');
+  });
+
+  it(`holds the whole thread to ${MONITOR_RUN_MAX} monitors however many conversations start them`, () => {
+    fill('lead', MONITOR_CONVERSATION_MAX);
+    fill('builder', MONITOR_CONVERSATION_MAX);
+    fill('reviewer', MONITOR_CONVERSATION_MAX);
+    expect(registry.list(owner.runId)).toHaveLength(MONITOR_RUN_MAX);
+    const refused = oneMore('tester');
+    expect(refused).toEqual({
+      status: 'refused',
+      reason: expect.stringContaining(
+        `this thread already runs ${MONITOR_RUN_MAX} monitors`,
+      ),
+    });
+    const reason = 'reason' in refused ? refused.reason : '';
+    expect(reason).toContain('none of them is yours to stop');
+    expect(reason).not.toContain('lead 1');
+    expect(registry.list(owner.runId)).toHaveLength(MONITOR_RUN_MAX);
+  });
+
+  it('names what a conversation can stop when the thread, not the conversation, is full', () => {
+    fill('lead', MONITOR_CONVERSATION_MAX);
+    fill('builder', MONITOR_CONVERSATION_MAX);
+    fill('reviewer', MONITOR_CONVERSATION_MAX - 2);
+    fill('tester', 2);
+    const refused = oneMore('tester');
+    const reason = 'reason' in refused ? refused.reason : '';
+    expect(reason).toContain('this thread already runs');
+    expect(reason).toContain('tester 1)');
+    expect(reason).toContain('22 belong to other conversations');
+    expect(reason).not.toContain('reviewer 1');
   });
 
   it('refuses a command the conversation already runs, naming the monitor that runs it', () => {

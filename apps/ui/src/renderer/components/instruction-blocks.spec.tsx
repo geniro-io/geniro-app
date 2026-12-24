@@ -59,12 +59,40 @@ describe('InstructionBlockCard', () => {
         .click(),
     );
     expect(container.querySelector('[data-open="true"]')).not.toBeNull();
-    expect(container.querySelector('textarea')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Block text"]')).not.toBeNull();
   });
 
   it('opens by itself when the block is still empty', () => {
     draw(card({ title: '', text: '' }));
     expect(container.querySelector('[data-open="true"]')).not.toBeNull();
+  });
+
+  it('keeps the title one line of text: Enter adds nothing, a pasted line break is a space', () => {
+    const onTitleChange = vi.fn();
+    draw(card({ open: true, onTitleChange }));
+    const title = container.querySelector<HTMLTextAreaElement>(
+      '[aria-label="Block title"]',
+    )!;
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => {
+      title.dispatchEvent(enter);
+    });
+    expect(enter.defaultPrevented).toBe(true);
+
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(title, 'Build\r\nand\nrelease');
+      title.setSelectionRange(9, 9);
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(onTitleChange).toHaveBeenCalledExactlyOnceWith('Build and release');
   });
 
   it('calls onOpenChange and leaves the open state to its owner when open is controlled', () => {

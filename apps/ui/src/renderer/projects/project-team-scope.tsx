@@ -29,6 +29,8 @@ export interface ProjectTeamScopeState {
   team: Team | null;
   teamError: string | null;
   overlay: TeamOverlayState;
+  /** Reads whichever of the two did not load. */
+  readAgain: () => Promise<void>;
   health: TeamHealthState;
   instructionSizes: LiveValue<InstructionSizesState>;
   /** The id an overlay block is measured under. */
@@ -122,6 +124,12 @@ export function ProjectTeamScope({
     await Promise.all([readTeam(), overlayState.refresh()]);
     health.reload();
   }, [readTeam, overlayState, health]);
+  const readAgain = useLatestCallback(async (): Promise<void> => {
+    await Promise.all([
+      team === null ? readTeam() : undefined,
+      overlayState.overlay === null ? overlayState.reload() : undefined,
+    ]);
+  }, [team, readTeam, overlayState]);
   const seenReloadKey = useRef(reloadKey);
   useEffect(() => {
     if (seenReloadKey.current === reloadKey) {
@@ -163,6 +171,7 @@ export function ProjectTeamScope({
         team,
         teamError,
         overlay: overlayState,
+        readAgain,
         health,
         instructionSizes,
         overlaySizeId,

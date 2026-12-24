@@ -80,6 +80,7 @@ export function ApprovalModeSelect({
   className,
   ariaLabel = 'Tool-approval mode',
   inherited,
+  rowLabel,
 }: {
   /**
    * This agent's approval capability (its modes plus any probe), or
@@ -101,6 +102,8 @@ export function ApprovalModeSelect({
   className?: string;
   /** Names WHICH mode, where a surface holds more than one. */
   ariaLabel?: string;
+  /** Draws the control as a whole settings row under this label, its value at the right. */
+  rowLabel?: string;
   /**
    * What an unset mode takes from a level above: a default row named `label`
    * that `onReset` picks, and the trigger states `mode` while unset.
@@ -118,14 +121,24 @@ export function ApprovalModeSelect({
   const shownUnset =
     MODE_LABELS.find((mode) => mode.value === inherited?.mode)?.label ??
     'cli default';
+  const rowText = (text: string): string =>
+    text.charAt(0).toUpperCase() + text.slice(1);
   return (
     <Select
-      variant="ghost"
+      variant={rowLabel === undefined ? 'ghost' : 'row'}
+      rowLabel={rowLabel}
       value={inherited !== undefined && value === null ? INHERITED : value}
       placeholder="cli default"
-      {...(inherited !== undefined && value === null
-        ? { triggerLabel: shownUnset }
-        : {})}
+      {...(rowLabel !== undefined
+        ? {
+            triggerLabel: rowText(
+              MODE_LABELS.find((mode) => mode.value === value)?.label ??
+                shownUnset,
+            ),
+          }
+        : inherited !== undefined && value === null
+          ? { triggerLabel: shownUnset }
+          : {})}
       aria-label={ariaLabel}
       title="Tool-approval mode"
       className={className}

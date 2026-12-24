@@ -548,6 +548,30 @@ export const CLAUDE_PLUGIN_ROOT_ENV = 'CLAUDE_PLUGIN_ROOT';
 /** The timeout of a hook that names none, in seconds. */
 export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 60;
 
+export const CLAUDE_ENABLED_PLUGINS_KEY = 'enabledPlugins';
+
+/**
+ * Plugins whose `PermissionRequest` hook answers for the user, each with the
+ * app it belongs to: the hook races the `can_use_tool` request and the first
+ * answer wins, so the app refuses calls nobody refused. Geniro switches these
+ * off for its own processes, whole, since the CLI has no switch for one hook.
+ *
+ * Name a plugin here only after reading that it brings nothing else a user
+ * relies on, a hook that denies above all. READ on gitkraken-hooks 3.1.80: it
+ * holds hooks only, and by its help `gk ai hook run` waits for a decision under
+ * `--blocking` alone, which only its `PermissionRequest` hook passes (not run).
+ *
+ * MEASURED on 2.1.354 (2026-12-24), empty profile, local stand-in for the API:
+ * `enabledPlugins: {<key>: false}` in `--settings` beats `true` in the user,
+ * project and local files, and other plugins stay. Without it the CLI takes the
+ * last of: the profile's file, the working folder's `settings.json`, then its
+ * `settings.local.json`, then that of the repository's main checkout. Managed
+ * settings beat the flag (documented, not measured).
+ */
+export const CLAUDE_ANSWERING_PLUGINS: Readonly<Record<string, string>> = {
+  'gitkraken-hooks@gitkraken': 'GitKraken',
+};
+
 export const CLAUDE_BLOCK_EVERY_TOOL_HOOKS = {
   PreToolUse: [
     { matcher: '*', hooks: [{ type: 'command', command: 'exit 2' }] },
@@ -1493,6 +1517,8 @@ export const CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE = 'mcp-needs-auth-cache.json';
 /** Where claude records the plugins it installed in a profile: under `plugins`, each `<plugin>@<marketplace>` maps to the folders it runs from. */
 export const CLAUDE_INSTALLED_PLUGINS_FILE = 'plugins/installed_plugins.json';
 export const CLAUDE_INSTALLED_PLUGINS_KEY = 'plugins';
+/** Where claude records the marketplaces of a profile, each with its `source`. */
+export const CLAUDE_KNOWN_MARKETPLACES_FILE = 'plugins/known_marketplaces.json';
 /** What a plugin's own `.mcp.json` writes for the folder the plugin is installed in. */
 export const CLAUDE_PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
 

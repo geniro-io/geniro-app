@@ -35,8 +35,11 @@ export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
 
 const KEEP_OPEN = (): void => undefined;
 
-/** True inside a viewer dialog, whose Back must close a dialog over it first. */
-const InViewerDialog = React.createContext(false);
+/**
+ * True inside a surface the platform's Back closes (a viewer, a bottom sheet, a
+ * phone page): a dialog opened there takes Back first.
+ */
+export const DialogTakesBackContext = React.createContext(false);
 
 /**
  * The close of the viewer a surface sits in, the one its Back closes; null
@@ -123,8 +126,9 @@ function swallowFollowingTap(near: DOMRect): void {
  * popover's question card) cannot paint over it.
  *
  * A dismissible viewer — a full-screen dialog or one marked `viewer` — and any
- * dismissible dialog opened inside one holds a browser history entry while
- * open, so the platform's Back closes the top one; the ✕, Escape and the
+ * dismissible dialog opened inside one, a bottom sheet or a page that provides
+ * `DialogTakesBackContext` holds a browser history entry while open, so the
+ * platform's Back closes the top one; the ✕, Escape and the
  * backdrop pop that entry rather than close beside it, so every way out runs
  * `onClose` exactly once. A viewer's ✕ is 44px and sits inside the safe area.
  *
@@ -193,10 +197,10 @@ export function Dialog({
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
   const titleId = React.useId();
-  const insideViewer = React.useContext(InViewerDialog);
+  const takesBack = React.useContext(DialogTakesBackContext);
   const isViewer = fullScreen || viewer;
   const [leaving, setLeaving] = React.useState(false);
-  const holdsEntry = open && dismissible && (isViewer || insideViewer);
+  const holdsEntry = open && dismissible && (isViewer || takesBack);
   usePhoneBackHold(open && closeHeld);
   const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
   const close = usePhoneBackEntry(
@@ -205,6 +209,7 @@ export function Dialog({
     closeIfFree,
     {
       overFrame: true,
+      passWhenClosed: !isViewer,
       onLeaving: () => setLeaving(true),
     },
   );
@@ -497,12 +502,12 @@ export function Dialog({
                 !flush &&
                 'px-[16px] pt-[12px] pb-[14px] text-[13px] leading-[1.5]',
             )}>
-            <InViewerDialog.Provider value={isViewer || insideViewer}>
+            <DialogTakesBackContext.Provider value={isViewer || takesBack}>
               <ViewerCloseContext.Provider
                 value={isViewer && dismissible ? close : null}>
                 {children}
               </ViewerCloseContext.Provider>
-            </InViewerDialog.Provider>
+            </DialogTakesBackContext.Provider>
           </div>
         </MenuAnchorContext.Provider>
       </div>

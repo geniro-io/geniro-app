@@ -10,6 +10,18 @@ export const PHONE_TOUCH_REACH_CLASS =
 export const PHONE_TOUCH_REACH_TIGHT_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-[calc(100%+12px)] max-sm:after:-translate-1/2';
 
+/** On a touch screen an icon after plain words reaches 40px over those words, and only 6px past itself: for one whose words are no press of their own. */
+export const TOUCH_REACH_OVER_WORDS_CLASS =
+  'relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:right-[-6px] pointer-coarse:after:size-touch pointer-coarse:after:-translate-y-1/2';
+
+/** The same box the other way, for an icon whose words are a press (a switch's label) and that has free room after it. */
+export const TOUCH_REACH_PAST_CLASS =
+  'relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-[-6px] pointer-coarse:after:size-touch pointer-coarse:after:-translate-y-1/2';
+
+/** On a touch screen one option of a segmented control is at least 40px wide and reaches 8px above and below itself, into the padding its scrolling row carries for it. */
+export const TOUCH_REACH_SEGMENT_CLASS =
+  'relative pointer-coarse:min-w-touch pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[8px]';
+
 /** The same box as wide as the control and no wider: for a control with another press target standing 4px or less off, where the first box's 40px width would take that neighbour's edge. */
 export const PHONE_TOUCH_REACH_TALL_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-1/2';

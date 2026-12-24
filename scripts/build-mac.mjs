@@ -27,13 +27,14 @@
  *
  * Output: release/dist/Geniro-<version>-arm64.dmg (+ .zip for the updater).
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -258,6 +259,54 @@ function assertDaemonSqliteLoads(app) {
   );
 }
 
+/** Starts the packaged speech worker as the daemon does and asks for a model that is not there: only a worker whose native library loaded can say the file is missing. JSON messages, not the daemon's 'advanced' ones: this Node cannot read what Electron's writes. */
+async function assertSpeechWorkerLoads(app) {
+  const modelDir = mkdtempSync(join(tmpdir(), 'not-a-model-'));
+  writeFileSync(join(modelDir, 'vad.gguf'), 'not a model');
+  writeFileSync(join(modelDir, 'words.gguf'), 'not a model');
+  const worker = fork(
+    join(app, 'Contents', 'Resources', 'daemon', 'dist', 'v1', 'speech', 'worker', 'speech-worker.js'),
+    [],
+    {
+      execPath: join(app, 'Contents', 'MacOS', 'Geniro'),
+      execArgv: [],
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    },
+  );
+  const answer = await new Promise((resolve) => {
+    const limit = setTimeout(() => resolve('no answer within 60 s'), 60_000);
+    worker.once('message', ({ error }) => {
+      clearTimeout(limit);
+      resolve(String(error));
+    });
+    worker.once('exit', (code) => {
+      clearTimeout(limit);
+      resolve(`the worker exited with code ${code}`);
+    });
+    worker.send({ id: 1, op: 'load', modelDir });
+  });
+  worker.kill();
+  rmSync(modelDir, { recursive: true, force: true });
+  if (!answer.includes('gguf load error')) {
+    throw new Error(`the packaged speech worker cannot load its library: ${answer}`);
+  }
+  console.log('\nThe packaged speech worker loads its library.');
+}
+
+/** macOS gives the microphone to no app that lacks either of these, and asks nobody. */
+function assertMicrophoneDeclared(app) {
+  const entitlements = execFileSync('/usr/bin/codesign', ['-d', '--entitlements', '-', '--xml', app], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (!entitlements.includes('com.apple.security.device.audio-input')) {
+    throw new Error(`${app} is signed without the microphone entitlement`);
+  }
+  execFileSync('/usr/bin/plutil', ['-extract', 'NSMicrophoneUsageDescription', 'raw', join(app, 'Contents', 'Info.plist')], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+}
+
 try {
   // 1. Fresh build of every workspace target (swc dists + electron-vite out).
   run(bin('turbo'), ['run', 'build']);
@@ -407,6 +456,8 @@ try {
   assertDesignatedRequirement(signIdentity);
   assertEveryMachOHasArm64(packagedApp());
   assertDaemonSqliteLoads(packagedApp());
+  await assertSpeechWorkerLoads(packagedApp());
+  assertMicrophoneDeclared(packagedApp());
 
   // 7. Checksums. The app is ad-hoc signed (no notarization ticket), so
   // Gatekeeper provides zero integrity between the GitHub release and an

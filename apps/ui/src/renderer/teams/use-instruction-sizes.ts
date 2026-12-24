@@ -9,7 +9,6 @@ import type {
 import {
   createLiveValue,
   type LiveValue,
-  useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
@@ -192,12 +191,4 @@ export function useInstructionSizes(
   }, [api, teamKey, source, enabled, projectId, store]);
 
   return store;
-}
-
-/** One member's measurement, for the one line that draws it. */
-export function useMemberInstructionSize(
-  sizes: LiveValue<InstructionSizesState>,
-  memberId: string,
-): MemberInstructionSize | null {
-  return useLiveValueFact(sizes, (state) => state.sizes?.get(memberId) ?? null);
 }

@@ -5,13 +5,13 @@ import type {
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { ValueRowControl } from '../components/ui/value-row';
 import {
   isAccountConnector,
   loadingServerNames,
   nextMcpAllowed,
   withoutAccountConnectors,
 } from './node-mcp-switches';
-import { type RowScope, ScopedSettingRow } from './overridable-row';
 
 type Mode = 'all' | 'only';
 
@@ -32,7 +32,6 @@ export interface McpAllowListControlProps {
     AgentMcpAllowListCapability,
     'unavailableReason' | 'accountConnectorPrefix'
   >;
-  scope?: RowScope | null;
   onChange: (next: string[] | undefined) => void;
 }
 
@@ -47,7 +46,6 @@ export function McpAllowListControl({
   listing,
   disabled,
   capability,
-  scope = null,
   onChange,
 }: McpAllowListControlProps): React.JSX.Element {
   const ready =
@@ -68,7 +66,7 @@ export function McpAllowListControl({
 
   return (
     <>
-      <ScopedSettingRow label="Loads" scope={scope}>
+      <ValueRowControl label="Loads">
         <SegmentedControl
           ariaLabel={ariaLabel}
           size="sm"
@@ -88,19 +86,21 @@ export function McpAllowListControl({
             );
           }}
         />
-      </ScopedSettingRow>
+      </ValueRowControl>
       {capability.unavailableReason !== null ? (
         <p
           data-slot="mcp-allow-list-unavailable"
-          className="px-3 pb-2 text-xs text-muted-foreground">
+          className="m-0 px-[14px] py-[9px] text-[12px] text-muted-foreground max-sm:text-[13px]">
           {capability.unavailableReason}
         </p>
       ) : null}
       {mode === 'only' ? (
         <div
           data-slot="mcp-allow-list"
-          className="flex flex-col gap-2 px-3 pb-3">
-          <p className="text-xs text-muted-foreground">{ALLOW_LIST_NOTE}</p>
+          className="flex flex-col gap-[8px] px-[14px] py-[11px]">
+          <p className="m-0 text-[12px] text-muted-foreground max-sm:text-[13px]">
+            {ALLOW_LIST_NOTE}
+          </p>
           <div
             role="group"
             aria-label="Servers in the list"

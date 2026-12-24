@@ -60,3 +60,26 @@ describe('AudiencePick — focus', () => {
     expect(document.activeElement).toBe(trigger);
   });
 });
+
+describe('AudiencePick — who the chip names', () => {
+  it('names every member picked on as many lines as they take, cutting none', () => {
+    const el = render(
+      <AudiencePick
+        members={[
+          { id: 'm1', name: 'Nick Fury · Manager' },
+          { id: 'm2', name: 'Doctor Strange · Researcher' },
+        ]}
+        audience={['m1', 'm2']}
+        onChange={vi.fn()}
+      />,
+    );
+    const trigger = el.querySelector('button[aria-haspopup="dialog"]')!;
+
+    expect(trigger.textContent).toContain(
+      'Nick Fury · Manager, Doctor Strange · Researcher',
+    );
+    expect(trigger.classList.contains('whitespace-normal')).toBe(true);
+    expect(trigger.classList.contains('whitespace-nowrap')).toBe(false);
+    expect(trigger.querySelector('.truncate')).toBeNull();
+  });
+});

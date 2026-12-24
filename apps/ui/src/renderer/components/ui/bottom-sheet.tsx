@@ -10,6 +10,7 @@ import {
   usePhoneBackEntry,
 } from '../use-phone-back-entry';
 import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
+import { DialogTakesBackContext } from './dialog';
 import { pushEscapeLayer } from './escape-layers';
 import { trapTab } from './focus-trap';
 import { useReturnFocus } from './return-focus';
@@ -182,7 +183,9 @@ export function BottomSheet({
           </Row>
         )}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
-          {children}
+          <DialogTakesBackContext.Provider value>
+            {children}
+          </DialogTakesBackContext.Provider>
         </div>
       </div>
     </div>,

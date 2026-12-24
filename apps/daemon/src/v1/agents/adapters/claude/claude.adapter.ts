@@ -207,6 +207,10 @@ import {
   ClaudeTurnDriver,
 } from './claude-turn.driver';
 import {
+  answeringPluginNotices,
+  answeringPluginsOn,
+} from './utils/claude-answering-plugins.utils';
+import {
   codeModeModelRefusal,
   codeModeParameter,
   codeModeRouteRefusal,
@@ -288,6 +292,7 @@ import {
   withResponse,
 } from './utils/claude-question.utils';
 import { ClaudeQuestionLeadIn } from './utils/claude-question-lead-in.utils';
+import { inClaudeTempRoot } from './utils/claude-scratchpad.utils';
 import {
   heldSessionContext,
   hostContextDocument,
@@ -2164,6 +2169,10 @@ export class ClaudeAdapter extends AgentAdapter {
           CLAUDE_MODEL_FLAG,
           local.args.length ? local.model! : CLAUDE_TITLE_MODEL,
           ...local.args,
+          ...claudeSettingsArgs({
+            env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
+          }),
           titlePrompt(input),
         ],
         {
@@ -2210,6 +2219,7 @@ export class ClaudeAdapter extends AgentAdapter {
           ...claudeSettingsArgs({
             modelParameters: input.modelParameters,
             env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
           }),
           input.prompt,
         ],
@@ -2929,7 +2939,12 @@ export class ClaudeAdapter extends AgentAdapter {
       ).sort(),
       allowedMcpServers: this.allowedServers(input),
       blockEveryTool: input.promptCacheWarmup === true,
+      pluginsOff: this.pluginsOff(input.cwd, input.configDir),
     });
+  }
+
+  private pluginsOff(cwd: string, configDir?: string | null): string[] {
+    return answeringPluginsOn(cwd, this.profileDir(configDir ?? null));
   }
 
   /**
@@ -3211,12 +3226,39 @@ export class ClaudeAdapter extends AgentAdapter {
     return mapClaudeMessage(obj, this.costLedger);
   }
 
+  /**
+   * One process's line mapper. A scratchpad stays on its `session` event only
+   * for the session geniro itself started this process on (`--session-id` or
+   * `--resume`): the id and the folder come in one line, so the line alone
+   * vouches for neither. A session the CLI opened by itself since — a fork, a
+   * cleared conversation — has none until a process is started on it.
+   */
   private messageMapperFor(
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
+    const mapLine = this.lineMapperFor(input);
+    const opened =
+      input.resumeSessionId || this.assignedSessionIds.get(input) || null;
+    const env = { ...process.env, ...input.env };
+    return (obj) =>
+      mapLine(obj).map((event) =>
+        event.type === 'session' &&
+        event.scratchpad !== undefined &&
+        !(event.sessionId === opened && inClaudeTempRoot(event.scratchpad, env))
+          ? { type: 'session', sessionId: event.sessionId }
+          : event,
+      );
+  }
+
+  private lineMapperFor(input: AgentTurnInput): (obj: unknown) => AgentEvent[] {
     if (input.promptCacheWarmup !== true) {
       const codeModeNotice = new ClaudeCodeModeNotice();
-      return (obj) => codeModeNotice.onMessage(obj, this.mapMessage(obj));
+      const pluginsOff = this.pluginsOff(input.cwd, input.configDir);
+      const profileDir = this.profileDir(input.configDir ?? null);
+      return (obj) => [
+        ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
+        ...answeringPluginNotices(pluginsOff, profileDir, obj),
+      ];
     }
     const prices = this.costLedger.prices;
     const ledger = new ClaudeSessionCostLedger(prices);

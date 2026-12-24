@@ -20,6 +20,7 @@ Geniro uses the keys Claude Code's desktop app uses. ⌘/ (or Help → Keyboard 
 | ⌘,                       | Settings                                                               |
 | ⇧⌘H                      | Go to the message field                                                |
 | ⇧⌘M, ⇧⌘I, ⇧⌘E            | Mode, model and effort (one menu in Geniro)                            |
+| ⌘D                       | Dictate: press to start and stop, or hold to talk                      |
 | ↩ / ⇧↩                   | Send / new line                                                        |
 | Esc                      | Stop the agent, from the message field while it works                  |
 | ⌥⌘L                      | Debug log                                                              |

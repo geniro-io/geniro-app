@@ -17,7 +17,7 @@ The first trailer is written by the agent's own CLI and Geniro leaves it alone. 
 
 ## Modes
 
-Settings → **Git & commits** picks one of three modes. A project's own choice (its page → Settings) wins over the team's (the team's page → Setup → Commit marking), and the team's wins over Settings. Inherit follows the level above; Off is a choice of its own.
+Settings → **Git & commits** picks one of three modes. A project's own choice (**Commit marking** on its page) wins over the team's (the same row on the team's page), and the team's wins over Settings. Inherit follows the level above; Off is a choice of its own.
 
 | Mode | Author | Committer | Message |
 | --- | --- | --- | --- |

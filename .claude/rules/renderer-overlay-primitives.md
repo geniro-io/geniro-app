@@ -40,7 +40,7 @@ paths:
 
 ## Phone history
 
-- A full-screen or `viewer` dialog and a bottom sheet each hold a browser history entry while open (`usePhoneBackEntry`): Back closes the top one, every other way out pops the entry, and `onClose` runs once.
+- A full-screen or `viewer` dialog and a bottom sheet each hold a browser history entry while open (`usePhoneBackEntry`): Back closes the top one, every other way out pops the entry, and `onClose` runs once. So does any other dismissible dialog opened inside one of them, or on a page that provides `DialogTakesBackContext` (Teams and Projects on a phone); one that opens by itself after a Back is left out, as "Leave without saving?" is.
 - During a hold, `HELD_BACKS` spare entries absorb the platform's Back (`usePhoneBackHold`); they are stepped back when the hold ends, unless the address changed. Never push an entry after a Back with no press since: a browser's own Back skips it, so the next one leaves the app.
 - A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) is withdrawn when Back or ‹ leaves that thread, unless its request is already on its way.
 - A pick that closes a sheet leaves its entry in place (`passWhenClosed`): popping it would race whatever the pick opens.

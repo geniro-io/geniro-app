@@ -1,176 +1,132 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { MessagesSquare, MoreHorizontal } from 'lucide-react';
-import { useState } from 'react';
 
-import { useOwnLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
-import { MemberRow } from '../components/member-row';
+import {
+  AddPersonCard,
+  PersonCard,
+  PersonGrid,
+} from '../components/person-card';
 import { SaveState } from '../components/save-state';
-import { SettingsGroup } from '../components/settings-group';
-import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
+import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { StageJourney } from './stage-journey';
-import { TeamStatsTab } from './team-insights';
-import { TeamMemoryPanel } from './team-memory-panel';
-import { TeamPage, type TeamTab } from './team-page';
-import { TeamSummary, UNMEASURED_FIGURES } from './team-summary';
-import type { TeamMemories } from './use-team-memories';
-
-const NO_MEMORIES: TeamMemories = {
-  entries: [],
-  more: false,
-  loading: false,
-  error: null,
-  reload: () => undefined,
-};
+import { TeamPage } from './team-page';
 
 const MEMBERS = [
   {
     id: 'ada',
     name: 'Ada',
-    agent: 'claude' as const,
-    approval: 'auto' as const,
-    role: 'Leads the task and hands work to the others.',
+    job: 'Lead',
+    model: 'Opus 5.6 · high',
   },
   {
     id: 'linus',
     name: 'Linus',
-    agent: 'codex' as const,
-    approval: 'auto' as const,
-    role: 'Implements the plan in small, tested commits.',
+    job: 'Engineer',
+    model: 'GPT-5.5 · high',
     avatar: { kind: 'emoji' as const, value: '🐧' },
   },
 ];
 
-function Page(): React.JSX.Element {
-  const [tab, setTab] = useState<TeamTab>('setup');
-  const search = useOwnLiveValue('');
+function Rows(): React.JSX.Element {
   return (
-    <div className="h-[760px] bg-background">
-      <TeamPage
-        title="Dev Team"
-        saveState={<SaveState state="saved" />}
-        onBack={() => {}}
-        headerActions={
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Change with chat">
-              <MessagesSquare />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Team actions">
-              <MoreHorizontal />
-            </Button>
-          </>
-        }
-        summary={
-          <TeamSummary
-            defaultFor={['Atlas']}
-            people={MEMBERS.map((member) => ({ key: member.id, ...member }))}
-            memberCount={2}
-            stageCount={2}
-            figures={UNMEASURED_FIGURES}
-          />
-        }
-        tab={tab}
-        onTab={setTab}
-        memoryCount={null}
-        setupTab={
-          <div className="flex flex-col gap-10">
-            <SettingsGroup title="Members" count={MEMBERS.length}>
-              <SettingsList className="overflow-hidden">
-                {MEMBERS.map((member) => (
-                  <MemberRow
-                    key={member.id}
-                    label={`Open ${member.name}`}
-                    onOpen={() => {}}
-                    avatar={
-                      <MemberAvatar
-                        name={member.name}
-                        avatar={member.avatar}
-                        colorKey={member.id}
-                        size={28}
-                      />
-                    }
-                    name={member.name}
-                    role={member.role}
-                    meta={member.agent}
-                  />
-                ))}
-              </SettingsList>
-            </SettingsGroup>
-            <SettingsGroup title="Stages" count={2}>
-              <StageJourney
-                stages={[
-                  {
-                    id: 'build',
-                    title: 'Build',
-                    goal: 'Green',
-                    responsible: ['linus'],
-                    next: ['ship'],
-                  },
-                  {
-                    id: 'ship',
-                    title: 'Ship',
-                    goal: 'Merged',
-                    responsible: ['ada'],
-                  },
-                ]}
-                members={MEMBERS}
-                triggerMemberId="ada"
-                onPickTrigger={() => {}}
-                onOpenStage={() => {}}
-                onAddStage={() => {}}
+    <div className="flex flex-col gap-[24px]">
+      <PersonGrid label="Members">
+        {MEMBERS.map((member) => (
+          <PersonCard
+            key={member.id}
+            label={`Open ${member.name}`}
+            onOpen={() => {}}
+            avatar={(size) => (
+              <MemberAvatar
+                name={member.name}
+                avatar={member.avatar}
+                colorKey={member.id}
+                size={size}
               />
-            </SettingsGroup>
-          </div>
-        }
-        memoryTab={
-          <TeamMemoryPanel
-            apis={null}
-            slug="dev-team"
-            teamName="Dev Team"
-            memories={NO_MEMORIES}
-            search={search}
+            )}
+            name={member.name}
+            job={member.job}
+            foot={member.model}
           />
-        }
-        statsTab={
-          <TeamStatsTab
-            stats={null}
-            loading={false}
-            error={null}
-            memberOf={() => null}
-          />
-        }
-      />
+        ))}
+        <AddPersonCard label="Add member" onAdd={() => {}} />
+      </PersonGrid>
+      <ValueRows>
+        <ValueRow label="Instructions" value="3 blocks" />
+        <ValueRow label="Stages" value="2 stages" />
+        <ValueRow label="Used by" value="Atlas" />
+      </ValueRows>
     </div>
   );
 }
+
+function Stages(): React.JSX.Element {
+  return (
+    <StageJourney
+      stages={[
+        {
+          id: 'build',
+          title: 'Build',
+          goal: 'Green',
+          responsible: ['linus'],
+          next: ['ship'],
+        },
+        {
+          id: 'ship',
+          title: 'Ship',
+          goal: 'Merged',
+          responsible: ['ada'],
+        },
+      ]}
+      members={MEMBERS}
+      triggerMemberId="ada"
+      onPickTrigger={() => {}}
+      onOpenStage={() => {}}
+      onAddStage={() => {}}
+    />
+  );
+}
+
+const ACTIONS = (
+  <>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label="Change with chat">
+      <MessagesSquare />
+    </Button>
+    <Button type="button" variant="ghost" size="icon" aria-label="Team actions">
+      <MoreHorizontal />
+    </Button>
+  </>
+);
 
 const meta = {
   title: 'Teams/TeamPage',
   component: TeamPage,
   args: {
     title: 'Dev Team',
+    saveState: <SaveState state="saved" />,
     onBack: () => {},
-    headerActions: null,
-    summary: null,
-    tab: 'setup',
-    onTab: () => {},
-    memoryCount: null,
-    setupTab: null,
-    memoryTab: null,
-    statsTab: null,
+    onCloseSection: () => {},
+    headerActions: ACTIONS,
+    children: null,
   },
+  decorators: [
+    (story) => <div className="h-[760px] bg-background">{story()}</div>,
+  ],
 } satisfies Meta<typeof TeamPage>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = { render: () => <Page /> };
+/** The team: its people once each, then its settings as rows. */
+export const Default: Story = { args: { children: <Rows /> } };
+
+/** One section of the team, a page of its own under the team's name. */
+export const Section: Story = {
+  args: { section: 'stages', children: <Stages /> },
+};

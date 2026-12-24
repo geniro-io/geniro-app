@@ -124,8 +124,8 @@ function targetSection(
   if (target.kind === 'agent') {
     return `WHO RUNS IT
 The project's runs start with ${target.agent === null ? 'the agent the user picks' : `the ${target.agent} agent`}
-by default. Who runs it is changed in the page's "Default agent or team"
-section; you cannot change it.`;
+by default. Who runs it is changed at the top of the project's page; you
+cannot change it.`;
   }
   return `ITS TEAM
 The project's runs are run by the team "${target.team.name}" (slug

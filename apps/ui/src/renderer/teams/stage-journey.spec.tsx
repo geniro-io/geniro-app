@@ -73,7 +73,7 @@ function stageRow(id: string): HTMLElement {
 }
 
 describe('StageJourney', () => {
-  it('draws the first-message row, then each stage in order with its number and where it goes', () => {
+  it('draws the first-message row, then each stage in order with its number and who works it', () => {
     draw();
     const entry = container.querySelector('[data-slot="entry-card"]');
     expect(entry?.textContent).toContain('First message');
@@ -83,8 +83,8 @@ describe('StageJourney', () => {
         row.getAttribute('data-stage-id'),
       ),
     ).toEqual(['plan', 'build']);
-    expect(stageRow('plan').textContent).toContain('→ 2 Build');
-    expect(stageRow('build').textContent).toContain('ends the run');
+    expect(stageRow('plan').textContent).toContain('1Plan');
+    expect(stageRow('build').textContent).toContain('2Build');
   });
 
   it('opens a stage when its row is pressed, and adds one from the last row', () => {

@@ -140,6 +140,14 @@ export function StagesDialog({
   const focusRef = useRef<HTMLButtonElement | null>(null);
   const endDragRef = useRef<(() => void) | null>(null);
   const narrow = useNarrowViewport();
+  useEffect(() => {
+    if (open && narrow) {
+      focusRef.current?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'center',
+      });
+    }
+  }, [open, narrow, selectedId]);
   const previewId = `${formId}-preview`;
   const pendingTexts = usePendingTexts(() => undefined, AUTOSAVE_DELAY_MS);
 

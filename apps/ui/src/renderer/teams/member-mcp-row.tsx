@@ -3,12 +3,12 @@ import { type ComponentProps, useState } from 'react';
 import { ErrorText } from '../components/error-text';
 import { McpDialogButton } from '../components/mcp-dialog-button';
 import { NoteBox } from '../components/note-box';
+import { ValueRowControl, ValueRows } from '../components/ui/value-row';
 import {
   McpAllowListControl,
   type McpAllowListControlProps,
 } from './mcp-allow-list-control';
 import { type MemberRegistry, withNodeSwitches } from './node-mcp-switches';
-import { type RowScope, ScopedSettingRow } from './overridable-row';
 import type { NodeMcpState } from './use-node-mcp';
 
 type DialogActions = Pick<
@@ -23,8 +23,7 @@ type DialogActions = Pick<
 
 /**
  * A member's MCP row: the servers its profile loads with its own switches laid
- * over them, or the daemon's refusal of its config directory. In a project's
- * scope the switches are an override of the team's, marked as one.
+ * over them, or the daemon's refusal of its config directory.
  */
 export function MemberMcpRow({
   title,
@@ -34,7 +33,6 @@ export function MemberMcpRow({
   hint,
   configDir,
   configDirUnavailableReason,
-  scope = null,
   allowList,
   open: controlledOpen,
   onOpenChange: onControlledOpenChange,
@@ -48,11 +46,10 @@ export function MemberMcpRow({
   hint: string;
   configDir: string | null;
   configDirUnavailableReason: string | null | undefined;
-  scope?: RowScope | null;
   /** Drawn only with the CLI's capability; omitted, the member has no allow list to edit. */
   allowList?: Pick<
     McpAllowListControlProps,
-    'allowed' | 'capability' | 'scope' | 'onChange'
+    'allowed' | 'capability' | 'onChange'
   >;
   /** The window's open state, held by a screen that opens it from outside; omitted, the row holds its own. */
   open?: boolean;
@@ -64,8 +61,8 @@ export function MemberMcpRow({
   return (
     <>
       {mcp.invalidConfigDir === null ? (
-        <div className="@container flex flex-col rounded-card bg-card ring-1 ring-border">
-          <ScopedSettingRow label="MCP" scope={scope}>
+        <ValueRows>
+          <ValueRowControl label="MCP servers">
             <McpDialogButton
               variant="chip"
               chipNamesItself={false}
@@ -83,7 +80,7 @@ export function MemberMcpRow({
               onRefresh={mcp.refresh}
               {...actions}
             />
-          </ScopedSettingRow>
+          </ValueRowControl>
           {allowList ? (
             <McpAllowListControl
               ariaLabel="Servers this member loads"
@@ -92,7 +89,7 @@ export function MemberMcpRow({
               {...allowList}
             />
           ) : null}
-        </div>
+        </ValueRows>
       ) : (
         <ErrorText id="member-config-dir-error" className="text-xs break-words">
           {mcp.invalidConfigDir}

@@ -7,7 +7,6 @@ import type { DaemonHandle, RunConfig } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { afterPopstate } from '../__tests__/after-popstate';
-import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type ProjectQueueDto,
@@ -339,6 +338,17 @@ const mountOpen = (
   props: Partial<React.ComponentProps<typeof Projects>> = {},
 ): Promise<HTMLDivElement> => mount({ request: { projectId: 'p1' }, ...props });
 
+type Section = NonNullable<
+  NonNullable<React.ComponentProps<typeof Projects>['request']>['section']
+>;
+
+/** Mount on one section of the project's page. */
+const mountSection = (
+  section: Section,
+  props: Partial<React.ComponentProps<typeof Projects>> = {},
+): Promise<HTMLDivElement> =>
+  mountOpen({ request: { projectId: 'p1', section }, ...props });
+
 async function seedRunConfigs(runConfigs: RunConfig[]): Promise<void> {
   await window.geniro.updateSettings({ runConfigs });
   vi.mocked(window.geniro.updateSettings).mockClear();
@@ -468,46 +478,27 @@ describe('Projects page', () => {
     expect(el.textContent).toContain('Geniro');
   });
 
-  it('shows the daemon’s projects as cards with their key, folder and queue', async () => {
+  it('shows the daemon’s projects as cards, with what each one’s board holds now', async () => {
     projectsApi.listProjects.mockResolvedValue([
-      aProject({
-        id: 'p1',
-        name: 'Geniro',
-        taskKey: 'GEN',
-        folder: '/Users/me/code/geniro',
-      }),
-      aProject({ id: 'p2', name: 'Docs', taskKey: 'DOC', folder: '/srv/docs' }),
+      aProject({ id: 'p1', name: 'Geniro' }),
+      aProject({ id: 'p2', name: 'Docs' }),
     ]);
     projectsApi.readProjectQueue.mockImplementation(
       async ({ projectId }: { projectId: string }) =>
         projectId === 'p1' ? aQueue('p1', 1, 3) : aQueue('p2', 0, 0),
     );
-    await seedRunConfigs([
-      aRunConfig({ id: 'a', projectId: 'p1' }),
-      aRunConfig({ id: 'b', projectId: 'p1' }),
-      aRunConfig({ id: 'c', projectId: 'p2' }),
-      aRunConfig({ id: 'd' }),
-    ]);
 
     const el = await mount();
 
-    const [first, second] = rows(el);
-    expect(rows(el)).toHaveLength(2);
-    expect(first!.textContent).toContain('Geniro');
-    expect(first!.textContent).toContain('GEN');
     expect(
-      first!.querySelector('[title="/Users/me/code/geniro"]')?.textContent,
-    ).toBe('…/code/geniro');
-    expect(first!.textContent).not.toContain('configuration');
-    expect(
-      first!.querySelector('[data-slot="project-card-queue"]')?.textContent,
-    ).toBe('1 running · 3 waiting');
-    expect(second!.textContent).toContain('DOC');
-    expect(
-      second!.querySelector('[data-slot="project-card-queue"]')?.textContent ??
-        '',
-    ).toBe('');
-    expect(el.querySelector('header')?.textContent).toContain('Projects2');
+      rows(el).map((row) => [
+        row.querySelector('h3')?.textContent,
+        row.querySelector('[data-slot="library-card-line"]')?.textContent,
+      ]),
+    ).toEqual([
+      ['Geniro', '1 working'],
+      ['Docs', 'Nothing open'],
+    ]);
   });
 
   it('opens on the gallery, opens a project from its card, and Back returns to the gallery', async () => {
@@ -515,15 +506,6 @@ describe('Projects page', () => {
       aProject({ id: 'p1', name: 'One' }),
       aProject({ id: 'p2', name: 'Two' }),
     ]);
-    projectsApi.readProjectQueue.mockImplementation(
-      async ({ projectId }: { projectId: string }) =>
-        aQueue(
-          projectId,
-          projectId === 'p2' ? 2 : 0,
-          5,
-          projectId === 'p2' ? 1 : 0,
-        ),
-    );
     const shown = vi.fn();
 
     const el = await mount({ onProjectShown: shown });
@@ -538,15 +520,6 @@ describe('Projects page', () => {
     expect(pageTitle(el)).toBe('Two');
     expect(rows(el)).toHaveLength(0);
     expect(shown).toHaveBeenLastCalledWith('p2');
-    expect(
-      [...el.querySelectorAll('[data-slot="project-queue-figure"]')].map(
-        (figure) => figure.textContent,
-      ),
-    ).toEqual(['Running2', 'Waiting in To do5', 'Cannot start1']);
-    expect(el.querySelector('[data-slot="project-queue"]')?.textContent).toBe(
-      '2 running · 5 waiting · 1 cannot start',
-    );
-
     await act(async () => {
       buttonNamed('Back to projects').click();
     });
@@ -598,14 +571,14 @@ describe('Projects page', () => {
             (updateProjectDto.expectedInstructionsRevision ?? 0) + 1,
         }),
     );
-    await mountOpen();
+    await mountSection('instructions');
     await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Use pnpm.');
 
     await openBlock('b1');
     type(field('block-b1-text'), 'Use pnpm. Keep diffs small.');
     await afterDebounce();
-    type(field('project-description'), '   ');
+    type(field('block-b1-text'), 'Use pnpm.');
     await afterDebounce();
 
     expect(updates()).toEqual([
@@ -622,10 +595,8 @@ describe('Projects page', () => {
       {
         projectId: 'p1',
         updateProjectDto: {
-          description: null,
-          instructionBlocks: [
-            { id: 'b1', title: '', text: 'Use pnpm. Keep diffs small.' },
-          ],
+          description: 'Billing API',
+          instructionBlocks: [{ id: 'b1', title: '', text: 'Use pnpm.' }],
           expectedInstructionsRevision: 5,
         },
       },
@@ -645,10 +616,7 @@ describe('Projects page', () => {
             (updateProjectDto.expectedInstructionsRevision ?? 0) + 1,
         }),
     );
-    await mountOpen();
-    expect(
-      document.body.querySelector('[data-block-id="b1"]')?.textContent,
-    ).toContain('~300');
+    await mountSection('instructions');
     expect(
       document.body
         .querySelector('[data-block-id="b1"]')
@@ -662,10 +630,13 @@ describe('Projects page', () => {
       ),
     ][1]!;
     type(
-      added.querySelector<HTMLInputElement>('input[aria-label="Block title"]')!,
+      added.querySelector<HTMLTextAreaElement>('[aria-label="Block title"]')!,
       'Tests',
     );
-    type(added.querySelector('textarea')!, 'Run pnpm test:unit.');
+    type(
+      added.querySelector<HTMLTextAreaElement>('[aria-label="Block text"]')!,
+      'Run pnpm test:unit.',
+    );
     await afterDebounce();
 
     expect(updates().at(-1)?.updateProjectDto.instructionBlocks).toEqual([
@@ -740,7 +711,7 @@ describe('Projects page', () => {
     ).toBe(7);
   });
 
-  it('does not let a list re-read overwrite a field being typed in, but adopts the untouched one', async () => {
+  it('does not let a list re-read overwrite an instruction being typed in', async () => {
     vi.useFakeTimers();
     const listeners = new Set<(event: ProjectsChangedEvent) => void>();
     const announce = (): void => {
@@ -762,18 +733,16 @@ describe('Projects page', () => {
     } as unknown as DaemonClient;
     projectsApi.listProjects.mockResolvedValue([
       aProject({
-        description: 'Old',
         instructions: 'Use pnpm.',
         instructionsRevision: 4,
       }),
     ]);
-    await mountOpen({ client });
+    await mountSection('instructions', { client });
 
     await openBlock('b1');
     type(field('block-b1-text'), 'Half a sente');
     projectsApi.listProjects.mockResolvedValue([
       aProject({
-        description: 'New',
         instructions: 'Theirs.',
         instructionsRevision: 5,
       }),
@@ -785,25 +754,6 @@ describe('Projects page', () => {
 
     await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Half a sente');
-    expect(field('project-description').value).toBe('New');
-  });
-
-  it('saves the trimmed name when the rename field is left', async () => {
-    projectsApi.listProjects.mockResolvedValue([aProject({ name: 'One' })]);
-    projectsApi.updateProject.mockResolvedValue(aProject({ name: 'Billing' }));
-    const el = await mountOpen();
-    const nameField = (): HTMLInputElement | null =>
-      el.querySelector<HTMLInputElement>('input[aria-label="Project name"]');
-
-    await pressMore('Rename');
-    type(nameField()!, '  Billing ');
-    act(() => nameField()!.blur());
-    await settle();
-
-    expect(nameField()).toBeNull();
-    expect(updates()).toEqual([
-      { projectId: 'p1', updateProjectDto: { name: 'Billing' } },
-    ]);
   });
 
   it('on a phone, goes back to the gallery through history, from Back and after a delete', async () => {
@@ -848,6 +798,19 @@ describe('Projects page', () => {
       ['Two'],
     );
     expect(pageOfEntry()).toBeUndefined();
+  });
+
+  it('on a phone, Back over a project’s own dialog closes the dialog and stays on the project', async () => {
+    onAPhone();
+    await mountOpen();
+    await pressMore('Delete project');
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await settle();
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(buttonNamed('More project actions')).not.toBeNull();
   });
 
   it('asks what happens to the project’s documents, moves them to Global by default and sends the choice', async () => {
@@ -1093,9 +1056,9 @@ describe('Projects page', () => {
       aRunConfig({ id: 'b', name: 'Review', projectId: 'p1' }),
       aRunConfig({ id: 'c', name: 'Elsewhere', projectId: 'p2' }),
     ]);
-    const el = await mountOpen();
+    const el = await mountSection('run-configurations');
     const section = (): Element | null =>
-      el.querySelector('section[aria-label="Run configurations"]');
+      el.querySelector('[data-slot="project-page"]');
     expect(section()?.textContent).toContain('Review');
     expect(section()?.textContent).not.toContain('Elsewhere');
 
@@ -1178,7 +1141,7 @@ describe('Projects page', () => {
     expect(el.querySelector('[data-slot="unbound-run-configs"]')).toBeNull();
   });
 
-  it('offers a one-agent project a team: picking one points it at the team and clears the agent’s own settings', async () => {
+  it('points a one-agent project at a team picked in Runs with, and clears the agent’s own settings', async () => {
     teamsApi.listTeams.mockResolvedValue([
       { slug: 'crew', name: 'Crew', memberCount: 3 },
     ] as never);
@@ -1187,18 +1150,18 @@ describe('Projects page', () => {
     );
     const el = await mountOpen();
 
-    const offer = el.querySelector<HTMLElement>(
-      '#project-panel-team [data-slot="project-team-offer"]',
-    )!;
     await act(async () => {
-      offer.querySelector<HTMLButtonElement>('[data-menu-trigger]')!.click();
+      el.querySelector<HTMLButtonElement>(
+        '[data-tour="project-run-config"]',
+      )!.click();
     });
-    const crew = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((option) => option.textContent?.includes('Crew'))!;
-    expect(crew.textContent).toContain('3 members');
     await act(async () => {
-      crew.click();
+      buttonNamed('Agent or team for this project').click();
+    });
+    await act(async () => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('Crew'))!
+        .click();
     });
     await settle();
 
@@ -1399,18 +1362,38 @@ describe('Projects page', () => {
         .mockResolvedValue({ members: [], blocks: [] });
     });
 
-    const openMember = async (el: HTMLElement): Promise<HTMLElement> => {
+    const openMember = async (
+      el: HTMLElement,
+      view: 'extra' | 'tools' | 'backups' | null = null,
+    ): Promise<HTMLElement> => {
       await act(async () => {
         el.querySelector<HTMLButtonElement>(
           'button[aria-label="Open Lead"]',
         )!.click();
       });
       await settle();
-      return document.querySelector<HTMLElement>('[data-slot="member-sheet"]')!;
+      const sheet = document.querySelector<HTMLElement>(
+        '[data-slot="member-sheet"]',
+      )!;
+      if (view !== null) {
+        await openView(sheet, view);
+      }
+      return sheet;
+    };
+    const openView = async (
+      sheet: HTMLElement,
+      view: string,
+    ): Promise<void> => {
+      await act(async () => {
+        sheet
+          .querySelector<HTMLButtonElement>(`[data-view="${view}"]`)!
+          .click();
+      });
+      await settle();
     };
 
     it('adds an instruction only one member reads, from the Instructions list, and saves it to the overlay, never the team', async () => {
-      await mountOpen();
+      await mountSection('instructions');
 
       await addInstructionFor('Lead');
       type(field('block-block-1-title'), 'Checklist');
@@ -1457,13 +1440,12 @@ describe('Projects page', () => {
           'o-1',
         ),
       );
-      const el = await mountOpen();
+      const el = await mountSection('instructions');
 
       const listed = el.querySelector<HTMLElement>(
-        '#project-panel-instructions [data-block-id="block-1"]',
+        '[data-block-id="block-1"]',
       )!;
       expect(listed.textContent).toContain('Project only');
-      expect(listed.textContent).toContain('Every Crew member');
 
       await addInstructionFor('Lead');
 
@@ -1474,17 +1456,13 @@ describe('Projects page', () => {
 
     it('opens a member beside the page in the project’s mode and saves an extra instruction to the overlay, never the team', async () => {
       const el = await mountOpen();
-      const sheet = await openMember(el);
+      const sheet = await openMember(el, 'extra');
 
       expect(
         document
           .querySelector('[data-slot="project-page-sheet"]')
           ?.contains(sheet),
       ).toBe(true);
-      expect(
-        sheet.querySelector('label[for="member-project-instructions"]')
-          ?.textContent,
-      ).toContain('Extra for One');
       const notes = sheet.querySelector<HTMLTextAreaElement>(
         '#member-project-instructions',
       )!;
@@ -1520,87 +1498,8 @@ describe('Projects page', () => {
           setTimeout(resolve, 900);
         });
       });
-    const changeKeys = (el: HTMLElement): (string | null)[] =>
-      [...el.querySelectorAll('[data-slot="project-team-change"]')].map((row) =>
-        row.getAttribute('data-change'),
-      );
-    const CHANGED = {
-      allMembers: { claude: { effort: 'high' } },
-      members: {
-        lead: {
-          settings: { model: 'haiku', approval: 'ask' },
-          extraInstructions: 'Use the staging DB.',
-        },
-      },
-      instructionBlocks: [
-        { id: 'ob1', title: 'Only here', text: 'x', audience: ['lead'] },
-      ],
-    };
-
-    it('undoes one change with its ↺, leaving the rest', async () => {
-      teamsApi.getTeamOverlay.mockResolvedValue(overlayWire(CHANGED, 'o-1'));
-      const el = await mountOpen();
-
-      await act(async () => {
-        el.querySelector<HTMLButtonElement>(
-          '[data-change="lead:approval"] button[aria-label^="Undo "]',
-        )!.click();
-      });
-      await afterAutosave();
-
-      expect(lastOverlay()).toEqual({
-        ...CHANGED,
-        members: {
-          lead: {
-            settings: { model: 'haiku' },
-            extraInstructions: 'Use the staging DB.',
-          },
-        },
-      });
-      expect(changeKeys(el)).not.toContain('lead:approval');
-      expect(teamsApi.saveTeam).not.toHaveBeenCalled();
-    });
-
-    it('undoes every change after one confirm, the per-CLI defaults included, and keeps the blocks only this project carries', async () => {
-      teamsApi.getTeamOverlay.mockResolvedValue(overlayWire(CHANGED, 'o-1'));
-      const el = await mountOpen();
-
-      await act(async () => {
-        buttonReading('Undo all').click();
-      });
-      expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
-      await act(async () => {
-        confirmInDialog('Undo all').click();
-      });
-      await afterAutosave();
-
-      expect(lastOverlay()).toEqual({
-        members: {},
-        instructionBlocks: CHANGED.instructionBlocks,
-      });
-      expect(
-        el.querySelector('[data-slot="project-team-no-changes"]'),
-      ).toBeNull();
-      const blocksLine = el.querySelector<HTMLElement>(
-        '[data-slot="project-team-block-changes"]',
-      )!;
-      expect(blocksLine.textContent).toContain(
-        'No setting changes · 1 instruction only for',
-      );
-      await act(async () => {
-        blocksLine
-          .querySelector<HTMLButtonElement>(
-            '[data-slot="project-team-open-instructions"]',
-          )!
-          .click();
-      });
-      expect(
-        el.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
-      ).toBe('Instructions');
-    });
-
     it('writes nothing for an instruction added for one member until it has text', async () => {
-      await mountOpen();
+      await mountSection('instructions');
 
       await addInstructionFor('Lead');
       await afterAutosave();
@@ -1619,14 +1518,15 @@ describe('Projects page', () => {
       });
     });
 
-    it('changes a member’s model for the project from its row, writing the overlay and never the team', async () => {
+    it('changes a member’s model for the project in its panel, writing the overlay and never the team', async () => {
       const el = await mountOpen();
-      const chip = (): HTMLElement =>
-        el.querySelector<HTMLElement>(
-          '[data-slot="member-row"] [data-slot="member-row-control"] [aria-label="Model and its settings"]',
-        )!;
+      const sheet = await openMember(el);
       await act(async () => {
-        chip().click();
+        sheet
+          .querySelector<HTMLElement>(
+            '[data-slot="member-model"] [data-menu-trigger]',
+          )!
+          .click();
       });
       await act(async () => {
         [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -1643,49 +1543,37 @@ describe('Projects page', () => {
       expect(lastOverlay()).toEqual({
         members: { lead: { settings: { autoCompactPercent: 60 } } },
       });
-      expect(changeKeys(el)).toEqual(['lead:autoCompactPercent']);
       expect(teamsApi.saveTeam).not.toHaveBeenCalled();
     });
 
-    it('marks the Runs on row the project overrides with its name, and resets it to the team’s', async () => {
+    it('names what the team uses under a setting the project changed, and puts that one setting back', async () => {
       teamsApi.getTeamOverlay.mockResolvedValue(
         overlayWire(
-          { members: { lead: { settings: { model: 'haiku' } } } },
+          {
+            members: {
+              lead: { settings: { model: 'haiku', approval: 'ask' } },
+            },
+          },
           'o-1',
         ),
       );
       const el = await mountOpen();
       const sheet = await openMember(el);
 
-      const own = sheet.querySelector<HTMLElement>(
-        '[data-slot="runs-on-own"]',
+      const line = sheet.querySelector(
+        '[data-slot="member-model"] [data-slot="team-value"]',
       )!;
-      const mark = own.querySelector('[data-slot="scope-mark"]');
-      expect(mark?.getAttribute('data-scope')).toBe('project');
-      expect(mark?.textContent).toBe('One');
-      expect(
-        sheet.querySelector('[data-slot="overridable-row"][data-overridden]'),
-      ).toBeNull();
-      const reset = own.querySelector<HTMLButtonElement>(
-        '[aria-label="Reset the CLI and model to the team’s for One"]',
-      )!;
-      expect(reset.title).toContain('opus');
+      expect(line.textContent).toContain('opus');
 
       await act(async () => {
-        reset.click();
+        line.querySelector('button')!.click();
       });
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 900);
-        });
+      await afterAutosave();
+
+      expect(lastOverlay()).toEqual({
+        members: { lead: { settings: { approval: 'ask' } } },
       });
-      expect(teamsApi.saveTeamOverlay).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          saveTeamOverlayDto: expect.objectContaining({
-            overlay: { members: {} },
-          }) as unknown,
-        }) as unknown,
-      );
+      expect(teamsApi.saveTeam).not.toHaveBeenCalled();
     });
 
     describe('a member’s MCP servers', () => {
@@ -1737,11 +1625,7 @@ describe('Projects page', () => {
           }
         ).saveTeamOverlayDto.overlay.members?.lead;
       const mcpGroup = (): HTMLElement =>
-        [
-          ...document
-            .querySelector<HTMLElement>('[data-slot="member-sheet"]')!
-            .querySelectorAll<HTMLElement>('section'),
-        ].find((section) => section.getAttribute('aria-label') === 'Tools')!;
+        document.querySelector<HTMLElement>('[data-slot="member-sheet"]')!;
       const openMcpDialog = async (): Promise<void> => {
         await act(async () => {
           mcpGroup()
@@ -1752,7 +1636,7 @@ describe('Projects page', () => {
         });
       };
 
-      it('offers Sign in on a pool member’s own server, under its profile and the project’s folder', async () => {
+      it('offers Sign in on a backup’s own server, under its profile and the project’s folder', async () => {
         teamsApi.getTeam.mockResolvedValue({
           slug: 'crew',
           hash: 'team-1',
@@ -1777,13 +1661,14 @@ describe('Projects page', () => {
         });
         cliAuthApi.startMcpLogin.mockReturnValue(new Promise(() => {}));
         const el = await mountOpen();
-        const sheet = await openMember(el);
+        const sheet = await openMember(el, 'backups');
+        await openView(sheet, 'backup-0');
         await afterDebounce();
 
         await act(async () => {
           sheet
             .querySelector<HTMLButtonElement>(
-              '[data-slot="agent-pool-member"] button[aria-label="MCP servers"]',
+              '[data-slot="backup-tools"] button[aria-label="MCP servers"]',
             )!
             .click();
         });
@@ -1818,17 +1703,13 @@ describe('Projects page', () => {
           ),
         );
         const el = await mountOpen();
-        await openMember(el);
+        await openMember(el, 'tools');
         await afterDebounce();
 
         expect(agentsApi.listAgentMcpServers).toHaveBeenLastCalledWith(
           { agent: 'claude', cwd: '/w', configDir: '/Users/me/.claude-work' },
           expect.anything(),
         );
-        expect(
-          mcpGroup().querySelector('[data-slot="overridable-row"]'),
-        ).not.toBeNull();
-        expect(mcpGroup().querySelector('[data-overridden="true"]')).toBeNull();
         await openMcpDialog();
 
         const struck = (name: string): boolean | undefined =>
@@ -1916,13 +1797,13 @@ describe('Projects page', () => {
       await act(async () => {
         sheet
           .querySelector<HTMLButtonElement>(
-            '[data-slot="member-restore-team-settings"]',
+            '[data-slot="member-reset-to-team"]',
           )!
           .click();
       });
       expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
       await act(async () => {
-        buttonReading('Restore').click();
+        buttonReading('Reset').click();
       });
       await act(async () => {
         await new Promise((resolve) => {
@@ -1940,11 +1821,8 @@ describe('Projects page', () => {
         }) as unknown,
       );
       expect(
-        sheet.querySelector('[data-slot="member-restore-team-settings"]'),
+        sheet.querySelector('[data-slot="member-reset-to-team"]'),
       ).toBeNull();
-      expect(
-        sheet.querySelector('[data-slot="member-team-settings"]')?.textContent,
-      ).toContain('Every setting is the team’s');
     });
 
     it('holds the overlay’s autosave while the project’s chat works, and saves what was typed once it settles', async () => {
@@ -1953,7 +1831,7 @@ describe('Projects page', () => {
         aProjectChat({ status: 'running' }),
       );
       const el = await mountOpen({ client });
-      const sheet = await openMember(el);
+      const sheet = await openMember(el, 'extra');
       type(
         sheet.querySelector<HTMLTextAreaElement>(
           '#member-project-instructions',
@@ -1993,7 +1871,7 @@ describe('Projects page', () => {
         ),
       );
       const el = await mountOpen();
-      const sheet = await openMember(el);
+      const sheet = await openMember(el, 'extra');
       const notes = sheet.querySelector<HTMLTextAreaElement>(
         '#member-project-instructions',
       )!;
@@ -2016,7 +1894,7 @@ describe('Projects page', () => {
         expect(teamsApi.saveTeamOverlay).toHaveBeenCalledTimes(1);
       });
       const el = await mountOpen({ onOpenTeam });
-      const sheet = await openMember(el);
+      const sheet = await openMember(el, 'extra');
       type(
         sheet.querySelector<HTMLTextAreaElement>(
           '#member-project-instructions',
@@ -2025,13 +1903,10 @@ describe('Projects page', () => {
       );
 
       await act(async () => {
-        [
-          ...el.querySelectorAll<HTMLButtonElement>(
-            '[data-slot="project-manage-team"]',
-          ),
-        ]
-          .find((b) => b.textContent === 'Manage team')!
-          .click();
+        buttonNamed('Project run settings').click();
+      });
+      await act(async () => {
+        buttonReading('Open Crew').click();
       });
       await settle();
 

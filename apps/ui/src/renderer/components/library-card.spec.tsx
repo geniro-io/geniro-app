@@ -32,7 +32,7 @@ describe('LibraryCard', () => {
         onOpen={onOpen}
         top={null}
         title="Dev Team"
-        description="Plans and builds."
+        line="3 members"
       />,
     );
     const press = host.querySelector<HTMLButtonElement>(
@@ -40,24 +40,5 @@ describe('LibraryCard', () => {
     )!;
     act(() => press.click());
     expect(onOpen).toHaveBeenCalledTimes(1);
-  });
-
-  it('cuts the aside, not the footer, when the aside is the side that gives way', () => {
-    const host = mount(
-      <LibraryCard
-        label="Open Atlas"
-        onOpen={() => {}}
-        top={null}
-        description={null}
-        footer="3 members"
-        footerAside={<span>a very long project name</span>}
-        footerGivesWay="aside"
-      />,
-    );
-    const aside = host.querySelector('[data-slot="library-card-footer-aside"]');
-
-    expect(aside?.className).toContain('min-w-0');
-    expect(aside?.className).not.toContain('shrink-0');
-    expect(aside?.previousElementSibling?.className).toContain('shrink-0');
   });
 });

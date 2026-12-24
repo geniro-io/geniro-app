@@ -27,7 +27,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 - A row on one centre line: `ui/row.tsx`, with no vertical margin on an item. Page header: `page-header`. Whether an edit is saved: `save-state`. Tabs: `tab-strip`.
 - Right-edge panel: `side-sheet`. Phone bottom sheet: `ui/bottom-sheet.tsx`. Mounted while leaving: `ui/use-presence.ts`. In-place expand: `ui/expand.tsx`.
-- Library card: `library-card`. Member row: `member-row`. Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
+- Library card: `library-card`. A person of a team: `person-card`; one in a chat's team card, `member-row`. A setting that states its value and opens: `ui/value-row.tsx`, its control in place `ValueRowControl`. Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
 - Named section with settings rows: `settings-group` + `SettingsPanelRow`, on every page. An explanation is a "?" (`HelpHint`), never a title tooltip (owner decision 2026-12-17). Side-panel blocks: `panel-section` + `panel-link-row`.
 - A list that grows with use shows its newest few with `show-all`, or moves into a dialog.
 
@@ -42,7 +42,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 - An agent's run settings: `TargetSelect`, `ChoiceModelSettings`, `ApprovalModeSelect`, never separate pickers. An axis the storage lacks is left out; a value from a level above passes `inherited`.
 - Mutually exclusive options that are the screen's subject: `segmented-control`; a filter with counts: `quick-filters`; answer options: `option-list`, never `chip`.
 - Search box: `SearchField`. Prompt text: `expandable-textarea`. Code: `ui/code-editor.tsx` over `CodeBlock`'s highlighter.
-- An override of an inherited setting: `teams/overridable-row.tsx`, its control always live, never an Override button that unlocks a faded one. Commit marking: `commit-marking-group`.
+- An override of an inherited setting: its control always live, `teams/team-value-line.tsx` under it (what the team uses and the reset), never an Override button that unlocks a faded one. Commit marking: `commit-marking-row`.
 
 **Actions**
 

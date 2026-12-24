@@ -1,81 +1,73 @@
-import { useId } from 'react';
+import { useRef } from 'react';
 
 import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
-  WIDE_PAGE_COLUMN,
+  PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
-import {
-  tabId,
-  tabPanelId,
-  TabStrip,
-  type TabStripTab,
-} from '../components/tab-strip';
 import { cn } from '../components/ui/utils';
+import { useSectionFocus } from '../components/use-section-focus';
 
-export type TeamTab = 'setup' | 'memory' | 'stats';
+/** A part of a team that opens as a page of its own from its row. */
+export type TeamSection =
+  'stages' | 'instructions' | 'memory' | 'stats' | 'used-by';
+
+export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
+  stages: 'Stages',
+  instructions: 'Instructions',
+  memory: 'Memory',
+  stats: 'Statistics',
+  'used-by': 'Used by',
+};
 
 /**
- * A team's page: the 46px header (Teams › name, the save state, the actions),
- * the summary strip, any banner, then the Setup / Memory / Statistics tabs. The
- * page scrolls in its own column — never the window — with the member sheet
- * beside it on the right, so the page narrows while the sheet is open.
+ * A team's page: the header (Teams › name, the save state, the actions), any
+ * banner, then the people and the settings rows, or the one section a row
+ * opened (Teams › name › section). The page scrolls in its own column — never
+ * the window — with the member's panel beside it on the right, so the page
+ * narrows while the panel is open.
  */
 export function TeamPage({
   title,
+  section = null,
   saveState,
   onBack,
+  onCloseSection,
   headerActions,
-  summary,
   banner,
-  tab,
-  onTab,
-  memoryCount,
-  setupTab,
-  memoryTab,
-  statsTab,
   sheet,
-  dock,
+  children,
 }: {
   title: string;
+  /** The section on view; null shows the team itself. */
+  section?: TeamSection | null;
   saveState?: React.ReactNode;
+  /** To the library. */
   onBack: () => void;
+  /** From a section to the team. */
+  onCloseSection?: () => void;
   headerActions: React.ReactNode;
-  summary: React.ReactNode;
   banner?: React.ReactNode;
-  tab: TeamTab;
-  onTab: (tab: TeamTab) => void;
-  /** Team memories; null while not counted. */
-  memoryCount: number | null;
-  setupTab: React.ReactNode;
-  memoryTab: React.ReactNode;
-  statsTab: React.ReactNode;
   sheet?: React.ReactNode;
-  dock?: React.ReactNode;
+  children: React.ReactNode;
 }): React.JSX.Element {
-  const idPrefix = useId();
-  const tabs: TabStripTab<TeamTab>[] = [
-    { id: 'setup', label: 'Setup' },
-    { id: 'memory', label: 'Memory', count: memoryCount },
-    { id: 'stats', label: 'Statistics' },
-  ];
-  const panel = (id: TeamTab, content: React.ReactNode): React.JSX.Element => (
-    <div
-      id={tabPanelId(idPrefix, id)}
-      role="tabpanel"
-      aria-labelledby={tabId(idPrefix, id)}
-      hidden={tab !== id}
-      className="outline-none">
-      {tab === id ? content : null}
-    </div>
-  );
+  const scroller = useRef<HTMLDivElement | null>(null);
+  useSectionFocus(scroller, section);
+  const inSection = section !== null && onCloseSection !== undefined;
   return (
     <section data-slot="team-page" className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHeader
-          parents={['Teams']}
-          title={title}
+          parents={
+            inSection
+              ? [
+                  { label: 'Teams', onPress: onBack },
+                  { label: title, onPress: onCloseSection },
+                ]
+              : ['Teams']
+          }
+          title={inSection ? TEAM_SECTION_TITLE[section] : title}
           saveState={
             saveState === undefined ? undefined : (
               <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-hidden">
@@ -84,31 +76,25 @@ export function TeamPage({
             )
           }
           actions={headerActions}
-          column={WIDE_PAGE_COLUMN}
-          onBack={onBack}
+          column={PEOPLE_PAGE_COLUMN}
+          onBack={inSection ? onCloseSection : onBack}
           phoneSub=""
         />
-        <div data-slot="team-page-scroll" className={PAGE_BODY_SCROLL}>
+        <div
+          ref={scroller}
+          tabIndex={-1}
+          data-slot="team-page-scroll"
+          data-section={section ?? undefined}
+          className={cn(PAGE_BODY_SCROLL, 'outline-none')}>
           <div
             className={cn(
-              'flex flex-col gap-[22px] pt-[20px] pb-[40px]',
-              WIDE_PAGE_COLUMN,
+              'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
+              PEOPLE_PAGE_COLUMN,
             )}>
-            {summary}
             {banner}
-            <TabStrip
-              tabs={tabs}
-              value={tab}
-              onSelect={onTab}
-              label="Team sections"
-              idPrefix={idPrefix}
-            />
-            {panel('setup', setupTab)}
-            {panel('memory', memoryTab)}
-            {panel('stats', statsTab)}
+            {children}
           </div>
         </div>
-        {dock}
       </div>
       {sheet}
     </section>
@@ -132,7 +118,7 @@ export function TeamOpening({
       <PageHeader
         parents={['Teams']}
         title={title}
-        column={WIDE_PAGE_COLUMN}
+        column={PEOPLE_PAGE_COLUMN}
         onBack={onBack}
         phoneSub=""
       />

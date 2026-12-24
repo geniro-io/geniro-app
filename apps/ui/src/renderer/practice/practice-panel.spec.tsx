@@ -123,7 +123,7 @@ describe('PracticeColumn', () => {
     expect(
       current.querySelector('[data-slot="practice-step-sentence"]')
         ?.textContent,
-    ).toBe('Project made. Now pick a model in Runs as.');
+    ).toBe('Project made. Now pick a model in Runs with.');
     expect(current.textContent).not.toContain('Example ·');
   });
 

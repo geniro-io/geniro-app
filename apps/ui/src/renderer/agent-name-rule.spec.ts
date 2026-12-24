@@ -7,6 +7,7 @@ const RENDERER = __dirname;
 
 const HEADINGS = [
   'agent-identity.ts',
+  'chats/model-settings-select.tsx',
   'chats/session-picker.tsx',
   'chats/target-select.tsx',
   'chats/who-chip.tsx',

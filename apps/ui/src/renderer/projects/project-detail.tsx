@@ -1,8 +1,12 @@
 import {
-  ArrowUpRight,
   BookOpen,
+  FileText,
+  FolderGit2,
   KanbanSquare,
   MessagesSquare,
+  Play,
+  Plug,
+  Zap,
 } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
@@ -12,46 +16,55 @@ import { projectChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import { projectColorsOf } from '../command-center/project-colors';
+import { autopilotResumesAt } from '../components/autopilot-mark';
 import {
-  CommitMarkingGroup,
+  CommitMarkingRow,
   ownCommitMarking,
-} from '../components/commit-marking-group';
-import { InlineRenameInput } from '../components/inline-rename-input';
-import { LessonsGroup, ownLessonsValue } from '../components/lessons-group';
+} from '../components/commit-marking-row';
+import { HelpHint } from '../components/help-hint';
+import { LessonsRow, ownLessonsValue } from '../components/lessons-group';
 import {
   createLiveValue,
   type LiveValue,
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
-import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import {
+  PAGE_BODY_SCROLL,
+  PageHeader,
+  PEOPLE_PAGE_COLUMN,
+} from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
-import { SettingsGroup } from '../components/settings-group';
-import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { tabId, tabPanelId, TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
-import { PALETTE_DOT_CLASS } from '../components/ui/palette';
+import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import {
+  ValueRow,
+  ValueRowControl,
+  ValueRows,
+} from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { useSectionFocus } from '../components/use-section-focus';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { projectPlace } from '../knowledge/knowledge-text';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
+import { plural } from '../plural';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
 import { PracticeSampleContext } from '../practice/practice-sample-context';
 import { MCP_REGISTRY_VISIBLE } from '../settings/mcp-registry-visible';
-import {
-  ProjectRunConfig,
-  projectTargetPatch,
-} from '../tasks/project-run-config';
-import { PropertyGroup, PropertyRow } from '../tasks/task-fields';
-import { taskStatusMeta } from '../tasks/task-status';
-import { targetOf } from '../tasks/task-target';
+import { useMcpProjectSummaries } from '../settings/use-mcp-project-summaries';
+import { isBreakerOpen } from '../tasks/autopilot-control';
+import { ProjectRunConfig } from '../tasks/project-run-config';
+import { ProjectDot } from '../teams/project-mark';
 import type { AutosaveState } from '../teams/use-autosave';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
+import { ProjectDetailsDialog } from './project-details-dialog';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
 import {
   type InstructionsStatus,
@@ -61,65 +74,33 @@ import {
 import { ProjectMcpServers } from './project-mcp-servers';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
-import { ProjectSummary } from './project-summary';
 import { projectTeamInstructionsOf } from './project-team-instructions';
-import { ProjectTeamOffer } from './project-team-offer';
 import {
   ProjectKeptOverlays,
   ProjectTeamOverrides,
+  TeamUnread,
 } from './project-team-overrides';
 import {
   type OverlaySaveReport,
   ProjectTeamScope,
   type ProjectTeamScopeState,
 } from './project-team-scope';
-import { ProjectWorktreeRow } from './project-worktree-row';
+import { ProjectTeamSizes } from './project-team-sizes';
 import { useProjectInstructionSizes } from './use-project-instruction-sizes';
-import type { ProjectQueueReading } from './use-project-queues';
 import type { RunConfigSources } from './use-run-config-sources';
 
-// TWIN: PROJECT_NAME_MAX in apps/daemon/src/v1/projects/projects.types.ts.
-const NAME_MAX = 120;
+/** A part of a project that opens as a page of its own from its row. */
+export type ProjectSection =
+  'instructions' | 'tools' | 'autopilot' | 'run-configurations';
 
-/** The page's column, the same one the gallery stands in. */
-export const PROJECT_PAGE_COLUMN =
-  'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
+const SECTION_TITLE: Record<ProjectSection, string> = {
+  instructions: 'Instructions',
+  tools: 'Tools',
+  autopilot: 'Autopilot',
+  'run-configurations': 'Run configurations',
+};
 
-export type ProjectTab = 'instructions' | 'team' | 'settings';
-
-const TABS = [
-  { id: 'instructions', label: 'Instructions' },
-  { id: 'team', label: 'Who runs it' },
-  { id: 'settings', label: 'Settings' },
-] as const satisfies readonly { id: ProjectTab; label: string }[];
-
-const NO_AGENT_YET = 'A new card on this board has no agent yet.';
-
-/** One figure of the board's queue, as the daemon counted it. */
-function QueueFigure({
-  label,
-  value,
-}: {
-  label: React.ReactNode;
-  value: number | null;
-}): React.JSX.Element {
-  return (
-    <div
-      data-slot="project-queue-figure"
-      className="flex min-w-0 flex-col gap-[4px] px-[14px] py-[10px]">
-      <span className="min-w-0 break-words text-[12.5px] text-muted-foreground max-sm:min-h-[2lh]">
-        {label}
-      </span>
-      <span
-        className={cn(
-          'text-[18px] leading-none font-semibold tabular-nums',
-          value === null || value === 0 ? 'text-muted-foreground' : null,
-        )}>
-        {value ?? '—'}
-      </span>
-    </div>
-  );
-}
+const NO_TOOLS_READ: readonly string[] = [];
 
 interface ProjectSaveStatus {
   status: 'saving' | 'saved' | 'error';
@@ -128,7 +109,7 @@ interface ProjectSaveStatus {
 
 const IDLE_OVERLAY_STATUS = createLiveValue<AutosaveState>('idle');
 
-/** The header's save state, subscribed alone: a save redraws this line, not the page. */
+/** The header's save state, subscribed alone: a save redraws this line, not the page. `onlyTrouble` draws nothing while saves go well. */
 function ProjectSaveState({
   store,
   overlayStatus,
@@ -137,6 +118,7 @@ function ProjectSaveState({
   onRetry,
   onReload,
   onOpenChat,
+  onlyTrouble = false,
 }: {
   store: LiveValue<ProjectSaveStatus>;
   /** The default team's overlay save, when the project runs as a team. */
@@ -146,7 +128,8 @@ function ProjectSaveState({
   onRetry: () => void;
   onReload: () => void;
   onOpenChat: (() => void) | undefined;
-}): React.JSX.Element {
+  onlyTrouble?: boolean;
+}): React.JSX.Element | null {
   const { status, drifted } = useLiveValue(store);
   const overlay = useLiveValue(overlayStatus ?? IDLE_OVERLAY_STATUS);
   const state: SaveStateKind = chatWorking
@@ -158,6 +141,9 @@ function ProjectSaveState({
         : status === 'saving' || overlay === 'saving'
           ? 'saving'
           : 'saved';
+  if (onlyTrouble && (state === 'saved' || state === 'saving')) {
+    return null;
+  }
   return (
     <SaveState
       state={state}
@@ -171,10 +157,9 @@ function ProjectSaveState({
 }
 
 /**
- * One project's page: its header with the save state and actions, a summary
- * line, then three tabs — Instructions; Team, the default team as the project
- * runs it and the overrides kept of other teams; and Settings: who runs it, its
- * MCP servers, board, run configurations, lessons and knowledge.
+ * One project's page: its header with the save state and actions, the people
+ * who run it, then its settings as rows that say their value. A row opens its
+ * section in place (Projects › name › section), its menu, or Knowledge.
  */
 export function ProjectDetail({
   project,
@@ -182,19 +167,17 @@ export function ProjectDetail({
   apis,
   client,
   sources,
-  queue,
   banner,
   onChanged,
   onTextsSaved,
   onError,
   onOpenBoard,
   onOpenTeam,
-  onOpenTeams,
   onOpenKnowledge,
   onOpenThread,
   onBack,
-  startRenaming = false,
-  startTab = 'instructions',
+  startWithDetails = false,
+  startSection = null,
   onRequestDelete,
 }: {
   project: ProjectDto;
@@ -202,9 +185,7 @@ export function ProjectDetail({
   apis: DaemonApis | null;
   client: DaemonClient | null;
   sources: RunConfigSources;
-  /** The daemon's queue read: live, waiting and cannot-start tasks; null until read. */
-  queue: ProjectQueueReading | null;
-  /** The page's error strip, drawn above the tabs. */
+  /** The page's error strip, drawn above everything. */
   banner: React.ReactNode;
   /**
    * A write to the project's name, run settings or autopilot landed: the list
@@ -216,8 +197,6 @@ export function ProjectDetail({
   onError: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
   onOpenTeam: (slug: string) => void;
-  /** Open the team library — where a project with no team yet gets one. */
-  onOpenTeams?: () => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — the project's own chat. */
@@ -226,14 +205,24 @@ export function ProjectDetail({
   onBack: () => void;
   /** Ask for the delete: the screen's own confirm dialog asks. */
   onRequestDelete: (project: ProjectDto) => void;
-  /** Open with the name field already in place, from a gallery card's Rename. */
-  startRenaming?: boolean;
-  /** The tab the page opens on — Settings when another screen links to who runs the project. */
-  startTab?: ProjectTab;
+  /** Open with the details dialog up, from a gallery card's menu. */
+  startWithDetails?: boolean;
+  /** The section the page opens on; null shows the project itself. */
+  startSection?: ProjectSection | null;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
   const appCommitMarking = useAppCommitAttribution();
-  const [tab, setTab] = useState<ProjectTab>(startTab);
+  const narrow = useNarrowViewport();
+  const [section, setSection] = useState<ProjectSection | null>(startSection);
+  const closeSectionForPhone = usePhoneBackEntry(
+    'project-section',
+    narrow && section !== null,
+    () => setSection(null),
+  );
+  const closeSection = narrow ? closeSectionForPhone : () => setSection(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  useSectionFocus(scroller, section);
+  const [addSlot, setAddSlot] = useState<HTMLElement | null>(null);
   const projectColor =
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;
@@ -324,15 +313,8 @@ export function ProjectDetail({
     }
   }, [apis, project.id, onChanged, onError]);
 
-  const [renaming, setRenaming] = useState(startRenaming);
-  const commitName = (draft: string): void => {
-    setRenaming(false);
-    const name = draft.trim();
-    if (name !== '') {
-      void patchProject({ name });
-    }
-  };
-
+  const [blocksToFix, setBlocksToFix] = useState(0);
+  const [detailsOpen, setDetailsOpen] = useState(startWithDetails);
   const [runConfigOpen, setRunConfigOpen] = useState(false);
   const instructionSizes = useProjectInstructionSizes(
     apis?.projects ?? null,
@@ -407,44 +389,275 @@ export function ProjectDetail({
   const placedActive = knowledgeCounts === null ? null : (placed?.active ?? 0);
   const placedWaiting = placed?.waiting ?? 0;
 
-  const saveStateNode = (
-    <ProjectSaveState
-      store={saveStatus}
-      overlayStatus={overlaySave?.status ?? null}
-      chatWorking={chatWorking}
-      elsewhere={overlayReload !== null}
-      onRetry={() => {
-        if (saveStatus.get().status === 'error') {
-          instructionsActions.current?.retry();
-        }
-        if (overlaySave?.status.get() === 'failed') {
-          void overlaySave.retry();
-        }
-      }}
-      onReload={() => {
-        if (overlayReload !== null) {
-          void overlayReload();
-        }
-        if (saveStatus.get().drifted) {
-          void instructionsActions.current?.reload();
-        }
-      }}
-      onOpenChat={
-        followedChat === null
-          ? undefined
-          : () => onOpenThread?.(followedChat.id)
+  const mcpSummary = useMcpProjectSummaries(
+    MCP_REGISTRY_VISIBLE ? (apis?.mcpRegistry ?? null) : null,
+    [project.id],
+    client,
+  ).get(project.id);
+  const toolsOff = mcpSummary?.disabled ?? NO_TOOLS_READ;
+  const runConfigCount = sources.runConfigs.filter(
+    (config) => config.projectId === project.id,
+  ).length;
+  const autopilotResumes = autopilotResumesAt(project, 'short');
+
+  const saveStateProps: React.ComponentProps<typeof ProjectSaveState> = {
+    store: saveStatus,
+    overlayStatus: overlaySave?.status ?? null,
+    chatWorking,
+    elsewhere: overlayReload !== null,
+    onRetry: () => {
+      if (saveStatus.get().status === 'error') {
+        instructionsActions.current?.retry();
       }
+      if (overlaySave?.status.get() === 'failed') {
+        void overlaySave.retry();
+      }
+    },
+    onReload: () => {
+      if (overlayReload !== null) {
+        void overlayReload();
+      }
+      if (saveStatus.get().drifted) {
+        void instructionsActions.current?.reload();
+      }
+    },
+    onOpenChat:
+      followedChat === null ? undefined : () => onOpenThread?.(followedChat.id),
+  };
+
+  const runConfig = (
+    look: 'heading' | 'row',
+    openTeam?: (slug: string) => void,
+  ): React.JSX.Element => (
+    <ProjectRunConfig
+      project={project}
+      teams={sources.teams}
+      cliDetections={sources.cliDetections}
+      agentsApi={apis?.agents ?? null}
+      capabilitiesApi={apis?.capabilities ?? null}
+      recentConfigDirs={sources.recentConfigDirs}
+      configProfiles={sources.configProfiles}
+      open={runConfigOpen}
+      onOpenChange={setRunConfigOpen}
+      onUpdate={(patch) => void patchProject(patch)}
+      look={look}
+      onOpenTeam={openTeam ?? onOpenTeam}
     />
   );
 
-  const panels = (scope: ProjectTeamScopeState | null): React.JSX.Element => (
+  const face = (scope: ProjectTeamScopeState | null): React.JSX.Element => (
     <>
+      {apis === null || scope === null ? (
+        <ValueRows>{runConfig('row')}</ValueRows>
+      ) : (
+        <ProjectTeamOverrides
+          scope={scope}
+          projectId={project.id}
+          projectName={project.name}
+          projectColor={projectColor}
+          projectFolder={project.folder}
+          apis={apis}
+          client={client}
+          saveTrouble={<ProjectSaveState {...saveStateProps} onlyTrouble />}
+          picker={runConfig('heading', (slug) => {
+            void scope.overlay.flush().then(() => onOpenTeam(slug));
+          })}
+          onOpenTeam={onOpenTeam}
+        />
+      )}
+      {apis === null ||
+      (scope !== null &&
+        scope.overlay.overlay === null &&
+        scope.overlay.error !== null) ? null : (
+        <ProjectKeptOverlays
+          apis={apis}
+          projectId={project.id}
+          projectName={project.name}
+          defaultTeamSlug={teamSlug}
+        />
+      )}
+      <ValueRows>
+        <ValueRow
+          data-section-row="instructions"
+          icon={<FileText />}
+          label="Instructions"
+          value={
+            blocksToFix > 0 ? (
+              <span className="text-destructive">{`${blocksToFix} to fix`}</span>
+            ) : (
+              instructionsWord(
+                project.instructionBlocks.length,
+                scope === null
+                  ? 0
+                  : projectTeamInstructionsOf(scope, project.name)?.count,
+              )
+            )
+          }
+          onClick={() => setSection('instructions')}
+        />
+        {MCP_REGISTRY_VISIBLE && apis !== null ? (
+          <ValueRow
+            data-section-row="tools"
+            icon={<Plug />}
+            label="Tools"
+            value={
+              mcpSummary === undefined
+                ? undefined
+                : [
+                    mcpSummary.own === 0
+                      ? 'None added'
+                      : `${mcpSummary.own} added`,
+                    ...(toolsOff.length === 0
+                      ? []
+                      : [`${toolsOff.length} off`]),
+                  ].join(' · ')
+            }
+            onClick={() => setSection('tools')}
+          />
+        ) : null}
+        <ValueRow
+          data-slot="project-knowledge"
+          icon={<BookOpen />}
+          label="Knowledge"
+          value={
+            placedActive === null ? undefined : (
+              <>
+                <span className="truncate tabular-nums">
+                  {placedActive === 0
+                    ? 'No documents'
+                    : plural(placedActive, 'document', 'documents')}
+                </span>
+                {placedWaiting === 0 ? null : (
+                  <span className="shrink-0 text-attention tabular-nums">
+                    {placedWaiting} waiting
+                  </span>
+                )}
+              </>
+            )
+          }
+          onClick={() => onOpenKnowledge(project.id)}
+        />
+      </ValueRows>
+      <ValueRows>
+        <ValueRow
+          data-section-row="autopilot"
+          icon={<Zap />}
+          label="Autopilot"
+          value={
+            !project.autopilotEnabled ? (
+              'Off'
+            ) : isBreakerOpen(project) ? (
+              <span className="truncate text-attention">Stopped</span>
+            ) : autopilotResumes !== null ? (
+              <span className="truncate text-attention">
+                {`Waits · ${autopilotResumes}`}
+              </span>
+            ) : (
+              `On · ${project.autopilotMaxConcurrent} at a time`
+            )
+          }
+          onClick={() => setSection('autopilot')}
+        />
+        <ValueRowControl
+          icon={<FolderGit2 />}
+          label="Worktree for each task"
+          htmlFor="project-worktree"
+          hint={
+            <HelpHint subject="Worktree for each task" reach="past">
+              <p>
+                On: each agent works on a branch and in a folder of its own. In
+                a folder that is not a git repository they work in the folder
+                itself, and autopilot starts one task at a time.
+              </p>
+              <p>
+                Off: agents work straight in the project folder, on the branch
+                checked out there. Autopilot then starts one task at a time,
+                once no thread works in the folder and it has no uncommitted
+                changes.
+              </p>
+            </HelpHint>
+          }>
+          <Switch
+            id="project-worktree"
+            checked={project.createWorktree}
+            aria-label="Worktree for each task"
+            onCheckedChange={(createWorktree) =>
+              void patchProject({ createWorktree })
+            }
+          />
+        </ValueRowControl>
+        <ValueRow
+          data-section-row="run-configurations"
+          icon={<Play />}
+          label="Run configurations"
+          value={runConfigCount === 0 ? 'None' : String(runConfigCount)}
+          onClick={() => setSection('run-configurations')}
+        />
+        <LessonsRow
+          value={project.lessons ?? 'inherit'}
+          appMode={appLessonsMode}
+          onChange={(next) =>
+            void patchProject({ lessons: ownLessonsValue(next) })
+          }
+        />
+        <CommitMarkingRow
+          value={project.commitAttribution ?? 'inherit'}
+          inherited={
+            scope?.team?.commitAttribution ?? appCommitMarking?.mode ?? null
+          }
+          inheritsFrom="team"
+          onChange={(next) =>
+            void patchProject({ commitAttribution: ownCommitMarking(next) })
+          }
+        />
+      </ValueRows>
+    </>
+  );
+
+  const sectionContent = (shown: ProjectSection): React.ReactNode => {
+    switch (shown) {
+      case 'instructions':
+        return null;
+      case 'tools':
+        return MCP_REGISTRY_VISIBLE && apis !== null ? (
+          <ProjectMcpServers
+            api={apis.mcpRegistry}
+            projects={apis.projects}
+            teams={apis.teams}
+            projectId={project.id}
+            projectName={project.name}
+            client={client}
+          />
+        ) : null;
+      case 'autopilot':
+        return (
+          <ProjectAutopilotRows
+            project={project}
+            onUpdate={(patch) => void patchProject(patch)}
+            onRearm={() => void rearm()}
+          />
+        );
+      case 'run-configurations':
+        return (
+          <ProjectRunConfigs
+            project={project}
+            projects={projects}
+            agentsApi={apis?.agents ?? null}
+            sources={sources}
+            onSaved={() => setStatus('saved')}
+            onError={onError}
+          />
+        );
+    }
+  };
+
+  const content = (scope: ProjectTeamScopeState | null): React.JSX.Element => (
+    <>
+      {section === null ? face(scope) : sectionContent(section)}
       <div
-        role="tabpanel"
-        id={tabPanelId('project', 'instructions')}
-        aria-labelledby={tabId('project', 'instructions')}
-        hidden={tab !== 'instructions'}
-        className="grid items-start gap-[24px] lg:grid-cols-[minmax(0,1fr)_284px]">
+        hidden={section !== 'instructions'}
+        data-slot="project-instructions"
+        className="flex flex-col gap-[28px]">
         <ProjectInstructionsForm
           project={project}
           api={apis?.projects ?? null}
@@ -454,352 +667,152 @@ export function ProjectDetail({
               ? null
               : projectTeamInstructionsOf(scope, project.name)
           }
+          teamUnread={
+            scope === null ||
+            (scope.team !== null && scope.overlay.overlay !== null) ? null : (
+              <TeamUnread scope={scope} layout="inline" />
+            )
+          }
+          addSlot={addSlot}
           flushRef={instructionsFlush}
           actionsRef={instructionsActions}
           onStatus={formStatus}
+          onBlocksToFix={setBlocksToFix}
           onSaved={(saved) => {
             instructionSizes.measure();
             onTextsSaved?.(saved);
           }}
           onError={onError}
         />
-        <ProjectInstructionSizes sizes={instructionSizes} />
-      </div>
-
-      <div
-        role="tabpanel"
-        id={tabPanelId('project', 'team')}
-        aria-labelledby={tabId('project', 'team')}
-        hidden={tab !== 'team'}
-        className="flex flex-col gap-[28px]">
-        <SettingsGroup
-          title="Runs as"
-          help="Who a new chat, a card and the autopilot start with."
-          actions={
-            scope === null ? null : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-slot="project-manage-team"
-                className="gap-[6px] rounded-control"
-                title={`Open ${scope.team?.name ?? 'the team'}’s page`}
-                onClick={() => {
-                  void scope.overlay.flush().then(() => onOpenTeam(scope.slug));
-                }}>
-                <ArrowUpRight aria-hidden="true" className="size-[14px]" />
-                Manage team
-              </Button>
-            )
-          }>
-          <PropertyGroup>
-            <PropertyRow name="Agent or team">
-              <ProjectRunConfig
-                project={project}
-                teams={sources.teams}
-                cliDetections={sources.cliDetections}
-                agentsApi={apis?.agents ?? null}
-                capabilitiesApi={apis?.capabilities ?? null}
-                recentConfigDirs={sources.recentConfigDirs}
-                configProfiles={sources.configProfiles}
-                open={runConfigOpen}
-                onOpenChange={setRunConfigOpen}
-                onUpdate={(patch) => void patchProject(patch)}
-              />
-            </PropertyRow>
-          </PropertyGroup>
-          {targetOf(project) === null || scope !== null ? (
-            <p
-              data-slot="project-runs-as-preview"
-              className="m-0 type-description text-muted-foreground">
-              {targetOf(project) === null
-                ? NO_AGENT_YET
-                : `Changes apply to ${project.name}’s runs only.`}
-            </p>
-          ) : null}
-        </SettingsGroup>
-        {teamSlug === null ? (
-          <SettingsGroup title="Team">
-            <ProjectTeamOffer
-              projectName={project.name}
-              teams={sources.teams}
-              onChoose={(slug) =>
-                void patchProject(projectTargetPatch(`team:${slug}`))
-              }
-              {...(onOpenTeams === undefined ? {} : { onOpenTeams })}
-            />
-          </SettingsGroup>
-        ) : null}
-        {apis === null || scope === null ? null : (
-          <ProjectTeamOverrides
-            scope={scope}
-            projectId={project.id}
-            projectName={project.name}
-            projectColor={projectColor}
-            projectFolder={project.folder}
-            apis={apis}
-            client={client}
-            saveState={saveStateNode}
-            onOpenTeam={onOpenTeam}
-            onOpenInstructions={() => setTab('instructions')}
-          />
-        )}
-        {apis === null ? null : (
-          <ProjectKeptOverlays
-            apis={apis}
-            projectId={project.id}
-            projectName={project.name}
-            defaultTeamSlug={teamSlug}
-          />
-        )}
-      </div>
-
-      <div
-        role="tabpanel"
-        id={tabPanelId('project', 'settings')}
-        aria-labelledby={tabId('project', 'settings')}
-        hidden={tab !== 'settings'}
-        className="flex flex-col gap-[24px]">
-        {MCP_REGISTRY_VISIBLE && apis !== null ? (
-          <ProjectMcpServers
-            api={apis.mcpRegistry}
-            projects={apis.projects}
-            teams={apis.teams}
-            projectId={project.id}
-            projectName={project.name}
-            client={client}
+        {section === 'instructions' ? (
+          <ProjectInstructionSizes
+            sizes={instructionSizes}
+            team={scope === null ? null : <ProjectTeamSizes scope={scope} />}
           />
         ) : null}
-
-        <SettingsGroup
-          title="Task board"
-          actions={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              onClick={() => onOpenBoard(project.id)}>
-              Open board
-              <ArrowUpRight className="size-[14px]" aria-hidden />
-            </Button>
-          }>
-          <div className="grid grid-cols-3 divide-x divide-border rounded-card bg-card">
-            <QueueFigure label="Running" value={queue?.running ?? null} />
-            <QueueFigure
-              label={
-                queue === null ? (
-                  'Waiting'
-                ) : (
-                  <>
-                    Waiting in{' '}
-                    <span className="whitespace-nowrap">
-                      {taskStatusMeta(queue.intakeStatus).label}
-                    </span>
-                  </>
-                )
-              }
-              value={queue?.waiting ?? null}
-            />
-            <QueueFigure
-              label="Cannot start"
-              value={queue?.blocked.length ?? null}
-            />
-          </div>
-          <ProjectWorktreeRow
-            project={project}
-            onUpdate={(patch) => void patchProject(patch)}
-          />
-          <ProjectAutopilotRows
-            project={project}
-            onUpdate={(patch) => void patchProject(patch)}
-            onRearm={() => void rearm()}
-          />
-        </SettingsGroup>
-
-        <ProjectRunConfigs
-          project={project}
-          projects={projects}
-          agentsApi={apis?.agents ?? null}
-          sources={sources}
-          onSaved={() => setStatus('saved')}
-          onError={onError}
-        />
-
-        <LessonsGroup
-          value={project.lessons ?? 'inherit'}
-          appMode={appLessonsMode}
-          inheritsFrom="app"
-          onChange={(next) =>
-            void patchProject({ lessons: ownLessonsValue(next) })
-          }
-        />
-
-        <CommitMarkingGroup
-          value={project.commitAttribution ?? 'inherit'}
-          appMode={appCommitMarking?.mode ?? null}
-          inheritsFrom="team"
-          onChange={(next) =>
-            void patchProject({ commitAttribution: ownCommitMarking(next) })
-          }
-        />
-
-        <SettingsPanel>
-          <button
-            type="button"
-            data-slot="project-knowledge"
-            className="flex min-h-row w-full items-center gap-[10px] rounded-card px-[14px] py-[10px] text-left is-hover:bg-accent focus-outline"
-            onClick={() => onOpenKnowledge(project.id)}>
-            <BookOpen
-              aria-hidden="true"
-              className="size-[16px] shrink-0 text-muted-foreground"
-            />
-            <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-              <span className="text-[13px] font-medium">Knowledge</span>
-              <span className="text-[12.5px] text-muted-foreground">
-                Documents agents read when a task calls for them.
-              </span>
-            </span>
-            {placedActive === null || placedActive === 0 ? null : (
-              <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
-                {placedActive} {placedActive === 1 ? 'document' : 'documents'}
-              </span>
-            )}
-            {placedWaiting > 0 ? (
-              <Tag variant="type" hue="caramel">
-                {placedWaiting} waiting
-              </Tag>
-            ) : null}
-            <ArrowUpRight
-              aria-hidden="true"
-              className="size-[14px] shrink-0 text-muted-foreground"
-            />
-          </button>
-        </SettingsPanel>
       </div>
     </>
+  );
+
+  const phoneSave = (
+    <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-hidden">
+      <ProjectSaveState {...saveStateProps} />
+    </span>
   );
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       {changeChat.dialogs}
+      <ProjectDetailsDialog
+        open={detailsOpen}
+        project={project}
+        description={project.description ?? ''}
+        onClose={() => setDetailsOpen(false)}
+        onSave={({ name, description }) => {
+          setDetailsOpen(false);
+          if (name !== undefined) {
+            void patchProject({ name });
+          }
+          if (description !== undefined) {
+            instructionsActions.current?.describe(description);
+          }
+        }}
+      />
       <PageHeader
-        title={project.name}
+        title={section === null ? project.name : SECTION_TITLE[section]}
         titleLead={
-          <span
-            aria-hidden="true"
-            data-slot="project-color-dot"
-            className={cn(
-              'size-[8px] shrink-0 rounded-full max-sm:hidden',
-              projectColor === null
-                ? 'bg-hint'
-                : PALETTE_DOT_CLASS[projectColor],
-            )}
-          />
+          section === null ? <ProjectDot color={projectColor} /> : null
         }
         titleTail={
-          sample ? (
+          sample && section === null ? (
             <Tag data-slot="practice-sample">{PRACTICE_SAMPLE_TAG}</Tag>
           ) : null
         }
-        parents={['Projects']}
-        onBack={onBack}
-        column={PROJECT_PAGE_COLUMN}
-        saveState={saveStateNode}
-        phoneSub={project.taskKey === null ? '' : `${project.taskKey} ·`}
+        parents={
+          section === null
+            ? ['Projects']
+            : [
+                { label: 'Projects', onPress: onBack },
+                { label: project.name, onPress: closeSection },
+              ]
+        }
+        onBack={section === null ? onBack : closeSection}
+        column={PEOPLE_PAGE_COLUMN}
+        saveState={phoneSave}
+        phoneSub=""
         actions={
-          <>
-            {apis === null ? null : (
+          section !== null ? (
+            section === 'instructions' ? (
+              <span ref={setAddSlot} className="relative inline-flex" />
+            ) : undefined
+          ) : (
+            <>
+              {apis === null ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="relative"
+                  aria-label={
+                    chatWaits
+                      ? 'Change with chat — the agent is waiting for your answer'
+                      : 'Change with chat'
+                  }
+                  title={
+                    chatWaits
+                      ? 'The agent is waiting for your answer'
+                      : 'Describe a change to this project and let an agent propose it — the chat opens in Chats'
+                  }
+                  busy={changeChat.opening}
+                  disabled={!changeChat.ready}
+                  onClick={() => void changeChat.open()}>
+                  <MessagesSquare className="size-[14px]" aria-hidden />
+                  <span className="@max-[768px]/page-header:sr-only">
+                    Change with chat
+                  </span>
+                  {chatWaits ? (
+                    <span
+                      data-slot="chat-awaiting-mark"
+                      aria-hidden="true"
+                      className="absolute top-1 right-1 size-2 rounded-pill bg-warning"
+                    />
+                  ) : null}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
-                className="relative"
-                aria-label={
-                  chatWaits
-                    ? 'Change with chat — the agent is waiting for your answer'
-                    : 'Change with chat'
-                }
-                title={
-                  chatWaits
-                    ? 'The agent is waiting for your answer'
-                    : 'Describe a change to this project and let an agent propose it — the chat opens in Chats'
-                }
-                busy={changeChat.opening}
-                disabled={!changeChat.ready}
-                onClick={() => void changeChat.open()}>
-                <MessagesSquare className="size-[14px]" aria-hidden />
+                aria-label="Open board"
+                title="Open board"
+                onClick={() => onOpenBoard(project.id)}>
+                <KanbanSquare className="size-[14px]" aria-hidden />
                 <span className="@max-[768px]/page-header:sr-only">
-                  Change with chat
+                  Open board
                 </span>
-                {chatWaits ? (
-                  <span
-                    data-slot="chat-awaiting-mark"
-                    aria-hidden="true"
-                    className="absolute top-1 right-1 size-2 rounded-pill bg-warning"
-                  />
-                ) : null}
               </Button>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="max-sm:hidden"
-              onClick={() => onOpenBoard(project.id)}>
-              <KanbanSquare className="size-[14px]" aria-hidden />
-              <span className="@max-[768px]/page-header:sr-only">
-                Open board
-              </span>
-            </Button>
-            <ProjectMoreMenu
-              project={project}
-              label="More project actions"
-              onRename={() => setRenaming(true)}
-              onDelete={() => onRequestDelete(project)}
-              onError={onError}
-            />
-          </>
+              <ProjectMoreMenu
+                project={project}
+                label="More project actions"
+                onDetails={() => setDetailsOpen(true)}
+                onDelete={() => onRequestDelete(project)}
+                onError={onError}
+              />
+            </>
+          )
         }
       />
-      <div data-slot="project-page" className={PAGE_BODY_SCROLL}>
+      <div
+        ref={scroller}
+        tabIndex={-1}
+        data-slot="project-page"
+        className={cn(PAGE_BODY_SCROLL, 'outline-none')}>
         <div
           className={cn(
-            PROJECT_PAGE_COLUMN,
-            'flex flex-col gap-[20px] pt-[12px] pb-[64px]',
+            PEOPLE_PAGE_COLUMN,
+            'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
           )}>
           {banner}
-          {renaming ? (
-            <SettingsPanel>
-              <SettingsPanelRow label="Name">
-                <InlineRenameInput
-                  value={project.name}
-                  maxLength={NAME_MAX}
-                  ariaLabel="Project name"
-                  className="max-w-md px-3 text-[14px] font-semibold"
-                  onCommit={commitName}
-                  onCancel={() => setRenaming(false)}
-                />
-              </SettingsPanelRow>
-            </SettingsPanel>
-          ) : null}
-          <div className="flex flex-col gap-[12px]">
-            <ProjectSummary
-              project={project}
-              teams={sources.teams}
-              queue={queue}
-            />
-            <TabStrip
-              tabs={TABS}
-              value={tab}
-              onSelect={setTab}
-              label="Project sections"
-              idPrefix="project"
-            />
-          </div>
-
           {apis === null || teamSlug === null ? (
-            panels(null)
+            content(null)
           ) : (
             <ProjectTeamScope
               key={teamSlug}
@@ -811,11 +824,22 @@ export function ProjectDetail({
               flushRef={overlayFlush}
               onStaleChange={overlayStale}
               onSaveChange={overlaySaveChanged}>
-              {panels}
+              {content}
             </ProjectTeamScope>
           )}
         </div>
       </div>
     </div>
   );
+}
+
+/** How many instructions a run here reads; nothing until the team's part of them is read. */
+function instructionsWord(
+  own: number,
+  team: number | undefined,
+): string | undefined {
+  if (team === undefined) {
+    return undefined;
+  }
+  return own + team === 0 ? 'None' : String(own + team);
 }

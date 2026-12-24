@@ -148,11 +148,11 @@ describe('the ways into the project and configuration steps', () => {
       'Open Projects.',
     ],
     [
-      "the sample project's Runs as while it names no model",
+      "the sample project's Runs with while it names no model",
       'project' as const,
       named,
-      '<button data-tour="project-run-config" data-run-set="false">Runs as</button>',
-      'Open Runs as and pick an agent and a model.',
+      '<button data-tour="project-run-config" data-run-set="false">Runs with</button>',
+      'Open Runs with and pick an agent and a model.',
     ],
     [
       'the arrow beside New chat',
@@ -210,18 +210,18 @@ describe('the team and project rule steps', () => {
       'Open Projects.',
     ],
     [
-      'the Who runs it tab while another tab is open',
+      'Runs with on the project page',
       'team' as const,
       sample,
-      '<button id="project-tab-team" aria-selected="false">Who runs it</button>',
-      'Open the Who runs it tab.',
+      '<div data-slot="project-page"><button data-tour="project-run-config">Runs with</button></div>',
+      'Open Runs with.',
     ],
     [
-      'Choose a team… on the Who runs it tab',
+      'the agent-or-team field of Runs with once it is open',
       'team' as const,
       sample,
-      '<button id="project-tab-team" aria-selected="true">Who runs it</button><button aria-label="Choose a team for Shop website (sample)">Choose a team…</button>',
-      'Open Choose a team… and pick a team. Its members then run this project.',
+      '<div data-slot="project-page"><button data-tour="project-run-config">Runs with</button></div><button aria-label="Agent or team for this project">Claude</button>',
+      'Open Agent or team and pick a team. Its members then run this project.',
     ],
     [
       "the Reviewer in the project's team",
@@ -231,24 +231,31 @@ describe('the team and project rule steps', () => {
       'Open a member to give it a rule only for this project.',
     ],
     [
-      "the member's extra instructions once its sheet is open",
+      "the member's own row for this project once its panel is open",
+      'rule' as const,
+      { ...sample, runsAsTeam: true },
+      '<div data-slot="project-team"><button aria-label="Open Reviewer">R</button></div><div data-slot="side-sheet"><button data-view="extra">Only in Shop website (sample)</button></div>',
+      'Open Only in Shop website (sample) to give this member a rule for it.',
+    ],
+    [
+      "the member's extra instructions once that row is open",
       'rule' as const,
       { ...sample, runsAsTeam: true },
       '<div data-slot="project-team"><button aria-label="Open Reviewer">R</button></div><textarea id="member-project-instructions"></textarea>',
       'Write a rule, for example: also run the end-to-end tests. It saves by itself.',
     ],
     [
-      'the Instructions tab when the project runs as no team',
+      'the Instructions row when the project runs as no team',
       'rule' as const,
       sample,
-      '<button id="project-tab-instructions" aria-selected="false">Instructions</button>',
-      'Open the Instructions tab.',
+      '<div data-slot="project-page"><button data-section-row="instructions">Instructions</button></div>',
+      'Open Instructions.',
     ],
     [
-      'Add instruction on the Instructions tab',
+      'Add instruction on the Instructions page',
       'rule' as const,
       sample,
-      '<div id="project-panel-instructions"><button>Add instruction</button></div>',
+      '<button data-tour="project-add-instruction">Add instruction</button>',
       'Press Add instruction, pick Every run, then write a rule, for example: run the end-to-end tests.',
     ],
   ])('points at %s', (_case, step, context, markup, text) => {
@@ -258,9 +265,7 @@ describe('the team and project rule steps', () => {
   });
 
   it('points at the sample team in the open team picker first', () => {
-    html(
-      '<button aria-label="Choose a team for Shop website (sample)">Choose a team…</button>',
-    );
+    html('<button aria-label="Agent or team for this project">Claude</button>');
     menu('Mine', 'Plan, build, review (sample)');
 
     const target = coachTarget('team', sample);

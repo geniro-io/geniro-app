@@ -69,7 +69,7 @@ function PlaceLink({
           : formatRoute({
               view: 'projects',
               projectId: project.id,
-              tab: 'settings',
+              section: 'tools',
             })
       }
       className={LINK_CLASS}>

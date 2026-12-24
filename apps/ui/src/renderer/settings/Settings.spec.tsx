@@ -20,6 +20,7 @@ import type * as daemonApiModule from '../daemon-api';
 import type { PracticeController } from '../practice/use-practice';
 import { setThemePreference } from '../theme/apply-theme';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
+import { GENERAL_SETTINGS } from './catalog/general';
 import { Settings, type SettingsSection } from './Settings';
 
 (
@@ -525,6 +526,21 @@ describe('Settings notifications section', () => {
       expect(geniro.updateSettings).toHaveBeenLastCalledWith({
         resourceAlerts: { ...thresholds, enabled: true },
       });
+    });
+
+    it('offers no notification test on a paired phone, which cannot run one, and says where to', async () => {
+      runtime.remote = true;
+      try {
+        await mount('general');
+
+        const delivery = container.querySelector(
+          `[data-setting-id="${GENERAL_SETTINGS.delivery.id}"]`,
+        )!;
+        expect(delivery.querySelector('button[title]')).toBeNull();
+        expect(delivery.textContent).toContain('on your Mac');
+      } finally {
+        runtime.remote = false;
+      }
     });
 
     it('is not drawn on a paired phone, which cannot set the field', async () => {
@@ -1377,19 +1393,50 @@ describe('Settings — custom instructions', () => {
     );
   }
 
-  it('purges the snapshot from existing runs on an explicit press, and says what it reached', async () => {
+  async function pressInQuestion(label: string): Promise<void> {
+    const button = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="confirm-dialog-footer"] button',
+      ),
+    ].find((candidate) => candidate.textContent === label);
+    await act(async () => button!.click());
+  }
+
+  async function pressForget(): Promise<void> {
+    await act(async () => {
+      forgetButton()!.click();
+    });
+  }
+
+  it('asks before it takes the instructions out of runs that already started, then says what it reached', async () => {
     // The escape hatch the snapshot design otherwise lacks. A PRESS, not a
     // side effect of clearing the box: it discards the per-run guarantee, so
     // an edit the user is halfway through must not trigger it.
-    chatsApi.forgetCustomInstructions.mockResolvedValue({ cleared: 3 });
+    chatsApi.forgetCustomInstructions
+      .mockReset()
+      .mockResolvedValue({ cleared: 3 });
     await mount('instructions');
 
-    await act(async () => {
-      forgetButton()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await pressForget();
+    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
 
-    expect(chatsApi.forgetCustomInstructions).toHaveBeenCalled();
+    await pressInQuestion('Remove');
+
+    expect(chatsApi.forgetCustomInstructions).toHaveBeenCalledOnce();
     expect(container.textContent).toContain('Removed from 3 existing runs');
+  });
+
+  it('keeps every run’s instructions when the question is cancelled', async () => {
+    chatsApi.forgetCustomInstructions.mockReset();
+    await mount('instructions');
+
+    await pressForget();
+    await pressInQuestion('Cancel');
+
+    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-slot="confirm-dialog-footer"]'),
+    ).toBeNull();
   });
 
   it('does not purge merely because the box was cleared', async () => {

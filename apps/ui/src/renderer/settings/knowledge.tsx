@@ -11,7 +11,9 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
@@ -74,6 +76,14 @@ export function Knowledge({
       });
   };
 
+  const agentWritesLocked = knowledge === null || !current.enabled;
+  const pickAgentWrites = (value: string): void => {
+    const picked = KNOWLEDGE_AGENT_WRITES.find(({ id }) => id === value);
+    if (picked) {
+      saveSettings({ ...current, agentWrites: picked.id });
+    }
+  };
+
   const documentsDescription =
     counts === null
       ? DOCUMENTS_FALLBACK
@@ -117,16 +127,31 @@ export function Knowledge({
                 {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
                 layout="choice"
                 description="Wait for my review: a new document or change waits for you first.">
-                <SegmentedControl
-                  ariaLabel="Agent writes"
-                  options={KNOWLEDGE_AGENT_WRITES}
-                  value={current.agentWrites}
-                  disabled={knowledge === null || !current.enabled}
-                  size={narrow ? 'touch' : 'default'}
-                  onSelect={(value) =>
-                    saveSettings({ ...current, agentWrites: value })
-                  }
-                />
+                {narrow ? (
+                  <Select
+                    aria-label="Agent writes"
+                    className={PHONE_TOUCH_REACH_TALL_CLASS}
+                    groups={[
+                      {
+                        items: KNOWLEDGE_AGENT_WRITES.map(({ id, label }) => ({
+                          value: id,
+                          label,
+                        })),
+                      },
+                    ]}
+                    value={current.agentWrites}
+                    disabled={agentWritesLocked}
+                    onValueChange={pickAgentWrites}
+                  />
+                ) : (
+                  <SegmentedControl
+                    ariaLabel="Agent writes"
+                    options={KNOWLEDGE_AGENT_WRITES}
+                    value={current.agentWrites}
+                    disabled={agentWritesLocked}
+                    onSelect={pickAgentWrites}
+                  />
+                )}
               </SettingsPanelRow>
             </SettingsPanel>
           )}

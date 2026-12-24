@@ -44,6 +44,7 @@ import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
+import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
@@ -525,7 +526,6 @@ export function Settings({
     DEFAULT_SETTINGS.preventSleepWhileWorking,
   );
   const theme = useThemePreference();
-  const [forgetting, setForgetting] = useState(false);
   /** What the last purge reached, in words — `null` until one has run. */
   const [forgetResult, setForgetResult] = useState<string | null>(null);
   /** Where the on-demand banner got to: idle → testing → what happened. */
@@ -948,7 +948,6 @@ export function Settings({
       if (!apis) {
         return;
       }
-      setForgetting(true);
       setForgetResult(null);
       setError(null);
       try {
@@ -959,9 +958,7 @@ export function Settings({
             : `Removed from ${cleared} existing ${cleared === 1 ? 'run' : 'runs'}.`,
         );
       } catch (err) {
-        setError(describeDaemonError(err));
-      } finally {
-        setForgetting(false);
+        throw new Error(describeDaemonError(err));
       }
     }, [apis]);
 
@@ -1944,17 +1941,18 @@ export function Settings({
                                 .description
                             }
                           </p>
-                          <Button
-                            type="button"
+                          <ConfirmActionButton
                             variant="ghost"
-                            size="sm"
                             className="shrink-0"
-                            busy={forgetting}
                             disabled={apis === null}
                             title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
-                            onClick={() => void forgetExistingInstructions()}>
+                            question="Remove instructions from existing chats?"
+                            description="Every chat and team run that already started stops getting the instructions it began with. The text here and new chats are not changed. This can’t be undone."
+                            confirmLabel="Remove"
+                            busyLabel="Removing…"
+                            onConfirm={forgetExistingInstructions}>
                             Remove from existing chats
-                          </Button>
+                          </ConfirmActionButton>
                         </div>
                         {forgetResult ? (
                           <p className="text-xs text-muted-foreground">
@@ -2117,7 +2115,9 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.delivery)}
                         description={
-                          notificationTestResult ? (
+                          remote ? (
+                            'Check delivery in Geniro on your Mac.'
+                          ) : notificationTestResult ? (
                             <span
                               data-slot="notification-test-result"
                               className={
@@ -2129,26 +2129,30 @@ export function Settings({
                             </span>
                           ) : undefined
                         }>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
-                          onClick={() =>
-                            void window.geniro.openNotificationSettings()
-                          }>
-                          <ExternalLink aria-hidden="true" />
-                          macOS settings
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          busy={notificationTest === 'testing'}
-                          title="Post one notification now to check that macOS shows Geniro's banners."
-                          onClick={onTestNotification}>
-                          Send a test
-                        </Button>
+                        {remote ? null : (
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
+                              onClick={() =>
+                                void window.geniro.openNotificationSettings()
+                              }>
+                              <ExternalLink aria-hidden="true" />
+                              macOS settings
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              busy={notificationTest === 'testing'}
+                              title="Post one notification now to check that macOS shows Geniro's banners."
+                              onClick={onTestNotification}>
+                              Send a test
+                            </Button>
+                          </>
+                        )}
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>

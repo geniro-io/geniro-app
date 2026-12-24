@@ -13,6 +13,11 @@ import type { DaemonApis } from '../daemon-api';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { Knowledge } from './knowledge';
 
+const narrow = vi.hoisted(() => ({ phone: false }));
+vi.mock('../components/use-narrow-viewport', () => ({
+  useNarrowViewport: () => narrow.phone,
+}));
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -152,6 +157,34 @@ describe('Knowledge settings — a phone’s width', () => {
 
     const row = agentWritesGroup().closest('[data-slot="settings-panel-row"]')!;
     expect(agentWritesGroup().parentElement!.parentElement).toBe(row);
+  });
+});
+
+describe('Knowledge settings — picking on a phone', () => {
+  afterEach(() => {
+    narrow.phone = false;
+  });
+
+  it('shows the chosen way of writing on one line and saves another from its sheet', async () => {
+    narrow.phone = true;
+    install({ enabled: true, agentWrites: 'direct' });
+    await render();
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[role="combobox"][aria-label="Agent writes"]',
+    )!;
+    expect(trigger.textContent).toBe('Saved at once');
+    await press(trigger);
+    const option = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="bottom-sheet"] [role="option"]',
+      ),
+    ].find((button) => button.textContent === 'Wait for my review')!;
+    await press(option);
+
+    expect(writes).toEqual([
+      { knowledge: { enabled: true, agentWrites: 'review' } },
+    ]);
   });
 });
 

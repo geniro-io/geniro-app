@@ -529,6 +529,15 @@ describe('Onboarding', () => {
         );
       });
 
+      it('promises no practice, and names the Help menu as the Mac’s', async () => {
+        await mount([], true, true);
+        await reachWhereToStart();
+
+        const step = container.querySelector('[data-slot="onboarding"]')!;
+        expect(step.textContent).not.toContain('Learn by doing');
+        expect(step.textContent).toContain('on your Mac, from Help');
+      });
+
       it('finishes by clearing the saved step, never through completeOnboarding', async () => {
         await mount([], true, true);
         await click(buttonByText('Continue'));

@@ -147,7 +147,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return this.wire(projectId, stored);
   }
 
-  /** An edit needs review again, as a hand edit does; a new address drops the old sign-in. */
+  /**
+   * An edit needs review again, as a hand edit does; a new address drops the
+   * old sign-in. The file and the Keychain change together or not at all, so a
+   * refused edit can be sent again as it is.
+   */
   async edit(
     projectId: string | null,
     name: string,
@@ -161,18 +165,34 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       input,
       current.value,
     );
-    const stored = await files.write(
-      name,
-      mcpServerFileText(file, current.text),
-      { baseHash, approve: false },
-    );
-    await this.secrets.putSecrets(
-      mcpServerId(projectId, name),
-      secrets,
-      secretNamesOf(file),
-      renamed,
-    );
-    await this.oauth.dropStaleTokens(projectId, name);
+    const id = mcpServerId(projectId, name);
+    let undo: (() => Promise<void>) | null = null;
+    const stored = await files
+      .write(name, mcpServerFileText(file, current.text), {
+        baseHash,
+        approve: false,
+        before: async () => {
+          const held = (await this.secrets.read(id)) ?? {};
+          await this.secrets.putSecrets(
+            id,
+            secrets,
+            secretNamesOf(file),
+            renamed,
+          );
+          undo = () => this.secrets.write(id, held);
+        },
+      })
+      .catch(async (error: unknown) => {
+        await undo?.();
+        throw error;
+      });
+    await this.oauth
+      .dropStaleTokens(projectId, name)
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `could not drop the old sign-in of ${name}; its next sign-in does: ${String(error)}`,
+        ),
+      );
     this.disconnectIfOff(projectId, stored);
     return this.wire(projectId, stored);
   }

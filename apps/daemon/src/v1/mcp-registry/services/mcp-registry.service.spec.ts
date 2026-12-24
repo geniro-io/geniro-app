@@ -1,4 +1,11 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -1338,6 +1345,102 @@ describe('McpRegistryService', () => {
     });
     const approved = await service.approve(null, 'acme', edited.hash);
     expect(approved.secretsMissing).toEqual([]);
+  });
+
+  describe('a rename that is refused half-way', () => {
+    const acme = (env: McpServerInput['env']): McpServerInput => ({
+      kind: 'command',
+      command: 'npx',
+      env,
+      auth: 'none',
+    });
+    const RENAMED = acme({
+      ACME_API_KEY: { value: null, secret: true, storedAs: 'API_KEY' },
+    });
+    const HELD = {
+      secrets: { env: { API_KEY: 'acme-secret-0123' }, headers: {} },
+    };
+
+    it('changes nothing when the Keychain refuses, and the same save works once it answers', async () => {
+      let locked = false;
+      const { service, keychain, events, checks } = harness(
+        home,
+        [],
+        (run) => (call) =>
+          locked && call.stdin?.includes('add-generic-password') === true
+            ? Promise.resolve(keychainResult({ code: 1, stderr: 'locked' }))
+            : run(call),
+      );
+      const added = await service.add(
+        null,
+        'acme',
+        acme({ API_KEY: { value: 'acme-secret-0123', secret: true } }),
+      );
+      checks.mockClear();
+      const changes = vi.spyOn(events, 'publish');
+
+      locked = true;
+      await expect(
+        service.edit(null, 'acme', added.hash, RENAMED),
+      ).rejects.toThrow();
+
+      expect(await service.get(null, 'acme')).toMatchObject({
+        text: added.text,
+        approval: 'approved',
+        secretsMissing: [],
+      });
+      expect(bundleOf(keychain, 'global/acme')).toEqual(HELD);
+      expect(changes).not.toHaveBeenCalled();
+
+      locked = false;
+      const edited = await service.edit(null, 'acme', added.hash, RENAMED);
+      const approved = await service.approve(null, 'acme', edited.hash);
+
+      expect(approved.secretNames.env).toEqual(['ACME_API_KEY']);
+      expect(approved.secretsMissing).toEqual([]);
+      expect(bundleOf(keychain, 'global/acme')).toEqual({
+        secrets: { env: { ACME_API_KEY: 'acme-secret-0123' }, headers: {} },
+      });
+    });
+
+    it('puts the key back under its name when the file cannot be written', async () => {
+      const { service, keychain, store } = harness(home, []);
+      const added = await service.add(
+        null,
+        'acme',
+        acme({ API_KEY: { value: 'acme-secret-0123', secret: true } }),
+      );
+      const folder = join(store.root, 'global');
+      mkdirSync(join(folder, '.backups'), { recursive: true });
+      chmodSync(folder, 0o500);
+      try {
+        await expect(
+          service.edit(null, 'acme', added.hash, RENAMED),
+        ).rejects.toThrow();
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+
+      expect((await service.get(null, 'acme')).text).toBe(added.text);
+      expect(bundleOf(keychain, 'global/acme')).toEqual(HELD);
+      await expect(
+        service.edit(null, 'acme', added.hash, RENAMED),
+      ).resolves.toMatchObject({ approval: 'changed' });
+    });
+
+    it('never touches the Keychain for an edit of a version that has moved on', async () => {
+      const { service, keychain } = harness(home, []);
+      await service.add(
+        null,
+        'acme',
+        acme({ API_KEY: { value: 'acme-secret-0123', secret: true } }),
+      );
+
+      await expect(
+        service.edit(null, 'acme', 'stale-hash', RENAMED),
+      ).rejects.toMatchObject({ errorCode: 'MCP_SERVER_CHANGED' });
+      expect(bundleOf(keychain, 'global/acme')).toEqual(HELD);
+    });
   });
 
   it('switches off two CLI copies asked for at the same moment, and keeps both', async () => {

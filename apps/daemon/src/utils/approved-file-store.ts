@@ -119,12 +119,17 @@ export class ApprovedFileStore<V> {
    * Write `text` as the file. `baseHash` is the version the caller read: a
    * string must still be the file's, null means the caller saw no file,
    * undefined skips the check. `approve` also records the text as approved —
-   * only for a write the user pressed for.
+   * only for a write the user pressed for. `before` runs once the text and the
+   * version are known to be good: when it rejects, the file stays as it was.
    */
   write(
     key: string,
     text: string,
-    options: { baseHash?: string | null; approve: boolean },
+    options: {
+      baseHash?: string | null;
+      approve: boolean;
+      before?: () => Promise<void>;
+    },
   ): Promise<StoredApprovedFile<V>> {
     return this.serialized(key, async () => {
       const path = this.pathOf(key);
@@ -135,6 +140,7 @@ export class ApprovedFileStore<V> {
         await this.backUp(key, existing);
       }
       await mkdir(this.options.dir, { recursive: true });
+      await options.before?.();
       await atomicWrite(path, text);
       if (options.approve) {
         await this.writeApproved(key, text);

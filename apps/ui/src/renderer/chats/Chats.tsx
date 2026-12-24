@@ -9974,6 +9974,16 @@ export function Chats({
   const notesUnsavedRunId = useRef<string | null>(null);
   const sayNotesUnsaved = useLatestCallback(
     (runId: string): void => {
+      const said = notesUnsavedRunId.current;
+      // A save left behind failed late: the open thread's own notice stays.
+      if (
+        said !== null &&
+        said !== runId &&
+        said === activeRunIdRef.current &&
+        unsavedNotesOf(said) !== null
+      ) {
+        return;
+      }
       notesUnsavedRunId.current = runId;
       notice.show({
         id: `notes-unsaved:${runId}`,

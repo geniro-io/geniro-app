@@ -193,7 +193,20 @@ export function useHeldNotes(runId: string): HeldNotes | null {
   return useLiveValueFact(heldNotes, (records) => records[runId] ?? null);
 }
 
-export const subscribeHeldNotes = heldNotes.subscribe;
+/** Calls `listener` when any tab's held text changes. */
+export function subscribeHeldNotes(listener: () => void): () => void {
+  const onStorage = ({ key }: StorageEvent): void => {
+    if (key === null || key.startsWith(HELD_PREFIX)) {
+      listener();
+    }
+  };
+  const off = heldNotes.subscribe(listener);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    off();
+    window.removeEventListener('storage', onStorage);
+  };
+}
 
 function onOtherTabsWrite({ key, newValue }: StorageEvent): void {
   for (const [runId, held] of Object.entries(heldNotes.get())) {

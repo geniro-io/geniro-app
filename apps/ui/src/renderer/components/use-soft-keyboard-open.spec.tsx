@@ -421,7 +421,7 @@ describe('useHeldTabBar as the keyboard leaves a shrunk window', () => {
       vi.advanceTimersByTime(KEYBOARD_RISE_MS);
     });
     const span = probe.container.querySelector('span')!;
-    return { held: () => span.textContent!, resize, field: textarea };
+    return { held: () => span.textContent, resize, field: textarea };
   }
 
   afterEach(() => {

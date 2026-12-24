@@ -582,7 +582,7 @@ import {
   type InspectorTab,
   ThreadInspector,
 } from './thread-inspector';
-import { heldNotesOf, subscribeHeldNotes } from './thread-notes-held';
+import { subscribeHeldNotes, unsavedNotesOf } from './thread-notes-held';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { runLabel } from './thread-row-parts';
@@ -9984,7 +9984,7 @@ export function Chats({
     () =>
       subscribeHeldNotes(() => {
         const runId = notesUnsavedRunId.current;
-        if (runId !== null && heldNotesOf(runId) === null) {
+        if (runId !== null && unsavedNotesOf(runId) === null) {
           notesUnsavedRunId.current = null;
           notice.dismiss(`notes-unsaved:${runId}`);
         }
@@ -9998,7 +9998,7 @@ export function Chats({
       !isHosted &&
       activeRunId !== null &&
       !(inspectorOpen && inspectorTab === 'notes') &&
-      heldNotesOf(activeRunId) !== null
+      unsavedNotesOf(activeRunId) !== null
     ) {
       sayNotesUnsaved(activeRunId);
     }

@@ -868,6 +868,7 @@ const HELD_AGAINST_PHONE = {
   theirs: 'from the phone',
   refused: true,
   sent: [],
+  adopted: null,
 };
 
 async function clickRun(container: HTMLElement, title: string): Promise<void> {

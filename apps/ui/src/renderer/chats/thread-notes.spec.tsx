@@ -56,6 +56,26 @@ function daemonNotes(initial: string | null): {
   return row;
 }
 
+const HELD_PREFIX = 'geniro.threadNotesHeld:';
+
+/** The texts this device holds, whichever tab wrote them. */
+const onDevice = (): string[] =>
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith(HELD_PREFIX))
+    .map(
+      (key) =>
+        (JSON.parse(localStorage.getItem(key)!) as { mine: string }).mine,
+    )
+    .sort();
+
+/** A text another tab of this browser typed over `theirs` and could not save. */
+function leftByTab(tab: string, mine: string, theirs: string): void {
+  localStorage.setItem(
+    `${HELD_PREFIX}run-1:${tab}`,
+    JSON.stringify({ mine, theirs, refused: false, sent: [], adopted: null }),
+  );
+}
+
 const pause = (): Promise<void> =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(700);
@@ -391,9 +411,7 @@ describe('ThreadNotes', () => {
           root!.unmount();
         });
         expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
-        expect(localStorage.getItem('geniro.threadNotesHeld')).toContain(
-          'mine',
-        );
+        expect(onDevice()).toEqual([settled]);
 
         onSave.mockImplementation(row.save);
         const back = render(fieldOver('theirs'));
@@ -401,7 +419,7 @@ describe('ThreadNotes', () => {
         await press(label);
         expect(row.notes).toBe(settled);
         expect(conflictCard()).toBeNull();
-        expect(localStorage.getItem('geniro.threadNotesHeld')).toBe('{}');
+        expect(onDevice()).toEqual([]);
       },
     );
 
@@ -709,7 +727,7 @@ describe('ThreadNotes', () => {
       expect(conflictCard()).toBeNull();
       await pause();
       expect(row.notes).toBe('old and typed offline');
-      expect(localStorage.getItem('geniro.threadNotesHeld')).toBe('{}');
+      expect(onDevice()).toEqual([]);
     });
 
     it('asks which to keep when another device changed the notes meanwhile', async () => {
@@ -733,7 +751,7 @@ describe('ThreadNotes', () => {
     async function heldAfterReload(): Promise<unknown> {
       vi.resetModules();
       const page = await import('./thread-notes-held');
-      return page.heldNotesOf('run-1')?.mine ?? null;
+      return page.unsavedNotesOf('run-1')?.mine ?? null;
     }
 
     it('has every key on the device before anything is sent', async () => {
@@ -833,6 +851,79 @@ describe('ThreadNotes', () => {
     });
   });
 
+  describe('with a text another tab could not save', () => {
+    it('takes it up and saves it, and the other record goes once stored', async () => {
+      const row = daemonNotes('old');
+      leftByTab('a', 'from a', 'old');
+      const field = render(
+        <ThreadNotes runId="run-1" notes="old" onSave={row.save} />,
+      );
+      expect(field.value).toBe('from a');
+      await pause();
+      expect(row.notes).toBe('from a');
+      expect(onDevice()).toEqual([]);
+    });
+
+    it('leaves that record alone while the daemon cannot be reached', async () => {
+      leftByTab('a', 'from a', 'old');
+      const field = render(
+        <ThreadNotes
+          runId="run-1"
+          notes="old"
+          onSave={async () => {
+            throw new Error('gone');
+          }}
+        />,
+      );
+      type(field, 'from a, longer');
+      await pause();
+      expect(onDevice()).toEqual(['from a', 'from a, longer']);
+    });
+
+    it('shows the text of each closed tab in turn, asking where they differ', async () => {
+      const row = daemonNotes('old');
+      leftByTab('a', 'from a', 'old');
+      leftByTab('b', 'from b', 'old');
+      const field = render(
+        <ThreadNotes runId="run-1" notes="old" onSave={row.save} />,
+      );
+      await pause();
+      await pause();
+      expect([row.notes, field.value].sort()).toEqual(['from a', 'from b']);
+      const kept = [row.notes, field.value].join('\n\n');
+      await press('Keep both');
+      expect(row.notes).toBe(kept);
+      expect(onDevice()).toEqual([]);
+    });
+
+    it('asks about a second one against the notes that stand now', async () => {
+      const row = daemonNotes('theirs');
+      leftByTab('a', 'from a', 'old');
+      leftByTab('b', 'from b', 'old');
+      render(<ThreadNotes runId="run-1" notes="theirs" onSave={row.save} />);
+      await pause();
+      await press('Save mine');
+      await pause();
+      expect(
+        conflictCard()!.querySelector('[data-slot="thread-notes-theirs"]')
+          ?.textContent,
+      ).toBe(row.notes);
+      expect(row.notes).toMatch(/^from [ab]$/);
+    });
+
+    it('does not bring back one the user gave up', async () => {
+      const row = daemonNotes('theirs');
+      leftByTab('a', 'from a', 'old');
+      const field = render(
+        <ThreadNotes runId="run-1" notes="theirs" onSave={row.save} />,
+      );
+      await pause();
+      await press('Use the newer');
+      expect(field.value).toBe('theirs');
+      expect(onDevice()).toEqual([]);
+    });
+  });
+
   it('does not take a save this device made later for another device’s', async () => {
     const row = daemonNotes('old');
     let arrive: () => void = () => {};
@@ -893,7 +984,11 @@ describe('ThreadNotes', () => {
     await pause();
     act(() => root!.unmount());
 
-    const second = vi.fn(row.save).mockImplementationOnce(held('after'));
+    const second: Save = (text, base) =>
+      (text === 'one two' && waiting.length === 1 ? held('after') : row.save)(
+        text,
+        base,
+      );
     type(
       render(<ThreadNotes runId="run-1" notes="old" onSave={second} />),
       'one two',
@@ -931,10 +1026,10 @@ describe('ThreadNotes', () => {
 
     expect(row.notes).toBe('one');
     expect(field.value).toBe('one two');
-    expect(localStorage.getItem('geniro.threadNotesHeld')).toContain('one two');
+    expect(onDevice()).toEqual(['one two']);
     await pause();
     expect(row.notes).toBe('one two');
-    expect(localStorage.getItem('geniro.threadNotesHeld')).toBe('{}');
+    expect(onDevice()).toEqual([]);
   });
 
   it('caps the field at the daemon’s notes limit', () => {

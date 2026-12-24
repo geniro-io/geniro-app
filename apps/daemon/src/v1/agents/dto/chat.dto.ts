@@ -438,6 +438,14 @@ export const sendMessageSchema = z
       .max(128)
       .optional()
       .describe('ID generated once per send and reused for retries'),
+    resends: z
+      .array(z.string().min(1).max(128))
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        'The deliveryId of each "not sent" message this one sends again. Each is sent again once: a repeat answers with the message that did, or 409 ALREADY_RESENT when its text differs',
+      ),
     backgroundWork: FollowUpBackgroundWorkSchema.optional().describe(
       'What a press does about background sub-agents the message would cancel: ask refuses with FOLLOW_UP_CANCELS_SUBAGENTS, cancel sends anyway. Absent, the message is refused RUN_BUSY and stays queued',
     ),

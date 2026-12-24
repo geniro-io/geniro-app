@@ -35,7 +35,7 @@ import {
   yieldToEventLoop,
 } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
-import { parseJsonColumn, payloadString } from '../utils/json-util';
+import { asArray, parseJsonColumn, payloadString } from '../utils/json-util';
 import { messagePreview, messageText } from '../utils/message-preview';
 import {
   PAYLOAD_REF_KEYS,
@@ -475,6 +475,33 @@ export class ItemDao extends BaseDao<Item> {
       )
       .orderBy('seq', 'asc')
       .executeTakeFirst();
+    return row === undefined
+      ? null
+      : this.getRepo(em).findOne({ id: row.id, runId });
+  }
+
+  /** The user message that sent one of these "not sent" messages again (`SendExtras.resends`). */
+  async userMessageResending(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item | null> {
+    const em = this.em.fork();
+    const rows = await em
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select(['id', (eb) => payloadField(eb, '$.resends').as('resends')])
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField(eb, '$.resends'), 'is not', null)
+      .orderBy('seq', 'asc')
+      .execute();
+    const row = rows.find(({ resends }) =>
+      asArray(parseJsonColumn(resends)).some(
+        (id) => typeof id === 'string' && deliveryIds.includes(id),
+      ),
+    );
     return row === undefined
       ? null
       : this.getRepo(em).findOne({ id: row.id, runId });

@@ -22621,6 +22621,12 @@ export interface SendMessageDto {
      */
     clientMessageId?: string;
     /**
+     * The deliveryId of each "not sent" message this one sends again. Each is sent again once: a repeat answers with the message that did, or 409 ALREADY_RESENT when its text differs
+     * @type {Array<string>}
+     * @memberof SendMessageDto
+     */
+    resends?: Array<string>;
+    /**
      * What a press does about background sub-agents the message would cancel: ask refuses with FOLLOW_UP_CANCELS_SUBAGENTS, cancel sends anyway. Absent, the message is refused RUN_BUSY and stays queued
      * @type {SendMessageDtoFollowUpBackgroundWork}
      * @memberof SendMessageDto

@@ -498,13 +498,18 @@ describe('POST /v1/chats/:runId/messages', () => {
       text: 'hello',
       clientMessageId: 'cm-1',
       pressTrace,
+      resends: ['d-1'],
     });
 
     expect(chatService.sendMessage).toHaveBeenCalledWith(
       RUN,
       'hello',
       undefined,
-      expect.objectContaining({ clientMessageId: 'cm-1', pressTrace }),
+      expect.objectContaining({
+        clientMessageId: 'cm-1',
+        pressTrace,
+        resends: ['d-1'],
+      }),
     );
   });
 

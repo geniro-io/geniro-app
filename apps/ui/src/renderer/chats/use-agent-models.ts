@@ -6,7 +6,11 @@ import {
   requestAgentVocabulary,
   vocabularyPart,
 } from './agent-vocabulary-request';
-import { useAgentVocabulary, vocabularyVariant } from './use-agent-vocabulary';
+import {
+  PICKER_REFRESH_MS,
+  useAgentVocabulary,
+  vocabularyVariant,
+} from './use-agent-vocabulary';
 
 export type AgentModelsState = {
   models: AgentModel[];
@@ -68,7 +72,7 @@ export function useAgentModels(
     // account's models served to every other — which is the daemon-side defect
     // this mirrors, moved one layer up.
     vocabularyVariant(null, configDir),
-    30_000,
+    PICKER_REFRESH_MS,
   );
   return { models: items, loading };
 }

@@ -231,8 +231,8 @@ export class McpCapability implements ScriptCapability {
             );
             return {
               ...described,
-              run: async (scope, sent, queued) => {
-                const answer = await described.run(scope, sent, queued);
+              run: async (scope, sent) => {
+                const answer = await described.run(scope, sent);
                 if (typeof answer === 'object') {
                   // Thrown inside the pool's work it would count as the server failing.
                   throw new ScriptCapabilityError(
@@ -390,11 +390,11 @@ export class McpCapability implements ScriptCapability {
         ? {}
         : { unavailable: notOffered(servers, server) }),
       sendsLater: true,
-      run: (scope, sent, queued) =>
-        calls.inTurn(server, scope.signal, queued, async () => {
-          const failed = async (err: unknown): Promise<never> => {
+      run: (scope, sent) =>
+        calls.inTurn(server, scope.signal, async () => {
+          const failed = (err: unknown): never => {
             throw err instanceof ScriptCapabilityError
-              ? await this.explained(err, server, tool, calls)
+              ? explained(err, call)
               : err;
           };
           const call: ToolCall = {
@@ -428,9 +428,8 @@ export class McpCapability implements ScriptCapability {
 
   /**
    * One `tools/call`, its answer not yet charged to the script. Its tool's
-   * `readOnlyHint` is read before it goes out, on the same connection: a call
-   * sent `again` reads it anew, and is null — not sent — unless the tool is
-   * still read-only.
+   * `readOnlyHint` is read right before it goes out, on the same connection; a
+   * call to send `again` is null — not sent — unless the tool still has it.
    */
   private send(call: ToolCall, again: false): Promise<Answered>;
   private send(call: ToolCall, again: true): Promise<Answered | null>;
@@ -441,13 +440,10 @@ export class McpCapability implements ScriptCapability {
     let result: CallToolResult | null;
     try {
       result = await this.served(caller, server, scope, async (client) => {
-        const list = (): Promise<Tool[] | null> => this.toolsOf(client, scope);
-        const tools = await (again
-          ? calls.listedNow(server, list)
-          : calls.listed(server, list));
-        const readOnly =
-          tools?.find((entry) => entry.name === tool)?.annotations
-            ?.readOnlyHint === true;
+        const readOnly = await calls.readOnly(server, tool, () =>
+          this.toolsOf(client, scope),
+        );
+        call.repeatable = readOnly;
         if (again && !readOnly) {
           return null;
         }
@@ -455,7 +451,6 @@ export class McpCapability implements ScriptCapability {
           call.sentAgain = true;
           calls.sentAgain(server);
         }
-        call.repeatable = readOnly;
         const answer = await callRegistryTool(
           client,
           { name: tool, arguments: args },
@@ -551,45 +546,6 @@ export class McpCapability implements ScriptCapability {
     );
   }
 
-  /**
-   * A call the server answered with a failure, told with what the agent needs
-   * to make the next one: the tools closest to a name the server does not have,
-   * or — once per tool — the signature of one whose arguments it refused.
-   */
-  private async explained(
-    failure: ScriptCapabilityError,
-    server: string,
-    tool: string,
-    calls: ServerCalls,
-  ): Promise<ScriptCapabilityError> {
-    const raised =
-      failure instanceof ServerFailure ? failure.raised : undefined;
-    if (
-      raised instanceof McpServerUnreachableError ||
-      limitRaised(failure) !== null
-    ) {
-      return failure;
-    }
-    const tools = await calls.known(server);
-    if (tools === null) {
-      return failure;
-    }
-    const found = tools.find((entry) => entry.name === tool);
-    if (found === undefined) {
-      return new ScriptCapabilityError(
-        `${failure.message}\n\n${unknownToolText(server, tool, tools)}`,
-        failure.outcome,
-      );
-    }
-    return argumentsRefused(failure.message, raised) &&
-      calls.firstRefusal(server, tool)
-      ? new ScriptCapabilityError(
-          withSignature(failure.message, server, found),
-          failure.outcome,
-        )
-      : failure;
-  }
-
   /** A read: no card in any mode (D15). */
   private read(
     caller: ScriptCapabilityCaller,
@@ -601,9 +557,13 @@ export class McpCapability implements ScriptCapability {
   ): PreparedScriptCall {
     return {
       row: { name: `mcp__${gatewayServerName(server)}__${action}`, input },
-      run: (scope, _sent, queued) =>
-        calls.inTurn(server, scope.signal, queued, () =>
-          this.on(caller, server, scope, work),
+      sendsLater: true,
+      run: (scope, sent) =>
+        calls.inTurn(server, scope.signal, () =>
+          this.on(caller, server, scope, (client) => {
+            sent?.();
+            return work(client);
+          }),
         ),
     };
   }
@@ -643,7 +603,10 @@ export class McpCapability implements ScriptCapability {
         caller.runId,
         caller.memberId,
         server,
-        work,
+        (client) => {
+          scope.signal.throwIfAborted();
+          return work(client);
+        },
       );
     } catch (err) {
       if (err instanceof ScriptCapabilityError) {
@@ -671,6 +634,45 @@ export class McpCapability implements ScriptCapability {
     }
     return name;
   }
+}
+
+/**
+ * A call the server answered with a failure, told with what the agent needs to
+ * make the next one: the tools closest to a name the server does not have, or —
+ * once per tool — the signature of one whose arguments it refused. A rate limit
+ * does not say that nothing was done, so a call that may write ends unknown.
+ */
+function explained(
+  failure: ScriptCapabilityError,
+  { server, tool, calls, repeatable }: ToolCall,
+): ScriptCapabilityError {
+  const raised = failure instanceof ServerFailure ? failure.raised : undefined;
+  if (raised instanceof McpServerUnreachableError) {
+    return failure;
+  }
+  if (limitRaised(failure) !== null) {
+    return repeatable
+      ? failure
+      : new ScriptCapabilityError(failure.message, 'unknown');
+  }
+  const tools = calls.known(server);
+  if (tools === null) {
+    return failure;
+  }
+  const found = tools.find((entry) => entry.name === tool);
+  if (found === undefined) {
+    return new ScriptCapabilityError(
+      `${failure.message}\n\n${unknownToolText(server, tool, tools)}`,
+      failure.outcome,
+    );
+  }
+  return argumentsRefused(failure.message, raised) &&
+    calls.firstRefusal(server, tool)
+    ? new ScriptCapabilityError(
+        withSignature(failure.message, server, found),
+        failure.outcome,
+      )
+    : failure;
 }
 
 /**

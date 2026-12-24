@@ -248,9 +248,9 @@ interface ScriptCall {
   /** Trips the inner calls: the agent cancelled `execute`, or its request went away, before it answered. */
   innerStop: AbortController;
   pending: Map<number, PendingCall>;
-  /** Takes a call out of the queue it waits in, by index, for each one not sent because others were first. */
-  queued: Map<number, () => void>;
-  /** The acting calls the hand-back took out of a queue, as the agent wrote them. */
+  /** The calls that {@link PreparedScriptCall.sendsLater} and are not out yet, by index, each with what stops it going out. */
+  unsent: Map<number, AbortController>;
+  /** The acting calls the hand-back kept from going out, as the agent wrote them. */
   neverSent: string[];
   images: McpToolImage[];
   log: ScriptLog;
@@ -344,7 +344,7 @@ function alreadyRanText(script: ScriptCall): string {
   return `\nThese calls of the script already ran; do not make them again:\n${shown.join('\n')}${more}`;
 }
 
-/** The calls a hand-back took out of a queue: nobody makes them unless the agent does. */
+/** The calls a hand-back kept from going out: nobody makes them unless the agent does. */
 function neverSentText({ neverSent }: ScriptCall): string {
   if (neverSent.length === 0) {
     return '';
@@ -354,7 +354,7 @@ function neverSentText({ neverSent }: ScriptCall): string {
     neverSent.length > shown.length
       ? `\n…and ${neverSent.length - shown.length} more`
       : '';
-  return `\nThese calls were not sent, since they still waited behind others when the script stopped; make them again if they are still needed:\n${shown.join('\n')}${more}`;
+  return `\nThese calls were not sent, since the script stopped before they went out; make them again if they are still needed:\n${shown.join('\n')}${more}`;
 }
 
 /** `text` cut to `limit` characters, saying how much was cut. */
@@ -713,7 +713,7 @@ export class CodeModeService {
       purpose,
       innerStop,
       pending: new Map(),
-      queued: new Map(),
+      unsent: new Map(),
       neverSent: [],
       images: [],
       log,
@@ -845,18 +845,19 @@ export class CodeModeService {
   }
 
   /**
-   * Stop the script while calls of it are out. One still behind others in a
-   * queue is not sent after this: the agent is told to make it itself.
+   * Stop the script while calls of it are out. One that has not gone out by now
+   * never does, and the agent is told to make it itself — but for one the user
+   * is being asked about, which goes out once they allow it.
    */
   private handBackNow(script: ScriptCall): void {
-    for (const [index, drop] of script.queued) {
+    for (const [index, unsent] of script.unsent) {
       const tracked = script.started.get(index);
       if (tracked !== undefined) {
         abandon(tracked);
         script.neverSent.push(tracked.call);
         script.pending.delete(index);
       }
-      drop();
+      unsent.abort();
     }
     script.handedBack = true;
     script.stopScript.abort();
@@ -1134,7 +1135,7 @@ export class CodeModeService {
     const outcome = this.holdAndRun(script, index, label, prepared, {
       pending,
       tracked,
-    });
+    }).finally(() => script.unsent.delete(index));
     pending.settled = outcome.then(({ answer, text, state }) => {
       if (state !== 'refused' && tracked?.sent === true) {
         script.ran.set(index, ranLine(call, text));
@@ -1199,6 +1200,13 @@ export class CodeModeService {
       text: NOT_SENT,
       state: 'failed' as const,
     };
+    const unsent = new AbortController();
+    const mayBeStopped = (): void => {
+      if (prepared.sendsLater === true && !script.handedBack) {
+        script.unsent.set(index, unsent);
+      }
+    };
+    mayBeStopped();
     // Settled before it went out: the script stopped, and it never may.
     const stopped = (): boolean => tracked !== null && tracked.settled !== null;
     if (prepared.unavailable !== undefined) {
@@ -1232,6 +1240,9 @@ export class CodeModeService {
       if (stopped()) {
         return notSent;
       }
+      if (verdict.kind === 'card') {
+        script.unsent.delete(index);
+      }
       const allowed =
         verdict.kind === 'card'
           ? await this.ask(script, {
@@ -1259,7 +1270,9 @@ export class CodeModeService {
     if (stopped()) {
       return notSent;
     }
+    mayBeStopped();
     const sent = (): void => {
+      script.unsent.delete(index);
       if (tracked !== null) {
         tracked.sent = true;
       }
@@ -1268,13 +1281,13 @@ export class CodeModeService {
       sent();
     }
     try {
-      const value = await prepared.run(script.scope, sent, (drop) => {
-        if (drop === null) {
-          script.queued.delete(index);
-        } else {
-          script.queued.set(index, drop);
-        }
-      });
+      const value = await prepared.run(
+        {
+          ...script.scope,
+          signal: AbortSignal.any([script.scope.signal, unsent.signal]),
+        },
+        sent,
+      );
       return {
         answer: { ok: true, value },
         text: JSON.stringify(value) ?? 'null',

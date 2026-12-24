@@ -1,6 +1,6 @@
 import type { Tool } from '@modelcontextprotocol/client';
 
-import { type QueuedCall, ScriptCapabilityError } from '../script-capability';
+import { ScriptCapabilityError } from '../script-capability';
 
 /** How many of one script's calls a server is sent at once; the rest wait. */
 export const SERVER_CALLS_AT_ONCE = 6;
@@ -15,6 +15,10 @@ interface Lane {
 const stoppedInQueue = (): ScriptCapabilityError =>
   new ScriptCapabilityError('the script stopped before this call went out');
 
+function toolKey(server: string, tool: string): string {
+  return JSON.stringify([server, tool]);
+}
+
 function counted(count: number): string {
   return `${count} ${count === 1 ? 'call' : 'calls'}`;
 }
@@ -22,13 +26,14 @@ function counted(count: number): string {
 /** What one script's calls to the MCP servers share. */
 export class ServerCalls {
   private readonly lanes = new Map<string, Lane>();
-  private readonly lists = new Map<string, Promise<Tool[] | null>>();
+  private readonly readings = new Map<string, Promise<Tool[] | null>>();
+  private readonly tools = new Map<string, Tool[]>();
+  private readonly doubted = new Set<string>();
   private readonly signed = new Set<string>();
 
   async inTurn<T>(
     server: string,
     signal: AbortSignal,
-    queued: QueuedCall | undefined,
     work: () => Promise<T>,
   ): Promise<T> {
     if (signal.aborted) {
@@ -40,22 +45,16 @@ export class ServerCalls {
     } else {
       lane.waited += 1;
       await new Promise<void>((resolve, reject) => {
-        const leave = (): void => {
-          signal.removeEventListener('abort', stop);
-          queued?.(null);
-        };
         const turn = (): void => {
-          leave();
+          signal.removeEventListener('abort', stop);
           resolve();
         };
         const stop = (): void => {
-          leave();
           lane.queue.splice(lane.queue.indexOf(turn), 1);
           reject(stoppedInQueue());
         };
         lane.queue.push(turn);
         signal.addEventListener('abort', stop, { once: true });
-        queued?.(stop);
       });
     }
     try {
@@ -75,40 +74,58 @@ export class ServerCalls {
     this.laneOf(server).sentAgain += 1;
   }
 
-  /** The server's tools as this script last read them, read now when it has not yet; null when they could not be. */
-  listed(
+  /**
+   * Whether the server lists the tool as read-only right now, by `list`: asked
+   * before every sending, since a hint read for an earlier one proves nothing.
+   * A tool once found without the hint, or not found out about, is taken for a
+   * writing one for the rest of the script and not asked about again.
+   */
+  async readOnly(
+    server: string,
+    tool: string,
+    list: () => Promise<Tool[] | null>,
+  ): Promise<boolean> {
+    const key = toolKey(server, tool);
+    if (this.doubted.has(key)) {
+      return false;
+    }
+    const tools = await this.listed(server, list);
+    const hinted =
+      tools?.find((entry) => entry.name === tool)?.annotations?.readOnlyHint ===
+      true;
+    if (!hinted) {
+      this.doubted.add(key);
+    }
+    return hinted && !this.doubted.has(key);
+  }
+
+  /** The tools this script last read, without asking the server; null when it read none. */
+  known(server: string): Tool[] | null {
+    return this.tools.get(server) ?? null;
+  }
+
+  /** The server's tools read now, one reading shared by the calls that ask while it is under way. */
+  private listed(
     server: string,
     list: () => Promise<Tool[] | null>,
   ): Promise<Tool[] | null> {
-    const known = this.lists.get(server);
-    if (known !== undefined) {
-      return known;
+    let reading = this.readings.get(server);
+    if (reading === undefined) {
+      reading = list().then((tools) => {
+        this.readings.delete(server);
+        if (tools !== null) {
+          this.tools.set(server, tools);
+        }
+        return tools;
+      });
+      this.readings.set(server, reading);
     }
-    const listing = list();
-    this.lists.set(server, listing);
-    return listing;
-  }
-
-  /** The server's tools read now, whatever this script read before. */
-  async listedNow(
-    server: string,
-    list: () => Promise<Tool[] | null>,
-  ): Promise<Tool[] | null> {
-    const tools = await list();
-    if (tools !== null) {
-      this.lists.set(server, Promise.resolve(tools));
-    }
-    return tools;
-  }
-
-  /** The tools this script last read, without asking the server. */
-  async known(server: string): Promise<Tool[] | null> {
-    return (await this.lists.get(server)) ?? null;
+    return reading;
   }
 
   /** True the first time it is asked of a tool, so its signature is given once. */
   firstRefusal(server: string, tool: string): boolean {
-    const key = JSON.stringify([server, tool]);
+    const key = toolKey(server, tool);
     const first = !this.signed.has(key);
     this.signed.add(key);
     return first;

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import type { Client } from '@modelcontextprotocol/client';
 import { McpServer } from '@modelcontextprotocol/server';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
@@ -107,6 +107,7 @@ function trackerServer(state: Tracker): McpServer {
     () => answer('create_issue'),
   );
   server.registerPrompt('slow', {}, async () => {
+    state.received.push('slow');
     await state.heldPrompt;
     return { messages: [] };
   });
@@ -241,7 +242,87 @@ describe('execute — calls of one server', () => {
     expect(answer.error?.kind).toBe('timeout');
     expect(answer.error?.message).toContain('create_issue');
     expect(answer.waiting).toBeUndefined();
-    expect(state.received).toEqual([]);
+    expect(state.received).toEqual(Array.from({ length: 6 }, () => 'slow'));
+  });
+
+  it.each([
+    ['its connection opens', 'connection'],
+    ['the tools are read', 'listing'],
+  ] as const)(
+    'are not sent after the hand-back when one that has its place still waits until %s',
+    async (_label, held) => {
+      const state = tracker();
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const asked = vi.fn();
+      class HeldGateway extends FakeMcpGateway {
+        override async use<T>(
+          runId: string,
+          memberId: string,
+          name: string,
+          work: (client: Client) => Promise<T>,
+        ): Promise<{ value: T } | null> {
+          if (held === 'connection') {
+            asked();
+            await gate;
+          }
+          return super
+            .use(runId, memberId, name, (client) => {
+              const listTools = client.listTools.bind(client);
+              client.listTools = async (...args) => {
+                if (held === 'listing') {
+                  asked();
+                  await gate;
+                }
+                return listTools(...args);
+              };
+              return work(client);
+            })
+            .finally(ended);
+        }
+      }
+      const ended = vi.fn();
+      const { execute, deliverLater } = build(
+        new HeldGateway(
+          new Map([['linear', () => trackerServer(state)]]),
+        ) as unknown as McpGatewayService,
+        { toolCallDeadlineMs: 1000 },
+      );
+
+      const answer = await execute(
+        held === 'connection'
+          ? "return await Promise.all([mcp.linear.create_issue({}), mcp.linear.prompts.get('slow')]);"
+          : 'return await mcp.linear.create_issue({});',
+      );
+      const opened = asked.mock.calls.length;
+      release();
+      await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(opened));
+
+      expect(state.received).toEqual([]);
+      expect(answer.error?.kind).toBe('timeout');
+      expect(answer.error?.message).toContain(
+        'make them again if they are still needed:\n- mcp.call("linear","create_issue",{})',
+      );
+      expect(deliverLater).not.toHaveBeenCalled();
+    },
+  );
+
+  it('are not told as never sent when the user had denied them', async () => {
+    const state = tracker();
+    state.held = new Promise<void>(() => {});
+    const { execute } = inProcess(state, {
+      toolCallDeadlineMs: 1000,
+      decide: (name) => !name.endsWith('create_issue'),
+    });
+
+    const answer = await execute(
+      'await mcp.linear.create_issue({}).catch(() => 0); return await mcp.linear.search_spans({});',
+    );
+
+    expect(answer.error?.kind).toBe('waiting');
+    expect(answer.error?.message).not.toContain('create_issue');
   });
 
   it('are still sent when the user allows one after the script was handed back', async () => {
@@ -373,6 +454,46 @@ describe('execute — a call refused for coming too often', () => {
 
     expect(answer.error?.message).toBe(state.refusal);
     expect(state.received).toEqual(['create_issue']);
+    expect(waits).toEqual([]);
+    expect(answer.started?.calls).toMatchObject([{ state: 'unknown' }]);
+  });
+
+  it('is not judged by the hint an earlier call was sent under', async () => {
+    const state = tracker();
+    state.onCall = () => {
+      if (state.received.length === 1) {
+        state.readOnly = false;
+      } else {
+        state.readOnly = true;
+        state.refusals = 1;
+      }
+    };
+    const { execute, waits } = inProcess(state);
+
+    const answer = await execute(
+      'await mcp.linear.search_spans({ n: 1 }); return await mcp.linear.search_spans({ n: 2 });',
+    );
+
+    expect(answer.error?.message).toBe(state.refusal);
+    expect(state.received).toHaveLength(2);
+    expect(waits).toEqual([]);
+  });
+
+  it('is not sent again once its tool was seen without the hint in the script', async () => {
+    const state = tracker();
+    state.readOnly = false;
+    state.onCall = () => {
+      state.readOnly = true;
+      state.refusals = state.received.length === 1 ? 0 : 1;
+    };
+    const { execute, waits } = inProcess(state);
+
+    const answer = await execute(
+      'await mcp.linear.search_spans({ n: 1 }); return await mcp.linear.search_spans({ n: 2 });',
+    );
+
+    expect(answer.error?.message).toBe(state.refusal);
+    expect(state.received).toHaveLength(2);
     expect(waits).toEqual([]);
   });
 

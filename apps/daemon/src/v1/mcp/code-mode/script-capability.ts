@@ -63,9 +63,6 @@ export interface ScriptCapabilityFunction {
   prepare(args: readonly unknown[], folder: string): PreparedScriptCall;
 }
 
-/** Told how to take a call out of the queue it waits in, so it never goes out; null once it waits no more. */
-export type QueuedCall = (drop: (() => void) | null) => void;
-
 export interface PreparedScriptCall {
   /**
    * The transcript row the call is shown as: named and shaped like the CLI's
@@ -94,17 +91,13 @@ export interface PreparedScriptCall {
   land?(scope: ScriptCallScope): Promise<ScriptAction>;
   /**
    * Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}.
-   * `sent` is for a call that {@link sendsLater}, `queued` for one that waits
-   * for its turn before it goes out.
+   * `sent` is for a call that {@link sendsLater}.
    */
-  run(
-    scope: ScriptCallScope,
-    sent?: () => void,
-    queued?: QueuedCall,
-  ): Promise<unknown>;
+  run(scope: ScriptCallScope, sent?: () => void): Promise<unknown>;
   /**
    * The call goes out partway through {@link run}, which says so through
-   * `sent`; absent: running it is sending it.
+   * `sent`, and never once its scope's signal has tripped: it does for a call
+   * still not out when its script stops. Absent: running it is sending it.
    */
   sendsLater?: true;
   /**

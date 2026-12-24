@@ -110,6 +110,8 @@ import {
   type RunReadWire,
   type RunSeenWire,
   type RunWire,
+  SEND_WITHDRAWN,
+  type SendExtras,
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type SystemRecommendationApply,
@@ -6930,7 +6932,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     );
     if (resend !== null) {
       this.sessions.close(runId, 'its turn was retried');
-      await this.sendMessage(runId, resend.text, resend.images, trust);
+      await this.sendMessage(runId, resend.text, resend.images, {
+        ...trust,
+        resends: resend.resends,
+      });
       return { retried: true };
     }
     // Nothing to send again. A per-CLI fact decides the rest, not a branch on
@@ -7025,7 +7030,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       answersCard?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
       trustedFolder?: string;
-    } = {},
+    } & SendExtras = {},
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = assertChatRun(await this.runDao.getById(runId, em), runId);
@@ -7057,6 +7062,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       options.clientMessageId,
       () => this.sendMessageOnce(em, run, text, images, options),
       options.pressTrace,
+      options.resends,
     );
   }
 
@@ -7107,7 +7113,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       answersCard?: string;
       trustedFolder?: string;
-    },
+    } & SendExtras,
   ): Promise<ItemWire> {
     const runId = run.id;
     const signInHold =
@@ -7233,6 +7239,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         options.backgroundWork,
         undefined,
         options.storedText,
+        options,
       );
     }
     if (options.joinOnly === true) {
@@ -7526,6 +7533,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const attachments = images.map((image) =>
         this.attachments.save(runId, image.mediaType, image.data),
       );
+      options.beforeHandOff?.();
 
       // Every write below allocates from the run's ONE allocator rather than
       // from a counter local to this turn. A turn is not the only writer of
@@ -7581,6 +7589,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.answersCard === undefined
                     ? {}
                     : { answersCard: options.answersCard }),
+                  ...(options.resends === undefined
+                    ? {}
+                    : { resends: options.resends }),
                 },
               );
 
@@ -10100,13 +10111,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // A host turn that never started leaves the run as it found it: its
       // delivery tries again, and says in the transcript if it gives up.
       const hostTurn = options.hostRow !== undefined;
-      const settleTo = !hostTurn
-        ? 'failed'
-        : !wroteRunning
-          ? null
-          : isTerminalRunStatus(statusBefore)
-            ? statusBefore
-            : 'failed';
+      const withdrawn =
+        err instanceof ConflictException && err.errorCode === SEND_WITHDRAWN;
+      const settleTo =
+        !hostTurn && !withdrawn
+          ? 'failed'
+          : !wroteRunning
+            ? null
+            : isTerminalRunStatus(statusBefore)
+              ? statusBefore
+              : 'failed';
       if (settleTo !== null) {
         await this.setRunStatus(em, runId, settleTo, {
           ...(shownWorking ? { noTerminalItem: true } : {}),
@@ -10353,6 +10367,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     backgroundWork?: FollowUpBackgroundWork,
     joined?: { row: HostRowWire; deliveryId: string },
     storedText?: string,
+    { resends, beforeHandOff }: SendExtras = {},
   ): Promise<ItemWire> {
     const busy = new ConflictException(
       'RUN_BUSY',
@@ -10381,6 +10396,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts` reads the
     // row's `deliveryId`; rename it on both sides.
     const deliveryId = joined?.deliveryId ?? randomUUID();
+    beforeHandOff?.();
     const delivered = handle.sendUserMessage({
       text,
       images: attachments.map((attachment) => ({
@@ -10427,6 +10443,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     return this.persist(em, runId, seq, 'message', 'user', {
       text: storedText ?? text,
       ...(attachments.length > 0 ? { images: attachments } : {}),
+      ...(resends === undefined ? {} : { resends }),
       deliveryId,
       // NOT stamped with how it was sent. A `midTurn: true` flag used to ride
       // here so the renderer could caption the row ("Sent into the turn already

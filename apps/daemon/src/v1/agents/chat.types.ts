@@ -4571,6 +4571,21 @@ export interface SendMessageImage {
   data: string;
 }
 
+/** What a send carries besides its words and pictures. */
+export interface SendExtras {
+  /**
+   * The `deliveryId`s of the "not sent" messages this one sends again, kept on
+   * its row: each is sent again once, whoever asks.
+   * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
+   */
+  resends?: readonly string[];
+  /** Called right before the message is recorded or handed to the agent; throws to call it off. */
+  beforeHandOff?: () => void;
+}
+
+/** The refusal of a send its sender took back before the agent had it. */
+export const SEND_WITHDRAWN = 'SEND_WITHDRAWN';
+
 export const FollowUpBackgroundWorkSchema = z
   .enum(['ask', 'cancel'])
   .meta({ id: 'FollowUpBackgroundWork' });

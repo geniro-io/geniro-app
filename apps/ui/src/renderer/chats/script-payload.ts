@@ -63,6 +63,15 @@ export interface ScriptView {
   text: string | null;
 }
 
+/**
+ * A question asked again, which the daemon draws as a row of its own, so
+ * neither it nor a script that stopped on it reads as failed.
+ *
+ * TWIN PARSER: `ALREADY_ANSWERED_RESULT` in
+ * `apps/daemon/src/v1/mcp/tools/ask-user-question/ask-user-question.reader.ts`.
+ */
+const REPEATED_QUESTION = /^ALREADY_ANSWERED:/;
+
 /** A denial's text: the user refused the call, or the chat does not allow it. */
 const DENIED_TEXT = /^(the user denied\b|geniro\.\S+ is not allowed\b)/;
 
@@ -168,7 +177,11 @@ export function waitingLine(waiting: ScriptWaiting): string {
  */
 export function scriptViewOf(pair: ToolPair, turnOver = false): ScriptView {
   const text = resultTextOf(recordOf(pair.result?.payload)?.result);
-  const answer = text === null ? null : readScriptAnswer(text);
+  const read = text === null ? null : readScriptAnswer(text);
+  const answer =
+    read?.error?.kind === 'tool' && REPEATED_QUESTION.test(read.error.message)
+      ? { ...read, error: null }
+      : read;
   const stopped =
     (turnOver && pair.result === null) ||
     recordOf(pair.result?.payload)?.outcome === 'stopped';
@@ -263,7 +276,10 @@ function callStateOf(
   if (recordOf(result.payload)?.outcome === 'unknown') {
     return 'unknown';
   }
-  if (recordOf(result.payload)?.isError !== true) {
+  if (
+    recordOf(result.payload)?.isError !== true ||
+    (text !== null && REPEATED_QUESTION.test(text))
+  ) {
     return 'done';
   }
   return text !== null && DENIED_TEXT.test(text) ? 'denied' : 'failed';

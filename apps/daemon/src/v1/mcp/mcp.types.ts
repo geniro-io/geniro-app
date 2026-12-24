@@ -45,6 +45,8 @@ export type McpToolResult = {
   noteThenJson?: true;
   /** Set on an `execute` answer whose error is the one a `geniro` call inside the script answered, which was counted as that tool's own. Never sent on the wire. */
   failedInCall?: true;
+  /** An error answer that is the tool working as meant: nothing flags it. */
+  expected?: true;
 };
 
 /** WHO a listing is for: one member of one run, in one of its conversations. */

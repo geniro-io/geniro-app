@@ -958,7 +958,7 @@ export function Settings({
             : `Removed from ${cleared} existing ${cleared === 1 ? 'run' : 'runs'}.`,
         );
       } catch (err) {
-        throw new Error(describeDaemonError(err));
+        throw new Error(describeDaemonError(err), { cause: err });
       }
     }, [apis]);
 

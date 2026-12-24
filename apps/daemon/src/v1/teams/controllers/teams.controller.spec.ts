@@ -213,6 +213,7 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       clientMessageId: 'cm-1',
       pressTrace,
       waitForAnswer: true,
+      resends: ['d-1'],
     });
 
     expect(executor.sendMessage).toHaveBeenCalledWith(
@@ -225,6 +226,32 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       undefined,
       pressTrace,
       true,
+      ['d-1'],
+    );
+  });
+
+  it('hands a message to a call the "not sent" message it sends again, behind no stored text', async () => {
+    const executor = { sendCallMessage: vi.fn(async () => ({ id: 'item-1' })) };
+    const controller = Object.create(
+      TeamsController.prototype,
+    ) as TeamsController;
+    Object.assign(controller, { executor });
+
+    await controller.sendCallMessage('run-w', 'poet', 'call-1', {
+      text: 'hello',
+      clientMessageId: 'cm-1',
+      resends: ['d-1'],
+    });
+
+    expect(executor.sendCallMessage).toHaveBeenCalledWith(
+      'run-w',
+      'poet',
+      'call-1',
+      'hello',
+      undefined,
+      'cm-1',
+      undefined,
+      ['d-1'],
     );
   });
 });

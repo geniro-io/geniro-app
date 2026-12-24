@@ -41,6 +41,8 @@ export type McpToolResult = {
   failure?: HostToolFailure;
   /** Set on a card's answer: the verdict reaches the agent as a message of its own, so a code-mode script that handed its call back is not told the outcome too. Never sent on the wire. */
   answerFollows?: true;
+  /** Set when the user's Stop ended the call: a code-mode script that handed it back tells the agent nothing, so no late answer starts a stopped agent again. Never sent on the wire. */
+  endedByStop?: true;
   /** Set when the text is a note and then one JSON document that runs to its end: a code-mode script reads the document. Never sent on the wire. */
   noteThenJson?: true;
   /** Set on an `execute` answer whose error is the one a `geniro` call inside the script answered, which was counted as that tool's own. Never sent on the wire. */

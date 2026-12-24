@@ -236,6 +236,13 @@ interface PendingCall {
   settled: Promise<string | null>;
 }
 
+/** A call that has not gone out, and what keeps it from ever doing so. */
+interface UnsentCall {
+  /** As the agent wrote it. */
+  call: string;
+  drop: AbortController;
+}
+
 /** One `execute` call in flight: what its inner calls share. */
 interface ScriptCall {
   context: McpCallContext;
@@ -255,6 +262,14 @@ interface ScriptCall {
   /** Trips the inner calls: the agent cancelled `execute`, or its request went away, before it answered. */
   innerStop: AbortController;
   pending: Map<number, PendingCall>;
+  /**
+   * The calls of a namespace that {@link ScriptCapabilityView.sendsLater} and
+   * are not out yet, by index: here from the moment the script made them, but
+   * for one the user is being asked about.
+   */
+  unsent: Map<number, UnsentCall>;
+  /** The calls the hand-back kept from going out, as the agent wrote them. */
+  neverSent: string[];
   images: McpToolImage[];
   log: ScriptLog;
   calls: number;
@@ -349,6 +364,19 @@ function alreadyRanText(script: ScriptCall): string {
   return `\nThese calls of the script already ran; do not make them again:\n${shown.join('\n')}${more}`;
 }
 
+/** The calls a hand-back kept from going out: nobody makes them unless the agent does. */
+function neverSentText({ neverSent }: ScriptCall): string {
+  if (neverSent.length === 0) {
+    return '';
+  }
+  const shown = neverSent.slice(0, RAN_CALLS_SHOWN).map((call) => `- ${call}`);
+  const more =
+    neverSent.length > shown.length
+      ? `\n…and ${neverSent.length - shown.length} more`
+      : '';
+  return `\nThese calls were not sent, since the script stopped before they went out; make them again if they are still needed:\n${shown.join('\n')}${more}`;
+}
+
 /** `text` cut to `limit` characters, saying how much was cut. */
 export function capAnswer(text: string, limit: number): string {
   if (text.length <= limit) {
@@ -418,32 +446,49 @@ function noteEffect(
 /** Settle as failed every call that has not gone out: the script is over, so it never does. */
 function abandonUnsent(script: ScriptCall): void {
   for (const tracked of script.started.values()) {
-    if (!tracked.sent && tracked.settled === null) {
-      tracked.settled = {
-        state: 'failed',
-        answer: NOT_SENT,
-        whole: digestOf(NOT_SENT),
-      };
-    }
+    abandon(tracked);
   }
 }
 
-function startedCall({ call, sent, settled }: TrackedCall): StartedCall {
-  return settled === null
-    ? { call, state: sent ? 'unknown' : 'failed' }
-    : { call, state: settled.state, answer: settled.answer };
+function abandon(tracked: TrackedCall): void {
+  if (!tracked.sent && tracked.settled === null) {
+    tracked.settled = {
+      state: 'failed',
+      answer: NOT_SENT,
+      whole: digestOf(NOT_SENT),
+    };
+  }
+}
+
+function startedCall(
+  { call, sent, settled }: TrackedCall,
+  failure: string,
+): StartedCall {
+  if (settled === null) {
+    return { call, state: sent ? 'unknown' : 'failed' };
+  }
+  const answer =
+    settled.whole === failure
+      ? (settled.answer.split('\n\n')[0] ?? '')
+      : settled.answer;
+  return { call, state: settled.state, answer };
 }
 
 /**
  * The calls as the agent is told of them: equal ones that came to the same
  * once with their count, and a note several answers opened with only in the
- * first, so the others show what they themselves answered.
+ * first, so the others show what they themselves answered. `failure` is the
+ * digest of the script's own error: the call it came from shows only how it
+ * starts, since the error gives it whole.
  */
-function startedEntries(calls: readonly TrackedCall[]): StartedCall[] {
+function startedEntries(
+  calls: readonly TrackedCall[],
+  failure: string,
+): StartedCall[] {
   const entries = new Map<string, StartedCall>();
   const notes = new Set<string>();
   for (const tracked of calls) {
-    const entry = startedCall(tracked);
+    const entry = startedCall(tracked, failure);
     const key = [tracked.whole, entry.state, tracked.settled?.whole].join(' ');
     const known = entries.get(key);
     if (known !== undefined) {
@@ -469,7 +514,10 @@ function rowOutcome(state: StartedCall['state']): { outcome?: 'unknown' } {
 }
 
 /** What a failed script's calls came to, when it started any that may change something. */
-function startedOf(script: ScriptCall): Pick<ExecuteAnswer, 'started'> {
+function startedOf(
+  script: ScriptCall,
+  failure: string,
+): Pick<ExecuteAnswer, 'started'> {
   if (script.started.size === 0) {
     return {};
   }
@@ -477,6 +525,7 @@ function startedOf(script: ScriptCall): Pick<ExecuteAnswer, 'started'> {
     [...script.started.entries()]
       .sort(([a], [b]) => a - b)
       .map(([, tracked]) => tracked),
+    digestOf(failure),
   );
   const notShown = entries
     .slice(RAN_CALLS_SHOWN)
@@ -684,6 +733,8 @@ export class CodeModeService {
       purpose,
       innerStop,
       pending: new Map(),
+      unsent: new Map(),
+      neverSent: [],
       images: [],
       log,
       calls: 0,
@@ -789,7 +840,7 @@ export class CodeModeService {
               error: outcome.error,
               ...describedOf(script),
               ...effectsOf(script),
-              ...startedOf(script),
+              ...startedOf(script, outcome.error.message),
             };
       } finally {
         if (handBack !== null) {
@@ -805,13 +856,30 @@ export class CodeModeService {
         context.gone?.removeEventListener('abort', stopAll);
       }
     });
+    for (const view of script.capabilities.values()) {
+      answer.logs.push(...(view.closingLines?.() ?? []));
+    }
     const failedInCall =
       answer.error?.kind === 'tool' &&
       script.failedAnswers.has(answer.error.message);
     return this.answer(answer, script.images, limit, failedInCall);
   }
 
+  /**
+   * Stop the script while calls of it are out. One that has not gone out by now
+   * never does, and the agent is told to make it itself — but for one the user
+   * is being asked about, which goes out once they allow it.
+   */
   private handBackNow(script: ScriptCall): void {
+    for (const [index, { call, drop }] of script.unsent) {
+      const tracked = script.started.get(index);
+      if (tracked !== undefined) {
+        abandon(tracked);
+      }
+      script.neverSent.push(call);
+      script.pending.delete(index);
+      drop.abort();
+    }
     script.handedBack = true;
     script.stopScript.abort();
   }
@@ -853,6 +921,18 @@ export class CodeModeService {
     void Promise.allSettled(waiting.map((call) => call.settled)).then(
       script.leave,
     );
+    if (first === undefined) {
+      return {
+        logs: script.log.lines(),
+        calls: script.calls,
+        error: {
+          kind: 'timeout',
+          message: `the script was stopped, since it ran as long as one call of yours may last${neverSentText(script)}${alreadyRanText(script)}`,
+        },
+        ...describedOf(script),
+        ...effectsOf(script),
+      };
+    }
     return {
       logs: script.log.lines(),
       calls: script.calls,
@@ -860,14 +940,14 @@ export class CodeModeService {
         kind: 'waiting',
         message: `${handBackText({
           waitingFor:
-            first?.card === null
-              ? `${first?.call ?? ''} to finish`
-              : `the user's decision on ${first?.call ?? ''}`,
-          call: first?.call ?? 'it',
+            first.card === null
+              ? `${first.call} to finish`
+              : `the user's decision on ${first.call}`,
+          call: first.call,
           joins: script.sink.lateResultJoinsTurn(script.context.caller),
-        })}${alreadyRanText(script)}`,
+        })}${neverSentText(script)}${alreadyRanText(script)}`,
       },
-      waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
+      waiting: { tool: first.tool, card: first.card },
       ...describedOf(script),
       ...effectsOf(script),
     };
@@ -929,7 +1009,7 @@ export class CodeModeService {
       if (ran) {
         script.ran.set(index, ranLine(label, text));
       }
-      if (result?.answerFollows === true) {
+      if (result?.answerFollows === true || result?.endedByStop === true) {
         return null;
       }
       return ran ? lateResultText(label, text) : lateRefusalText(label, text);
@@ -1017,7 +1097,8 @@ export class CodeModeService {
     args: readonly unknown[],
   ): Promise<ScriptCallAnswer> {
     const label = `${namespace}.${name}`;
-    const fn = script.capabilities.get(namespace)?.functions.get(name);
+    const view = script.capabilities.get(namespace);
+    const fn = view?.functions.get(name);
     if (fn === undefined) {
       return {
         ok: false,
@@ -1028,6 +1109,12 @@ export class CodeModeService {
       };
     }
     const index = ++script.calls;
+    const call = capabilityCallLabel(label, args);
+    const unsent: UnsentCall | null =
+      view?.sendsLater === true ? { call, drop: new AbortController() } : null;
+    if (unsent !== null) {
+      script.unsent.set(index, unsent);
+    }
     let prepared: PreparedScriptCall;
     try {
       const [folder] = await script.scope.roots();
@@ -1038,6 +1125,7 @@ export class CodeModeService {
       }
       prepared = fn.prepare(args, folder);
     } catch (err) {
+      script.unsent.delete(index);
       return {
         ok: false,
         error: { kind: 'tool', message: this.failureText(script, label, err) },
@@ -1047,7 +1135,6 @@ export class CodeModeService {
     const tag =
       script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
-    const call = capabilityCallLabel(label, args);
     const tracked: TrackedCall | null =
       prepared.action !== undefined && prepared.action.class !== 'read'
         ? {
@@ -1076,9 +1163,10 @@ export class CodeModeService {
     const outcome = this.holdAndRun(script, index, label, prepared, {
       pending,
       tracked,
-    });
+      unsent,
+    }).finally(() => script.unsent.delete(index));
     pending.settled = outcome.then(({ answer, text, state }) => {
-      if (state !== 'refused' && acts) {
+      if (state !== 'refused' && tracked?.sent === true) {
         script.ran.set(index, ranLine(call, text));
       }
       return answer.ok
@@ -1127,7 +1215,15 @@ export class CodeModeService {
     index: number,
     label: string,
     prepared: PreparedScriptCall,
-    { pending, tracked }: { pending: PendingCall; tracked: TrackedCall | null },
+    {
+      pending,
+      tracked,
+      unsent,
+    }: {
+      pending: PendingCall;
+      tracked: TrackedCall | null;
+      unsent: UnsentCall | null;
+    },
   ): Promise<{
     answer: ScriptCallAnswer;
     text: string;
@@ -1141,8 +1237,10 @@ export class CodeModeService {
       text: NOT_SENT,
       state: 'failed' as const,
     };
-    // Settled before it went out: the script stopped, and it never may.
-    const stopped = (): boolean => tracked !== null && tracked.settled !== null;
+    // Dropped or settled before it went out: the script stopped, and it never may.
+    const stopped = (): boolean =>
+      unsent?.drop.signal.aborted === true ||
+      (tracked !== null && tracked.settled !== null);
     if (prepared.unavailable !== undefined) {
       const text = prepared.unavailable;
       return {
@@ -1174,6 +1272,9 @@ export class CodeModeService {
       if (stopped()) {
         return notSent;
       }
+      if (verdict.kind === 'card') {
+        script.unsent.delete(index);
+      }
       const allowed =
         verdict.kind === 'card'
           ? await this.ask(script, {
@@ -1201,16 +1302,32 @@ export class CodeModeService {
     if (stopped()) {
       return notSent;
     }
+    // Allowed by the user while the script still runs: it stops with it again.
+    if (unsent !== null && !script.handedBack) {
+      script.unsent.set(index, unsent);
+    }
     const sent = (): void => {
+      script.unsent.delete(index);
       if (tracked !== null) {
         tracked.sent = true;
       }
     };
-    if (prepared.sendsLater !== true) {
+    if (unsent === null) {
       sent();
     }
     try {
-      const value = await prepared.run(script.scope, sent);
+      const value = await prepared.run(
+        unsent === null
+          ? script.scope
+          : {
+              ...script.scope,
+              signal: AbortSignal.any([
+                script.scope.signal,
+                unsent.drop.signal,
+              ]),
+            },
+        sent,
+      );
       return {
         answer: { ok: true, value },
         text: JSON.stringify(value) ?? 'null',

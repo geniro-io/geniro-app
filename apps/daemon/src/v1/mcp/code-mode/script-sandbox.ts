@@ -641,6 +641,9 @@ export class ScriptSandbox implements OnModuleDestroy {
             end({ ok: false, error: message.error });
             return;
           case 'call':
+            if (settled) {
+              return;
+            }
             void request
               .onCall(message.ns, message.name, message.args)
               .catch((err: unknown): ScriptCallAnswer => ({

@@ -180,7 +180,7 @@ describe('FastActionsPane — editor', () => {
     click(button('Save'));
     expect(onSave).not.toHaveBeenCalled();
     expect(descriptionField().value).toBe('Mine.');
-    expect(container.textContent).toContain('changed elsewhere');
+    expect(container.textContent).toContain('Not saved: it was changed');
 
     click(button('Save'));
     expect(onSave).toHaveBeenCalledExactlyOnceWith(
@@ -188,6 +188,33 @@ describe('FastActionsPane — editor', () => {
       'fa-1',
     );
   });
+
+  it.each([
+    ['changed', [action({ description: 'Theirs.' })]],
+    ['deleted', []],
+  ])(
+    'says a save was refused for an action %s elsewhere beside the buttons, in height the form always holds',
+    (what, stored) => {
+      render();
+      click(button('Edit Review the branch'));
+      type(descriptionField(), 'Mine.');
+      const footer = button('Save').parentElement!;
+      const form = footer.parentElement!;
+      const before = [...form.children];
+      const height = footer.className;
+      render({ actions: stored });
+
+      click(button('Save'));
+
+      expect([...form.children]).toEqual(before);
+      expect(form.querySelector('[role="alert"]')?.textContent).toContain(
+        `Not saved: it was ${what}`,
+      );
+      expect(footer.contains(form.querySelector('[role="alert"]'))).toBe(true);
+      expect(footer.className).toBe(height);
+      expect(footer.className).toContain('min-h-[32px]');
+    },
+  );
 
   it('refuses a nameless action and keeps the editor open', () => {
     const { onSave } = render({ actions: [] });

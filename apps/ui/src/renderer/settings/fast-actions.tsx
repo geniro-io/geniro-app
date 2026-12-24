@@ -8,7 +8,6 @@ import {
   MAX_FAST_ACTIONS,
 } from '../../shared/contracts';
 import { EmptyState } from '../components/empty-state';
-import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { LiveInput } from '../components/live-text-fields';
@@ -465,7 +464,17 @@ function FastActionEditor({
           />
         </label>
 
-        <div className="flex items-center justify-end gap-[8px] pt-[2px]">
+        {/* Two text lines tall with or without the refusal, so the card never grows. */}
+        <div
+          data-slot="fast-action-footer"
+          className="flex min-h-[32px] items-center justify-end gap-[8px]">
+          {conflict === null ? null : (
+            <ErrorText className="min-w-0 flex-1 text-[12px] leading-[16px] text-attention">
+              {conflict === 'deleted'
+                ? 'Not saved: it was deleted. Save again to put it back.'
+                : 'Not saved: it was changed. Save again to replace it.'}
+            </ErrorText>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -486,18 +495,6 @@ function FastActionEditor({
             {isNew ? 'Add action' : 'Save'}
           </Button>
         </div>
-        {/* Last in the form, so it moves no field. */}
-        {conflict === null ? null : (
-          <ErrorBanner
-            tone="warning"
-            size="sm"
-            message={
-              conflict === 'deleted'
-                ? 'Not saved: this action was deleted elsewhere while you edited it. Save again to put it back with your text.'
-                : 'Not saved: this action was changed elsewhere while you edited it. Save again to replace that version with yours.'
-            }
-          />
-        )}
       </div>
     </SettingsPanel>
   );

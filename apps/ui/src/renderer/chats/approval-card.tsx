@@ -37,6 +37,7 @@ import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
 import { BrowserHostCard, readBrowserHostRequest } from './browser-host-card';
 import { SHOW_MORE_TOGGLE_CLASS, ShowMoreLabel } from './clamped-markdown';
+import { ClosedAnswer, type SendClosedAnswer } from './closed-answer';
 import { isComposerSendKey } from './composer-keys';
 import {
   diffLineCounts,
@@ -45,7 +46,6 @@ import {
   projectInstructionsCardOf,
   UnifiedDiff,
 } from './diff-view';
-import { ExpiredNote } from './expired-note';
 import {
   BROWSER_HOST_CARD,
   isProposedChange,
@@ -61,7 +61,11 @@ import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
-import { useQuestionDraft } from './question-draft';
+import {
+  imagesOfQuestion,
+  joinParts,
+  useQuestionDraft,
+} from './question-draft';
 import {
   type ResourceCard,
   resourceCardOf,
@@ -258,15 +262,6 @@ function answerLabel(question: ParsedQuestion): string {
   return question.question.length <= MAX_ANSWER_LABEL_LENGTH
     ? question.question
     : `${question.question.slice(0, MAX_ANSWER_LABEL_LENGTH - 1)}…`;
-}
-
-/**
- * Join one tab's answer parts. The ONE rule for it, shared by the staged path
- * and the answer-on-click path — which disagreed until an adversarial test
- * caught the click path silently dropping a typed qualifier.
- */
-function joinParts(parts: string[]): string {
-  return parts.filter((part) => part.length > 0).join(', ');
 }
 
 /**
@@ -632,7 +627,9 @@ function QuestionCard({
   runId,
   requestId,
   headline,
+  asker,
   onRespond,
+  onSendAsMessage,
 }: {
   /** Already parsed and non-empty. */
   questions: ParsedQuestion[];
@@ -650,6 +647,8 @@ function QuestionCard({
   /** What the user answered, once the transcript recorded it. */
   answer: string | null;
   expired: boolean;
+  asker: string | null;
+  onSendAsMessage: SendClosedAnswer | undefined;
   /** Where the card's fold is remembered within the thread. */
   memoryKey: string | undefined;
   /** Given, the card around it owns the fold and `memoryKey` is not read. */
@@ -726,9 +725,7 @@ function QuestionCard({
    * thumbnails a tab shows and which answer line announces them.
    */
   const imagesAt = (index: number): StagedAttachment[] =>
-    attachments.attachments.filter(
-      (image) => (image.owner ?? 0) === (questions.length > 1 ? index : 0),
-    );
+    imagesOfQuestion(attachments.attachments, questions.length, index);
   const { responded, sending, respond } = useOneShotVerdict(
     verdict,
     expired,
@@ -760,9 +757,14 @@ function QuestionCard({
       ? 'many'
       : 'one';
   // Each tab's answer: the labels it picked, plus whatever was typed there.
-  // Both, so "Red, but a lighter shade" survives as one answer.
+  // Both, so "Red, but a lighter shade" survives as one answer. A click that
+  // answered straight away is kept for a closed card alone: this one draws no
+  // pick, so its Send must not carry one.
   const typedAt = (texts: Record<number, string>, index: number): string =>
-    joinParts([...(picked[index] ?? []), (texts[index] ?? '').trim()]);
+    joinParts([
+      ...(staged ? (picked[index] ?? []) : []),
+      (texts[index] ?? '').trim(),
+    ]);
   // …and the tab's OWN image note, so a card of three questions announces the
   // screenshot on the line of the question it belongs to rather than once at
   // the end for the whole card.
@@ -891,6 +893,7 @@ function QuestionCard({
       // so this path silently discarding it made the ONE case where the image
       // was lost the same case the card said was answerable, with the card then
       // settled and no way to resend.
+      setPicked({ [index]: [label] });
       respond(
         true,
         `${joinParts([label, (textsStore.get()[index] ?? '').trim()])}${imagesAttachedNote(imagesAt(index).length)}`,
@@ -1285,7 +1288,13 @@ function QuestionCard({
                 ))
               )}
               {expired && verdict === null ? (
-                <ExpiredNote className="text-xs text-muted-foreground" />
+                <ClosedAnswer
+                  questions={questions}
+                  runId={runId}
+                  requestId={requestId}
+                  asker={asker}
+                  onSend={onSendAsMessage}
+                />
               ) : sending ? (
                 <TranscriptCardFooter className="px-0 pb-0">
                   <p className="m-0 text-xs text-muted-foreground">Sending…</p>
@@ -1302,7 +1311,7 @@ function QuestionCard({
                   <TranscriptCardFooter className="px-0 pb-0">
                     {refusal === null ? null : (
                       <ErrorText className="m-0 basis-full text-xs">
-                        {refusal}
+                        {refusal.reason}
                       </ErrorText>
                     )}
                     {showTabs && nextTab !== null ? (
@@ -2064,6 +2073,8 @@ function ApprovalCardBody({
   attached,
   runId,
   headline,
+  asker = null,
+  onSendAsMessage,
 }: {
   toolName: string;
   input: unknown;
@@ -2130,6 +2141,10 @@ function ApprovalCardBody({
   outcome?: unknown;
   /** The turn ended before an answer — no verdict can apply anymore. */
   expired?: boolean;
+  /** Sends the answer a closed question still holds to the thread that asked, as a message; absent, the card does not offer it. */
+  onSendAsMessage?: SendClosedAnswer;
+  /** The team member who asked, when that message goes to another one. */
+  asker?: string | null;
   /** Open a saved library team on its canvas; absent, nothing offers to. */
   onOpenTeam?: (slug: string) => void;
   /** A question body's fold, when the card around it owns it. */
@@ -2173,6 +2188,7 @@ function ApprovalCardBody({
         outcome={outcome}
         expired={expired}
         onRespond={onRespond}
+        onSendAsMessage={onSendAsMessage}
       />
     );
   }
@@ -2297,7 +2313,9 @@ function ApprovalCardBody({
       runId={runId ?? null}
       requestId={threadRequestId ?? requestId ?? null}
       headline={headline}
+      asker={asker}
       onRespond={onRespond}
+      onSendAsMessage={onSendAsMessage}
     />
   ) : (
     <PermissionCard
@@ -2320,6 +2338,15 @@ function ApprovalCardBody({
   );
 }
 
+function askedOfRelay(relay: ThreadQuestionRelay): unknown {
+  return relay.questions ?? recordOf(relay.input)?.questions;
+}
+
+/** The questions a relayed request's card draws; none for a permission. */
+export function questionsOfRelay(relay: ThreadQuestionRelay): ParsedQuestion[] {
+  return readQuestions(askedOfRelay(relay));
+}
+
 function questionMemoryKey(requestId: string | null | undefined) {
   return requestId ? `question:${requestId}` : undefined;
 }
@@ -2338,6 +2365,7 @@ function RelayedRequestCard({
   outcome,
   expired,
   onRespond,
+  onSendAsMessage,
 }: {
   relay: ThreadQuestionRelay;
   requestId: string | null;
@@ -2347,9 +2375,10 @@ function RelayedRequestCard({
   outcome: unknown;
   expired: boolean;
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
+  onSendAsMessage: SendClosedAnswer | undefined;
 }): React.JSX.Element {
-  const card = relay.questions ?? recordOf(relay.input)?.questions;
-  const parsed = readQuestions(card);
+  const card = askedOfRelay(relay);
+  const parsed = questionsOfRelay(relay);
   const asksQuestion = parsed.length > 0;
   const [first] = parsed;
   const question: RelayedQuestionLine | null =
@@ -2382,7 +2411,16 @@ function RelayedRequestCard({
       expired={expired}
       folded={fold.collapsed}
       question={question}
-      questionCount={parsed.length}>
+      questionCount={parsed.length}
+      closed={(note) => (
+        <ClosedAnswer
+          questions={parsed}
+          runId={relay.threadRunId}
+          requestId={relay.threadRequestId ?? requestId}
+          onSend={onSendAsMessage}
+          note={note}
+        />
+      )}>
       <ApprovalCard
         toolName={relay.toolName}
         input={relay.input}

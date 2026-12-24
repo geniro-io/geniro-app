@@ -279,7 +279,7 @@ describe('SearchSettings', () => {
     );
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
-    expect(textOf()).toContain('138 of 346 MB');
+    expect(textOf()).toContain('132 MB of 330 MB');
     expect(
       progressOf('Downloading the search model')?.getAttribute('aria-valuenow'),
     ).toBe('40');

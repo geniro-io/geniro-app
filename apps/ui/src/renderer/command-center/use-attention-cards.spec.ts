@@ -331,6 +331,28 @@ describe('attentionCardsOf', () => {
   });
 });
 
+describe('an answer refused because its question had closed', () => {
+  it('stays in the Inbox after the open questions, counted as not sent and never as a question', () => {
+    const refused = {
+      ...questionRequest('old', 'q-old'),
+      refusal: { reason: 'Not sent', closed: true, forget: () => undefined },
+    };
+    const retryable = {
+      ...questionRequest('open', 'q-open'),
+      refusal: { reason: 'Not sent', closed: false, forget: () => undefined },
+    };
+    const cards = attentionCardsOf(sources({ requests: [refused, retryable] }));
+
+    expect(cards.map((card) => [card.key, card.kind])).toEqual([
+      ['request:open:q-open', 'question'],
+      ['request:old:q-old', 'unsent'],
+    ]);
+    const counts = attentionCountsOf(cards);
+    expect([counts.total, counts.questions, counts.unsent]).toEqual([2, 1, 1]);
+    expect(attentionSplitText(counts)).toBe('1 question · 1 not sent');
+  });
+});
+
 describe('attentionCountsOf', () => {
   it('splits the total into questions, approvals, failed, finished, reviews and other, failed apart from other and reviews apart from approvals', () => {
     const counts = attentionCountsOf(
@@ -353,6 +375,7 @@ describe('attentionCountsOf', () => {
       decisions: 0,
       finished: 1,
       approvals: 1,
+      unsent: 0,
       failed: 1,
       reviews: 1,
       other: 1,

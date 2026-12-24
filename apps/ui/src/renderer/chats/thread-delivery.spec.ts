@@ -120,6 +120,32 @@ describe('deliverToThread', () => {
     expect(h.watchers()).toBe(0);
   });
 
+  it('keeps a message that waits for the thread’s open card until that card’s turn is over', async () => {
+    const h = harness();
+    h.sendChatMessage
+      .mockRejectedValueOnce(
+        new Error(
+          'daemon POST /v1/chats/thread-1/messages failed (409): ' +
+            '{"statusCode":409,"code":"RUN_AWAITS_ANSWER","message":"a card is waiting for your answer"}',
+        ),
+      )
+      .mockResolvedValueOnce({});
+
+    const delivery = deliverToThread(
+      { runId: 'thread-1', isTeam: false },
+      { ...MESSAGE, waitForAnswer: true },
+      h.apis,
+      h.client,
+    );
+    await flush();
+    expect(h.sendChatMessage).toHaveBeenCalledTimes(1);
+
+    h.announce({ status: 'completed' });
+    await delivery;
+
+    expect(h.sendChatMessage).toHaveBeenCalledTimes(2);
+  });
+
   it('does not offer it again for a status that is not settled, nor for the settling of another run', async () => {
     const h = harness();
     h.sendChatMessage.mockRejectedValueOnce(busy()).mockResolvedValueOnce({});

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5431,6 +5432,67 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         ).not.toHaveProperty('error');
       },
     );
+
+    it('refuses a cursor of another listing whose records’ SHA-256 starts with the same 24 bits', async () => {
+      await manyRecords();
+      await row('source', 600, 'message', { text: 'said ?' }, 'user');
+
+      async function say(text: string): Promise<void> {
+        const fork = orm.em.fork();
+        const said = await fork.findOneOrFail(Item, {
+          runId: 'source',
+          seq: 600,
+        });
+        said.payload = JSON.stringify({ text });
+        await fork.flush();
+      }
+
+      async function listing() {
+        let page = await reader.read(WIDE(), { view: 'userMessages' });
+        const cursor = cursorOf(page);
+        const records = [...(page.messages as unknown[])];
+        while (page.next !== null) {
+          page = await reader.read(WIDE(), {
+            view: 'userMessages',
+            cursor: cursorOf(page),
+          });
+          records.push(...(page.messages as unknown[]));
+        }
+        const json = JSON.stringify(records);
+        return {
+          cursor,
+          json,
+          start: createHash('sha256').update(json).digest('hex').slice(0, 6),
+        };
+      }
+
+      const [before, after] = (await listing()).json.split('said ?');
+      const hashed = createHash('sha256').update(before!);
+      const seen = new Map<string, string>();
+      let pair: [string, string] | null = null;
+      for (let n = 0; pair === null; n += 1) {
+        const text = `said ${n}`;
+        const start = hashed
+          .copy()
+          .update(`${text}${after}`)
+          .digest('hex')
+          .slice(0, 6);
+        const other = seen.get(start);
+        pair = other === undefined ? null : [other, text];
+        seen.set(start, text);
+      }
+
+      await say(pair[0]);
+      const cut = await listing();
+      await say(pair[1]);
+      const fresh = await listing();
+
+      expect(fresh.json).not.toBe(cut.json);
+      expect(fresh.start).toBe(cut.start);
+      expect(
+        await reader.read(WIDE(), { view: 'userMessages', cursor: cut.cursor }),
+      ).toMatchObject({ error: 'RUNS_CHANGED' });
+    });
 
     it('narrows the failures to one tool and to one thread', async () => {
       const geniro = await reader.read(TURN(), {

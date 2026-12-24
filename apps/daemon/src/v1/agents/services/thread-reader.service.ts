@@ -2821,7 +2821,7 @@ function answerVersion(answer: Answer): string {
 /** Which listing an answer's records are: a cursor cut from another is refused. */
 function listingOf(answer: Answer, listKey: string): number {
   const records = JSON.stringify(answer[listKey]);
-  return 1 + createHash('sha256').update(records).digest().readUIntBE(0, 3);
+  return 1 + createHash('sha256').update(records).digest().readUInt32BE(0);
 }
 
 /** A page of a cross-run answer whose `next.cursor` continues only its listing. */

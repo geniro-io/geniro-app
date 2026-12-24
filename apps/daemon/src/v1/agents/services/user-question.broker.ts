@@ -5,7 +5,37 @@ import type {
   HostQuestionOutcome,
   RowOrigin,
 } from '../chat.types';
-import { HostSinkBroker } from './host-sink.broker';
+import { StandingQuestions } from '../utils/standing-questions';
+import { HostSinkBroker, type HostSinkOptions } from './host-sink.broker';
+
+/**
+ * A Markdown picture, or a bare path the card draws as one.
+ * TWIN PARSER: `BARE_PICTURE_PATH` in
+ * `apps/ui/src/renderer/chats/markdown-paths.ts`.
+ */
+const PICTURE =
+  /!\[|(^|[\s"'«“])\/[^\s<>()[\]"'`]*?\.(?:png|jpe?g|gif|webp)(?=$|[\s.,;:!?"'»”])/im;
+
+interface DeliveredAnswer {
+  said: string;
+  at: string;
+}
+
+/** What one installed asker remembers; it goes when the asker does. */
+interface AskerMemory {
+  answered: Map<string, DeliveredAnswer>;
+  /** Counts `forgetAnswers`, so an answer still on its way is not taken back. */
+  forgot: number;
+  noteRepeat?: UserQuestionSinkOptions['noteRepeat'];
+}
+
+export interface UserQuestionSinkOptions extends HostSinkOptions {
+  /** Draws a repeated question in the thread, since it raises no card. */
+  noteRepeat?: (
+    questions: HostQuestion[],
+    origin: RowOrigin | undefined,
+  ) => Promise<unknown>;
+}
 
 /**
  * Puts a host-asked question (`HOST_QUESTION_TOOL`) to the user, for any CLI:
@@ -28,6 +58,46 @@ export type HostQuestionAsker = (
 
 @Injectable()
 export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
+  /** Keyed by the turn's own asker, so another turn or member never reads it. */
+  private readonly memories = new WeakMap<HostQuestionAsker, AskerMemory>();
+
+  override register(
+    runId: string,
+    memberId: string,
+    sink: HostQuestionAsker,
+    options: UserQuestionSinkOptions = {},
+  ): () => void {
+    this.memories.set(sink, {
+      answered: new Map(),
+      forgot: 0,
+      noteRepeat: options.noteRepeat,
+    });
+    return super.register(runId, memberId, sink, options);
+  }
+
+  /**
+   * A message of the user's reached this member, or Stop the whole run: what
+   * was heard before is over.
+   */
+  forgetAnswers(runId: string, memberId?: string): void {
+    const askers =
+      memberId === undefined
+        ? this.sinksOfRun(runId)
+        : [this.sinkOf(runId, memberId)];
+    for (const asker of askers) {
+      const memory = asker && this.memories.get(asker);
+      if (memory) {
+        memory.answered.clear();
+        memory.forgot += 1;
+      }
+    }
+  }
+
+  /** The turn this member asks from, read before a call waits on anything. */
+  turnOf(runId: string, memberId: string): HostQuestionAsker | null {
+    return this.sinkOf(runId, memberId) ?? null;
+  }
+
   /** Whether this member can currently be asked — gates the tool listing. */
   canAsk(runId: string, memberId: string): boolean {
     return this.has(runId, memberId);
@@ -40,6 +110,10 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
    * put a deadline on the `tools/call` and gave up on it. Optional so a caller
    * with no such signal is unchanged; a card raised without one can only ever
    * be closed by a verdict or by the turn settling.
+   *
+   * An answer can reach the call and still miss the model (a script that drops
+   * the value), so the same words raise no second card. They are not answered
+   * either: a script asking before a second action must not read a new yes.
    */
   async ask(
     runId: string,
@@ -49,13 +123,55 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     signal?: AbortSignal,
     artifacts: readonly string[] = [],
     origin?: RowOrigin,
+    /** {@link turnOf} as the call arrived; absent for a call that waited on nothing. */
+    calledIn?: HostQuestionAsker | null,
   ): Promise<HostQuestionOutcome> {
-    return this.deliver(
+    const asker = this.sinkOf(runId, memberId);
+    // A call that outlived its turn must not fill the next turn's memory.
+    const memory =
+      asker && (calledIn === undefined || calledIn === asker)
+        ? this.memories.get(asker)
+        : undefined;
+    const key = repeatKey(title, questions, artifacts);
+    const forgot = memory?.forgot;
+    const earlier = key === null ? undefined : memory?.answered.get(key);
+    if (earlier !== undefined) {
+      await memory?.noteRepeat?.(questions, origin)?.catch((err: unknown) => {
+        this.logger.error(
+          `run ${runId}/${memberId} could not note a repeated question: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+      return { status: 'already_answered', earlier };
+    }
+    const outcome = await this.deliver(
       runId,
       memberId,
       'no turn is running that could put this question on screen',
       'ask the user',
-      (asker) => asker(questions, title, signal, artifacts, origin),
+      (sink) => sink(questions, title, signal, artifacts, origin),
     );
+    if (
+      memory &&
+      key !== null &&
+      outcome.status === 'answered' &&
+      memory.forgot === forgot
+    ) {
+      memory.answered.set(key, {
+        said: outcome.answer,
+        at: new Date().toISOString(),
+      });
+    }
+    return outcome;
   }
+}
+
+/** Null for a question with pages or a picture: they can change under the same words. */
+function repeatKey(
+  title: string | null,
+  questions: HostQuestion[],
+  artifacts: readonly string[],
+): string | null {
+  return artifacts.length > 0 || questions.some((q) => PICTURE.test(q.question))
+    ? null
+    : StandingQuestions.keyFor(title, questions);
 }

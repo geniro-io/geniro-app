@@ -275,6 +275,8 @@ export interface HostQuestion {
  */
 export type HostQuestionOutcome =
   | { status: 'answered'; answer: string }
+  /** The same words asked again: no answer to this call, only the old one. */
+  | { status: 'already_answered'; earlier: { said: string; at: string } }
   | { status: 'declined' }
   | { status: 'posted' }
   | { status: 'unavailable'; reason: string };

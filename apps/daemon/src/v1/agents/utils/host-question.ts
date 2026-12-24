@@ -7,9 +7,12 @@ import {
   MAX_HOST_QUESTION_OPTIONS,
   MAX_HOST_QUESTIONS,
   MAX_QUESTION_HEADER_LENGTH,
+  type RowOrigin,
 } from '../chat.types';
 import { cardQuestions } from './card-questions';
 import { isHostToolCall } from './host-tool';
+import { clipCardText } from './resource-card-values';
+import { originFields } from './row-origin';
 
 /**
  * The name geniro's own MCP server carries in every run.
@@ -279,6 +282,22 @@ export function hostQuestionCardInput(
   questions: HostQuestion[],
 ): { title?: string; questions: HostQuestion[] } {
   return { ...(title === null ? {} : { title }), questions };
+}
+
+/** The thread's one line for a question asked again, which gets no card. */
+export function repeatedQuestionRow(
+  questions: readonly HostQuestion[],
+  origin: RowOrigin | undefined,
+) {
+  const first = (questions[0]?.question ?? '').replace(/\s+/g, ' ').trim();
+  const more = questions.length - 1;
+  return {
+    severity: 'info' as const,
+    caption: 'Already answered',
+    message: `${clipCardText(first)}${more > 0 ? ` (+${more} more)` : ''}`,
+    woke: false,
+    ...originFields(origin),
+  };
 }
 
 /**

@@ -858,6 +858,10 @@ export class CodeModeService {
     try {
       const { result, text, ran, state } = await run;
       tracked.settled = { state, answer: answerStart(text) };
+      // It changed nothing, so it is no call a failed script has to weigh.
+      if (result?.expected === true) {
+        script.started.delete(index);
+      }
       if (ran && (result?.isError === true || result?.failure !== undefined)) {
         script.failedAnswers.add(text);
       }

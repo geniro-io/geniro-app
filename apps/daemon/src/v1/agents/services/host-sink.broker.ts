@@ -135,6 +135,14 @@ export abstract class HostSinkBroker<TSink> {
     );
   }
 
+  /** Every sink installed for one run, whichever member it serves. */
+  protected sinksOfRun(runId: string): TSink[] {
+    const prefix = this.key(runId, '');
+    return [...this.sinks]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, entry]) => entry.sink);
+  }
+
   /** This member's sink as it stands, for a gate that reads what the sink carries. */
   protected sinkOf(runId: string, memberId: string): TSink | undefined {
     return this.sinks.get(this.key(runId, memberId))?.sink;

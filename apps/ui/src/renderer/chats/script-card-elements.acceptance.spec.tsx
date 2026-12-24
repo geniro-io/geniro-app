@@ -690,3 +690,67 @@ describe('C6-second — a message the callee did not take is an element inside t
     expect(all(card, '[data-slot="script-call"]')).toHaveLength(0);
   });
 });
+
+describe('a question a script asked again', () => {
+  const REFUSAL =
+    'ALREADY_ANSWERED: this call got no answer and showed no card.';
+  const repeatRow = (scriptCallId: string): ChatItem =>
+    row('system', {
+      severity: 'info',
+      caption: 'Already answered',
+      message: QUESTION.question,
+      woke: false,
+      scriptCallId,
+    });
+  const failedOnRepeat = (id: string, calls: number): ChatItem =>
+    row('tool_result', {
+      id,
+      name: null,
+      result: JSON.stringify({
+        logs: [],
+        calls,
+        error: { kind: 'tool', message: REFUSAL, line: 1 },
+      }),
+      isError: true,
+    });
+  const lines = (root: ParentNode): HTMLElement[] =>
+    all(root, '[data-slot="system-line"]');
+
+  it('is one quiet line where the call stood, with no failure for the script that stopped on it', () => {
+    const el = drawn([
+      executeCall('c1', ['ask_user_question', 'ask_user_question']),
+      innerCall('c1', 'c1#1', 'ask_user_question', { questions: [QUESTION] }),
+      questionRow('q1', 'c1#1'),
+      innerResult('c1', 'c1#1', 'The user responded: Redis'),
+      innerCall('c1', 'c1#2', 'ask_user_question', { questions: [QUESTION] }),
+      repeatRow('c1#2'),
+      innerResult('c1', 'c1#2', REFUSAL, true),
+      failedOnRepeat('c1', 2),
+    ]);
+    const card = cardOf(el);
+
+    expect(lines(el)).toHaveLength(1);
+    expect(lines(card)).toHaveLength(1);
+    expect(card.querySelector('[data-slot="script-issue"]')).toBeNull();
+    expect(card.textContent).not.toContain('failed');
+    expect(el.textContent).not.toContain('ALREADY_ANSWERED');
+  });
+
+  it('is that one line alone for a script that only asked again', () => {
+    const el = drawn([
+      row('tool_call', {
+        id: 'c2',
+        name: SERVER + 'execute',
+        input: { code: 'return await geniro.ask_user_question({});' },
+      }),
+      innerCall('c2', 'c2#1', 'ask_user_question', {}),
+      repeatRow('c2#1'),
+      innerResult('c2', 'c2#1', REFUSAL, true),
+      failedOnRepeat('c2', 1),
+    ]);
+
+    expect(lines(el)).toHaveLength(1);
+    expect(el.querySelector('[data-slot="script-card"]')).toBeNull();
+    expect(el.textContent).not.toContain('ALREADY_ANSWERED');
+  });
+});

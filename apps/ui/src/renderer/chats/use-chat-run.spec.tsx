@@ -446,6 +446,8 @@ interface Harness {
   drain: ReturnType<typeof vi.fn>;
   /** What the hook reported of "not sent" rows arriving live. */
   liveUnsent: ReturnType<typeof vi.fn>;
+  /** What the hook reported of rows a reconnect found gone or filed away. */
+  missed: ReturnType<typeof vi.fn>;
   /** Which runs the composer is holding follow-ups for. */
   queued: Set<string>;
   /** Which of them were written after a Stop the run has not finished yet. */
@@ -473,6 +475,8 @@ async function mount(
   const drainQueueRef = { current: drain };
   const liveUnsent = vi.fn();
   const onLiveUnsentRef = { current: liveUnsent };
+  const missed = vi.fn();
+  const onRunMissedRef = { current: missed };
   let currentClient = client;
   function Probe(): null {
     latest = useChatRun({
@@ -487,6 +491,7 @@ async function mount(
       queueOwedAfterStop: (runId) => owedAfterStop.has(runId),
       drainQueueRef,
       onLiveUnsentRef,
+      onRunMissedRef,
       historyPageSize,
       pageCap,
       pinned,
@@ -511,6 +516,7 @@ async function mount(
     resetSteerStatus,
     drain,
     liveUnsent,
+    missed,
     queued,
     owedAfterStop,
     rerender: async (next: DaemonClient) => {
@@ -3277,6 +3283,184 @@ describe('useChatRun', () => {
       await landWith(held);
 
       expect(rowOf(harness)?.seenAt).toBe(attentionAt);
+    });
+  });
+
+  describe('a reconnect’s listing silent about a thread the window holds', () => {
+    const at = '2026-09-27T10:00:00.000Z';
+    const before = '2026-09-26T10:00:00.000Z';
+    const r1: ChatRun = {
+      ...run1,
+      createdAt: at,
+      updatedAt: at,
+      lastActivityAt: at,
+    };
+    const r2: ChatRun = {
+      ...run2,
+      createdAt: before,
+      updatedAt: at,
+      lastActivityAt: before,
+      awaiting: 'question',
+    };
+
+    /** The daemon's answers: the desk as listed, and each id asked by itself. */
+    function daemon(state: {
+      desk: ChatRun[];
+      byId: Record<string, ChatRun | Error | undefined>;
+    }): void {
+      chatApi.listChats.mockImplementation((query: { runId?: string }) => {
+        if (query.runId === undefined) {
+          return Promise.resolve(state.desk);
+        }
+        const answer = state.byId[query.runId];
+        return answer instanceof Error
+          ? Promise.reject(answer)
+          : Promise.resolve(answer === undefined ? [] : [answer]);
+      });
+    }
+
+    async function dropped(open?: string) {
+      const state = {
+        desk: [r1, r2],
+        byId: { r1, r2 } as Record<string, ChatRun | Error | undefined>,
+      };
+      daemon(state);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      if (open !== undefined) {
+        await act(async () => {
+          await harness.state().activateRun(open);
+        });
+      }
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      return { harness, state, reconnect };
+    }
+
+    const everyRow = (harness: Harness): ChatRun[] => [
+      ...harness.state().runs,
+      ...harness.state().offScopeRuns,
+    ];
+
+    it('lets go of a thread deleted while it was away', async () => {
+      const { harness, state, reconnect } = await dropped();
+      state.desk = [r1];
+      state.byId.r2 = undefined;
+
+      await reconnect();
+
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1']);
+      expect(harness.missed.mock.calls).toEqual([['r2', 'deleted']]);
+    });
+
+    it('files a thread archived while it was away, and says the open one left', async () => {
+      const { harness, state, reconnect } = await dropped('r2');
+      state.desk = [r1];
+      state.byId.r2 = { ...r2, archivedAt: at, awaiting: null };
+
+      await reconnect();
+
+      expect(harness.state().runs.map((row) => row.id)).toEqual(['r1']);
+      expect(harness.state().offScopeRuns).toEqual([
+        expect.objectContaining({ id: 'r2', archivedAt: at, awaiting: null }),
+      ]);
+      expect(harness.missed.mock.calls).toEqual([['r2', 'filed-away']]);
+    });
+
+    it('keeps a thread it could not read and asks again on the next reconnect', async () => {
+      const { harness, state, reconnect } = await dropped();
+      state.desk = [r1];
+      state.byId.r2 = new Error('offline');
+
+      await reconnect();
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1', 'r2']);
+
+      state.byId.r2 = undefined;
+      await reconnect();
+
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1']);
+    });
+
+    it('asks about nothing when the listing names every thread', async () => {
+      const { harness, reconnect } = await dropped();
+
+      await reconnect();
+
+      expect(
+        chatApi.listChats.mock.calls.filter(([query]) => query.runId),
+      ).toEqual([]);
+      expect(harness.missed).not.toHaveBeenCalled();
+    });
+
+    it('checks a date-filtered view against the whole desk rather than each row outside it', async () => {
+      const state = {
+        desk: [r1, r2],
+        byId: { r1, r2 } as Record<string, ChatRun | Error | undefined>,
+      };
+      daemon(state);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      chatApi.listChats.mockImplementation(
+        (query: { runId?: string; activeSince?: string }) => {
+          if (query.runId !== undefined) {
+            return Promise.resolve([]);
+          }
+          return Promise.resolve(
+            query.activeSince === undefined ? state.desk : [r1],
+          );
+        },
+      );
+      await act(async () => {
+        harness.state().showActivityWindow({ since: at, until: null });
+      });
+
+      await act(async () => {
+        socket.fireDisconnect();
+        socket.fireReconnect();
+        await Promise.resolve();
+      });
+
+      expect(
+        chatApi.listChats.mock.calls.filter(([query]) => query.runId),
+      ).toEqual([]);
+      expect(harness.state().offScopeRuns.map((row) => row.id)).toEqual(['r2']);
+    });
+
+    it('checks after the listing asked for since the reconnect, not one already in flight', async () => {
+      const state = {
+        desk: [r1, r2],
+        byId: { r1, r2 } as Record<string, ChatRun | Error | undefined>,
+      };
+      daemon(state);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      let land: (runs: ChatRun[]) => void = () => undefined;
+      chatApi.listChats.mockImplementationOnce(
+        () =>
+          new Promise<ChatRun[]>((resolve) => {
+            land = resolve;
+          }),
+      );
+      await act(async () => {
+        harness.state().refreshRuns();
+      });
+      await act(async () => {
+        socket.fireDisconnect();
+        socket.fireReconnect();
+      });
+      state.desk = [r1];
+      state.byId.r2 = undefined;
+
+      await act(async () => {
+        land([r1, r2]);
+        await Promise.resolve();
+      });
+
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1']);
     });
   });
 

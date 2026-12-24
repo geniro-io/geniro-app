@@ -435,6 +435,16 @@ function queueMayDrainAfterReplay(
   );
 }
 
+/** What became of a thread the window holds while the socket was down. */
+export type MissedRun = 'deleted' | 'filed-away';
+
+/** A run asked for by its id: taken in, gone, or left to a listing. */
+type ReadOne =
+  { kind: 'placed'; row: ChatRun } | { kind: 'absent' } | { kind: 'unsure' };
+
+/** How many threads a reconnect asks about at once. */
+const MISSED_READS = 4;
+
 /** What the run lifecycle needs from the surfaces it does not own. */
 export interface ChatRunScope {
   client: DaemonClient;
@@ -475,6 +485,11 @@ export interface ChatRunScope {
   >;
   /** Told of each row taken into the open thread, and whether it arrived live or was read back. */
   onRowRef?: RefObject<(row: ChatItem, live: boolean) => void>;
+  /**
+   * Told of a thread a reconnect found gone, or the open one it found filed out
+   * of the list on show — closing it is the screen's business.
+   */
+  onRunMissedRef?: RefObject<(runId: string, outcome: MissedRun) => void>;
   /**
    * How many items one fetch brings back (`Settings.historyPageSize`); absent
    * means {@link HISTORY_PAGE}. Only the transcript's own rows depend on it —
@@ -851,6 +866,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     onTurnEndRef,
     onLiveUnsentRef,
     onRowRef,
+    onRunMissedRef,
     historyPageSize = HISTORY_PAGE,
     pageCap,
     follows,
@@ -914,6 +930,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const liveAnnouncedAtRef = useRef(new Map<string, number>());
   /** When the listing was last asked for again, on the same count. */
   const listAskedAtRef = useRef(0);
+  /** Set by a reconnect until a listing asked for since is checked against the window. */
+  const missedSinceRef = useRef<number | null>(null);
   const listedSince =
     (askedAfter: number) =>
     (runId: string, field: UnstampedField): boolean =>
@@ -1572,6 +1590,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // its transition, so nothing would ever repeat it. The listing restates
       // them all at once.
       refreshRuns();
+      missedSinceRef.current = listAskedAtRef.current;
       readReports.flush();
       // What each run is DOING is push-only by design, so a phrase announced
       // before the drop would outlive the turn it named.
@@ -2076,6 +2095,137 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       });
   };
 
+  /**
+   * Ask for one run by `runId` on both listings, so it is projected exactly as
+   * a listing projects it. A row the scope on show holds joins the list in
+   * order; any other is kept off scope, where its announces and the
+   * notification rules still reach it.
+   */
+  const readOne = useLatestCallback(
+    async (runId: string, repeats = 1): Promise<ReadOne> => {
+      const ask = openAsk();
+      const { askedAfter } = ask;
+      try {
+        const read = await readRunById(chatApi, teamApi, runId, {
+          includeSystem: true,
+        });
+        if (deletedRunIdsRef.current.has(runId)) {
+          return { kind: 'unsure' };
+        }
+        if (read === undefined) {
+          return { kind: 'absent' };
+        }
+        // A list asked for after this read is the newer word on the run: read
+        // once more, and past that leave it to the list, which may be asked
+        // again without end.
+        if (listAskedAtRef.current > askedAfter) {
+          return repeats > 0
+            ? await readOne(runId, repeats - 1)
+            : { kind: 'unsure' };
+        }
+        const row = filedAsNow(read, askedAfter);
+        takenInRef.current.set(runId, refreshGenerationRef.current);
+        const pages = pagesRef.current;
+        if (pages?.held.some((run) => run.id === runId)) {
+          pagesRef.current = {
+            ...pages,
+            held: pages.held.filter((run) => run.id !== runId),
+          };
+        }
+        const replace = (rows: readonly ChatRun[]): ChatRun[] => [
+          ...keepFresherRows([row], rows, listedSince(askedAfter)),
+          ...rows.filter((run) => run.id !== runId),
+        ];
+        const without = (rows: readonly ChatRun[]): ChatRun[] =>
+          rows.some((run) => run.id === runId)
+            ? rows.filter((run) => run.id !== runId)
+            : (rows as ChatRun[]);
+        if (inScope(row, chatScopeRef.current, activityWindowRef.current)) {
+          setRuns((prev) => newestFirst(replace(prev)));
+          setOffScopeRuns(without);
+        } else {
+          setRuns(without);
+          setOffScopeRuns(replace);
+        }
+        seedRowFacts([row], false);
+        setError(clearFailureFrom('runs'));
+        return { kind: 'placed', row };
+      } finally {
+        ask.close();
+      }
+    },
+    [chatApi, teamApi, seedRowFacts],
+  );
+
+  /**
+   * A reconnect's listing is silent about a thread deleted, archived or filtered
+   * out unheard. Each one the window still counts as on the desk, and the open
+   * one, is asked for by its id; a read that fails is asked again with the next
+   * listing.
+   */
+  const checkMissed = useLatestCallback(
+    async (
+      missedSince: number,
+      listed: readonly ChatRun[],
+      known: readonly ChatRun[],
+      wholeDesk: boolean,
+    ): Promise<void> => {
+      let failed = false;
+      const listedIds = new Set(listed.map((row) => row.id));
+      try {
+        const desk = wholeDesk
+          ? listedIds
+          : new Set(
+              (
+                await Promise.all([
+                  chatApi.listChats({ ...WITH_SYSTEM }),
+                  teamApi.listTeamRuns({}),
+                ])
+              )
+                .flat()
+                .map((row) => row.id),
+            );
+        const suspects = known.filter(
+          (row) =>
+            !listedIds.has(row.id) &&
+            !deletedRunIdsRef.current.has(row.id) &&
+            (row.id === activeRunIdRef.current ||
+              ((row.archivedAt ?? null) === null && !desk.has(row.id))),
+        );
+        const reader = async (): Promise<void> => {
+          for (let row = suspects.shift(); row; row = suspects.shift()) {
+            try {
+              const read = await readOne(row.id);
+              if (read.kind === 'absent') {
+                dropRun(row.id, () => undefined);
+                onRunMissedRef?.current(row.id, 'deleted');
+              } else if (
+                read.kind === 'placed' &&
+                activeRunIdRef.current === row.id &&
+                !inScope(
+                  read.row,
+                  chatScopeRef.current,
+                  activityWindowRef.current,
+                )
+              ) {
+                onRunMissedRef?.current(row.id, 'filed-away');
+              }
+            } catch {
+              failed = true;
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: MISSED_READS }, reader));
+      } catch {
+        failed = true;
+      }
+      if (failed) {
+        missedSinceRef.current ??= missedSince;
+      }
+    },
+    [chatApi, teamApi, readOne],
+  );
+
   const refreshRuns = useLatestCallback((): void => {
     listAskedAtRef.current = ++liveAnnounceCountRef.current;
     if (pinnedRef.current !== null) {
@@ -2221,6 +2371,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         setOffScopeRuns(kept.length === 0 ? NO_OFF_SCOPE_RUNS : kept);
         seedRowFacts(seeded, true);
         setError(clearFailureFrom('runs'));
+        const missedSince = missedSinceRef.current;
+        if (missedSince !== null && askedAfter >= missedSince) {
+          missedSinceRef.current = null;
+          void checkMissed(
+            missedSince,
+            all,
+            known,
+            scope === 'active' && window === null,
+          );
+        }
       })
       .catch((err: unknown) => {
         // Superseded on both arms, not only the happy one: a failed fetch of
@@ -2343,69 +2503,26 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       });
   }, [chatApi, teamApi, seedRowFacts]);
 
-  /**
-   * Take one run in by itself — asked for by `runId` on both listings, so it
-   * is projected exactly as a listing projects it. A row the scope on show
-   * holds joins the list in order; any other is kept off scope, where its
-   * announces and the notification rules still reach it.
-   */
+  /** Take one run the window does not show in by itself — see {@link readOne}. */
   const takeInRun = useLatestCallback(
-    async (runId: string, repeats = 1): Promise<ChatRun | undefined> => {
+    async (runId: string): Promise<ChatRun | undefined> => {
       if (pinnedRef.current !== null) {
         return undefined;
       }
-      const ask = openAsk();
-      const { askedAfter } = ask;
-      return readRunById(chatApi, teamApi, runId, { includeSystem: true })
-        .then((read) => {
-          if (read === undefined || deletedRunIdsRef.current.has(runId)) {
-            return undefined;
-          }
-          // A list asked for after this read is the newer word on the run: read
-          // once more, and past that leave it to the list, which may be asked
-          // again without end.
-          if (listAskedAtRef.current > askedAfter) {
-            return repeats > 0 ? takeInRun(runId, repeats - 1) : undefined;
-          }
-          const row = filedAsNow(read, askedAfter);
-          takenInRef.current.set(runId, refreshGenerationRef.current);
-          const pages = pagesRef.current;
-          if (pages?.held.some((run) => run.id === runId)) {
-            pagesRef.current = {
-              ...pages,
-              held: pages.held.filter((run) => run.id !== runId),
-            };
-          }
-          const replace = (rows: readonly ChatRun[]): ChatRun[] => [
-            ...keepFresherRows([row], rows, listedSince(askedAfter)),
-            ...rows.filter((run) => run.id !== runId),
-          ];
-          if (inScope(row, chatScopeRef.current, activityWindowRef.current)) {
-            setRuns((prev) => newestFirst(replace(prev)));
-            setOffScopeRuns((prev) =>
-              prev.some((run) => run.id === runId)
-                ? prev.filter((run) => run.id !== runId)
-                : prev,
-            );
-          } else {
-            setOffScopeRuns((prev) => replace(prev));
-          }
-          seedRowFacts([row], false);
-          setError(clearFailureFrom('runs'));
-          return row;
-        })
-        .catch((err: unknown) => {
-          setError(
-            stripFailureOf(err, {
-              action: 'show a chat that started working',
-              source: 'runs',
-            }),
-          );
-          return undefined;
-        })
-        .finally(() => ask.close());
+      try {
+        const read = await readOne(runId);
+        return read.kind === 'placed' ? read.row : undefined;
+      } catch (err) {
+        setError(
+          stripFailureOf(err, {
+            action: 'show a chat that started working',
+            source: 'runs',
+          }),
+        );
+        return undefined;
+      }
     },
-    [chatApi, teamApi, seedRowFacts],
+    [readOne],
   );
 
   /**

@@ -26660,6 +26660,39 @@ describe('Chats — the archive filter does not hide a thread from its notificat
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['deleted', undefined],
+    ['archived', { ...run2, archivedAt: '2026-09-24T10:00:00.000Z' }],
+  ])(
+    'closes the open thread and drops its row when a reconnect finds it %s',
+    async (_what, now) => {
+      const listed = (desk: ChatRun[], read: ChatRun[]): void => {
+        api.listChats.mockImplementation((query?: { runId?: string }) =>
+          Promise.resolve(query?.runId === undefined ? desk : read),
+        );
+      };
+      listed([run1, run2], []);
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Second chat');
+
+      listed([run1], now === undefined ? [] : [now]);
+      await act(async () => {
+        fireDisconnect();
+        fireReconnect();
+      });
+      await flushChats();
+
+      expect(
+        [...container.querySelectorAll('aside li[draggable="true"]')].some(
+          (row) => row.textContent?.includes('Second chat'),
+        ),
+      ).toBe(false);
+      expect(client.leaveRun).toHaveBeenCalledWith('r2');
+      expect(container.textContent).toContain('What are we building?');
+    },
+  );
+
   it('forgets the OPEN thread that was deleted, though the re-listing that closes it is silent about it', async () => {
     // Deleting the open thread closes it by re-listing — and that listing's
     // silence about the run has to read as the delete, not as "off scope".
